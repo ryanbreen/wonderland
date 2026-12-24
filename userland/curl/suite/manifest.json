@@ -12997,6 +12997,567 @@
       ],
       "fixture": "options",
       "source": "gnu"
+    },
+    {
+      "id": "ftp-way-socks",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--socks5-hostname",
+        "127.0.0.1:29435",
+        "-w",
+        "%{http_code} %{num_connects} %{scheme} %{proxy_used} %{http_connect}\n",
+        "ftp://h.test:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-way-socks-put",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--socks4a",
+        "127.0.0.1:29435",
+        "-T",
+        "up.txt",
+        "ftp://h.test:29435/new",
+        "--next",
+        "-sS",
+        "-A",
+        "t",
+        "--socks4a",
+        "127.0.0.1:29435",
+        "ftp://h.test:29435/new"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-way-socks-variable",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-l",
+        "ftp://h.test:29435/dir/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "all_proxy": "socks5h://127.0.0.1:29435"
+      }
+    },
+    {
+      "id": "ftp-way-haproxy",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--haproxy-clientip",
+        "192.0.2.7",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ftp-proxy",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-x",
+        "127.0.0.1:29416",
+        "-r",
+        "1-2",
+        "-b",
+        "a=1",
+        "-L",
+        "ftp://u:p@h.test/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ftp-proxy-variable",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-0",
+        "-H",
+        "X-One: 1",
+        "--proxy-header",
+        "X-Two: 2",
+        "ftp://h.test/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "ftp_proxy": "127.0.0.1:29416"
+      }
+    },
+    {
+      "id": "site-ftp-proxy-put",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-x",
+        "127.0.0.1:29416",
+        "-B",
+        "-T",
+        "up.txt",
+        "ftp://h.test/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-pasv-named",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--disable-epsv",
+        "--no-ftp-skip-pasv-ip",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-active-one",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-P",
+        "127.0.0.1:29436",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-list-part",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-l",
+        "-r",
+        "0-1",
+        "ftp://127.0.0.1:29435/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-kerberos",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--krb",
+        "private",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-size-ignored",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--ignore-content-length",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-files",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-c",
+        "jar",
+        "--hsts",
+        "hsts",
+        "--alt-svc",
+        "places",
+        "-o",
+        "f",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-crlf-data",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--crlf",
+        "--data-binary",
+        "@up.txt",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-text-form",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-B",
+        "-F",
+        "a=x\ny",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-form-other",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-F",
+        "a=1",
+        "-F",
+        "b=@up.txt",
+        "-H",
+        "Content-Type: multipart/related; x=y",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-length",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-T",
+        "-",
+        "-H",
+        "Transfer-Encoding:",
+        "-H",
+        "Content-Length: 4",
+        "-w",
+        "%{size_upload} %{size_request}\n",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-old-chunks",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-0",
+        "-T",
+        "up.txt",
+        "-H",
+        "Transfer-Encoding: chunked",
+        "-w",
+        "%{size_upload} %{size_request}\n",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-ntlm",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--ntlm",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "up.txt",
+        "-u",
+        "ann:pw",
+        "smtp://127.0.0.1:29470/CRAM-MD5.NTLM.PLAIN"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-ntlm-early",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--sasl-ir",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "up.txt",
+        "-u",
+        "ann:pw",
+        "smtp://127.0.0.1:29470/NTLM"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-ntlm-first",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "up.txt",
+        "-u",
+        "ann:pw",
+        "smtp://127.0.0.1:29470/NTLM.PLAIN"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-basic-only",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--basic",
+        "--ntlm",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "up.txt",
+        "-u",
+        "ann:pw",
+        "smtp://127.0.0.1:29470/CRAM-MD5.LOGIN.PLAIN"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-digest-lacks",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--digest",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "up.txt",
+        "-u",
+        "ann:pw",
+        "smtp://127.0.0.1:29470/CRAM-MD5.PLAIN"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-service",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--digest",
+        "--service-name",
+        "own",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "up.txt",
+        "-u",
+        "ann:pw",
+        "smtp://127.0.0.1:29470/DIGEST-MD5",
+        "--next",
+        "-s",
+        "smtp://127.0.0.1:29470/log"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-login-ntlm",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--ntlm",
+        "-u",
+        "ann:pw",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-login-digest",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--digest",
+        "-u",
+        "ann:pw",
+        "pop3://127.0.0.1:29474/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-way-tunnel-place",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "http://127.0.0.1:29435",
+        "--connect-to",
+        "::127.0.0.1:29435",
+        "-w",
+        "%{http_code} %{num_connects} %{scheme} %{proxy_used} %{http_connect}\n",
+        "ftp://h.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-way-tunnel",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "http://127.0.0.1:29435",
+        "-D",
+        "-",
+        "-w",
+        "%{http_code} %{num_connects} %{scheme} %{proxy_used} %{http_connect} %{size_header}\n",
+        "ftp://h.test:29435/dir/b.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-active-unknown",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-P",
+        "none..invalid",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

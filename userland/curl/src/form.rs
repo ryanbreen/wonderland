@@ -73,6 +73,11 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         boundary: boundary()?,
         body: Vec::new(),
     }];
+    // The parts of another kind of body than a form are no fields of one.
+    let mut kinds = opts.headers.iter().map(|row| split(row, b':'));
+    let kind = kinds.find(|row| row.0.eq_ignore_ascii_case(b"Content-Type"));
+    let kind = kind.map(|(_, value)| split(value, b';').0.trim_ascii());
+    let other = kind.is_some_and(|kind| !kind.eq_ignore_ascii_case(b"multipart/form-data"));
     let mut quoted = false;
     // The first part that wants the standard input gets all of it.
     let mut typed = opts.typed.as_deref();
@@ -85,7 +90,7 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         let raw = given.value.unwrap_or_default();
         let (name, content) = split(raw, b'=');
         let inner = levels.len() > 1;
-        let mut head = if inner || mail {
+        let mut head = if inner || mail || other {
             b"attachment".to_vec()
         } else {
             b"form-data".to_vec()

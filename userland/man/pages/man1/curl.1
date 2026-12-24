@@ -116,7 +116,8 @@ sign, add it as it is.
 .B \-H, \-\-header FIELD
 Add a header or replace a default. Use a name followed by a colon
 to omit that field. End the name with a semicolon to send an empty value. An argument starting with @ reads lines from a file.
-The client controls body framing.
+A body whose length is not known goes out in chunks, unless there is a Transfer\-Encoding
+field here: one with chunked in it always gives chunks, and any other never does.
 .TP
 .B \-d, \-\-data DATA, \-\-data\-ascii DATA
 Send form data with POST. Join repeated parts with an ampersand.
@@ -142,7 +143,9 @@ semicolon in double quotes. Any of these can follow: ;type=MEDIA/TYPE,
 7bit, base64, or quoted\-printable. The fields between =( and =) form one part
 of their own, whose type is multipart/mixed unless ;type= says otherwise. The
 second option sends its value as it is, so use it for text that you did not
-write.
+write. When a Content\-Type field of
+.B \-H
+names another type than multipart/form\-data, the parts are attachments and not fields of a form.
 .TP
 .B \-\-form\-escape
 Escape quotation marks in the names of a form with backslashes, not as %22.
@@ -159,7 +162,11 @@ A URL that ends in a slash gets the name of the file.
 The name can be a pattern, as in {one,two}. A dot sends standard input too.
 .TP
 .B \-\-crlf
-End each line of an upload with a carriage return and a line feed.
+End each line of an upload with a carriage return and a line feed. This counts for the data of
+.B \-d
+and
+.B \-F
+too, and it means nothing to telnet. Over HTTP/1.1, such a body goes out in chunks.
 .TP
 .B \-\-expect100\-timeout SECONDS
 Wait this long (default 1) for the server to agree to a body before sending it.
@@ -169,7 +176,8 @@ A body of more than a megabyte asks first, and so does one with an
 .B \-A, \-\-user\-agent STRING, \-e, \-\-referer URL, \-r, \-\-range RANGE
 Set the user agent, referring URL, or byte range. After ;auto, the referring URL
 follows the redirects. Over FTP, a range that ends beyond the file gives what
-there is, and one that starts beyond it ends with status 36.
+there is, and one that starts beyond it ends with status 36. A range counts for the text of a
+listing too.
 .TP
 .B \-b, \-\-cookie DATA|FILE
 Send the cookies in DATA, as in "a=1; b=2". Without an equals sign the
@@ -184,7 +192,11 @@ sends and keeps none.
 Keep the cookies that replies set, and write them to FILE at the end. A dash
 selects standard output. A cookie returns only to the host or domain and the path it is for, and a
 Secure one only over HTTPS or to this machine. No site can set a cookie for a common shared suffix such as co.uk, but
-there is no full list of those.
+there is no full list of those. Like the files of
+.B \-\-hsts
+and
+.BR \-\-alt\-svc ,
+FILE stays as it is when nothing asked a web server.
 .TP
 .B \-j, \-\-junk\-session\-cookies
 Leave out the cookies in the file of
@@ -213,7 +225,8 @@ Write the body as it arrives, with its chunks and its compression.
 .TP
 .B \-\-ignore\-content\-length
 Read until the server closes the connection, whatever length it names. A reply
-that never has a body, as with status 204 or 304, ends at once.
+that never has a body, as with status 204 or 304, ends at once. Over FTP, do not ask for the size
+of the file.
 .TP
 .B \-\-max\-filesize SIZE
 End with status 63 before or while fetching anything larger, over any protocol.
@@ -307,10 +320,21 @@ Send requests through a proxy, on port 1080 unless the argument says otherwise,
 or 443 for an HTTPS proxy. SCHEME is http (the default), https for TLS to the
 proxy, socks4, socks4a, socks5, or socks5h. HTTPS goes through a CONNECT tunnel
 of an HTTP proxy, so the proxy sees only the name of the server. The second
-option asks for that tunnel with HTTP/1.0. FTP and TFTP cannot use a proxy.
+option asks for that tunnel with HTTP/1.0.
 .IP
-Without this option, the variables http_proxy, https_proxy, HTTPS_PROXY,
-all_proxy, and ALL_PROXY name the proxy. An empty argument turns them off.
+An HTTP proxy reads an ftp:// URL too, and answers in HTTP: it gets the login of the URL and the
+method that an http:// URL would have, with no cookies, and none of its redirects count. With
+.B \-p
+or a match of
+.BR \-\-connect\-to ,
+and for ftps, the commands and the data go through tunnels instead. So they do with a SOCKS proxy.
+With
+.BR \-P ,
+the server still connects to this machine past any proxy. TFTP can use no proxy.
+.IP
+Without this option, the variables http_proxy, https_proxy, HTTPS_PROXY, ftp_proxy, FTP_PROXY,
+and so on for the other protocols, and then all_proxy and ALL_PROXY name the proxy. An empty argument
+turns them off.
 .TP
 .B \-p, \-\-proxytunnel, \-\-suppress\-connect\-headers
 Use a tunnel for HTTP too, or leave the reply that opened a tunnel out of what
@@ -334,7 +358,7 @@ and
 come first, in this order.
 .TP
 .B \-\-proxy\-header FIELD
-Add a header for the proxy alone. A Proxy-Authorization field from
+Add a header for the proxy alone, but not for one that reads an ftp:// URL. A Proxy-Authorization field from
 .B \-H
 reaches only a proxy for HTTP, never the server at the end of a tunnel.
 .TP
@@ -360,15 +384,19 @@ at a server.
 .TP
 .B \-\-haproxy\-protocol, \-\-haproxy\-clientip ADDRESS
 Start each connection with a PROXY line of version 1, which names this side, or
-ADDRESS, as the client.
+ADDRESS, as the client. This counts for every protocol over TCP, and for the data connections of
+FTP too.
 .TP
-.B \-\-socks4, \-\-socks4a, \-\-socks5, \-\-socks5\-hostname [USER:PASSWORD@]HOST[:PORT], \-\-socks5\-basic
+.B \-\-socks4, \-\-socks4a, \-\-socks5, \-\-socks5\-hostname [USER:PASSWORD@]HOST[:PORT], \-\-socks5\-basic, \-\-socks5\-gssapi
 Send requests through a SOCKS proxy, as
 .B \-x
 does with a scheme. With the second and the fourth, the proxy looks up the name
-of the server, so that this machine asks no name server about it. The last
-insists on a login with a name and a password, which a proxy sees in clear text.
-GSSAPI is unsupported. A proxy that refuses the login or the connection ends the
+of the server, so that this machine asks no name server about it.
+.B \-\-socks5\-basic
+is the usual login with a name and a password, which a proxy that asks for one sees in clear text.
+With
+.B \-\-socks5\-gssapi
+instead, the proxy gets no password, but this curl cannot log in with GSSAPI. A proxy that refuses the login or the connection ends the
 transfer with status 97.
 .TP
 .B \-\-preproxy [SCHEME://]HOST[:PORT]
@@ -721,7 +749,9 @@ List only the names in a directory.
 Add an upload to the end of the file on the server.
 .TP
 .B \-B, \-\-use\-ascii
-Transfer text, with the line ends of this machine. This works for TFTP too.
+Transfer text, with the line ends of this machine. This works for TFTP too. For the web and for
+mail, this is
+.BR \-\-crlf .
 .TP
 .B \-Q, \-\-quote COMMAND
 Send COMMAND before the transfer. After a dash, send it afterward. After a plus
@@ -736,13 +766,16 @@ Make the directories of an upload that the server does not have.
 .TP
 .B \-P, \-\-ftp\-port ADDRESS, \-\-ftp\-pasv
 Let the server connect to ADDRESS of this machine for the data, or to the address
-of the control connection for a dash. The second option goes back to connecting
-to the server.
+of the control connection for a dash. ADDRESS can be an IP address, a name, or an interface. After
+it, :N\-M gives a range of ports to choose from, and an IPv6 address needs brackets then. As in the
+original, one port alone counts for nothing. An address that this machine does not have goes to the
+server as it is, which helps behind a router. Status 6 is for a name that is unknown, and 2 for a range without a free
+port. The second option goes back to connecting to the server.
 .TP
-.B \-\-disable\-epsv, \-\-disable\-eprt, \-\-ftp\-skip\-pasv\-ip, \-\-ftp\-pret
-Do not use EPSV, or EPRT. Connect to the address of the server, whatever address
-its PASV reply names, which is what this curl does without the option too. Send
-PRET before PASV.
+.B \-\-disable\-epsv, \-\-disable\-eprt, \-\-no\-ftp\-skip\-pasv\-ip, \-\-ftp\-skip\-pasv\-ip, \-\-ftp\-pret
+Do not use EPSV, or EPRT. Connect to the address that the PASV reply names, which lets the
+server choose any machine, or else to the server itself, as usual. Send
+PRET before PASV. When the port in the reply to EPSV cannot be reached, PASV gets its turn.
 .TP
 .B \-\-ftp\-account TEXT, \-\-ftp\-alternative\-to\-user COMMAND
 Answer a request for an account, or send COMMAND when the server refuses the name
@@ -765,6 +798,10 @@ one goes on in the clear, and keeps TLS for the data. Until the server ends TLS,
 waits, for as long as \-m lets it.
 .sp
 \-\-ssl, \-\-ssl\-reqd, and \-\-ftp\-ssl\-control count for mail too.
+.TP
+.B \-\-krb LEVEL
+Log in with GSSAPI alone. The command cannot do that, so it ends with status 8 before it sends a
+password, and as the original does when the server refuses.
 .SH MAIL
 A URL of smtp or smtps names the server that takes a mail, and its path is the
 name that this machine gives itself there. Without a path that is the name of
@@ -814,9 +851,14 @@ overrides it, before or after it. A server that says more than its go-ahead
 before TLS starts ends the transfer. A later mail with the same login can go over
 a connection that has TLS, even if it does not ask for TLS.
 .PP
-With a login, the command takes the first of EXTERNAL, DIGEST\-MD5, CRAM\-MD5,
+With a login, the command takes the first of EXTERNAL, DIGEST\-MD5, CRAM\-MD5, NTLM,
 PLAIN, and LOGIN that the server offers, or OAUTHBEARER or XOAUTH2 with
 .BR \-\-oauth2\-bearer .
+.BR \-\-digest ,
+.BR \-\-ntlm ,
+and
+.B \-\-basic
+with one of them leave only DIGEST\-MD5, NTLM, or PLAIN and LOGIN.
 EXTERNAL needs a URL or an option that asks for it, and no password. PLAIN and
 LOGIN show the password to anyone on the way when there is no TLS.
 .TP
@@ -826,6 +868,9 @@ smtp://user;AUTH=PLAIN@host.
 .TP
 .B \-\-sasl\-ir
 Start the login in the first command instead of waiting for the server to ask.
+.TP
+.B \-\-service\-name NAME
+Ask for the login to this service in DIGEST\-MD5 (default smtp, imap, or pop).
 .TP
 .B \-\-sasl\-authzid NAME
 Act as another user, which PLAIN can ask for.
@@ -1197,7 +1242,7 @@ server says that it did not take it. No option turns this off. A run of curl wit
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
-A login to a mail server cannot use NTLM or GSSAPI. SCRAM is not there either, as
+A login to a mail server cannot use GSSAPI. SCRAM is not there either, as
 in Debian's build of the original. The command refuses an address with a control
 character in it, and a line of the server that is longer than 64 KiB. It takes the
 words of a server in small letters too, and it waits two minutes for each reply.
@@ -1291,13 +1336,13 @@ Change nothing.
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
+.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
 Change nothing.
 .TP
 .B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
 Change nothing.
 .TP
-.B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
+.B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,

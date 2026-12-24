@@ -1,11 +1,17 @@
 //! Logins over SASL (RFC 4422) for the mail protocols: which mechanism to use,
 //! and what it says. Debian's curl has no SCRAM, so this one has none either.
-use super::{split, talk, trace, transfer::Try, Error, Result};
+use super::{
+    door::{self, Way, Ways},
+    split, talk, trace,
+    transfer::Try,
+    Error, Result,
+};
 use bu_http::{
     auth::{base64, unbase64},
     url::{decode, Url},
 };
 use bu_mac::{digest, hex, hmac};
+use bu_ntlm::Challenge;
 
 const DENIED: Error = (67, "Login denied");
 /// The mechanisms that the reference knows, the best first. EXTERNAL counts
@@ -58,7 +64,7 @@ pub(crate) struct Login {
     any: bool,
     host: String,
     port: u16,
-    service: &'static str,
+    service: String,
 }
 
 /// The login of a URL without the options after a ";" in it, and those.
@@ -103,23 +109,41 @@ impl Login {
         // leads to a server that does not get it.
         let token = opts.get("oauth2-bearer");
         let bearer = token.filter(|_| this.trusted()).map(<[u8]>::to_vec);
-        let usual: Vec<_> = if token.is_some() {
+        let all: Vec<_> = if token.is_some() {
             BEARERS.to_vec()
         } else {
             NAMES[1..].to_vec()
+        };
+        // An option such as --digest leaves only its own mechanisms, and none
+        // of the logins of the protocol. --basic alone is the default.
+        let ways = Ways::server(opts);
+        let few = token.is_none() && !opts.has("anyauth") && ways.only() != Some(Way::Basic);
+        let chosen = |name: &&str| {
+            ways.has(match *name {
+                "DIGEST-MD5" => Way::Digest,
+                "NTLM" => Way::Ntlm,
+                "PLAIN" | "LOGIN" => Way::Basic,
+                _ => return false,
+            })
+        };
+        let usual = match few {
+            true => all.iter().copied().filter(chosen).collect(),
+            false => all.clone(),
         };
         let mut login = Self {
             user,
             password,
             given,
-            any: token.is_none(),
+            any: token.is_none() && !few,
             bearer,
             other: opts.get("sasl-authzid").unwrap_or_default().to_vec(),
-            allowed: usual.clone(),
+            allowed: usual,
             own: None,
             host: String::from_utf8_lossy(&url.host).into_owned(),
             port: url.port,
-            service,
+            service: opts
+                .get("service-name")
+                .map_or(service.into(), |own| String::from_utf8_lossy(own).into()),
         };
         let text = opts.get("login-options").or(options).unwrap_or_default();
         let mut first = true;
@@ -140,7 +164,7 @@ impl Login {
             }
             match known(value) {
                 _ if value == b"*" => {
-                    login.allowed.extend(&usual);
+                    login.allowed.extend(&all);
                     login.any = token.is_none();
                 }
                 Some(name) => login.allowed.push(name),
@@ -209,7 +233,7 @@ impl Login {
     fn lacks(&self, name: &str) -> Option<&'static str> {
         match name {
             "EXTERNAL" if !self.password.is_empty() => Some("auth NAME not chosen with password"),
-            "GSSAPI" | "NTLM" | "SCRAM-SHA-1" | "SCRAM-SHA-256" => Some("NAME not builtin"),
+            "GSSAPI" | "SCRAM-SHA-1" | "SCRAM-SHA-256" => Some("NAME not builtin"),
             name if BEARERS.contains(&name) && self.bearer.is_none() => {
                 Some("NAME is missing CURLOPT_XOAUTH2_BEARER")
             }
@@ -237,9 +261,13 @@ impl Login {
                 let place = format!(",\x01host={}\x01port={}\x01", self.host, self.port);
                 [&out, place.as_bytes(), b"auth=Bearer ", bearer, b"\x01\x01"].concat()
             }
+            "NTLM" => bu_ntlm::negotiate(&self.who()),
             "XOAUTH2" => [b"user=", user, b"\x01auth=Bearer ", bearer, b"\x01\x01"].concat(),
             _ => return None,
         })
+    }
+    fn who(&self) -> bu_ntlm::Login<'_> {
+        bu_ntlm::Login::new(&self.user, &self.password)
     }
     /// Try one mechanism. The result is false if this side gave it up.
     fn attempt(
@@ -284,14 +312,22 @@ impl Login {
             turn = channel.answer(&answer)?;
         }
         // Some mechanisms say a second thing.
-        let second = match name {
-            "LOGIN" => Some(base64(&self.password)),
-            "DIGEST-MD5" => Some(Vec::new()),
-            _ => None,
-        };
-        if let Some(second) = second {
-            let Turn::More(_) = turn else {
+        if matches!(name, "LOGIN" | "DIGEST-MD5" | "NTLM") {
+            let Turn::More(text) = &turn else {
                 return Err(DENIED);
+            };
+            let second = match name {
+                "LOGIN" => base64(&self.password),
+                "NTLM" => {
+                    let challenge = unbase64(text.trim_ascii());
+                    let challenge = challenge.map(|text| Challenge::read(&text));
+                    let Some(Ok(challenge)) = challenge else {
+                        channel.answer(b"*")?;
+                        return Ok(false);
+                    };
+                    base64(&door::answer(&challenge, &self.who())?)
+                }
+                _ => Vec::new(),
             };
             turn = channel.answer(&second)?;
         }
@@ -365,7 +401,7 @@ impl Login {
                 b"\",cnonce=\"",
                 own,
                 b"\",nc=\"00000001\",digest-uri=\"",
-                uri.as_bytes(),
+                &quoted(uri.as_bytes()),
                 b"\",response=",
                 response.as_bytes(),
                 b",qop=auth",
@@ -426,7 +462,7 @@ mod tests {
             any: true,
             host: host.into(),
             port: 0,
-            service,
+            service: service.into(),
         }
     }
     /// The examples of RFC 2195 section 2 and of RFC 2831 section 4.

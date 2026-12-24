@@ -118,6 +118,30 @@ pub(crate) fn other(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8
         false => unasked(opts, url),
     }
 }
+/// The login of `other` for HTTP.
+pub(crate) fn strange(opts: &Options, url: &Url) -> Result<Option<Login>> {
+    made(other(opts, url)?)
+}
+/// A login as a URL has it.
+pub(crate) fn written(login: &Login) -> Vec<u8> {
+    let coded = |text: &[u8]| {
+        let mut out = Vec::new();
+        for &byte in text {
+            match byte {
+                b'-' | b'.' | b'_' | b'~' => out.push(byte),
+                _ if byte.is_ascii_alphanumeric() => out.push(byte),
+                _ => out.extend(format!("%{byte:02x}").bytes()),
+            }
+        }
+        out
+    };
+    let mut out = coded(&login.user);
+    if !login.password.is_empty() {
+        out.push(b':');
+        out.extend(coded(&login.password));
+    }
+    out
+}
 fn made(found: Option<(Vec<u8>, Vec<u8>)>) -> Result<Option<Login>> {
     let Some((user, secret)) = found else {
         return Ok(None);

@@ -15,7 +15,7 @@ pub(crate) enum Way {
     Socks4 { names: bool },
     Socks5 { names: bool },
 }
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Proxy {
     pub(crate) way: Way,
     pub(crate) host: Vec<u8>,
@@ -44,7 +44,7 @@ impl Proxy {
 
 /// The proxies on the way to a server, and whether the HTTP one passes the
 /// connection on without reading it.
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct Path {
     pub(crate) proxies: Vec<Proxy>,
     pub(crate) tunneled: bool,
@@ -77,15 +77,14 @@ const PROXIES: [(&str, Way); 6] = [
 /// The proxies for a URL: those of the options, or of the environment, unless
 /// a list exempts it.
 pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
-    route(opts, url, None)
+    route(opts, url, (url.scheme == Scheme::Ftp).then_some("ftp"))
 }
-/// The proxies for a protocol that is neither HTTP nor FTP. An HTTP proxy
-/// passes the connection on.
+/// The proxies for a protocol other than HTTP. An HTTP proxy passes the
+/// connection on, except that it can read what it is to do for ftp.
 pub(crate) fn through(opts: &Options, url: &Url, name: &str) -> Result<Path> {
     route(opts, url, Some(name))
 }
 fn route(opts: &Options, url: &Url, name: Option<&str>) -> Result<Path> {
-    let ftp = url.scheme == Scheme::Ftp && name.is_none();
     // Whoever listens on a Unix socket stands for the proxies too.
     if opts.has("unix-socket") || opts.has("abstract-unix-socket") {
         return Ok(Path::default());
@@ -96,10 +95,6 @@ fn route(opts: &Options, url: &Url, name: Option<&str>) -> Result<Path> {
         Some((opts.get(name)?.to_vec(), way))
     });
     let first = opts.get("preproxy").filter(|raw| !raw.is_empty());
-    let own = given.is_some() || first.is_some();
-    if ftp && !own {
-        return Ok(Path::default());
-    }
     // A web server's CGI program gets a request's Proxy field as HTTP_PROXY,
     // so only the small spelling counts for http.
     let last = given.or_else(|| {
@@ -122,9 +117,6 @@ fn route(opts: &Options, url: &Url, name: Option<&str>) -> Result<Path> {
     if exempt.is_some_and(|list| matches(&list, &url.host)) {
         return Ok(Path::default());
     }
-    if ftp {
-        return Err((1, "FTP and TFTP through a proxy are unsupported"));
-    }
     let mut proxies = Vec::new();
     if let Some(raw) = first {
         let proxy = proxy(raw, Way::Http, None)?;
@@ -140,9 +132,15 @@ fn route(opts: &Options, url: &Url, name: Option<&str>) -> Result<Path> {
         last.waits = Ways::proxy(opts).only() != Some(door::Way::Basic);
         proxies.push(last);
     }
+    // A proxy that reads an address of FTP could not go to another place.
+    let reads = match name {
+        Some("ftp") => chosen(opts, url)?.is_none(),
+        Some(_) => false,
+        None => url.scheme != Scheme::Https,
+    };
     Ok(Path {
         proxies,
-        tunneled: url.scheme == Scheme::Https || opts.has("proxytunnel") || name.is_some(),
+        tunneled: !reads || opts.has("proxytunnel"),
         instead: None,
     })
 }
@@ -373,5 +371,28 @@ fn proxies() {
     for (raw, port) in [("https://h", 443), ("HTTPS://h:1", 1)] {
         let proxy = proxy(raw.as_bytes(), Way::Http, None).ok().unwrap();
         assert!(proxy.secure && proxy.way == Way::Http && proxy.port == port);
+    }
+}
+#[test]
+fn a_proxy_can_read_an_address_of_ftp() {
+    let path = |args: &[&str], url: &str, name: &str| {
+        let Ok(url) = Url::parse(url.as_bytes()) else {
+            panic!("{url}")
+        };
+        let opts = super::options::sample(&[&["-x", "h"], args].concat());
+        let Ok(path) = through(&opts, &url, name) else {
+            panic!("{args:?}")
+        };
+        path.reader().is_some()
+    };
+    let to = "a.test:21:b.test:21";
+    for (args, name, reads) in [
+        (&[][..], "ftp", true),
+        (&["-p"], "ftp", false),
+        (&["--connect-to", to], "ftp", false),
+        (&[], "ftps", false),
+        (&[], "smtp", false),
+    ] {
+        assert_eq!(path(args, "ftp://a.test/f", name), reads, "{args:?} {name}");
     }
 }

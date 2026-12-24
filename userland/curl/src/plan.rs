@@ -14,9 +14,15 @@ use super::{
 use std::{
     collections::VecDeque,
     io::Write,
-    sync::{atomic::Ordering::Relaxed, Arc, Mutex, OnceLock, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc, Mutex, OnceLock, PoisonError,
+    },
     time::{Duration, Instant},
 };
+
+/// The file of -D.
+pub(crate) type Dump = Mutex<Option<Box<dyn Write + Send>>>;
 
 /// What the transfers of one operation have in common.
 pub(crate) struct Plan {
@@ -24,11 +30,13 @@ pub(crate) struct Plan {
     data: Option<Payload>,
     forms: Forms,
     pub(crate) since: Option<Since>,
-    /// The file of -D.
-    pub(crate) dump: Mutex<Option<Box<dyn Write + Send>>>,
+    pub(crate) dump: Dump,
     urls: Vec<Address>,
     outputs: Vec<Output>,
     uploads: Vec<Text>,
+    /// Whether a transfer went to the web, so that the files of -c, --hsts, and
+    /// --alt-svc have something to say.
+    pub(crate) web: AtomicBool,
 }
 
 /// The form of -F as the web takes it, and as a mail. A URL that needs one of
@@ -177,6 +185,7 @@ impl Plan {
             urls,
             outputs,
             uploads,
+            web: AtomicBool::new(false),
         })
     }
 }
@@ -316,7 +325,7 @@ fn all(operations: Vec<Operation>, shared: &Shared) -> u8 {
     } else {
         in_turn(&mut jobs, wait, early)
     };
-    for plan in &jobs.plans {
+    for plan in jobs.plans.iter().filter(|plan| plan.web.load(Relaxed)) {
         shared.save(&plan.opts);
     }
     if shared.skipped.load(Relaxed) && !shared.began.load(Relaxed) && code == 0 {

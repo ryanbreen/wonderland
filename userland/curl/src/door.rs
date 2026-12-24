@@ -69,6 +69,29 @@ impl Ways {
     }
 }
 
+/// The last message of NTLM.
+pub(crate) fn answer(challenge: &Challenge, who: &bu_ntlm::Login) -> Result<Vec<u8>> {
+    let mut own = [0; 8];
+    if bu_sys::random_bytes(&mut own).ok() != Some(own.len()) {
+        return Err(BAD);
+    }
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let time = bu_ntlm::time(now.map_or(0, |now| now.as_secs()));
+    let proof = bu_ntlm::prove(challenge, who, own, time);
+    let text = bu_ntlm::authenticate(challenge, who, &proof, b"WORKSTATION");
+    // The reference makes its answer in this much memory, and fails when
+    // there is more to say.
+    const MOST: usize = 1024;
+    const HEAD: usize = 64;
+    if HEAD + proof.lm.len() + proof.nt.len() > MOST {
+        return Err((27, "Out of memory"));
+    }
+    if text.len() >= MOST {
+        return Err((27, "user + domain + hostname too big"));
+    }
+    Ok(text)
+}
+
 /// How far NTLM is on one connection, which it logs in as a whole.
 #[derive(Default)]
 enum Step {
@@ -92,24 +115,7 @@ impl Handshake {
             let known = matches!(self.0, Step::Known | Step::Answered);
             return Ok((!known).then(|| bu_ntlm::negotiate(&who)));
         };
-        let mut own = [0; 8];
-        if bu_sys::random_bytes(&mut own).ok() != Some(own.len()) {
-            return Err(BAD);
-        }
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        let time = bu_ntlm::time(now.map_or(0, |now| now.as_secs()));
-        let proof = bu_ntlm::prove(challenge, &who, own, time);
-        let text = bu_ntlm::authenticate(challenge, &who, &proof, b"WORKSTATION");
-        // The reference makes its answer in this much memory, and fails when
-        // there is more to say.
-        const MOST: usize = 1024;
-        const HEAD: usize = 64;
-        if HEAD + proof.lm.len() + proof.nt.len() > MOST {
-            return Err((27, "Out of memory"));
-        }
-        if text.len() >= MOST {
-            return Err((27, "user + domain + hostname too big"));
-        }
+        let text = answer(challenge, &who)?;
         self.0 = Step::Answered;
         Ok(Some(text))
     }

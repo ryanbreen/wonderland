@@ -318,6 +318,8 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     };
     sample(place(offset), Depth::Set, false);
     let body = upload.as_ref().or(body);
+    let own = body.and_then(|body| converted(job, body, offset.unwrap_or(0)));
+    let body = own.as_ref().or(body);
     if let Some(board) = board {
         meter::join(board);
     }
@@ -488,10 +490,8 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
     }
     let mut upload = None;
     if let Some(name) = &job.upload {
-        // A conversation takes standard input as it comes, and every byte of a
-        // file as it is.
-        let talks = telnet::talks(opts, &job.url);
-        let live = talks && telnet::typed(name);
+        // A conversation takes standard input as it comes.
+        let live = telnet::talks(opts, &job.url) && telnet::typed(name);
         let bytes = if live { Ok(Vec::new()) } else { read(name) };
         let Ok(bytes) = bytes else {
             let name = String::from_utf8_lossy(name);
@@ -500,15 +500,10 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
             return Err(UNREAD);
         };
         let typed = matches!(&name[..], b"-" | b".");
-        let bytes = if opts.has("crlf") && !talks {
-            lines(&bytes)
-        } else {
-            bytes
-        };
         upload = Some(Payload {
             bytes,
             kind: None,
-            sized: !typed && !opts.has("crlf"),
+            sized: !typed,
             asks: typed,
         });
     }
@@ -533,8 +528,38 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
         && sink.name.as_ref().and_then(begins) == Some(true);
     Ok(Ready::Go(upload, sink))
 }
+/// What --crlf and -B make of a body, or None if it goes out as it is. FTP and
+/// TFTP have a way of their own for -B, and telnet takes every byte.
+fn converted(job: &Job, body: &Payload, place: u64) -> Option<Payload> {
+    let opts = &job.plan.opts;
+    let text = opts.has("crlf");
+    let scheme = Parts::read(Some(opts), &job.url).scheme;
+    let web = [&b"http"[..], b"https", b"imap", b"imaps", b"smtp", b"smtps"];
+    // A proxy that reads an address of FTP gets a request of HTTP for it.
+    let read = || {
+        let (_, url) = address::read(opts, &job.url).ok()?;
+        Some(route::path(opts, &url).ok()?.reader().is_some())
+    };
+    let read = scheme == b"ftp" && read() == Some(true);
+    let converts = if read || web.contains(&&scheme[..]) {
+        text || opts.has("use-ascii")
+    } else {
+        text && job.upload.is_some() && scheme != b"telnet"
+    };
+    if !converts || body.bytes.is_empty() {
+        return None;
+    }
+    // -C counts the bytes of the file.
+    let (before, rest) = body.bytes.split_at(body.bytes.len().min(place as usize));
+    Some(Payload {
+        bytes: [before, &lines(rest)].concat(),
+        kind: body.kind.clone(),
+        sized: false,
+        asks: body.asks,
+    })
+}
 /// Every end of a line as CR LF.
-pub(crate) fn lines(text: &[u8]) -> Vec<u8> {
+fn lines(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for (at, &byte) in text.iter().enumerate() {
         if byte == b'\n' && (at == 0 || text[at - 1] != b'\r') {
@@ -697,6 +722,17 @@ fn offered_by(headers: &[u8]) -> usize {
     });
     line.map_or(0, <[u8]>::len)
 }
+/// Whether a server says that a file has no more than its first part, which is
+/// already here.
+fn complete(reply: &Response, offset: u64) -> bool {
+    match (reply.status, reply.header(b"Content-Range")) {
+        // Another length means another file (RFC 9110 section 15.5.17).
+        (416, Some(_)) => check_range(reply, offset).is_ok(),
+        (416, None) => true,
+        // All of it comes again, or an error of the same length.
+        _ => reply.status != 206 && reply.length() == Some(offset),
+    }
+}
 fn check_range(reply: &Response, offset: u64) -> Result<()> {
     let mut fields = reply.headers(b"Content-Range");
     let (unit, span) = split(fields.next().ok_or(RANGE)?, b' ');
@@ -792,12 +828,16 @@ impl Try<'_, '_> {
             self.login(&url)?;
         }
         match known {
-            "http" | "https" => self.http(&parts, url),
+            "http" | "https" => {
+                self.job.plan.web.store(true, Relaxed);
+                self.http(&parts, url)
+            }
             _ => self.other(known, &url),
         }
     }
     /// Transfer with a protocol that is not HTTP.
     fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
+        let opts = self.opts;
         // A server that cannot begin in the middle sends all of it. FTP can, and
         // the other two hold a conversation, which has no start to leave out.
         let whole = !matches!(name, "ftp" | "ftps" | "telnet" | "ws" | "wss");
@@ -810,7 +850,11 @@ impl Try<'_, '_> {
             "gopher" | "gophers" => gopher::gopher(self, url, name),
             "telnet" => telnet::telnet(self, url),
             "tftp" => ftp::tftp(self, url),
-            "ftp" | "ftps" => ftp::ftp(self, url),
+            "ftp" if route::path(opts, url)?.reader().is_some() => {
+                let parts = Parts::read(Some(opts), &self.info.effective);
+                self.http(&parts, url.clone())
+            }
+            "ftp" | "ftps" => ftp::ftp(self, url, name),
             "imap" | "imaps" => imap::imap(self, url, name),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
             "ws" | "wss" => ws::ws(self, url, name),
@@ -856,8 +900,11 @@ impl Try<'_, '_> {
         true
     }
 
+    /// Transfer with HTTP. That is also how a proxy gets a request for ftp, and
+    /// then nothing here is about the web: no cookies, and no redirects.
     fn http(&mut self, parts: &Parts, mut url: Url) -> Result<()> {
         let opts = self.opts;
+        let web = url.scheme != Scheme::Ftp;
         if self.secured(&mut url) {
             let shown = [b"https://", &url.authority[..], &url.target].concat();
             let shown = String::from_utf8_lossy(&shown).into_owned();
@@ -867,7 +914,7 @@ impl Try<'_, '_> {
             self.info.effective = shown.into_bytes();
         }
         let origin = url.clone();
-        let mut trusted = true;
+        let mut trusted = self.trusted();
         let head = opts.has("head");
         let include = head || opts.has("include");
         // The requests after the first one, whether a redirect or a login
@@ -877,7 +924,13 @@ impl Try<'_, '_> {
             Some(b"-1") => u64::MAX,
             Some(_) => opts.number("max-redirs").unwrap_or(0),
         };
-        let login = login::login(opts, &origin)?;
+        let login = match self.away {
+            true => login::strange(opts, &origin)?,
+            false => login::login(opts, &origin)?,
+        };
+        if !web {
+            url.login = login.as_ref().map(login::written);
+        }
         let bearer = opts.has("oauth2-bearer");
         // A signature takes the place of every login.
         let signs = opts.has("aws-sigv4");
@@ -887,13 +940,16 @@ impl Try<'_, '_> {
         let mut door = Door::server(opts, &origin, asked(&known));
         // The login of a proxy that has to ask.
         let mut gate: Option<Door> = None;
-        let mut speech = Speech::read(opts);
+        let mut speech = match web {
+            true => Speech::read(opts),
+            false => Speech::One,
+        };
         let mut refusals = 0;
         // The kept connections that ended without a reply.
         let mut deaths = 0;
         let mut asks = true;
         let mut moves = false;
-        let since = self.job.plan.since;
+        let since = self.job.plan.since.filter(|_| web);
         let tag = request::tag(opts);
         let offset = match self.sink.how {
             How::Resume(offset) => offset,
@@ -925,7 +981,10 @@ impl Try<'_, '_> {
                 return Err(STOPPED);
             }
             self.info.url = Some(url.clone());
-            self.info.scheme = Some(address::word(url.scheme));
+            self.info.scheme = Some(match web {
+                true => address::word(url.scheme),
+                false => "http",
+            });
             let verb = opts.get("request").unwrap_or(if head {
                 b"HEAD"
             } else if put {
@@ -1013,7 +1072,8 @@ impl Try<'_, '_> {
             }
             let cookies = {
                 let jar = held(&self.shared.jar);
-                let jar = jar.as_ref().filter(|_| store::keeps_cookies(opts));
+                let jar = jar.as_ref();
+                let jar = jar.filter(|_| web && store::keeps_cookies(opts));
                 jar.and_then(|jar| jar.field(&url, now()))
             };
             let tunneled = line.place.path.tunneled && !line.place.path.proxies.is_empty();
@@ -1144,7 +1204,7 @@ impl Try<'_, '_> {
                     .and_then(|()| file.write_all(&headers));
                 written.and_then(|()| file.flush()).map_err(|_| FULL)?;
             }
-            let follows = opts.has("location") || opts.has("location-trusted");
+            let follows = web && (opts.has("location") || opts.has("location-trusted"));
             let moved = matches!(status, 301 | 302 | 303 | 307 | 308);
             let location = reply.header(b"location").filter(|_| moved);
             let next = location.map(|location| url.resolve(&address::plain(location)));
@@ -1300,26 +1360,26 @@ impl Try<'_, '_> {
                 let text = format!("The requested URL returned error: {status}");
                 Err(message(22, text))
             };
-            if offset > 0 && !put && status == 416 && check_range(&reply, offset).is_ok() {
-                // The requested range starts at EOF. Discard any error body.
-                return self.sink.same();
-            }
-            if status >= 400 && opts.has("fail") {
+            let begun = offset > 0 && !put && !head;
+            let here = begun && complete(&reply, offset);
+            if status >= 400 && opts.has("fail") && !(here && status == 416) {
                 return http_error();
             }
-            let begun = offset > 0 && !put && !head;
             let offered = reply.disposition().filter(|_| self.sink.waits);
             if begun && offered.is_some() {
                 // The first part is not in a file that only gets its name now.
                 return Err(output::refused(offered_by(&headers)));
             }
-            if begun && status == 200 && reply.length() == Some(offset) {
-                // The server sends all of it again, and all of it is here.
+            if here {
+                self.sink.same()?;
                 trace::info("The entire document is already downloaded");
                 self.info.expected = None;
                 line.leave(false, self.pool);
                 self.sink.finish()?;
-                return Ok(());
+                return match status >= 400 && opts.has("fail-with-body") {
+                    true => http_error(),
+                    false => Ok(()),
+                };
             }
             if begun {
                 check_range(&reply, offset)?;

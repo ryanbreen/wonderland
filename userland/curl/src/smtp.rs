@@ -294,7 +294,7 @@ fn send(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
     // The size is that of the file. The dots that the mail needs and the ends
     // of lines from --crlf do not count.
     let size = if !this.put {
-        Some(body.bytes.len() as u64).filter(|_| body.sized && !opts.has("crlf"))
+        Some(body.bytes.len() as u64).filter(|_| body.sized)
     } else {
         let name = this.job.upload.as_deref().unwrap_or_default();
         let name = Some(name).filter(|name| !matches!(name, [b'-'] | [b'.']));
@@ -335,9 +335,7 @@ fn send(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
     if answer != 354 {
         return Err(failed(55, format!("DATA failed: {answer}")));
     }
-    // A form keeps the ends of its lines until now.
-    let converted = (!this.put && opts.has("crlf")).then(|| super::transfer::lines(&body.bytes));
-    let bytes = converted.as_deref().unwrap_or(&body.bytes);
+    let bytes = &body.bytes;
     let mut text = stuffed(bytes);
     let known = size.is_some() || body.sized;
     let end: &[u8] = if text.is_empty() || text.ends_with(b"\r\n") {

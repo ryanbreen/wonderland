@@ -456,7 +456,11 @@ pub(crate) fn announce(opts: &Options) {
 }
 /// The line of --haproxy-protocol, which tells the server who asks. It is
 /// version 1 of the PROXY protocol.
-pub(crate) fn introduce(opts: &Options, (server, own): (End, End), wire: &mut Wire) -> Result<()> {
+pub(crate) fn introduce(
+    opts: &Options,
+    (server, own): (End, End),
+    wire: &mut impl Write,
+) -> Result<()> {
     let client = opts.get("haproxy-clientip");
     if client.is_none() && !opts.has("haproxy-protocol") {
         return Ok(());
@@ -573,7 +577,7 @@ pub(crate) fn resolve(
     if ordered.is_empty() {
         // An address of the other kind is known, but no way leads there.
         return Err(if literal {
-            (7, "Failed to connect")
+            (7, "Could not connect to server")
         } else {
             dns
         });
@@ -756,35 +760,48 @@ fn ask(
     let login = proxy.login.as_deref().map(|login| split(login, b':'));
     let literal = bu_inet::parse_ip(name).map(|ip| SocketAddr::new(ip, port));
     let named = socks::Place::Name(name, port);
+    let shown = String::from_utf8_lossy(name);
+    let old = matches!(proxy.way, Way::Socks4 { .. });
+    if old {
+        trace::info(&format!("SOCKS4 communication to {shown}:{port}"));
+    }
     let to = match (proxy.way, literal) {
         (Way::Socks4 { names: true }, _) => named,
         (_, Some(address)) => socks::Place::Address(address),
         (Way::Socks5 { names: true }, None) => named,
-        (way, None) => {
+        (_, None) => {
             let dns = unknown(name);
             let found = resolve(opts, shared, (name, port), dns, None)?;
-            let four = matches!(way, Way::Socks4 { .. });
-            let fits = |a: &&SocketAddr| a.is_ipv4() || !four;
+            let fits = |a: &&SocketAddr| a.is_ipv4() || !old;
             socks::Place::Address(*found.iter().find(fits).ok_or(dns)?)
         }
     };
-    let old = matches!(proxy.way, Way::Socks4 { .. });
-    let version = if old { 4 } else { 5 };
-    let place = match to {
-        socks::Place::Address(_) => "locally",
-        socks::Place::Name(..) => "remotely",
+    let (version, names) = match proxy.way {
+        Way::Socks4 { names: false } => ("4", false),
+        Way::Socks4 { names: true } => ("4a", true),
+        Way::Socks5 { names } => ("5", names),
+        Way::Http => ("", false),
     };
-    let shown = String::from_utf8_lossy(name);
-    trace::info(&format!(
-        "SOCKS{version} connect to {shown}:{port} ({place} resolved)"
-    ));
+    match to {
+        _ if old && names => {}
+        socks::Place::Address(address) if old => trace::info(&format!(
+            "SOCKS4 connect to IPv4 {} (locally resolved)",
+            address.ip()
+        )),
+        socks::Place::Address(address) if !names => {
+            trace::info(&format!("SOCKS5 connect to {address} (locally resolved)"));
+        }
+        _ => trace::info(&format!(
+            "SOCKS5 connect to {shown}:{port} (remotely resolved)"
+        )),
+    }
     let result = if old {
         let user = login.map(|(user, _)| user).unwrap_or_default();
         socks::four(stream, to, user)
     } else {
-        // --socks5-basic asks for a login where there is one to give.
-        let insist = opts.has("socks5-basic") && login.is_some();
-        socks::five(stream, to, login, insist)
+        // With --socks5-gssapi alone, the password is for no proxy.
+        let basic = opts.has("socks5-basic") || !opts.has("socks5-gssapi");
+        socks::five(stream, to, login.filter(|_| basic))
     };
     result.map_err(|e| match e.kind() {
         io::ErrorKind::UnexpectedEof => (97, "connection to proxy closed"),
@@ -1015,18 +1032,20 @@ pub(crate) fn reach(
     }
     // The name as the user wrote it, for messages.
     let typed = crate::address::Parts::read(Some(opts), &info.effective).host;
-    let (host, typed) = if typed.eq_ignore_ascii_case(&host) {
-        (typed.clone(), typed)
+    let (host, typed, wanted) = if typed.eq_ignore_ascii_case(&host) {
+        (typed.clone(), typed.clone(), typed)
     } else if idn::ascii(&typed).as_ref() == Some(&host) {
-        (host, typed)
+        (host, typed.clone(), typed)
+    } else if path.instead.is_none() {
+        (host.clone(), host, typed)
     } else {
-        (host.clone(), host)
+        (host.clone(), host.clone(), host)
     };
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
         let waits = ["ftp", "imap", "pop3", "smtp", "telnet"];
         let leads = !info.scheme.is_some_and(|name| waits.contains(&name));
-        let stream = open(opts, shared, server, leads, unknown(&typed), end, info)?;
+        let stream = open(opts, shared, server, leads, unknown(&wanted), end, info)?;
         info.connects += 1;
         return Ok(Reached {
             wire: Box::new(stream.clone()),
@@ -1165,6 +1184,33 @@ impl Stream for h2::Tunnel<Wire> {
     }
 }
 pub(crate) type Wire = Box<dyn Stream>;
+/// A wire that has several users, one at a time: FTP can end TLS and go on
+/// below it.
+#[derive(Clone)]
+pub(crate) struct Cable(Rc<RefCell<Wire>>);
+impl Cable {
+    pub(crate) fn new(wire: Wire) -> Self {
+        Self(Rc::new(RefCell::new(wire)))
+    }
+}
+impl Read for Cable {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.borrow_mut().read(buf)
+    }
+}
+impl Write for Cable {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.borrow_mut().flush()
+    }
+}
+impl Stream for Cable {
+    fn quiet(&mut self) -> bool {
+        self.0.borrow_mut().quiet()
+    }
+}
 type Two = h2::Exchange<Wire>;
 
 /// The protocol of a connection, and the bytes read ahead of their use.
@@ -1765,7 +1811,9 @@ fn upload(
     let mut open = true;
     let mut first = true;
     let end = load.chunked.then_some(&b""[..]);
-    for piece in load.bytes.chunks(PIECE).chain(end) {
+    // The size of a chunk has its place in the buffer too.
+    let most = if load.chunked { PIECE - 12 } else { PIECE };
+    for piece in load.bytes.chunks(most).chain(end) {
         let size = format!("{:x}\r\n", piece.len());
         let (head, tail) = match load.chunked {
             true => (size.as_bytes(), &b"\r\n"[..]),
@@ -1795,10 +1843,10 @@ fn upload(
             match pace.write(next, |data| input.get_mut().write(data)) {
                 Ok(0) => return Err((Again::Silent, sending(io::ErrorKind::WriteZero.into()))),
                 Ok(n) => {
-                    let payload = |gone: usize| gone.saturating_sub(head.len()).min(piece.len());
-                    let sent = payload(gone + n) - payload(gone);
-                    meter::sent(sent);
-                    info.uploaded += sent as u64;
+                    // As in the reference, the lines around a chunk count.
+                    meter::sent(n);
+                    info.uploaded += n as u64;
+                    info.asked += n as u64;
                     gone += n;
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -1996,6 +2044,11 @@ pub(crate) fn failure(error: io::Error) -> Error {
     if let Some(fault) = h2::Fault::of(&error) {
         let code = match fault {
             h2::Fault::Stream(..) | h2::Fault::Refused(_) => 92,
+            h2::Fault::Protocol(h2::FOREIGN) => {
+                let text = "Remote peer returned unexpected data while we expected SETTINGS \
+                    frame.  Perhaps, peer does not support HTTP/2 properly.";
+                return (16, text);
+            }
             h2::Fault::Protocol(_) => 16,
         };
         return message(code, fault.to_string());

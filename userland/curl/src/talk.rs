@@ -208,6 +208,7 @@ impl Talk {
             &mut head,
             this.info,
         );
+        super::ftp::tunneled(opts, &this.job.plan.dump, &head)?;
         let Reached {
             mut wire,
             connection,

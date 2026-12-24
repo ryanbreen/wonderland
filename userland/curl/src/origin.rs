@@ -119,7 +119,7 @@ fn holds(name: &[u8]) -> bool {
     socket.is_ok_and(|socket| socket::set_interface(socket.as_fd(), name).is_ok())
 }
 /// The addresses of an interface, or None if there is no such interface.
-fn owned(name: &[u8]) -> Option<Vec<IpAddr>> {
+pub(crate) fn owned(name: &[u8]) -> Option<Vec<IpAddr>> {
     let all = bu_sys::network_interfaces().ok()?.into_iter();
     let own = all.filter(|entry| entry.name.as_encoded_bytes() == name);
     let own: Vec<_> = own.map(|entry| entry.address).collect();
@@ -128,7 +128,7 @@ fn owned(name: &[u8]) -> Option<Vec<IpAddr>> {
     (!own.is_empty()).then(|| own.into_iter().filter(|ip| !near(ip)).collect())
 }
 /// The system's own lookup, also with --doh-url.
-fn found(name: &[u8]) -> Option<Vec<IpAddr>> {
+pub(crate) fn found(name: &[u8]) -> Option<Vec<IpAddr>> {
     let found = doh::system(name, 0).ok()?;
     Some(found.into_iter().map(|address| address.ip()).collect())
 }

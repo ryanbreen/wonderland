@@ -198,7 +198,7 @@ impl Request {
                     let place = usize::from(name.starts_with("proxy"));
                     let token = value.strip_prefix("NTLM ").map(str::as_bytes);
                     let message = token.and_then(auth::unbase64).unwrap_or_default();
-                    let shown = answer(&message).map_or(value, |answer| answer.1);
+                    let shown = answer(&message, b"p").map_or(value, |answer| answer.1);
                     request.ntlm[place] = message;
                     shown
                 }
@@ -215,9 +215,17 @@ impl Request {
 /// The number and the facts in the server's challenge.
 const NONCE: [u8; 8] = [1, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef];
 const FACTS: &[u8] = &[2, 0, 4, 0, b'L', 0, b'B', 0, 0, 0, 0, 0];
-/// Whether the third message of NTLM knows the password p, and what to show of
+/// A challenge without the facts, whose answer has no random part.
+pub(super) fn plain_challenge() -> Vec<u8> {
+    let mut text = b"NTLMSSP\0\x02\0\0\0\0\0\0\0\x38\0\0\0".to_vec();
+    text.extend((flags::UNICODE | flags::NTLM).to_le_bytes());
+    text.extend(NONCE);
+    text.extend([0; 24]);
+    text
+}
+/// Whether the third message of NTLM knows the password, and what to show of
 /// it. An answer of version 2 has a random part, so words stand for it.
-fn answer(message: &[u8]) -> Option<(bool, String)> {
+pub(super) fn answer(message: &[u8], password: &[u8]) -> Option<(bool, String)> {
     let part = |at: usize| {
         let size = u16::from_le_bytes(message.get(at..at + 2)?.try_into().ok()?);
         let start = u32::from_le_bytes(message.get(at + 4..at + 8)?.try_into().ok()?) as usize;
@@ -233,7 +241,7 @@ fn answer(message: &[u8]) -> Option<(bool, String)> {
     let login = Login {
         domain: &domain,
         user: &user,
-        password: b"p",
+        password,
     };
     if nt.len() < 32 {
         let challenge = Challenge {
@@ -265,7 +273,7 @@ fn ntlm(request: &Request, way: &mut Way, front: bool) -> Option<String> {
     let kind = words.find(|word| word.starts_with("ntlm") && *word != "ntlm-free")?;
     let place = usize::from(front);
     let message = &request.ntlm[place];
-    way.known[place] |= kind != "ntlm-no" && answer(message).is_some_and(|answer| answer.0);
+    way.known[place] |= kind != "ntlm-no" && answer(message, b"p").is_some_and(|answer| answer.0);
     if way.known[place] {
         return None;
     }

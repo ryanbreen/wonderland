@@ -209,7 +209,10 @@ impl Peer {
             let data = TcpListener::bind((Ipv4Addr::LOCALHOST, port + 1))?;
             p.listener = Some(listener.try_clone()?);
             p.worker = Some(thread::spawn(move || {
-                let shared = crate::ftp::Shared::covered(data, cover);
+                let mut shared = crate::ftp::Shared::covered(data, cover);
+                if id.starts_with("ftp-way-") {
+                    shared.front = listener.try_clone().ok();
+                }
                 use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof};
                 let left = [BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof];
                 loop {

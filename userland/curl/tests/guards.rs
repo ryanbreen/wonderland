@@ -148,6 +148,35 @@ fn a_tag_is_kept_only_for_a_whole_body() {
 }
 
 #[test]
+fn a_file_that_is_complete_stays_as_it_is() {
+    let dir = Dir::new("complete");
+    let (url, _) = site(|head| {
+        assert!(head.contains("Range: bytes=4-"), "{head}");
+        match head.split(' ').nth(1).unwrap_or_default() {
+            "/same" => reply("200 OK", "", "same"),
+            "/more" => reply("200 OK", "", "more1"),
+            "/end" => reply("416 No", "", "x"),
+            _ => reply("416 No", "Content-Range: bytes */5\r\n", "x"),
+        }
+    });
+    for (path, args, status) in [
+        ("/same", &[][..], 0),
+        ("/same", &["-f"], 0),
+        ("/more", &[], 33),
+        ("/end", &[], 0),
+        ("/end", &["-f"], 0),
+        ("/other", &[], 33),
+        ("/other", &["-f"], 22),
+    ] {
+        dir.write("part", "1234");
+        let url = format!("{url}{path}");
+        let out = dir.curl(&[args, &["-C", "-", "-o", "part", &url]].concat());
+        assert_eq!(out.status.code(), Some(status), "{path} {args:?}");
+        assert_eq!(dir.read("part"), b"1234", "{path} {args:?}");
+    }
+}
+
+#[test]
 fn a_resumed_file_that_changes_gets_no_more() {
     let dir = Dir::new("resume");
     for whole in [false, true] {
