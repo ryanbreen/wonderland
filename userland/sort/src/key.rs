@@ -1,4 +1,5 @@
-use bu_collate::{bytes, word, Decimal};
+use bu_collate::{bytes, word, Decimal, Marks};
+use bu_nls::{Numbers, Times};
 use std::{cmp::Ordering, io, ops::Range};
 
 #[derive(Clone, Copy, Default)]
@@ -227,12 +228,35 @@ pub struct Order {
     pub unique: bool,
     pub seed: Vec<u8>,
     pub debug: bool,
+    pub marks: Marks,
+    /// The names of the months, unless they are the English ones.
+    pub months: Option<Months>,
 }
-fn decimal(s: &[u8]) -> Decimal<'_> {
-    Decimal::new(&s[skip(s, 0)..])
+/// The short names of the months in the locale, in upper case, without blanks.
+pub struct Months([Vec<u8>; 12]);
+impl Months {
+    fn new(times: &Times) -> Self {
+        Self(times.short_months.each_ref().map(|name| {
+            let name = name.iter().filter(|&&b| !blank(b));
+            name.map(u8::to_ascii_uppercase).collect()
+        }))
+    }
+    /// The month whose name is at the front, and the length of the name.
+    fn find(&self, text: &[u8]) -> Option<(u8, usize)> {
+        let starts = |name: &&Vec<u8>| {
+            let front = text.get(..name.len());
+            !name.is_empty() && front.is_some_and(|front| front.eq_ignore_ascii_case(name))
+        };
+        let found = (1..).zip(&self.0).filter(|(_, name)| starts(name));
+        let longest = found.max_by_key(|(_, name)| name.len());
+        longest.map(|(month, name)| (month, name.len()))
+    }
 }
-fn numeric(a: &[u8], b: &[u8]) -> Ordering {
-    let (a, b) = (decimal(a), decimal(b));
+fn decimal(s: &[u8], marks: Marks) -> Decimal<'_> {
+    Decimal::new(&s[skip(s, 0)..], marks)
+}
+fn numeric(a: &[u8], b: &[u8], marks: Marks) -> Ordering {
+    let (a, b) = (decimal(a, marks), decimal(b, marks));
     a.sign.cmp(&b.sign).then_with(|| {
         let order = a.magnitude(&b);
         if a.sign < 0 {
@@ -246,14 +270,7 @@ fn numeric(a: &[u8], b: &[u8]) -> Ordering {
 fn front(text: &[u8]) -> (u64, bool) {
     (word(text), text.len() <= 8 && text.last() != Some(&0))
 }
-fn token(bytes: &[u8], mode: char) -> usize {
-    if mode == 'M' {
-        return if bu_collate::month(bytes).is_some() {
-            3
-        } else {
-            0
-        };
-    }
+fn token(bytes: &[u8], mode: char, marks: Marks) -> usize {
     let mut i =
         usize::from(bytes.first() == Some(&b'-') || mode == 'g' && bytes.first() == Some(&b'+'));
     if mode == 'g' {
@@ -267,16 +284,15 @@ fn token(bytes: &[u8], mode: char) -> usize {
         }
     }
     let start = i;
-    while bytes.get(i).is_some_and(u8::is_ascii_digit) {
-        i += 1;
-    }
-    if bytes.get(i) == Some(&b'.') {
+    let separator = marks.separator.filter(|_| mode != 'g');
+    i += bu_collate::grouped(&bytes[i..], separator);
+    if bytes.get(i) == Some(&marks.point) {
         i += 1;
         while bytes.get(i).is_some_and(u8::is_ascii_digit) {
             i += 1;
         }
     }
-    if i == start || &bytes[start..i] == b"." {
+    if !bytes[start..i].iter().any(u8::is_ascii_digit) {
         return 0;
     }
     if mode == 'h' && bytes.get(i).is_some_and(|b| b"kKMGTPEZYRQ".contains(b)) {
@@ -295,6 +311,36 @@ fn token(bytes: &[u8], mode: char) -> usize {
     i
 }
 impl Order {
+    /// Learn from the locale what the ways to compare need.
+    pub fn localize(&mut self) -> Numbers {
+        let keys = self.keys.iter().filter_map(|key| key.flags);
+        let modes: Vec<char> = keys.chain([self.flags]).filter_map(|f| f.mode).collect();
+        let numbers = if modes.iter().any(|mode| "ngh".contains(*mode)) {
+            Numbers::current()
+        } else {
+            bu_nls::numbers::C.clone()
+        };
+        // Marks of more than one byte have no effect in the original.
+        if let [point] = numbers.point[..] {
+            self.marks.point = point;
+        }
+        if let [separator] = numbers.separator[..] {
+            self.marks.separator = Some(separator);
+        }
+        if modes.contains(&'M') {
+            let times = Times::current();
+            if times.short_months != bu_nls::times::C.short_months {
+                self.months = Some(Months::new(&times));
+            }
+        }
+        numbers
+    }
+    fn month(&self, text: &[u8]) -> Option<u8> {
+        match &self.months {
+            None => bu_collate::month(text),
+            Some(months) => months.find(&text[skip(text, 0)..]).map(|(month, _)| month),
+        }
+    }
     pub fn validate(&self) -> io::Result<()> {
         for key in &self.keys {
             key.flags.unwrap_or(self.flags).validate()?;
@@ -304,7 +350,7 @@ impl Order {
         }
         Ok(())
     }
-    pub fn explain(&self) {
+    pub fn explain(&self, numbers: &Numbers) {
         let locale = ["LC_ALL", "LC_COLLATE", "LANG"]
             .iter()
             .filter_map(std::env::var_os)
@@ -318,12 +364,15 @@ impl Order {
             }
             _ => eprintln!("sort: text ordering performed using simple byte comparison"),
         }
-        let mut numeric = self.keys.is_empty() && matches!(self.flags.mode, Some('n' | 'g' | 'h'));
+        let mut modes = Vec::new();
+        modes.extend(self.flags.mode.filter(|_| self.keys.is_empty()));
+        let mut spanning = Vec::new();
         for (i, k) in self.keys.iter().enumerate() {
             let f = k.flags.unwrap_or(self.flags);
-            if matches!(f.mode, Some('n' | 'g' | 'h')) {
-                numeric = true;
+            if let Some(mode @ ('n' | 'g' | 'h')) = f.mode {
+                modes.push(mode);
                 if k.end.as_ref().is_none_or(|e| e.field > k.start.field) {
+                    spanning.push(mode);
                     eprintln!("sort: key {} is numeric and spans multiple fields", i + 1);
                 }
             } else if self.sep.is_none() && !k.start.trim && !f.blank && k.start.column > 0 {
@@ -333,18 +382,44 @@ impl Order {
                 );
             }
         }
+        let grouped = |modes: &[char]| modes.iter().any(|mode| matches!(mode, 'n' | 'h'));
+        let mut is_clear = true;
+        if let Some(sep) = self.sep {
+            let mark = |role| {
+                let sep = bu_quote::locale(char::from(sep).to_string());
+                eprintln!("sort: field separator {sep} is treated as a {role} in numbers");
+            };
+            if grouped(&spanning) && self.marks.separator == Some(sep) {
+                mark("group separator");
+                is_clear = false;
+            }
+            if spanning.is_empty() {
+            } else if sep == self.marks.point {
+                mark("decimal point");
+                is_clear = false;
+            } else if sep == b'-' {
+                mark("minus sign");
+            } else if sep == b'+' && spanning.contains(&'g') {
+                mark("plus sign");
+            }
+        }
+        if is_clear && modes.iter().any(|mode| matches!(mode, 'n' | 'g' | 'h')) {
+            eprintln!(
+                "sort: numbers use {} as a decimal point in this locale",
+                bu_quote::locale(char::from(self.marks.point).to_string())
+            );
+        }
+        if grouped(&modes) && numbers.separator.len() > 1 {
+            eprintln!(
+                "sort: the multi-byte number group separator in this locale is not supported"
+            );
+        }
         if !self.keys.is_empty() && self.keys.iter().all(|k| k.flags.is_some()) {
             if let Some(m) = self.flags.mode {
                 if self.keys.iter().all(|k| k.flags.unwrap().mode != Some(m)) {
                     eprintln!("sort: option '-{m}' is ignored");
                 }
             }
-        }
-        if numeric {
-            eprintln!(
-                "sort: numbers use {} as a decimal point in this locale",
-                bu_quote::locale(".")
-            );
         }
     }
 
@@ -366,7 +441,13 @@ impl Order {
         let mut annotate = |mut span: Range<usize>, flags: Flags| {
             if let Some(mode @ ('n' | 'g' | 'h' | 'M')) = flags.mode {
                 span.start = skip(&line[..span.end], span.start);
-                span.end = span.start + token(&line[span.clone()], mode);
+                let text = &line[span.clone()];
+                let length = match (mode, &self.months) {
+                    ('M', Some(months)) => months.find(text).map_or(0, |(_, length)| length),
+                    ('M', None) => bu_collate::month(text).map_or(0, |_| 3),
+                    _ => token(text, mode, self.marks),
+                };
+                span.end = span.start + length;
             }
             mark(span)
         };
@@ -406,16 +487,19 @@ impl Order {
         let order = match f.mode {
             None if f.cleans() => f.clean(a).cmp(f.clean(b)),
             None => bytes(a, b),
-            Some('n') => numeric(a, b),
+            Some('n') => numeric(a, b, self.marks),
             Some('R') => self
                 .hash(f.clean(a))
                 .cmp(&self.hash(f.clean(b)))
                 .then_with(|| f.clean(a).cmp(f.clean(b))),
             Some('V') if f.cleans() => bu_collate::version(f.clean(a), f.clean(b)),
             Some('V') => bu_collate::version(a.iter().copied(), b.iter().copied()),
-            Some('h') => bu_collate::human_numeric(a, b, f.fold),
-            Some('g') => bu_collate::general_rank(a).cmp(&bu_collate::general_rank(b)),
-            _ => bu_collate::month(a).cmp(&bu_collate::month(b)),
+            Some('h') => bu_collate::human_numeric(a, b, f.fold, self.marks),
+            Some('g') => {
+                let rank = |s| bu_collate::general_rank(s, self.marks);
+                rank(a).cmp(&rank(b))
+            }
+            _ => self.month(a).cmp(&self.month(b)),
         };
         if f.reverse {
             order.reverse()
@@ -456,7 +540,7 @@ impl Order {
         let (rank, whole) = match lead.mode {
             Some('n') => {
                 const MOST: u64 = 1_000_000_000_000_000_000;
-                let number = decimal(text);
+                let number = decimal(text, self.marks);
                 let (size, whole) = number.thousandths(15, MOST);
                 let rank = if number.sign < 0 {
                     MOST - size
@@ -465,9 +549,9 @@ impl Order {
                 };
                 (rank, whole)
             }
-            Some('h') => bu_collate::human_rank(text, lead.fold),
-            Some('g') => (bu_collate::general_rank(text), true),
-            Some('M') => (bu_collate::month(text).map_or(0, u64::from), true),
+            Some('h') => bu_collate::human_rank(text, lead.fold, self.marks),
+            Some('g') => (bu_collate::general_rank(text, self.marks), true),
+            Some('M') => (self.month(text).map_or(0, u64::from), true),
             Some('V') => {
                 let whole = if lead.cleans() {
                     bu_collate::version_key(lead.clean(text), keys)

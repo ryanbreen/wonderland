@@ -665,7 +665,7 @@ impl Column {
             "etime" => duration(r.elapsed / 100, true),
             "time" | "cputime" => duration(r.cpu / 100, false),
             "bsdtime" => format!("{}:{:02}", r.cpu / 6000, r.cpu / 100 % 60),
-            "stime" | "start_time" => r.short.clone(),
+            "stime" | "start_time" => return r.short.clone(),
             "lstart" => return r.long.clone(),
             "start" => r.started.clone(),
             "bsdstart" => r.bsdstart.clone(),

@@ -92,10 +92,15 @@ fn report(
         Some(proc) => proc.loadavg()?.averages,
         None => host_load()?,
     };
+    let numbers = bu_nls::Numbers::current();
+    let average = |load: f64| numbers.text(&format!("{load:.2}"));
     Ok(format!(
-        " {} up {up},  {users} user{},  load average: {a:.2}, {b:.2}, {c:.2}",
+        " {} up {up},  {users} user{},  load average: {}, {}, {}",
         date(now, "%T")?,
-        if users == 1 { "" } else { "s" }
+        if users == 1 { "" } else { "s" },
+        average(a),
+        average(b),
+        average(c)
     ))
 }
 fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {

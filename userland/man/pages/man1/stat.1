@@ -24,6 +24,15 @@ For files use %n for name, %s for bytes, %i for inode, %a for mode, %U and
 %G for owner and group, %x, %y and %z for access, modification and change
 times. With -f use %T for type and %b, %f and %a for total, free and
 available blocks.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. A time with a precision, as in
+%.2Y, has its decimal mark. The flag \(aq, as in %\(aqs, puts its marks between groups
+of digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH EXAMPLE
 .EX
 stat -c '%n %s %y' report

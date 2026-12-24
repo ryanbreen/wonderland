@@ -87,6 +87,14 @@ Display this summary.
 .TP
 .B \-V, \-\-version
 Print the program version.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names of days and months in a date. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
 .SH LIMITS
 \-\-lastlog2\-file of the original is missing: the lastlog2 database is not read.
 \-R (\-\-root) is an addition.

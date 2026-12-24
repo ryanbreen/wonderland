@@ -606,6 +606,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         ignore_race: false,
         level: 1,
         zone: timezone(),
+        times: Times::current(),
         now: Timestamp::new(now.as_secs() as i64, now.subsec_nanos())
             .map_err(|_| "invalid system time")?,
         daystart: false,

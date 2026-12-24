@@ -3,8 +3,8 @@ use crate::ctype::{garbage, Translit};
 use crate::iso;
 use crate::lexer::{Lexer, Names, Token};
 use crate::source::{Context, Fatal};
+use bu_nls::format::{Builder, Category, CATEGORIES};
 use bu_regex::{Options, Regex};
-use locale::format::{Builder, Category, CATEGORIES};
 use std::collections::HashMap;
 
 /// How the values of a keyword are written in a source.

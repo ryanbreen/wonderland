@@ -2,7 +2,7 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
@@ -98,6 +98,7 @@ struct DisplayDate<'a> {
     debug: bool,
     utc: bool,
     format: &'a [u8],
+    times: &'a Times,
 }
 
 impl DisplayDate<'_> {
@@ -231,14 +232,8 @@ impl DisplayDate<'_> {
     }
 
     fn show(&self, time: Timestamp, out: &mut impl Write) -> io::Result<()> {
-        for chunk in self.format.utf8_chunks() {
-            let text = self
-                .zone
-                .format(time, chunk.valid())
-                .map_err(|_| io::Error::other("time format out of range"))?;
-            out.write_all(text.as_bytes())?;
-            out.write_all(chunk.invalid())?;
-        }
+        let text = self.zone.format_in(time, self.format, self.times);
+        out.write_all(&text.map_err(|_| io::Error::other("time format out of range"))?)?;
         writeln!(out)
     }
     fn batch(&self, name: &OsStr) -> ExitCode {
@@ -301,7 +296,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         Ok(p) => p,
         Err(e) => return DIAG.usage(e, 1),
     };
-    let (mut utc, mut debug) = (false, false);
+    let (mut utc, mut debug, mut english) = (false, false, false);
     let (mut source, mut format) = (None, None);
     for opt in parsed.options {
         let value = opt.value;
@@ -312,6 +307,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if format.is_some() {
                     return DIAG.error("multiple output formats specified", 1);
                 }
+                // Emails have English names in every locale.
+                english = opt.name.starts_with("rfc-") && opt.name != "rfc-3339";
                 format = match preset(opt.name, value) {
                     Ok(preset) => Some(preset.as_bytes()),
                     Err(e) => return DIAG.usage(e, 1),
@@ -378,17 +375,23 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return DIAG.error("clock out of range", 1);
     };
     let (mode, arg) = source.unwrap_or(("now", OsStr::new("")));
-    let default = if mode == "resolution" {
-        "%s.%N"
+    let times = if english {
+        bu_nls::times::C.clone()
     } else {
-        "%a %b %e %H:%M:%S %Z %Y"
+        Times::current()
+    };
+    let default = if mode == "resolution" {
+        b"%s.%N"
+    } else {
+        &times.full[..]
     };
     let display = DisplayDate {
         zone,
         now,
         debug,
         utc,
-        format: format.unwrap_or(default.as_bytes()),
+        format: format.unwrap_or(default),
+        times: &times,
     };
     let time = match mode {
         "file" => return display.batch(arg),
