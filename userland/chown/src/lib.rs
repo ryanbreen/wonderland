@@ -4,7 +4,7 @@ use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
 use bu_sys::identity::parse::id;
 use bu_walk::{Event, Follow};
-pub use mode::mode;
+pub use mode::{mode, Made};
 use std::{
     ffi::{OsStr, OsString},
     os::unix::ffi::OsStrExt,
@@ -159,7 +159,14 @@ impl Change<'_> {
         } else {
             fs::symlink_metadata(path)
         }
-        .map_err(|e| format!("cannot access {q}: {}", file_error(&e)))?;
+        .map_err(|e| {
+            let owner = matches!(self, Self::Owner(..));
+            let verb = match owner && deref && path.is_symlink() {
+                true => "dereference",
+                false => "access",
+            };
+            format!("cannot {verb} {q}: {}", file_error(&e))
+        })?;
         if let Self::Owner(to, from, group_only, spec) = self {
             let what = if *group_only { "group" } else { "ownership" };
             let old = Owner {
@@ -175,17 +182,26 @@ impl Change<'_> {
                 }
                 return Ok(());
             }
-            let result = if to.uid.is_none() && to.gid.is_none() {
-                Ok(())
-            } else if deref {
+            // A call without a new owner or group still has the system clear the
+            // set-user-ID and set-group-ID bits of a program, as any call does.
+            let result = if deref {
                 unix::chown(path, to.uid, to.gid)
             } else {
                 unix::lchown(path, to.uid, to.gid)
             };
             let same = to.matches(&m);
-            if verbose || changes && !same && result.is_ok() {
+            if to.uid.is_none() && to.gid.is_none() {
+                if verbose {
+                    let line = match &result {
+                        Ok(()) => format!("ownership of {q} retained"),
+                        Err(_) => format!("failed to change ownership of {q}"),
+                    };
+                    writeln!(out, "{line}").map_err(|e| file_error(&e))?;
+                }
+            } else if verbose || changes && !same && result.is_ok() {
                 let old = old.describe(*group_only);
                 let new = spec.map_or_else(|| to.describe(*group_only), OsStr::to_owned);
+                let same = same && result.is_ok();
                 let mut line = if same {
                     OsString::from(format!("{what} of {q} retained as "))
                 } else {
@@ -204,6 +220,8 @@ impl Change<'_> {
                 line.push("\n");
                 out.write_all(line.as_bytes()).map_err(|e| file_error(&e))?;
             }
+            // The reason names the group where no owner was asked for.
+            let what = if to.uid.is_none() { "group" } else { what };
             result.map_err(|e| format!("changing {what} of {q}: {}", file_error(&e)))?;
         } else {
             if m.is_symlink() {

@@ -130,6 +130,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         since: this.job.plan.since,
         tag: tag.as_deref(),
         referer: this.info.referer.as_deref(),
+        used: None,
     };
     let (text, chunked) = request::build(opts, &ask)?;
     if trace::on() {

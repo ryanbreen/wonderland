@@ -1,0 +1,2 @@
+{prog}: option --ip-tos: expected a positive numerical parameter
+{prog}: try 'curl --help' or 'curl --manual' for more information

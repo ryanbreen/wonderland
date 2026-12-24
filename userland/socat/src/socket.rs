@@ -427,7 +427,7 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
                 Some(ip) => Place::Address(SocketAddr::new(ip, target)),
                 None => Place::Name(bare, target),
             };
-            socks::five(&mut talk, place, login, false)
+            socks::five(&mut talk, place, login)
         }
         _ => {
             let to = if o.on("resolve") {

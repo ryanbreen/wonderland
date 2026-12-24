@@ -2715,6 +2715,7 @@ name = "curl"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-ftp",
  "bu-http",
  "bu-inet",
@@ -4286,6 +4287,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
  "bu-time",
 ]
 
@@ -4679,6 +4681,7 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-sys",
+ "chown",
 ]
 
 [[package]]
@@ -5805,6 +5808,7 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-sys",
+ "bu-time",
  "libbreenix",
 ]
 

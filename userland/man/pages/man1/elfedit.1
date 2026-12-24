@@ -11,10 +11,12 @@ previous bytes. Changing a header never translates the instructions.
 .SH OPTIONS
 .TP
 .B \-\-output\-type=TYPE
-Set the object type to rel, exec, or dyn.
+Set the object type to none, rel, exec, or dyn.
 .TP
 .B \-\-output\-mach=MACHINE
-Choose i386, IAMCU, L1OM, K1OM, or x86-64.
+Choose none, i386, IAMCU, L1OM, K1OM, or x86-64. A file whose class does not fit
+the machine is refused: i386 and IAMCU need a 32-bit file, and L1OM and K1OM a
+64-bit one. The class is not a field that elfedit changes.
 .TP
 .B \-\-output\-osabi=ABI
 Set the operating system convention. Examples include none, GNU,
@@ -32,6 +34,8 @@ Set or clear ibt, shstk, lam_u48, or lam_u57 in an existing GNU property
 note in an x86-64 executable or shared object.
 .SH LIMITS
 Header fields can be edited in individual little-endian ELF32 and ELF64
-files. Archives are unsupported.
+files. Archives are unsupported. When \-\-output\-mach names the machine that the
+file already has, the reference leaves out the other changes without a word. They
+are made here.
 .SH SEE ALSO
 readelf(1), objcopy(1)

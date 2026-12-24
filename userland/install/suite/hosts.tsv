@@ -4,3 +4,7 @@ owner-denied	stderr	freebsd
 group-denied	stderr	linux
 group-denied	stderr	macos
 group-denied	stderr	freebsd
+directory-letters	macos-unsupported	host lacks the facility
+directory-set-id-parent	macos-unsupported	host lacks the facility
+directory-set-id-kept	macos-unsupported	host lacks the facility
+directory-there-plain	macos-unsupported	host lacks the facility

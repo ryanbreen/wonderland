@@ -142,6 +142,11 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     let mut db = old.clone();
     let label = match tool {
         "passwd" if a.has("all") => return passwords::all(&db, a, uid),
+        // Only the password itself and the report have the caller as a default,
+        // so that a name left out never changes the entry of root.
+        "passwd" if passwords::updates(a) && a.0.operands.is_empty() => {
+            return Err(Kind::Combination.with("expected one name"));
+        }
         "passwd" | "chfn" | "chsh" => target(&old, a, uid)?,
         "chpasswd" | "chgpasswd" | "newusers" => b"-",
         "expiry" => &caller(&old, uid)?[0],

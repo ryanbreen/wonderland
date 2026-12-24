@@ -1,0 +1,2 @@
+{prog}: last/a exited with return code 3
+{prog}: last/b exited because of uncaught signal 9
