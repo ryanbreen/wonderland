@@ -4430,6 +4430,28 @@
       }
     },
     {
+      "id": "web-status-again",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "--cacert",
+        "ca.pem",
+        "--cert-status",
+        "--tls-max",
+        "1.2",
+        "--http1.1",
+        "-w",
+        "%{http_code} %{errormsg}\\n",
+        "https://127.0.0.1:49439/last#[0-9]"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-revoked-list",
       "argv": [
         "-sS",

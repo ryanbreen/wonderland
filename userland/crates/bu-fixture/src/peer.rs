@@ -138,6 +138,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("wget", "tls-older" | "certificate-older" | "tls-too-old") => 49434,
         // This one lets clients take up their sessions, and send ahead of the
         // handshake.
+        ("curl", "web-status-again") => 49439,
         ("curl", id) if id.starts_with("web-ahead") => 49439,
         // The first word of these names the server.
         ("curl", id) if id.starts_with("site-") => 49416,

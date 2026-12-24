@@ -52,7 +52,8 @@ impl<'a> Theirs<'a> {
             Self::Password(offer) => {
                 let login = settings.login.ok_or_else(|| invalid("no login"))?;
                 let (own, shared) = srp::answer(&offer, login)?;
-                Ok((sized(2, &own), shared))
+                // It goes without zeros in front (RFC 5054 section 2.1).
+                Ok((sized(2, &bare(own)), shared))
             }
         }
     }

@@ -171,6 +171,29 @@ fn issuer_key_and_name_and_validity_are_required() {
     assert_eq!(judge(&chain, &[server], now), Err(79));
 }
 
+/// A caller that looks at the name itself takes a common name too, so the system
+/// has to see a certificate that has nothing else.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_sees_a_common_name() {
+    let key = bytes("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+    // The one is for A by its common name alone, and the other for B.
+    let chains = [true, false].map(|ca| [certificate(&key, ca, &[0])]);
+    let settings = crate::Settings {
+        unnamed: true,
+        ..Default::default()
+    };
+    for (chain, host) in chains.iter().zip([b"A", b"B"]) {
+        assert!(naming(chain, host).fits());
+        let error = trusted(chain, host, &settings, Judge::System(None)).unwrap_err();
+        let fault = crate::Fault::of(&error);
+        assert!(matches!(
+            fault,
+            Some(crate::Fault::Untrusted(Reason::Path(_)))
+        ));
+    }
+}
+
 // The RSA key of RFC 7520 section 3.4.
 const MODULUS: &str = concat!(
     "9f810fb4038273d02591e4073f31d2b6001b82cedb4d92f050165d47cfcab8a3",

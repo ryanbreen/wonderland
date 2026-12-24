@@ -1186,7 +1186,8 @@ mod tests {
         let request = b"GET /secure HTTP/1.1\r\n\r\n";
         let keep = Keep::default();
         // Each connection takes up the session of the one before it.
-        let run = |site: Site, held: &Arc<dyn Watch>, last: Option<&Session>, early| {
+        let run = |site: Site, held: &Arc<Held>, last: Option<&Session>, early| {
+            let watch: Arc<dyn Watch> = held.clone();
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
             std::thread::scope(|scope| {
@@ -1197,11 +1198,14 @@ mod tests {
                 let settings = Settings {
                     trust: Trust::Anyone,
                     session: last,
-                    watch: Some(held),
+                    watch: Some(&watch),
                     early,
                     ..Settings::default()
                 };
                 let mut client = Client::connect(socket, b"127.0.0.1", &settings).unwrap();
+                // No session counts before the caller accepts the server.
+                assert!(last.is_some() || held.0.lock().unwrap().is_none());
+                client.keep();
                 client.write_all(&request[client.early()..]).unwrap();
                 let mut response = Vec::new();
                 client.read_to_end(&mut response).unwrap();
@@ -1243,8 +1247,7 @@ mod tests {
             (short, early, 0),
         ] {
             let held = Arc::new(Held::default());
-            let watch: Arc<dyn Watch> = held.clone();
-            assert_eq!(run(site, &watch, None, None), (false, 0));
+            assert_eq!(run(site, &held, None, None), (false, 0));
             let first = held.0.lock().unwrap().take().unwrap();
             assert_eq!(
                 first.early(),
@@ -1254,14 +1257,14 @@ mod tests {
                     0
                 }
             );
-            assert_eq!(run(site, &watch, Some(&first), early), (true, taken));
+            assert_eq!(run(site, &held, Some(&first), early), (true, taken));
             // A server that knows nothing of it does the whole handshake.
             let fresh = Keep::default();
             let forgets = Site {
                 keep: Some(&fresh),
                 ..site
             };
-            assert_eq!(run(forgets, &watch, Some(&first), early), (false, 0));
+            assert_eq!(run(forgets, &held, Some(&first), early), (false, 0));
         }
     }
 }

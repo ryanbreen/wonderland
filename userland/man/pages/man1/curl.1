@@ -471,7 +471,11 @@ the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
 apply, except that a certificate whose subjectAltName has no DNS name or address
-can name the host in the last common name of its subject.
+can name the host in the last common name of its subject. The system on macOS takes
+no such name, so there it needs
+.B \-\-cacert
+or
+.BR \-\-capath .
 .PP
 Without the options below, the variable CURL_CA_BUNDLE can name a file of
 authorities to trust instead. If it is unset or empty, SSL_CERT_FILE can name a
@@ -572,6 +576,9 @@ to insist on it. All suites for TLS 1.2 are then those with SRP, unless
 .B \-\-ciphers
 names others. The login goes to the first server only, and not to one that it
 redirects to.
+The name and the password go in as the bytes that were typed, as with the original
+curl, and not in the one form that RFC 5054 asks for. So an accented letter has to be
+written as it was when the server learned the password.
 .IP
 A server can have no certificate with this. The password is then the one thing that
 vouches for it, which only

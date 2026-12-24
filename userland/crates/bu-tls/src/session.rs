@@ -101,7 +101,8 @@ pub enum Piece {
 }
 /// What the caller hears from a connection.
 pub trait Watch: Send + Sync {
-    /// The server lets a later connection take this one up again.
+    /// The server lets a later connection take this one up again. With TLS 1.2,
+    /// `Client::keep` is what tells it.
     fn session(&self, _session: Session) {}
     /// Something came or, with `out`, goes. Until the server chooses a version,
     /// it is the newest of those offered.

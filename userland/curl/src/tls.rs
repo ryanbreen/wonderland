@@ -710,10 +710,11 @@ pub(crate) fn begin(
     if client.certificates().is_empty() {
         // The password alone vouches for the server, which has no name then.
         *verdict = 1;
-        return match anyone {
-            true => Ok(client),
-            false => Err((60, "SSL: could not get peer certificate")),
-        };
+        if !anyone {
+            return Err((60, "SSL: could not get peer certificate"));
+        }
+        client.keep();
+        return Ok(client);
     }
     let sheet = client.certificates().first();
     let sheet = sheet
@@ -739,6 +740,8 @@ pub(crate) fn begin(
     if early.is_some() {
         shown::early(client.early());
     }
+    // A later connection counts on all of the above.
+    client.keep();
     Ok(client)
 }
 impl Stream for Client<Wire> {

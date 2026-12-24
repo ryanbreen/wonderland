@@ -154,7 +154,9 @@ pub(crate) fn trusted(
                     Some(ip) => ip.to_string(),
                     None => String::from_utf8_lossy(host).into_owned(),
                 };
-                let trusted = !leaf.matches(host)
+                // A name that does not fit in any way is refused later, by
+                // the caller or below, which tells more than the system does.
+                let trusted = !leaf.naming(host).fits()
                     || bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?;
                 let trouble = || match verdict(chain, now, settings.short) {
                     _ if now < leaf.start => 9,

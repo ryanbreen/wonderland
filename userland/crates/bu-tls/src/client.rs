@@ -325,13 +325,7 @@ impl<S: Read + Write> Client<S> {
             // Without a login, a suite that needs one proves nothing.
             ensure(settings.older().any(|suite| suite.id == reply.suite))?;
             let both = (&reply, &own_random);
-            let agreed = older::handshake(stream, hs, both, &groups, host, settings, judge)?;
-            if let Some(watch) = settings.watch {
-                if !agreed.resumed && !agreed.session.name.is_empty() {
-                    watch.session(agreed.session.clone());
-                }
-            }
-            return Ok(agreed);
+            return older::handshake(stream, hs, both, &groups, host, settings, judge);
         }
         ensure(offer.modern && hs.pending.is_empty())?;
         let mut ticket = ticket;
@@ -574,6 +568,18 @@ impl<S: Read + Write> Client<S> {
     /// Whether this connection took up an earlier one again.
     pub fn resumed(&self) -> bool {
         self.resumed
+    }
+    /// Tell the watch of the session of TLS 1.2 that began here, once the caller
+    /// accepts the server. Its next connection does not have the status of the
+    /// certificate to look at, so a session that the caller refused must not go
+    /// on. The tickets of TLS 1.3 only come as the caller reads.
+    pub fn keep(&self) {
+        let new = !self.resumed && !self.session.name.is_empty();
+        if let Some(watch) = &self.watch {
+            if new && self.session.version == Version::Tls12 {
+                watch.session(self.session.clone());
+            }
+        }
     }
     /// The status of the server's certificate, for a client that asked for it
     /// and trusts the certificate.
