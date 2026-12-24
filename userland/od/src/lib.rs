@@ -9,7 +9,9 @@ Show input in blocks. -A d|o|x|n selects offsets. -t acdfoux accepts numeric siz
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
-    io::{self, Read, Write},
+    fs::File,
+    io::{self, BufReader, Read, Write},
+    os::fd::AsFd,
     process::ExitCode,
 };
 
@@ -262,6 +264,27 @@ fn offset(word: &std::ffi::OsStr) -> Option<u64> {
     value.checked_mul(if digits == body { 1 } else { 512 })
 }
 
+/// Standard input without a shared buffer, so that -N leaves the bytes past it
+/// to whoever reads them next.
+struct Stdin(File);
+impl Stdin {
+    fn open() -> io::Result<Self> {
+        let file = bu_sys::stdin().and_then(|f| f.as_fd().try_clone_to_owned());
+        Ok(Self(file.map_err(Self::failure)?.into()))
+    }
+    fn failure(e: io::Error) -> io::Error {
+        if e.kind() == io::ErrorKind::Interrupted {
+            return e;
+        }
+        io::Error::other(format!("'standard input': {}", bu_diag::file_error(&e)))
+    }
+}
+impl Read for Stdin {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf).map_err(Self::failure)
+    }
+}
+
 fn dump(
     status: &std::cell::Cell<u8>,
     p: bu_opt::Parsed<'_>,
@@ -390,11 +413,11 @@ fn dump(
         addr
     };
     if operands.is_empty() {
-        input = Box::new(io::stdin().lock())
+        input = Box::new(Stdin::open()?)
     }
     for path in operands {
         let next: Box<dyn Read + '_> = if path == "-" {
-            Box::new(io::stdin())
+            Box::new(Stdin::open()?)
         } else {
             Box::new(diag.input(path, status))
         };
@@ -403,7 +426,7 @@ fn dump(
     if io::copy(&mut input.by_ref().take(skip), &mut io::sink())? != skip {
         return Err(io::Error::other("cannot skip past end of combined input"));
     }
-    let mut input = input.take(limit);
+    let mut input = BufReader::new(input.take(limit));
     let mut pos = skip;
     if let Some(min) = strings {
         let mut run = Vec::new();
@@ -426,7 +449,7 @@ fn dump(
                 pos += 1
             }
             if n == 0 {
-                if input.limit() == 0 && run.len() >= min && !run.is_empty() {
+                if input.get_ref().limit() == 0 && run.len() >= min && !run.is_empty() {
                     if radix != "n" {
                         write!(out, "{} ", display(pos - run.len() as u64))?
                     }

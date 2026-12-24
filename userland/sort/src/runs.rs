@@ -1,9 +1,27 @@
 use super::Order;
-use bu_sys::ScratchFile as Run;
+use bu_sys::ScratchFile;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+
+/// Rows in order, in a file.
+struct Run {
+    file: ScratchFile,
+    /// The length of the longest row.
+    longest: usize,
+}
+pub fn exhausted() -> io::Error {
+    io::Error::other("memory exhausted")
+}
+/// Memory for any row of a run. A merge gets all of its memory before it
+/// writes, because the file that it writes can be one that was sorted.
+fn buffer(longest: usize) -> io::Result<Vec<u8>> {
+    let mut line = Vec::new();
+    line.try_reserve_exact(longest + 1)
+        .map_err(|_| exhausted())?;
+    Ok(line)
+}
 
 struct Reader {
     stream: Box<dyn BufRead>,
@@ -62,7 +80,8 @@ impl Default for Storage {
 }
 impl Storage {
     fn open(&self, r: &Run) -> io::Result<Reader> {
-        let file = File::open(r.path())?;
+        let file = File::open(r.file.path())?;
+        let line = Some(buffer(r.longest)?);
         let mut reader = if let Some(cmd) = &self.compressor {
             let mut child = Command::new(cmd)
                 .arg("-d")
@@ -72,19 +91,22 @@ impl Storage {
             Reader {
                 stream: Box::new(BufReader::new(child.stdout.take().unwrap())),
                 child: Some(child),
-                line: None,
+                line,
             }
         } else {
             Reader {
                 stream: Box::new(BufReader::new(file)),
                 child: None,
-                line: None,
+                line,
             }
         };
         reader.next(self.end)?;
         Ok(reader)
     }
-    fn create(&mut self, write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> io::Result<Run> {
+    fn create(
+        &mut self,
+        write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<ScratchFile> {
         let dir = &self.dirs[self.serial % self.dirs.len()];
         let mut bytes = [0; 8];
         if !matches!(bu_sys::random_bytes(&mut bytes), Ok(8)) {
@@ -96,7 +118,7 @@ impl Storage {
             self.serial
         ));
         self.serial += 1;
-        let (run, f) = Run::create(path)?;
+        let (run, f) = ScratchFile::create(path)?;
         if let Some(cmd) = &self.compressor {
             let mut child = match Command::new(cmd)
                 .stdin(Stdio::piped())
@@ -134,19 +156,21 @@ impl Storage {
     }
     fn combine(&mut self, runs: Vec<Run>, order: &Order) -> io::Result<Run> {
         let inputs = self.readers(&runs)?;
+        let longest = runs.iter().map(|r| r.longest).max().unwrap_or(0);
+        let prev = buffer(longest)?;
         let end = self.end;
-        self.create(|out| merge(inputs, end, order, out, false))
+        let file = self.create(|out| merge(inputs, prev, end, order, out, false))?;
+        Ok(Run { file, longest })
     }
     // Each level holds fewer than fan adjacent runs. Higher levels are older.
     // Even with a one-byte limit, neither the open set nor the path list grows linearly.
-    pub fn spill(
-        &mut self,
-        rows: &mut Vec<Vec<u8>>,
-        order: &Order,
-        presorted: bool,
-    ) -> io::Result<()> {
+    pub fn spill(&mut self, rows: &mut Rows, order: &Order, presorted: bool) -> io::Result<()> {
         let end = self.end;
-        let mut run = self.create(|out| write_rows(rows, order, end, presorted, out, false))?;
+        rows.arrange(order, presorted);
+        let mut run = Run {
+            file: self.create(|out| rows.write(order, end, out, false))?,
+            longest: rows.longest(),
+        };
         rows.clear();
         for level in 0.. {
             if level == self.levels.len() {
@@ -179,19 +203,21 @@ impl Storage {
         // The open descriptors keep the data alive. Drop the names before
         // writing stdout, where a closed pipe can terminate the process.
         let inputs = self.readers(&batch)?;
+        let prev = buffer(batch.iter().map(|r| r.longest).max().unwrap_or(0))?;
         let end = self.end;
-        Ok(move |out: &mut dyn Write| merge(inputs, end, order, out, true))
+        Ok(move |out: &mut dyn Write| merge(inputs, prev, end, order, out, true))
     }
 }
 
 fn merge(
     mut readers: Vec<Reader>,
+    mut prev: Vec<u8>,
     end: u8,
     order: &Order,
     out: &mut dyn Write,
     final_pass: bool,
 ) -> io::Result<()> {
-    let mut prev = None::<Vec<u8>>;
+    let mut first = true;
     loop {
         // min_by returns the first equal element, preserving run order.
         let Some((i, line)) = readers
@@ -202,7 +228,7 @@ fn merge(
         else {
             return Ok(());
         };
-        if prev.as_ref().is_none_or(|p| !order.cmp(p, line).is_eq()) {
+        if first || !order.unique || !order.cmp(&prev, line).is_eq() {
             if final_pass {
                 order.emit(out, line, end)?
             } else {
@@ -210,35 +236,120 @@ fn merge(
                 out.write_all(&[end])?
             }
             if order.unique {
-                prev = Some(line.clone())
+                prev.clone_from(line);
+                first = false
             }
         }
         readers[i].next(end)?
     }
 }
-pub fn write_rows(
-    rows: &mut Vec<Vec<u8>>,
-    order: &Order,
-    end: u8,
-    presorted: bool,
-    out: &mut dyn Write,
-    final_pass: bool,
-) -> io::Result<()> {
-    if !presorted {
-        let mut ranked: Vec<_> = rows.drain(..).map(|row| (order.rank(&row), row)).collect();
-        ranked.sort_by(|(x, a), (y, b)| order.ranked((x, a), (y, b)));
-        rows.extend(ranked.into_iter().map(|(_, row)| row));
+struct Row {
+    rank: (u64, bool),
+    /// The start and end of the row in the text.
+    span: (usize, usize),
+}
+/// What a read added to the rows.
+pub enum Step {
+    Row,
+    /// Nothing: the input ended.
+    End,
+    /// Part of a row, at most: there is no memory for the rest.
+    Full,
+}
+/// Rows held in memory. The text of all of them is in one block, and sorting
+/// needs no memory beside it, so the size is what the rows really take.
+#[derive(Default)]
+pub struct Rows {
+    text: Vec<u8>,
+    /// Where the text of whole rows ends. A row that is read in part follows.
+    end: usize,
+    rows: Vec<Row>,
+}
+impl Rows {
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
     }
-    if order.unique {
-        rows.dedup_by(|a, b| order.cmp(a, b).is_eq())
+    fn longest(&self) -> usize {
+        let lengths = self.rows.iter().map(|row| row.span.1 - row.span.0);
+        lengths.max().unwrap_or(0)
     }
-    for line in rows {
-        if final_pass {
-            order.emit(out, line, end)?
-        } else {
-            out.write_all(line)?;
-            out.write_all(&[end])?
+    pub fn size(&self) -> usize {
+        self.text.len() + self.rows.len() * std::mem::size_of::<Row>()
+    }
+    /// Read one row. After `Full`, clear the rows and call again to go on with it.
+    pub fn read(&mut self, input: &mut dyn BufRead, end: u8, order: &Order) -> io::Result<Step> {
+        if self.rows.try_reserve(1).is_err() {
+            return Ok(Step::Full);
+        }
+        let start = self.end;
+        loop {
+            let mut ready = match input.fill_buf() {
+                Ok(ready) => ready,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            if ready.is_empty() {
+                if self.text.len() == start {
+                    return Ok(Step::End);
+                }
+                break;
+            }
+            if self.text.try_reserve(ready.len()).is_err() {
+                return Ok(Step::Full);
+            }
+            let n = ready.read_until(end, &mut self.text)?;
+            input.consume(n);
+            if self.text.last() == Some(&end) {
+                self.text.pop();
+                break;
+            }
+        }
+        self.end = self.text.len();
+        self.rows.push(Row {
+            rank: order.rank(&self.text[start..]),
+            span: (start, self.end),
+        });
+        Ok(Step::Row)
+    }
+    /// Drop the rows. Keep their memory, and a row that is read in part.
+    fn clear(&mut self) {
+        self.text.drain(..self.end);
+        self.end = 0;
+        self.rows.clear();
+    }
+    /// Put the rows in order, and drop the ones that -u leaves out.
+    pub fn arrange(&mut self, order: &Order, presorted: bool) {
+        let text = &self.text;
+        let line = |row: &Row| &text[row.span.0..row.span.1];
+        if !presorted {
+            // The place in the input settles ties, which keeps their order.
+            self.rows.sort_unstable_by(|a, b| {
+                order
+                    .ranked((&a.rank, line(a)), (&b.rank, line(b)))
+                    .then(a.span.cmp(&b.span))
+            });
+        }
+        if order.unique {
+            self.rows
+                .dedup_by(|a, b| order.cmp(line(a), line(b)).is_eq())
         }
     }
-    Ok(())
+    pub fn write(
+        &self,
+        order: &Order,
+        end: u8,
+        out: &mut dyn Write,
+        final_pass: bool,
+    ) -> io::Result<()> {
+        for row in &self.rows {
+            let line = &self.text[row.span.0..row.span.1];
+            if final_pass {
+                order.emit(out, line, end)?
+            } else {
+                out.write_all(line)?;
+                out.write_all(&[end])?
+            }
+        }
+        Ok(())
+    }
 }

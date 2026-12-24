@@ -2,8 +2,10 @@
 mod options;
 use bu_diag::Diagnostics;
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
-    os::unix::fs::MetadataExt,
+    ffi::OsStr,
+    fs::File,
+    io::{self, BufRead, BufReader, Read, Seek, Write},
+    os::{fd::AsFd, unix::fs::MetadataExt},
     process::ExitCode,
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -50,15 +52,17 @@ fn count(raw: &[u8], option: &str) -> Result<u64, Vec<u8>> {
     if s.ends_with('b') {
         return Err(invalid());
     }
-    if let Ok(n) = s.parse() {
-        return Ok(n);
-    }
-    if let Some(bu_human::BlockSize::Fixed(n, _)) = bu_human::parse(s) {
-        if let Ok(n) = n.get().try_into() {
-            return Ok(n);
-        }
-    }
-    Err(invalid())
+    let number = match s.parse::<u64>() {
+        Ok(n) => Some(n),
+        Err(_) => match bu_human::parse(s) {
+            Some(bu_human::BlockSize::Fixed(n, _)) => n.get().try_into().ok(),
+            _ => None,
+        },
+    };
+    // The largest file offset is the largest count.
+    number
+        .filter(|&n| i64::try_from(n).is_ok())
+        .ok_or_else(invalid)
 }
 fn show(b: u8) -> String {
     let mut s = String::new();
@@ -86,6 +90,18 @@ fn position_unit(print_bytes: bool) -> &'static str {
     } else {
         "byte"
     }
+}
+/// Standard input is read without a shared buffer, so that a limit leaves the
+/// bytes past it to whoever reads it next.
+fn open(name: &OsStr) -> io::Result<File> {
+    if name == "-" {
+        Ok(bu_sys::stdin()?.as_fd().try_clone_to_owned()?.into())
+    } else {
+        File::open(name)
+    }
+}
+fn failure(name: &OsStr, reason: &str) -> Vec<u8> {
+    [name.as_encoded_bytes(), b": ", reason.as_bytes()].concat()
 }
 /// The bytes that are ready, or none at the end of the input.
 fn ready(input: &mut impl BufRead) -> io::Result<&[u8]> {
@@ -156,57 +172,52 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         return Err("expected one or two files and optional skips".into());
     }
     for (i, s) in args.iter().skip(2).enumerate() {
-        skip[i] = skip[i].max(count(s.as_encoded_bytes(), "skip")?);
+        skip[i] = skip[i].max(count(s.as_encoded_bytes(), "--ignore-initial")?);
     }
     let names = [
         args[0],
-        args.get(1)
-            .copied()
-            .unwrap_or_else(|| std::ffi::OsStr::new("-")),
+        args.get(1).copied().unwrap_or_else(|| OsStr::new("-")),
     ];
     if names.iter().all(|s| *s == "-") {
         return Ok(0);
     }
     let mut files = Vec::new();
+    for name in names {
+        match open(name) {
+            Ok(f) => files.push(f),
+            Err(_) if quiet && name != "-" => return Ok(2),
+            Err(e) => return Err(failure(name, &bu_diag::file_error(&e))),
+        }
+    }
     let mut length = limit;
     let mut sizes = [None; 2];
-    let mut identities = [None; 2];
-    for (i, name) in names.iter().enumerate() {
-        let mut f = match bu_io::input(name) {
-            Ok(f) => f,
-            Err(_) if quiet => return Ok(2),
-            Err(e) => {
-                return Err([
-                    name.as_encoded_bytes(),
-                    b": ",
-                    bu_diag::file_error(&e).as_bytes(),
-                ]
-                .concat())
-            }
-        };
-        if *name != "-" {
-            if let Ok(m) = std::fs::metadata(name) {
-                if m.is_dir() {
-                    if quiet {
-                        return Ok(2);
-                    }
-                    return Err([name.as_encoded_bytes(), b": Is a directory"].concat());
-                }
-                if m.is_file() {
-                    let size = m.len().saturating_sub(skip[i]).min(limit);
-                    sizes[i] = Some(size);
-                    identities[i] = Some((m.dev(), m.ino(), skip[i]));
-                    length = length.min(size);
-                }
+    let mut places = [None; 2];
+    let mut directory = None;
+    for (i, f) in files.iter_mut().enumerate() {
+        let fail = |e| failure(names[i], &bu_diag::file_error(&e));
+        // What was opened, and not what the name stands for by now.
+        let m = f.metadata().map_err(fail)?;
+        if let Ok(start) = f.stream_position() {
+            let start = start.saturating_add(skip[i]);
+            places[i] = Some((m.dev(), m.ino(), start));
+            if m.is_file() {
+                let size = m.len().saturating_sub(start).min(limit);
+                sizes[i] = Some(size);
+                length = length.min(size);
             }
         }
-        io::copy(&mut f.by_ref().take(skip[i]), &mut io::sink())
-            .map_err(|e| e.to_string().into_bytes())?;
-        files.push(f);
+        if m.is_dir() {
+            directory = directory.or(Some(names[i]));
+        } else {
+            io::copy(&mut f.take(skip[i]), &mut io::sink()).map_err(fail)?;
+        }
     }
     // The same bytes of the same file need no reading.
-    if identities[0].is_some() && identities[0] == identities[1] {
+    if places[0].is_some() && places[0] == places[1] {
         return Ok(0);
+    }
+    if let Some(name) = directory {
+        return Err(failure(name, "Is a directory"));
     }
     if quiet && matches!(sizes,[Some(x),Some(y)] if x != y) {
         return Ok(1);
@@ -218,19 +229,29 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let mut last_lf = false;
     let mut files = files
         .into_iter()
-        .map(|f| BufReader::with_capacity(64 * 1024, f));
+        .map(|f| BufReader::with_capacity(64 * 1024, f.take(limit)));
     let (Some(mut x), Some(mut y)) = (files.next(), files.next()) else {
         return Ok(2);
     };
     // GNU cmp keeps the comparison status when stdout was closed at exec.
     // Still scan all of -l so later input errors and EOF reach stderr.
     let stdout_open = bu_sys::stdout_ready().is_ok();
+    let mut unread = None;
     bu_io::stdout(|out| {
         let mut i = 0;
         'input: while i < limit {
-            let (left, right) = (ready(&mut x)?, ready(&mut y)?);
-            let most = usize::try_from(limit - i).unwrap_or(usize::MAX);
-            let length = left.len().min(right.len()).min(most);
+            let (left, right) = match (ready(&mut x), ready(&mut y)) {
+                (Ok(left), Ok(right)) => (left, right),
+                (Err(e), _) => {
+                    unread = Some((names[0], e));
+                    break;
+                }
+                (_, Err(e)) => {
+                    unread = Some((names[1], e));
+                    break;
+                }
+            };
+            let length = left.len().min(right.len());
             if length == 0 {
                 if left.len() != right.len() {
                     status = 1;
@@ -301,5 +322,8 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         Ok(())
     })
     .map_err(|e| e.to_string().into_bytes())?;
-    Ok(status)
+    match unread {
+        Some((name, e)) => Err(failure(name, &bu_diag::file_error(&e))),
+        None => Ok(status),
+    }
 }
