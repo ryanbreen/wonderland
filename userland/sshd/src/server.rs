@@ -9,10 +9,10 @@
 //!   on each start. On a persistent install a new key is also kept in the
 //!   machine state store, from which init restores it into each later
 //!   generation's `/etc/ssh` (`libbreenix::ssh::machine_state`).
-//! - Logins are publickey only, against the account's `~/.ssh/authorized_keys`
-//!   (`libbreenix::ssh::account`). There is no password login, unknown users
-//!   are refused, and root does not log in. The account must pass the accounts
-//!   library's session checks (`libbreenix::accounts::session::validate`).
+//! - Logins are publickey only, against the files of AuthorizedKeysFile
+//!   (`access.rs`). There is no password login, unknown users are refused, and
+//!   root does not log in. The account must pass the accounts library's session
+//!   checks (`libbreenix::accounts::session::validate`).
 //! - Before a session runs, its process becomes the account through
 //!   `session::become_account`, as login does: a PTY is given to the account
 //!   (mode 0620, group tty) and returned to root when the session ends, then the
@@ -27,9 +27,10 @@
 
 use std::ffi::CString;
 use std::io::{PipeWriter, Write as _};
-use std::net::{Ipv4Addr, TcpStream};
-use std::os::fd::IntoRawFd;
-use std::path::Path;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
+use std::os::fd::{AsFd, IntoRawFd};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use bu_utmp::session::{Origin, Store};
@@ -51,24 +52,148 @@ use libbreenix::ssh::SshError;
 use libbreenix::termios;
 use libbreenix::types::Fd;
 
+use crate::access::{self, Owner};
 use crate::config::{self, Settings};
-use crate::door::{Door, Event};
+use crate::door::{Door, Event, Limits};
+use crate::file::{group_names, Config, Connection};
 use crate::keys::Loaded;
+use crate::visit::{self, Beat, Program, Pulse};
 use crate::{log, peer, report, Exit};
 
-/// The account files decide, unless the configuration turned public keys
-/// off. The last name they refused is kept for btmp.
-struct Refusals {
-    files: account::FileAuthorizer,
-    pubkey: bool,
-    user: Option<String>,
+/// The two ends of a connection.
+#[derive(Clone, Copy)]
+struct Ends {
+    peer: SocketAddrV4,
+    local: SocketAddrV4,
+}
+impl Ends {
+    /// The connection as the Match lines see it, once it has a user.
+    fn of(self, user: &str) -> Connection {
+        let account = account::read_account(Path::new("/"), user);
+        let text = std::fs::read_to_string("/etc/group").unwrap_or_default();
+        let address = IpAddr::V4(*self.peer.ip());
+        Connection {
+            user: Some(user.into()),
+            invalid: account.is_err(),
+            groups: account.map_or_else(|_| Vec::new(), |a| group_names(&text, &a.groups)),
+            host: Some(address.to_string().into_bytes()),
+            address: Some(address),
+            local: Some(IpAddr::V4(*self.local.ip())),
+            port: Some(self.local.port()),
+        }
+    }
 }
 
-impl Authorizer for Refusals {
+/// Decides about each key that a client offers. The last name that was
+/// refused is kept for btmp.
+struct Gate<'a> {
+    config: &'a Config,
+    ends: Ends,
+    user: Option<String>,
+    failures: u32,
+}
+
+impl Gate<'_> {
+    fn decide(&self, to: &Connection, user: &str, key: &[u8]) -> Result<(), String> {
+        let entry = session::validate(Path::new("/"), user)?;
+        account::may_log_in(&entry.account).map_err(|why| why.to_string())?;
+        if let Some(why) = access::refusal(self.config, to) {
+            return Err(why);
+        }
+        if let Some(why) = access::unwanted(self.config, to, key) {
+            return Err(why);
+        }
+        let owner = Owner {
+            name: &entry.account.name,
+            uid: entry.account.uid,
+            home: &entry.account.home,
+        };
+        let mut faults = Vec::new();
+        if access::authorizes(self.config, to, &owner, key, &mut faults) {
+            return Ok(());
+        }
+        faults.push("no such authorized key".into());
+        Err(faults.join("; "))
+    }
+}
+impl Authorizer for Gate<'_> {
     fn authorized(&mut self, user: &str, key_blob: &[u8]) -> bool {
-        let allowed = self.pubkey && self.files.authorized(user, key_blob);
-        self.user = (!allowed).then(|| user.to_string());
-        allowed
+        let to = self.ends.of(user);
+        let peer = self.ends.peer;
+        if self.config.says_yes("refuseconnection", Some(&to)) {
+            eprintln!("sshd: administratively prohibited connection for {user:?} from {peer}");
+            process::exit(255);
+        }
+        let most = self.config.number("maxauthtries", Some(&to));
+        if most > 0 {
+            match self.decide(&to, user, key_blob) {
+                Ok(()) => {
+                    self.user = None;
+                    return true;
+                }
+                Err(why) => println!("sshd: login of {user:?} from {peer} refused: {why}"),
+            }
+        }
+        self.user = Some(user.to_string());
+        self.failures += 1;
+        if self.failures >= most {
+            eprintln!("sshd: too many authentication failures for {user:?} from {peer}");
+            record_refusal(*peer.ip(), user);
+            process::exit(255);
+        }
+        false
+    }
+}
+
+/// A login, with what the configuration says about its sessions.
+struct Visit<'a> {
+    config: &'a Config,
+    to: Connection,
+    ends: Ends,
+    account: Account,
+}
+impl Visit<'_> {
+    fn says_yes(&self, name: &str) -> bool {
+        self.config.says_yes(name, Some(&self.to))
+    }
+    /// The directory of ChrootDirectory, where only root can change what the
+    /// account finds.
+    fn confinement(&self) -> Result<Option<PathBuf>, String> {
+        let Some(text) = self.config.given("chrootdirectory", Some(&self.to)) else {
+            return Ok(None);
+        };
+        if text.eq_ignore_ascii_case(b"none") {
+            return Ok(None);
+        }
+        let owner = Owner {
+            name: &self.account.name,
+            uid: self.account.uid,
+            home: &self.account.home,
+        };
+        let path = owner.path(text)?;
+        access::check_path(&path, [0, 0], true)?;
+        Ok(Some(path))
+    }
+    fn environment(&self, term: Option<&str>) -> Vec<Vec<u8>> {
+        let base = session::login_environment(&self.account, term).into_iter();
+        let mut found: Vec<Vec<u8>> = base.map(String::into_bytes).collect();
+        let Ends { peer, local } = self.ends;
+        let (ip, port, here) = (peer.ip(), peer.port(), local.port());
+        for entry in [
+            format!("SSH_CLIENT={ip} {port} {here}"),
+            format!("SSH_CONNECTION={ip} {port} {} {here}", local.ip()),
+        ] {
+            visit::put(&mut found, entry.into_bytes());
+        }
+        for entry in self
+            .config
+            .values("setenv", Some(&self.to))
+            .into_iter()
+            .flatten()
+        {
+            visit::put(&mut found, entry.clone());
+        }
+        found
     }
 }
 
@@ -206,24 +331,59 @@ fn reset_login_signals() {
     }
 }
 
-/// In a session's child process: become the account, enter its home and
-/// return its environment. The caller exits instead of running anything when
-/// this fails.
-fn enter_account(account: &Account, term: Option<&str>) -> Result<Vec<CString>, String> {
-    session::become_account(account, &session::LoginDefs::read(Path::new("/")), None)?;
+/// Make DIR the root directory of this process.
+fn confine(dir: &Path) -> Result<(), String> {
+    let name = CString::new(c_name(dir)).map_err(|_| "invalid root directory".to_string())?;
+    bu_sys::process::chroot(&name).map_err(|error| format!("chroot: {error:?}"))?;
+    std::env::set_current_dir("/").map_err(|error| format!("chroot: {error}"))
+}
+fn c_name(path: &Path) -> &[u8] {
+    std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str())
+}
+
+/// In a session's child process: become the account, within the directory of
+/// ChrootDirectory, and enter its home. The caller exits instead of running
+/// anything when this fails.
+fn enter_account(account: &Account, confinement: Option<&Path>) -> Result<(), String> {
+    let defs = session::LoginDefs::read(Path::new("/"));
+    if let Some(dir) = confinement {
+        confine(dir)?;
+    }
+    session::become_account(account, &defs, None)?;
     let home =
         CString::new(account.home.as_str()).map_err(|_| "invalid home directory".to_string())?;
     if process::chdir(home.as_bytes_with_nul()).is_err() {
-        eprintln!(
-            "sshd: home directory {} is not available; starting in /",
-            account.home
-        );
+        if confinement.is_none() {
+            eprintln!(
+                "sshd: home directory {} is not available; starting in /",
+                account.home
+            );
+        }
         let _ = process::chdir(b"/\0");
     }
-    session::login_environment(account, term)
-        .into_iter()
-        .map(|entry| CString::new(entry).map_err(|_| "invalid environment".to_string()))
-        .collect()
+    Ok(())
+}
+
+/// The SFTP worker of a session with a ChrootDirectory: the arguments after
+/// the first are the directory, the account, and `openssh` for its order of
+/// link names. The server starts it as root, because the program is not in the
+/// directory, and it gives root up before it reads a request.
+pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
+    let [_, dir, user, order] = args else {
+        return ExitCode::FAILURE;
+    };
+    let dir = Path::new(std::os::unix::ffi::OsStrExt::from_bytes(&dir[..]));
+    let user = String::from_utf8_lossy(user);
+    let entered = access::check_path(dir, [0, 0], true)
+        .and_then(|()| session::validate(Path::new("/"), &user))
+        .and_then(|entry| enter_account(&entry.account, Some(dir)));
+    match entered {
+        Ok(()) => crate::sftp_worker(order == b"openssh"),
+        Err(why) => {
+            eprintln!("sshd: session for {user:?} refused: {why}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Leave the foreground: the parent exits once the listener is bound and
@@ -272,7 +432,8 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
     for address in &addresses {
         println!("sshd: starting on port {}", address.port());
     }
-    let Some(mut door) = Door::open(&addresses, settings.startups) else {
+    let config = settings.config;
+    let Some(mut door) = Door::open(&addresses, Limits::new(&config)) else {
         return Err(log(&[b"Cannot bind any address."], 255));
     };
     // The listeners are bound before the host key is read or generated, which
@@ -291,7 +452,6 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
         detach()?;
     }
 
-    let grace = settings.grace.unwrap_or(config::GRACE);
     // A lease looks for its end between the connections.
     let timeout = if lease.is_some() { 20 } else { -1 };
     loop {
@@ -342,8 +502,7 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
         match process::fork() {
             Ok(process::ForkResult::Child) => {
                 drop((door, waiting));
-                let pubkey = settings.pubkey.unwrap_or(true);
-                handle_connection(client, *from.ip(), &host_key, pubkey, grace, login);
+                handle_connection(client, from, &host_key, &config, login);
                 process::exit(0);
             }
             Ok(process::ForkResult::Parent(_child_pid)) => {
@@ -361,12 +520,22 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
 /// Handle a single SSH connection.
 fn handle_connection(
     client: TcpStream,
-    peer: Ipv4Addr,
+    peer: SocketAddrV4,
     host_key: &HostKey,
-    pubkey: bool,
-    grace: u32,
+    config: &Config,
     mut login: PipeWriter,
 ) {
+    let Ok(SocketAddr::V4(local)) = client.local_addr() else {
+        eprintln!("sshd: connection setup failed: no local address");
+        return;
+    };
+    let ends = Ends { peer, local };
+    if config.says_yes("tcpkeepalive", None) {
+        let setting = bu_sys::socket::Setting::KeepAlive;
+        if let Err(error) = bu_sys::socket::set(client.as_fd(), setting, 1) {
+            eprintln!("sshd: SO_KEEPALIVE: {}", bu_diag::file_error(&error));
+        }
+    }
     if let Err(error) = client.set_nodelay(true) {
         eprintln!(
             "sshd: connection setup failed: TCP_NODELAY: {}",
@@ -380,12 +549,13 @@ fn handle_connection(
         eprintln!("sshd: connection setup failed: SIGALRM: {error:?}");
         return;
     }
-    signal::alarm(grace);
+    signal::alarm(config.number("logingracetime", None));
     let fd = Fd::from_raw(client.into_raw_fd() as u64);
-    let mut authorizer = Refusals {
-        files: account::FileAuthorizer::new("/"),
-        pubkey,
+    let mut authorizer = Gate {
+        config,
+        ends,
         user: None,
+        failures: 0,
     };
     let mut session = ServerSession::new(fd, host_key, &mut authorizer);
 
@@ -397,7 +567,7 @@ fn handle_connection(
         Err(e) => {
             eprintln!("sshd: handshake failed: {:?}", e);
             if let Some(user) = &authorizer.user {
-                record_refusal(peer, user);
+                record_refusal(*peer.ip(), user);
             }
             return;
         }
@@ -412,7 +582,7 @@ fn handle_connection(
         Ok(account) => account,
         Err(why) => {
             eprintln!("sshd: session refused: {}", why);
-            record_refusal(peer, &username);
+            record_refusal(*peer.ip(), &username);
             session.close();
             return;
         }
@@ -430,10 +600,19 @@ fn handle_connection(
         eprintln!("sshd: auth log: {}", why);
     }
 
+    let visit = Visit {
+        config,
+        to: ends.of(&username),
+        ends,
+        account,
+    };
+    let unused = config.number("unusedconnectiontimeout", Some(&visit.to));
     loop {
-        let result = session
-            .wait_for_channel()
-            .and_then(|command| run_channel(&mut session, peer, &account, command));
+        // The alarm ends a connection without a session.
+        signal::alarm(unused);
+        let command = session.wait_for_channel();
+        signal::alarm(0);
+        let result = command.and_then(|command| run_channel(&mut session, &visit, command));
         match result {
             Ok(()) => {}
             Err(SshError::Disconnected) => return,
@@ -447,8 +626,7 @@ fn handle_connection(
 
 fn run_channel(
     session: &mut ServerSession,
-    peer: Ipv4Addr,
-    account: &Account,
+    visit: &Visit,
     command: SessionCommand,
 ) -> Result<(), SshError> {
     // RFC 4254 section 6.5: the command string goes to the shell unchanged,
@@ -457,35 +635,125 @@ fn run_channel(
         session.send_stderr(b"sshd: the command contains a NUL byte\n")?;
         return session.finish(1);
     }
-    let program = match command {
-        SessionCommand::Sftp => PipedProgram::Sftp {
-            target_first: session.client_version().starts_with("SSH-2.0-OpenSSH_"),
-        },
-        SessionCommand::Exec(ref command) if session.pty_term().is_none() => {
-            PipedProgram::Exec(command)
-        }
-        command => {
-            let exec_command = match command {
-                SessionCommand::Exec(command) => Some(command),
-                _ => None,
-            };
-            let shell_status = run_shell(session, peer, account, exec_command)?;
-            return session.finish(shell_status);
+    let asked = match command {
+        SessionCommand::Sftp => Program::Sftp,
+        SessionCommand::Exec(command) => Program::Command(command),
+        _ => Program::Shell,
+    };
+    let to = Some(&visit.to);
+    let forced = visit.config.word("forcecommand", to);
+    let forced = Some(forced).filter(|command| !command.eq_ignore_ascii_case(b"none"));
+    let sftp = visit.config.values("subsystem", to);
+    let sftp = sftp.map_or(crate::keywords::INTERNAL_SFTP, |values| &values[1]);
+    let (program, original) = visit::program(forced, asked, sftp);
+    let mut environment = visit.environment(None);
+    if let Some(original) = original {
+        let entry = [b"SSH_ORIGINAL_COMMAND=", &original[..]].concat();
+        visit::put(&mut environment, entry);
+    }
+    let confinement = match visit.confinement() {
+        Ok(confinement) => confinement,
+        Err(why) => {
+            eprintln!("sshd: session for '{}' refused: {why}", visit.account.name);
+            return Err(SshError::Disconnected);
         }
     };
-    let status = run_piped_program(session, account, program)?;
+    let mut start = Start {
+        visit,
+        environment,
+        confinement,
+        pulse: Pulse::new(
+            visit.config.number("clientaliveinterval", to),
+            visit.config.number("clientalivecountmax", to),
+            Instant::now(),
+        ),
+    };
+    let terminal = session.pty_term().is_some() && visit.says_yes("permittty");
+    let status = match program {
+        Program::SftpOnly => {
+            session.send_data(b"This service allows sftp connections only.\n")?;
+            1
+        }
+        Program::Sftp => {
+            let target_first = session.client_version().starts_with("SSH-2.0-OpenSSH_");
+            run_piped_program(session, &mut start, PipedProgram::Sftp { target_first })?
+        }
+        Program::Command(command) if !terminal => {
+            run_piped_program(session, &mut start, PipedProgram::Exec(&command))?
+        }
+        Program::Command(command) => run_shell(session, &mut start, terminal, Some(command))?,
+        Program::Shell => run_shell(session, &mut start, terminal, None)?,
+    };
     session.finish(status)
+}
+
+/// What a session's process starts with, and the pulse of its client.
+struct Start<'a> {
+    visit: &'a Visit<'a>,
+    environment: Vec<Vec<u8>>,
+    confinement: Option<PathBuf>,
+    pulse: Pulse,
+}
+
+/// Ask a client that is silent for an answer, or give it up.
+fn keep(session: &mut ServerSession, pulse: &mut Pulse, heard: bool) -> Result<(), SshError> {
+    let now = Instant::now();
+    if heard {
+        pulse.heard(now);
+    }
+    match pulse.beat(now) {
+        Beat::Quiet => Ok(()),
+        Beat::Ask => {
+            // RFC 4254 section 4: a client answers a global request that it
+            // does not know too, and says no.
+            let name = b"keepalive@openssh.com";
+            let mut packet = vec![80];
+            packet.extend_from_slice(&(name.len() as u32).to_be_bytes());
+            packet.extend_from_slice(name);
+            packet.push(1);
+            session.io().send_packet(&packet).map_err(|_| SshError::Io)
+        }
+        Beat::Gone => {
+            eprintln!("sshd: timeout, client not responding");
+            Err(SshError::Disconnected)
+        }
+    }
+}
+
+/// What a login shell shows first: when the account logged in before, and the
+/// message of the day. A ~/.hushlogin file keeps both away.
+fn greet(visit: &Visit, previous: &bu_utmp::LastLogin) {
+    if Path::new(&visit.account.home).join(".hushlogin").exists() {
+        return;
+    }
+    let mut text = Vec::new();
+    if previous.seconds != 0 && visit.config.says_yes("printlastlog", None) {
+        let time = bu_utmp::date(&bu_utmp::zone(), previous.seconds, "%a %b %e %H:%M:%S %Y");
+        text.extend_from_slice(b"Last login: ");
+        text.extend_from_slice(time.as_bytes());
+        if !previous.host.is_empty() {
+            text.extend_from_slice(b" from ");
+            text.extend_from_slice(&bu_utmp::message::printable(&previous.host));
+        }
+        text.push(b'\n');
+    }
+    if visit.config.says_yes("printmotd", None) {
+        text.extend(std::fs::read("/etc/motd").unwrap_or_default());
+    }
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(&text).and_then(|()| out.flush());
 }
 
 fn run_shell(
     session: &mut ServerSession,
-    peer: Ipv4Addr,
-    account: &Account,
+    start: &mut Start,
+    pty_requested: bool,
     exec_command: Option<Vec<u8>>,
 ) -> Result<i32, SshError> {
+    let visit = start.visit;
+    let account = &visit.account;
     let fd = session.io().fd();
     let term = session.pty_term();
-    let pty_requested = term.is_some();
     // Shell input and output are separate pipes without a requested PTY.
     let mut child_pipe_fds = None;
     let (master_fd, input_fd, slave_path) = if pty_requested {
@@ -538,6 +806,7 @@ fn run_shell(
             }
 
             reset_login_signals();
+            let mut previous = bu_utmp::LastLogin::default();
             if pty_requested {
                 // A PTY login owns a new session and its controlling terminal.
                 if process::setsid().is_err() {
@@ -561,15 +830,26 @@ fn run_shell(
                 {
                     process::exit(1);
                 }
+                let peer = *visit.ends.peer.ip();
                 let host = peer.to_string();
                 let origin = ssh_origin(path_str.trim_start_matches("/dev/"), peer, &host);
                 let records = Store(Path::new("/"));
-                if let Err(error) = records
+                match records
                     .started(&origin, std::process::id(), account.name.as_bytes())
                     .and_then(|()| records.last_login(&origin, account.uid))
                 {
-                    eprintln!("sshd: login records: {}", bu_diag::file_error(&error));
+                    Ok(login) => previous = login,
+                    Err(error) => {
+                        eprintln!("sshd: login records: {}", bu_diag::file_error(&error));
+                    }
                 }
+                // TERM is known, and is no variable of a session without a PTY.
+                let entries = visit.environment(term.as_deref()).into_iter();
+                for entry in entries.filter(|entry| entry.starts_with(b"TERM=")) {
+                    visit::put(&mut start.environment, entry);
+                }
+                let entry = format!("SSH_TTY={path_str}");
+                visit::put(&mut start.environment, entry.into_bytes());
 
                 // Set PTY to translate \n → \r\n (ONLCR) for SSH terminals
                 let mut tio = libbreenix::termios::Termios {
@@ -599,17 +879,15 @@ fn run_shell(
             }
 
             // Run the account's shell as the account, as a login shell.
-            let environment = match enter_account(account, term.as_deref()) {
-                Ok(environment) => environment,
-                Err(why) => {
-                    eprintln!("sshd: session for '{}' refused: {}", account.name, why);
-                    process::exit(1);
-                }
-            };
-            let mut envp: Vec<*const u8> = environment
-                .iter()
-                .map(|entry| entry.as_ptr().cast())
-                .collect();
+            if let Err(why) = enter_account(account, start.confinement.as_deref()) {
+                eprintln!("sshd: session for '{}' refused: {}", account.name, why);
+                process::exit(1);
+            }
+            if pty_requested && exec_command.is_none() {
+                greet(visit, &previous);
+            }
+            let environment: Vec<Vec<u8>> = start.environment.iter().map(c_string).collect();
+            let mut envp: Vec<*const u8> = environment.iter().map(|entry| entry.as_ptr()).collect();
             envp.push(core::ptr::null());
             let shell = c_string(&account.shell);
             let shell_name = account.shell.rsplit('/').next().unwrap_or("sh");
@@ -634,8 +912,13 @@ fn run_shell(
                 let _ = io::close(input_read);
                 let _ = io::close(output_write);
             }
-            let (input_closed, connected) =
-                data_shuttle(session, master_fd, input_fd, pty_requested);
+            let (input_closed, connected) = data_shuttle(
+                session,
+                &mut start.pulse,
+                master_fd,
+                input_fd,
+                pty_requested,
+            );
             println!("sshd: session ended for user '{}'", account.name);
 
             // Restore ownership while the master still keeps the slave alive.
@@ -660,7 +943,7 @@ fn run_shell(
                 let _ = io::close(input_fd);
             }
             if connected {
-                wait_for_shell(session, child_pid.raw() as i32)
+                wait_for_shell(session, &mut start.pulse, child_pid.raw() as i32)
             } else {
                 Err(SshError::Disconnected)
             }
@@ -687,9 +970,11 @@ enum PipedProgram<'a> {
 
 fn run_piped_program(
     session: &mut ServerSession,
-    account: &Account,
+    start: &mut Start,
     program: PipedProgram<'_>,
 ) -> Result<i32, SshError> {
+    let account = &start.visit.account;
+    let confined = start.confinement.clone();
     let sftp = matches!(program, PipedProgram::Sftp { .. });
     let (path, arguments) = match program {
         PipedProgram::Exec(command) => {
@@ -700,6 +985,16 @@ fn run_piped_program(
                 vec![c_string(shell_name), c_string("-c"), c_string(command)],
             )
         }
+        PipedProgram::Sftp { target_first } if confined.is_some() => (
+            "/usr/sbin/sshd",
+            vec![
+                c_string("sshd"),
+                c_string("--confined-sftp-server"),
+                c_string(confined.as_deref().map(c_name).unwrap_or_default()),
+                c_string(&account.name),
+                c_string(if target_first { "openssh" } else { "draft" }),
+            ],
+        ),
         PipedProgram::Sftp { target_first } => {
             let flag = if target_first {
                 "--sftp-server-openssh"
@@ -771,17 +1066,15 @@ fn run_piped_program(
             }
 
             reset_login_signals();
-            let environment = match enter_account(account, None) {
-                Ok(environment) => environment,
-                Err(why) => {
+            // The SFTP worker of a confined session confines itself.
+            if !(sftp && confined.is_some()) {
+                if let Err(why) = enter_account(account, confined.as_deref()) {
                     eprintln!("sshd: session for '{}' refused: {}", account.name, why);
                     process::exit(1);
                 }
-            };
-            let mut envp: Vec<*const u8> = environment
-                .iter()
-                .map(|entry| entry.as_ptr().cast())
-                .collect();
+            }
+            let environment: Vec<Vec<u8>> = start.environment.iter().map(c_string).collect();
+            let mut envp: Vec<*const u8> = environment.iter().map(|entry| entry.as_ptr()).collect();
             envp.push(core::ptr::null());
             let path_c = c_string(path);
             let mut argv: Vec<*const u8> = arguments.iter().map(|arg| arg.as_ptr()).collect();
@@ -793,11 +1086,12 @@ fn run_piped_program(
             let _ = io::close(write_fd);
             let _ = io::close(error_write);
             let _ = io::close(input_read);
-            exec_shuttle(session, [read_fd, error_read], input_write).map_err(|why| {
+            let outputs = [read_fd, error_read];
+            exec_shuttle(session, &mut start.pulse, outputs, input_write).map_err(|why| {
                 eprintln!("sshd: piped program relay failed: {}", why);
                 SshError::Io
             })?;
-            wait_for_shell(session, child_pid.raw() as i32)
+            wait_for_shell(session, &mut start.pulse, child_pid.raw() as i32)
         }
         Err(e) => {
             let _ = io::close(error_read);
@@ -822,7 +1116,12 @@ fn run_piped_program(
 const RELAY_CHUNK: usize = 32 * 1024;
 
 /// RFC 4254 section 5.3: input EOF closes only stdin; output keeps flowing.
-fn exec_shuttle(session: &mut ServerSession, outputs: [Fd; 2], input: Fd) -> Result<(), String> {
+fn exec_shuttle(
+    session: &mut ServerSession,
+    pulse: &mut Pulse,
+    outputs: [Fd; 2],
+    input: Fd,
+) -> Result<(), String> {
     use io::poll_events::{POLLERR, POLLHUP, POLLIN, POLLOUT};
     let mut buf = vec![0u8; RELAY_CHUNK];
     let mut pending = Vec::new();
@@ -869,6 +1168,8 @@ fn exec_shuttle(session: &mut ServerSession, outputs: [Fd; 2], input: Fd) -> Res
             if buffered {
                 fds[1].revents |= POLLIN;
             }
+            let heard = fds[1].revents & POLLIN != 0;
+            keep(session, pulse, heard).map_err(|e| format!("keepalive: {:?}", e))?;
             for (index, slot) in [(0, 0), (1, 3)] {
                 let capacity = session.send_capacity().min(RELAY_CHUNK);
                 if capacity == 0 || fds[slot].revents & (POLLIN | POLLHUP) == 0 {
@@ -984,6 +1285,7 @@ fn set_pty_size(master: Fd, (cols, rows): (u32, u32)) -> Result<(), Error> {
 /// whether the channel is still connected for an exit status.
 fn data_shuttle(
     session: &mut ServerSession,
+    pulse: &mut Pulse,
     master_fd: Fd,
     input_fd: Fd,
     has_pty: bool,
@@ -1047,6 +1349,9 @@ fn data_shuttle(
             if ssh_events & (POLLERR | POLLHUP | POLLNVAL | POLLRDHUP) != 0 {
                 return Err(SshError::Disconnected);
             }
+            // With a full queue only the acknowledged output shows a client.
+            let life = if queue_ready { POLLIN } else { POLLOUT };
+            keep(session, pulse, ssh_events & life != 0)?;
             if ssh_events & POLLOUT != 0 {
                 session.io().flush_relay().map_err(|_| SshError::Io)?;
             }
@@ -1136,7 +1441,11 @@ fn data_shuttle(
 
 /// A shell can close its terminal descriptors before it exits. Keep
 /// answering connection requests while waiting for its status.
-fn wait_for_shell(session: &mut ServerSession, pid: i32) -> Result<i32, SshError> {
+fn wait_for_shell(
+    session: &mut ServerSession,
+    pulse: &mut Pulse,
+    pid: i32,
+) -> Result<i32, SshError> {
     use io::poll_events::{POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, POLLRDHUP};
     session.io().start_relay().map_err(|_| SshError::Io)?;
     let mut status = 0;
@@ -1189,6 +1498,8 @@ fn wait_for_shell(session: &mut ServerSession, pid: i32) -> Result<i32, SshError
         if events & (POLLERR | POLLHUP | POLLNVAL | POLLRDHUP) != 0 {
             return Err(SshError::Disconnected);
         }
+        let life = if readable { POLLIN } else { POLLOUT };
+        keep(session, pulse, events & life != 0)?;
         if events & POLLOUT != 0 {
             session.io().flush_relay().map_err(|_| SshError::Io)?;
         }

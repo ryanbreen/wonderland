@@ -3,9 +3,12 @@
 sshd \- serve SSH logins, commands, and file transfers
 .SH SYNOPSIS
 .B sshd
-.RB [ \-DetV ]
+.RB [ \-4DeGqTtV ]
+.RB [ \-C " CONNECTION" "] ..."
 .RB [ \-f " CONFIG" ]
+.RB [ \-g " TIME" ]
 .RB [ \-h " HOST_KEY" "] ..."
+.RB [ \-o " LINE" "] ..."
 .RB [ \-p " PORT" "] ..."
 .SH DESCRIPTION
 sshd accepts SSH version 2 connections and runs a shell, a command, or
@@ -14,7 +17,8 @@ It reads its settings from /etc/ssh/sshd_config, or from the file
 named with \-f, and then the options on its command line, which win.
 .PP
 Logins use public keys only. The client must prove it holds an Ed25519
-or RSA key listed in the account's ~/.ssh/authorized_keys. There is no
+or RSA key listed in the account's ~/.ssh/authorized_keys, or in the files
+that AuthorizedKeysFile names. There is no
 password or keyboard-interactive login, unknown users are refused, and
 root does not log in. The account must also pass the checks login makes:
 the account must not be expired, and its shell must be listed in /etc/shells.
@@ -41,8 +45,20 @@ A service manager that supervises the server runs it with \-D.
 .PP
 Serving connections needs Breenix, whose SSH transport, accounts, and
 terminals the server uses. On other systems sshd reads its options,
-configuration, and host keys, and only \-t is useful.
+configuration, and host keys, and only \-t, \-T, and \-G are useful.
+.PP
+A session has SSH_CLIENT and SSH_CONNECTION in its environment, which name the
+client's address and port and the server's, and with a terminal SSH_TTY.
 .SH OPTIONS
+.TP
+.B \-4
+Listen on IPv4 addresses. sshd listens on no others, so \-6 is refused.
+.TP
+.B \-C CONNECTION
+With \-T, print the configuration for a connection: parts with commas between
+them, of user=NAME, host=NAME, addr=ADDRESS, laddr=ADDRESS, lport=PORT,
+rdomain=NAME, and invalid\-user. It can be repeated. Match lines that ask for
+LocalPort need lport.
 .TP
 .B \-D
 Stay in the foreground instead of detaching.
@@ -54,6 +70,12 @@ option has no further effect.
 .B \-f CONFIG
 Read CONFIG instead of /etc/ssh/sshd_config. A missing CONFIG is an
 error. A missing default file leaves every setting at its default.
+.TP
+.B \-G
+Print the configuration as \-T does, without a look at the host keys.
+.TP
+.B \-g TIME
+How long a connection may take to log in, in place of LoginGraceTime.
 .TP
 .B \-h HOST_KEY
 Read the host key from HOST_KEY, an unencrypted Ed25519 key in the
@@ -67,9 +89,21 @@ The server shows clients the first key that it can use, as OpenSSH does with
 several keys of one type. It names the others in its log, and does not
 tell clients about them.
 .TP
+.B \-o LINE
+A line as in the configuration file, which counts before those of the file.
+Match lines are not allowed. It can be repeated.
+.TP
 .B \-p PORT
 Listen on PORT instead of the ports of the Port lines. It can be repeated.
 An address with a port of its own keeps it.
+.TP
+.B \-q
+Say nothing about the configuration and the host keys. The status is the same.
+.TP
+.B \-T
+Check the configuration and the host keys, print each setting with what the
+server does, and exit. A setting that only shapes a feature that the server
+lacks is left out.
 .TP
 .B \-t
 Check the configuration and the host keys, then exit. The status is 0
@@ -80,6 +114,8 @@ Display the program version.
 .TP
 .B \-\-help
 Display usage information.
+.PP
+The options \-c, \-d, \-E, \-i, and \-u of OpenSSH are refused.
 .SS Options for tests
 Breenix's sshd takes two more options, which its own tests use.
 Other systems refuse them.
@@ -91,62 +127,19 @@ address, and end after 45 seconds. Logins need a key as always.
 .B \-\-lease\-done FILE
 With \-\-allow\-peer, end as soon as FILE exists. It is an absolute path.
 .SH CONFIGURATION
-Each line of the file holds a keyword and its arguments. Keywords are
-case-insensitive. Blank lines and lines starting with # are ignored, and so
-is the rest of a line after a word that starts with #. Quotes keep the spaces
-of an argument together.
-When a keyword is there more than once, its first line counts, except that
-every Port, ListenAddress, and HostKey line does, and the last MaxStartups line.
-.TP
-.B Port N
-A port to listen on (default 22).
-.TP
-.B ListenAddress ADDRESS[:PORT]
-An IPv4 address to listen on (default 0.0.0.0, every address). Without a
-port of its own, sshd listens there on every port that \-p or Port gives.
-IPv6 addresses and host names are refused.
-.TP
-.B HostKey FILE
-A host key file, as for \-h. With no HostKey line and no \-h, the server
-uses /etc/ssh/ssh_host_ed25519_key and generates it from the kernel's
-random pool on the first start that finds none.
-.TP
-.B LoginGraceTime TIME
-How long a connection may take to log in (default 2m): seconds, or numbers
-with s, m, h, d, and w after them, as in 1h30m. 0 sets no limit.
-.TP
-.B MaxStartups START[:RATE:FULL]
-How many connections may be waiting to log in (default 10:30:100).
-Once START are, sshd turns away RATE percent of the new ones, more as their
-number grows, and all of them from FULL on. START alone turns away every
-one from there on.
-.TP
-.B PermitRootLogin VALUE
-Accepts yes, no, prohibit\-password, without\-password, and
-forced\-commands\-only. Root never logs in, whatever the value.
-.TP
-.B PasswordAuthentication, KbdInteractiveAuthentication, ChallengeResponseAuthentication
-Accept yes or no. Neither method is offered, whatever the value.
-.TP
-.B PubkeyAuthentication yes|no
-With no, no login can succeed.
-.TP
-.B Subsystem sftp COMMAND
-The sftp subsystem is always the server's own, whatever COMMAND names,
-and it is offered with no Subsystem line as well. It takes no arguments:
-a line that passes COMMAND an option, such as \-R, is refused.
-.PP
-A keyword sshd_config(5) defines for a feature this server lacks, such as
-X11Forwarding, is refused with an "Unsupported option" diagnostic rather
-than ignored. An unknown keyword is refused as a bad configuration option.
+sshd_config(5) describes the file. sshd reads all that OpenSSH's sshd does. It
+warns about a line that asks for a comfort that it lacks, such as X11Forwarding,
+and goes on. It does not start with a line that restricts or protects something
+in a way that it cannot, such as a list of ciphers without one that it
+offers. The page lists the lines of both kinds.
 .SH EXIT STATUS
-0 when \-t finds the configuration and host keys usable, or when a
+0 when \-t, \-T, or \-G finds what it checks usable, or when a
 detaching server's listeners are ready; 1 for an option or host key error;
-255 for a configuration file error, or when sshd can listen nowhere.
+255 for an error in the configuration, or when sshd can listen nowhere.
 .SH FILES
 /etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key,
 ~/.ssh/authorized_keys, /var/log/auth.log
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO
-ssh(1), login(1), sftp(1), utmp(5)
+ssh(1), login(1), sftp(1), sshd_config(5), utmp(5)

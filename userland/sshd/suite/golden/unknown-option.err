@@ -1,2 +1,3 @@
 unknown option -- Z
-usage: sshd [-DetV] [-f config_file] [-h host_key_file] [-p port]
+usage: sshd [-4DeGqTtV] [-C connection_spec] [-f config_file]
+            [-g login_grace_time] [-h host_key_file] [-o option] [-p port]
