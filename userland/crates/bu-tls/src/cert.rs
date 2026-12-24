@@ -15,11 +15,17 @@ use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use store::anchors;
-pub(crate) use store::{blocks, import, load};
+pub(crate) use store::{blocks, decode, import, load};
 
 /// The key of the certificate of the peer or of a client.
 pub(crate) fn leaf_key(raw: &[u8]) -> Option<Key<'_>> {
     Some(Certificate::parse(raw)?.key)
+}
+
+/// The SubjectPublicKeyInfo of the first certificate of a chain that passed.
+pub(crate) fn public_key_info(chain: &[Vec<u8>]) -> Vec<u8> {
+    let leaf = chain.first().and_then(|der| Certificate::parse(der));
+    leaf.map_or(Vec::new(), |leaf| leaf.info.to_vec())
 }
 
 /// What the server signed, and how.
@@ -107,6 +113,8 @@ struct Certificate<'a> {
     start: i64,
     end: i64,
     key: Key<'a>,
+    /// The whole element that holds the key.
+    info: &'a [u8],
     san: Option<&'a [u8]>,
     ca: bool,
     limit: u32,
@@ -140,7 +148,9 @@ impl<'a> Certificate<'a> {
         let end = validity.time()?;
         validity.end()?;
         let subject = tbs.seq()?.0;
+        let rest = tbs.0;
         let key = public_key(tbs.seq()?)?;
+        let info = &rest[..rest.len() - tbs.0.len()];
         let mut c = Self {
             signed,
             algorithm,
@@ -150,6 +160,7 @@ impl<'a> Certificate<'a> {
             start,
             end,
             key,
+            info,
             san: None,
             ca: false,
             limit: u32::MAX,

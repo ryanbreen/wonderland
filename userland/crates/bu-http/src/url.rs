@@ -64,7 +64,21 @@ pub fn encode(bytes: &[u8]) -> Vec<u8> {
     }
     out
 }
-fn path(raw: &[u8], braces: bool) -> Result<Vec<u8>> {
+/// A path and a query with their characters as the user typed them, as far as
+/// a request line can have them.
+pub fn typed(target: &[u8]) -> Vec<u8> {
+    let query = target.iter().position(|b| *b == b'?');
+    let mut out = Vec::new();
+    for (at, &byte) in target.iter().enumerate() {
+        match byte {
+            0x80.. if query.is_some_and(|query| at > query) => out.push(byte),
+            _ if byte.is_ascii_graphic() => out.push(byte),
+            _ => out.extend(format!("%{byte:02x}").bytes()),
+        }
+    }
+    out
+}
+fn path(raw: &[u8], typed: bool) -> Result<Vec<u8>> {
     if raw.len() > 8192 {
         return Err(invalid());
     }
@@ -94,15 +108,8 @@ fn path(raw: &[u8], braces: bool) -> Result<Vec<u8>> {
         }
     }
     result.extend(&raw[p.len()..]);
-    let target = if braces {
-        let pieces: Vec<_> = result
-            .split_inclusive(|b| matches!(b, b'{' | b'}'))
-            .flat_map(|piece| match piece.split_last() {
-                Some((&brace @ (b'{' | b'}'), text)) => [encode(text), vec![brace]].concat(),
-                _ => encode(piece),
-            })
-            .collect();
-        pieces
+    let target = if typed {
+        self::typed(&result)
     } else {
         encode(&result)
     };
@@ -116,11 +123,12 @@ impl Url {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         Self::read(bytes, true, false)
     }
-    /// Like parse, keeping braces as they are for a server that wants them.
-    pub fn parse_braces(bytes: &[u8]) -> Result<Self> {
+    /// Like parse, keeping the characters as the user typed them as far
+    /// as a request line can.
+    pub fn parse_typed(bytes: &[u8]) -> Result<Self> {
         Self::read(bytes, true, true)
     }
-    fn read(bytes: &[u8], trusted: bool, braces: bool) -> Result<Self> {
+    fn read(bytes: &[u8], trusted: bool, typed: bool) -> Result<Self> {
         if bytes.len() > 8192 {
             return Err(invalid());
         }
@@ -133,9 +141,9 @@ impl Url {
             },
             None => (Scheme::Http, bytes),
         };
-        Self::absolute(scheme, raw, trusted, braces)
+        Self::absolute(scheme, raw, trusted, typed)
     }
-    fn absolute(scheme: Scheme, raw: &[u8], trusted: bool, braces: bool) -> Result<Self> {
+    fn absolute(scheme: Scheme, raw: &[u8], trusted: bool, typed: bool) -> Result<Self> {
         let end = raw
             .iter()
             .position(|b| b"/?#".contains(b))
@@ -215,7 +223,7 @@ impl Url {
             authority,
             port,
             login,
-            target: path(&raw[end..], braces)?,
+            target: path(&raw[end..], typed)?,
         })
     }
     pub fn path(&self) -> &[u8] {

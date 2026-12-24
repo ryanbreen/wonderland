@@ -6,9 +6,12 @@ mod cli;
 mod code;
 mod format;
 mod input;
+mod modules;
 mod parser;
 mod pattern;
+mod pretty;
 mod record;
+mod report;
 mod streams;
 mod table;
 mod value;
@@ -113,12 +116,6 @@ impl From<std::io::Error> for Flow {
 }
 type Res<T> = Result<T, Flow>;
 
-fn program_name(cfg: &cli::Config) -> String {
-    cfg.args
-        .first()
-        .map_or_else(|| "awk".into(), |s| s.diagnostic().to_string())
-}
-
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args(env!("CARGO_PKG_VERSION"), argv)
 }
@@ -140,54 +137,74 @@ pub fn run_with_args(
             return status.into();
         }
     };
-    let name = program_name(&cfg);
-    let program = parser::compile(&cfg).map_err(|e| (1, e));
-    let mut vm = match program.and_then(|p| vm::Vm::new(cfg, &p)) {
-        Ok(vm) => vm,
-        Err((status, e)) => {
-            eprintln!("{name}: {e}");
-            return status.into();
-        }
+    let name = cfg.name();
+    let failed = |status: u8, e: &str| {
+        eprintln!("{name}: {e}");
+        ExitCode::from(status)
     };
-    let result = vm.execute();
+    let program = match parser::compile(&cfg, cfg.pot || cfg.pretty.is_some()) {
+        Ok(p) => p,
+        Err(e) => return failed(if e.contains(": fatal: ") { 2 } else { 1 }, &e),
+    };
+    let written = if cfg.pot {
+        let messages = report::messages(&cfg, &program);
+        Some(report::write(OsStr::new("-"), &messages))
+    } else {
+        let format = |path| report::write(path, &pretty::source(&cfg, &program, None));
+        cfg.pretty.as_deref().map(format)
+    };
+    if let Some(Err(e)) = written {
+        return failed(2, &e);
+    }
+    let listed = written.is_some();
+    if listed && (cfg.pot || cfg.dump.is_none()) {
+        return ExitCode::SUCCESS;
+    }
+    // The program to print is not one to run.
+    let program = if listed {
+        parser::compile(&cfg, false).unwrap_or_default()
+    } else {
+        program
+    };
+    let mut vm = match vm::Vm::new(cfg, &program) {
+        Ok(vm) => vm,
+        Err((status, e)) => return failed(status, &e),
+    };
+    let result = if listed { vm.assign() } else { vm.execute() };
     let finish = vm.streams.finish();
+    vm.abandon();
     if let Err(f) = result.and(finish) {
+        let mut message = vm.fatal().into_bytes();
         match f {
             Flow::Fail(f) => match *f {
                 Failure::Open(path, why) => {
-                    use std::io::Write;
-                    let mut err = std::io::stderr().lock();
-                    let _ = err.write_all(
-                        &[
-                            name.as_bytes(),
-                            b": fatal: cannot open file \x60",
-                            &path,
-                            b"' for reading: ",
-                            why.as_bytes(),
-                            b"\n",
-                        ]
-                        .concat(),
-                    );
+                    for part in [b"cannot open file `", &*path, b"' for reading: "] {
+                        message.extend_from_slice(part);
+                    }
+                    message.extend_from_slice(why.as_bytes());
                 }
-                Failure::Error(e) => {
-                    eprintln!("{name}: cmd. line:{}: fatal: {e}", vm.line());
-                }
+                Failure::Error(e) => message.extend_from_slice(e.as_bytes()),
             },
-            _ => eprintln!(
-                "{name}: cmd. line:{}: fatal: invalid control transfer",
-                vm.line()
-            ),
+            _ => message.extend_from_slice(b"invalid control transfer"),
         }
+        message.push(b'\n');
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(&message);
         return 2.into();
     }
     if let Some(path) = vm.cfg.dump.clone() {
-        let written = match vm.variables() {
-            Ok(vars) => cli::dump(&path, vars),
-            Err(_) => Err("cannot write the variables".into()),
-        };
-        if let Err(e) = written {
-            eprintln!("{name}: {e}");
-            return 2.into();
+        if let Err(Flow::Fail(e)) = vm.build_record().and_then(|()| vm.count_fields()) {
+            return failed(2, e.text());
+        }
+        if let Err(e) = report::write(&path, &vm.dump()) {
+            return failed(2, &e);
+        }
+    }
+    if let Some(path) = &vm.cfg.profile {
+        let text = parser::compile(&vm.cfg, true)
+            .map(|program| pretty::source(&vm.cfg, &program, Some(&vm.profile())));
+        if let Err(e) = text.and_then(|text| report::write(path, &text)) {
+            return failed(2, &e);
         }
     }
     let status = vm.status;

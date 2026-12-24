@@ -84,3 +84,56 @@ fn coprocess_half_close_and_pipe_input() {
     assert_eq!(vm.get("line").plain().to_vec(), b"line");
     assert_eq!(vm.get("NR").num(), 0.);
 }
+
+#[test]
+fn profile_counts_what_ran() {
+    let source = "BEGIN { while (i < 3) if (++i > 1) f(i); else x++\nswitch (i) { case 3: y; break; default: z } }\nfunction f(a) { return a + 1 } /x/\n";
+    let cfg = cli::Config {
+        source: source.into(),
+        profile: Some("-".into()),
+        ..Default::default()
+    };
+    let program = parser::compile(&cfg, false).unwrap();
+    let mut vm = Vm::new(cfg, &program).unwrap();
+    vm.input_from(b"ax\nb\n".to_vec());
+    vm.execute().unwrap();
+    let program = parser::compile(&vm.cfg, true).unwrap();
+    let text = String::from_utf8(pretty::source(&vm.cfg, &program, Some(&vm.profile()))).unwrap();
+    let (_, body) = text.split_once("\n\n").unwrap();
+    assert_eq!(
+        body,
+        "\t# BEGIN rule(s)
+
+\tBEGIN {
+     3  \twhile (i < 3) {
+     3  \t\tif (++i > 1) { # 2
+     2  \t\t\tf(i)
+     1  \t\t} else {
+     1  \t\t\tx++
+\t\t\t}
+\t\t}
+     1  \tswitch (i) {
+     1  \tcase 3:
+     1  \t\ty
+     1  \t\tbreak
+\t\tdefault:
+\t\t\tz
+\t\t}
+\t}
+
+\t# Rule(s)
+
+     2  /x/ { # 1
+     1  \tprint
+\t}
+
+
+\t# Functions, listed alphabetically
+
+     2  function f(a)
+\t{
+     2  \treturn (a + 1)
+\t}
+"
+    );
+}

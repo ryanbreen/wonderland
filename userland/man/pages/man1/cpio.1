@@ -195,8 +195,8 @@ directory, and names below a symbolic link in it. GNU cpio follows such a link.
 Copy-pass refuses to copy a file onto itself and leaves it alone. GNU cpio
 removes the file.
 .PP
-When some names of a file with several are left out, the others still get its
-data. GNU cpio can leave them empty.
+When some names of a file with several are left out, or cannot be made, as with
+the answer . to \-r, the others still get its data. GNU cpio can leave them empty.
 .SH EXAMPLES
 .EX
 find src -print0 | cpio -o0 -H newc > src.cpio

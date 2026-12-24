@@ -1,0 +1,4 @@
+common, 5: Warning: using regular magic file `formats'
+formats, 5: Warning: using regular magic file `more'
+{prog}: unrecognized option '--bogus'
+Try '{prog} --help' for more information.

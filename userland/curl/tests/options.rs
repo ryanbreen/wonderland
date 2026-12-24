@@ -212,7 +212,7 @@ fn a_failed_time_condition_keeps_the_file() {
 #[test]
 fn retries_wait_and_end() {
     let site = Site::new(|_| reply("503 Busy", "Retry-After: 1\r\n", ""));
-    let out = site.curl(&["--retry", "1", "-f", &site.url("/")]);
+    let out = site.curl(&["--no-progress-meter", "--retry", "1", "-f", &site.url("/")]);
     assert_eq!(out.status.code(), Some(22));
     let failed = "curl: (22) The requested URL returned error: 503\n";
     assert_eq!(
@@ -222,17 +222,32 @@ fn retries_wait_and_end() {
         )
     );
     assert_eq!(site.requests().len(), 2);
-    // A refused connection counts only on request, and time runs out.
+    // A pause that the server asks for has to end before the time runs out.
+    let site = Site::new(|_| reply("503 Busy", "Retry-After: 3\r\n", ""));
+    let limited = [
+        "--retry",
+        "1",
+        "--retry-max-time",
+        "1",
+        "--no-progress-meter",
+    ];
+    let out = site.curl(&[&limited[..], &[&site.url("/")]].concat());
+    let told = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        told.starts_with("Warning: The Retry-After: time would"),
+        "{told}"
+    );
+    assert_eq!(site.requests().len(), 1);
+    // A refused connection counts only on request.
     let closed = "http://127.0.0.1:1/";
     let refused = |args: &[&str]| {
-        let out = site.curl(&[&["--retry", "1", "--retry-delay", "2"], args, &[closed]].concat());
+        let out = site.curl(&[&["--retry", "1", "--retry-delay", "1"], args, &[closed]].concat());
         assert_eq!(out.status.code(), Some(7));
         String::from_utf8(out.stderr)
             .unwrap()
             .contains("Will retry")
     };
     assert!(!refused(&[]));
-    assert!(!refused(&["--retry-connrefused", "--retry-max-time", "1"]));
     assert!(refused(&["--retry-connrefused"]));
 }
 

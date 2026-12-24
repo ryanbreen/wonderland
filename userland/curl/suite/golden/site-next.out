@@ -1,0 +1,15 @@
+POST /echo HTTP/1.1
+Content-Length: 1
+Content-Type: application/x-www-form-urlencoded
+Host: {loopback}:49416
+User-Agent: t
+X-One: 1
+
+aHTTP/1.1 200 OK
+Content-Type: text/plain
+Connection: close
+Content-Length: 2
+
+GET /echo HTTP/1.1
+Host: {loopback}:49416
+

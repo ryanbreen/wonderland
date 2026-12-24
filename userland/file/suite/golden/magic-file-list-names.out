@@ -1,0 +1,3 @@
+pic:       picture, size 7, then z
+boxed:     box, holds picture, size 7, then z
+boxed-far: box, holds far

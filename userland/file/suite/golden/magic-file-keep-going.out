@@ -1,0 +1,3 @@
+pix:   picture, 256 x 128/color\012- some picture\012- data
+mail:  mail header, ASCII text
+words: ASCII text

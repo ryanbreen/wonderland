@@ -1,0 +1,2 @@
+{prog}: invalid --batch-size argument ‘1’
+{prog}: minimum --batch-size argument is ‘2’

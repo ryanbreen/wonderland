@@ -1,0 +1,2 @@
+{prog}: value 0 for -n option should be >= 1
+Try '{prog} --help' for more information.

@@ -1,17 +1,19 @@
 //! Identify a listed set of file formats by their published layouts. Each rule
 //! names its specification. They are listed in Breenix's docs/file-formats.md. Other input
-//! is text or `data`.
+//! is text or `data`. Pattern files of the caller can take the place of the list.
 #![forbid(unsafe_code)]
 mod elf;
 mod image;
 mod macho;
 mod pack;
+pub mod patterns;
 mod pdf;
 mod pe;
 mod script;
 mod text;
 
-use std::io;
+use patterns::{Options, Patterns};
+use std::{borrow::Cow, io};
 
 /// How much of an input the tests may look at.
 #[derive(Clone, Debug)]
@@ -22,6 +24,7 @@ pub struct Limits {
     pub elf_phnum: usize,
     pub elf_shnum: usize,
     pub elf_shsize: u64,
+    pub patterns: patterns::Bounds,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -32,6 +35,7 @@ impl Default for Limits {
             elf_phnum: 2048,
             elf_shnum: 32768,
             elf_shsize: 128 << 20,
+            patterns: patterns::Bounds::default(),
         }
     }
 }
@@ -58,6 +62,27 @@ impl Default for Tests {
         }
     }
 }
+
+/// The formats here and their MIME types, in the order they are tried.
+pub const FORMATS: &[(&str, &str)] = &[
+    ("tar", "application/x-tar"),
+    ("ELF", "application/x-executable"),
+    ("Mach-O", "application/x-mach-binary"),
+    ("PNG", "image/png"),
+    ("JPEG", "image/jpeg"),
+    ("GIF", "image/gif"),
+    ("PDF", "application/pdf"),
+    ("ZIP", "application/zip"),
+    ("gzip", "application/gzip"),
+    ("bzip2", "application/x-bzip2"),
+    ("xz", "application/x-xz"),
+    ("Zstandard", "application/zstd"),
+    ("cpio", "application/x-cpio"),
+    ("PE", "application/vnd.microsoft.portable-executable"),
+    ("COFF", "application/x-coff"),
+    ("#! scripts", "text/x-shellscript"),
+    ("text", "text/plain"),
+];
 
 type ReadAt<'a> = dyn Fn(u64, &mut [u8]) -> io::Result<()> + 'a;
 
@@ -90,26 +115,26 @@ impl Input<'_> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Match {
     pub description: Vec<u8>,
-    pub mime: &'static str,
-    pub extensions: &'static str,
+    pub mime: Cow<'static, [u8]>,
+    pub extensions: Cow<'static, [u8]>,
     /// The creator and type codes of classic Mac OS, or an empty string.
-    pub apple: &'static str,
+    pub apple: Cow<'static, [u8]>,
 }
 impl Match {
     fn new(description: impl Into<Vec<u8>>, mime: &'static str) -> Self {
         Self {
             description: description.into(),
-            mime,
-            extensions: "",
-            apple: "",
+            mime: mime.as_bytes().into(),
+            extensions: Cow::default(),
+            apple: Cow::default(),
         }
     }
     fn extensions(mut self, extensions: &'static str) -> Self {
-        self.extensions = extensions;
+        self.extensions = extensions.as_bytes().into();
         self
     }
     fn apple(mut self, apple: &'static str) -> Self {
-        self.apple = apple;
+        self.apple = apple.as_bytes().into();
         self
     }
 }
@@ -144,7 +169,10 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
     let data = Match::new("data", "application/octet-stream");
     if head.len() == 1 {
         report.charset = "binary";
-        report.matches = vec![Match::new("very short file (no magic)", data.mime)];
+        report.matches = vec![Match {
+            description: b"very short file (no magic)".to_vec(),
+            ..data
+        }];
         return report;
     }
     if tests.tar {
@@ -194,6 +222,87 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
         report.matches.push(data);
     }
     report
+}
+
+/// The same with the caller's patterns in place of the formats here. An answer
+/// is what `search` wants, so a match can lack the others. An error is a text to
+/// show in place of an answer.
+pub fn identify_with(
+    sets: &[Patterns],
+    search: &Options,
+    input: &Input,
+    tests: Tests,
+    limits: &Limits,
+) -> Result<Report, Vec<u8>> {
+    if input.head.len() < 2 {
+        return Ok(identify(input, tests, limits));
+    }
+    let sample = &input.head[..input.head.len().min(limits.encoding)];
+    let cut = input.head.len() >= limits.bytes.min(limits.encoding);
+    let text = text::classify(sample, cut);
+    let mut matches = Vec::new();
+    if tests.tar {
+        matches.extend(pack::tar(input.head));
+    }
+    let search = &Options {
+        readable: text.is_some(),
+        ..*search
+    };
+    let find = |text: Option<&[u8]>| {
+        let sets = if tests.formats { sets } else { &[] };
+        let mut answers = patterns::search(sets, input, text, search)?;
+        answers.retain(search.wanted);
+        Ok::<_, Vec<u8>>(answers.into_iter().map(|found| Match {
+            description: found.description,
+            mime: found.mime.into(),
+            extensions: found.extensions.into(),
+            apple: found.apple.into(),
+        }))
+    };
+    if matches.is_empty() || search.all {
+        let start = matches.len();
+        matches.extend(find(None)?);
+        if let Some(first) = matches.get_mut(start).filter(|_| tests.elf_details) {
+            let details = elf::details(input, limits).unwrap_or_default();
+            first.description.extend(details);
+        }
+    }
+    let mut plain_text = false;
+    if matches.is_empty() || search.all {
+        if let Some(text) = text.as_ref().filter(|_| tests.text) {
+            let before = matches.len();
+            matches.extend(find(Some(&text.decode(input.head)))?);
+            plain_text = matches.is_empty();
+            let words = text.describe(false);
+            let mut own = Match::new(words.clone(), "text/plain");
+            if let Some(last) = matches[before..].last_mut() {
+                // "Foo script text executable" and "ASCII text" say it once.
+                let said = &mut last.description;
+                let executable = said.ends_with(b" text executable");
+                let extra: &[u8] = if executable {
+                    b" text executable"
+                } else {
+                    b" text"
+                };
+                let kept = said.strip_suffix(extra).unwrap_or(said).len();
+                said.truncate(kept);
+                said.extend(format!(", {}", text.describe(executable)).bytes());
+            } else if before > 0 {
+                own.description = format!(", {words}").into_bytes();
+            }
+            if matches.len() == before || search.kinds {
+                matches.push(own);
+            }
+        } else {
+            matches.push(Match::new("data", "application/octet-stream"));
+        }
+    }
+    let encoding = text.as_ref().filter(|_| tests.encoding);
+    Ok(Report {
+        matches,
+        charset: encoding.map_or("binary", |text| text.charset()),
+        plain_text,
+    })
 }
 
 // Integers at fixed offsets. A field has to end within the bytes.

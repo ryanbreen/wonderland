@@ -2,8 +2,8 @@
 //! Redirected getline uses a separate reader and never advances NR or FNR.
 use super::{
     cli,
-    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT},
-    program_name,
+    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, PROCINFO, RT},
+    modules,
     record::non_decimal,
     streams::Reader,
     table::Look,
@@ -21,6 +21,21 @@ pub(super) struct InputFiles {
 }
 
 impl Vm {
+    /// Read this before the files.
+    #[cfg(test)]
+    pub(super) fn input_from(&mut self, data: Vec<u8>) {
+        self.input.opened = true;
+        self.input.reader = Some(Reader::memory(data));
+    }
+    /// Run the rules at ENTRY that belong to KIND and not to a record.
+    pub(super) fn hook(&mut self, entry: usize, kind: &str) -> Res<()> {
+        let word = match self.run(entry) {
+            Err(Flow::Next) => "next",
+            Err(Flow::NextFile) if kind != "BEGINFILE" => "nextfile",
+            r => return r,
+        };
+        Err(format!("`{word}' cannot be called from a `{kind}' rule").into())
+    }
     fn next_path(&mut self) -> Res<Option<Vec<u8>>> {
         while self.input.index + 1 < self.globals[ARGC as usize].num() as usize {
             self.input.index += 1;
@@ -36,7 +51,9 @@ impl Vm {
                 continue;
             }
             if !self.cfg.exec {
-                if let Some((k, v)) = cli::assignment(&path, self.cfg.bytes) {
+                if let Some(e) = cli::unqualified(&path, self.cfg.traditional) {
+                    eprintln!("{}: {e}", self.cfg.name());
+                } else if let Some((k, v)) = cli::assignment(&path, self.cfg.bytes) {
                     self.set(&k, Value::input(&v))?;
                     continue;
                 }
@@ -51,7 +68,7 @@ impl Vm {
     }
     pub(super) fn end_file(&mut self) -> Res<()> {
         if self.input.reader.take().is_some() {
-            self.run(self.code.end_file)?;
+            self.hook(self.code.end_file, "ENDFILE")?;
         }
         Ok(())
     }
@@ -74,31 +91,48 @@ impl Vm {
                 return Ok(false);
             };
             self.input.opened = true;
-            if !self.cfg.traditional
-                && path != b"-"
-                && std::path::Path::new(OsStr::from_bytes(&path)).is_dir()
-            {
-                eprintln!(
-                    "{}: warning: command line argument `{}' is a directory: skipped",
-                    program_name(&self.cfg),
-                    path.diagnostic()
-                );
-                continue;
-            }
-            self.globals[FILENAME as usize] = Value::text(&path);
-            self.globals[FNR as usize] = Num(0.);
-            let reader = Reader::open(&path);
+            let file = std::path::Path::new(OsStr::from_bytes(&path));
+            let directory = !self.cfg.traditional && path != b"-" && file.is_dir();
+            let loaded = |module: &str| self.cfg.modules.iter().any(|m| m == module);
+            let list = directory && loaded("readdir");
+            let whole = loaded("readfile");
+            let reader = if list {
+                modules::listing(file)
+                    .map(Reader::memory)
+                    .map_err(|e| bu_diag::file_error(&e).into())
+            } else {
+                Reader::open(&path)
+            };
             let why = match &reader {
                 Err(Flow::Fail(e)) => e.text().to_owned(),
+                _ if directory && !list => "Is a directory".to_owned(),
                 _ => String::new(),
             };
+            self.globals[FILENAME as usize] = Value::text(&path);
+            self.globals[FNR as usize] = Num(0.);
             self.globals[ERRNO as usize] = Value::text(why.as_bytes());
-            match self.run(self.code.begin_file) {
-                Err(Flow::NextFile) => continue,
+            match self.hook(self.code.begin_file, "BEGINFILE") {
+                Err(Flow::NextFile) => {
+                    if !directory || list {
+                        self.input.reader = reader.ok();
+                        self.end_file()?;
+                    }
+                    continue;
+                }
                 r => r?,
             }
-            self.input.reader =
-                Some(reader.map_err(|_| Flow::Fail(Box::new(Failure::Open(path, why))))?);
+            if directory && !list {
+                self.warn(&format!(
+                    "command line argument `{}' is a directory: skipped",
+                    path.diagnostic()
+                ));
+                continue;
+            }
+            let mut reader = reader.map_err(|_| Flow::Fail(Box::new(Failure::Open(path, why))))?;
+            reader.whole = whole
+                && matches!(&self.globals[PROCINFO as usize],
+                    Arr(a) if a.borrow().get(Look::Bytes(b"readfile")).is_some());
+            self.input.reader = Some(reader);
         }
     }
     /// Run getline. The operands on the stack are a file or command, and

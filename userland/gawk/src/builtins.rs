@@ -11,7 +11,7 @@ use super::{
     table::{Key, Look, Table},
     units,
     value::{prefix, Array, Value},
-    vm::{Place, Vm},
+    vm::{subscripted, Place, Vm},
     ByteSlice, Failure, Flow, Res, Unit,
 };
 use bu_time::{Timestamp, Zone};
@@ -30,6 +30,33 @@ fn kind(v: &Value) -> &'static str {
         _ if v.is_unset() => "untyped",
         _ => "array",
     }
+}
+
+/// How many arguments a function of the language takes.
+pub(super) fn arity(name: &str) -> std::ops::RangeInclusive<usize> {
+    match name {
+        "rand" | "systime" => 0..=0,
+        "length" | "srand" | "fflush" => 0..=1,
+        "strftime" => 0..=3,
+        "mktime" | "close" | "bindtextdomain" => 1..=2,
+        "dcgettext" => 1..=3,
+        "dcngettext" => 3..=5,
+        "sprintf" => 1..=usize::MAX,
+        "and" | "or" | "xor" => 2..=usize::MAX,
+        "asort" | "asorti" => 1..=3,
+        "gensub" => 3..=4,
+        "gsub" | "sub" | "substr" | "match" => 2..=3,
+        "patsplit" | "split" => 2..=4,
+        "atan2" | "index" | "lshift" | "rshift" => 2..=2,
+        _ => 1..=1,
+    }
+}
+
+/// The time now, as a profile shows it.
+pub(super) fn date() -> String {
+    let now = Timestamp::new(now(), 0);
+    let text = now.map(|now| zone(false).format(now, "%a %b %e %H:%M:%S %Y"));
+    text.ok().and_then(Result::ok).unwrap_or_default()
 }
 
 fn now() -> i64 {
@@ -424,6 +451,47 @@ impl Vm {
         Ok(count)
     }
 
+    /// Call the function of the language NAME, which only the running program
+    /// knows, on the last N values. Patterns are strings here.
+    pub(super) fn named(&mut self, name: &str, n: usize) -> Res<Value> {
+        if matches!(name, "sub" | "gsub") && n != 2 {
+            return Err(format!("{name}: can be called indirectly only with two arguments").into());
+        }
+        if !arity(name).contains(&n) || name == "length" && n == 0 {
+            return Err(format!("{name}: called with {n} arguments").into());
+        }
+        let base = self.stack.len() - n;
+        let arrays: &[(usize, &str)] = match name {
+            "split" | "patsplit" => &[(1, "second"), (3, "fourth")],
+            "match" => &[(2, "third")],
+            "asort" | "asorti" => &[(0, "first"), (1, "second")],
+            _ => &[],
+        };
+        for &(i, which) in arrays {
+            if i < n && subscripted(&mut self.stack[base + i]).is_none() {
+                return Err(format!("{name}: {which} argument is not an array").into());
+            }
+        }
+        let separator = if n > 2 {
+            Separator::Dynamic
+        } else {
+            Separator::Default
+        };
+        Ok(match name {
+            "sub" | "gsub" => {
+                Num(self.substitute(Regex::Dynamic, name == "gsub", Edit::Record)? as f64)
+            }
+            "split" | "patsplit" => Num(self.split(separator, name == "patsplit", n > 3)? as f64),
+            "match" => Num(self.match_call(Regex::Dynamic, n > 2)?),
+            "gensub" => self.gensub(Regex::Dynamic, n > 3)?,
+            "asort" | "asorti" => Num(self.sort_array(n, name == "asorti")? as f64),
+            _ => match super::code::builtin(name) {
+                Some(builtin) => self.builtin(builtin, n)?,
+                None => return Err(format!("function `{name}' not defined").into()),
+            },
+        })
+    }
+
     /// Run a function on the last N values, and take them off the stack.
     pub(super) fn builtin(&mut self, name: Builtin, n: usize) -> Res<Value> {
         let base = self.stack.len() - n;
@@ -533,7 +601,13 @@ impl Vm {
                 _ => Num(x.num().trunc()),
             },
             Builtin::Mkbool => x.truth().into(),
+            // There are no translations, so a message stands for itself.
             Builtin::Dcgettext => self.text(x)?.into_value(),
+            Builtin::Dcngettext => {
+                let one = args.get(2).is_some_and(|n| n.num() == 1.);
+                self.text(&args[usize::from(!one)])?.into_value()
+            }
+            Builtin::Bindtextdomain => self.text(x)?.into_value(),
             Builtin::Sqrt | Builtin::Log => {
                 let n = x.num();
                 if n < 0. {

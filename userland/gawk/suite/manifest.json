@@ -493,6 +493,36 @@
         "function f(r,n){r=$0; $2=\"f\"; n=NF; $0=r; return n} BEGIN{for(n=split(\"a b c|one|p q r s\",r,\"|\");i++<n;){$0=r[i]; k=$1; $4=\"4\"; print; print f(),$2,k,NF; NF=2; print; gsub(/[a-m]/,\"<&>\"); print $1,NF}}"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "non-decimal", "argv": ["--non-decimal-data", "{print $1+1,$2+0,$3+0}"], "source": "gnu"},
+    {"id": "pretty-print", "argv": ["--pretty-print=-", "# Count the words.\n# Twice.\n\nfunction add(list, word,   n) { # one more\n\tn = ++list[word]; return n+0 }\nBEGIN { FS=\":\"; if (!x) print \"a\\tb\\\"é\", 0x1F, .50; else if (y>1) { z = a b*2 } else z = -a^2\nfor(;;) break\nfor(i=0;i<3;i++) { continue } # counted\nwhile (i) # until 0\n i--\ndo { j++ } while (j<2)\nfor (k in list) delete list[k]\nswitch (x) { case 1: print \"one\"; break\ncase /re/: default: printf(\"%s\\n\", x) > \"/dev/stderr\" }\n}\n# match a path\n/a\\/b/ && $1 ~ \"x\" y || !($2 in list), /end/ { print add(list,$1) | \"sort\"; next }\n$1\n{ gsub(/a/,\"b\"); n = split($0,w); \"date\" | getline d; $2 = (a = 1) ? length : $NF-1; getline line < \"f\" }\nEND { print (1)(2), a \" \" -b, @f(3); exit n+1 }\n# the end\n"], "source": "gnu"},
+    {"id": "profile", "argv": ["--profile=/dev/stdout", "function f(x){return x+1} /a/ {n=f(n)} END{print n}"], "source": "gnu", "stdout_prefix_bytes": 27},
+    {"id": "dump", "argv": ["-d-", "function f(x){return x} BEGIN{x=1.5}"], "source": "gnu", "stdout_prefix_bytes": 85},
+    {"id": "exec", "argv": ["-E", "p.awk", "x=1", "-v"], "source": "gnu", "fixture": "script"},
+    {"id": "indifferent", "argv": ["-N", "-O", "-s", "BEGIN{printf \"%.2f\\n\", 2^0.5}"], "source": "gnu"},
+    {"id": "sandbox-reads", "argv": ["-S", "{print $2; n+=$1} END{print n}"], "source": "gnu"},
+    {"id": "template", "argv": ["-g", "-f", "p.awk", "-e", "BEGIN{print dcngettext(\"one\\tfile\",\"%d files\",n); printf(_\"\\\"é\\\"\\n\")}"], "source": "gnu", "fixture": "script"},
+    {"id": "module", "argv": ["-l", "ordchr", "--load=readfile", "BEGIN{print ord(\"A\"), chr(98), length(readfile(\"a\")); print readfile(\"none\") ERRNO}"], "source": "gnu", "fixture": "edit"},
+    {"id": "module-need", "argv": ["-l", "ordchr", "BEGIN{print ord()}"], "source": "gnu"},
+    {"id": "lint-old", "argv": ["-t", "function f(a){return a^2} BEGIN{delete x; print toupper(\"a\"), 2**3, f(3); if (!(1 in x)) sub(/a/,\"b\")}"], "source": "gnu"},
+    {"id": "inplace", "argv": ["-i", "inplace", "{print $1*2; print \"seen \" $1 > \"/dev/stderr\"} END{print \"end\"}", "a", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
+    {"id": "inplace-suffix", "argv": ["-i", "inplace", "-v", "inplace::suffix=.old", "BEGINFILE{print FILENAME} 1", "a"], "source": "gnu", "tree": ["a", "a.old"], "fixture": "edit"},
+    {"id": "syntax", "argv": ["-f", "bad.awk"], "source": "gnu", "fixture": "script"},
+    {"id": "undefined", "argv": ["BEGIN{print 1; f(2)}"], "source": "gnu"},
+    {"id": "divide", "argv": ["{print 6/$1}"], "source": "gnu"},
+    {"id": "names", "argv": ["@namespace \"own\"\nfunction twice(n){return n*2}\nBEGIN{x=1; f=\"own::twice\"; print @f(4), own::x, awk::x, SYMTAB[\"own::x\"]; f=\"toupper\"; print @f(\"a\"), (\"twice\" in FUNCTAB), length(PROCINFO[\"argv\"])}"], "source": "gnu"},
+    {"id": "begin-file", "argv": ["BEGINFILE{print FILENAME, ERRNO; if (ERRNO) nextfile} ENDFILE{print FNR} {print}", "none", "a", ".", "b"], "source": "gnu", "fixture": "edit"},
+    {"id": "inplace-order", "argv": ["-e", "BEGINFILE{if (FILENAME==\"a\") nextfile} END{print \"last\"}", "-i", "inplace", "-e", "{print $1*2} END{print \"end\"}", "a", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
+    {"id": "inplace-posix", "argv": ["--posix", "-i", "inplace", "{print 0}", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"},
+    {"id": "load-traditional", "argv": ["-c", "-l", "ordchr", "BEGIN{print ord(\"A\")}"], "source": "gnu"},
+    {"id": "profile-wins", "argv": ["-o-", "-p-", "BEGIN{print 123}"], "source": "gnu", "stdout_prefix_bytes": 29},
+    {"id": "module-fail", "argv": ["-l", "filefuncs", "-l", "intdiv", "BEGIN{print stat(\"a\",d), length(d); print stat(\"none\",d), length(d); print intdiv(7,2,r), length(r); print intdiv(1,0,r), length(r)}"], "source": "gnu", "fixture": "edit"},
+    {"id": "mark", "argv": ["BEGIN{_=\"start\"; print _ \"end\"; print _\"end\", _\t\"end\"}"], "source": "gnu"},
+    {"id": "indirect-pattern", "argv": ["BEGIN{f=\"int\"} @f($0)>1 {print}\n@f($0)", "a", "b"], "source": "gnu", "fixture": "edit"},
+    {"id": "namespace-local", "argv": ["@namespace \"n\"\nfunction f(x, i){for (i in x) s=s i; return s (i in x) n::i}\nfunction g(x){x=x n::x; return x}\nBEGIN{x=9; i=4; y[7]; print f(y), g(3), x, s}"], "source": "gnu"},
+    {"id": "namespace-print", "argv": ["-o-", "# top\nBEGIN{x=1; print n::x}\n# own\n@namespace \"own\" # it\n# rule\nBEGIN{x=awk::x; f=\"own::twice\"; print @f(4), NR, A_1}\n@namespace \"n\"\nfunction twice(n, i){for (i in y) awk::t++; return own::twice(n) i}\n@namespace \"awk\"\nfunction plain(a){return own::x a}\n"], "source": "gnu"},
+    {"id": "identifiers", "argv": ["-v", "x=7", "-v", "n::y=a", "function f(a){return a} BEGIN{i=\"identifiers\"; print PROCINFO[i][\"x\"], PROCINFO[i][\"n::y\"], PROCINFO[i][\"i\"], PROCINFO[i][\"f\"], PROCINFO[i][\"ENVIRON\"], PROCINFO[i][\"sin\"]}"], "source": "gnu"},
+    {"id": "tables", "argv": ["BEGIN{x=1; SYMTAB[\"x\"]=5; SYMTAB[\"x\"]++; a[1]=2; SYMTAB[\"a\"][2]=3; print x, a[2], length(SYMTAB[\"a\"]); f=\"split\"; print @f(\"a:b:c\", r, \":\", s), r[3], s[1]; f=\"gsub\"; $0=\"aXa\"; print @f(@/a/,\"b\"), $0; f=\"asort\"; print @f(a), a[1]; y=3; y/=0}"], "source": "gnu"},
+    {"id": "pattern-line", "argv": ["BEGIN{x=1}\n\n{y=1}\n\n$(-1)"], "source": "gnu"}
   ]
 }
