@@ -186,17 +186,25 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
         args[0],
         args.get(1).copied().unwrap_or_else(|| OsStr::new("-")),
     ];
-    if names.iter().all(|s| *s == "-") {
-        return Ok(0);
-    }
-    let mut files = Vec::new();
-    for name in names {
-        match open(name) {
-            Ok(f) => files.push(f),
-            Err(_) if quiet && name != "-" => return Ok(2),
-            Err(e) => return Err(failure(name, &bu_diag::file_error(&e))),
+    let twice = names.iter().all(|s| *s == "-");
+    if twice {
+        // Only a file can be read from two places at once.
+        let file = open(names[0]).and_then(|f| f.metadata());
+        if skip[0] == skip[1] || !file.is_ok_and(|m| m.is_file()) {
+            return Ok(0);
         }
     }
+    let files = names.map(open);
+    // An operand that does not open comes before a standard input that is closed.
+    let named = names.iter().position(|s| *s != "-");
+    for i in named.into_iter().chain([0, 1]) {
+        match &files[i] {
+            Err(_) if quiet && names[i] != "-" => return Ok(2),
+            Err(e) => return Err(failure(names[i], &bu_diag::file_error(e))),
+            Ok(_) => {}
+        }
+    }
+    let mut files = files.into_iter().flatten().collect::<Vec<_>>();
     let mut length = limit;
     let mut sizes = [None; 2];
     let mut places = [None; 2];
@@ -332,6 +340,8 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     .map_err(|e| e.to_string().into_bytes())?;
     match unread {
         Some((name, e)) => Err(failure(name, &bu_diag::file_error(&e))),
+        // Both operands are the one descriptor, which cannot be closed twice.
+        None if twice && !quiet => Err(b"-: Bad file descriptor".to_vec()),
         None => Ok(status),
     }
 }

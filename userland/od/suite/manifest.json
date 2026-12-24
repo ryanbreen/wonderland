@@ -49,6 +49,11 @@
     {"id": "suffix", "argv": ["-B", "-N1KiB", "--endian=b"], "source": "gnu"},
     {"id": "round-even", "argv": ["-tf4"], "source": "gnu"},
     {"id": "traditional", "argv": ["--traditional", "+1"], "source": "gnu"},
-    {"id": "raw-option-value", "argv": [{"hex": "2d77ffe9"}], "source": "gnu"}
+    {"id": "raw-option-value", "argv": [{"hex": "2d77ffe9"}], "source": "gnu"},
+    {"id": "directory", "argv": [".", "f"], "source": "gnu", "fixture": "pair"},
+    {"id": "missing-first", "argv": ["missing", "f"], "source": "gnu", "fixture": "pair"},
+    {"id": "limit-before-missing", "argv": ["-N3", "f", "missing"], "source": "gnu", "fixture": "pair"},
+    {"id": "skip-into-second", "argv": ["-j4", "f", "g"], "source": "gnu", "fixture": "pair"},
+    {"id": "skip-too-far", "argv": ["-j9", "f", "missing", "g"], "source": "gnu", "fixture": "pair"}
   ]
 }

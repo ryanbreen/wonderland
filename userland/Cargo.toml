@@ -30,6 +30,14 @@ lto = "thin"
 overflow-checks = true
 incremental = false
 
+# The level of the program itself decides whether the loops of its libraries
+# use vectors.
+[profile.release.package.base32]
+opt-level = 3
+
+[profile.release.package.base64]
+opt-level = 3
+
 [profile.release.package.basenc]
 opt-level = 3
 
@@ -39,7 +47,13 @@ opt-level = 3
 [profile.release.package.cut]
 opt-level = 3
 
+[profile.release.package.egrep]
+opt-level = 3
+
 [profile.release.package.expand]
+opt-level = 3
+
+[profile.release.package.fgrep]
 opt-level = 3
 
 [profile.release.package.fold]
