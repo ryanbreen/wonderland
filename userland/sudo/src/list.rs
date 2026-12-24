@@ -190,8 +190,15 @@ fn narrow(policy: &Policy) -> Vec<u8> {
     out
 }
 
-/// The rules for this person as the caller, with root as the target.
-pub fn rules(policy: &Policy, person: &Person, host: &[u8], verbose: bool) -> Vec<u8> {
+/// The rules for this person as the caller, with root as the target. `usual` is
+/// the target of a rule that names none.
+pub fn rules(
+    policy: &Policy,
+    person: &Person,
+    host: &[u8],
+    usual: &[u8],
+    verbose: bool,
+) -> Vec<u8> {
     let mut out = Vec::new();
     let nobody = Person::default();
     let on = [&person.name[..], b" on ", host, b":\n"].concat();
@@ -223,12 +230,11 @@ pub fn rules(policy: &Policy, person: &Person, host: &[u8], verbose: bool) -> Ve
     out.extend(b" may run the following commands on ");
     out.extend(host);
     out.extend(b":\n");
-    let usual = policy.defaults(Some((person, &nobody))).runas_default;
     for spec in policy.entries(person) {
         if verbose {
-            long(spec, spec.commands.iter(), &usual, &mut out);
+            long(spec, spec.commands.iter(), usual, &mut out);
         } else {
-            short(spec, &usual, &mut out);
+            short(spec, usual, &mut out);
         }
     }
     out
@@ -252,7 +258,8 @@ fn listings_show_each_rule() {
         name: b"ua".to_vec(),
         ..Person::default()
     };
-    let shown = |verbose| String::from_utf8(rules(&policy, &person, b"box", verbose)).unwrap();
+    let shown =
+        |verbose| String::from_utf8(rules(&policy, &person, b"box", b"root", verbose)).unwrap();
     assert_eq!(
         shown(false),
         "Matching Defaults entries for ua on box:\n    env_reset, secure_path=/bin\n\n\

@@ -21,7 +21,7 @@ A list, separated by commas, of user names, #UID, %GROUP, %#GID, User_Alias name
 The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it. The case of letters does not count, and *, ?, and [...] are patterns. sudo does not ask a name server. A colon after the commands starts another host list for the same users.
 .TP
 .B RUNAS
-The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. With \-g alone the command keeps the caller's own user, so a list of users has to name the caller too. Runas_Alias names can stand in both lists. Without a RUNAS the user is root. It applies to the commands behind it too, until the next one.
+The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. With \-g alone the command keeps the caller's own user, so a list of users has to name the caller too. Runas_Alias names can stand in both lists. Without a RUNAS the user is that of runas_default, which is root unless a setting changes it. It applies to the commands behind it too, until the next one.
 .TP
 .B TAG
 NOPASSWD runs the command without a password, and PASSWD asks for one. SETENV lets the caller choose the environment, with sudo \-E, with \-\-preserve\-env, or with VAR=VALUE, and NOSETENV does not. A tag applies to the commands behind it too, until its opposite.
@@ -74,7 +74,7 @@ Defaults>RUNAS SETTING...
 Defaults!COMMANDS SETTING...
 .fi
 .PP
-Without a mark, the settings are for everyone. With one, they are for some hosts, callers, target users, or commands. The commands there have no arguments, but a Cmnd_Alias may. The entries apply in their order, and those for commands come after all others.
+Without a mark, the settings are for everyone. With one, they are for some hosts, callers, target users, or commands. The commands there have no arguments, but a Cmnd_Alias may. The entries apply in their order, and those for commands come after all others. Those for commands hold when sudo runs the command, also for whose password it asks and for the target. They do not hold for \-l and \-v, as in the original.
 .PP
 NAME turns a setting on, and !NAME turns it off. NAME=VALUE gives it a value. For a list, += adds words, and \-= removes them. Put a value with spaces in double quotes.
 .TP
@@ -112,7 +112,7 @@ Refuse a caller without a terminal, such as a job of cron(8). Off by default.
 Let root use sudo. On by default. Turning it off protects nothing.
 .TP
 .B runas_default
-The target where the caller names none, and that of a rule without RUNAS. The default is root, also when the user does not exist.
+The target where the caller names none, and that of a rule without RUNAS. The default is root. A user ID needs quotation marks or a backslash, as in \(dq#1000\(dq, because # starts a comment. For a user who does not exist the target is root, but a rule without RUNAS then allows nothing.
 .TP
 .B preserve_groups
 Keep the caller's supplementary groups, as \-P does. Off by default.

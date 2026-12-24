@@ -110,15 +110,16 @@ impl Known {
         Self { account, person }
     }
     /// A name, or `#` and a number.
-    fn find(db: &Database, word: &OsStr) -> Result<Self, u8> {
-        let text = word.to_str().unwrap_or("");
+    fn look(db: &Database, word: &OsStr) -> Option<Self> {
+        let text = word.to_str()?;
         let account = match text.strip_prefix('#') {
-            Some(id) => accounts::parse::id(id.as_bytes())
-                .and_then(|uid| session::account_by_uid(root(), uid)),
+            Some(id) => session::account_by_uid(root(), accounts::parse::id(id.as_bytes())?),
             None => db.account(text),
         };
-        let account = account.ok_or_else(|| fail(&[b"unknown user ", word.as_bytes()]))?;
-        Ok(Self::new(db, account))
+        Some(Self::new(db, account?))
+    }
+    fn find(db: &Database, word: &OsStr) -> Result<Self, u8> {
+        Self::look(db, word).ok_or_else(|| fail(&[b"unknown user ", word.as_bytes()]))
     }
 }
 
@@ -186,6 +187,15 @@ fn resolve(word: &OsStr, search: &OsStr) -> Option<Found> {
     dirs.into_iter()
         .chain(last)
         .find_map(|dir| program(dir.join(word)))
+}
+
+/// What a call runs: the file, its arguments, its own name for it, and the shell
+/// of -i or -s.
+struct Program {
+    path: PathBuf,
+    args: Vec<OsString>,
+    arg0: OsString,
+    shell: OsString,
 }
 
 /// One invocation, once its caller is known.
@@ -299,11 +309,24 @@ impl Call<'_> {
         self.host.split(|&b| b == b'.').next().unwrap_or_default()
     }
 
-    /// Take the settings for this caller and target, and refuse what they
-    /// refuse to everyone.
-    fn settle(&mut self, db: &Database, target: &Known) -> Result<(), u8> {
-        let people = (&self.caller.person, &target.person);
-        self.defaults = self.policy.defaults(Some(people));
+    /// The settings for this caller, a target, and the command if there is one.
+    fn settings(&self, target: &Person, program: Option<&Program>) -> Defaults {
+        let mut defaults = self.policy.defaults(Some((&self.caller.person, target)));
+        if let Some(Program { path, args, .. }) = program {
+            self.policy.command_defaults(&mut defaults, path, args);
+        }
+        defaults
+    }
+    /// Take these settings, and refuse what they refuse to everyone. They also
+    /// say whose password counts and what is remembered, so those for a command
+    /// have to be among them from the start.
+    fn settle(
+        &mut self,
+        db: &Database,
+        target: &Known,
+        program: Option<&Program>,
+    ) -> Result<(), u8> {
+        self.defaults = self.settings(&target.person, program);
         let list = matches!(self.request.mode, Mode::List);
         self.asked = if list {
             // What the caller may do is only the caller's to ask.
@@ -311,7 +334,7 @@ impl Call<'_> {
         } else if self.defaults.rootpw {
             Known::find(db, OsStr::new("root"))?.account
         } else if self.defaults.runaspw {
-            self.usual(db)?.account
+            Known::find(db, OsStr::from_bytes(&self.defaults.runas_default))?.account
         } else if self.defaults.targetpw {
             target.account.clone()
         } else {
@@ -355,8 +378,11 @@ impl Call<'_> {
 
     fn list(&mut self, db: &Database) -> Result<u8, u8> {
         let request = self.request;
-        let (target, group) = self.target(db)?;
-        self.settle(db, &target)?;
+        let (target, group) = self.target(db, None)?;
+        self.settle(db, &target, None)?;
+        // As in the original, the target of a rule without a list is that of the
+        // caller's settings, also with -U.
+        let usual = self.usual(db, None);
         let other = request.other.as_deref();
         let subject = match other {
             Some(other) => Known::find(db, other)?,
@@ -367,7 +393,6 @@ impl Call<'_> {
         self.authenticate(!free)?;
         if subject.account.uid != self.caller.account.uid && self.caller.account.uid != 0 {
             let zero = Known::find(db, OsStr::new("root"))?;
-            let usual = self.usual(db)?.account.uid;
             let all = [&zero, &subject].iter().any(|target| {
                 let wish = self.wish(&self.caller, target, None, usual);
                 self.policy.allows_everything(&wish)
@@ -407,20 +432,23 @@ impl Call<'_> {
                 &self.policy,
                 &subject.person,
                 self.short(),
+                &self.defaults.runas_default,
                 request.long,
             ));
         } else {
-            let (found, args) = self.program()?;
-            let usual = self.usual(db)?.account.uid;
+            let word = &request.command[0];
+            let found = resolve(word, &env::search_path(&self.defaults))
+                .ok_or_else(|| self.missing(word))?;
+            let args = &request.command[1..];
             let wish = self.wish(&subject, &target, group.as_ref(), usual);
-            let Some(grant) = self.policy.decide(&wish, &found.real, &args) else {
+            let Some(grant) = self.policy.decide(&wish, &found.real, args) else {
                 return Ok(1);
             };
             if request.long {
                 out.extend(list::rule(&grant, &self.defaults.runas_default));
             }
             out.extend(found.shown.as_os_str().as_bytes());
-            for arg in &args {
+            for arg in args {
                 out.push(b' ');
                 out.extend(arg.as_bytes());
             }
@@ -431,16 +459,17 @@ impl Call<'_> {
     }
 
     fn validate(&mut self, db: &Database) -> Result<u8, u8> {
-        let (target, _) = self.target(db)?;
-        self.settle(db, &target)?;
+        let (target, _) = self.target(db, None)?;
+        self.settle(db, &target, None)?;
         self.command = b"validate".to_vec();
         let free = self.free(self.defaults.verifypw);
         let known = self.policy.entries(&self.caller.person).next().is_some();
-        self.authenticate(!free)?;
+        let shown = self.authenticate(!free)?;
         if !known && self.caller.account.uid != 0 {
             return Err(self.unknown());
         }
-        let keep = !self.request.no_update && !self.request.fresh;
+        // Only a password, given now or on record, is worth remembering.
+        let keep = shown && !self.request.no_update && !self.request.fresh;
         if let Some(stamp) = self.stamp.as_ref().filter(|_| keep) {
             stamp.update().map_err(|e| {
                 fail(&[b"authentication not remembered: ", e.to_string().as_bytes()])
@@ -457,31 +486,49 @@ impl Call<'_> {
         )
     }
 
-    fn target(&self, db: &Database) -> Result<(Known, Option<Group>), u8> {
+    fn target(
+        &self,
+        db: &Database,
+        program: Option<&Program>,
+    ) -> Result<(Known, Option<Group>), u8> {
         let group = self.request.group.as_deref().map(group).transpose()?;
         let target = match (&self.request.user, &group) {
             (Some(user), _) => Known::find(db, user)?,
             (None, Some(_)) => Known::new(db, self.caller.account.clone()),
-            (None, None) => self.usual(db)?,
+            (None, None) => {
+                let name = self.usual_name(db, program);
+                let word = OsStr::from_bytes(&name);
+                // As in the original, a name of no account leaves the target at
+                // root, and a number does not.
+                match Known::look(db, word) {
+                    None if !name.starts_with(b"#") => Known::find(db, OsStr::new("root"))?,
+                    None => return Err(fail(&[b"unknown user ", &name])),
+                    Some(known) => known,
+                }
+            }
         };
         Ok((target, group))
     }
-    /// The target of a caller who names none. An account that does not exist
-    /// leaves it at root.
-    fn usual(&self, db: &Database) -> Result<Known, u8> {
-        let zero = Known::find(db, OsStr::new("root"))?;
-        let people = (&self.caller.person, &zero.person);
-        let name = self.policy.defaults(Some(people)).runas_default;
-        let known = std::str::from_utf8(&name).ok();
-        let known = known.and_then(|name| db.account(name));
-        Ok(known.map_or(zero, |account| Known::new(db, account)))
+    /// What `runas_default` says to this caller for this command.
+    fn usual_name(&self, db: &Database, program: Option<&Program>) -> Vec<u8> {
+        let zero = db
+            .account("root")
+            .map(|account| Known::new(db, account).person);
+        self.settings(&zero.unwrap_or_default(), program)
+            .runas_default
+    }
+    /// The user ID of that account, if it exists. Rules without a list of
+    /// targets are for that one.
+    fn usual(&self, db: &Database, program: Option<&Program>) -> Option<u32> {
+        let name = self.usual_name(db, program);
+        Some(Known::look(db, OsStr::from_bytes(&name))?.account.uid)
     }
     fn wish<'a>(
         &self,
         caller: &'a Known,
         target: &'a Known,
         group: Option<&'a Group>,
-        usual: u32,
+        usual: Option<u32>,
     ) -> Wish<'a> {
         Wish {
             usual,
@@ -490,16 +537,58 @@ impl Call<'_> {
             group: group.map(|(name, gid)| (&name[..], *gid)),
         }
     }
-    fn program(&self) -> Result<(Found, Vec<OsString>), u8> {
-        let word = &self.request.command[0];
-        let found = resolve(word, &env::search_path(&self.defaults))
-            .ok_or_else(|| self.refuse("not-found", &[word.as_bytes(), b": command not found"]))?;
-        Ok((found, self.request.command[1..].to_vec()))
+    fn missing(&self, word: &OsStr) -> u8 {
+        self.refuse("not-found", &[word.as_bytes(), b": command not found"])
+    }
+    /// What to run, or the word that names no file.
+    fn program(&self, target: &Known) -> Result<Program, OsString> {
+        let request = self.request;
+        let search = env::search_path(&self.settings(&target.person, None));
+        let find = |word: &OsStr| match resolve(word, &search) {
+            Some(found) => Ok(found.real),
+            None => Err(word.to_owned()),
+        };
+        let Some(kind) = request.shell else {
+            // The command sees its name as it was typed.
+            let arg0 = request.command[0].clone();
+            return Ok(Program {
+                path: find(&arg0)?,
+                args: request.command[1..].to_vec(),
+                arg0,
+                shell: OsString::new(),
+            });
+        };
+        let shell = match kind {
+            Shell::Login => OsString::from(&target.account.shell),
+            Shell::Caller => std::env::var_os("SHELL")
+                .filter(|shell| !shell.is_empty())
+                .unwrap_or_else(|| OsString::from(&self.caller.account.shell)),
+        };
+        let mut args = Vec::new();
+        if !request.command.is_empty() {
+            args = vec!["-c".into(), request::escaped(&request.command)];
+        }
+        Ok(Program {
+            path: find(&shell)?,
+            args,
+            arg0: launch::arg0(&shell, kind == Shell::Login),
+            shell,
+        })
     }
 
     fn start(&mut self, db: &Database, umask: u32, limits: &Limits) -> Result<u8, u8> {
         let request = self.request;
-        let (mut target, group) = self.target(db)?;
+        let (mut target, mut group) = self.target(db, None)?;
+        let mut program = self.program(&target);
+        if let Ok(found) = &program {
+            // The settings for the command can name another target, and -i runs
+            // the shell of that one.
+            let uid = target.account.uid;
+            (target, group) = self.target(db, Some(found))?;
+            if target.account.uid != uid {
+                program = self.program(&target);
+            }
+        }
         self.target = target.account.name.clone();
         let here = std::env::current_dir().unwrap_or_else(|_| "unknown".into());
         self.event = Some(logfile::Event {
@@ -509,35 +598,15 @@ impl Call<'_> {
             set: request.set.clone(),
             command: request.command.clone(),
         });
-        self.settle(db, &target)?;
-
-        let mut shell = OsString::new();
-        let (path, args, arg0) = match request.shell {
-            None => {
-                let (found, args) = self.program()?;
-                // The command sees its name as it was typed.
-                let arg0 = request.command[0].clone();
-                (found.real, args, arg0)
-            }
-            Some(kind) => {
-                shell = match kind {
-                    Shell::Login => OsString::from(&target.account.shell),
-                    Shell::Caller => std::env::var_os("SHELL")
-                        .filter(|shell| !shell.is_empty())
-                        .unwrap_or_else(|| OsString::from(&self.caller.account.shell)),
-                };
-                let path = resolve(&shell, &env::search_path(&self.defaults))
-                    .ok_or_else(|| {
-                        self.refuse("not-found", &[shell.as_bytes(), b": command not found"])
-                    })?
-                    .real;
-                let mut args = Vec::new();
-                if !request.command.is_empty() {
-                    args = vec!["-c".into(), request::escaped(&request.command)];
-                }
-                (path, args, launch::arg0(&shell, kind == Shell::Login))
-            }
-        };
+        self.settle(db, &target, program.as_ref().ok())?;
+        let program = program.map_err(|word| self.missing(&word))?;
+        let usual = self.usual(db, Some(&program));
+        let Program {
+            path,
+            args,
+            arg0,
+            shell,
+        } = program;
         self.command = path.as_os_str().as_bytes().to_vec();
         for arg in &args {
             self.command.push(b' ');
@@ -548,10 +617,6 @@ impl Call<'_> {
             event.command.extend(args.iter().cloned());
         }
 
-        self.policy
-            .command_defaults(&mut self.defaults, &path, &args);
-
-        let usual = self.usual(db)?.account.uid;
         let wish = self.wish(&self.caller, &target, group.as_ref(), usual);
         let grant = self.policy.decide(&wish, &path, &args);
         // Callers who keep their own identity need no password.
@@ -658,16 +723,17 @@ impl Call<'_> {
     }
 
     /// Make sure the caller is the account's owner, unless `needed` is false.
-    fn authenticate(&self, needed: bool) -> Result<(), u8> {
+    /// The answer is whether a password showed it, now or on record.
+    fn authenticate(&self, needed: bool) -> Result<bool, u8> {
         let exempt = |name: &Vec<u8>| self.caller.person.groups.contains(name);
         let exempt = self.defaults.exempt_group.as_ref().is_some_and(exempt);
         if !needed || exempt || self.caller.account.uid == 0 {
-            return Ok(());
+            return Ok(false);
         }
         let timeout = self.defaults.timestamp_timeout;
         let stamp = self.stamp.as_ref().filter(|_| !self.request.fresh);
         if stamp.is_some_and(|stamp| stamp.valid(timeout)) {
-            return Ok(());
+            return Ok(true);
         }
         if self.request.non_interactive {
             return Err(self.refuse("password-required", &[b"a password is required"]));
@@ -678,7 +744,7 @@ impl Call<'_> {
                 say(&[b"authentication not remembered: ", e.to_string().as_bytes()]);
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     fn prompt(&self) -> Vec<u8> {

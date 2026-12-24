@@ -50,13 +50,13 @@ Run COMMAND in the background. The password is read first. No shell can continue
 List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. \-ll gives each rule in a longer form.
 .TP
 .B \-U, \-\-other\-user=USER
-With \-l, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER.
+With \-l, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of sudoers(5), runas_default among them, are those for you and not for USER, as in the original. So if USER has a runas_default of their own, name that user with \-u.
 .TP
 .B \-h, \-\-host=HOST
 With \-l, list the rules for HOST. The policy is that of this machine.
 .TP
 .B \-v, \-\-validate
-Authenticate if necessary, and remember it for another five minutes. No command runs.
+Authenticate if necessary, and remember it for another five minutes. No command runs. If no password was necessary, there is nothing to remember, and a command that needs one asks for it.
 .TP
 .B \-k, \-\-reset\-timestamp
 Forget the authentication of this session, and one that timestamp_type=global in sudoers(5) made for all sessions. This needs no password. With a COMMAND, or with \-l or \-v, ask for the password whatever is remembered, and do not remember the answer.

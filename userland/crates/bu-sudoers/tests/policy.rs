@@ -42,7 +42,7 @@ fn decide(
     args: &[&str],
 ) -> Option<bool> {
     let wish = Wish {
-        usual: 0,
+        usual: Some(0),
         caller,
         target,
         group: None,
@@ -167,7 +167,7 @@ fn runas_lists_cover_users_and_groups() {
     let ask = |runas: &str, target: Option<&Person>, group: Option<(&'static str, u32)>| {
         let rules = policy(&format!("ua ALL={runas} ALL"));
         let wish = Wish {
-            usual: 0,
+            usual: Some(0),
             caller: &ua,
             target: target.unwrap_or(&ua),
             group: group.map(|(name, gid)| (name.as_bytes(), gid)),
@@ -248,7 +248,7 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     let rules = read(b"ua ALL=/n/\xff, /n/b \xfe?").unwrap();
     let (ua, zero) = (person("ua", 1, &[]), root());
     let wish = Wish {
-        usual: 0,
+        usual: Some(0),
         caller: &ua,
         target: &zero,
         group: None,

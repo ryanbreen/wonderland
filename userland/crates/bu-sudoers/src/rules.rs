@@ -120,8 +120,9 @@ pub struct Wish<'a> {
     /// The account the command gets: -u's, else the caller with -g alone, or
     /// that of `runas_default`.
     pub target: &'a Person,
-    /// The user ID of `runas_default`, for rules that name no target.
-    pub usual: u32,
+    /// The user ID of `runas_default`, for rules that name no target. Without
+    /// one, because no account has that name, those rules cover nobody.
+    pub usual: Option<u32>,
     /// The group of -g.
     pub group: Option<(&'a [u8], u32)>,
 }
@@ -204,7 +205,7 @@ impl Command {
         // A group the target is in anyway needs no mention in the list.
         let own = |person: &Person| wish.group.is_none_or(|(_, gid)| person.gids.contains(&gid));
         let Some(runas) = &self.runas else {
-            return wish.target.uid == wish.usual && own(wish.target);
+            return Some(wish.target.uid) == wish.usual && own(wish.target);
         };
         let user = if runas.users.is_empty() {
             wish.target.uid == wish.caller.uid

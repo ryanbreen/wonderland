@@ -315,6 +315,70 @@ def test_whose_password_and_for_what():
     Terminal(SUDO, "true", uid=2001).expect(b"timed out reading password").end(1)
 
 
+def test_settings_for_one_command():
+    """They count from the start: for the password, the record, and the target."""
+    both = "ua ALL=(ALL) /bin/id, /bin/true\n"
+    for setting, name in (("rootpw", b"root"), ("targetpw", b"ub"), ("runaspw, runas_default=ub", b"ub")):
+        policy(f"Defaults!/bin/id {setting}\n" + both)
+        for word, asked in (("id", name), ("true", b"ua")):
+            Terminal(SUDO, "-u", "ub", word, uid=2001).expect(b"for " + asked + b": ").send(b"\x03")\
+                .end(-signal.SIGINT)
+    policy("Defaults!/bin/id timestamp_type=global\n" + both)
+    Terminal(SUDO, "true", uid=2001).password(GOOD, b"for ua: ").end(0)
+    assert plain("-n", "id")[0] == 1
+    Terminal(SUDO, "id", uid=2001).password(GOOD, b"for ua: ").end(0)
+    assert plain("-n", "id")[0] == 0 and plain("-n", "true")[0] == 1
+    free = "ALL ALL=(ALL) NOPASSWD: /bin/id, /bin/true\n"
+    tty = b"you must have a tty"
+    policy("Defaults!/bin/id requiretty\n" + free)
+    assert tty in plain("id")[2] and plain("true")[0] == 0 and plain("-l", "id")[0] == 0
+    policy("Defaults requiretty\nDefaults!/bin/id !requiretty\n" + free)
+    assert plain("id")[0] == 0 and tty in plain("true")[2] and tty in plain("-l", "id")[2]
+    policy("Defaults!/bin/id !root_sudo\n" + free)
+    assert plain("id", uid=0, groups=())[0] == 1 and plain("true", uid=0, groups=())[0] == 0
+    policy("Defaults!/bin/id runas_default=ub\nua ALL=NOPASSWD: /bin/id, /bin/sh\n")
+    assert plain("-n", "id", "-u")[1] == b"2002\n" and plain("-n", "sh", "-c", "id -u")[1] == b"0\n"
+    assert plain("-n", "-u", "root", "id")[0] == 1
+
+
+def test_validate_remembers_only_a_password():
+    rule = "ua ALL=(ALL) ALL\n"
+    free = "ua ALL=(ALL) NOPASSWD: /bin/true\n"
+    script = "sudo -v; sudo -n id -u || echo asks"
+    for text in ("Defaults verifypw=any\n" + free + rule, "Defaults verifypw=never\n" + rule,
+                 "Defaults exempt_group=wheel\n" + rule):
+        policy(text)
+        groups = (2001, 10) if "exempt" in text else (2001,)
+        assert plain("-v", groups=groups)[0] == 0
+        records = Path("/run/sudo/sessions/2001")
+        assert not records.exists() or not list(records.iterdir()), text
+    policy("Defaults verifypw=any\n" + free + rule)
+    assert b"asks" in Terminal("/bin/sh", "-c", script, uid=2001).end(0)
+    policy(rule)
+    assert b"asks" not in Terminal("/bin/sh", "-c", script, uid=2001).password(GOOD, b"for ua: ").end(0)
+
+
+def test_default_targets():
+    """A rule without a list is for the account of runas_default, not for root."""
+    rules = "ua ALL=NOPASSWD: /bin/id\n"
+    for name in ('"#2002"', "\\#2002"):
+        policy(f"Defaults runas_default={name}\n" + rules)
+        assert plain("-n", "id", "-u")[:2] == (0, b"2002\n"), name
+        assert plain("-n", "-u", "root", "id")[0] == 1
+    policy("Defaults runas_default=webadmin\n" + rules)
+    for argv in (("id",), ("-u", "root", "id"), ("-u", "ub", "id"), ("-l", "id")):
+        assert plain("-n", *argv)[:2] == (1, b""), argv
+    policy("Defaults runas_default=webadmin\nua ALL=(ALL) NOPASSWD: /bin/id\n")
+    assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
+    policy('Defaults runas_default="#4711"\nua ALL=(ALL) NOPASSWD: /bin/id\n')
+    assert plain("-n", "id") == (1, b"", b"sudo: unknown user #4711\n")
+    assert plain("-n", "-u", "ub", "id", "-u")[1] == b"2002\n"
+    # With -U the settings are the caller's own, as in the original.
+    policy("Defaults:ua runas_default=ub\nua ALL=(ub) NOPASSWD: /bin/id\n" + ROOT_RULE)
+    assert plain("-l", "-U", "ua", "id", uid=0, groups=())[:2] == (1, b"")
+    assert plain("-l", "-U", "ua", "-u", "ub", "id", uid=0, groups=())[:2] == (0, b"/bin/id\n")
+
+
 def test_log_file():
     path = Path("/var/log/sudo-test.log")
     path.unlink(missing_ok=True)
