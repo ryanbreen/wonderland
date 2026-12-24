@@ -1,0 +1,57 @@
+tune2fs 1.47.2 (1-Jan-2025)
+Filesystem volume name:   reading
+Last mounted on:          /mnt/reading
+Filesystem UUID:          11111111-2222-3333-4444-555555555555
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      has_journal ext_attr dir_index fast_commit stable_inodes orphan_file filetype extent 64bit mmp flex_bg ea_inode metadata_csum_seed encrypt casefold sparse_super large_file huge_file dir_nlink extra_isize quota metadata_csum project verity
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Remount read-only
+Filesystem OS type:       Linux
+Inode count:              48
+Block count:              24576
+Reserved block count:     1228
+Overhead clusters:        1063
+Free blocks:              23449
+Free inodes:              35
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Group descriptor size:    64
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         16
+Inode blocks per group:   4
+RAID stride:              4
+RAID stripe width:        16
+Flex block group size:    16
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Tue Nov 14 22:13:20 2023
+Check interval:           0 (<none>)
+Lifetime writes:          81 kB
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Journal inode:            8
+Default directory hash:   half_md4
+Directory Hash Seed:      99999999-8888-7777-6666-555555555555
+Journal backup:           inode blocks
+MMP block number:         34
+MMP update interval:      5
+User quota inode:         3
+Group quota inode:        4
+Project quota inode:      12
+Checksum type:            crc32c
+Checksum:                 0x4954241b
+Checksum seed:            0x643dbf5b
+Character encoding:       utf8-12.1
+Orphan file inode:        13

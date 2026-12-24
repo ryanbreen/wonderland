@@ -17,7 +17,7 @@ pub(super) fn run(
     out: &mut impl Write,
 ) -> Result<()> {
     let (usage,flags,values)=match name {
-        "debugfs"=>("[-w] [-R REQUEST | -f SCRIPT] [-z LOG] IMAGE\nInspect inodes and directories, or edit image metadata with -w.","Vwcn","bRfz"),
+        "debugfs"=>("[-cnw] [-b BYTES] [-R REQUEST | -f SCRIPT] [-z LOG] IMAGE\nInspect inodes and directories, or edit image metadata with -w.","Vwcn","bRfz"),
         "resize2fs"=>("[-fFpMP] [-S STRIDE] [-z LOG] IMAGE [BLOCKS]\nResize an offline filesystem or estimate its minimum with -P.","fFpMP","Sz"),
         "e2image"=>("[-r [-a] [-cnp]] IMAGE DEST\nSave compact metadata, a sparse raw image (-r), or allocated blocks (-ra).","rafcnp","B"),
         "e2undo"=>("[-fnv] [-o OFFSET] [-z LOG] UNDO IMAGE\nCheck and replay a saved set of blocks. Use -n to check only.","fnv","oz"),
@@ -71,7 +71,7 @@ pub(super) fn run(
         Err(e) => return Err(e),
     };
     let mut disk = if name == "debugfs" {
-        Disk::signed(&mut f).map_err(|e| open_failure(name, path, e, out))?
+        debug::open(&mut f, &p, path, out)?
     } else {
         Disk::load(&mut f)?
     };
@@ -114,36 +114,4 @@ fn destination(src: &File, path: &OsStr, mode: u32) -> Result<File> {
         return Err(Error::other("input and output are the same file"));
     }
     Ok(dest)
-}
-impl Disk {
-    fn inode_bytes(&self) -> usize {
-        if long(&self.sb, 76) == 0 {
-            128
-        } else {
-            word(&self.sb, 88)
-        }
-    }
-    fn inode_offset(&self, f: &mut File, n: usize) -> Result<usize> {
-        if n == 0 || n > long(&self.sb, 0) {
-            return Err(bad());
-        }
-        let d = self.descriptor(f, (n - 1) / self.ipg)?;
-        Ok(long(&d, 8) * self.size + ((n - 1) % self.ipg) * self.inode_bytes())
-    }
-    fn inode(&self, f: &mut File, n: usize) -> Result<Vec<u8>> {
-        let pos = self.inode_offset(f, n)?;
-        let mut block = self.block(f, pos / self.size)?;
-        block.drain(..pos % self.size);
-        block.truncate(self.inode_bytes());
-        Ok(block)
-    }
-    fn block(&self, f: &mut File, n: usize) -> Result<Vec<u8>> {
-        if n >= self.blocks {
-            return Err(bad());
-        }
-        if let Some(block) = self.staged.get(&n) {
-            return Ok(block.clone());
-        }
-        read(f, n * self.size, self.size)
-    }
 }

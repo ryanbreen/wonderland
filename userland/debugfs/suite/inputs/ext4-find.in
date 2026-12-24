@@ -1,0 +1,29 @@
+# Blocks and names, through extents, inline data, and hashed directories.
+blocks ahead
+blocks many
+blocks parts
+blocks small
+bmap ahead 1
+bmap ahead 6
+bmap many 2
+bmap parts 1
+bmap parts 9
+bmap parts 13
+bmap small 0
+imap middle
+imap <90>
+icheck 1 9 45 46 47 48 49 51 52 57 60 64 65 9000
+ncheck 19 21 22 90
+ncheck -c 14 24
+testb 1 4
+testb 64 2
+testb 8193 3
+testi small
+testi <26>
+testi <90>
+cat middle
+cat numbers
+cat many/none
+dump ahead ahead.out
+dump parts parts.out
+dump long long.out

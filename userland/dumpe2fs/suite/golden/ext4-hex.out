@@ -1,0 +1,96 @@
+Filesystem volume name:   reading
+Last mounted on:          /mnt/reading
+Filesystem UUID:          11111111-2222-3333-4444-555555555555
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      has_journal ext_attr dir_index fast_commit stable_inodes orphan_file filetype extent 64bit mmp flex_bg ea_inode metadata_csum_seed encrypt casefold sparse_super large_file huge_file dir_nlink extra_isize quota metadata_csum project verity
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Remount read-only
+Filesystem OS type:       Linux
+Inode count:              48
+Block count:              24576
+Reserved block count:     1228
+Overhead clusters:        1063
+Free blocks:              23449
+Free inodes:              35
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Group descriptor size:    64
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         16
+Inode blocks per group:   4
+RAID stride:              4
+RAID stripe width:        16
+Flex block group size:    16
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Tue Nov 14 22:13:20 2023
+Check interval:           0 (<none>)
+Lifetime writes:          81 kB
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Journal inode:            8
+Default directory hash:   half_md4
+Directory Hash Seed:      99999999-8888-7777-6666-555555555555
+Journal backup:           inode blocks
+MMP block number:         34
+MMP update interval:      5
+User quota inode:         3
+Group quota inode:        4
+Project quota inode:      12
+Checksum type:            crc32c
+Checksum:                 0x4954241b
+Checksum seed:            0x643dbf5b
+Character encoding:       utf8-12.1
+Orphan file inode:        13
+Journal features:         (none)
+Total journal size:       1040k
+Total journal blocks:     1040
+Max transaction length:   1024
+Fast commit length:       16
+Journal sequence:         0x00000001
+Journal start:            0
+MMP_block:
+    mmp_magic: 0x4d4d50
+    mmp_check_interval: 5
+    mmp_sequence: 0xff4d4d50
+    mmp_update_date: Tue Nov 14 22:13:20 2023
+    mmp_update_time: 1700000000
+    mmp_node_name: host
+    mmp_device_name: settings
+
+
+Group 0: (Blocks 0x00000001-0x00002000) csum 0x8615
+  Primary superblock at 0x00000001, Group descriptors at 0x00000002-0x00000002
+  Block bitmap at 0x00000003 (+2), csum 0xde0d8d1c
+  Inode bitmap at 0x00000006 (+5), csum 0x6889a9bc
+  Inode table at 0x00000009-0x0000000c (+8)
+  7068 free blocks, 3 free inodes, 2 directories, 3 unused inodes
+  Free blocks: 0x00000055-0x00000059, 0x0000046a-0x00002000
+  Free inodes: 0x0000000e-0x00000010
+Group 1: (Blocks 0x00002001-0x00004000) csum 0x97e0 [INODE_UNINIT]
+  Backup superblock at 0x00002001, Group descriptors at 0x00002002-0x00002002
+  Block bitmap at 0x00000004 (bg #0 + 3), csum 0x779e7146
+  Inode bitmap at 0x00000007 (bg #0 + 6), csum 0x00000000
+  Inode table at 0x0000000d-0x00000010 (bg #0 + 12)
+  8190 free blocks, 16 free inodes, 0 directories, 16 unused inodes
+  Free blocks: 0x00002003-0x00004000
+  Free inodes: 0x00000011-0x00000020
+Group 2: (Blocks 0x00004001-0x00005fff) csum 0x5117 [INODE_UNINIT]
+  Block bitmap at 0x00000005 (bg #0 + 4), csum 0xf2d7fa27
+  Inode bitmap at 0x00000008 (bg #0 + 7), csum 0x00000000
+  Inode table at 0x00000011-0x00000014 (bg #0 + 16)
+  8191 free blocks, 16 free inodes, 0 directories, 16 unused inodes
+  Free blocks: 0x00004001-0x00005fff
+  Free inodes: 0x00000021-0x00000030

@@ -1,0 +1,9 @@
+debugfs 1.47.2 (1-Jan-2025)
+stat: Inode checksum does not match inode while reading inode 20
+cat: Inode checksum does not match inode while reading inode 20
+middle: Inode checksum does not match inode 
+many: Directory block checksum does not match directory block 
+many/a-file-with-a-name-100: Directory block checksum does not match directory block 
+cat: Extent block checksum does not match extent block while reading ext2 file
+bmap: Extent block checksum does not match extent block while mapping logical block 3
+
