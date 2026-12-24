@@ -179,6 +179,8 @@ removed.
 applies to what goes into FILE. As for
 .BR \-o ,
 FILE cannot be an input too.
+Standard output can be one, because the input is read to its end before anything is
+written there: pv \-U \- data >> data adds the data to itself once.
 .TP
 .B \-d, \-\-watchfd PID[:FD]
 Copy nothing, and show how far process PID is in its open file FD, or in each

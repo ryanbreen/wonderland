@@ -520,6 +520,23 @@
         "-U-"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "store-input",
+      "argv": [
+        "-q",
+        "-o",
+        "backup",
+        "-U",
+        "data",
+        "data"
+      ],
+      "source": "manual",
+      "fixture": "backup",
+      "tree": [
+        "backup",
+        "data"
+      ]
     }
   ]
 }

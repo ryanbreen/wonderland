@@ -51,8 +51,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         parsed.operands.push(OsStr::new("-"));
     }
     let pid_file = options.pid_file.as_deref();
+    let inputs = inputs(&parsed.operands);
     if let Some(meta) = pid_file.and_then(|path| std::fs::metadata(path).ok()) {
-        if refuses(&parsed.operands, &[meta]) {
+        if refuses(&inputs, &[&meta]) {
             return ExitCode::from(4);
         }
     }
@@ -65,7 +66,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Some(Ok(file)) => Some(file),
         None => None,
     };
-    let status = run(&options, &parsed.operands);
+    let status = run(&options, &parsed.operands, &inputs);
     // For the caller a failed write is one of the errors on the way.
     let failed = if status & UNWRITTEN != 0 { 16 } else { 0 };
     ExitCode::from(status & !UNWRITTEN | failed)
@@ -74,17 +75,28 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 /// In a status until the program ends: the output takes no more.
 const UNWRITTEN: u8 = 32;
 
-/// Say of each input that is one of the files to write that it is, and whether
-/// there is one. Called before any of them is emptied.
-fn refuses(operands: &[&OsStr], written: &[Metadata]) -> bool {
-    let mut any = false;
-    for operand in operands {
-        let input = if *operand == "-" {
+type Input<'a> = (&'a OsStr, Metadata);
+
+/// The inputs that exist. Looked up before a file to write is opened, because that can
+/// take the last free descriptor.
+fn inputs<'a>(operands: &[&'a OsStr]) -> Vec<Input<'a>> {
+    let look = |&operand: &&'a OsStr| {
+        let meta = if operand == "-" {
             copy::standard_input().and_then(|file| file.metadata())
         } else {
             std::fs::metadata(operand)
         };
-        if input.is_ok_and(|input| written.iter().any(|file| copy::same(&input, file))) {
+        Some((operand, meta.ok()?))
+    };
+    operands.iter().filter_map(look).collect()
+}
+
+/// Say of each input that is one of the files to write that it is, and whether
+/// there is one. Called before any of them is emptied.
+fn refuses(inputs: &[Input], written: &[&Metadata]) -> bool {
+    let mut any = false;
+    for (operand, input) in inputs {
+        if written.iter().any(|file| copy::same(input, file)) {
             copy::refuse(operand);
             any = true;
         }
@@ -119,7 +131,7 @@ impl Drop for PidFile {
     }
 }
 
-fn run(o: &Options, operands: &[&OsStr]) -> u8 {
+fn run(o: &Options, operands: &[&OsStr], inputs: &[Input]) -> u8 {
     if !o.watch.is_empty() {
         let layout = layout(o);
         let shown = shown(o);
@@ -148,7 +160,7 @@ fn run(o: &Options, operands: &[&OsStr]) -> u8 {
         None => None,
     };
     let named = output.as_ref().filter(|_| o.output.is_some());
-    if let Err(status) = empty(named, &staged, operands) {
+    if let Err(status) = empty(named, &staged, inputs) {
         return status;
     }
     let total = o
@@ -199,28 +211,30 @@ fn unopened(path: &Path, e: &io::Error) -> u8 {
 fn empty(
     output: Option<&File>,
     staged: &Option<(&Path, File, File)>,
-    operands: &[&OsStr],
+    inputs: &[Input],
 ) -> Result<(), u8> {
-    let store = staged.as_ref().map(|(_, file, _)| file);
     let failed = |e| {
         complain(&[b"cannot empty the output"], &e);
         2
     };
-    let meta = |file: Option<&File>| file.map(File::metadata).transpose().map_err(failed);
-    let (to, through) = (meta(output)?, meta(store)?);
-    if let (Some(to), Some(through), Some((path, ..))) = (&to, &through, staged) {
+    let store = staged.as_ref().map(|(_, file, _)| file);
+    let files: Vec<&File> = output.into_iter().chain(store).collect();
+    let metas: Vec<Metadata> = files
+        .iter()
+        .map(|file| file.metadata())
+        .collect::<Result<_, _>>()
+        .map_err(failed)?;
+    if let ([to, through], Some((path, ..))) = (&metas[..], staged) {
         if copy::same(to, through) {
             copy::refuse(path.as_os_str());
             return Err(4);
         }
     }
-    for (file, meta) in [(output, &to), (store, &through)] {
-        let (Some(file), Some(meta)) = (file, meta) else {
-            continue;
-        };
-        if refuses(operands, std::slice::from_ref(meta)) {
-            return Err(4);
-        }
+    // Both are checked before the first one is emptied.
+    if refuses(inputs, &metas.iter().collect::<Vec<_>>()) {
+        return Err(4);
+    }
+    for (file, meta) in files.iter().zip(&metas) {
         if meta.is_file() {
             file.set_len(0).map_err(failed)?;
         }
