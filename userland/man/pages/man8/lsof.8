@@ -53,7 +53,26 @@ Select processes with threads and list the threads too, or never list threads.
 .B \-f, +f
 Take each FILE as a plain file, even where a file system is mounted, or refuse
 one that is not a file system. Follow it with another option or with \-\-.
+.TP
+.B \-e DIR, +e DIR
+Never ask for the attributes of a file on the file system that is mounted on
+DIR, which may not answer. DIR has to be its mount point as mount(8) lists it.
+Such a file has a TYPE that starts with UNKN, no size, inode, or access mode,
+and the option after its NAME. It cannot be searched for, neither by itself nor
+in a directory. May be given for several file systems.
+.TP
+.B \-b
+Do not ask a file system about a FILE, or about the directory of +d or +D: each
+is an error instead. Files that are open are still described, which asks their
+file systems; leave out one that does not answer with \-e.
 .SH WHAT TO SHOW
+.TP
+.B \-E, +E
+After the NAME of a pipe, a socket whose other end is on this host, a
+pseudoterminal, a message queue, or an eventfd, show who else has it open: for
+each descriptor the process ID, the command, and the number with its access
+mode, as in 4021,cat,0r. A UNIX domain socket also shows the inode of its peer
+after \->INO=. +E lists the files at the other ends too, even with \-a.
 .TP
 .B \-t
 Print only distinct process IDs.
@@ -102,17 +121,20 @@ user, command, or file name that selects nothing was not found. Descriptors that
 nothing has open do not count, as in other versions.
 .SH LIMITS
 Host names come from hosts(5) alone, without a query to a name server.
-The options \-b, \-e, \-E, \-S, and \-O, and the letters of \-f and +f that show the
+The options \-S and \-O, and the letters of \-f and +f that show the
 kernel's file structure, are not known. With \-r and a count every listing is
 printed. A name that a UNIX domain socket is bound to is shown whole, spaces
 included, and a byte outside ASCII as it is.
 .SH HOSTS
-On macOS and FreeBSD the addresses of a socket are known for IPv4 only.
+On macOS and FreeBSD the addresses of a socket are known for IPv4 only, and \-e
+is refused. There \-E shows the other ends of IPv4 sockets, and on FreeBSD those
+of pipes. On Breenix it does not show those of UNIX domain sockets.
 .SH EXAMPLE
 .EX
 lsof \-nP \-iTCP \-sTCP:LISTEN
 lsof \-a \-c sshd \-d cwd
 lsof +L1
+lsof \-a \-E \-c cat \-d 0\-2
 .EE
 .SH SEE ALSO
 fuser(1), ps(1), ss(8)

@@ -269,6 +269,7 @@ fn rows(p: &bu_proc::Proc, args: &[&[u8]]) -> Vec<String> {
 fn what_is_wrong_with_the_options() {
     // The first line that the reference prints for each.
     let f = Fixture::new("wrong");
+    std::fs::write(f.0.procfs().join("mounts"), b"none / tmpfs rw 0 0\n").unwrap();
     for (args, want) in [
         (
             &[b"-c".as_slice(), b"averyveryverylongname"][..],
@@ -295,6 +296,14 @@ fn what_is_wrong_with_the_options() {
         (&[b"-K", b"x"], "-K not followed by i (but by x)"),
         (&[b"-L", b"1"], "no number may follow -L"),
         (&[b"+c", b"20"], "+c 20 > what system provides (15)"),
+        (
+            &[b"-e", b"tmp"],
+            "-e not followed by a file system path: \"tmp\"",
+        ),
+        (
+            &[b"+e/nosuch"],
+            "\"-e /nosuch\" is not a mounted file system.",
+        ),
     ] {
         let (status, out, err) = check(&f.0, args);
         assert_eq!((status, out), (1, vec![]));
@@ -385,4 +394,95 @@ fn field_output() {
         format!("p27\ng27\nR1\ncworker\nu13\nLrunner\nf3\nau\nl \ntREG\ns4\no0t1\ni{inode}\nk1\nn{name}\n")
     );
     assert_eq!(out(b"-Fn0"), format!("p27\0\nn{name}\0\n"));
+}
+
+#[test]
+fn other_ends() {
+    use std::{fs, os::unix::fs::symlink};
+    let f = socket_fixture::sockets("ends");
+    let make = |pid: u32, command: &str, files: &[(&str, &str, &str)]| {
+        let dir = f.0.process(pid);
+        fs::create_dir_all(dir.join("fd")).unwrap();
+        fs::create_dir_all(dir.join("fdinfo")).unwrap();
+        fs::write(dir.join("status"), b"Uid:\t13 13 13 13\n").unwrap();
+        let stat = format!("{pid} ({command}) S 1 {pid} {pid} 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 412\n");
+        fs::write(dir.join("stat"), stat).unwrap();
+        for (fd, link, info) in files {
+            symlink(link, dir.join("fd").join(fd)).unwrap();
+            fs::write(dir.join("fdinfo").join(fd), info).unwrap();
+        }
+    };
+    let (read, write) = ("pos:\t0\nflags:\t00\n", "pos:\t0\nflags:\t01\n");
+    let event = "pos:\t0\nflags:\t02\neventfd-id: 8\n";
+    make(
+        40,
+        "a long command",
+        &[
+            ("3", "pipe:[70]", read),
+            ("4", "anon_inode:[eventfd]", event),
+        ],
+    );
+    make(
+        41,
+        "other",
+        &[("1", "pipe:[70]", write), ("2", "pipe:[70]", write)],
+    );
+    make(
+        42,
+        "third",
+        &[
+            ("4", "anon_inode:[eventfd]", event),
+            ("5", "pipe:[71]", read),
+        ],
+    );
+    assert_eq!(
+        rows(&f.0, &[b"-E", b"-p40"]),
+        [
+            "a\\x20long 40 runner 3r FIFO 0t0 70 pipe 41,other,1w 41,other,2w",
+            "a\\x20long 40 runner 4u a_inode 0 [eventfd:8] 42,third,4u",
+        ]
+    );
+    // The files of the others, and nothing else that they have open.
+    assert_eq!(
+        rows(&f.0, &[b"+E", b"-a", b"-p40", b"-d3"]),
+        [
+            "a\\x20long 40 runner 3r FIFO 0t0 70 pipe 41,other,1w 41,other,2w",
+            "other 41 runner 1w FIFO 0t0 70 pipe 40,a long co,3r 41,other,2w",
+            "other 41 runner 2w FIFO 0t0 70 pipe 40,a long co,3r 41,other,1w",
+        ]
+    );
+    assert_eq!(check(&f.0, &[b"-t", b"+E", b"-p42"]).1, b"40\n42\n");
+    assert_eq!(check(&f.0, &[b"-t", b"+E", b"-p42", b"-p^40"]).1, b"42\n");
+}
+
+#[test]
+fn spared_and_careful() {
+    let f = Fixture::new("spared");
+    let mount = f.1.join("tree");
+    let table = format!("none {} tmpfs rw 0 0\n", mount.display());
+    std::fs::write(f.0.procfs().join("mounts"), table).unwrap();
+    let (dir, file) = (mount.as_os_str().as_bytes(), mount.join("sub/file"));
+    let file = file.as_os_str().as_bytes();
+    let name = String::from_utf8_lossy(file).into_owned();
+    let shown = mount.display();
+    assert_eq!(
+        rows(&f.0, &[b"-e", dir, b"-a", b"-p27", b"-d3"]),
+        [format!(
+            "worker 27 runner 3 UNKNfd UNKNOWN 0t1 {name} (-e {shown})"
+        )]
+    );
+    let out = check(&f.0, &[b"+e", dir, b"-a", b"-p27", b"-d3", b"-Fftdsin"]).1;
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        format!("p27\nf3\ntUNKNfd\ndUNKNOWN\nn{name} (+e {shown})\n")
+    );
+    // A name that nothing may ask about is one that cannot be looked for.
+    let want = format!("lsof: status error on {name}: Resource temporarily unavailable\n");
+    for args in [&[b"-e".as_slice(), dir, file][..], &[b"-b", file]] {
+        assert_eq!(check(&f.0, args), (1, vec![], want.clone().into_bytes()));
+    }
+    let want = format!("WARNING: can't stat({shown}): Resource temporarily unavailable");
+    let (status, _, err) = check(&f.0, &[b"-b", b"+D", dir]);
+    assert_eq!((status, err), (1, want.into_bytes()));
+    assert_eq!(check(&f.0, &[b"-bt", b"-p27"]).1, b"27\n");
 }

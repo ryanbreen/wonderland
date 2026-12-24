@@ -1,17 +1,17 @@
 //! File references for fuser(1) and lsof(8). Keep the proc link text for
 //! display and the object's device/inode for selection, even after unlink.
 #![forbid(unsafe_code)]
-use bu_proc::Proc;
+use bu_proc::{Open, Proc};
 pub mod net;
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     ffi::OsString,
     fs::Metadata,
     os::unix::{
         ffi::OsStringExt,
         fs::{FileTypeExt, MetadataExt},
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
@@ -56,6 +56,8 @@ pub struct File {
     /// proc_pid_fdinfo(5), empty where there is none.
     pub info: Vec<u8>,
     pub access: u8,
+    /// Whether the file's attributes were left alone.
+    pub spared: bool,
     /// The socket itself, where the descriptor's record holds its addresses.
     socket: Option<net::Socket>,
 }
@@ -109,6 +111,7 @@ impl File {
             links,
             info: Vec::new(),
             access,
+            spared: false,
             socket: None,
         }
     }
@@ -188,6 +191,30 @@ pub fn user(p: &Proc, id: Option<u32>) -> Vec<u8> {
     id.map(|id| p.user(id).unwrap_or_else(|_| id.to_string().into_bytes()))
         .unwrap_or_else(|| b"?".to_vec())
 }
+fn open_files(
+    p: &Proc,
+    pid: u32,
+    spare: &dyn Fn(&Path) -> bool,
+) -> std::io::Result<BTreeMap<u32, Open>> {
+    if p.native() {
+        return p.open_files(pid);
+    }
+    let open = |(n, path): (u32, PathBuf)| {
+        let metadata = match spare(&path) {
+            true => None,
+            false => p.metadata(format!("{pid}/fd/{n}")).ok(),
+        };
+        let info = p.read(format!("{pid}/fdinfo/{n}")).ok();
+        let open = Open {
+            path,
+            metadata,
+            info,
+            internet: None,
+        };
+        (n, open)
+    };
+    Ok(p.fd(pid)?.into_iter().map(open).collect())
+}
 fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
     let mut name = link.into_os_string();
     let error = match error.kind() {
@@ -198,6 +225,11 @@ fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
     File::new(fd.into(), name.into(), None, 0)
 }
 pub fn files(p: &Proc, pid: u32) -> Vec<File> {
+    files_sparing(p, pid, &|_| false)
+}
+/// The files of a process, without asking for the attributes of those that `spare` names:
+/// their file system may not answer.
+pub fn files_sparing(p: &Proc, pid: u32, spare: &dyn Fn(&Path) -> bool) -> Vec<File> {
     let dir = p.process(pid);
     let mut files = vec![];
     let mut seen = HashSet::new();
@@ -213,7 +245,10 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
             }
             Err(_) => (),
             Ok(path) => {
-                let file = File::new(fd.into(), path, p.metadata(link).ok(), access);
+                let spared = spare(&path);
+                let meta = (!spared).then(|| p.metadata(link).ok()).flatten();
+                let mut file = File::new(fd.into(), path, meta, access);
+                file.spared = spared;
                 if let (b'e', Some(id)) = (access, file.id) {
                     seen.insert(id);
                 }
@@ -247,13 +282,15 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
         let path = PathBuf::from(OsString::from_vec(
             gone.map(<[u8]>::to_vec).unwrap_or(map.path),
         ));
+        let spared = spare(&path);
         let mut file = File::new(fd.into(), path, None, b'm');
+        file.spared = spared;
         file.id = Some(id);
         file.inode = Some(id.inode);
         file.kind = "REG";
         files.push(file)
     }
-    let descriptors = match p.open_files(pid) {
+    let descriptors = match open_files(p, pid, spare) {
         Ok(entries) => entries,
         Err(e) => {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
@@ -263,7 +300,9 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
         }
     };
     for (n, open) in descriptors {
+        let spared = spare(&open.path);
         let mut file = File::new(n.to_string(), open.path, open.metadata, b'f');
+        file.spared = spared;
         if let Some(info) = open.info {
             file.info(&info);
             file.info = info;
