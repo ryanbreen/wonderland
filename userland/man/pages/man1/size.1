@@ -24,3 +24,13 @@ Append combined totals in a one-line report.
 .TP
 .B \-\-common
 Include tentative definitions in the uninitialized storage count.
+.TP
+.B \-\-target=NAME
+Accept the names of the ELF formats, such as elf64\-littleaarch64, and refuse
+any other. The file itself says which format it has, so NAME changes nothing
+in the report.
+.SH LIMITS
+This command reads little-endian ELF64 files, and archives of them. It reads
+no other format, so \-\-target=binary is refused.
+.SH SEE ALSO
+nm(1), objdump(1), readelf(1)

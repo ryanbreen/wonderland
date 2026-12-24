@@ -1,0 +1,22 @@
+
+pair.a:
+
+long-library-name.o:
+0000000000000008 T nextval
+0000000000000000 T twice
+
+main.o:
+0000000000000000 T _start
+                 U nextval
+                 U twice
+
+pair.a:
+
+long-library-name.o:
+0000000000000008 T nextval
+0000000000000000 T twice
+
+main.o:
+0000000000000000 T _start
+                 U nextval
+                 U twice

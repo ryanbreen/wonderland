@@ -105,7 +105,6 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
     };
     let report = ArchiveReport::None;
     objects(a, w, report, |elf: &Elf, name, archive, w| {
-        target(a)?;
         let mut counts = [0u128; 3];
         let mut lines = vec![];
         for s in &elf.sections {

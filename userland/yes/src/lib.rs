@@ -81,15 +81,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match bu_sys::default_sigpipe().and_then(|()| write_output(argv, out)) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
-        // Keep the command's descriptor diagnostic independent of host strerror.
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-        Err(e) if e.raw_os_error() == Some(bu_sys::errno::EBADF) => bu_sys::finish(
-            "yes",
-            Err(io::Error::other(format!(
-                "The file descriptor is invalid (os error {})",
-                bu_sys::errno::EBADF
-            ))),
-        ),
         Err(e) => bu_sys::finish("yes", Err(e)),
     }
 }

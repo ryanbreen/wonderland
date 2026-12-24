@@ -22,7 +22,7 @@ impl std::fmt::Display for Reported {
     }
 }
 impl std::error::Error for Reported {}
-/// What the reference's nm and size exit with for a file of another format.
+/// What the reference's size exits with for a file of another format.
 const UNRECOGNIZED: u8 = 3;
 fn reported(status: u8) -> io::Error {
     io::Error::other(Reported(status))
@@ -55,7 +55,7 @@ impl<'a> Args<'a> {
             .map(|o| o.name)
     }
     fn status(&self, reason: &str) -> u8 {
-        if matches!(self.1, "nm" | "size") && reason == crate::FORMAT {
+        if self.1 == "size" && reason == crate::FORMAT {
             UNRECOGNIZED
         } else {
             bu_diag::FAILURE
@@ -223,7 +223,11 @@ pub fn target(a: &Args) -> Result {
 pub enum ArchiveReport {
     None,
     Members,
-    Map,
+    /// For nm: the archive's name on a line of its own, and its index.
+    Map {
+        heading: bool,
+        index: bool,
+    },
     Index,
 }
 
@@ -234,7 +238,9 @@ pub fn objects(
     mut show: impl FnMut(&Elf, &[u8], Option<(&[u8], bu_ar::Header)>, &mut dyn Write) -> Result,
 ) -> Result {
     files(a, |file| {
-        match bu_ar::Archive::detect(open(file)?, Path::new(file))? {
+        let input = open(file)?;
+        target(a)?;
+        match bu_ar::Archive::detect(input, Path::new(file))? {
             bu_ar::Input::Object(mut f) => {
                 let mut bytes = Vec::new();
                 f.read_to_end(&mut bytes)?;
@@ -255,7 +261,14 @@ pub fn objects(
                         w.write_all(path)?;
                         writeln!(w, ":")?;
                     }
-                    ArchiveReport::Map => archive.print_map(None, w)?,
+                    ArchiveReport::Map { heading, index } => {
+                        if heading {
+                            w.write_all(&[b"\n", path, b":\n"].concat())?;
+                        }
+                        if index {
+                            archive.print_map(None, w)?
+                        }
+                    }
                     ArchiveReport::Index => {
                         archive.print_map(Some(path), w)?;
                         if a.0
@@ -308,6 +321,7 @@ fn unreadable(a: &Args, size: Option<usize>, msg: &'static str) -> io::Error {
 }
 fn files(a: &Args, mut visit: impl FnMut(&OsStr) -> Result) -> Result {
     let mut failed = None;
+    let mut failures = 0u8;
     for file in a.files() {
         if let Err(e) = visit(file) {
             complain(a.1, file, &e);
@@ -315,8 +329,10 @@ fn files(a: &Args, mut visit: impl FnMut(&OsStr) -> Result) -> Result {
                 text if text.is_empty() => status(&e),
                 text => a.status(&text),
             };
-            // size exits as its last failure does, and nm as its worst.
-            failed = failed.filter(|&old| a.1 == "nm" && old > code).or(Some(code));
+            failures = failures.saturating_add(1);
+            // nm exits with the number of files that failed, and the others as the
+            // last failure does.
+            failed = Some(if a.1 == "nm" { failures } else { code });
         }
     }
     failed.map_or(Ok(()), |status| Err(reported(status)))

@@ -41,8 +41,9 @@ pub(super) struct Config {
 /// `ntpserver ADDRESS` line each.
 pub(super) const PNP: &str = "/proc/net/pnp";
 
-/// The unicast servers DHCP offered, at the NTP port, up to 16. A missing or
-/// unreadable list gives an empty result for now.
+/// The unicast servers DHCP offered, at the NTP port, up to 16. A list
+/// that is missing or cannot be read offers none, and `lease` reads it again at
+/// the next poll.
 pub(super) fn dhcp(pnp: &Path) -> Vec<Association> {
     let text = std::fs::read(pnp).unwrap_or_default();
     let mut peers = Vec::new();
