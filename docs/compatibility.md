@@ -49,7 +49,7 @@ the one that these cases were run from.
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 1 | `gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 204 | `find locate updatedb xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 219 | `cmp diff diff3 sdiff` |
-| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 135 | `patch` |
+| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 137 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 88 | `bc dc` |
 | [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 64 | `m4` |
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 8 | `which` |
@@ -269,7 +269,7 @@ written by hand.
 | `mpstat` | sysstat 12.7.5 | 2 | `usage` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `minsane foreground` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
-| `patch` | GNU patch 2.8 | 135 | `ed` |
+| `patch` | GNU patch 2.8 | 137 | `ed` |
 | `pgrep` | procps 4.0.4 | 8 | `namespace environment` |
 | `pidof` | sysvinit 3.14 | 9 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 3 | `usage` |

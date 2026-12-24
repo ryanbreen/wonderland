@@ -134,3 +134,5 @@ context-cut-later	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 cut-in-removal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
 backup-of-file-in-new-folder	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
 rename-into-new-folder-offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+header-names-backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reject-file-link	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
