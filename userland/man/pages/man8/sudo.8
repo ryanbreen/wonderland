@@ -16,6 +16,8 @@ sudo runs COMMAND with the IDs of another user, root by default, when a rule in 
 .PP
 Unless the rule says otherwise, sudo asks for the caller's own password, not the target's. The settings rootpw, runaspw, and targetpw of sudoers(5) change that. The answer is remembered for five minutes for the same user on the same terminal and in the same session. Without a terminal it is remembered for the same parent process. root, and a caller who asks to stay the same user, are not asked.
 .PP
+sudo checks passwords hashed with SHA512 ($6$) alone. It refuses the password of an account whose hash is of another method, such as the yescrypt ($y$) that Debian's passwd writes. passwd(5) says more.
+.PP
 The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. A name without a slash is searched for in the secure_path of the policy, or else in PATH, with the current directory last.
 .PP
 A file without a #! line that is no program runs with /bin/sh, as in the original.
