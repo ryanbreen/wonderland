@@ -279,3 +279,57 @@ fn merge_places_each_change() {
         assert_eq!(merged.hunks, [outcomes]);
     }
 }
+
+/// Each letter is one line of a file: `A` is one that the other file lacks, `M` one that it
+/// holds once, and `F` one that it holds 6 times, all in their places. An `f` is an `F`
+/// that Debian 13's diff 3.10 reports as changed, whichever file is the first.
+#[test]
+fn frequent_lines_are_set_aside_where_the_original_does() {
+    for pattern in [
+        "MAAFAAFAAM",
+        "MAAAfAAAM",
+        "AAAFFAAAAAAAAAA",
+        "AAAffAAAAAAAAAAA",
+        "AAAAAAAFFFAAAAAAA",
+        "AAAAFAFAFAFAAAA",
+        "AAAAfAfAfAfAAAAA",
+        "FFAAFAAFAAAfAAAAAAAAAAAA",
+        "AFAFAFAAFAAAAAfAAAAAAAAAAAAAAAAAAAAA",
+        "AFAFAFAFAfAAAAAAAAAAfAAAfAfAAAAAAAAA",
+        "MFMFFM",
+        "AAAAfAAAAMAAAAfAAAA",
+    ] {
+        for (copies, minimal) in [(6, false), (5, false), (6, true)] {
+            let mut one = String::new();
+            let mut many = String::new();
+            for (i, c) in pattern.to_ascii_uppercase().chars().enumerate() {
+                let line = format!("{c}{i}\n");
+                one += &line;
+                many += &match c {
+                    'F' => line.repeat(copies),
+                    'M' => line,
+                    _ => format!("other{i}\n"),
+                };
+            }
+            let options = Options {
+                minimal,
+                ..Default::default()
+            };
+            for (a, b) in [(&one, &many), (&many, &one)] {
+                let diff = compare(a.as_bytes(), b.as_bytes(), &options);
+                let mut seen = pattern.to_ascii_uppercase().into_bytes();
+                for (old, new) in diff.edits() {
+                    let changed = if std::ptr::eq(a, &one) { old } else { new };
+                    seen[changed].make_ascii_lowercase();
+                }
+                let set_aside = copies == 6 && !minimal;
+                let expected = if set_aside {
+                    pattern.replace('A', "a")
+                } else {
+                    pattern.to_ascii_uppercase().replace('A', "a")
+                };
+                assert_eq!(String::from_utf8(seen).unwrap(), expected);
+            }
+        }
+    }
+}

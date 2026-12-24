@@ -166,6 +166,7 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
             *table.entry(key(line, options)).or_insert(next)
         })
         .collect();
+    let kinds = table.len();
     drop(table);
     // Lines that only count as the same do not end the comparison early.
     let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
@@ -182,7 +183,10 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
         deleted[i] = false;
         inserted[j] = false;
     };
-    search(a, b, options, &mut retain);
+    let (rows_a, rows_b) = candidates(a, b, kinds, options);
+    let x: Vec<_> = rows_a.iter().map(|&i| a[i]).collect();
+    let y: Vec<_> = rows_b.iter().map(|&j| b[j]).collect();
+    search(&x, &y, options, &mut |i, j| retain(rows_a[i], rows_b[j]));
     slide(a, &mut deleted, &inserted);
     slide(b, &mut inserted, &deleted);
     let mut changes = Vec::new();
@@ -206,6 +210,149 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
         j += 1;
     }
     changes
+}
+
+/// The indices of the rows of `a` and of `b` that take part in the search. A row that the
+/// other side lacks cannot match. A row that occurs too often on the other side can match
+/// in too many places to say much, so it is set aside too, when enough of the rows around
+/// it are ones that the other side lacks.
+///
+/// Every number here and in `set_aside` was measured on Debian 13's diff 3.10 as a black
+/// box, by asking which lines it reports as unchanged, unless its note says otherwise. In
+/// the notes, `A` is a line that the other file lacks and `F` is one that it holds once
+/// more than the limit. The other file offers each `F` in its place, so an `F` that is
+/// reported as changed was set aside.
+fn candidates(
+    a: &[usize],
+    b: &[usize],
+    kinds: usize,
+    options: &Options,
+) -> (Vec<usize>, Vec<usize>) {
+    let count = |rows: &[usize]| {
+        let mut counts = vec![0usize; kinds];
+        for &id in rows {
+            counts[id] += 1;
+        }
+        counts
+    };
+    let (in_a, in_b) = (count(a), count(b));
+    if options.minimal {
+        // With --minimal no F was set aside with up to 3,000 copies in the other file.
+        // Leaving out only the A changed the choice among equally short scripts in 534 of
+        // 3,000 random pairs, and leaving out nothing changed it in none. But each A then
+        // costs the search a step, and its time grows with the square of the steps. This
+        // limit is for our own time: on files with nothing in common, 10,000 A in all cost
+        // 0.2 seconds and 20,000 cost 0.9. The most in 750 pairs of real files was 7,176.
+        // Past it the A are left out, and the script is as short but can be another one.
+        const ABSENT_ROWS: usize = 10_000;
+        let absent =
+            |rows: &[usize], counts: &[usize]| rows.iter().filter(|&&id| counts[id] == 0).count();
+        if absent(a, &in_b) + absent(b, &in_a) <= ABSENT_ROWS {
+            return ((0..a.len()).collect(), (0..b.len()).collect());
+        }
+    }
+    (
+        informative(a, &in_b, options),
+        informative(b, &in_a, options),
+    )
+}
+
+/// The indices of the rows of one side that take part, by how often each row occurs on the
+/// other side.
+fn informative(rows: &[usize], counts: &[usize], options: &Options) -> Vec<usize> {
+    // One line among 50 to 5,000 lines, K times in the other file, bisected over K: it is
+    // set aside from K = 6 in a file of 50 or 200 lines, 11 at 400, 21 at 2,000, and 41 at
+    // 5,000, whatever the size of the other file. Bisected over the size of its own file,
+    // the limit doubles at 256, 1,024, 4,096, 16,384, and 65,536 lines, and it has doubled
+    // again at 262,144. Only the part between the common ends counts, for the size and for
+    // K, with the lines of the ends that --horizon-lines keeps.
+    const FREQUENT: usize = 5;
+    const FIRST_DOUBLING: usize = 256;
+    const GROWTH: usize = 4;
+    let mut limit = FREQUENT;
+    let mut size = FIRST_DOUBLING;
+    while size <= rows.len() {
+        limit *= 2;
+        size *= GROWTH;
+    }
+    let mut kept: Vec<_> = rows.iter().map(|&id| counts[id] != 0).collect();
+    if !options.minimal && counts.iter().any(|&n| n > limit) {
+        // A run is a stretch of A and F, up to a line that the other file holds 1 to LIMIT
+        // times or an end of the part. An F at either end of a run stays, and does not
+        // count in it: with 0, 2, or 5 F before the first A, a block of 4 F needs 64 lines
+        // from that A on, and 5 single F need 20 with 0, 4, or 16 F before it.
+        let mut start = 0;
+        while start < rows.len() {
+            let len = rows[start..]
+                .iter()
+                .take_while(|&&id| counts[id] == 0 || counts[id] > limit)
+                .count();
+            let run = &mut kept[start..start + len];
+            if let Some(first) = run.iter().position(|&frequent| !frequent) {
+                let last = run.iter().rposition(|&frequent| !frequent).unwrap_or(first);
+                set_aside(&mut run[first..=last]);
+            }
+            start += len + 1;
+        }
+    }
+    (0..rows.len()).filter(|&i| kept[i]).collect()
+}
+
+/// Set aside the frequent rows of one run, which starts and ends with an absent one. On
+/// entry, `kept` is true for the frequent rows and false for the absent ones.
+fn set_aside(kept: &mut [bool]) {
+    let len = kept.len();
+    // J single F spread over the run, bisected over its length: all are set aside from
+    // 16 lines for J = 4, 20 for 5, 32 for 8, 100 for 25, 256 for 64, and 800 for 200,
+    // and all stay in a shorter run.
+    const SHARE: usize = 4;
+    if kept.iter().filter(|&&frequent| frequent).count() * SHARE > len {
+        return;
+    }
+    // One block of M neighboring F in the middle, bisected over the length of the run: it
+    // is set aside from 16 lines for M = 2, 64 for 3 and 4, 256 for 5 and 8, 1,024 for 9
+    // and 16, 4,096 for 17 and 32, and 16,384 for 33.
+    const FIRST_LONGER_BLOCK: usize = 16;
+    const BLOCK_GROWTH: usize = 4;
+    let mut block = 1;
+    let mut size = FIRST_LONGER_BLOCK;
+    while size <= len {
+        block *= 2;
+        size *= BLOCK_GROWTH;
+    }
+    // One F at each place of a run of 20 to 40,000 lines stays at the first 3 places and at
+    // the last 3. An F after others stays while no 3 A in a row came before it: the last F
+    // of FAAF and of AFAAF stays, and the last F of FAAAF does not.
+    const GAP: usize = 3;
+    // The same with F AF AF .. from the edge: an F stays at place 8 (from 0) after an A at
+    // place 7, and at 9 to 13 when F fill the places from 8, but not at 9 after an A at 8.
+    // It is so in runs of 40 to 20,000 lines.
+    const EDGE: usize = 8;
+    let edge = |place: &mut dyn Iterator<Item = bool>| {
+        let mut gap = 0;
+        place
+            .enumerate()
+            .take_while(|&(at, frequent)| {
+                gap = if frequent { 0 } else { gap + 1 };
+                frequent || at < EDGE && gap < GAP
+            })
+            .count()
+    };
+    let first = edge(&mut kept.iter().copied());
+    let last = len - edge(&mut kept.iter().rev().copied());
+    let mut i = 0;
+    while i < len {
+        let start = i;
+        while kept[i] {
+            i += 1;
+        }
+        if i - start <= block {
+            for at in start.max(first)..i.min(last) {
+                kept[at] = false;
+            }
+        }
+        i += 1;
+    }
 }
 
 // A depth d explores O(d²) diagonal positions per split.

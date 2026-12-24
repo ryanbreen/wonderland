@@ -6,6 +6,26 @@ against the output terminal before rendering. Pass a line predicate for
 compiled `-I` expressions. The predicate sees original bytes without LF,
 after any requested CR stripping.
 
+Before the search, `candidates` leaves out the lines that the other file lacks, and sets
+aside lines that occur too often there. A line is too frequent when the other file holds
+it more than 5 times. The limit is 10 when its own file has 256 lines or more between the
+common ends, and doubles each time that this length grows fourfold. A frequent line is
+set aside only in a run of lines that are all frequent or absent from the other file, and
+it stays
+
+- near either end of the run, when between it and that end there are no 3 absent lines in
+  a row, and no absent line with 8 or more lines of the run before it, not counting the
+  frequent lines that the run starts with;
+- when more than a quarter of the run is frequent;
+- when it is in a block of neighboring frequent lines that is longer than 1 line, 2 in a
+  run of 16 lines, and twice as many each time that the run grows fourfold.
+
+`--minimal` sets nothing aside. It leaves out the absent lines only when the two files
+have more than 10,000 of them, to bound our time: the script is as short then, but among
+equally short ones it can be another than the original's. All these numbers but the last
+were found by bisection on Debian 13's diff 3.10 as a black box, and the comments in
+`src/lib.rs` give each experiment and its result.
+
 The search follows Myers, [An O(ND) Difference Algorithm and Its
 Variations](https://doi.org/10.1007/BF01840446), using two frontiers
 and linear scratch space. If the frontiers do not meet within
@@ -15,7 +35,12 @@ nearest unique shared line if its distance from the midpoint is at most
 a quarter of the combined length. Fall back to the midpoint if neither
 split qualifies. This can produce a longer script. `--speed-large-files`
 lowers the depth limit. `--minimal` searches to overlap.
-Equal-cost paths and heuristic splits can differ from GNU diff.
+
+Compared with the original on 3,000 random pairs of up to 600 lines and on 750 pairs of
+real files, the choice of lines is the same but for splits past the search budget: none
+of the random pairs and 3 of the real ones by default and with `--horizon-lines`, 46 and
+35 with `--speed-large-files`, and none with `--minimal`. With the budget raised to
+5,000, no pair differs.
 
 Run `cargo test --manifest-path userland/Cargo.toml -p bu-diff --test history`
 with `bcapture` on PATH or set `BCAPTURE` to its executable. The test
