@@ -1,0 +1,10 @@
+{prog}: invalid argument ‘zz’ for ‘--sort’
+Valid arguments are:
+  - ‘none’
+  - ‘size’
+  - ‘time’
+  - ‘version’
+  - ‘extension’
+  - ‘name’
+  - ‘width’
+Try '{prog} --help' for more information.

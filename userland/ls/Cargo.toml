@@ -7,8 +7,9 @@ publish.workspace = true
 
 [dependencies]
 bu-bytes = { path = "../crates/bu-bytes" }
-bu-color = { path = "../crates/bu-color" }
+bu-choice = { path = "../crates/bu-choice" }
 bu-collate = { path = "../crates/bu-collate" }
+bu-color = { path = "../crates/bu-color" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-human = { path = "../crates/bu-human" }
 bu-locale = { path = "../crates/bu-locale" }

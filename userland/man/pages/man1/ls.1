@@ -68,17 +68,31 @@ Choose none, slash, file-type or classify. --file-type omits the
 executable marker. --classify can limit markers to terminal output.
 .TP
 .B \-\-quoting\-style=STYLE, \-\-show\-control\-chars
-Set name quoting explicitly or cancel masking of control bytes.
+Set name quoting explicitly or cancel masking of control bytes. The styles are
+literal, shell, shell\-always, shell\-escape, shell\-escape\-always, c,
+c\-maybe, escape, locale, and clocale. c\-maybe puts a name in double quotes
+only where a character needs an escape. QUOTING_STYLE sets the style when no
+option does.
 .TP
 .B \-\-dereference\-command\-line\-symlink\-to\-dir
 Follow a directory link named as an operand without following links found
 below it.
+.SH UNREADABLE FILES
+A name in a directory that cannot be looked at, such as a link that leads
+nowhere under -L, is reported and listed all the same, with ? for every field
+that is not known, and the exit status is 1. A listing of names alone needs no
+look at the files, and reports nothing.
 .SH LIMITS
 Names are ordered by their bytes in every locale, as GNU ls orders them in the
 C locale, so capital letters come before small ones and accented letters after
 both: B, a, c. In a language's locale, such as en_US.UTF\-8, the GNU program follows the rules
 of that language instead, and lists a, B, c.
 LC_COLLATE and LC_ALL do not change the order here.
+.PP
+Names are read as UTF\-8 in every locale. In the C locale the GNU program
+escapes each byte of an accented letter, where this one prints the letter.
+.PP
+LS_COLORS has no effect for the key no, which colors the text around a name.
 .SH EXAMPLE
 .EX
 ls -lhA --group-directories-first
