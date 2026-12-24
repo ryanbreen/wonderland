@@ -191,7 +191,8 @@ waits one second, and
 sets no limit.
 .SH NOTES
 On a kernel without IPv6 sockets, ping6 reports the error that socket(2)
-gives and exits with status 2.
+gives and exits with status 2. FreeBSD lets only root open an ICMPv6 socket, so
+there ping6 needs root.
 .SH EXAMPLE
 .EX
 ping6 -c 3 ::1

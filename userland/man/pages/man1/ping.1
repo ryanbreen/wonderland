@@ -42,6 +42,7 @@ and an interface can impose a lower limit.
 Print the heading and summary only.
 .SH ACCESS
 The system must allow an ICMP datagram socket or a privileged raw ICMP socket.
+FreeBSD has only the raw one, so there ping needs root.
 .SH EXIT STATUS
 A successful run with at least one reply exits with status zero.
 Other runs exit with a nonzero status.

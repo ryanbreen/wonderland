@@ -524,9 +524,44 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(target_os = "breenix", target_os = "linux", target_os = "macos")))]
-fn swap(_: &std::ffi::CStr, _: &std::ffi::CStr) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
+/// renameat2(2) with AT_RENAME_EXCHANGE. The numbers are the libc crate's.
+#[cfg(target_os = "freebsd")]
+fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
+    use std::ffi::c_char;
+    extern "C" {
+        fn renameat2(
+            from: i32,
+            old: *const c_char,
+            to: i32,
+            new: *const c_char,
+            flags: u32,
+        ) -> i32;
+    }
+    const AT_FDCWD: i32 = -100;
+    const AT_RENAME_EXCHANGE: u32 = 2;
+    // SAFETY: both terminated names outlive the call, which only reads them.
+    let ret = unsafe {
+        renameat2(
+            AT_FDCWD,
+            old.as_ptr(),
+            AT_FDCWD,
+            new.as_ptr(),
+            AT_RENAME_EXCHANGE,
+        )
+    };
+    if ret == 0 {
+        return Ok(());
+    }
+    // A filesystem without the exchange, UFS among them, refuses it before
+    // the kernel says that a name is missing.
+    let error = io::Error::last_os_error();
+    if error.kind() == io::ErrorKind::Unsupported {
+        use std::os::unix::ffi::OsStrExt;
+        for name in [old, new] {
+            std::fs::symlink_metadata(std::ffi::OsStr::from_bytes(name.to_bytes()))?;
+        }
+    }
+    Err(error)
 }
 
 #[cfg(test)]
@@ -545,7 +580,6 @@ mod tests {
         assert_eq!((FITRIM >> 16) & 0x3fff, 0x18);
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn exchange_swaps_two_names() {
         let dir = std::env::temp_dir().join(format!("bu-sys-exchange-{}", std::process::id()));
@@ -553,9 +587,17 @@ mod tests {
         let (a, b) = (dir.join("a"), dir.join("b"));
         std::fs::write(&a, "one").unwrap();
         std::fs::create_dir(&b).unwrap();
-        exchange(&a, &b).unwrap();
-        assert!(a.is_dir());
-        assert_eq!(std::fs::read_to_string(&b).unwrap(), "one");
+        match exchange(&a, &b) {
+            // FreeBSD has the call, but UFS cannot do it.
+            Err(e) if cfg!(target_os = "freebsd") && e.kind() == io::ErrorKind::Unsupported => {
+                assert!(a.is_file() && b.is_dir());
+            }
+            result => {
+                result.unwrap();
+                assert!(a.is_dir());
+                assert_eq!(std::fs::read_to_string(&b).unwrap(), "one");
+            }
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,6 +1,6 @@
 //! Byte-oriented proc(5) snapshots. Pass the filesystem root (normally "/").
 //!
-//! macOS has no proc(5). There the running system's root, "/", reads the
+//! macOS has no proc(5), and FreeBSD does not mount one. There the running system's root, "/", reads the
 //! native process table through bu-sys, presented in the same proc(5)
 //! formats, and any other root reads its proc directory as on Linux.
 #![forbid(unsafe_code)]
@@ -14,13 +14,18 @@ use std::{
     str::FromStr,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod native;
+
+/// Ticks a second in the time fields of proc_pid_stat(5) and proc_stat(5):
+/// USER_HZ on Linux and Breenix, and what the native records are written in.
+/// It is not sysconf(3)'s _SC_CLK_TCK, which is 128 on FreeBSD.
+pub const USER_HZ: u64 = 100;
 
 pub struct Proc {
     root: PathBuf,
-    /// The running macOS system, read natively.
-    #[cfg(target_os = "macos")]
+    /// The running macOS or FreeBSD system, read natively.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     native: bool,
 }
 /// An open descriptor's link text, the status of the file it refers to, and its
@@ -29,7 +34,7 @@ pub struct Open {
     pub path: PathBuf,
     pub metadata: Option<fs::Metadata>,
     pub info: Option<Vec<u8>>,
-    /// macOS gives a socket's addresses with its descriptor. Elsewhere they are
+    /// macOS and FreeBSD give a socket's addresses with its descriptor. Elsewhere they are
     /// in the tables under `net`, by inode.
     pub internet: Option<Internet>,
 }
@@ -194,7 +199,7 @@ fn mappings(data: &[u8], mut columns: Option<&mut Vec<Vec<u8>>>) -> Result<Vec<M
     }
     Ok(out)
 }
-/// proc_loadavg(5). macOS reports only the averages.
+/// proc_loadavg(5). macOS and FreeBSD report only the averages.
 pub struct Load {
     pub averages: [f64; 3],
     pub runnable: Option<u32>,
@@ -219,17 +224,17 @@ impl Proc {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
         Self {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "freebsd"))]
             native: root == Path::new("/"),
             root,
         }
     }
-    /// Whether this reads the running macOS system through bu-sys rather
-    /// than proc(5) files.
+    /// Whether this reads the running macOS or FreeBSD system through bu-sys
+    /// rather than proc(5) files.
     pub fn native(&self) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         return self.native;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
         false
     }
     pub fn procfs(&self) -> PathBuf {
@@ -241,7 +246,7 @@ impl Proc {
     /// The bytes of a file under the proc directory, such as `uptime` or
     /// `42/environ`.
     pub fn read(&self, name: impl AsRef<Path>) -> Result<Vec<u8>> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return native::read(name.as_ref());
         }
@@ -249,7 +254,7 @@ impl Proc {
     }
     /// The target of a link under the proc directory, such as `42/cwd`.
     pub fn read_link(&self, name: impl AsRef<Path>) -> Result<PathBuf> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return native::read_link(name.as_ref());
         }
@@ -257,7 +262,7 @@ impl Proc {
     }
     /// The status of the file a link under the proc directory refers to.
     pub fn metadata(&self, name: impl AsRef<Path>) -> Result<fs::Metadata> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return native::metadata(name.as_ref());
         }
@@ -265,7 +270,7 @@ impl Proc {
     }
     /// The names in a directory under the proc directory, such as `42/fd`.
     pub fn entries(&self, name: impl AsRef<Path>) -> Result<Vec<OsString>> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return native::entries(name.as_ref());
         }
@@ -337,7 +342,7 @@ impl Proc {
         mappings(&self.read(format!("{pid}/smaps"))?, Some(columns))
     }
     pub fn fd(&self, pid: u32) -> Result<BTreeMap<u32, PathBuf>> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return native::links(pid);
         }
@@ -353,11 +358,11 @@ impl Proc {
         }
         Ok(links)
     }
-    /// The descriptors of `fd`, with the files they refer to. macOS answers a
+    /// The descriptors of `fd`, with the files they refer to. A native host answers a
     /// lookup of one descriptor from a list of them all, so there one pass reads
     /// every record.
     pub fn open_files(&self, pid: u32) -> Result<BTreeMap<u32, Open>> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return native::open_files(pid);
         }
@@ -382,7 +387,7 @@ impl Proc {
         }
         // The running macOS system keeps its accounts in a directory
         // service. getpwnam(3) reads it.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return Ok(bu_sys::identity::user_by_name(name).map(|a| a.uid));
         }
@@ -398,7 +403,7 @@ impl Proc {
         if name.iter().all(u8::is_ascii_digit) {
             return number(name).map(Some);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return Ok(bu_sys::identity::group_id(name));
         }
@@ -411,7 +416,7 @@ impl Proc {
         Ok(None)
     }
     pub fn user(&self, uid: u32) -> Result<Vec<u8>> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return Ok(bu_sys::owner_name(uid).map_or_else(
                 || uid.to_string().into_bytes(),
@@ -421,7 +426,7 @@ impl Proc {
         self.account("etc/passwd", uid)
     }
     pub fn group(&self, gid: u32) -> Result<Vec<u8>> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return Ok(bu_sys::group_name(gid).map_or_else(
                 || gid.to_string().into_bytes(),
@@ -433,7 +438,7 @@ impl Proc {
     /// Account or group names by ID, for listings that name many owners.
     pub fn names(&self, group: bool) -> Names {
         let mut table = BTreeMap::new();
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
             return Names {
                 table: table.into(),
@@ -554,8 +559,13 @@ impl Proc {
     }
 }
 /// proc_pid_stat(5) device encoding and Breenix procfs terminal assignments.
-/// On macOS, major 16 is the pseudo-terminal slaves, /dev/ttysNNN.
+/// On macOS, major 16 is the pseudo-terminal slaves, /dev/ttysNNN. FreeBSD
+/// numbers its devices as they appear, so there the system is asked first.
 pub fn terminal(dev: u32) -> String {
+    #[cfg(target_os = "freebsd")]
+    if let Some(name) = bu_sys::procinfo::device_name(dev.into()) {
+        return String::from_utf8_lossy(&name).into_owned();
+    }
     let minor = (dev & 255) | ((dev >> 12) & 0xfff00);
     match ((dev >> 8) & 0xfff, minor) {
         (0, 0) => "?".into(),

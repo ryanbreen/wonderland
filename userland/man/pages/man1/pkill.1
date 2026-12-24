@@ -49,6 +49,8 @@ Report deliveries or print a count.
 Breenix refuses --ns, --nslist and -m (--mrelease). Thread
 selection with -w and pgrep output options -l, -a, -d, -Q and --quiet are
 refused. Use --inverse for inversion.
+A process name is at most 15 bytes long, and the rest of a longer one is cut off.
+Use -f to match a longer name in the command line.
 .SH EXAMPLE
 .EX
 pkill -0 -x screen

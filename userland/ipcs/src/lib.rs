@@ -1,6 +1,6 @@
 //! ipcs(1)
 #![forbid(unsafe_code)]
-use bu_sys::sysinfo::{ipc_ctl, ipc_entries, Ipc, Query};
+use bu_sys::sysinfo::{ipc_ctl, ipc_entries, ipc_key, Ipc, Query};
 fn kind(tag: &str) -> Ipc {
     match tag {
         "msg" => Ipc::Queue,
@@ -179,7 +179,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             }
         }
         for (n, r) in ipc_entries(kind(tag)).map_err(|e| e.to_string())? {
-            let key = r[0] as u32;
+            let key = ipc_key(&r);
             let owner = (r[0] >> 32) as u32;
             let mode_bits = (r[2] >> 32) & 0o777;
             if mode == "creator" {
@@ -404,9 +404,18 @@ fn info(
                 "segments allocated {}\npages allocated {}",
                 r[0], r[1]
             ));
+            // FreeBSD does not publish these two for a segment.
+            let pages = |n: u64| {
+                if n == u64::MAX {
+                    "unknown".into()
+                } else {
+                    n.to_string()
+                }
+            };
             out.line(format_args!(
                 "pages resident  {}\npages swapped   {}",
-                r[2], r[3]
+                pages(r[2]),
+                pages(r[3])
             ));
             out.line(format_args!(
                 "Swap performance: {} attempts\t {} successes",
