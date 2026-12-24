@@ -1,0 +1,8 @@
+crash: recovering journal
+JBD2: Invalid checksum recovering data block 2 in log
+Journal checksum error found in crash
+crash was not cleanly unmounted, check forced.
+crash: Entry 'second' in / (2) references inode 20 found in group 0's unused inodes area.
+FIXED.
+Restarting e2fsck from the beginning...
+crash: Unattached inode 14

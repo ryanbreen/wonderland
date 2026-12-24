@@ -46,7 +46,7 @@ pub(super) fn edit(root: &Path, tool: &str, a: &Args, old: &Db, dir: &Path) -> R
     loop {
         let Some(result) = edit.attempt(&mut second)? else {
             if !edit.quiet {
-                eprintln!("{tool}: no changes")
+                eprintln!("{tool}: /etc/{} is unchanged", files[0])
             }
             return Ok(());
         };
@@ -295,7 +295,7 @@ impl Edit<'_> {
 
 /// Let a signal end the session normally while it waits for the user. The
 /// cleanup process keeps its mask and handles the abandoned files.
-fn interruptible<T>(wait: impl FnOnce() -> Result<T>) -> Result<T> {
+pub(super) fn interruptible<T>(wait: impl FnOnce() -> Result<T>) -> Result<T> {
     let blocked = bu_sys::SignalSet::current().map_err(ioerr)?;
     bu_sys::SignalSet::default().restore().map_err(ioerr)?;
     let result = wait();

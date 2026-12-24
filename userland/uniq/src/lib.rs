@@ -91,6 +91,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
 }
 
+use bu_nls::Letters;
 use std::fs::File;
 use std::io::BufRead;
 
@@ -99,7 +100,8 @@ struct Compare {
     fields: usize,
     skip: usize,
     width: Option<usize>,
-    fold: bool,
+    /// The letters whose case does not count, for --ignore-case.
+    fold: Option<Letters>,
 }
 impl Compare {
     fn key<'a>(&self, mut s: &'a [u8]) -> &'a [u8] {
@@ -121,10 +123,12 @@ impl Compare {
     }
     fn same(&self, a: &[u8], b: &[u8]) -> bool {
         let (a, b) = (self.key(a), self.key(b));
-        if self.fold {
-            a.eq_ignore_ascii_case(b)
-        } else {
-            a == b
+        match &self.fold {
+            Some(letters) => {
+                let upper = |b: &u8| letters.upper[usize::from(*b)];
+                a.len() == b.len() && a.iter().map(upper).eq(b.iter().map(upper))
+            }
+            None => a == b,
         }
     }
 }
@@ -168,7 +172,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 method_arg = o.value;
                 method = val.unwrap_or("separate")
             }
-            "ignore-case" => cmp.fold = true,
+            "ignore-case" => cmp.fold = Some(Letters::current()),
             "skip-fields" => cmp.fields = number("fields to skip")?,
             "skip-chars" => cmp.skip = number("bytes to skip")?,
             "check-chars" => cmp.width = Some(number("bytes to compare")?),

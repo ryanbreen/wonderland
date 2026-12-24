@@ -18,13 +18,14 @@ impl Host for Quiet {
     fn alias(&self, _: &[u8]) -> Option<Bytes> {
         None
     }
-    fn read_line(&mut self, _: bool) -> io::Result<Option<Bytes>> {
+    fn read_line(&mut self, _: bool, _: bool) -> io::Result<Option<Bytes>> {
         Ok(None)
     }
-    fn read_script(&mut self) -> io::Result<Option<Bytes>> {
+    fn read_script(&mut self, _: bool) -> io::Result<Option<Bytes>> {
         Ok(None)
     }
     fn line_read(&mut self, _: &[u8]) {}
+    fn repeat_line(&mut self, _: bool, _: &[u8]) {}
     fn is_saved(&self, _: &[u8]) -> bool {
         false
     }

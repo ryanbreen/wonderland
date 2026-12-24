@@ -246,6 +246,8 @@
     {"id": "printf-quote-each", "argv": [], "source": "gnu"},
     {"id": "read-file-status", "argv": [], "source": "gnu"},
     {"id": "read-file-name-status", "argv": [], "source": "gnu"},
-    {"id": "read-file-negated", "argv": [], "source": "gnu"}
-  ]
+    {"id": "read-file-negated", "argv": [], "source": "gnu"},
+    {"id": "locale-numbers", "argv": [], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales"}},
+    {"id": "order-names", "argv": [], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}}
+]
 }

@@ -42,6 +42,73 @@
       "tree": [
         "db/etc/passwd"
       ]
+    },
+    {
+      "id": "asked",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-kept",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-blank",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-colon",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "empty",
+      "argv": [
+        "-R",
+        "db",
+        "-s",
+        "",
+        "test"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
     }
   ],
   "provenance": "The offline shell list and executable are Breenix fixtures."

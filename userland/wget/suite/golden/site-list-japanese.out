@@ -1,0 +1,3 @@
+GET /echo/%E6%BC%A2%E5%AD%97 HTTP/1.1
+Host: {loopback}:29417
+

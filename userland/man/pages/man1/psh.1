@@ -182,7 +182,7 @@ that matched, and ${BASH_REMATCH[1]} that of the first group. An expression
 that is not valid gives 2.
 .TP
 .BR "A < B" ", " "A > B"
-Compare text in the order of its bytes.
+Compare text in the order of the locale, or in that of its bytes in C and POSIX.
 .TP
 .BR "A \-eq B" ", " \-ne ", " \-lt ", " \-le ", " \-gt ", " \-ge
 Compare two arithmetic expressions.
@@ -261,6 +261,25 @@ How many previous commands the history keeps, 500 unless it is set.
 As POSIX describes them. In PS1, ! stands for the number of the next command,
 and !! for an exclamation mark. A shell that root runs does not take PS4 from
 the environment.
+.TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose order the
+names from a pathname pattern have. In that of a language, such as en_US.UTF\-8, they come
+as a, B, c, and in C, POSIX, and C.UTF\-8 by their bytes, as B, a, c. A range in a pattern,
+such as [a\-c], goes by the numbers of the characters in every locale.
+.BR sort (1)
+says which systems have the files for the order of a language.
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. The built-in printf
+reads and writes its decimal mark, and takes no point in its place. The flag \(aq, as
+in %\(aqd, puts the marks of the locale between groups of digits. times writes its
+decimal mark.
+.BR locale (1)
+says where the files of a locale are. If the one that LC_NUMERIC names is not
+installed, the one of LANG counts, and after that the C locale.
+.BR bash (1)
+has the details.
 .SH EXIT STATUS
 The status of the last command, or of
 .BR exit .

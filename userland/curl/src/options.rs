@@ -117,7 +117,7 @@ impl Options {
             b"application/x-www-form-urlencoded"
         };
         self.data.as_ref().map(|bytes| Payload {
-            bytes: bytes.clone(),
+            bytes: bytes.clone().into(),
             kind: Some(kind.to_vec()),
             sized: true,
             asks: false,

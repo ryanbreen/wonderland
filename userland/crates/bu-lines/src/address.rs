@@ -1,6 +1,10 @@
 //! Address expressions from POSIX.1-2024 ed and ex, Extended Description.
-use super::{Editor, Result, ADDRESS, NO_MATCH};
+use super::{
+    pattern::{self, Context, Pattern, Place},
+    Buffer, Editor, Result, ADDRESS, NO_MATCH,
+};
 use bu_regex::{Options, Regex};
+use std::rc::Rc;
 
 pub(crate) fn take(s: &mut &[u8]) -> Result<u8> {
     let (&b, tail) = s.split_first().ok_or("Unexpected end of command")?;
@@ -42,225 +46,166 @@ fn bracket(s: &mut &[u8]) -> Result<()> {
     }
 }
 
+/// A field of an ed command, and whether a delimiter ends it. A quoted delimiter is only
+/// itself.
 pub(crate) fn field(s: &mut &[u8], delim: u8, pattern: bool) -> Result<(Vec<u8>, bool)> {
-    scan(s, delim, pattern, true, false)
-}
-
-fn scan(s: &mut &[u8], delim: u8, pattern: bool, magic: bool, ex: bool) -> Result<(Vec<u8>, bool)> {
     let mut part = Vec::new();
     while !s.is_empty() {
         let b = take(s)?;
         if b == delim {
             return Ok((part, true));
         }
-        if pattern && magic && b == b'[' {
+        part.push(b);
+        if pattern && b == b'[' {
             let start = *s;
             bracket(s)?;
-            part.push(b);
             part.extend_from_slice(&start[..start.len() - s.len()]);
         } else if b == b'\\' && !s.is_empty() {
             let c = take(s)?;
-            if pattern && !magic && c == b'[' && c != delim {
-                let start = *s;
-                bracket(s)?;
-                part.extend_from_slice(b"\\[");
-                part.extend_from_slice(&start[..start.len() - s.len()]);
-                continue;
+            if c == delim {
+                part.pop();
             }
-            // A quoted delimiter is literal even if it is a BRE operator.
-            let operator = if pattern {
-                matches!(c, b'^' | b'$') || magic && matches!(c, b'.' | b'*' | b'[' | b'~')
-            } else {
-                matches!(c, b'&' | b'~' | b'%')
-            };
-            if c != delim || ex && operator {
-                part.push(b)
-            }
-            part.push(c)
-        } else {
-            part.push(b)
+            part.push(c);
         }
     }
     Ok((part, false))
 }
 
-/// What a backslash and a letter mean in Vim's patterns (pattern.txt, character classes),
-/// where a POSIX expression has no word for it.
-fn atom(c: u8) -> Result<Option<&'static [u8]>> {
-    Ok(Some(match c {
-        b'd' => b"[0-9]",
-        b'D' => b"[^0-9]",
-        b'x' => b"[0-9A-Fa-f]",
-        b'X' => b"[^0-9A-Fa-f]",
-        b'o' => b"[0-7]",
-        b'O' => b"[^0-7]",
-        b'a' => b"[A-Za-z]",
-        b'A' => b"[^A-Za-z]",
-        b'h' => b"[A-Za-z_]",
-        b'H' => b"[^A-Za-z_]",
-        b'l' => b"[a-z]",
-        b'L' => b"[^a-z]",
-        b'u' => b"[A-Z]",
-        b'U' => b"[^A-Z]",
-        b's' => b"[ \t]",
-        b'S' => b"[^ \t]",
-        b't' => b"\t",
-        b'r' => b"\r",
-        b'e' => b"\x1b",
-        b'=' => b"\\?",
-        b'm' => b"",
-        b'v' | b'V' | b'M' | b'n' | b'z' | b'_' | b'%' | b'@' | b'&' => return Err(VIM_PATTERN),
-        _ => return Ok(None),
-    }))
+/// A pattern of either editor.
+pub(crate) enum Matcher {
+    Basic(Regex),
+    Vim(Rc<Pattern>),
 }
-const VIM_PATTERN: &str =
-    "Not supported in a pattern: \\v, \\V, \\M, \\n, \\z, \\_, \\%, \\@, and \\&";
+
+impl Matcher {
+    /// Whether a match starts in a line.
+    pub(crate) fn matches(&self, buffer: &Buffer, row: usize) -> Result<bool> {
+        match self {
+            Matcher::Basic(re) => re
+                .is_match_bytes(buffer.line(row).unwrap_or_default())
+                .map_err(|_| "Invalid pattern"),
+            Matcher::Vim(pattern) => Ok(pattern.find(buffer, row, 0)?.is_some()),
+        }
+    }
+}
+
+impl pattern::Source for Buffer {
+    fn line(&self, row: usize) -> Option<&[u8]> {
+        Buffer::line(self, row)
+    }
+}
 
 impl Editor {
-    pub(crate) fn pattern_field(&self, s: &mut &[u8], delim: u8) -> Result<(Vec<u8>, bool)> {
+    /// The pattern up to a delimiter, and whether one ends it.
+    pub fn pattern_field(&self, s: &mut &[u8], delim: u8) -> Result<(Vec<u8>, bool)> {
         if !self.options.ex {
             return field(s, delim, true);
         }
-        scan(s, delim, true, self.flag("magic"), true)
-    }
-
-    pub(crate) fn replacement_field(&self, s: &mut &[u8], delim: u8) -> Result<(Vec<u8>, bool)> {
-        scan(s, delim, false, false, self.options.ex)
-    }
-
-    // Translate ex syntax once. A repeated search reuses this BRE, but
-    // recompiles it under the current ignorecase option (Edit Options).
-    fn basic_pattern(&self, mut s: &[u8]) -> Result<Vec<u8>> {
-        let magic = self.flag("magic");
-        let mut bre = Vec::with_capacity(s.len());
-        while !s.is_empty() {
-            let quoted = s[0] == b'\\';
-            if quoted {
-                take(&mut s)?;
-            }
-            let c = take(&mut s)?;
-            match c {
-                b'[' if quoted != magic => {
-                    let start = s;
-                    bracket(&mut s)?;
-                    bre.push(c);
-                    bre.extend_from_slice(&start[..start.len() - s.len()]);
-                }
-                b'~' if quoted != magic => {
-                    let previous = self.last_sub.as_ref().ok_or("No previous substitution")?;
-                    let mut template = previous.replacement.as_slice();
-                    while !template.is_empty() {
-                        let mut literal = take(&mut template)?;
-                        if literal == b'\\' && !template.is_empty() {
-                            literal = take(&mut template)?;
-                        }
-                        if matches!(literal, b'\\' | b'.' | b'*' | b'[' | b'^' | b'$') {
-                            bre.push(b'\\');
-                        }
-                        bre.push(literal);
-                    }
-                }
-                b'~' => bre.push(c),
-                b'.' | b'*' | b'[' => {
-                    if quoted == magic {
-                        bre.push(b'\\');
-                    }
-                    bre.push(c);
-                }
-                _ => {
-                    if quoted && (magic || matches!(c, b'\\' | b'^' | b'$' | b'<' | b'>')) {
-                        bre.push(b'\\');
-                    }
-                    bre.push(c);
-                }
+        let end = pattern::end(s, delim, self.flag("magic"));
+        let mut text = s[..end].to_vec();
+        let closed = end < s.len();
+        *s = s.get(end + 1..).unwrap_or_default();
+        if delim == b'?' {
+            // Here the backslash is for the delimiter, and elsewhere for the pattern.
+            while let Some(at) = pattern::quoted(&text, b'?') {
+                text.remove(at);
             }
         }
-        Ok(bre)
+        Ok((text, closed))
     }
 
-    pub fn regex(&mut self, pattern: &[u8], icase: Option<bool>) -> Result<Regex> {
-        if self.options.ex && !pattern.is_empty() {
-            let bre = self.basic_pattern(pattern)?;
-            if bre.is_empty() {
-                return Err("Empty pattern");
-            }
-            return self.compile_pattern(&bre, icase);
-        }
-        self.compile_pattern(pattern, icase)
-    }
-
-    /// The regular expression of a pattern, or of the last one, without making it the last.
-    pub fn search_again(&self, pattern: &[u8]) -> Option<Regex> {
-        let bre = self.basic_pattern(pattern).ok()?;
-        self.build(&bre, None).ok()
-    }
-
-    fn build(&self, pattern: &[u8], icase: Option<bool>) -> Result<Regex> {
-        let p = if pattern.is_empty() {
-            self.last_pattern.as_slice()
+    pub(crate) fn matcher(&mut self, pattern: &[u8]) -> Result<Matcher> {
+        Ok(if self.options.ex {
+            Matcher::Vim(self.pattern(pattern, None)?)
         } else {
-            pattern
-        };
-        if p.is_empty() {
-            return Err("No previous pattern");
-        }
-        // Vim's reference manual, smartcase: a capital letter in the pattern counts.
-        let mut quoted = false;
-        let capital = p.iter().any(|b| {
-            let found = b.is_ascii_uppercase() && !quoted;
-            quoted = *b == b'\\' && !quoted;
-            found
-        });
-        let fold = self.ignore_case && !(capital && self.flag("smartcase"));
-        let mut fold = icase.unwrap_or(fold);
-        let mut text = Vec::new();
-        if self.options.ex {
-            let mut rest = p;
-            while let Some((&b, tail)) = rest.split_first() {
-                rest = tail;
-                if b == b'[' {
-                    bracket(&mut rest)?;
-                    text.push(b);
-                    text.extend_from_slice(&tail[..tail.len() - rest.len()]);
-                    continue;
-                }
-                let Some((&c, after)) = tail.split_first().filter(|_| b == b'\\') else {
-                    text.push(b);
-                    continue;
-                };
-                rest = after;
-                match c {
-                    // Anywhere in a pattern these say whether case counts.
-                    b'c' | b'C' => fold = c == b'c',
-                    _ => match atom(c)? {
-                        Some(atom) => text.extend_from_slice(atom),
-                        None => text.extend([b, c]),
-                    },
-                }
-            }
-        }
-        Regex::new_bytes(
-            if self.options.ex { &text } else { p },
-            Options {
-                extended: self.options.extended,
-                icase: fold,
-                charset: self.options.charset,
-                ..Options::default()
-            },
-        )
-        .map_err(|e| match self.options.ex {
-            true => "Invalid regular expression",
-            false => e.regcomp(p),
+            Matcher::Basic(self.regex(pattern, None)?)
         })
     }
 
-    pub(crate) fn compile_pattern(&mut self, pattern: &[u8], icase: Option<bool>) -> Result<Regex> {
-        let re = self.build(pattern, icase)?;
-        if !pattern.is_empty() {
-            self.last_pattern = pattern.to_vec()
+    /// Vim's pattern, or without a text the last one. It becomes the last.
+    pub fn pattern(&mut self, text: &[u8], icase: Option<bool>) -> Result<Rc<Pattern>> {
+        if !text.is_empty() {
+            self.last_pattern = text.to_vec();
         }
-        Ok(re)
+        self.last_search(icase)
     }
+
+    /// The last pattern. While nothing that it depends on changes, it is made once.
+    fn last_search(&mut self, icase: Option<bool>) -> Result<Rc<Pattern>> {
+        if self.last_pattern.is_empty() {
+            return Err("No previous regular expression");
+        }
+        let settings = [self.flag("magic"), self.ignore_case, self.flag("smartcase")];
+        let key = (self.last_pattern.clone(), icase, settings);
+        if let Some((known, pattern)) = &self.compiled {
+            if *known == key {
+                return Ok(pattern.clone());
+            }
+        }
+        let pattern = Rc::new(self.compile(&self.last_pattern, icase)?);
+        // One that looks at the cursor, a mark, or the last replacement is made each time.
+        let stays = !self.last_pattern.iter().any(|b| matches!(b, b'%' | b'~'));
+        self.compiled = stays.then(|| (key, pattern.clone()));
+        Ok(pattern)
+    }
+
+    /// A pattern, or without a text the last one, without making it the last.
+    pub fn search_again(&self, text: &[u8]) -> Option<Pattern> {
+        let text = if text.is_empty() {
+            &self.last_pattern
+        } else {
+            text
+        };
+        if text.is_empty() {
+            return None;
+        }
+        self.compile(text, None).ok()
+    }
+
+    fn compile(&self, text: &[u8], icase: Option<bool>) -> Result<Pattern> {
+        let mark = |name: u8| {
+            let (row, col) = self.buffer.marked(name).ok()?;
+            Some(Place { row, col })
+        };
+        Pattern::new(
+            text,
+            icase,
+            &Context {
+                magic: self.flag("magic"),
+                icase: self.ignore_case,
+                smartcase: self.flag("smartcase"),
+                replacement: self.last_sub.as_ref().map(|sub| &sub.replacement[..]),
+                cursor: Place {
+                    row: self.buffer.current(),
+                    col: self.cursor,
+                },
+                mark: &mark,
+                area: self.area,
+                tabstop: self.num("tabstop"),
+            },
+        )
+    }
+
+    /// ed's regular expression, or without a text the last one. It becomes the last.
+    pub(crate) fn regex(&mut self, text: &[u8], icase: Option<bool>) -> Result<Regex> {
+        if !text.is_empty() {
+            self.last_pattern = text.to_vec();
+        }
+        if self.last_pattern.is_empty() {
+            return Err("No previous pattern");
+        }
+        let made = Regex::new_bytes(
+            &self.last_pattern,
+            Options {
+                extended: self.options.extended,
+                icase: icase.unwrap_or(false),
+                charset: self.options.charset,
+                ..Options::default()
+            },
+        );
+        made.map_err(|e| e.regcomp(&self.last_pattern))
+    }
+
     pub(crate) fn address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
         *s = s.trim_ascii_start();
         let len = self.buffer.len();
@@ -280,13 +225,12 @@ impl Editor {
                 if !self.options.ex && !key.is_ascii_lowercase() {
                     return Err("Invalid mark character");
                 }
-                let id = self.buffer.marks.get(&take(s)?).ok_or(ADDRESS)?;
-                self.buffer.position(*id).ok_or(ADDRESS)?
+                self.buffer.marked(take(s)?).map_err(|_| ADDRESS)?.0
             }
             Some(b'/' | b'?') => {
                 let delim = take(s)?;
                 let (pat, _) = self.pattern_field(s, delim)?;
-                let re = self.regex(&pat, None)?;
+                let re = self.matcher(&pat)?;
                 let mut i = self.buffer.dot;
                 let mut found = None;
                 let visits = if !self.options.ex || self.flag("wrapscan") {
@@ -305,10 +249,7 @@ impl Editor {
                     } else {
                         i - 1
                     };
-                    if re
-                        .is_match_bytes(&self.buffer.lines[i - 1].text)
-                        .map_err(|_| "Invalid pattern")?
-                    {
+                    if re.matches(&self.buffer, i)? {
                         found = Some(i);
                         break;
                     }

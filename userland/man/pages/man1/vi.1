@@ -3,7 +3,7 @@
 vi \- edit text on a terminal screen
 .SH SYNOPSIS
 .B vi
-[\-R] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-s SCRIPT] [\-w FILE | \-W FILE] [FILE ...]
+[\-R] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-s SCRIPT] [\-w FILE | \-W FILE] [FILE ...]
 .br
 .B vi \-r
 [FILE]
@@ -32,6 +32,9 @@ Type the keys in the file SCRIPT first, then read the terminal.
 .BI \-t " TAG"
 Open the file that defines TAG, and go to the definition. The option tags names the files
 that list them.
+.TP
+.BI \-u " VIMRC"
+Read the settings in the file VIMRC, and none of the files that FILES lists. NONE reads none.
 .TP
 .BI \-w " ROWS"
 Set the option window to a number of rows.
@@ -79,11 +82,20 @@ percentage of the file.
 Search forward or backward for a pattern, repeat the search, and search for the word at
 the cursor. An offset can follow the pattern: /word/e stops at the end of the match, /word/+2
 two lines below it, and /word/;/next searches again from there.
+.BR ex (1)
+describes what a pattern can have.
+.TP
+.B gn, gN
+Select the next match, or the one before. As a motion, cgn changes the next match.
 .TP
 .B m, \(aq, \(ga
 mx names the cursor's place x. \(aqx goes to that line, and \(gax to the exact place. \(aq\(aq and \(ga\(ga
-return to where the last jump started, \(ga. goes to the last change, and \(ga< and \(ga> to the ends of
-the last selection.
+return to where the last jump started, \(ga. goes to the last change, \(ga[ and \(ga] to the start and the end of the text that was changed,
+put, or copied last, and \(ga< and \(ga> to the ends of the last selection.
+.TP
+.B Ctrl-O, Tab, g;, g,
+Go back to where a jump came from, and forward again, and go to the places of older and newer changes.
+:jumps and :changes list them.
 .TP
 .B Ctrl-F, Ctrl-B, Ctrl-D, Ctrl-U, Ctrl-E, Ctrl-Y
 Scroll by a page, by half of one, or by a line, down and up.
@@ -101,7 +113,12 @@ motion makes it take characters, lines, or a block.
 Delete, change, and copy (yank). D, C, and Y are d$, c$, and yy.
 .TP
 .B <, >, !
-Shift by the option shiftwidth, and pass lines through a command.
+Shift by the option shiftwidth, and pass lines through a command, which is typed on the command line.
+.TP
+.B gq, gw
+Fill lines up to the width of the option textwidth, or 79 characters without one. The marks of a
+comment, a quotation, or a list stay in front of the text. gw leaves the cursor where it is. In
+Debian's settings, Q is gq.
 .TP
 .B gu, gU, g~, g?
 Make lowercase or uppercase, swap the case, and apply ROT13. ~ swaps the case of a character.
@@ -118,14 +135,22 @@ character, and join lines, with gJ without a space.
 Put the last text deleted or copied after or before the cursor. gp and gP leave the cursor
 after it.
 .TP
-.B u, Ctrl-R, U
-Undo, redo, and take back all changes of the last line that was changed.
+.B u, Ctrl-R, U, g\-, g+
+Undo, redo, and take back all changes of the last line that was changed. g\- and g+ do the same as u
+and Ctrl-R.
 .TP
 .B .\&
-Repeat the last change.
+Repeat the last change. g& repeats the last substitution on all lines.
 .TP
 .B Ctrl-A, Ctrl-X
-Add the count to the number at or after the cursor, or subtract it.
+Add the count to the number at or after the cursor, or subtract it. The option nrformats names the kinds
+of numbers besides decimal ones: bin, octal, and hex.
+.TP
+.B ga, g8, Ctrl-G
+Show the number of the character at the cursor, its bytes, or the file's name and size.
+.TP
+.B Ctrl-Z
+Stop vi and return to the shell. The shell's fg continues it.
 .SS Text objects
 After an operator or in a selection, i takes the inside of an object and a takes all of it, with
 the blanks or the quotes around it: w and W are words, s a sentence, p a paragraph, b or (, B
@@ -152,25 +177,38 @@ indentation or mappings.
 A command takes the lines that a range names: 5, 2,8, % for all lines, . for this one, $ for the last,
 \(aqa for a mark, and /PATTERN/ for a match, each with + and \- to go further.
 .TP
-.B :w, :w!, :w FILE, :w >>FILE, :wq, :x, ZZ
-Save, also over a read-only file, to another file, or at its end, and save and leave.
+.B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
+Save, also over a read-only file, to another file, at its end, or as the input of a command, save under
+a new name, save if something changed, and save and leave. A command's input is not a saved file. When
+another program changed the file since vi read or wrote it, only :w! writes it.
 .TP
-.B :q, :q!, ZQ
+.B :q, :q!, :qa, ZQ
 Leave, and leave without saving.
 .TP
 .B :e FILE, :e!, :e #, :r FILE, :r !COMMAND
 Edit another file, read this one again, go back to the last file, and read a file or the output of a
 command into the text.
 .TP
-.B :n, :rew, :args
-Go to the next file or the first one, and list the files.
+.B :n, :N, :fir, :la, :rew, :args
+Go to the next file, the one before, the first one, or the last one, and list the files.
 .TP
 .B :s/PATTERN/TEXT/FLAGS
-Replace the first match in each line, or all of them with g. c asks before each, i and I ignore or
-respect case, n only counts, and e does not mind when nothing matches. & and :& repeat it.
+Replace the first match in each line, or all of them with g. c asks before each: y replaces it, n does not,
+a replaces it and the rest, l replaces it and stops, and q stops. What comes after | runs when that is done.
+i and I ignore or respect case, n only counts, and e does not mind when nothing matches. & and :& repeat it.
 .TP
 .B :g/PATTERN/COMMAND, :v/PATTERN/COMMAND
 Run COMMAND on each line that matches, or on each that does not.
+.TP
+.B :norm KEYS, :RANGE norm KEYS
+Type KEYS as commands, once or on each line of the range. :norm! uses no mappings.
+.TP
+.B :sor, :le, :ce, :ri, :ret
+Sort lines, set their indent, center them, align them on the right, and change tabs to blanks or back.
+:sort u keeps one of equal lines, n sorts by number, and ! reverses the order.
+.TP
+.B :reg, :marks, :ju, :changes, :mes
+List the registers, the marks, the jumps, the changes, and the messages so far.
 .TP
 .B :d, :y, :pu, :co, :m, :j, :>, :<
 Delete, copy to a register, put, copy, move, join, and shift lines.
@@ -179,14 +217,25 @@ Delete, copy to a register, put, copy, move, join, and shift lines.
 Run a command, or pass lines through one.
 .TP
 .B :map, :map!, :unmap, :ab, :una
-Map keys in command mode or insert mode, and define abbreviations.
+Map keys in command mode or insert mode, and define abbreviations. :nmap, :vmap, :omap, :imap, and :cmap
+do so for one mode, :noremap and its relatives map to keys as they are without mappings, and :mapc
+forgets all. Special keys have names such as <CR>, <Esc>, <Space>, <C-W>, <F2>, and <Leader>,
+which :let mapleader sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
 Change or show an option. :set shows the ones that were changed, and :set all shows all.
 .TP
-.B :pre, :rec, :sh, :so, :tag, :noh, :undo, :red
+.B :pre, :rec, :sh, :so, :tag, :noh, :undo, :red, :ear, :lat
 Save the edits for \-r, recover them, start a shell, run commands from a file, go to a tag, end the
-highlighting, undo, and redo.
+highlighting, undo, and redo. :undo N goes to the state after change N, and :earlier and :later take a
+number of changes, or a time such as 10m. All that a command line did is one change, except that the answers
+to a :s that asks make one for each line.
+.PP
+Ctrl-C ends a search or a command that takes long. What it changed until then stays, and u takes it back.
+.PP
+Output that is longer than the screen stops at \-\- More \-\-. The space bar shows the next page, d half of
+one, Return a line, b, u, and k go back, G goes to the end, and q leaves it. After the last line, any key goes
+back to the text, and : starts another command.
 .SH SETTINGS
 Short names are in parentheses.
 .TP
@@ -195,52 +244,77 @@ autoindent (ai), expandtab (et), shiftround (sr), shiftwidth (sw), smartindent (
 (sta), softtabstop (sts), and tabstop (ts)
 .TP
 .B Searching
-hlsearch (hls), ignorecase (ic), incsearch (is), magic, smartcase (scs), and wrapscan (ws)
+gdefault (gd), hlsearch (hls), ignorecase (ic), incsearch (is), magic, smartcase (scs), and wrapscan (ws)
 .TP
 .B Screen
-list, number (nu), relativenumber (rnu), report, scroll (scr), scrolloff (so), showmatch (sm), showmode
-(smd), and window
+list, listchars (lcs), number (nu), numberwidth (nuw), relativenumber (rnu), report, ruler (ru), scroll
+(scr), scrolloff (so), showcmd (sc), showmatch (sm), showmode (smd), and window
 .TP
 .B Text
-beautify (bf), edcompatible (ed), joinspaces (js), paragraphs (para), paste, sections (sect), textwidth
-(tw), and wrapmargin (wm)
+beautify (bf), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
+(sect), textwidth (tw), and wrapmargin (wm)
 .TP
 .B Files and commands
-autoprint (ap), autowrite (aw), directory (dir), errorbells (eb), exrc, mesg, prompt, readonly (ro),
-redraw, remap, shell (sh), slowopen (slow), taglength (tl), tags (tag), term, terse, warn, and writeany
-(wa)
+autoprint (ap), autowrite (aw), belloff (bo), directory (dir), errorbells (eb), exrc, mesg, prompt,
+readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
+term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 .PP
-A setting that vi always has can be named and changes nothing: backspace=2, nobackup,
-nocompatible, encoding=utf-8, fixendofline, nohidden, nomodeline, mouse=, ruler, startofline, swapfile,
-and nowrap. Any other value for these is refused.
+A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
+nocindent, nocompatible, nocursorline, encoding=utf-8, fileencoding=utf-8, fileformat=unix, fixendofline,
+nohidden, laststatus=1, nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast,
+noundofile, novisualbell, and nowrap. Any other value for these is refused. belloff can be empty or all,
+and nrformats takes only the kinds above.
 .SH FILES
 .TP
-.B ~/.exrc
-Commands that run at the start, unless the variable EXINIT has some. With the option exrc, the
-\&.exrc of the current directory runs too. A file that belongs to another user, or that others can
-write, is refused. A command that fails is reported with its file and line, and the rest still
-run. vi does not read ~/.vimrc.
+.B /etc/vim/vimrc, /etc/vim/vimrc.local
+Settings for all users, which come first.
+.TP
+.B ~/.vimrc, ~/.vim/vimrc, ~/.config/vim/vimrc, ~/.exrc
+Your settings, one command on a line. The first that there is of these is read: the commands in the
+variable VIMINIT, the first two files, the third one, where the variable XDG_CONFIG_HOME can name another
+folder than ~/.config, the commands in the variable EXINIT, and ~/.exrc. Without any of them, vi has the
+settings of Debian's: incsearch, showcmd, scrolloff=5, nrformats=bin,hex, and Q for gq.
+.TP
+.B .exrc
+With the option exrc, the one of the current directory runs too.
+.PP
+A file that belongs to another user, or that others can write, is refused. A line that vi cannot use gives one
+warning with its file and line, and the rest still run. All lines of an if, a function, or another block of the
+script language count as one. :messages lists the warnings. A comment starts with ", and a line that starts
+with \e continues the one before.
 .TP
 .B /var/tmp
 Edits are kept here for \-r while a file has changes that are not saved. The option directory names
-another place.
+other folders with commas between them, as in .,~/.vim/swap//,$HOME/tmp, where the dot is the folder of the
+file. The first one that exists and that no other user can change is used, and else /var/tmp or /tmp. When none
+takes a copy, vi says so and goes on. noswapfile keeps none.
 .SH LIMITS
 .IP \(bu 2
-A line longer than the screen is not folded. The screen moves sideways with the cursor.
+A line longer than the screen is not folded, and wrap is refused. The screen moves sideways with the cursor.
 .IP \(bu 2
-The operators = and gq, the commands g&, ga, g8, and zf, digraphs with Ctrl-K, and the completion of
-words with Ctrl-N, Ctrl-P, and Ctrl-X are missing. Each says so.
+The script language is refused: autocmd, call, command, echo, execute, function, if, and let, except for
+let mapleader, and with it <expr> in a mapping and \e= in a replacement. So are plug-ins and file types,
+syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
-Marks belong to one file, with capital letters too, and there are no \(ga[ and \(ga] marks.
+There is one window: :split, :vsplit, :new, :tabnew, and Ctrl-W are refused, and there are no buffers beyond
+the last two files, no folds, no mouse, and no status line.
 .IP \(bu 2
-There are no windows, tabs, buffers beyond the last two files, folds, syntax colors, plugins,
-scripts, help pages, or mouse, and no commands for them.
+The operator =, the commands K, gd, gf, gR, ]p, and q:, the registers "+ and "*, digraphs with Ctrl-K, and
+the completion of words with Ctrl-N, Ctrl-P, and Ctrl-X are missing. Each says so.
 .IP \(bu 2
-The ex commands :normal, :sort, :ls, :earlier, and :left are among those that are missing.
-.BR ex (1)
-lists the ones there are, and what a pattern can have.
+Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
+has changed.
 .IP \(bu 2
-A count is at most 100000, and a command that would make more than 1 GiB of text is refused.
+Marks belong to one file, with capital letters too.
+.IP \(bu 2
+A mapping takes no <buffer>, <unique>, or <script>, and one that maps to itself stops after 32 steps.
+.IP \(bu 2
+A change after an undo drops the changes that were undone, so g\- and :undo N cannot return to them.
+.IP \(bu 2
+Lines end with a newline alone. A carriage return before it is text and shows as ^M.
+.IP \(bu 2
+A count is at most 100000, except before a command that goes to a line or a column or takes whole lines,
+such as G, j, and dd. A command that would make more than 1 GiB of text is refused.
 .IP \(bu 2
 Control characters show as ^[, and U+0080 to U+009F and bytes that are not UTF-8 as <9b>, in the text and in
 messages. Text cannot change the terminal.
@@ -283,7 +357,7 @@ n.
 .PP
 Keep some settings for every session.
 .EX
-echo 'set number ignorecase smartcase' >>~/.exrc
+echo 'set number ignorecase smartcase' >>~/.vimrc
 .EE
 .SH SEE ALSO
 .BR ex (1),

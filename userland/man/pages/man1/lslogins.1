@@ -4,7 +4,25 @@ lslogins \- list accounts and login activity
 .SH SYNOPSIS
 .B lslogins [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Select logins by name or ID, or look up explicit group members. Lists use commas. An operand requests details for one account. Missing protected or historical data leaves empty cells.
+List the accounts, one on a line, or report on the account that the operand names.
+Lists of accounts and groups use commas.
+Missing protected or historical data leaves empty cells.
+.PP
+A number is an ID, and never a name of digits. It can have a sign, start with 0 for octal, or start with 0x for hexadecimal.
+Where accounts share the ID, the first in the file is the one that is meant.
+An ID that no account has gives an empty report and status 0, as from the original, and a name that no account has gives an error and status 1.
+.SS Passwords
+PWD\-EMPTY is 1 for an account whose password field is empty, or has only marks.
+PWD\-LOCK is 1 for a lock mark in front of a whole password, or one without a password.
+PWD\-DENY is 1 where the field holds something that no password can match.
+PWD\-METHOD names the method of the password: MD5, Blowfish, bcrypt, NT, SHA\-256, SHA\-512, scrypt, bsdicrypt, yescrypt, or gost\-yescrypt.
+The name says what the field starts with, and not that crypt(3) of this system can check it.
+.SS Dates
+A short date is the time for today, the day and the time for this year, and the day alone for other years.
+The days of passwords are days of UTC in every time zone.
+.SS Differences
+The original leaves out an account whose primary group does not exist, leaves GROUP empty, and lists one account for each ID.
+This lslogins lists every account, and fills GROUP. The report on one account has no line for the primary group unless \-o asks for it.
 .SH OPTIONS
 .TP
 .B \-a, \-\-acc\-expiration
@@ -26,13 +44,13 @@ Include the last failed login.
 Include supplementary groups.
 .TP
 .B \-g, \-\-groups LIST
-Filter by explicit group membership.
+Select the members that these groups list, by name or ID.
 .TP
 .B \-L, \-\-last
 Include the last login.
 .TP
 .B \-l, \-\-logins LIST
-Select logins.
+Select logins, by name or ID.
 .TP
 .B \-n, \-\-newline
 Print fields on separate lines.
@@ -44,7 +62,7 @@ Omit the heading.
 Preserve full values.
 .TP
 .B \-o, \-\-output LIST
-Select columns or use + to append.
+Select columns, or use + to append. It does not go with \-a, \-G, \-L, \-p, or \-Z.
 .TP
 .B \-\-output\-all
 Show every column.
@@ -87,6 +105,14 @@ Display this summary.
 .TP
 .B \-V, \-\-version
 Print the program version.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names of days and months in a date. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
 .SH LIMITS
 \-\-lastlog2\-file of the original is missing: the lastlog2 database is not read.
 \-R (\-\-root) is an addition.

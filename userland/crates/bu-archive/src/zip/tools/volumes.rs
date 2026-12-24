@@ -7,12 +7,12 @@ use std::io::SeekFrom;
 /// §8.5.3: the first volume of a split archive starts with this marker.
 pub(super) const MARKER: &[u8; 4] = b"PK\x07\x08";
 
-fn volume(archive: &Path, number: usize) -> PathBuf {
+pub(in crate::zip) fn volume(archive: &Path, number: usize) -> PathBuf {
     archive.with_extension(format!("z{number:02}"))
 }
 
 /// An archive read as one run of bytes, whatever the number of its volumes.
-pub(super) struct Source {
+pub(in crate::zip) struct Source {
     files: Vec<(u64, File)>,
     len: u64,
     at: u64,

@@ -49,3 +49,12 @@ Use NUL in place of the record newline.
 .TP
 .BR \-\-help ", " \-\-version
 Show usage or the release.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. Numbers are read and
+written with its decimal mark alone. \-\-grouping and the flag \(aq in a format put
+its marks between groups of digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.

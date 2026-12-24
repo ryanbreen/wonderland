@@ -63,7 +63,7 @@ impl Place {
         out
     }
 }
-fn quote(out: &mut Vec<u8>, byte: u8) {
+pub(super) fn quote(out: &mut Vec<u8>, byte: u8) {
     out.extend(format!("%{byte:02X}").bytes())
 }
 
@@ -278,7 +278,7 @@ impl Saved {
         let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
         let marked = links.found.iter().zip(&links.marks);
         for (link, mark) in marked {
-            let made = self.link(base, link, &page.place.dirs, mark.tag.is_empty(), opt);
+            let made = self.link(base, link, &page.place.dirs, (mark, links.letters), opt);
             if let Some((mut new, local)) = made {
                 if let Some(wait) = mark.wait {
                     new = [format!("{wait}; URL=").as_bytes(), &new].concat();
@@ -297,10 +297,14 @@ impl Saved {
         let mut at = 0;
         for (mark, new) in changes {
             out.extend(&text[at..mark.start]);
-            let new = match mark.css {
+            let mut new = match mark.css {
                 true => new,
                 false => escape(&new, mark.single),
             };
+            // A base goes away with all that it has.
+            if !new.is_empty() {
+                new.extend(fragment(&text[mark.from..mark.to], mark, links.letters));
+            }
             if mark.quoted || mark.css {
                 out.extend(new);
             } else {
@@ -312,19 +316,17 @@ impl Saved {
         (out, [all, near, far])
     }
 
-    /// What a link becomes, and whether that is a file here. None leaves it.
-    /// `style` says that it stands in a url() or a string of CSS.
+    /// What a link becomes, without its fragment, and whether that is a file here.
+    /// None leaves it.
     fn link(
         &self,
         base: &Url,
         link: &[u8],
         dirs: &[OsString],
-        style: bool,
+        (mark, letters): (&Mark, Letters),
         opt: &Options,
     ) -> Option<(Vec<u8>, bool)> {
         let url = web::resolve(base, link, opt).ok()?;
-        let fragment = link.iter().position(|b| *b == b'#');
-        let fragment = fragment.map_or(&b""[..], |at| &link[at..]);
         let place = self.files.get(&key(&url));
         let mut new = match place {
             // --convert-file-only leaves the way to the file as it is.
@@ -336,7 +338,7 @@ impl Saved {
                     ..Place::clone(place)
                 };
                 let name = own.from(&[], opt);
-                [&link[..end], &name[..]].concat()
+                [letters.quoted(&link[..end]), name].concat()
             }
             Some(place) => place.from(dirs, opt),
             None if link.windows(3).any(|w| w == b"://") => return None,
@@ -346,12 +348,28 @@ impl Saved {
                 [start.as_bytes(), &url.target].concat()
             }
         };
-        if style {
+        // One of a url() or a string of CSS has no element.
+        if mark.tag.is_empty() {
             new = contained(&new);
         }
-        new.extend(fragment);
         Some((new, place.is_some()))
     }
+}
+
+/// The fragment of a link with the bytes that the page has for it, as the page can
+/// have the name of the place in its own encoding too.
+fn fragment(raw: &[u8], mark: &Mark, letters: Letters) -> Vec<u8> {
+    let marked = letters.marked(raw);
+    let start = links::fragment(&marked, mark.css);
+    let mut out = Vec::new();
+    for (&byte, &own) in marked.iter().zip(raw).skip(start) {
+        match byte {
+            // The new value has quotes, and the old one had none.
+            b'"' if !mark.quoted && !mark.css => out.extend(b"&quot;"),
+            _ => out.push(own),
+        }
+    }
+    out
 }
 
 /// Whether a file has this text already, and is no newer, so that -N can go by it.

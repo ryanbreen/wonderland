@@ -20,19 +20,24 @@ const OPTIONS: &[Entry] = &[
     ("autoprint", "ap", Flag(true)),
     ("autowrite", "aw", Flag(false)),
     ("beautify", "bf", Flag(false)),
+    ("belloff", "bo", Text(b"")),
     ("directory", "dir", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
+    ("gdefault", "gd", Flag(false)),
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
     ("joinspaces", "js", Flag(true)),
     ("list", "", Flag(false)),
+    ("listchars", "lcs", Text(b"eol:$")),
     ("magic", "", Flag(true)),
     ("mesg", "", Flag(true)),
+    ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
+    ("numberwidth", "nuw", Number(4)),
     (
         "paragraphs",
         "para",
@@ -45,12 +50,14 @@ const OPTIONS: &[Entry] = &[
     ("relativenumber", "rnu", Flag(false)),
     ("remap", "", Flag(true)),
     ("report", "", Number(2)),
+    ("ruler", "ru", Flag(true)),
     ("scroll", "scr", Number(0)),
     ("scrolloff", "so", Number(0)),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
     ("shell", "sh", Text(b"sh")),
     ("shiftround", "sr", Flag(false)),
     ("shiftwidth", "sw", Number(8)),
+    ("showcmd", "sc", Flag(false)),
     ("showmatch", "sm", Flag(false)),
     ("showmode", "smd", Flag(true)),
     ("slowopen", "slow", Flag(false)),
@@ -58,12 +65,15 @@ const OPTIONS: &[Entry] = &[
     ("smartindent", "si", Flag(false)),
     ("smarttab", "sta", Flag(false)),
     ("softtabstop", "sts", Number(0)),
+    ("swapfile", "swf", Flag(true)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
     ("tags", "tag", Text(b"tags")),
     ("term", "", Text(b"")),
     ("terse", "", Flag(false)),
     ("textwidth", "tw", Number(0)),
+    ("timeout", "to", Flag(true)),
+    ("timeoutlen", "tm", Number(1000)),
     ("warn", "", Flag(true)),
     ("window", "", Number(0)),
     ("wrapmargin", "wm", Number(0)),
@@ -74,17 +84,29 @@ const OPTIONS: &[Entry] = &[
 /// Options of Vim that have one value here. Setting that value does nothing, and any other
 /// is refused. A setting is an option's name, with "no" or with its value.
 const FIXED: &[(&str, &str, &[&str])] = &[
+    ("autoread", "ar", &["no"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
     ("backup", "bk", &["no"]),
     ("compatible", "cp", &["no"]),
+    ("cindent", "cin", &["no"]),
+    ("cursorline", "cul", &["no"]),
     ("encoding", "enc", &["=utf-8", "=utf8"]),
+    ("fileencoding", "fenc", &["=", "=utf-8", "=utf8"]),
+    ("fileencodings", "fencs", &["=utf-8", "=utf8"]),
+    ("fileformat", "ff", &["=unix"]),
+    ("fileformats", "ffs", &["=unix"]),
     ("fixendofline", "fixeol", &[""]),
     ("hidden", "hid", &["no"]),
+    ("laststatus", "ls", &["=0", "=1"]),
+    ("lazyredraw", "lz", &["no"]),
     ("modeline", "ml", &["no"]),
     ("mouse", "", &["="]),
-    ("ruler", "ru", &[""]),
+    ("spell", "", &["no"]),
     ("startofline", "sol", &[""]),
-    ("swapfile", "swf", &[""]),
+    ("title", "", &["no"]),
+    ("ttyfast", "tf", &[""]),
+    ("undofile", "udf", &["no"]),
+    ("visualbell", "vb", &["no"]),
     ("wrap", "", &["no"]),
 ];
 
@@ -278,21 +300,21 @@ impl Editor {
                 if changed_only && on == default {
                     return Ok(());
                 }
-                writeln!(out, "{}{key}", if on { "" } else { "no" })
+                writeln!(out, "{}{key}", if on { "  " } else { "no" })
             }
             Number(default) => {
                 let n = self.stored_number(key);
                 if changed_only && n == self.default_number(key, default) {
                     return Ok(());
                 }
-                writeln!(out, "{key}={n}")
+                writeln!(out, "  {key}={n}")
             }
             Text(default) => {
                 let value = self.value(key);
                 if changed_only && key != "term" && value == self.default_text(key, default) {
                     return Ok(());
                 }
-                write!(out, "{key}=").map_err(|_| WRITE)?;
+                write!(out, "  {key}=").map_err(|_| WRITE)?;
                 out.write_all(value).map_err(|_| WRITE)?;
                 writeln!(out)
             }
@@ -323,7 +345,7 @@ impl Editor {
                 self.show_option(entry, true, out)?;
             }
         }
-        while !s.is_empty() {
+        while !s.is_empty() && s[0] != b'"' {
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
             let result = self.set_one(&mut s, out);
@@ -399,10 +421,10 @@ impl Editor {
         *s = tail;
         if let Number(_) = kind {
             let n = number(s)
-                .map_err(|_| "Invalid number")?
-                .ok_or("Invalid number")?;
+                .map_err(|_| "Expected a number")?
+                .ok_or("Expected a number")?;
             if s.first().is_some_and(|b| !blank(b)) {
-                return Err("Invalid number");
+                return Err("Expected a number");
             }
             let old = self.stored_number(key);
             let n = match change {
@@ -414,19 +436,10 @@ impl Editor {
             return self.set_number(key, n);
         }
         let new = string(s);
-        let old = self.value(key);
-        let value = match change {
-            b'+' => [old, &new].concat(),
-            b'^' => [&new, old].concat(),
-            b'-' => {
-                let found = old.windows(new.len().max(1)).position(|part| part == new);
-                match found {
-                    Some(at) => [&old[..at], &old[at + new.len()..]].concat(),
-                    None => old.to_vec(),
-                }
-            }
-            _ => new,
-        };
+        let value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        if !is_valid(key, &value) {
+            return Err(INVALID);
+        }
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
         }
@@ -434,13 +447,16 @@ impl Editor {
         Ok(())
     }
 
-    fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
-        if n == 0 && matches!(key, "tabstop" | "scroll") {
+    pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
+        if n == 0 && matches!(key, "tabstop" | "scroll" | "numberwidth") {
             return Err("Expected positive number");
         }
         // Local resource limit for indentation and display expansion.
         if matches!(key, "shiftwidth" | "tabstop" | "softtabstop") && n > u16::MAX as usize {
             return Err("Column size too large");
+        }
+        if key == "numberwidth" && n > 20 {
+            return Err(INVALID);
         }
         if key == "window" {
             let limit = self.window_limit();
@@ -462,6 +478,108 @@ impl Editor {
             }
         }
         Ok(())
+    }
+}
+
+/// Options whose value has parts between commas.
+const LISTS: &[&str] = &["belloff", "directory", "listchars", "nrformats"];
+
+/// A text option's value after "+=", "-=", "^=", or "=" and some text.
+fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {
+    if change == b'=' {
+        return new.to_vec();
+    }
+    let parts = |text: &[u8]| -> Vec<Vec<u8>> {
+        let parts = text.split(|&b| b == b',').filter(|part| !part.is_empty());
+        parts.map(<[u8]>::to_vec).collect()
+    };
+    if list {
+        let mut all = parts(old);
+        all.retain(|part| !parts(new).contains(part));
+        match change {
+            b'+' => all.extend(parts(new)),
+            b'^' => all.splice(0..0, parts(new)).for_each(drop),
+            _ => {}
+        }
+        return all.join(&b',');
+    }
+    match change {
+        b'+' => [old, new].concat(),
+        b'^' => [new, old].concat(),
+        _ => match old.windows(new.len().max(1)).position(|part| part == new) {
+            Some(at) => [&old[..at], &old[at + new.len()..]].concat(),
+            None => old.to_vec(),
+        },
+    }
+}
+
+/// Whether an option can have a value. A part that has no meaning here is refused.
+fn is_valid(key: &str, value: &[u8]) -> bool {
+    match key {
+        "nrformats" => value
+            .split(|&b| b == b',')
+            .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
+        // Either every bell is off, or none is.
+        "belloff" => value.is_empty() || value == b"all",
+        "listchars" => ListChars::parse(value).is_some(),
+        _ => true,
+    }
+}
+
+/// The characters that show what list shows: Vim's reference manual, options.txt.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct ListChars {
+    pub eol: Option<char>,
+    /// The first cell of a tab, those between, and its last.
+    pub tab: Option<(char, char, Option<char>)>,
+    pub space: Option<char>,
+    pub lead: Option<char>,
+    pub trail: Option<char>,
+    pub nbsp: Option<char>,
+    pub extends: Option<char>,
+    pub precedes: Option<char>,
+}
+
+impl ListChars {
+    pub fn parse(value: &[u8]) -> Option<Self> {
+        let mut all = Self::default();
+        let mut rest = std::str::from_utf8(value).ok()?;
+        while !rest.is_empty() {
+            let (name, tail) = rest.split_once(':')?;
+            // A comma can be one of the characters itself.
+            let mut chars = tail.chars();
+            let first = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+            let place = match name {
+                "eol" => &mut all.eol,
+                "space" => &mut all.space,
+                "lead" => &mut all.lead,
+                "trail" => &mut all.trail,
+                "nbsp" => &mut all.nbsp,
+                "extends" => &mut all.extends,
+                "precedes" => &mut all.precedes,
+                "tab" => {
+                    let second = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+                    let mut third = None;
+                    if !chars.as_str().is_empty() && !chars.as_str().starts_with(',') {
+                        third = chars.next();
+                    }
+                    all.tab = Some((first, second, third));
+                    rest = after_comma(chars.as_str())?;
+                    continue;
+                }
+                _ => return None,
+            };
+            *place = Some(first);
+            rest = after_comma(chars.as_str())?;
+        }
+        Some(all)
+    }
+}
+
+fn after_comma(rest: &str) -> Option<&str> {
+    match rest.strip_prefix(',') {
+        Some(rest) => Some(rest),
+        None => rest.is_empty().then_some(""),
     }
 }
 

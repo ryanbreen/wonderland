@@ -1,8 +1,9 @@
 //! Become the account, then replace this process with its program. Between
 //! the identity change and exec come the umask, the home directory, and the
 //! greeting, which must happen with the account's own rights.
-use super::{complain, config::Config, job, proxy, session};
+use super::{complain, config::Config, job, proxy, session, taps::Theirs};
 use bu_accounts::{self as accounts, Account};
+use bu_iolog::Tape;
 use bu_sys::{
     launch,
     shell::{self, Fork, Limit},
@@ -18,6 +19,7 @@ use std::{
         process::{CommandExt, ExitStatusExt},
     },
     process::{Command, ExitStatus},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -58,6 +60,8 @@ pub fn raise_limits() -> Limits {
 pub enum Session {
     /// Replace this process.
     Same,
+    /// The same, for a command whose streams go into a log.
+    Taped(Theirs),
     /// Run in a session of its own without a controlling terminal.
     New,
     /// Run in a session of its own on a new pseudoterminal.
@@ -91,6 +95,8 @@ pub struct Start<'a> {
     /// Whether /bin/sh runs a file that the system takes for no program, as
     /// execvp(3) has it.
     pub shell_scripts: bool,
+    /// The log of the session, for `Session::Job`. The other sessions have none.
+    pub tape: Option<&'a Arc<Tape>>,
     /// What to do when a command on a terminal of its own has ended, with its
     /// status or the signal that killed it. After a signal this process ends
     /// the same way.
@@ -228,6 +234,13 @@ impl Start<'_> {
     pub fn run(&self, session: Session) -> u8 {
         let result = match session {
             Session::Same => return self.replace(self.command()),
+            Session::Taped(taps) => {
+                let mut command = self.command();
+                if !taps.connect(&mut command) {
+                    return 1;
+                }
+                return self.replace(command);
+            }
             Session::New => self.supervise(),
             Session::Pty => self.on_pty(),
             Session::Job(tty, keyboard) => job::run(self, tty, keyboard),

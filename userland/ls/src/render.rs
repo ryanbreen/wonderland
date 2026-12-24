@@ -1,5 +1,6 @@
 use super::*;
 use bu_bytes::ByteSlice;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::FileTypeExt;
 
 pub(super) fn width(s: &[u8]) -> usize {
@@ -208,7 +209,9 @@ impl Listing<'_> {
             fields.push((m.ino().to_string().into(), false))
         }
         if o.show_blocks {
-            fields.push((o.blocks.format(u128::from(m.blocks()) * 512).into(), false))
+            let count = u128::from(m.blocks()) * 512;
+            let count = o.blocks.format(count, &self.numbers);
+            fields.push((OsString::from_vec(count), false))
         }
         if o.format == Format::Long {
             let mark = if e.acl { "+" } else { "" };
@@ -245,11 +248,11 @@ impl Listing<'_> {
         if o.format == Format::Long {
             let size = if m.file_type().is_char_device() || m.file_type().is_block_device() {
                 let (major, minor) = device(m.rdev());
-                format!("{major}, {minor:>minors$}")
+                format!("{major}, {minor:>minors$}").into_bytes()
             } else {
-                o.size.format(m.len().into())
+                o.size.format(m.len().into(), &self.numbers)
             };
-            fields.push((size.into(), false));
+            fields.push((OsString::from_vec(size), false));
             let time = e.timestamp(o.time).and_then(|t| self.time_text(t));
             let time = time.unwrap_or_else(|| "-".into());
             fields.push((time, true))
@@ -257,30 +260,18 @@ impl Listing<'_> {
         fields
     }
     fn time_text(&self, t: Timestamp) -> Option<OsString> {
-        let Some(raw) = self.o.style.as_ref().filter(|s| s.to_str().is_none()) else {
-            let text = self.style.format(&self.zone, t, self.now).ok()?;
-            return Some(text.into());
+        let format = self.style.choose(t, self.now);
+        let write = |format, times| self.zone.format_in(t, format, times).ok();
+        let text = match (&self.aligned, month(format)) {
+            (Some(aligned), Some(at)) => {
+                let mut text = write(&format[..at], &self.times)?;
+                text.extend(write(b"%b", aligned)?);
+                text.extend(write(&format[at + 2..], &self.times)?);
+                text
+            }
+            _ => write(format, &self.times)?,
         };
-        use std::os::unix::ffi::OsStringExt;
-        let fmt = raw.as_encoded_bytes().strip_prefix(b"+")?;
-        let mut formats = fmt.splitn(2, |&b| b == b'\n');
-        let old = formats.next()?;
-        // Same half-year interval as TimeStyle, including subsecond boundaries.
-        let age = (i128::from(self.now.seconds()) - i128::from(t.seconds())) * 1_000_000_000
-            + i128::from(self.now.nanoseconds())
-            - i128::from(t.nanoseconds());
-        let recent = (0..15_778_476_000_000_000).contains(&age);
-        let pattern = if recent {
-            formats.next().unwrap_or(old)
-        } else {
-            old
-        };
-        let mut value = Vec::new();
-        for chunk in pattern.utf8_chunks() {
-            value.extend_from_slice(self.zone.format(t, chunk.valid()).ok()?.as_bytes());
-            value.extend_from_slice(chunk.invalid());
-        }
-        Some(OsString::from_vec(value))
+        Some(OsString::from_vec(text))
     }
     pub(super) fn render(
         &mut self,
@@ -295,19 +286,21 @@ impl Listing<'_> {
                 .filter_map(|e| e.meta.as_ref())
                 .map(|m| u128::from(m.blocks()) * 512)
                 .sum();
-            let total = format!(
-                "{}total {}",
-                if o.dired { "  " } else { "" },
-                o.blocks.format(bytes)
-            );
-            self.position += total.len() + 1;
-            out.write_all(total.as_bytes())?;
+            let label: &[u8] = if o.dired { b"  total " } else { b"total " };
+            let total = o.blocks.format(bytes, &self.numbers);
+            self.position += label.len() + total.len() + 1;
+            out.write_all(label)?;
+            out.write_all(&total)?;
             out.write_all(self.end())?;
         }
         // The minor numbers of all devices end in one column, and so do the major ones.
         let metas = entries.iter().filter_map(|e| e.meta.as_ref());
-        let devices = metas.filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device());
-        let minors = devices.map(|m| device(m.rdev()).1.to_string().len()).max().unwrap_or(0);
+        let devices =
+            metas.filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device());
+        let minors = devices
+            .map(|m| device(m.rdev()).1.to_string().len())
+            .max()
+            .unwrap_or(0);
         let rows: Vec<_> = entries.iter().map(|e| self.fields(e, minors)).collect();
         let mut widths = vec![0; rows.first().map_or(0, Vec::len)];
         for fields in &rows {
@@ -453,4 +446,47 @@ fn columns(out: &mut impl Write, cells: &[Cell], o: &Options) -> io::Result<()> 
         break;
     }
     Ok(())
+}
+
+/// Where a format has the first abbreviated month without flags.
+fn month(format: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        at += format[at..].iter().position(|&b| b == b'%')?;
+        match format.get(at + 1)? {
+            b'b' => return Some(at),
+            _ => at += 2,
+        }
+    }
+}
+
+/// The words with spaces after each abbreviated month that is shorter than
+/// the longest one, or before one that is a number, as in `1月`. Nothing if
+/// all have one width.
+pub(super) fn aligned(times: &Times) -> Option<Times> {
+    let widths = times.short_months.each_ref().map(|name| width(name));
+    let most = widths.into_iter().max()?;
+    if widths == [most; 12] {
+        return None;
+    }
+    let mut times = times.clone();
+    for (name, width) in times.short_months.iter_mut().zip(widths) {
+        let is_number = name.first().is_some_and(u8::is_ascii_digit);
+        let at = if is_number { 0 } else { name.len() };
+        let spaces = std::iter::repeat_n(b' ', most - width);
+        name.to_mut().splice(at..at, spaces);
+    }
+    Some(times)
+}
+
+#[test]
+fn months_that_are_numbers_end_in_one_column() {
+    let mut times = bu_nls::times::C.clone();
+    let names = std::array::from_fn(|i| format!("{}\u{6708}", i + 1).into_bytes().into());
+    times.short_months = names;
+    let names = aligned(&times).unwrap().short_months;
+    assert_eq!(*names[0], *" 1\u{6708}".as_bytes());
+    assert_eq!(*names[11], *"12\u{6708}".as_bytes());
+    times.short_months[0] = b"Jan"[..].into();
+    assert_eq!(*aligned(&times).unwrap().short_months[0], *b"Jan ");
 }

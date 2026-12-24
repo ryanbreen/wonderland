@@ -1507,7 +1507,7 @@ fn reader() -> Session {
 }
 #[test]
 fn a_dump_of_a_damaged_file_leaves_the_destination() {
-    let (mut f, node, _) = crate::check::tests::volume("dump");
+    let (mut f, node, _) = crate::admin::check::tests::volume("dump");
     let dest = std::env::temp_dir().join(format!("bu-ext2-dest-{}", std::process::id()));
     fs::write(&dest, "older").unwrap();
     let dump = |f: &mut File| {
@@ -1524,7 +1524,7 @@ fn a_dump_of_a_damaged_file_leaves_the_destination() {
 }
 #[test]
 fn a_copied_tree_stays_inside_its_destination() {
-    let (mut f, _, kind) = crate::check::tests::volume("tree");
+    let (mut f, _, kind) = crate::admin::check::tests::volume("tree");
     let top = std::env::temp_dir().join(format!("bu-ext2-tree-{}", std::process::id()));
     let dest = top.join("dest");
     fs::create_dir_all(&dest).unwrap();
@@ -1550,7 +1550,7 @@ fn a_copied_tree_stays_inside_its_destination() {
 }
 #[test]
 fn a_copied_tree_replaces_and_repeats_nothing_it_should_not() {
-    let (mut f, node, kind) = crate::check::tests::volume("names");
+    let (mut f, node, kind) = crate::admin::check::tests::volume("names");
     let top = std::env::temp_dir().join(format!("bu-ext2-names-{}", std::process::id()));
     let dest = top.join("dest");
     fs::create_dir_all(&dest).unwrap();
@@ -1580,7 +1580,7 @@ fn a_copied_tree_replaces_and_repeats_nothing_it_should_not() {
 }
 #[test]
 fn an_edit_stays_in_the_table_of_inodes() {
-    let (mut f, _, _) = crate::check::tests::volume("table");
+    let (mut f, _, _) = crate::admin::check::tests::volume("table");
     let set = |f: &mut File, change: fn(&mut Disk)| {
         let mut disk = Disk::load(f).unwrap();
         change(&mut disk);

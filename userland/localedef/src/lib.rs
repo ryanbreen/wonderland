@@ -10,10 +10,10 @@ mod source;
 mod store;
 mod table;
 
-use bu_locale::charset::Charset;
+use bu_locale::charset::{self, Charset};
+use bu_nls::format::{Category, CATEGORIES};
 use bu_opt::{Arg, Parsed, Spec};
 use charmap::{Charmap, Repertoire};
-use locale::format::{Category, CATEGORIES};
 use report::Report;
 use source::{Context, Fatal, Source};
 use std::cell::RefCell;
@@ -134,19 +134,23 @@ impl<'a> Options<'a> {
         match self.value("prefix") {
             Some(prefix) => {
                 let mut path = OsString::from(prefix);
-                path.push(locale::find::SYSTEM);
+                path.push(bu_nls::find::SYSTEM);
                 path.into()
             }
-            None => locale::find::SYSTEM.into(),
+            None => bu_nls::find::SYSTEM.into(),
         }
     }
 }
 
-/// Read a character map or a repertoire map, which may be compressed.
+/// Read a character map or a repertoire map, which may be compressed. A suffix
+/// that the name lacked is not in the path.
 fn map(name: &[u8], kind: &str) -> io::Result<(PathBuf, Vec<u8>)> {
     let packed = [name, b".gz"].concat();
     let (path, data) = match source::find(name, kind) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => source::find(&packed, kind).or(Err(e))?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let (path, data) = source::find(&packed, kind).or(Err(e))?;
+            (path.with_extension(""), data)
+        }
         result => result?,
     };
     if !data.starts_with(b"\x1f\x8b") {
@@ -161,12 +165,12 @@ fn map(name: &[u8], kind: &str) -> io::Result<(PathBuf, Vec<u8>)> {
 fn charmap(name: &[u8], report: &Report) -> Charmap {
     let e = match map(name, "charmaps") {
         Ok((path, data)) => {
-            return Charmap::parse(path.as_os_str().as_bytes(), &data, report);
+            return Charmap::parse(&path, &data, report);
         }
         Err(e) => e,
     };
     let known = std::str::from_utf8(name).ok().and_then(Charset::parse);
-    if let Some(charset) = known {
+    if let Some(charset) = known.filter(|set| charset::fits_locale(set.name())) {
         return Charmap::builtin(charset);
     }
     report.error(
@@ -258,7 +262,7 @@ fn compile(options: &Options<'_>, report: &Report) -> Result<(Vec<u8>, Compiled)
 
 fn execute(parsed: &Parsed<'_>) -> u8 {
     let options = Options::new(parsed);
-    let archive = options.root().join(locale::archive::NAME);
+    let archive = options.root().join(bu_nls::archive::NAME);
     if options.has("list-archive") {
         let file = match parsed.operands.first() {
             Some(name) => Path::new(name),
@@ -303,7 +307,7 @@ fn execute(parsed: &Parsed<'_>) -> u8 {
         let dir = if is_path {
             PathBuf::from(output)
         } else {
-            options.root().join(locale::find::normalized(output))
+            options.root().join(bu_nls::find::normalized(output))
         };
         if let Err(e) = store::write(&dir, &compiled, !options.has("no-hard-links")) {
             report.fatal(

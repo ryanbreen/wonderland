@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
+use bu_nls::Numbers;
 use bu_opt::{Arg, Spec};
 use std::process::ExitCode;
 
@@ -54,10 +55,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if parsed.operands.is_empty() {
         return diag.usage("missing operand", 1);
     }
+    let numbers = Numbers::current();
     let mut total = 0.0;
     let mut invalid = false;
     for word in parsed.operands {
-        if let Some(value) = word.to_str().and_then(seconds) {
+        let plain = word.to_str().map(|word| numbers.plain(word));
+        if let Some(value) = plain.and_then(|word| seconds(&word)) {
             total += value;
         } else {
             invalid = true;

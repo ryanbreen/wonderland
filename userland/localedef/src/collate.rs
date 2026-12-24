@@ -10,7 +10,7 @@ use crate::lexer::{code, Lexer, Names, Range, Token};
 use crate::report::Report;
 use crate::source::{Context, Fatal};
 use crate::table::Table;
-use locale::format::{Builder, Category};
+use bu_nls::format::{Builder, Category};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range as Span;
 

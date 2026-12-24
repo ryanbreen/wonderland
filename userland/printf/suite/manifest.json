@@ -138,6 +138,8 @@
     {"id": "raw-constant", "argv": ["%d", {"hex": "27ff"}], "source": "gnu", "env": {}},
     {"id": "c-locale-quote", "argv": ["%q\\n", {"hex": "c3a9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "c-locale-unicode", "argv": ["\\u00e9\\n"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "c-locale-character", "argv": ["%d %b\\n", "'é", "\\U0001f600"], "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "c-locale-character", "argv": ["%d %b\\n", "'é", "\\U0001f600"], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "locale-numbers", "argv": ["%.2f %g %.1f|%'d %'d|%'.2f|%-'12d|%'012d|%e\n", "1,5", "2.5", "-,25", "1234567", "-123", "1234567,891", "12345", "12345", "0,5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-both-points", "argv": ["%.2f\n", "1.5,5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
   ]
 }

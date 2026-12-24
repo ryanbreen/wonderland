@@ -96,6 +96,8 @@ class StreamTests(unittest.TestCase):
                 [binary / "sort", "-S1b", "-T.", f"--compress-program={Path(__file__).resolve()}"],
                 cwd=root, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
                 env={**os.environ, "SPILL_COMPRESSOR": "1"},
+                # The background jobs of a shell ignore some signals, and hand that on.
+                preexec_fn=lambda: signal.signal(sig, signal.SIG_DFL),
             ) as child:
                 child.stdin.write(b"b\na\n")
                 child.stdin.close()

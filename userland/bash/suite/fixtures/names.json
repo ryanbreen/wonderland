@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {"path": "\u001b[7mdir", "kind": "directory", "mode": "0755"},
+    {"path": "d", "kind": "directory", "mode": "0755"},
+    {"path": "e", "kind": "directory", "mode": "0755"},
+    {"path": "d/a;b", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "d/a b", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "e/x\u001b[31mq", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "e/x\u0001y\u007f", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "\u001b[7mdir/x", "kind": "file", "text": "", "mode": "0644"}
+  ]
+}

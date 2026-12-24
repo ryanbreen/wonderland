@@ -72,6 +72,7 @@
     {"id": "missing-pattern", "argv": ["absent*"], "source": "gnu", "fixture": "void"},
     {"id": "several", "argv": ["-t", "x*.zip"], "source": "gnu", "fixture": "several"},
     {"id": "several-one", "argv": ["y*.zip"], "source": "gnu", "fixture": "several"},
+    {"id": "dos-names", "argv": ["z.zip"], "source": "gnu", "fixture": "dos-names"},
     {"id": "option-unknown", "argv": ["-y", "z.zip"], "source": "manual", "fixture": "tree"},
     {"id": "option-verbose", "argv": ["-v", "z.zip"], "source": "manual", "fixture": "tree"},
     {"id": "option-pager", "argv": ["-M", "z.zip"], "source": "manual", "fixture": "tree"},

@@ -1,0 +1,2 @@
+Warning: --ssl is an insecure option, consider --ssl-reqd instead
+{prog}: (64) Requested SSL level failed

@@ -1,14 +1,12 @@
 #![forbid(unsafe_code)]
-pub mod archive;
-pub mod find;
-pub mod format;
 mod items;
 pub mod translit;
 
 use bu_locale::charset;
+use bu_nls::find::{self, Locales, Missing};
+use bu_nls::format::{Category, File, CATEGORIES};
+use bu_nls::{archive, current};
 use bu_opt::{Arg, Spec};
-use find::{Locales, Missing};
-use format::{Category, File, CATEGORIES};
 use items::{Item, Kind};
 use std::collections::BTreeSet;
 use std::env;
@@ -60,18 +58,6 @@ pub fn option_error(prog: &str, reason: &OsStr, status: u8) -> ExitCode {
 
 fn variable(name: &str) -> OsString {
     env::var_os(name).unwrap_or_default()
-}
-
-/// The locale that the environment has for a category, and whether the
-/// variable of the category itself names it.
-fn current(category: &str) -> (OsString, bool) {
-    for key in ["LC_ALL", category, "LANG"] {
-        let value = variable(key);
-        if !value.is_empty() {
-            return (value, key == category);
-        }
-    }
-    ("POSIX".into(), false)
 }
 
 /// The settings, in a form that the shell reads.
@@ -485,7 +471,8 @@ fn charmaps(out: &mut impl Write) -> io::Result<()> {
     }
     // Without files there are the character sets that are built in.
     if names.is_empty() {
-        names.extend(charset::names().map(|name| name.as_bytes().to_vec()));
+        let known = charset::names().filter(|name| charset::fits_locale(name));
+        names.extend(known.map(|name| name.as_bytes().to_vec()));
     }
     for name in names {
         out.write_all(&name)?;

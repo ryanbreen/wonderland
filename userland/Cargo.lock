@@ -441,6 +441,8 @@ dependencies = [
  "free",
  "fsck",
  "fsck-ext2",
+ "fsck-ext3",
+ "fsck-ext4",
  "fsck-fat",
  "fsck-minix",
  "fsck-msdos",
@@ -744,6 +746,7 @@ dependencies = [
  "su",
  "sudo",
  "sudoedit",
+ "sudoreplay",
  "sulogin",
  "sum",
  "swaplabel",
@@ -934,11 +937,15 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-fmt",
+ "bu-hash",
+ "bu-locale",
  "bu-lzw",
+ "bu-mac",
  "bu-quote",
  "bu-regex",
  "bu-sys",
  "bu-time",
+ "bu-tls",
  "bu-walk",
  "bu-xz",
  "bu-zstd",
@@ -982,6 +989,9 @@ dependencies = [
 [[package]]
 name = "bu-collate"
 version = "0.1.0"
+dependencies = [
+ "bu-nls",
+]
 
 [[package]]
 name = "bu-color"
@@ -1155,6 +1165,7 @@ name = "bu-fmt"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-nls",
 ]
 
 [[package]]
@@ -1224,6 +1235,7 @@ name = "bu-human"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-nls",
  "bu-quote",
 ]
 
@@ -1254,6 +1266,17 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-sys",
+]
+
+[[package]]
+name = "bu-iolog"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-flate",
+ "bu-regex",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -1288,6 +1311,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-iolog",
  "bu-opt",
  "bu-shadow",
  "bu-sys",
@@ -1377,6 +1401,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-nls"
+version = "0.1.0"
+
+[[package]]
 name = "bu-ntlm"
 version = "0.1.0"
 dependencies = [
@@ -1449,6 +1477,13 @@ name = "bu-proc"
 version = "0.1.0"
 dependencies = [
  "bu-sys",
+]
+
+[[package]]
+name = "bu-prompt"
+version = "0.1.0"
+dependencies = [
+ "bu-locale",
 ]
 
 [[package]]
@@ -1526,6 +1561,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-sys",
  "bu-time",
@@ -1537,13 +1573,17 @@ name = "bu-shell"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-collate",
  "bu-diag",
  "bu-fmt",
  "bu-lines",
  "bu-locale",
+ "bu-nls",
+ "bu-prompt",
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-terminfo",
  "bu-time",
  "printf",
  "test",
@@ -1626,6 +1666,9 @@ dependencies = [
 [[package]]
 name = "bu-time"
 version = "0.1.0"
+dependencies = [
+ "bu-nls",
+]
 
 [[package]]
 name = "bu-tls"
@@ -1817,6 +1860,8 @@ dependencies = [
  "free",
  "fsck",
  "fsck-ext2",
+ "fsck-ext3",
+ "fsck-ext4",
  "fsck-fat",
  "fsck-minix",
  "fsck-msdos",
@@ -2120,6 +2165,7 @@ dependencies = [
  "su",
  "sudo",
  "sudoedit",
+ "sudoreplay",
  "sulogin",
  "sum",
  "swaplabel",
@@ -2669,9 +2715,9 @@ dependencies = [
 name = "comm"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-io",
- "bu-locale",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2814,6 +2860,7 @@ version = "0.1.5"
 dependencies = [
  "bu-choice",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2838,6 +2885,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-human",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2889,6 +2937,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3016,6 +3065,7 @@ dependencies = [
  "bu-choice",
  "bu-diag",
  "bu-human",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3421,6 +3471,7 @@ name = "free"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-proc",
  "bu-sys",
@@ -3441,6 +3492,20 @@ dependencies = [
 [[package]]
 name = "fsck-ext2"
 version = "0.1.1"
+dependencies = [
+ "e2fsck",
+]
+
+[[package]]
+name = "fsck-ext3"
+version = "0.1.0"
+dependencies = [
+ "e2fsck",
+]
+
+[[package]]
+name = "fsck-ext4"
+version = "0.1.0"
 dependencies = [
  "e2fsck",
 ]
@@ -3551,6 +3616,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-nls",
  "bu-num",
  "bu-opt",
  "bu-regex",
@@ -3875,6 +3941,7 @@ name = "iconv"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-locale",
  "bu-opt",
@@ -4089,6 +4156,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -4286,6 +4354,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-sys",
 ]
@@ -4299,6 +4368,7 @@ dependencies = [
  "bu-hash",
  "bu-io",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-regex",
  "bu-sys",
@@ -4404,6 +4474,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5163,6 +5234,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-io",
+ "bu-nls",
  "bu-num",
  "bu-opt",
  "bu-quote",
@@ -5410,6 +5482,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5906,6 +5979,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-nls",
  "bu-num",
  "bu-opt",
  "bu-quote",
@@ -6170,6 +6244,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-fmt",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6197,10 +6272,13 @@ dependencies = [
 name = "sort"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-choice",
  "bu-collate",
  "bu-diag",
  "bu-io",
+ "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6262,6 +6340,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6317,6 +6396,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-iolog",
  "bu-login",
  "bu-opt",
  "bu-proc",
@@ -6331,6 +6411,19 @@ name = "sudoedit"
 version = "0.1.1"
 dependencies = [
  "sudo",
+]
+
+[[package]]
+name = "sudoreplay"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-iolog",
+ "bu-opt",
+ "bu-regex",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -6454,6 +6547,7 @@ dependencies = [
  "bu-choice",
  "bu-diag",
  "bu-fmt",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6571,6 +6665,7 @@ name = "timeout"
 version = "0.1.5"
 dependencies = [
  "bu-fmt",
+ "bu-nls",
  "bu-quote",
  "bu-run",
  "bu-sys",
@@ -6835,6 +6930,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6921,6 +7017,7 @@ name = "uptime"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-proc",
  "bu-sys",
@@ -7078,6 +7175,7 @@ dependencies = [
 name = "w"
 version = "0.1.1"
 dependencies = [
+ "bu-nls",
  "bu-opt",
  "bu-proc",
  "bu-sys",

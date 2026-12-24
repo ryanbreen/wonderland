@@ -126,6 +126,54 @@ fn edit(text: &[u8], keys: &[u8]) -> Visual {
 }
 
 #[test]
+fn undo_by_number_goes_there_and_back() {
+    let text = |keys: &[u8]| edit(b"abcdefg", keys).editor.buffer.bytes();
+    // The text itself is the first change here.
+    assert_eq!(text(b"xxu:undo 2\r"), b"bcdefg\n");
+    assert_eq!(text(b"xxx:undo 2\r:undo 4\r"), b"defg\n");
+    assert_eq!(text(b"xxx:undo 1\r"), b"abcdefg\n");
+    // The third change is undone for good, and the fourth comes after the second.
+    assert_eq!(text(b"xxu$xu:undo 4\r"), b"bcdef\n");
+}
+
+#[test]
+fn a_search_is_shown_as_it_is_typed_though_its_match_starts_lines_below() {
+    let mut vi = edit(b"int f()\n{\n\n  word\n}", b":set is hls\r");
+    for b in br"/{\n\s*\zsword" {
+        vi.key(Key::Byte(*b), &mut io::sink());
+        vi.frame(24, 80, None);
+    }
+    vi.key(Key::Enter, &mut io::sink());
+    vi.frame(24, 80, None);
+    assert_eq!((vi.pos.row, vi.pos.col), (1, 0));
+    let vi = edit(b"int f()\n{\n  word\n}", b"/{\\n\\s*\\zsword\r");
+    assert_eq!((vi.pos.row, vi.pos.col), (3, 2));
+}
+
+#[test]
+fn a_look_behind_in_a_long_line_takes_no_time_for_each_byte_before_it() {
+    let text = b"foo bar return; ".repeat(10_000);
+    let mut vi = edit(&text, br"/\(foo\)\@<!return" as &[u8]);
+    let start = std::time::Instant::now();
+    vi.key(Key::Enter, &mut io::sink());
+    vi.frame(24, 80, None);
+    assert_eq!(vi.pos.col, 8);
+    assert!(start.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn keys_that_ex_types_have_the_width_of_a_terminal() {
+    let mut ed = edit(b"some words of a line\nand of another one", b"").editor;
+    ed.typist = Some(Box::new(Visual::typist()));
+    ed.command(b"1normal! gqj", &mut io::empty(), &mut io::sink())
+        .unwrap();
+    assert_eq!(
+        ed.buffer.bytes(),
+        b"some words of a line and of another one\n"
+    );
+}
+
+#[test]
 fn a_change_after_an_empty_line_counts_as_one() {
     // The empty line only gets a step in the undo history.
     for (text, keys) in [
@@ -240,7 +288,10 @@ fn a_recorded_paste_and_a_recorded_character_are_not_keys() {
 fn quit_warning_does_not_authorize_discard_on_edit() {
     let vi = edit(b"keep", b"A changes\x1b:q\r:e another\r");
     assert_eq!(vi.editor.buffer.bytes(), b"keep changes\n");
-    assert_eq!(vi.message, b"Warning: buffer modified");
+    assert_eq!(
+        vi.message,
+        b"E37: No write since last change (add ! to override)"
+    );
 }
 
 #[test]
@@ -262,6 +313,32 @@ fn a_visual_put_replaces_the_selection_as_one_change() {
         vi.editor.buffer.bytes(),
         b"\xff\xe7\x95\x8c!\n\xff\xe7\x95\x8cc!\n"
     );
+}
+
+#[test]
+fn a_sourced_file_is_one_change_also_when_it_asks() {
+    // From Vim: :undo in the file takes back all that it did since the last answer began.
+    let path = std::env::temp_dir().join(format!("vi-source-{}", std::process::id()));
+    for (script, answers, after) in [
+        ("1s/foo/bar/\n2d\nundo", "", "foo\nfoo\nfoo\n"),
+        ("1s/foo/bar/\n2d", "u", "foo\nfoo\nfoo\n"),
+        ("1s/foo/bar/c\n2d", "y", "bar\nfoo\n"),
+        ("1s/foo/bar/c\n2d", "yu", "foo\nfoo\nfoo\n"),
+        ("1s/foo/bar/c\n2d\nundo", "y", "foo\nfoo\nfoo\n"),
+        ("1,2s/foo/bar/c\n2d\nundo", "yy", "bar\nfoo\nfoo\n"),
+        ("1,2s/foo/bar/c\n2d\nundo", "yn", "bar\nfoo\nfoo\n"),
+        ("1,2s/foo/bar/c\n2d\nundo", "nn", "foo\nfoo\nfoo\n"),
+    ] {
+        std::fs::write(&path, script).unwrap();
+        let keys = format!(":so {}\r{answers}", path.display());
+        let vi = edit(b"foo\nfoo\nfoo", keys.as_bytes());
+        assert_eq!(
+            vi.editor.buffer.bytes(),
+            after.as_bytes(),
+            "{script:?} {answers}"
+        );
+    }
+    std::fs::remove_file(path).unwrap();
 }
 
 // The table's fields, as tests/keys.py quotes them.

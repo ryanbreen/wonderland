@@ -1,0 +1,11 @@
+warning:  cannot open z.z02
+          Only the last part of the archive can be used.
+Archive:  z.zip
+warning [z.zip]:  zipfile claims to be last disk of a multi-part archive;
+  attempting to process anyway, assuming all parts have been concatenated
+  together in order.  Expect "errors" and warnings...true multi-part support
+  doesn't exist yet (coming soon).
+file #1:  bad zipfile offset (local header sig):  4
+file #2:  bad zipfile offset (local header sig):  56
+    testing: two                      OK
+At least one error was detected in z.zip.

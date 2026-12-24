@@ -211,7 +211,7 @@ pub(crate) fn save_tag(opts: &Options, line: &[u8]) {
 /// Write a file that another run may be reading: a new one takes its place in one step, with the
 /// owner, the group, and the mode of the old one. Where this side may not do that, the old one gets
 /// the text. A symbolic link gives way to a new file of this user, as in the original, and nothing
-/// writes to the file that it leads to.
+/// writes to the file that it leads to. The new file has the group and the mode of that one.
 pub(crate) fn replace(name: &[u8], text: &[u8]) -> io::Result<()> {
     let path = Path::new(OsStr::from_bytes(name));
     let mut options = OpenOptions::new();
@@ -224,33 +224,36 @@ pub(crate) fn replace(name: &[u8], text: &[u8]) -> io::Result<()> {
     if let Some((_, old)) = old.as_mut().filter(|(kind, _)| !kind.is_file()) {
         return old.write_all(text);
     }
-    let place = |kind: &Metadata| (kind.dev(), kind.ino());
-    let own = std::fs::symlink_metadata(path).ok();
-    let link = matches!((&own, &old), (Some(own), Some((kind, _))) if place(own) != place(kind));
-    let mode = |kind: &Metadata| kind.permissions().mode() & 0o777;
-    let first = match &old {
-        None => 0o666,
-        Some((kind, _)) if link => mode(kind),
-        // Until it belongs to the same people, no one else can open it.
-        Some((kind, _)) => mode(kind) & 0o700,
-    };
+    let link = old.as_ref().is_some_and(|(kind, _)| linked(path, kind));
+    // Until it belongs to the same people, no one else can open it.
+    let first = old.as_ref().map_or(0o666, |(kind, _)| mode(kind) & 0o700);
     let mut word = [0; 8];
     bu_sys::random_bytes(&mut word)?;
+    // The name of the file can be as long as a name can be, so this one is not made from it.
+    let start = name.iter().rposition(|b| *b == b'/').map_or(0, |at| at + 1);
     let word = format!(".{:016x}.tmp", u64::from_ne_bytes(word));
-    let beside = PathBuf::from(OsStr::from_bytes(&[name, word.as_bytes()].concat()));
+    let beside = PathBuf::from(OsStr::from_bytes(
+        &[&name[..start], word.as_bytes()].concat(),
+    ));
     let new = options.create_new(true).mode(first).open(&beside);
     let new = new.and_then(|new| {
-        // The people who share the file keep it, whatever the umask is.
-        let Some((kind, _)) = old.as_ref().filter(|_| !link) else {
+        let Some((kind, _)) = &old else {
             return Ok(new);
         };
         let own = new.metadata()?;
-        let same = if (own.uid(), own.gid()) == (kind.uid(), kind.gid()) {
-            Ok(())
-        } else {
-            fchown(&new, Some(kind.uid()), Some(kind.gid()))
+        let owner = Some(kind.uid()).filter(|uid| !link && *uid != own.uid());
+        let group = Some(kind.gid()).filter(|gid| *gid != own.gid());
+        let same = match (owner, group) {
+            (None, None) => Ok(()),
+            _ => fchown(&new, owner, group),
         };
-        same.and_then(|()| new.set_permissions(Permissions::from_mode(mode(kind))))
+        // The people who share the file keep it, whatever the umask is.
+        let mode = match (&same, link) {
+            (Err(_), true) => strangers(mode(kind)),
+            _ => mode(kind),
+        };
+        let same = if link { Ok(()) } else { same };
+        same.and_then(|()| new.set_permissions(Permissions::from_mode(mode)))
             .inspect_err(|_| drop(std::fs::remove_file(&beside)))?;
         Ok(new)
     });
@@ -272,6 +275,41 @@ pub(crate) fn replace(name: &[u8], text: &[u8]) -> io::Result<()> {
     done
 }
 
+fn mode(kind: &Metadata) -> u32 {
+    kind.permissions().mode() & 0o777
+}
+/// Whether a name leads to an open file by a link. A name that is gone by now, or that stands for
+/// something else, could have been one.
+fn linked(path: &Path, open: &Metadata) -> bool {
+    let place = |kind: &Metadata| (kind.dev(), kind.ino());
+    std::fs::symlink_metadata(path).map_or(true, |own| place(&own) != place(open))
+}
+/// The mode of a file for another group. Its people were others before, and those of the old group
+/// are others now, so both get only what both had.
+fn strangers(mode: u32) -> u32 {
+    let both = mode >> 3 & mode & 0o7;
+    mode & 0o700 | both << 3 | both
+}
+
+#[test]
+fn a_name_that_is_gone_was_a_link() {
+    let name = format!("curl-linked-{}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let file = std::fs::File::create(&path).unwrap();
+    let kind = file.metadata().unwrap();
+    assert!(!linked(&path, &kind));
+    std::fs::remove_file(&path).unwrap();
+    assert!(linked(&path, &kind));
+    let modes = [
+        (0o640, 0o600),
+        (0o644, 0o644),
+        (0o604, 0o600),
+        (0o664, 0o644),
+    ];
+    for (old, new) in modes {
+        assert_eq!(strangers(old), new, "{old:o}");
+    }
+}
 #[test]
 fn hosts_and_times() {
     let mut store = Strict::default();

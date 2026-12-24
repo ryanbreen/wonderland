@@ -21,6 +21,14 @@ Signal only the command itself instead of its process group.
 .B \-p, \-\-preserve\-status, \-v
 Keep the command's status with -p. Report signals on standard error with
 -v.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. A time can have its
+decimal mark or a point.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH EXAMPLE
 .EX
 timeout -k 2s 30s sort data

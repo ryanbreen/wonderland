@@ -19,16 +19,19 @@ fn numbers(count: u64) -> Vec<String> {
         .collect()
 }
 fn sort(dir: &Path, limit: &str, args: &[&str]) -> Output {
-    Command::new("/bin/sh")
+    command(dir, limit, args).output().unwrap()
+}
+fn command(dir: &Path, limit: &str, args: &[&str]) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command
         .args(["-c", &format!("{limit} exec \"$@\""), "sh"])
         .arg(env!("CARGO_BIN_EXE_sort"))
         .args(args)
         .current_dir(dir)
         .env_clear()
         .env("LC_ALL", "C")
-        .env("TMPDIR", ".")
-        .output()
-        .unwrap()
+        .env("TMPDIR", ".");
+    command
 }
 
 #[test]
@@ -111,5 +114,46 @@ fn a_merge_that_runs_out_of_memory_leaves_its_output_alone() {
         "sort: memory exhausted\n"
     );
     assert_eq!(fs::read(dir.join("results")).unwrap(), b"kept\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// The accents of these rows compare from the last one, which must take no
+// memory once the output is open. Look for the least memory that is enough.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_merge_in_the_order_of_a_language_never_costs_the_file() {
+    let fixture_file = include_str!("../suite/fixtures/collate.json");
+    let hex = fixture_file.split_once(r#""hex": ""#).unwrap().1;
+    let hex = hex.split('"').next().unwrap();
+    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+    let weights: Vec<u8> = (0..hex.len()).step_by(2).map(byte).collect();
+    let row = |first: &str| format!("a{first}{}\n", "\u{308}".repeat(300_000));
+    let (acute, grave) = (row("\u{301}"), row("\u{300}"));
+    let dir = fixture("language", acute.as_bytes());
+    fs::write(dir.join("second"), &grave).unwrap();
+    fs::create_dir(dir.join("xx_YY")).unwrap();
+    fs::write(dir.join("xx_YY/LC_COLLATE"), weights).unwrap();
+    let (mut little, mut enough) = (1000, 100_000);
+    while enough - little > 4 {
+        let limit = (little + enough) / 2;
+        fs::write(dir.join("data"), &acute).unwrap();
+        let args = ["-m", "-o", "data", "data", "data", "second"];
+        let out = command(&dir, &format!("ulimit -v {limit};"), &args)
+            .env_remove("LC_ALL")
+            .env("LOCPATH", ".")
+            .env("LC_COLLATE", "xx_YY")
+            .output()
+            .unwrap();
+        let now = fs::read(dir.join("data")).unwrap();
+        if out.status.success() {
+            let sorted = [&acute[..], &acute, &grave].concat();
+            assert!(now == sorted.as_bytes(), "{limit}");
+            enough = limit;
+        } else {
+            assert!(now == acute.as_bytes(), "{limit} {out:?}");
+            little = limit;
+        }
+    }
+    assert!(enough < 100_000);
     fs::remove_dir_all(dir).unwrap();
 }

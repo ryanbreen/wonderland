@@ -7,6 +7,8 @@
 use super::*;
 use crate::zip::directory::{at, long, short, take, wide};
 use crate::zip::directory::{DESCRIPTOR, DIRECTORY_LIMIT, MEMBER_LIMIT};
+use bu_locale::charset::CODE_PAGE_850;
+use std::borrow::Cow;
 use std::io::SeekFrom;
 
 /// The version of the format that a member may ask for, times ten.
@@ -60,6 +62,8 @@ pub(super) struct Survey {
     start: u64,
     /// How far all offsets are off.
     shift: i64,
+    /// Where the volumes of a split archive start, if all of them are here.
+    pub starts: Vec<u64>,
 }
 
 /// The extra fields of a header, §4.5, as far as they can be read.
@@ -70,6 +74,7 @@ struct Fields<'a> {
     accessed: Option<i64>,
     owner: Option<(u32, u32)>,
     unicode: Option<&'a [u8]>,
+    aes: Option<crypt::Strength>,
     damage: Option<String>,
 }
 impl<'a> Fields<'a> {
@@ -106,6 +111,7 @@ impl<'a> Fields<'a> {
                 (0x7855, 4..) => f.owner = Some((short(v, 0).into(), short(v, 2).into())),
                 (0x7875, 1..) if v[0] == 1 => f.owner = owner(&v[1..]).or(f.owner),
                 (0x7075, _) => f.unicode = Some(v),
+                (0x9901, _) => f.aes = crypt::Strength::read(v),
                 _ => (),
             }
             data = next;
@@ -139,12 +145,11 @@ fn owner(mut v: &[u8]) -> Option<(u32, u32)> {
 /// reference has for some of them.
 fn unsupported(method: u16) -> Option<String> {
     let name = match method {
-        0 | 8 | 12 | 14 | 95 => return None,
+        0 | 8 | 9 | 12 | 14 | 95 => return None,
         1 => "shrink",
         2..=5 => "reduce",
         6 => "implode",
         7 => "tokenize",
-        9 => "deflate64",
         10 => "DCL implode",
         18 => "IBM/Terse",
         19 => "IBM LZ77",
@@ -186,8 +191,36 @@ fn escaped(name: &[u8]) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// The next member of the directory, §4.3.12.
-fn member(data: &mut &[u8], number: usize, o: &Options) -> Option<Found> {
+/// The text of a name or a comment. Programs of MS-DOS, OS/2, and Windows wrote
+/// code page 850 or something close to it. The reference turns that into
+/// Latin-1. It does so to UTF-8 as well, which later programs of these systems
+/// write, and to characters that Latin-1 lacks. That text stays as it is here.
+fn converted(text: &[u8], creator: u16) -> Cow<'_, [u8]> {
+    // MS-DOS, OS/2, and version 5.0 of Windows NT.
+    let foreign = matches!(creator >> 8, 0 | 6) || creator == 0x0b32;
+    if !foreign || std::str::from_utf8(text).is_ok() {
+        return text.into();
+    }
+    let latin = |&b: &u8| match b.checked_sub(128) {
+        Some(high) => u8::try_from(CODE_PAGE_850[usize::from(high)]).ok(),
+        None => Some(b),
+    };
+    text.iter().map(latin).collect::<Option<Vec<u8>>>().map_or(text.into(), Cow::from)
+}
+
+/// The way back for a password. None: it is the same, or has no such form.
+pub(super) fn to_dos(password: &[u8]) -> Option<Vec<u8>> {
+    let byte = |&b: &u8| match b {
+        0..=127 => Some(b),
+        _ => (128..=255).zip(CODE_PAGE_850).find(|(_, c)| **c == u16::from(b)).map(|(own, _)| own),
+    };
+    let other = password.iter().map(byte).collect::<Option<Vec<u8>>>()?;
+    (other != password).then_some(other)
+}
+
+/// The next member of the directory, §4.3.12. `starts` has the volumes of a split
+/// archive.
+fn member(data: &mut &[u8], number: usize, starts: &[u64], o: &Options) -> Option<Found> {
     let h = take(data, 46).ok()?;
     let raw = take(data, short(h, 28).into()).ok()?;
     let extra = take(data, short(h, 30).into()).ok()?;
@@ -195,12 +228,17 @@ fn member(data: &mut &[u8], number: usize, o: &Options) -> Option<Found> {
     let mut fields = Fields::read(extra);
     let size = fields.expand(long(h, 24));
     let compressed = fields.expand(long(h, 20));
-    let offset = fields.expand(long(h, 42));
+    let mut offset = fields.expand(long(h, 42));
+    if starts.len() > 1 {
+        // A place behind any file is reported as a bad one.
+        let start = starts.get(usize::from(short(h, 34)));
+        offset = start.map_or(u64::MAX, |start| start.saturating_add(offset));
+    }
     let (creator, needed) = (short(h, 4), short(h, 6));
     let (flags, method) = (short(h, 8), short(h, 10));
     let external = long(h, 38);
     // §4.4.17 has no NUL in a name, and the reference reads up to one.
-    let mut name = raw.split(|&b| b == 0).next()?.to_vec();
+    let mut name = converted(raw.split(|&b| b == 0).next()?, creator).into_owned();
     let mut misnamed = None;
     match checked(fields.unicode, raw, o) {
         Ok(Some(better)) if o.unicode == 1 => name = escaped(better),
@@ -223,6 +261,8 @@ fn member(data: &mut &[u8], number: usize, o: &Options) -> Option<Found> {
     // §4.4.4: strong encryption, and a directory without its values.
     let sealed = flags & (1 << 6 | 1 << 13) != 0;
     let strong = sealed.then(|| "strong encryption is not supported".to_string());
+    let aes = fields.aes.take().filter(|_| method == crypt::AES && flags & crypt::ENCRYPTED != 0);
+    let packing = aes.as_ref().map_or(method, |aes| aes.method);
     let unix = external >> 16;
     let link = matches!(system, 3 | 19) && unix & TYPE == SYM && size != 0;
     let kind = if name.ends_with(b"/") {
@@ -241,9 +281,10 @@ fn member(data: &mut &[u8], number: usize, o: &Options) -> Option<Found> {
             extra: Vec::new(),
             local_extra: (0, 0),
             name,
-            comment: comment.to_vec(),
+            comment: converted(comment, creator).into_owned(),
             flags,
             method,
+            aes,
             offset,
             compressed,
             size,
@@ -259,22 +300,49 @@ fn member(data: &mut &[u8], number: usize, o: &Options) -> Option<Found> {
         misnamed,
         extended: !extra.is_empty(),
         flaw: None,
-        unsupported: too_new.or(strong).or_else(|| unsupported(method)),
+        unsupported: too_new.or(strong).or_else(|| unsupported(packing)),
         fields: fields.damage,
         accessed: fields.accessed,
         owner: fields.owner,
     })
 }
 
+/// Where the volumes start in a file that has them all one after the other. They
+/// have the same size, except for the last one, and `start` counts from the one
+/// that the directory starts in. Only one: this is no such file.
+fn joined(
+    r: &mut (impl Read + Seek),
+    (end, start, size): (u64, u64, u64),
+    (last, first): (u32, u32),
+) -> Result<Vec<u64>> {
+    let before = end.checked_sub(size).and_then(|at| at.checked_sub(start));
+    let before = before.unwrap_or_default();
+    let count = u64::from(first);
+    if count == 0 || before == 0 || before % count != 0 || !(first..1 << 16).contains(&last) {
+        return Ok(vec![0]);
+    }
+    // §8.5.3 has a mark in front of the first volume.
+    if &at::<4>(r, 0)? != b"PK\x07\x08" {
+        return Ok(vec![0]);
+    }
+    Ok((0..=u64::from(last)).map(|n| n * (before / count)).collect())
+}
+
 impl Survey {
-    /// None: there is no end record. `name` is for the notes.
+    /// None: there is no end record. `name` is for the notes, and `starts` has
+    /// the volumes that `r` consists of. If it is empty, `r` is the last volume and
+    /// nothing else.
     pub fn read(
         r: &mut (impl Read + Seek),
         work: &mut Work,
         name: &[u8],
+        starts: Vec<u64>,
         o: &Options,
     ) -> Result<Option<Self>> {
-        let mut s = Self::default();
+        let mut s = Self {
+            starts,
+            ..Self::default()
+        };
         let Some(end) = s.end(r, work, name)? else {
             return Ok(None);
         };
@@ -364,6 +432,12 @@ impl Survey {
             self.note(1, &[b"warning [", name, b"]:  zipfile is empty\n"]);
             return Ok(Some((end, 0)));
         }
+        if self.starts.len() == 1 {
+            self.starts = joined(r, (end, start, size), self.volumes)?;
+        }
+        if let Some(n) = self.starts.get(first as usize).filter(|_| self.starts.len() > 1) {
+            start = start.saturating_add(*n);
+        }
         let shift = i128::from(end) - i128::from(start) - i128::from(size);
         let place = i128::from(start) + shift;
         let signed = |r: &mut _, at: i128| -> Result<bool> {
@@ -413,7 +487,7 @@ impl Survey {
             if number as u64 > MEMBER_LIMIT {
                 return Err(bad("the archive has over 131072 members"));
             }
-            let Some(found) = member(&mut rest, number, o) else {
+            let Some(found) = member(&mut rest, number, &self.starts, o) else {
                 break;
             };
             self.entries.push(found);
@@ -536,7 +610,8 @@ impl Found {
         let sealed = crypt::ENCRYPTED;
         e.flags = short(&h, 6) & !sealed | e.flags & sealed;
         e.method = short(&h, 8);
-        self.unsupported = self.unsupported.take().or_else(|| unsupported(e.method));
+        e.aes = fields.aes.take().filter(|_| e.method == crypt::AES && e.flags & sealed != 0);
+        self.unsupported = self.unsupported.take().or_else(|| unsupported(e.packing()));
         self.fields = self.fields.take().or(fields.damage.take());
         // §4.4.4, bit 3: the real values follow the data, and only the
         // directory has them in time.
@@ -552,9 +627,8 @@ impl Found {
         if e.compressed > boundary - start {
             return Ok(false);
         }
-        let head = if e.flags & crypt::ENCRYPTED != 0 { crypt::HEADER } else { 0 };
-        let packed = e.compressed.saturating_sub(head);
-        if e.method == 0 && e.size != packed && self.unsupported.is_none() {
+        let packed = e.compressed.saturating_sub(e.overhead());
+        if e.packing() == 0 && e.size != packed && self.unsupported.is_none() {
             let mut text = shown(&e.name, terminal);
             let sizes = format!(
                 ":  ucsize {} <> csize {packed} for STORED entry\n         continuing with \"compressed\" size value\n",

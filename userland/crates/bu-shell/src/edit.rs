@@ -1,8 +1,7 @@
 //! Command lines in vi mode and the command history, POSIX.1-2024 XCU sh.
 use crate::{
-    ast::{Bytes, Name, Op, Part},
+    ast::Bytes,
     input::Input,
-    parser::Parser,
     pattern::{Charset, Pattern},
     quote,
     shell::{write_all, Flow, Opt, Shell},
@@ -298,7 +297,7 @@ impl Shell {
             shell.status = FAILURE.into();
             Ok(None)
         };
-        let path = match write_temporary(self.value(b"TMPDIR"), text) {
+        let path = match write_temporary(self.program.name, self.value(b"TMPDIR"), text) {
             Ok(path) => path,
             Err(error) => return fail(self, &error),
         };
@@ -324,11 +323,11 @@ impl Shell {
 }
 
 /// Write commands to a file that only this user can read.
-fn write_temporary(directory: Option<Bytes>, text: &[u8]) -> io::Result<PathBuf> {
+fn write_temporary(program: &str, directory: Option<Bytes>, text: &[u8]) -> io::Result<PathBuf> {
     let directory = directory.filter(|name| !name.is_empty());
     let directory = directory.unwrap_or_else(|| b"/tmp".to_vec());
     for n in 0.. {
-        let name = format!("psh-{}-{n}", std::process::id());
+        let name = format!("{program}-{}-{n}", std::process::id());
         let path = PathBuf::from(OsStr::from_bytes(&directory)).join(name);
         let new = OpenOptions::new()
             .write(true)
@@ -450,8 +449,6 @@ impl Shell {
             return;
         }
         let name = match (self.value(b"HISTFILE"), self.value(b"HOME")) {
-            // The history of bash stays in memory.
-            _ if self.bash => return,
             (Some(name), _) => name,
             (None, Some(home)) if !home.is_empty() => [&home[..], b"/.sh_history"].concat(),
             _ => return,
@@ -534,22 +531,6 @@ fn end_of_file(path: &PathBuf) -> io::Result<Bytes> {
 /// The shell's part in the editor's commands.
 struct Helper<'a>(&'a mut Shell);
 
-impl Helper<'_> {
-    /// Whether a word expands without running a command or writing an error.
-    fn is_quiet(&self, parts: &[Part]) -> bool {
-        parts.iter().all(|part| match part {
-            Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
-            Part::Double(parts) => self.is_quiet(parts),
-            Part::Param(param) => match (&param.name, &param.op) {
-                (Name::Var(name), Op::Value) => self.0.value(name).is_some(),
-                _ => false,
-            },
-            Part::Command(_) | Part::Arith(_) | Part::Brace(_) => false,
-            Part::Process { .. } | Part::Raw(_) => false,
-        })
-    }
-}
-
 impl Host for Helper<'_> {
     fn matches(&mut self, pattern: &[u8], command: &[u8]) -> bool {
         // `^` ties the pattern to the start, and it is free everywhere else.
@@ -560,14 +541,7 @@ impl Host for Helper<'_> {
     }
 
     fn paths(&mut self, word: &[u8]) -> Vec<(Bytes, bool)> {
-        let mut input = Input::fragment(word.to_vec(), self.0.line);
-        let Some(word) = Parser::new(&mut input, self.0).whole_word() else {
-            return Vec::new();
-        };
-        if !self.is_quiet(&word.0) {
-            return Vec::new();
-        }
-        let Ok(text) = self.0.expand_path(&word) else {
+        let Some(text) = self.0.quiet_word(word) else {
             return Vec::new();
         };
         let found = self.0.found_paths(&text);

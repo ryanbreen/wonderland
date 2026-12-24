@@ -1,0 +1,1 @@
+[/usr/sbin/fsck.vfat (1) -- /absent-fsck-image] fsck.vfat -5 -a /absent-fsck-image 

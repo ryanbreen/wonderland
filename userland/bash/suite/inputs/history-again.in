@@ -1,0 +1,8 @@
+set -o history
+echo oldest
+echo newest
+fc -s 999
+fc -s new=old 999
+fc -s 2
+fc -s -1
+fc -l 999

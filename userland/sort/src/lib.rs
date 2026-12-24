@@ -469,6 +469,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         }
     }
     order.validate()?;
+    let numbers = order.localize();
     let check_option = if quiet == Some(true) { "-C" } else { "-c" };
     if order.debug && (quiet.is_some() || output.is_some()) {
         let other = if quiet.is_some() { check_option } else { "-o" };
@@ -552,7 +553,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         return check(&files[0], &order, store.end, q);
     }
     if order.debug {
-        order.explain();
+        order.explain(&numbers);
     }
     let max = max.unwrap_or_else(|| room(&files));
     let threads = threads.unwrap_or_else(|| {
@@ -622,10 +623,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         result
     };
     let result = match output {
-        Some(path) => bu_io::buffered(
-            File::create(path).map_err(|e| failure("open", path, e))?,
-            |w| send(w),
-        ),
+        // What sends the lines has its buffer. One more could find no memory.
+        Some(path) => {
+            let mut file = File::create(path).map_err(|e| failure("open", path, e))?;
+            send(&mut file)
+        }
         None => bu_io::stdout(|w| send(w)),
     };
     match result {

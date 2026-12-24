@@ -14,6 +14,15 @@ Place TEXT between numbers in place of newlines.
 .B \-w, \-f FORMAT
 Pad with zeros to a common width or supply a format with one floating
 point conversion. These choices conflict.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. Its decimal mark is that
+of the output. A number on the command line can have this mark or a point. The flag
+\(aq in the format of \-f puts the marks of the locale between groups of digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH EXAMPLE
 .EX
 seq -w 3 2 11

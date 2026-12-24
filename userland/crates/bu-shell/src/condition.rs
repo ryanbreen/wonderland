@@ -78,10 +78,12 @@ impl Shell {
                 };
                 let found = match *operator {
                     "=~" => return self.search(&left, expression(&right)),
-                    "=" | "==" => Pattern::new(&right, rules).matches(&left),
-                    "!=" => !Pattern::new(&right, rules).matches(&left),
-                    "<" => left[..] < *right.bytes(),
-                    ">" => left[..] > *right.bytes(),
+                    "=" | "==" | "!=" => {
+                        let pattern = Pattern::new(&right, rules, &|| self.collation());
+                        pattern.matches(&left) == (*operator != "!=")
+                    }
+                    "<" => self.collation().compare(&left, right.bytes()).is_lt(),
+                    ">" => self.collation().compare(&left, right.bytes()).is_gt(),
                     "-nt" | "-ot" | "-ef" => {
                         test_expr::file_pair(&left, operator.as_bytes(), right.bytes())
                     }
@@ -151,8 +153,11 @@ impl Shell {
             return Ok(self.element_count(&name) > 0);
         }
         let subscript = self.subscript_text(&name, subscript)?;
-        let index = self.evaluate(&subscript)?;
-        let index = index.and_then(|index| self.index(&name, index));
+        let index = self.evaluate_text(&subscript, b"")?;
+        let index = self.index(&name, index);
+        if index.is_none() {
+            self.error_about(&name, "bad array subscript");
+        }
         Ok(index.is_some_and(|index| self.element(&name, &Key::Index(index)).is_some()))
     }
 
@@ -169,7 +174,7 @@ impl Shell {
     fn evaluate(&mut self, text: &[u8]) -> Flow<Option<i64>> {
         match arith::evaluate(text, self) {
             Ok(value) => Ok(Some(value)),
-            Err(message) if message.is_empty() => Err(self.abort()),
+            Err(message) if message.is_empty() => Err(self.fail_part()),
             Err(message) if message.ends_with(arith::UNBOUND) => {
                 self.error(&message);
                 Err(self.fail_expansion())

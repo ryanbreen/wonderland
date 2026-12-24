@@ -1,6 +1,6 @@
 //! What stands for a character that a character set does not have.
-use crate::format::File;
-use bu_locale::charset::Charset;
+use bu_locale::charset::Encoder;
+use bu_nls::format::File;
 use std::sync::OnceLock;
 
 // The elements of LC_CTYPE that hold the replacements.
@@ -23,9 +23,20 @@ pub enum Translit {
 }
 
 impl Translit {
+    /// Whether an entry stands for these characters and more after them.
+    pub fn goes_on(&self, text: &[char]) -> bool {
+        let (Self::File(file), Some(&first)) = (self, text.first()) else {
+            return false;
+        };
+        entries(file, u32::from(first)).any(|n| {
+            let mut from = from(file, n);
+            text.iter().all(|&c| from.next() == Some(u32::from(c))) && from.next().is_some()
+        })
+    }
+
     /// Write what stands for the first characters of `text`, and return how
     /// many of them that is. Without a result, nothing can stand for them.
-    pub fn replace(&self, text: &[char], to: Charset, out: &mut Vec<u8>) -> Option<usize> {
+    pub fn replace(&self, text: &[char], to: &mut Encoder, out: &mut Vec<u8>) -> Option<usize> {
         let first = *text.first()?;
         let file = match self {
             Self::File(file) => file,
@@ -34,25 +45,13 @@ impl Translit {
                 return encode(to, known.map(|&b| u32::from(b)), out).then_some(1);
             }
         };
-        let from = |n| wide(file, FROM, file.word_at(FROM_INDEX, n).unwrap_or(0));
-        // The entries are in the order of their characters.
         let first = u32::from(first);
-        let (mut low, mut high) = (0, file.word(COUNT) as usize);
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if from(middle).next().unwrap_or(0) < first {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
         // The one that takes most of the text comes first.
-        let mut entries: Vec<(usize, usize)> = (low..file.word(COUNT) as usize)
-            .take_while(|&n| from(n).next() == Some(first))
+        let mut entries: Vec<(usize, usize)> = entries(file, first)
             .filter_map(|n| {
-                let count = from(n).count();
+                let count = from(file, n).count();
                 let start = text.get(..count)?;
-                let is_same = from(n).eq(start.iter().map(|&c| u32::from(c)));
+                let is_same = from(file, n).eq(start.iter().map(|&c| u32::from(c)));
                 is_same.then_some((count, n))
             })
             .collect();
@@ -90,26 +89,40 @@ impl Translit {
     }
 }
 
+/// The characters that an entry stands for.
+fn from(file: &File, entry: usize) -> impl Iterator<Item = u32> + '_ {
+    wide(file, FROM, file.word_at(FROM_INDEX, entry).unwrap_or(0))
+}
+
+/// The entries that start with a character. All are in the order of theirs.
+fn entries(file: &File, first: u32) -> impl Iterator<Item = usize> + '_ {
+    let count = file.word(COUNT) as usize;
+    let (mut low, mut high) = (0, count);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if from(file, middle).next().unwrap_or(0) < first {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    (low..count).take_while(move |&n| from(file, n).next() == Some(first))
+}
+
 /// The characters of an element from a place in it to the next zero.
 fn wide(file: &File, element: usize, at: u32) -> impl Iterator<Item = u32> + '_ {
     (at as usize..).map_while(move |n| file.word_at(element, n).filter(|&c| c != 0))
 }
 
 /// Write characters if the set has all of them.
-fn encode(to: Charset, text: impl Iterator<Item = u32>, out: &mut Vec<u8>) -> bool {
-    let start = out.len();
-    for c in text {
-        let Some(c) = char::from_u32(c) else {
-            out.truncate(start);
-            return false;
-        };
-        let Some(bytes) = to.encode(c, &mut [0; 4]).map(<[u8]>::to_vec) else {
-            out.truncate(start);
-            return false;
-        };
-        out.extend(bytes);
+fn encode(to: &mut Encoder, mut text: impl Iterator<Item = u32>, out: &mut Vec<u8>) -> bool {
+    let (start, before) = (out.len(), to.clone());
+    let is_whole = text.all(|c| char::from_u32(c).is_some_and(|c| to.push(c, out)));
+    if !is_whole {
+        out.truncate(start);
+        *to = before;
     }
-    true
+    is_whole
 }
 
 type Table = Vec<(u32, &'static str)>;

@@ -1,0 +1,144 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 11 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ ls d/alp
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 15 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/alpine
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 8 8 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ ls d/
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 14 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/alpha
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 15 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/alpine
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 11 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/alp
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 15 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/alpine
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 11 38 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/
+11|Display all 5 possibilities? (y or n)
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 13 15 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/
+11|Display all 5 possibilities? (y or n)
+12|$ FIGNORE=pha; shopt -s no_empty_cmd_completion
+13|$ ls d/alpine
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 13 3 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/
+11|Display all 5 possibilities? (y or n)
+12|$ FIGNORE=pha; shopt -s no_empty_cmd_completion
+13|$
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 15 1 visible true
+1|$ bind 'set show-all-if-ambiguous on'
+2|$ ls d/al
+3|alpha   alpine
+4|$ bind 'set show-all-if-ambiguous off' 'set completion-ignore-case on' 'set visi
+5|ble-stats on' 'set mark-directories off'
+6|$ ls d/
+7|.dot        alpha       alpine      beta gamma  sub/
+8|$ bind '"\C-t": menu-complete' '"\C-o": menu-complete-backward' 'set completion-
+9|query-items 2'
+10|$ ls d/
+11|Display all 5 possibilities? (y or n)
+12|$ FIGNORE=pha; shopt -s no_empty_cmd_completion
+13|$ exit
+14|exit

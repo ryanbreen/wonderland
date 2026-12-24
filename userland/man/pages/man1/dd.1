@@ -193,6 +193,14 @@ Do not make the file the controlling terminal.
 .TP
 .B nofollow
 Do not follow a symbolic link.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. Its decimal mark is that
+of the sizes, the time, and the speed in the report.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH SIGNALS
 .TP
 .B SIGUSR1
