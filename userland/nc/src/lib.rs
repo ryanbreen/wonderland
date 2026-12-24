@@ -4,7 +4,6 @@ mod options;
 mod relay;
 
 use bu_inet::socks::{self, Place, Refusal};
-use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_sys::socket::{self, Kind, Setting};
 use options::{limited, usage, Options, Proxy, Request};
 use relay::Packets;
@@ -266,51 +265,8 @@ fn connect(to: SocketAddr, own: u16, o: &Options) -> Result<io::Result<OwnedFd>>
     Ok(socket::set_remote(fd.as_fd(), to, o.timeout).map(|()| fd))
 }
 
-/// The connection to a proxy that has yet to answer, with the time that -w
-/// leaves for all of its answer.
-struct Talk {
-    stream: TcpStream,
-    end: Option<Instant>,
-}
-impl Talk {
-    fn wait(&self, writing: bool) -> io::Result<()> {
-        loop {
-            let left = self
-                .end
-                .map(|end| end.saturating_duration_since(Instant::now()));
-            let mut fds = [Ready::new(self.stream.as_fd(), !writing, writing)];
-            match wait_ready(&mut fds, left) {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "Connection timed out",
-                    ))
-                }
-                result => return result.map(drop),
-            }
-        }
-    }
-}
-impl Read for Talk {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.wait(false)?;
-        self.stream.read(buf)
-    }
-}
-impl Write for Talk {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.wait(true)?;
-        self.stream.write(data)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 /// Connect to HOST through the proxy of -x.
 fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<TcpStream> {
-    let end = o.timeout.map(|limit| Instant::now() + limit);
     let default = if o.protocol == Proxy::Connect {
         3128
     } else {
@@ -342,20 +298,20 @@ fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<Tc
             Err(e) => last = failed(server, address, &e, o),
         }
     }
-    let Some(stream) = found else {
+    // -w does not limit the wait for its answer, as with the original.
+    let Some(mut stream) = found else {
         return Err(last);
     };
-    let mut talk = Talk { stream, end };
     let place = match bu_inet::parse_ip(host) {
         Some(ip) => Place::Address(SocketAddr::new(ip, port)),
         None => Place::Name(host, port),
     };
     let (version, result) = match o.protocol {
         Proxy::Connect => {
-            http(&mut talk, host, port)?;
-            return Ok(talk.stream);
+            http(&mut stream, host, port)?;
+            return Ok(stream);
         }
-        Proxy::Five => (5, socks::five(&mut talk, place, None, false)),
+        Proxy::Five => (5, socks::five(&mut stream, place, None, false)),
         // Version 4 has numeric addresses only.
         Proxy::Four => {
             let four = Options {
@@ -364,11 +320,11 @@ fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<Tc
                 ..Options::default()
             };
             let to = Place::Address(addresses(host, port, &four)?[0]);
-            (4, socks::four(&mut talk, to, b""))
+            (4, socks::four(&mut stream, to, b""))
         }
     };
     let Err(e) = result else {
-        return Ok(talk.stream);
+        return Ok(stream);
     };
     let refusal = e.get_ref().and_then(|e| e.downcast_ref::<Refusal>());
     Err(fail(match refusal {

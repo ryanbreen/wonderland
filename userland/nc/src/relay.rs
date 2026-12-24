@@ -206,12 +206,12 @@ pub fn stream(
     let mut reads = 0;
     let mut answers = true;
     // Why some of the input did not arrive.
-    let mut lost = None;
+    let mut lost: Option<io::Error> = None;
     let mut last = Instant::now();
     socket.set_nonblocking()?;
     loop {
         if showing.is_empty() && o.packets == Some(reads) {
-            return Ok(());
+            return lost.map_or(Ok(()), Err);
         }
         // A listener is done when its client is. A client goes on sending.
         let wants = input.open() && (answers || !o.listen);
@@ -227,7 +227,9 @@ pub fn stream(
         let idle = o.timeout.map(|t| t.saturating_sub(last.elapsed()));
         if idle == Some(Duration::ZERO) {
             if sending.is_empty() && input.lines.is_empty() {
-                return Ok(());
+                // A reader of the output that has stopped does not make this a
+                // failure, as with the original.
+                return lost.map_or(Ok(()), Err);
             }
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
@@ -571,6 +573,53 @@ mod tests {
             };
             let result = stream(ours, &o, Some(sent), file("lost-out", b""));
             assert_eq!(result.unwrap_err().kind(), kind);
+        }
+    }
+
+    /// A peer that still sends, but takes nothing any more.
+    struct Deaf(UnixStream);
+    impl AsFd for Deaf {
+        fn as_fd(&self) -> BorrowedFd<'_> {
+            self.0.as_fd()
+        }
+    }
+    impl Read for Deaf {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+    impl Write for Deaf {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Stream for Deaf {
+        fn finish(&self) -> io::Result<()> {
+            Ok(())
+        }
+        fn set_nonblocking(&self) -> io::Result<()> {
+            Stream::set_nonblocking(&self.0)
+        }
+    }
+
+    // -w also ends a transfer whose reader has stopped. As with nc.openbsd
+    // 1.229 that is no failure, but input that did not arrive still is one.
+    #[test]
+    fn a_reader_that_stops_ends_the_transfer() {
+        for (input, kind) in [(&b""[..], None), (b"x", Some(io::ErrorKind::Other))] {
+            let (ours, mut theirs) = UnixStream::pair().unwrap();
+            std::thread::spawn(move || theirs.write_all(&[0; 4_000_000]));
+            let (_reader, out) = io::pipe().unwrap();
+            let o = Options {
+                timeout: Some(Duration::from_millis(300)),
+                ..Options::default()
+            };
+            let out = File::from(std::os::fd::OwnedFd::from(out));
+            let result = stream(Deaf(ours), &o, Some(file("stopped", input)), out);
+            assert_eq!(result.err().map(|e| e.kind()), kind);
         }
     }
 

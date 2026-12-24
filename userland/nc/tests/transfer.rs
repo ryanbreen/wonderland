@@ -198,16 +198,24 @@ fn a_proxy_opens_the_way_or_refuses() {
     }
 }
 
+// -w limits the connection to the proxy, but not the proxy's own work.
 #[test]
-fn a_silent_proxy_runs_out_of_time() {
+fn a_slow_proxy_is_not_given_up() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    for protocol in ["4", "5", "connect"] {
-        let args = ["-w1", "-X", protocol, "-x", &address, "192.0.2.1", "99"];
-        let out = run(&args, b"");
-        assert_eq!(out.status.code(), Some(1));
-        assert!(text(&out.stderr).ends_with(": Connection timed out\n"));
-    }
+    let server = std::thread::spawn(move || {
+        let (mut peer, _) = listener.accept().unwrap();
+        sleep(Duration::from_millis(1300));
+        peer.write_all(b"HTTP/1.0 200 OK\r\n\r\nhello").unwrap();
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        // Read the request, for a close without that is a reset.
+        peer.read_to_end(&mut Vec::new()).unwrap();
+    });
+    let args = ["-w1", "-X", "connect", "-x", &address, "192.0.2.1", "99"];
+    let out = run(&args, b"");
+    assert_eq!((text(&out.stdout), text(&out.stderr)), ("hello", ""));
+    assert!(out.status.success());
+    server.join().unwrap();
 }
 
 // The hosts file gives localhost an IPv6 address, which comes first.

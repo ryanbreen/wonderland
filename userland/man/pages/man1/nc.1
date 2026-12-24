@@ -108,10 +108,10 @@ Describe connections and failures on standard error.
 End after receiving this often.
 .TP
 .BI \-w " seconds"
-Give up a connection that takes longer, or is silent for longer. With
-.BR \-x ,
-the time includes the answer of the proxy. A listener waits for its first
-client without a limit.
+Give up a connection that takes longer, or is silent for longer. The answer
+of a proxy has no limit, and neither has the wait of a listener for its first
+client. A reader of standard output that stops for this long also ends the
+transfer: what it has not taken is lost, although the exit status is 0.
 .TP
 .BR \-X " 4\fR|\fP5\fR|\fPconnect"
 Choose the protocol of the proxy: SOCKS version 4, SOCKS version 5 (the
@@ -153,7 +153,7 @@ whose manual page says otherwise.
 The reference exits with 0 when a peer resets the connection, or takes only
 part of the input. It also lets IPv4 clients in with
 .BR "\-6 \-l" ,
-waits for a proxy without a limit, and gives up when
+and gives up when
 .B \-s
 does not fit the first address of a host.
 .PP
