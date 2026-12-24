@@ -106,3 +106,55 @@ fn a_read_error_leaves_its_place_in_the_output() {
         )
     );
 }
+
+/// The reference drops the bytes that it read before the error.
+#[test]
+fn what_a_pipe_gave_before_it_ran_dry_goes_out() {
+    let (input, mut keep) = std::io::pipe().unwrap();
+    keep.write_all(b"abc").unwrap();
+    let got = Command::new(env!("CARGO_BIN_EXE_dd"))
+        .args([
+            "iflag=fullblock,nonblock",
+            "bs=8",
+            "conv=noerror",
+            "status=none",
+        ])
+        .stdin(input)
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    assert_eq!(got.stdout, b"abc");
+    assert_eq!(got.status.code(), Some(1));
+}
+
+/// The reference empties the output before it says that it copies nothing.
+#[test]
+fn a_skip_that_no_file_can_hold_keeps_the_output() {
+    let dir = std::env::temp_dir().join(format!("dd-skip-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("src"), "abc").unwrap();
+    for extra in ["seek=0", "seek=1B", "oflag=append"] {
+        std::fs::write(dir.join("existing"), "keep").unwrap();
+        let got = Command::new(env!("CARGO_BIN_EXE_dd"))
+            .current_dir(&dir)
+            .args([
+                "if=src",
+                "of=existing",
+                "bs=1M",
+                "skip=16T",
+                "status=noxfer",
+            ])
+            .arg(extra)
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        assert_eq!(got.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8(got.stderr).unwrap(),
+            "dd: src: cannot skip: Value too large for defined data type\n\
+             0+0 records in\n0+0 records out\n"
+        );
+        assert_eq!(std::fs::read(dir.join("existing")).unwrap(), b"keep");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

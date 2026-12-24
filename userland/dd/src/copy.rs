@@ -549,16 +549,16 @@ impl Copy<'_> {
                 if !(j.noerror && j.status == Status::None) {
                     self.read_error(e);
                 }
-                if !j.noerror {
+                let stop = !j.noerror || {
+                    self.report();
+                    self.step_over(e, want - n).is_err()
+                };
+                if stop {
                     if n != 0 {
                         // Only fullblock can hold bytes from before the error.
                         self.stats.input.add(n, j.ibs);
                         self.convert(&mut block.from(0)[..n], &table, &mut odd)?;
                     }
-                    return self.odd(odd).map(|()| Err(Failed));
-                }
-                self.report();
-                if self.step_over(e, want - n).is_err() {
                     return self.odd(odd).map(|()| Err(Failed));
                 }
                 if n == 0 && !j.pad {
@@ -735,7 +735,9 @@ fn open_output(j: &Job) -> Step<File> {
             j.seek.n, j.obs
         )));
     };
-    let fresh = !j.notrunc && j.seek.n == 0;
+    // A skip= that no file can hold copies nothing, so the output stays as it is.
+    let cut = !j.notrunc && Job::offset(j.skip, j.ibs).is_some();
+    let fresh = cut && j.seek.n == 0;
     let file = OpenOptions::new()
         .write(true)
         .append(j.oflags.append)
@@ -745,7 +747,7 @@ fn open_output(j: &Job) -> Step<File> {
         .truncate(fresh && !j.oflags.append)
         .open(path)
         .map_err(failed)?;
-    if !j.notrunc && (keep != 0 || j.oflags.append) {
+    if cut && (keep != 0 || j.oflags.append) {
         let cut = file.metadata().and_then(|meta| {
             if meta.is_file() {
                 file.set_len(keep)?

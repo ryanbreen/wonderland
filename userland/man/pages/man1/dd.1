@@ -234,6 +234,11 @@ skipped.
 .B count=
 with bytes is exact in the same way.
 .IP \(bu 2
+Where
+.B skip=
+is more than any file can hold, an existing output keeps its contents. The
+reference empties it, and then copies nothing.
+.IP \(bu 2
 .B conv=noerror
 stops where no later part of the input can be read: a directory, a terminal, or
 an input that cannot seek. The reference repeats the same error without end.
