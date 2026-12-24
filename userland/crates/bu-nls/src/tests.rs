@@ -83,12 +83,16 @@ fn a_missing_category_leaves_the_c_locale() {
 fn a_category_can_be_in_a_directory() {
     let scratch = Scratch::new("directory");
     scratch.file("LC_NUMERIC", b",\n \n3\n");
-    let variables = scratch.variables(&["LC_NUMERIC", "LC_MESSAGES"]);
-    assert!(Numbers::of(&variables, Reader::Program).is_plain());
-    fs::create_dir(scratch.0.join("xx_YY/LC_MESSAGES")).unwrap();
-    assert!(Numbers::of(&variables, Reader::Program).is_plain());
-    scratch.file("LC_MESSAGES/LC_MESSAGES", b"^[yY]\n");
-    assert!(!Numbers::of(&variables, Reader::Program).is_plain());
+    let variables = |key: &str| match key {
+        "LC_MESSAGES" => Some("xx_ZZ".into()),
+        key => scratch.variables(&["LC_NUMERIC"])(key),
+    };
+    let is_plain = || Numbers::of(&variables, Reader::Program).is_plain();
+    let directory = scratch.0.join("xx_ZZ/LC_MESSAGES");
+    fs::create_dir_all(&directory).unwrap();
+    assert!(is_plain());
+    fs::write(directory.join("LC_MESSAGES"), b"^[yY]\n").unwrap();
+    assert!(!is_plain());
 }
 
 #[test]

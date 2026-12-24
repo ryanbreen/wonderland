@@ -52,8 +52,9 @@ pub enum Unwind {
 }
 
 /// What the locale says of one category, and the values of the variables that
-/// name the locale. It is empty before the first use.
-type Localized<T> = Option<([Option<OsString>; 5], Rc<T>)>;
+/// name the locale, with whether each is `inherited`. It is empty before the
+/// first use.
+type Localized<T> = Option<([Option<(OsString, bool)>; 5], Rc<T>)>;
 
 pub type Flow<T = ()> = Result<T, Unwind>;
 
@@ -467,6 +468,7 @@ impl Shell {
             if is_name(&name) {
                 let variable = Variable {
                     export: true,
+                    inherited: true,
                     ..Variable::new(value)
                 };
                 self.variables.insert(name, variable);
@@ -549,12 +551,13 @@ impl Shell {
         category: &str,
         load: impl Fn(&bu_nls::Variables, Reader) -> T,
     ) -> Rc<T> {
-        let get = |name: &str| {
-            let value = self.variables.get(name.as_bytes())?.text()?;
-            Some(OsStr::from_bytes(value).to_owned())
+        let find = |name: &str| {
+            let variable = self.variables.get(name.as_bytes())?;
+            let value = OsStr::from_bytes(variable.text()?).to_owned();
+            Some((value, variable.inherited))
         };
         let keys = ["LC_ALL", category, "LANG", "LOCPATH", "PATH_LOCALE"];
-        let names = keys.map(get);
+        let names = keys.map(find);
         let mut kept = kept.borrow_mut();
         match &*kept {
             Some((of, value)) if *of == names => value.clone(),
@@ -562,11 +565,12 @@ impl Shell {
                 // The environment of the process stays as it was at the start,
                 // and has the other categories too.
                 let started = |key: &str| std::env::var_os(key);
-                let value = Rc::new(if names == keys.map(started) {
+                let value = if names == keys.map(|key| Some((started(key)?, true))) {
                     load(&started, Reader::ShellStart)
                 } else {
-                    load(&get, Reader::Shell)
-                });
+                    load(&|key| Some(find(key)?.0), Reader::Shell)
+                };
+                let value = Rc::new(value);
                 *kept = Some((names, value.clone()));
                 value
             }
