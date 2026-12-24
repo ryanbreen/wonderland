@@ -1,11 +1,12 @@
 //! SNTP over UDP, RFC 5905 sections 7, 8, and 14.
-use crate::fetch::{era, trouble, wall, NS};
+use crate::fetch::{connect, era, trouble, wall, NS};
 use std::{
     net::{SocketAddr, UdpSocket},
     time::{Duration, Instant},
 };
 
-/// A reply to one request has this long to arrive, and all of them this long.
+/// A reply to one request has this long to arrive, and all from one address
+/// have this long.
 const REPLY: Duration = Duration::from_millis(600);
 const TOTAL: Duration = Duration::from_secs(15);
 /// A round trip under this is good enough to stop at. Otherwise the best of
@@ -108,14 +109,14 @@ fn ask(socket: &UdpSocket) -> Result<Option<Result<Sample, Bad>>, String> {
     }
 }
 
-/// The offset of the server's clock. Each problem goes to `say` when it is met.
+/// The offset of the server's clock, from the first address that gives a good
+/// reply. Each problem goes to `say` when it is met.
 pub(crate) fn offset(addresses: &[SocketAddr], say: &mut dyn FnMut(&str)) -> Option<i128> {
-    let connected = bu_inet::try_addresses(addresses, |address| {
-        let socket = bu_inet::udp(address, Some(REPLY))?;
-        socket.connect(address)?;
-        Ok(socket)
-    });
-    let socket = match connected {
+    addresses.iter().find_map(|&address| measure(address, say))
+}
+
+fn measure(address: SocketAddr, say: &mut dyn FnMut(&str)) -> Option<i128> {
+    let socket = match connect(address, REPLY) {
         Ok(socket) => socket,
         Err(e) => {
             say(&format!("Failed to connect to server: {}", trouble(&e)));
@@ -202,5 +203,32 @@ mod tests {
         packet[12..16].copy_from_slice(b"RATE");
         let text = "NTP server refused the request: RATE".to_string();
         assert_eq!(read(&packet), Err(Bad::Server(text)));
+    }
+
+    #[test]
+    fn the_next_address_is_asked_after_a_bad_one() {
+        // The first server refuses, and the second is an hour after 1970.
+        let servers = [0, 2].map(|stratum| {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            socket.set_read_timeout(Some(TOTAL)).unwrap();
+            let address = socket.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let mut request = [0; 48];
+                let (_, client) = socket.recv_from(&mut request).unwrap();
+                let mut packet = reply(2_208_992_400, 2_208_992_400);
+                packet[1] = stratum;
+                packet[24..32].copy_from_slice(&request[40..]);
+                socket.send_to(&packet, client).unwrap();
+            });
+            (address, server)
+        });
+        let mut said = Vec::new();
+        let addresses = [servers[0].0, servers[1].0];
+        let offset = offset(&addresses, &mut |text| said.push(text.to_string())).unwrap();
+        assert!((wall() + offset - 3600 * NS).abs() < 60 * NS);
+        assert_eq!(said, ["NTP server refused the request: no reason"]);
+        for (_, server) in servers {
+            server.join().unwrap();
+        }
     }
 }

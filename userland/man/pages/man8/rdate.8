@@ -22,7 +22,10 @@ the question goes over TCP with the time protocol of RFC 868, whose answers
 have whole seconds. Setting the clock needs the privilege to do so, and
 .B \-p
 does not. Only use a server and a network that you trust: neither protocol
-proves who answered.
+proves who answered. When a host has more than one address, the first that gives a
+good answer counts, and with
+.B \-n
+each problem on the way is printed.
 .SH OPTIONS
 .TP
 .B \-4
@@ -95,8 +98,8 @@ Each reply has to carry the random number of its request, come from a
 synchronized server of stratum 1 to 14, and hold the times at which the
 server got the request and answered it. Another is rejected with a message.
 The first reply that took under a tenth of a second counts. When none does,
-the quickest of 25 counts. A reply has 0.6 seconds to arrive, all of them have
-15 seconds, and the 26th that is rejected or lost ends the attempt.
+the quickest of 25 counts. A reply has 0.6 seconds to arrive, all of them from one
+address have 15 seconds, and the 26th that is rejected or lost ends the attempt there.
 .SH "EXIT STATUS"
 0 when the clock was set, or its time printed with
 .BR \-p ,
@@ -111,7 +114,8 @@ that date. Debian's rdate does this with RFC 868 only, and with
 sets the clock to a time before 1970.
 .PP
 Debian's rdate waits without end for an RFC 868 server that does not answer,
-and this one stops after 5 seconds. Debian's reads a value of
+and this one goes on to the next address after 5 seconds, or stops. It also goes on
+when an address sends no whole answer, where Debian's stops. Debian's reads a value of
 .BR \-b ,
 .BR \-o ,
 or
@@ -119,8 +123,8 @@ or
 that is no number, or no port, as another number. This one refuses it.
 .PP
 A server that wants no more requests answers with stratum 0 and a code, such as
-RATE or DENY. This command shows the code and stops, and rejects a reply that
-does not say when the request arrived. Debian's rdate takes the time from both.
+RATE or DENY. This command shows the code and asks that address no more, and rejects a
+reply that does not say when the request arrived. Debian's rdate takes the time from both.
 .SH SEE ALSO
 .BR date (1),
 .BR adjtime (2),

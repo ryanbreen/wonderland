@@ -2,7 +2,7 @@
 use std::{
     ffi::OsStr,
     io::{self, Read},
-    net::SocketAddr,
+    net::{SocketAddr, UdpSocket},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -72,38 +72,45 @@ pub(crate) fn addresses(
             "No address associated with hostname"
         }));
     }
+    // An address without a route comes last, as in RFC 6724, section 6, rule 1.
+    if list.len() > 1 {
+        list.sort_by_cached_key(|&address| connect(address, WAIT).is_err());
+    }
     Ok(list)
 }
 
-/// The server's time in seconds since 1970.
+/// A UDP socket that takes only what this address sends. That needs no answer,
+/// so it says nothing about a server there.
+pub(crate) fn connect(address: SocketAddr, wait: Duration) -> io::Result<UdpSocket> {
+    let socket = bu_inet::udp(address, Some(wait))?;
+    socket.connect(address)?;
+    Ok(socket)
+}
+
+/// The server's time in seconds since 1970, from the first address that tells it.
 pub(crate) fn seconds(addresses: &[SocketAddr], datagram: bool) -> Result<i64, String> {
-    let connect = |e: io::Error| format!("Could not connect socket: {}", trouble(&e));
-    let read = |e: io::Error| match e.kind() {
-        io::ErrorKind::UnexpectedEof => "Could not read data: the reply is too short".to_string(),
-        _ => format!("Could not read data: {}", trouble(&e)),
-    };
-    let mut bytes = [0; 4];
-    if !datagram {
-        bu_inet::try_addresses(addresses, |a| bu_inet::connect(a, Some(WAIT)))
-            .map_err(connect)?
-            .read_exact(&mut bytes)
-            .map_err(read)?;
-        return Ok(era(u32::from_be_bytes(bytes)));
-    }
     let mut last = String::new();
     for &address in addresses {
-        let opened = bu_inet::udp(address, Some(WAIT)).and_then(|socket| {
-            socket.connect(address)?;
-            Ok(socket)
-        });
-        // An empty datagram asks for the time.
-        last = match opened {
-            Err(e) => connect(e),
-            Ok(socket) => match socket.send(&[]).and_then(|_| socket.recv(&mut bytes)) {
-                Ok(4) => return Ok(era(u32::from_be_bytes(bytes))),
-                Ok(_) => read(io::ErrorKind::UnexpectedEof.into()),
-                Err(e) => read(e),
-            },
+        let mut bytes = [0; 4];
+        let read = if datagram {
+            // An empty datagram asks for the time.
+            connect(address, WAIT).map(|socket| {
+                socket.send(&[])?;
+                match socket.recv(&mut bytes)? {
+                    4 => Ok(()),
+                    _ => Err(io::ErrorKind::UnexpectedEof.into()),
+                }
+            })
+        } else {
+            bu_inet::connect(address, Some(WAIT)).map(|mut stream| stream.read_exact(&mut bytes))
+        };
+        last = match read {
+            Ok(Ok(())) => return Ok(era(u32::from_be_bytes(bytes))),
+            Ok(Err(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
+                "Could not read data: the reply is too short".into()
+            }
+            Ok(Err(e)) => format!("Could not read data: {}", trouble(&e)),
+            Err(e) => format!("Could not connect socket: {}", trouble(&e)),
         };
     }
     Err(last)
