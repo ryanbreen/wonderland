@@ -1,0 +1,8 @@
+IPv6/IPv4 Group Memberships
+Interface       RefCnt Group
+--------------- ------ ---------------------
+lo              1      224.0.0.1
+eth0            3      224.0.0.251
+eth0            1      224.0.0.1
+lo              1      ff02::1
+a-long-name-123 2      ff02::1:ff00:1234

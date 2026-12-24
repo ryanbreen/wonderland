@@ -11,7 +11,7 @@ use crate::Ip;
 use bu_diag::file_error;
 use bu_netcfg::kernel::{Attrs, Message, Request, DUMP};
 use bu_netcfg::{invalid, refuse, Net, Refusal, Result};
-use bu_sys::{disk, namespace, unmount};
+use bu_sys::{disk, namespace, process::flock, unmount};
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
@@ -37,6 +37,8 @@ const RECURSIVE: u64 = 1 << 14;
 const SLAVE: u64 = 1 << 19;
 const SHARED: u64 = 1 << 20;
 const DETACH: u32 = 2;
+/// LOCK_EX of flock(2), which waits for its turn.
+const EXCLUSIVE: i32 = 2;
 
 const HELP: &str = "Usage: ip netns [list]
        ip netns add NAME
@@ -205,7 +207,8 @@ fn unopened(e: &io::Error) -> io::Error {
 }
 
 /// Make the directory of names, shared so that a name reaches the processes
-/// that have mounts of their own.
+/// that have mounts of their own. The first name mounts it, and a lock keeps
+/// two of them from doing that at once.
 fn prepare() -> Result<()> {
     let at = OsStr::new(DIRECTORY);
     let failed = |how: &str, what: &str| {
@@ -220,6 +223,14 @@ fn prepare() -> Result<()> {
         let why = file_error(&e);
         return Err(refuse(format!("mkdir {DIRECTORY} failed: {why}\n"), 1));
     }
+    let lock = File::open(DIRECTORY).and_then(|dir| {
+        flock(dir.as_fd(), EXCLUSIVE)?;
+        Ok(dir)
+    });
+    let _lock = lock.map_err(|e| {
+        let why = file_error(&e);
+        refuse(format!("Cannot lock {DIRECTORY}: {why}\n"), 1)
+    })?;
     let share = || mount(OsStr::new(""), at, "none", SHARED | RECURSIVE);
     match share() {
         // It is not a mount point yet.
@@ -373,6 +384,17 @@ impl Ip<'_> {
         }
         Ok(None)
     }
+    /// The same, with a number of the kernel's choice for one that has none.
+    /// None when no namespace has this name.
+    pub fn numbered_namespace(&mut self, name: &[u8]) -> Result<Option<u32>> {
+        if !under(self.net, &file(name)).exists() {
+            return Ok(None);
+        }
+        if self.namespace_number(name)?.is_none() {
+            self.number_namespace(name, u32::MAX)?
+        }
+        self.namespace_number(name)
+    }
     /// The name of the namespace that a link's peer is in.
     pub fn namespace_name(&mut self, number: u32) -> Option<Vec<u8>> {
         if self.net.fixture() || !self.net.netlink() {
@@ -489,6 +511,9 @@ impl Ip<'_> {
             [b'-', rest @ ..] if process(rest) => id(word, "netnsid")?,
             _ => id(word, "").map_err(|_| wrong(word, "Invalid \"netnsid\" value"))?,
         };
+        self.number_namespace(name, number)
+    }
+    fn number_namespace(&mut self, name: &[u8], number: u32) -> Result<()> {
         let file = File::open(under(self.net, &file(name))).map_err(|e| unopened(&e))?;
         if !self.net.netlink() {
             return Err(unsupported());

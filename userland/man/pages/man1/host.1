@@ -85,7 +85,9 @@ and 2 when the type or the class is unknown.
 .TP
 .B /etc/resolv.conf
 The servers, the search list, and the options ndots and timeout. A link-local server has its interface
-after it, as in fe80::1%eth0. The search list is not for a name that ends in a dot.
+after it, as in fe80::1%eth0, and host shows it with the number of the interface, as in fe80::1%2.
+A line with an interface that this host does not have is passed over. The original stops there.
+The search list is not for a name that ends in a dot.
 .SH EXAMPLES
 .TP
 .B host \-t MX example.com
@@ -104,6 +106,7 @@ A value that is not a number, and a port above 65535, are errors.
 The original takes a number from what it can, and goes on.
 A transfer that ends early is reported once with exit status 1. The original tries again, and
 then exits with 0. It also exits with 0 when its output is lost, for example on a full disk.
+For both, a reader that closes the pipe early is no error.
 .PP
 A reply over UDP that ends in the middle of a record is an error, even when it says that it is cut
 short, as in the original. dig(1) asks again over TCP then, and \-T asks over TCP from the start.

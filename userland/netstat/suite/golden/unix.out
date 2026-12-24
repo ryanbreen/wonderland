@@ -1,0 +1,4 @@
+Active UNIX domain sockets (only servers)
+Proto RefCnt Flags       Type       State         I-Node   PID/Program name     Path
+unix  2      [ ACC ]     STREAM     LISTENING     33116172 15/a-server-with-a-  /tmp/stream
+unix  2      [ ACC ]     SEQPACKET  LISTENING     33116176 15/a-server-with-a-  @abstract

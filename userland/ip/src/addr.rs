@@ -354,7 +354,7 @@ impl Ip<'_> {
             } else {
                 "secondary"
             };
-            own.put(name, Json::True);
+            own.put(name, true);
             own.text(format!("{name} "))
         }
         for (bit, name) in NAMES {
@@ -363,7 +363,7 @@ impl Ip<'_> {
                 _ => (a.flags & bit != 0, name),
             };
             if on {
-                own.put(name, Json::True);
+                own.put(name, true);
                 own.text(format!("{name} "))
             }
         }
@@ -398,7 +398,7 @@ impl Ip<'_> {
         let mut row = self.out.row();
         if m.kind == DELETE {
             row.text("Deleted ");
-            row.put("deleted", Json::True)
+            row.put("deleted", true)
         }
         self.address_line(&mut row, &a)?;
         self.out.emit(self.w, row)

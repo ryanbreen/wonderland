@@ -1,320 +1,268 @@
 #![forbid(unsafe_code)]
 use bu_netcfg::*;
+use bu_opt::{Arg, Spec};
 use std::{
-    collections::HashMap,
-    fs,
+    ffi::{OsStr, OsString},
     io::{self, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    os::unix::ffi::OsStrExt,
+    time::Duration,
 };
-const HELP: &str = "Usage: netstat [-tulpna] | -r [-n] | -i [-a] | -s [-tu]
-Show Internet sockets. Select TCP (-t), UDP (-u), listeners (-l), or all
-states (-a). Include process names with -p and use numbers with -n.
-Use -r for routes, -i for interfaces, and -s for protocol counters.";
-pub fn main(args: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
+mod groups;
+mod sockets;
+mod stats;
+
+const HELP: &str = "Usage: netstat [-vWnNceopal] [-t] [-u] [-U] [-w] [-x] [-4] [-6] [-A FAMILY]
+       netstat -r [-nvecFC] [-4] [-6] [-A FAMILY]
+       netstat -i [-aec]
+       netstat -g [-nc] [-4] [-6]
+       netstat -s [-tuUwS] [-6]
+List sockets, or show what the kernel knows of the network. Without an option,
+show the sockets that are connected, of the Internet and of the host itself.
+What to show:
+  -r, --route           the routes
+  -i, --interfaces      the interfaces and their counters
+  -g, --groups          the multicast groups
+  -s, --statistics      the counters of each protocol
+Which sockets:
+  -t, --tcp  -u, --udp  -U, --udplite  -w, --raw  -x, --unix
+  -4, --inet, --ip, --tcpip  -6, --inet6
+  -A, --protocol FAMILY[,FAMILY]
+                        inet, inet6, or unix
+  -a, --all             all, connected or not
+  -l, --listening       the ones that wait for a connection
+How to show them:
+  -n, --numeric         addresses, ports, and users as numbers
+  --numeric-hosts, --numeric-ports, --numeric-users
+                        one of these as numbers
+  -p, --programs        the process and its program
+  -e, --extend          the user and the inode, or more columns
+  -o, --timers          the timer
+  -W, --wide            addresses in full
+  -c, --continuous      again each second
+  -F, --fib             the routes, as without it
+  -C, --cache           the cache of routes, which Linux keeps empty
+  -v, --verbose         also say which families are not there
+  -N, --symbolic        accepted, with nothing to change
+  -V, --version         show the version
+  -h, --help            show this text
+Refused: -M, -Z, -2, -f, --masquerade, --context, --l2cap, --rfcomm,
+  --bluetooth, --ipx, --ax25, --x25, --netrom, --rose, and -S, --sctp without -s.
+The families --appletalk and --ddp are accepted, and show nothing.";
+
+const fn flag(name: &'static str, short: Option<char>) -> Spec {
+    Spec::new(name, short, Arg::Flag)
+}
+/// In the order that an unclear abbreviation lists them.
+const TABLE: &[Spec] = &[
+    flag("all", Some('a')),
+    flag("appletalk", None),
+    flag("ax25", None),
+    flag("bluetooth", None),
+    flag("cache", Some('C')),
+    flag("context", Some('Z')),
+    flag("continuous", Some('c')),
+    flag("ddp", None),
+    flag("extend", Some('e')),
+    flag("fib", Some('F')),
+    flag("groups", Some('g')),
+    flag("help", Some('h')),
+    flag("inet", Some('4')),
+    flag("inet6", Some('6')),
+    flag("interfaces", Some('i')),
+    flag("ip", None),
+    flag("ipx", None),
+    flag("l2cap", Some('2')),
+    flag("listening", Some('l')),
+    flag("masquerade", Some('M')),
+    flag("netrom", None),
+    flag("numeric", Some('n')),
+    flag("numeric-hosts", None),
+    flag("numeric-ports", None),
+    flag("numeric-users", None),
+    Spec::new("protocol", Some('A'), Arg::Required),
+    flag("programs", Some('p')),
+    flag("rose", None),
+    flag("route", Some('r')),
+    flag("raw", Some('w')),
+    flag("rfcomm", Some('f')),
+    flag("sctp", Some('S')),
+    flag("statistics", Some('s')),
+    flag("symbolic", Some('N')),
+    flag("tcpip", None),
+    flag("tcp", Some('t')),
+    flag("timers", Some('o')),
+    flag("unix", Some('x')),
+    flag("udp", Some('u')),
+    flag("udplite", Some('U')),
+    flag("verbose", Some('v')),
+    flag("version", Some('V')),
+    flag("wide", Some('W')),
+    flag("x25", None),
+];
+
+/// How long a name server has to name one address.
+const NAME_WAIT: Duration = Duration::from_secs(2);
+
+pub fn main(args: impl Iterator<Item = OsString>) -> std::process::ExitCode {
     entry("netstat", env!("CARGO_PKG_VERSION"), HELP, args, run)
 }
+/// Refuse with one line, as a mistake in the words.
+fn mistake(text: &[u8]) -> io::Error {
+    let more = b"\nTry 'netstat --help' for more information.\n";
+    refuse([b"netstat: ", text, more].concat(), 3)
+}
+fn unsupported(what: &str) -> io::Error {
+    let text = format!("netstat: no support for `{what}' on this system.\n");
+    refuse(text, 1)
+}
+
+/// The options, once they are read.
+struct Options {
+    set: Vec<&'static str>,
+    /// The families, in the order that they were given.
+    families: Vec<&'static str>,
+    extend: usize,
+}
+impl Options {
+    fn has(&self, name: &str) -> bool {
+        self.set.contains(&name)
+    }
+    fn family(&self, name: &str) -> bool {
+        self.families.contains(&name)
+    }
+    /// Whether something, such as hosts, is shown as numbers.
+    fn numeric(&self, what: &str) -> bool {
+        self.has("numeric") || self.has(what)
+    }
+    /// The protocols that were chosen, or none for all.
+    fn protocols(&self) -> bool {
+        ["tcp", "udp", "udplite", "raw", "sctp"]
+            .iter()
+            .any(|p| self.has(p))
+    }
+    fn names(&self, n: &Net) -> Result<Names> {
+        if self.numeric("numeric-hosts") {
+            return Ok(Names::numeric());
+        }
+        Names::load(n, |ip| bu_dns::name_of(ip, NAME_WAIT))
+    }
+}
+
 fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
-    let mut f = [false; 256];
-    // -A inet (the one family family() accepts) leaves out IPv6 sockets.
-    let mut inet = false;
-    let mut words = a.iter().copied();
-    while let Some(s) = words.next() {
-        let flags: &[u8] = match s {
-            b"-A" | b"--protocol" => {
-                family(words.next().ok_or_else(invalid)?)?;
-                inet = true;
-                continue;
-            }
-            _ if s.starts_with(b"--protocol=") => {
-                family(&s[11..])?;
-                inet = true;
-                continue;
-            }
-            _ if s.len() > 2 && s.starts_with(b"-A") => {
-                family(&s[2..])?;
-                inet = true;
-                continue;
-            }
-            b"--tcp" => b"t",
-            b"--udp" => b"u",
-            b"--listening" => b"l",
-            b"--program" => b"p",
-            b"--numeric" => b"n",
-            b"--all" => b"a",
-            b"--route" => b"r",
-            b"--interfaces" => b"i",
-            b"--statistics" => b"s",
-            [b'-', rest @ ..] if !rest.is_empty() => rest,
-            _ => return Err(invalid()),
-        };
-        for &c in flags {
-            if !b"tulpnaris".contains(&c) {
-                return Err(invalid());
-            }
-            f[c as usize] = true;
-        }
-    }
-    let has = |b: u8| f[b as usize];
-    if [b'r', b'i', b's'].into_iter().filter(|&c| has(c)).count() > 1 {
-        return Err(invalid());
-    }
-    if has(b'r') {
-        return routes(n, has(b'n'), true, w);
-    }
-    let (all, t, u) = (has(b'a'), has(b't'), has(b'u'));
-    if has(b'i') {
-        writeln!(
-            w,
-            "Kernel Interface table\nIface             MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg"
-        )?;
-        for d in sorted_devices(&n.table("dev")?)? {
-            let l = n.link(d.dev)?;
-            if !all && l.flags & 1 == 0 {
-                continue;
-            }
-            padded(w, d.dev, 15)?;
-            let c = d.counters;
-            write!(
-                w,
-                "{:6} {:8} {:6} {:6} {:<7} {:7} {:6} {:6} {:6} ",
-                l.mtu, c[1], c[2], c[3], c[4], c[9], c[10], c[11], c[12]
-            )?;
-            for (bit, s) in [
-                (2, "B"),
-                (8, "L"),
-                (4096, "M"),
-                (128, "O"),
-                (16, "P"),
-                (64, "R"),
-                (1, "U"),
-            ] {
-                if l.flags & bit != 0 {
-                    write!(w, "{s}")?
-                }
-            }
-            writeln!(w)?;
-        }
-        return Ok(());
-    }
-    if has(b's') {
-        return counters(n, t, u, w);
-    }
-    let listen = has(b'l');
-    let owners = if has(b'p') {
-        owners(n)?
-    } else {
-        HashMap::new()
+    let args: Vec<_> = a.iter().map(|a| OsStr::from_bytes(a).to_owned()).collect();
+    // Other words are ignored, as the reference does.
+    let parsed = bu_opt::getopt_native(TABLE, &args).map_err(|e| mistake(e.as_bytes()))?;
+    let mut o = Options {
+        set: vec![],
+        families: vec![],
+        extend: 0,
     };
-    let services = if has(b'n') {
-        vec![]
-    } else {
-        optional(n.root.join("etc/services"))?
-    };
-    let names = if has(b'n') {
-        vec![]
-    } else {
-        optional(n.root.join("etc/hosts"))?
-    };
-    let mode = if all {
-        "servers and established"
-    } else if listen {
-        "only servers"
-    } else {
-        "w/o servers"
-    };
-    writeln!(w, "Active Internet connections ({mode})")?;
-    write!(
-        w,
-        "Proto Recv-Q Send-Q Local Address           Foreign Address         State      "
-    )?;
-    if has(b'p') {
-        write!(w, " PID/Program name    ")?
-    }
-    writeln!(w)?;
-    for proto in ["tcp", "tcp6", "udp", "udp6"] {
-        let tcp = proto.starts_with('t');
-        if ((t || u) && !(if tcp { t } else { u })) || (inet && proto.ends_with('6')) {
-            continue;
-        }
-        let data = match n.table(proto) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound && proto.ends_with('6') => continue,
-            r => r?,
+    for option in &parsed.options {
+        let family = match option.name {
+            "help" => return writeln!(w, "{HELP}"),
+            "version" => {
+                let line = bu_diag::version_line("netstat", env!("CARGO_PKG_VERSION"));
+                return writeln!(w, "{line}");
+            }
+            "protocol" => families(option.value.unwrap_or_default().as_bytes())?,
+            "ip" | "tcpip" => vec!["inet"],
+            name @ ("inet" | "inet6" | "unix" | "ipx" | "ax25" | "x25" | "netrom" | "rose") => {
+                vec![name]
+            }
+            "extend" => {
+                o.extend += 1;
+                vec![]
+            }
+            name => {
+                o.set.push(name);
+                vec![]
+            }
         };
-        for line in lines(&data).skip(1) {
-            let f: Vec<_> = fields(line).take(10).collect();
-            if f.len() != 10 {
-                return Err(invalid());
-            }
-            let state = hex(f[3])? as usize;
-            let server = if tcp { state == 10 } else { state == 7 };
-            if !all && listen != server {
-                continue;
-            }
-            let (send, recv) = split(f[4])?;
-            write!(w, "{proto:<5} {:6} {:6} ", hex(recv)?, hex(send)?)?;
-            for addr in &f[1..3] {
-                let label = endpoint(addr, &proto[..3], &services, &names)?;
-                padded(w, &label, 24)?;
-            }
-            let label = if !tcp && server {
-                ""
-            } else {
-                STATES.get(state).copied().unwrap_or("UNKNOWN")
-            };
-            write!(w, "{label:<11}")?;
-            if has(b'p') {
-                write!(w, " ")?;
-                let ino: u64 = num(f[9])?;
-                // The column is 20 wide, as its heading is.
-                padded(w, owners.get(&ino).map_or(&b"-"[..], Vec::as_slice), 20)?
-            }
-            writeln!(w)?;
-        }
-    }
-    Ok(())
-}
-const STATES: [&str; 12] = [
-    "UNKNOWN",
-    "ESTABLISHED",
-    "SYN_SENT",
-    "SYN_RECV",
-    "FIN_WAIT1",
-    "FIN_WAIT2",
-    "TIME_WAIT",
-    "CLOSE",
-    "CLOSE_WAIT",
-    "LAST_ACK",
-    "LISTEN",
-    "CLOSING",
-];
-fn split(b: &[u8]) -> Result<(&[u8], &[u8])> {
-    let i = b.iter().position(|&x| x == b':').ok_or_else(invalid)?;
-    Ok((&b[..i], &b[i + 1..]))
-}
-fn endpoint(b: &[u8], proto: &str, services: &[u8], names: &[u8]) -> Result<Vec<u8>> {
-    let (a, p) = split(b)?;
-    let ip = match a.len() {
-        8 => IpAddr::V4(Ipv4Addr::from(hex(a)?.to_ne_bytes())),
-        32 => {
-            let mut v = [0u8; 16];
-            for (i, word) in a.chunks_exact(8).enumerate() {
-                v[4 * i..4 * i + 4].copy_from_slice(&hex(word)?.to_ne_bytes())
-            }
-            IpAddr::V6(Ipv6Addr::from(v))
-        }
-        _ => return Err(invalid()),
-    };
-    let port = u16::try_from(hex(p)?).map_err(|_| invalid())?;
-    let mut s = ip.to_string().into_bytes();
-    if let IpAddr::V4(addr) = ip {
-        if let Some(name) = local_name(names, addr) {
-            s = name.to_vec()
-        }
-    }
-    s.push(b':');
-    if port == 0 {
-        s.push(b'*');
-        return Ok(s);
-    }
-    let key = format!("{port}/{proto}");
-    for line in lines(services) {
-        let mut f = bu_inet::fields(line);
-        if let (Some(name), Some(k)) = (f.next(), f.next()) {
-            if k == key.as_bytes() {
-                s.extend_from_slice(name);
-                return Ok(s);
+        for name in family {
+            if !o.families.contains(&name) {
+                o.families.push(name)
             }
         }
     }
-    write!(s, "{port}")?;
-    Ok(s)
-}
-fn owners(n: &Net) -> Result<HashMap<u64, Vec<u8>>> {
-    let root = bu_proc::Proc::new(&n.root).procfs();
-    let mut out = HashMap::new();
-    for entry in fs::read_dir(root)?.flatten() {
-        let Ok(pid) = num::<u32>(entry.file_name().as_encoded_bytes()) else {
-            continue;
-        };
-        let Ok(dir) = fs::read_dir(entry.path().join("fd")) else {
-            continue;
-        };
-        let Ok(comm) = read(entry.path().join("comm")) else {
-            continue;
-        };
-        let mut label = format!("{pid}/").into_bytes();
-        label.extend(comm.strip_suffix(b"\n").unwrap_or(&comm).iter().take(256));
-        for file in dir.flatten() {
-            let target = if n.fixture() {
-                read(file.path())?
-            } else {
-                let Ok(link) = fs::read_link(file.path()) else {
-                    continue;
+    let shown = ["route", "interfaces", "statistics", "masquerade"];
+    if shown.iter().filter(|s| o.has(s)).count() > 1 {
+        return Err(mistake(b"only one of -r, -i, -s, and -M can be used"));
+    }
+    if ["bluetooth", "l2cap", "rfcomm"].iter().any(|s| o.has(s)) {
+        return Err(refuse(
+            "netstat: the address family `bluetooth' is not supported\n",
+            1,
+        ));
+    }
+    if o.has("context") {
+        return Err(refuse("netstat: security contexts are not supported\n", 1));
+    }
+    if o.has("masquerade") {
+        return Err(unsupported("ip_masquerade"));
+    }
+    if o.has("statistics") {
+        return stats::print(n, &o, w);
+    }
+    if o.has("interfaces") {
+        writeln!(w, "Kernel Interface table")?;
+    }
+    let names = o.names(n)?;
+    loop {
+        match () {
+            _ if o.has("route") => routes(n, &o, &names, w)?,
+            _ if o.has("interfaces") => {
+                let list = Listing {
+                    only: None,
+                    all: o.has("all"),
+                    table: (o.extend == 0).then_some("Iface             MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg"),
                 };
-                link.as_os_str().as_encoded_bytes().to_vec()
-            };
-            if let Some(s) = target
-                .strip_prefix(b"socket:[")
-                .and_then(|s| s.strip_suffix(b"]"))
-            {
-                if out.len() >= 65536 {
-                    return Err(io::Error::other("too many socket owners"));
-                }
-                out.entry(num::<u64>(s)?).or_insert_with(|| label.clone());
+                list.print(n, w)?;
+            }
+            _ => sockets::print(n, &o, &names, w)?,
+        }
+        if !o.has("continuous") {
+            return Ok(());
+        }
+        w.flush()?;
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+fn routes(n: &Net, o: &Options, names: &Names, w: &mut dyn Write) -> Result<()> {
+    let families = if o.families.is_empty() {
+        &["inet"][..]
+    } else {
+        &o.families
+    };
+    for family in families {
+        match *family {
+            "inet" | "inet6" | "ddp" => (),
+            "unix" => return Err(refuse("No routing for address family `unix'.\n", 3)),
+            _ => {
+                let text = format!("netstat: the address family `{family}' is not supported\n");
+                return Err(refuse(text, 1));
             }
         }
     }
-    Ok(out)
-}
-fn counters(n: &Net, tcp: bool, udp: bool, w: &mut dyn Write) -> Result<()> {
-    let data = n.table("snmp")?;
-    let mut rows = lines(&data);
-    while let Some(row) = rows.next() {
-        let mut keys = fields(row);
-        let mut values = fields(rows.next().ok_or_else(invalid)?);
-        let proto = keys.next().ok_or_else(invalid)?;
-        if values.next() != Some(proto) {
-            return Err(invalid());
-        }
-        if (tcp || udp) && !(tcp && proto == b"Tcp:" || udp && proto == b"Udp:") {
-            continue;
-        }
-        w.write_all(proto)?;
-        writeln!(w)?;
-        for k in keys {
-            let v: i128 = num(values.next().ok_or_else(invalid)?)?;
-            let label = match k {
-                b"ActiveOpens" => "active connection openings",
-                b"PassiveOpens" => "passive connection openings",
-                b"AttemptFails" => "failed connection attempts",
-                b"EstabResets" => "connection resets received",
-                b"CurrEstab" => "connections established",
-                b"InSegs" => "segments received",
-                b"OutSegs" => "segments sent out",
-                b"RetransSegs" => "segments retransmitted",
-                b"InErrs" if proto == b"Tcp:" => "bad segments received",
-                b"OutRsts" => "resets sent",
-                b"InDatagrams" => "packets received",
-                b"NoPorts" => "packets to unknown port received",
-                b"InErrors" if proto == b"Icmp:" => "input ICMP message failed",
-                b"InDiscards" => "incoming packets discarded",
-                b"InErrors" => "packet receive errors",
-                b"OutDatagrams" => "packets sent",
-                b"RcvbufErrors" => "receive buffer errors",
-                b"SndbufErrors" => "send buffer errors",
-                b"InReceives" => "total packets received",
-                b"InDelivers" => "incoming packets delivered",
-                b"OutRequests" => "requests sent out",
-                b"ForwDatagrams" => "forwarded",
-                b"InMsgs" => "ICMP messages received",
-                b"OutMsgs" => "ICMP messages sent",
-                _ => continue,
-            };
-            writeln!(w, "    {v} {label}")?;
-        }
-        if values.next().is_some() {
-            return Err(invalid());
-        }
+    let routing = Routing {
+        names,
+        columns: match o.extend {
+            0 => Columns::Sizes,
+            1 => Columns::Metric,
+            _ => Columns::Both,
+        },
+        families,
+        table: o.has("fib") || !o.has("cache"),
+        cache: o.has("cache"),
+    };
+    if !routing.print(n, w)? {
+        w.flush()?;
+        return Err(refuse("", 1));
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn help_names_every_option() {
+    assert_eq!(bu_opt::unlisted(TABLE, HELP), Vec::<String>::new());
 }

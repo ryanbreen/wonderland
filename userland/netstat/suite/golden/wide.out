@@ -1,0 +1,10 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+tcp        0      0 a-host-whose-name-is-very-long:65000 0.0.0.0:*               LISTEN     
+tcp        0      0 0.0.0.0:http-alt        0.0.0.0:*               LISTEN     
+tcp        0      0 localhost:ssh           0.0.0.0:*               LISTEN     
+tcp        1      0 localhost:ssh           localhost:40001         CLOSE_WAIT 
+tcp        5      0 localhost:ssh           localhost:40000         ESTABLISHED
+tcp        2      0 localhost:40000         localhost:ssh           ESTABLISHED
+tcp        0      0 localhost:40001         localhost:ssh           FIN_WAIT2  
+tcp6       0      0 localhost6:https        [::]:*                  LISTEN     

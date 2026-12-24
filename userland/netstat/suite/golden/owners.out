@@ -1,0 +1,22 @@
+Active UNIX domain sockets (servers and established)
+Proto RefCnt Flags       Type       State         I-Node   PID/Program name     Path
+unix  2      [ ]         UNKNOWN                  500      11/a-very-long-prog  /t0
+unix  2      [ ]         STREAM                   501      12/nginx: master pr  /t1
+unix  2      [ ]         DGRAM                    502      1234567/-bash        /t2
+unix  2      [ ]         RAW                      503      -                    /t3
+unix  2      [ ]         RDM                      504      -                    /t4
+unix  2      [ ]         SEQPACKET                505      15/a b/c d           /t5
+unix  2      [ ]         UNKNOWN                  506      -                    /t6
+unix  2      [ ]         UNKNOWN                  507      -                    /t10
+unix  2      [ ]         STREAM     FREE          508      -                    
+unix  2      [ ]         STREAM                   509      -                    
+unix  2      [ ]         STREAM     CONNECTING    510      -                    
+unix  2      [ ]         STREAM     CONNECTED     511      -                    
+unix  2      [ ]         STREAM     DISCONNECTING 512      -                    
+unix  2      [ ]         STREAM     UNKNOWN       513      -                    
+unix  10     [ ACC ]     STREAM     LISTENING     514      -                    /a
+unix  10     [ W ]       STREAM                   515      -                    /a
+unix  10     [ N ]       STREAM                   516      -                    /a
+unix  10     [ ACC W N ] STREAM     LISTENING     517      -                    /a
+unix  10     [ ]         STREAM                   518      -                    /a
+unix  10     [ ]         STREAM                   519      -                    /a
