@@ -27,20 +27,25 @@ pub(crate) fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> 
     Ok(())
 }
 
-/// The time of -z: fetch what changed after it or, with `unmodified`, before.
+/// The time of -z: fetch what changed after it or, with a "-", before.
 #[derive(Clone, Copy)]
 pub(crate) struct Since {
-    at: i64,
-    unmodified: bool,
+    pub(crate) at: i64,
+    pub(crate) unmodified: bool,
+    /// The field that tells the server.
+    pub(crate) field: &'static str,
 }
 impl Since {
     /// A date in UTC, or else a file whose time counts.
     pub(crate) fn read(opts: &Options) -> Option<Self> {
         let text = opts.get("time-cond")?;
-        let (text, unmodified) = match text.strip_prefix(b"-") {
-            Some(text) => (text, true),
-            None => (text, false),
+        let (field, text) = match text.split_first() {
+            Some((b'-', text)) => ("If-Unmodified-Since", text),
+            Some((b'=', text)) => ("Last-Modified", text),
+            Some((b'+', text)) => ("If-Modified-Since", text),
+            _ => ("If-Modified-Since", text),
         };
+        let unmodified = field == "If-Unmodified-Since";
         let midnight = || date::parse(&[text, b" 00:00"].concat());
         let seconds = |time: SystemTime| {
             let after = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
@@ -61,7 +66,11 @@ impl Since {
                 "Disabling time condition. See curl_getdate(3) for valid date syntax.",
             );
         }
-        at.map(|at| Self { at, unmodified })
+        at.map(|at| Self {
+            at,
+            unmodified,
+            field,
+        })
     }
     /// Whether the reply has nothing that the user wants. A server that
     /// checks If-Unmodified-Since itself answers 412.
@@ -102,6 +111,8 @@ pub(crate) struct Ask<'a> {
     /// What --etag-compare sends.
     pub(crate) tag: Option<&'a [u8]>,
     pub(crate) referer: Option<&'a [u8]>,
+    /// The place of --alt-svc that gets the request.
+    pub(crate) used: Option<Vec<u8>>,
     /// Whether the body waits for the next request, and this one says that it
     /// has none, whatever length the user gives.
     pub(crate) withheld: bool,
@@ -118,7 +129,8 @@ const LARGE: usize = 1 << 20;
 pub(crate) fn host(url: &Url) -> &[u8] {
     let port: &[u8] = match url.scheme {
         Scheme::Https => b":443",
-        _ => b":80",
+        Scheme::Http => b":80",
+        Scheme::Ftp | Scheme::Ftps => b":21",
     };
     url.authority.strip_suffix(port).unwrap_or(&url.authority)
 }
@@ -143,7 +155,8 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         return Err(BAD);
     }
     let old = opts.last(&["http1.0", "http1.1", "http2", "http2-prior-knowledge"]);
-    let old = old == Some("http1.0") && ask.socket.is_none();
+    let web = url.scheme != Scheme::Ftp;
+    let old = old == Some("http1.0") && ask.socket.is_none() && web;
     let mut buf = [verb, b" "].concat();
     match opts.get("request-target") {
         Some(target) if wrong(target) => return Err(BAD),
@@ -155,6 +168,9 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
                     None => super::address::word(url.scheme),
                 };
                 buf.extend([word.as_bytes(), b"://"].concat());
+                if let Some(login) = url.login.as_ref().filter(|_| !web) {
+                    buf.extend([login, &b"@"[..]].concat());
+                }
                 buf.extend(host(url));
             }
             buf.extend(&url.target);
@@ -168,7 +184,9 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     // The fields of -H follow the ones that curl makes, except for Host.
     let (mut custom, mut given) = (Vec::new(), Vec::new());
     let mut wants = false;
-    let own = ask.proxy.map(|_| &opts.proxy_headers);
+    // The type of a form in the words of the user.
+    let mut typed = None;
+    let own = ask.proxy.filter(|_| web).map(|_| &opts.proxy_headers);
     for row in opts.headers.iter().chain(own.into_iter().flatten()) {
         let empty = !row.contains(&b':');
         let (key, value) = if empty {
@@ -198,9 +216,14 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
             {
                 // A form's own type needs the boundary to make sense.
                 value.extend([b";", split(kind, b';').1].concat());
+                typed = Some(value);
+                custom.push(name);
+                continue;
             }
-            wants |=
-                name == b"transfer-encoding" && value.trim_ascii().eq_ignore_ascii_case(b"chunked");
+            wants |= name == b"transfer-encoding"
+                && value
+                    .split(|b| *b == b',')
+                    .any(|coding| coding.trim_ascii().eq_ignore_ascii_case(b"chunked"));
             let host = name == b"host";
             let to = if host { &mut buf } else { &mut given };
             to.extend([if host { b"Host" } else { key }, b":", &value, b"\r\n"].concat());
@@ -216,7 +239,17 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         }
         Ok::<(), Error>(())
     };
-    own(&mut buf, b"Host", host(url))?;
+    match web {
+        true => own(&mut buf, b"Host", host(url))?,
+        // A server of HTTP has another usual port.
+        false => {
+            let mut place = host(url).to_vec();
+            if url.port == 21 {
+                place.extend(b":21");
+            }
+            own(&mut buf, b"Host", &place)?
+        }
+    }
     let given_too = |buf: &mut Vec<u8>, name: &[u8], pass: &Pass| match &pass.field {
         Some(login) if pass.firm => field(buf, name, login),
         Some(login) => own(buf, name, login),
@@ -277,7 +310,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     if coded {
         own(&mut buf, b"TE", b"gzip")?
     }
-    if opts.has("compressed") && ask.socket.is_none() {
+    if opts.has("compressed") && ask.socket.is_none() && web {
         own(&mut buf, b"Accept-Encoding", b"deflate, gzip, br, zstd")?
     }
     if let Some(value) = ask.referer {
@@ -286,7 +319,9 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     if ask.proxy.is_some() {
         own(&mut buf, b"Proxy-Connection", b"Keep-Alive")?
     }
-    let chunked = body.is_some_and(|body| (wants || !body.sized) && !old);
+    // Whoever gives the field decides on the chunks, with HTTP/1.0 too.
+    let decided = custom.iter().any(|name| name == b"transfer-encoding");
+    let chunked = body.is_some_and(|body| wants || !(body.sized || decided || old));
     if chunked && !wants {
         own(&mut buf, b"Transfer-Encoding", b"chunked")?;
     }
@@ -306,8 +341,11 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Sec-WebSocket-Version", b"13")?;
         own(&mut buf, b"Sec-WebSocket-Key", key)?
     }
+    if let Some(place) = &ask.used {
+        own(&mut buf, b"Alt-Used", place)?
+    }
     let mut cookies = ask.cookies.clone().unwrap_or_default();
-    if ask.trusted && ask.socket.is_none() {
+    if ask.trusted && ask.socket.is_none() && web {
         let own: Vec<_> = opts.all("cookie").filter(|c| c.contains(&b'=')).collect();
         if !own.is_empty() {
             if !cookies.is_empty() {
@@ -320,11 +358,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Cookie", &cookies)?
     }
     if let Some(since) = ask.since {
-        let name: &[u8] = if since.unmodified {
-            b"If-Unmodified-Since"
-        } else {
-            b"If-Modified-Since"
-        };
+        let name = since.field.as_bytes();
         own(&mut buf, name, date::format(since.at).as_bytes())?
     }
     let kind = body.and_then(|body| body.kind.as_deref());
@@ -339,7 +373,9 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
             let length = body.bytes.len().to_string();
             own(&mut buf, b"Content-Length", length.as_bytes())?;
         }
-        if let Some(kind) = kind.filter(|_| !json) {
+        if let Some(kind) = &typed {
+            field(&mut buf, b"Content-Type", kind.trim_ascii())?;
+        } else if let Some(kind) = kind.filter(|_| !json) {
             own(&mut buf, b"Content-Type", kind)?;
         }
         let changes = ask.upgrade || ask.socket.is_some();
@@ -383,6 +419,7 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             trusted: true,
             proxy: None,
             tunneled,
+            used: None,
             upgrade: false,
             socket: None,
             verb: b"GET",

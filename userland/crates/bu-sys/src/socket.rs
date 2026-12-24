@@ -54,6 +54,8 @@ pub enum Setting {
     LeastHopLimit,
     /// Hold back the first packet of a connection until there are data for it.
     FastOpen,
+    /// The priority of packets in the system, from which a VLAN takes its own.
+    Priority,
 }
 impl Setting {
     /// The level and the option.
@@ -88,6 +90,7 @@ impl Setting {
             Self::LeastTimeToLive if cfg!(target_os = "freebsd") => Some((0, 66)),
             Self::LeastHopLimit if linux => Some((41, 73)),
             Self::FastOpen if linux => Some((6, 30)),
+            Self::Priority if linux => Some((1, 12)),
             _ => None,
         }
     }

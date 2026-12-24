@@ -25,6 +25,8 @@ pub(crate) struct Shared {
     keep: Keep,
     /// Whether names of `Odd` files count.
     odd: bool,
+    /// Where a proxy listens, if each connection starts with what one gets.
+    pub(crate) front: Option<TcpListener>,
 }
 impl Shared {
     pub(crate) fn new(tree: Tree, data: TcpListener) -> Self {
@@ -34,6 +36,7 @@ impl Shared {
             cover: Cover::Never,
             keep: Keep::default(),
             odd: false,
+            front: None,
         }
     }
     /// The server of curl's and wget's cases.
@@ -236,7 +239,55 @@ pub(crate) fn active(verb: &str, arg: &str) -> Option<SocketAddr> {
 enum Data {
     None,
     Passive,
+    Open(TcpStream),
     Active(SocketAddr),
+}
+
+/// Answer as a proxy that needs no login and connects to this server: with
+/// CONNECT, or with SOCKS version 4 or 5. A PROXY line gets no answer, and the
+/// result is false then, as no proxy is there.
+fn front(mut stream: &TcpStream) -> io::Result<bool> {
+    fn bytes(mut stream: &TcpStream, count: usize) -> io::Result<Vec<u8>> {
+        let mut bytes = vec![0; count];
+        stream.read_exact(&mut bytes).map(|()| bytes)
+    }
+    let byte = || bytes(stream, 1).map(|byte| byte[0]);
+    let until = |end: &[u8]| {
+        let mut text = Vec::new();
+        while !text.ends_with(end) {
+            text.push(byte()?);
+        }
+        Ok::<_, io::Error>(())
+    };
+    match byte()? {
+        5 => {
+            bytes(stream, byte()?.into())?;
+            stream.write_all(&[5, 0])?;
+            let size = match bytes(stream, 4)?[3] {
+                1 => 4,
+                4 => 16,
+                _ => byte()?.into(),
+            };
+            bytes(stream, size + 2)?;
+            stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+        }
+        4 => {
+            let ask = bytes(stream, 7)?;
+            until(b"\0")?;
+            // A name comes after an address that is none.
+            if ask[3..6] == [0; 3] {
+                until(b"\0")?;
+            }
+            stream.write_all(&[0, 90, 0, 0, 0, 0, 0, 0])
+        }
+        b'C' => {
+            until(b"\r\n\r\n")?;
+            stream.write_all(b"HTTP/1.1 200 Go on\r\n\r\n")
+        }
+        b'P' => return until(b"\r\n").map(|()| false),
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }?;
+    Ok(true)
 }
 
 /// Close each data connection already waiting on the passive listener.
@@ -277,6 +328,14 @@ pub(crate) fn files() -> Tree {
 /// "wrong" cannot log in, "billed" needs an account, and "slow" gets no answer.
 pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
     let peer = stream.peer_addr()?.ip().to_canonical();
+    // Where the data connection comes, if it says the same at its start.
+    let mut second = None;
+    if let Some(proxy) = &shared.front {
+        if stream.peek(&mut [0])? == 0 {
+            return Ok(false);
+        }
+        second = Some(if front(&stream)? { proxy } else { &shared.data });
+    }
     let mut input = Flow::Clear(stream.try_clone()?);
     if shared.cover == Cover::Always {
         if stream.peek(&mut [0])? == 0 {
@@ -435,6 +494,7 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                 };
                 let connection = match std::mem::replace(&mut data, Data::None) {
                     Data::Passive => shared.data.accept()?.0,
+                    Data::Open(stream) => stream,
                     Data::Active(addr) => TcpStream::connect(addr)?,
                     Data::None => {
                         put(&mut input, b"425 Use PORT or PASV first.\r\n")?;
@@ -498,6 +558,12 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
             _ => b"502 Command not implemented.\r\n".to_vec(),
         };
         put(&mut input, &reply)?;
+        // The proxy has to answer before the next command.
+        if let (Data::Passive, Some(second)) = (&data, second) {
+            let stream = second.accept()?.0;
+            front(&stream)?;
+            data = Data::Open(stream);
+        }
     }
 }
 fn put(input: &mut BufReader<Flow>, text: &[u8]) -> io::Result<()> {

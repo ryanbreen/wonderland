@@ -1,5 +1,12 @@
 //! What a transfer did, and the texts of -w about it.
-use super::{address::Parts, console, split, variable::json, Error};
+use super::{
+    address::{self, Parts},
+    console,
+    options::Options,
+    split,
+    variable::json,
+    Error,
+};
 use bu_http::url::Url;
 use std::{
     ffi::OsStr,
@@ -229,7 +236,16 @@ enum Value {
 use Value::*;
 
 fn piece(url: &[u8], name: &str) -> Option<Vec<u8>> {
-    let parts = Parts::read(None, url);
+    let mut parts = Parts::read(None, url);
+    let bad = url.iter().any(|b| *b <= b' ' || *b == 127);
+    // A wrong URL has no parts.
+    let fine = match &parts.scheme[..] {
+        b"file" => address::local(&Options::default(), &mut parts.clone()).is_ok(),
+        _ => parts.check().is_ok(),
+    };
+    if bad || !fine {
+        return None;
+    }
     let login = |second: bool| {
         let login = parts.login.as_deref()?;
         let (user, secret) = split(login, b':');
@@ -265,6 +281,10 @@ impl Report {
             (name, value.trim_ascii())
         })
     }
+    /// Those that a server sent. A file only has fields to count.
+    fn told(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+        self.fields().filter(|_| self.scheme != Some("file"))
+    }
     fn value(&self, name: &str) -> Option<Value> {
         if let Some(name) = name.strip_prefix("url.") {
             return Some(Text(piece(&self.given, name)));
@@ -278,9 +298,22 @@ impl Report {
             let seconds = self.total.as_secs_f64().max(1e-6);
             Number((bytes as f64 / seconds) as i64)
         };
+        // As in the reference, a port is -1 while the transfer knows no address.
+        let port = |port: u16| match self.remote.0.is_empty() {
+            true => Number(-1),
+            false => Number(port.into()),
+        };
+        // There is no connection to a server without an address, or to a file that is not
+        // there.
+        let failure = self.failure.map(|(code, _)| code);
+        let none = matches!(
+            (self.scheme, failure),
+            (_, Some(5 | 6)) | (Some("file"), Some(37))
+        );
+        let connection = self.connection.filter(|_| !none);
         Some(match name {
             "certs" => Text(Some(super::shown::certificates(self))),
-            "conn_id" => self.connection.map_or(Number(-1), size),
+            "conn_id" => connection.map_or(Number(-1), size),
             "content_type" => Text(self.content_type.clone()),
             "errormsg" => Text(self.failure.map(|(_, text)| text.into())),
             "exitcode" => size(self.failure.map_or(0, |(code, _)| code.into())),
@@ -289,8 +322,8 @@ impl Report {
             "http_code" | "response_code" => Status(self.status),
             "http_connect" => Status(self.tunnel),
             "http_version" => text(self.version.as_bytes()),
-            "local_ip" => text(&self.local.0),
-            "local_port" => size(self.local.1.into()),
+            "local_ip" => Text(Some(self.local.0.clone())),
+            "local_port" => port(self.local.1),
             "method" => text(&self.method),
             "num_certs" => size(self.certificates.len() as u64),
             "num_connects" => size(self.connects as u64),
@@ -301,8 +334,8 @@ impl Report {
             "proxy_used" => size(self.proxied.into()),
             "redirect_url" => Text(self.elsewhere.clone()),
             "referer" => Text(self.referer.clone()),
-            "remote_ip" => text(&self.remote.0),
-            "remote_port" => size(self.remote.1.into()),
+            "remote_ip" => Text(Some(self.remote.0.clone())),
+            "remote_port" => port(self.remote.1),
             "scheme" => Text(self.scheme.map(|scheme| match scheme {
                 // As the reference has them.
                 "ws" | "wss" => scheme.to_ascii_uppercase().into(),
@@ -336,7 +369,7 @@ impl Report {
     fn headers(&self) -> Vec<u8> {
         let mut seen: Vec<Vec<u8>> = Vec::new();
         let mut out = b"{".to_vec();
-        for (name, _) in self.fields() {
+        for (name, _) in self.told() {
             let name = name.to_ascii_lowercase();
             if seen.contains(&name) {
                 continue;
@@ -344,7 +377,7 @@ impl Report {
             if !seen.is_empty() {
                 out.extend(b",\n");
             }
-            let same = self.fields().filter(|(n, _)| n.eq_ignore_ascii_case(&name));
+            let same = self.told().filter(|(n, _)| n.eq_ignore_ascii_case(&name));
             let values: Vec<_> = same
                 .map(|(_, value)| [b"\"", &json(value)[..], b"\""].concat())
                 .collect();
@@ -422,7 +455,7 @@ impl Report {
                 out.push(b'%');
                 format = rest;
             } else if let Some((name, rest)) = named(b"header{") {
-                let found = self.fields().find(|(n, _)| n.eq_ignore_ascii_case(name));
+                let found = self.told().find(|(n, _)| n.eq_ignore_ascii_case(name));
                 out.extend(found.map_or(&b""[..], |(_, value)| value));
                 format = rest;
             } else if let Some((name, rest)) = named(b"output{") {
