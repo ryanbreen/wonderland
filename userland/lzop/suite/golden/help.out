@@ -8,6 +8,10 @@ With no FILE, or with -, read standard input and write standard output.
   -x, --extract          Like -d -P -p: restore stored paths here
   -t, --test             Check the data and write nothing
   -l, --list             Print the sizes, ratio, and name of each member
+      --ls[=FLAGS]       Print each member like ls -ln. FLAGS: F marks a program,
+                         G omits the group, and Q quotes the name
+      --info             Like -lv, and print the fields of each header
+  -I, --sysinfo          Print the time and the variable LZOP
   -c, --stdout           Write to standard output
   -o, --output FILE      Write everything to FILE
   -p[DIR], --path DIR    Put output files in DIR (default: the current one)
@@ -31,6 +35,8 @@ With no FILE, or with -, read standard input and write standard output.
   -T, --threads NUMBER   Accepted for compatibility. One thread does the work
   -q, --quiet            Print errors only
   -v, --verbose          Name each file
+      --color, --mono, --no-color
+                         Accepted for compatibility. No message has color
   -h, --help             Print this text
   -L, --license          Print the license
   -V, --version          Print the release
