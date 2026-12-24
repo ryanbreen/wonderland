@@ -4,7 +4,13 @@ adduser \- Create a local user or group, or enroll an existing user
 .SH SYNOPSIS
 .B adduser [OPTIONS] NAME [GROUP]
 .SH DESCRIPTION
-Service accounts default to /nonexistent and /usr/sbin/nologin. With two names, enroll the user in the group. Ordinary accounts prompt for a password unless disabled.
+Service accounts default to /nonexistent and /usr/sbin/nologin. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get the login shell /bin/bash (/bin/bsh on Breenix). Without a terminal on standard input, the password is read from there, twice, one line each.
+.PP
+A name starts with a letter and has letters, digits, underscores, and hyphens, with a dollar sign at most at the end. The name of a service may also start with an underscore.
+.PP
+Nothing changes before there is a password. If none is given, there is no account, no home, and no mailbox, and the count of failed logins stays. The original leaves an account without a password then.
+.PP
+adduser has no configuration file: /etc/adduser.conf is not read, no question is asked for the public profile, and no program runs afterwards.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
@@ -12,7 +18,7 @@ Database files are limited to 1 MiB. Only a process without elevated IDs may sel
 Create a locked service account.
 .TP
 .B \-\-group
-Create a group or give a service its own group.
+Create a group or give a service its own group. Only one of \-\-group, \-\-ingroup, and \-\-gid can be given.
 .TP
 .B \-\-home DIR
 Choose a home path.
@@ -23,10 +29,13 @@ Choose the login shell.
 .B \-\-disabled\-password
 Leave password authentication locked.
 .TP
+.B \-\-disabled\-login
+The same, with the login shell /usr/sbin/nologin.
+.TP
 .B \-\-no\-create\-home
 Skip directory creation.
 .TP
-.B \-\-comment TEXT
+.B \-\-comment TEXT, \-\-gecos TEXT
 Set the public profile.
 .TP
 .B \-\-ingroup GROUP
@@ -35,11 +44,42 @@ Select an existing primary group.
 .B \-\-uid ID
 Choose a user ID.
 .TP
+.B \-\-firstuid ID, \-\-lastuid ID
+Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999 for a service.
+.TP
+.B \-\-allow\-bad\-names, \-\-force\-badname
+Permit periods, and a digit or an underscore in front, also.
+.TP
+.B \-\-quiet
+Print warnings and errors only, as is always done.
+.TP
 .B \-\-gid ID
-Choose a group ID.
+Choose the primary group by its ID.
 .TP
 .B \-h, \-\-help
 Show usage.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
+.SH EXIT STATUS
+.TP
+.B 11
+The user or the group exists.
+.TP
+.B 12
+A group or a user that the command names does not exist.
+.TP
+.B 13
+The user exists, and is not a service as \-\-system asks, or a service cannot have the \-\-uid because another account has it.
+.TP
+.B 21, 22
+The group ID is in use, or no ID is free.
+.TP
+.B 31, 32
+The name is not valid, or the home directory is not an absolute path.
+.TP
+.B 53
+Two options that exclude each other.
+.TP
+.B 82
+The \-\-uid of an ordinary user is in use.

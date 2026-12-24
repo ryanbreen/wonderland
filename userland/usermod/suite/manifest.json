@@ -54,6 +54,132 @@
       ],
       "fixture": "accounts",
       "source": "gnu"
+    },
+    {
+      "id": "fields",
+      "argv": [
+        "-P",
+        "db",
+        "-u",
+        "1500",
+        "-g",
+        "staff",
+        "-f",
+        "5",
+        "-e",
+        "2030-01-01",
+        "-c",
+        "A B",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow",
+        "db/etc/group"
+      ]
+    },
+    {
+      "id": "remove-group",
+      "argv": [
+        "-P",
+        "db",
+        "-r",
+        "-G",
+        "staff,wheel",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ]
+    },
+    {
+      "id": "ranges",
+      "argv": [
+        "-P",
+        "db",
+        "-V",
+        "100010-100019",
+        "-v",
+        "300000-300009",
+        "-w",
+        "5-9",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "ranges",
+      "tree": [
+        "db/etc/subuid",
+        "db/etc/subgid"
+      ]
+    },
+    {
+      "id": "same-id",
+      "argv": [
+        "-P",
+        "db",
+        "-u",
+        "1100",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "no-change",
+      "argv": [
+        "-P",
+        "db",
+        "-s",
+        "/bin/sh",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "bad-range",
+      "argv": [
+        "-P",
+        "db",
+        "-v",
+        "9-5",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "ranges",
+      "tree": [
+        "db/etc/subuid"
+      ]
+    },
+    {
+      "id": "password",
+      "argv": [
+        "-P",
+        "db",
+        "-p",
+        "$6$salt$hash",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "env": {
+        "SOURCE_DATE_EPOCH": "1555200000",
+        "BTEST_ROOT": "1"
+      },
+      "tree": [
+        "db/etc/shadow"
+      ]
     }
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory. The absolute prefix in stderr is reduced to the fixture path."

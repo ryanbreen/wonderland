@@ -33,6 +33,56 @@
       ],
       "fixture": "accounts",
       "source": "gnu"
+    },
+    {
+      "id": "members",
+      "argv": [
+        "-P",
+        "db",
+        "-a",
+        "-U",
+        "base",
+        "staff"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ]
+    },
+    {
+      "id": "replace-members",
+      "argv": [
+        "-P",
+        "db",
+        "-U",
+        "base",
+        "-p",
+        "$6$salt$hash",
+        "staff"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ]
+    },
+    {
+      "id": "name-taken",
+      "argv": [
+        "-P",
+        "db",
+        "-n",
+        "wheel",
+        "staff"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/group"
+      ]
     }
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory."
