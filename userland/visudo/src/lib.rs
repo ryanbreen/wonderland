@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 use bu_login::input::Held;
 use bu_opt::{Arg, Spec};
-use bu_sudoers::{Defaults, Error, Policy, POLICY};
+use bu_sudoers::{editor, Defaults, Editor, Error, Policy, POLICY};
 use bu_sys::{
     handlers::caught,
     signal::{self, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIG_IGN},
@@ -339,7 +339,7 @@ impl Options {
             Ok(policy) => (policy.defaults(None), policy.files, Vec::new()),
             Err((files, errors)) => (Defaults::default(), files, errors),
         };
-        let editor = Editor::choose(&defaults)?;
+        let editor = choose(&defaults)?;
         let broken = |path: &Path| {
             let own = errors.iter().filter(|e| real(&e.file) == path);
             own.filter_map(|e| e.at).map(|at| at.0).next()
@@ -441,63 +441,34 @@ fn question(signals: &Signals) -> Result<u8, Stop> {
     }
 }
 
-struct Editor {
-    path: PathBuf,
-    args: Vec<OsString>,
-}
-impl Editor {
-    fn choose(defaults: &Defaults) -> Result<Self, u8> {
-        let program = |path: &Path| {
-            fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        };
-        let listed: Vec<PathBuf> = defaults
-            .editor
+fn choose(defaults: &Defaults) -> Result<Editor, u8> {
+    let setting = &defaults.editor;
+    let listed = |path: &Path| {
+        setting
             .split(|&b| b == b':')
-            .map(|path| OsStr::from_bytes(path).into())
-            .collect();
-        let wanted = ["SUDO_EDITOR", "VISUAL", "EDITOR"]
-            .iter()
-            .filter_map(std::env::var_os)
-            .find(|value| !value.is_empty());
-        if let Some(wanted) = wanted {
-            let mut words = wanted
-                .as_bytes()
-                .split(|b| b.is_ascii_whitespace())
-                .filter(|word| !word.is_empty())
-                .map(|word| OsStr::from_bytes(word).to_owned());
-            let word = words.next().unwrap_or_default();
-            let search = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
-            let found = if word.as_bytes().contains(&b'/') {
-                Some(PathBuf::from(&word)).filter(|path| program(path))
-            } else {
-                std::env::split_paths(&search)
-                    .map(|dir| dir.join(&word))
-                    .find(|path| program(path))
-            };
-            match found {
-                Some(path) if defaults.env_editor || listed.contains(&path) => {
-                    return Ok(Self {
-                        path,
-                        args: words.collect(),
-                    });
-                }
-                None if defaults.env_editor => {
-                    return Err(fail(&[
-                        b"specified editor (",
-                        word.as_bytes(),
-                        b") doesn't exist",
-                    ]));
-                }
-                _ => {}
+            .any(|own| path.as_os_str() == OsStr::from_bytes(own))
+    };
+    let wanted = editor::VARIABLES
+        .iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty());
+    if let Some(wanted) = wanted {
+        let search = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+        match Editor::named(&wanted, &search) {
+            Some(editor) if defaults.env_editor || listed(&editor.path) => return Ok(editor),
+            None if defaults.env_editor => {
+                let word = editor::words(wanted.as_bytes()).into_iter().next();
+                return Err(fail(&[
+                    b"specified editor (",
+                    &word.unwrap_or_default(),
+                    b") doesn't exist",
+                ]));
             }
+            _ => {}
         }
-        let path = listed.into_iter().find(|path| program(path));
-        path.map(|path| Self {
-            path,
-            args: Vec::new(),
-        })
-        .ok_or_else(|| fail(&[b"no editor found (editor path = ", &defaults.editor, b")"]))
     }
+    Editor::listed(setting)
+        .ok_or_else(|| fail(&[b"no editor found (editor path = ", setting, b")"]))
 }
 
 /// One policy file and the copy that the editor changes.

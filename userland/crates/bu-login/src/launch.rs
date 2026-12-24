@@ -81,6 +81,16 @@ pub struct Start<'a> {
     pub args: Vec<OsString>,
     /// What to print once the identity and the directory are the account's.
     pub greet: Option<&'a dyn Fn()>,
+    /// Keep the program from running others. Where the system has no way to
+    /// do that, it does not run.
+    pub noexec: bool,
+    /// Whether /bin/sh runs a file that the system takes for no program, as
+    /// execvp(3) has it.
+    pub shell_scripts: bool,
+    /// What to do when a command on a terminal of its own has ended, with its
+    /// status or the signal that killed it. After a signal this process ends
+    /// the same way.
+    pub ended: Option<&'a dyn Fn(Result<u8, i32>)>,
 }
 
 /// A login environment: the account's values over the variables `keep`
@@ -158,7 +168,25 @@ impl Start<'_> {
             complain(self.name, &[why.as_bytes()]);
             return 1;
         }
-        let error = command.exec();
+        let error = if self.noexec {
+            let words: Vec<&OsStr> = [&self.arg0]
+                .into_iter()
+                .chain(&self.args)
+                .map(OsString::as_os_str)
+                .collect();
+            let env: Vec<_> = self.env.clone().into_iter().collect();
+            bu_sys::privilege::exec_alone(command, &self.file, &words, &env)
+        } else {
+            let error = command.exec();
+            if self.shell_scripts && error.raw_os_error() == Some(bu_sys::errno::ENOEXEC) {
+                // The streams and the session are the command's by now.
+                let mut shell = Command::new("/bin/sh");
+                shell.arg0("sh").arg(&self.file).args(&self.args);
+                shell.env_clear().envs(&self.env).exec()
+            } else {
+                error
+            }
+        };
         let reason = bu_diag::file_error(&error);
         complain(
             self.name,

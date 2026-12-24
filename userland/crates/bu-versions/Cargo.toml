@@ -462,6 +462,7 @@ strip = { path = "../../strip" }
 stty = { path = "../../stty" }
 su = { path = "../../su" }
 sudo = { path = "../../sudo" }
+sudoedit = { path = "../../sudoedit" }
 sulogin = { path = "../../sulogin" }
 sum = { path = "../../sum" }
 swaplabel = { path = "../../swaplabel" }

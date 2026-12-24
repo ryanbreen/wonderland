@@ -105,6 +105,35 @@ pub enum Remember {
     Global,
 }
 
+/// When the lecture comes before the question for a password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lecture {
+    Never,
+    /// Until the caller has given the right password after it.
+    Once,
+    Always,
+}
+
+/// The facilities of syslog(3) that sudoers(5) lists, and their numbers.
+const FACILITIES: &[(&str, u8)] = &[
+    ("user", 1),
+    ("daemon", 3),
+    ("auth", 4),
+    ("authpriv", 10),
+    ("local0", 16),
+    ("local1", 17),
+    ("local2", 18),
+    ("local3", 19),
+    ("local4", 20),
+    ("local5", 21),
+    ("local6", 22),
+    ("local7", 23),
+];
+/// The priorities, whose numbers are their places.
+const PRIORITIES: [&str; 8] = [
+    "emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",
+];
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Defaults {
     pub env_reset: bool,
@@ -132,8 +161,15 @@ pub struct Defaults {
     pub setenv: bool,
     /// Run commands on a pseudoterminal of their own.
     pub use_pty: bool,
+    /// Keep a command from running other commands, without a tag that says so.
+    pub noexec: bool,
+    /// Whether sudoedit refuses files in directories that the caller can write.
+    pub sudoedit_checkdir: bool,
+    /// Whether sudoedit opens files through symbolic links.
+    pub sudoedit_follow: bool,
     pub secure_path: Option<Vec<u8>>,
-    /// The absolute paths that visudo may run.
+    /// The absolute paths of the editors for visudo and sudoedit. The first
+    /// that exists is for callers who name none.
     pub editor: Vec<u8>,
     /// Minutes. At 0 sudo asks each time, and a negative number has no end.
     pub timestamp_timeout: f64,
@@ -155,9 +191,42 @@ pub struct Defaults {
     pub log_year: bool,
     /// The width of the log file's lines. 0 has no end.
     pub loglinelen: usize,
-    /// Accepted for the sudoers files distributions ship. This sudo sends no
-    /// mail; a wrong password goes to the auth log either way.
+    /// Whether the records also say how a command ended.
+    pub log_exit_status: bool,
+    /// The facility for messages to syslogd, if it gets any.
+    pub syslog: Option<u8>,
+    /// The priorities of what is allowed and of what is refused. Without one,
+    /// there is no message.
+    pub syslog_goodpri: Option<u8>,
+    pub syslog_badpri: Option<u8>,
+    /// The length at which a message is split. 0 has no end.
+    pub syslog_maxlen: usize,
+    pub syslog_pid: bool,
+    /// The lowest descriptor that a command does not get.
+    pub closefrom: u32,
+    /// Whether callers may choose that with -C.
+    pub closefrom_override: bool,
+    pub lecture: Lecture,
+    /// The text, in place of the usual one.
+    pub lecture_file: Option<Vec<u8>>,
+    /// Where it is noted who has had the lecture.
+    pub lecture_status_dir: Vec<u8>,
+    /// What is mailed: every call, every command, or calls by those without a
+    /// rule at all, without one for this host, and without one for this
+    /// command, and calls without the right password.
+    pub mail_always: bool,
+    pub mail_all_cmnds: bool,
+    pub mail_no_user: bool,
+    pub mail_no_host: bool,
+    pub mail_no_perms: bool,
     pub mail_badpass: bool,
+    /// The program that takes the mail, and its arguments.
+    pub mailerpath: Option<Vec<u8>>,
+    pub mailerflags: Vec<u8>,
+    pub mailto: Option<Vec<u8>>,
+    /// The caller, unless this names another sender.
+    pub mailfrom: Option<Vec<u8>>,
+    pub mailsub: Vec<u8>,
 }
 
 fn names(list: &[&str]) -> Vec<Vec<u8>> {
@@ -187,8 +256,11 @@ impl Default for Defaults {
             setenv: false,
             // Not tried on Breenix yet.
             use_pty: !cfg!(target_os = "breenix"),
+            noexec: false,
+            sudoedit_checkdir: true,
+            sudoedit_follow: false,
             secure_path: None,
-            editor: b"/bin/vi".to_vec(),
+            editor: b"/usr/bin/editor:/bin/vi".to_vec(),
             timestamp_timeout: 5.0,
             timestamp_type: Remember::Terminal,
             passwd_tries: 3,
@@ -202,7 +274,29 @@ impl Default for Defaults {
             log_host: false,
             log_year: false,
             loglinelen: 80,
+            log_exit_status: false,
+            // authpriv, notice, and alert.
+            syslog: Some(10),
+            syslog_goodpri: Some(5),
+            syslog_badpri: Some(1),
+            syslog_maxlen: 960,
+            syslog_pid: false,
+            closefrom: 3,
+            closefrom_override: false,
+            lecture: Lecture::Never,
+            lecture_file: None,
+            lecture_status_dir: b"/var/lib/sudo/lectured".to_vec(),
+            mail_always: false,
+            mail_all_cmnds: false,
+            mail_no_user: true,
+            mail_no_host: false,
+            mail_no_perms: false,
             mail_badpass: false,
+            mailerpath: Some(b"/usr/sbin/sendmail".to_vec()),
+            mailerflags: b"-t".to_vec(),
+            mailto: Some(b"root".to_vec()),
+            mailfrom: None,
+            mailsub: b"*** SECURITY information for %h ***".to_vec(),
         }
     }
 }
@@ -266,7 +360,18 @@ impl Defaults {
             "env_editor" => Some(&mut self.env_editor),
             "setenv" => Some(&mut self.setenv),
             "use_pty" => Some(&mut self.use_pty),
+            "noexec" => Some(&mut self.noexec),
+            "sudoedit_checkdir" => Some(&mut self.sudoedit_checkdir),
+            "sudoedit_follow" => Some(&mut self.sudoedit_follow),
+            "closefrom_override" => Some(&mut self.closefrom_override),
+            "mail_always" => Some(&mut self.mail_always),
+            "mail_all_cmnds" => Some(&mut self.mail_all_cmnds),
+            "mail_no_user" => Some(&mut self.mail_no_user),
+            "mail_no_host" => Some(&mut self.mail_no_host),
+            "mail_no_perms" => Some(&mut self.mail_no_perms),
             "mail_badpass" => Some(&mut self.mail_badpass),
+            "syslog_pid" => Some(&mut self.syslog_pid),
+            "log_exit_status" => Some(&mut self.log_exit_status),
             "rootpw" => Some(&mut self.rootpw),
             "runaspw" => Some(&mut self.runaspw),
             "targetpw" => Some(&mut self.targetpw),
@@ -343,6 +448,18 @@ impl Defaults {
                 | "listpw"
                 | "verifypw"
                 | "lecture"
+                | "lecture_file"
+                | "lecture_status_dir"
+                | "closefrom"
+                | "syslog"
+                | "syslog_goodpri"
+                | "syslog_badpri"
+                | "syslog_maxlen"
+                | "mailerpath"
+                | "mailerflags"
+                | "mailto"
+                | "mailfrom"
+                | "mailsub"
                 | "passprompt"
                 | "badpass_message"
         ) {
@@ -351,6 +468,9 @@ impl Defaults {
         let value = match (on, value) {
             (true, Some((Operator::Set, value))) => value,
             (true, Some(_)) => return Err(format!("\"{name}\" is not a list")),
+            // These two have a value of their own to go back to.
+            (true, None) if name == "lecture" => b"once".to_vec(),
+            (true, None) if name == "syslog" => b"authpriv".to_vec(),
             (true, None) => return Err(format!("\"{name}\" needs a value")),
             (false, Some(_)) => return Err(format!("\"{name}\" with ! takes no value")),
             (false, None) => match name {
@@ -390,8 +510,42 @@ impl Defaults {
                     self.verifypw = Listing::Never;
                     return Ok(());
                 }
-                // There is no lecture.
-                "lecture" => return Ok(()),
+                "lecture" => {
+                    self.lecture = Lecture::Never;
+                    return Ok(());
+                }
+                "lecture_file" => {
+                    self.lecture_file = None;
+                    return Ok(());
+                }
+                "syslog" => {
+                    self.syslog = None;
+                    return Ok(());
+                }
+                "syslog_goodpri" => {
+                    self.syslog_goodpri = None;
+                    return Ok(());
+                }
+                "syslog_badpri" => {
+                    self.syslog_badpri = None;
+                    return Ok(());
+                }
+                "mailerpath" => {
+                    self.mailerpath = None;
+                    return Ok(());
+                }
+                "mailerflags" => {
+                    self.mailerflags.clear();
+                    return Ok(());
+                }
+                "mailto" => {
+                    self.mailto = None;
+                    return Ok(());
+                }
+                "mailfrom" => {
+                    self.mailfrom = None;
+                    return Ok(());
+                }
                 _ => return Err(format!("\"{name}\" cannot be turned off")),
             },
         };
@@ -426,14 +580,51 @@ impl Defaults {
                 return Err("\"logfile\" needs an absolute path".into());
             }
             "logfile" => self.logfile = Some(value),
-            "loglinelen" => {
+            "loglinelen" | "syslog_maxlen" => {
                 let digits = text.bytes().all(|b| b.is_ascii_digit());
-                self.loglinelen = text
-                    .parse()
-                    .ok()
-                    .filter(|_| digits)
-                    .ok_or("\"loglinelen\" needs a number")?;
+                let number = text.parse().ok().filter(|_| digits);
+                let number = number.ok_or_else(|| format!("\"{name}\" needs a number"))?;
+                if name == "loglinelen" {
+                    self.loglinelen = number
+                } else {
+                    self.syslog_maxlen = number
+                }
             }
+            "closefrom" => {
+                self.closefrom =
+                    descriptor(text).ok_or("\"closefrom\" needs a number of at least 3")?;
+            }
+            "syslog" => {
+                let known = FACILITIES.iter().find(|(own, _)| *own == text);
+                let known = known.ok_or("\"syslog\" needs a facility that sudoers(5) lists")?;
+                self.syslog = Some(known.1);
+            }
+            "syslog_goodpri" | "syslog_badpri" => {
+                let place = PRIORITIES.iter().position(|own| *own == text);
+                if place.is_none() && text != "none" {
+                    return Err(format!("\"{name}\" needs a priority of syslog(3), or none"));
+                }
+                let place = place.map(|place| place as u8);
+                if name == "syslog_goodpri" {
+                    self.syslog_goodpri = place
+                } else {
+                    self.syslog_badpri = place
+                }
+            }
+            "lecture_file" | "lecture_status_dir" | "mailerpath" if !value.starts_with(b"/") => {
+                return Err(format!("\"{name}\" needs an absolute path"));
+            }
+            "lecture_file" => self.lecture_file = Some(value),
+            "lecture_status_dir" => self.lecture_status_dir = value,
+            "mailerpath" => self.mailerpath = Some(value),
+            "mailerflags" => self.mailerflags = value,
+            // Nothing in a header may start another one.
+            "mailto" | "mailfrom" | "mailsub" if value.iter().any(u8::is_ascii_control) => {
+                return Err(format!("\"{name}\" takes no control characters"));
+            }
+            "mailto" => self.mailto = Some(value),
+            "mailfrom" => self.mailfrom = Some(value),
+            "mailsub" => self.mailsub = value,
             "secure_path" | "editor" if !absolute(&value) => {
                 return Err(format!("\"{name}\" needs absolute paths"));
             }
@@ -465,8 +656,14 @@ impl Defaults {
                     self.verifypw = when
                 }
             }
-            "lecture" if text == "never" => {}
-            "lecture" => return Err("a lecture is not supported".into()),
+            "lecture" => {
+                self.lecture = match text {
+                    "never" => Lecture::Never,
+                    "once" => Lecture::Once,
+                    "always" => Lecture::Always,
+                    _ => return Err("\"lecture\" is never, once, or always".into()),
+                }
+            }
             "passprompt" => self.passprompt = Some(value),
             "badpass_message" => self.badpass_message = value,
             _ => {
@@ -482,6 +679,13 @@ impl Defaults {
     pub fn keeps(&self, name: &[u8], value: &[u8]) -> bool {
         listed(self.env_keep.iter().map(Vec::as_slice), name, value)
     }
+}
+
+/// A number for `closefrom` or -C. A command always gets the standard streams.
+pub fn descriptor(text: &str) -> Option<u32> {
+    let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let number = text.parse().ok().filter(|_| digits);
+    number.filter(|number| (3..=i32::MAX as u32).contains(number))
 }
 
 /// Whether one of the patterns, whose only wildcard is `*`, matches the

@@ -1,5 +1,5 @@
 //! What -l prints.
-use bu_sudoers::{Args, Command, Grant, Item, Person, Policy, Runas, Scope, Spec, What, Who};
+use bu_sudoers::{Args, Command, Grant, Item, Person, Policy, Runas, Scope, Spec, Tag, What, Who};
 use std::os::unix::ffi::OsStrExt;
 
 /// The members of a list as text. An alias shows what it stands for.
@@ -54,6 +54,16 @@ fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
                 }
             }
         }
+        What::Edit(files) => {
+            text.extend(b"sudoedit");
+            for file in files.iter().flatten() {
+                text.push(b' ');
+                text.extend(file);
+            }
+            if files.as_ref().is_some_and(Vec::is_empty) {
+                text.extend(b" \"\"");
+            }
+        }
         What::Alias(_) => {}
     }
     out.push(text);
@@ -80,25 +90,13 @@ fn short(spec: &Spec, usual: &[u8], out: &mut Vec<u8>) {
             out.extend(b") ");
             before = None;
         }
-        let tag = |now: Option<bool>, old: Option<bool>, on: &'static str, off: &'static str| {
-            let tag = match now {
-                Some(value) if now != old => [off, on][usize::from(value)],
-                _ => "",
-            };
-            tag.bytes()
-        };
-        out.extend(tag(
-            own.setenv,
-            before.and_then(|b| b.setenv),
-            "SETENV: ",
-            "NOSETENV: ",
-        ));
-        out.extend(tag(
-            own.passwd,
-            before.and_then(|b| b.passwd),
-            "PASSWD: ",
-            "NOPASSWD: ",
-        ));
+        for (tag, on, off, _) in Tag::ALL {
+            let now = own.tags.get(tag);
+            if let Some(value) = now.filter(|_| now != before.and_then(|b| b.tags.get(tag))) {
+                out.extend([off, on][usize::from(value)].bytes());
+                out.extend(b": ");
+            }
+        }
         out.extend(command(own).join(&b", "[..]));
         before = Some(own);
     }
@@ -125,9 +123,7 @@ fn long<'a>(
 ) {
     let mut before: Option<&Command> = None;
     for own in commands {
-        let same = before.is_some_and(|b| {
-            (&b.runas, b.passwd, b.setenv) == (&own.runas, own.passwd, own.setenv)
-        });
+        let same = before.is_some_and(|b| (&b.runas, b.tags) == (&own.runas, own.tags));
         if !same {
             out.extend(b"\nSudoers entry: ");
             out.extend(spec.file.as_os_str().as_bytes());
@@ -144,11 +140,12 @@ fn long<'a>(
                 }
             }
             let mut options = Vec::new();
-            options.extend(own.setenv.map(|on| if on { "setenv" } else { "!setenv" }));
-            options.extend(
-                own.passwd
-                    .map(|on| if on { "authenticate" } else { "!authenticate" }),
-            );
+            let noexec_first = [0, 2, 1].into_iter().chain(3..Tag::ALL.len());
+            for (tag, _, _, name) in noexec_first.map(|at| Tag::ALL[at]) {
+                if let (Some(name), Some(on)) = (name, own.tags.get(tag)) {
+                    options.push(format!("{}{name}", if on { "" } else { "!" }));
+                }
+            }
             if !options.is_empty() {
                 out.extend(format!("    Options: {}\n", options.join(", ")).bytes());
             }

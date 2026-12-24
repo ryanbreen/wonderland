@@ -7,6 +7,7 @@ use super::{
 use std::{
     ffi::{OsStr, OsString},
     fs,
+    net::IpAddr,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     rc::Rc,
@@ -42,6 +43,9 @@ pub enum Host {
     All,
     /// A pattern for the host name.
     Name(Vec<u8>),
+    /// An address of an interface or of its network, or with a mask any
+    /// address in a network.
+    Address(IpAddr, Option<IpAddr>),
     Alias(Alias<Host>),
 }
 
@@ -68,15 +72,81 @@ pub enum What {
     /// A path pattern. One that ends in a slash names each file directly in
     /// that directory.
     Path(Vec<u8>, Args),
+    /// `sudoedit` with one pattern for each file, or without any for every
+    /// file.
+    Edit(Option<Vec<Vec<u8>>>),
     Alias(Alias<What>),
+}
+
+/// What the caller asks sudo to do.
+#[derive(Debug, Clone, Copy)]
+pub enum Task<'a> {
+    /// Run the file with these arguments.
+    Run(&'a Path, &'a [OsString]),
+    /// Edit these files. The names are absolute.
+    Edit(&'a [OsString]),
+}
+
+/// The tags, in the order in which a listing shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tag {
+    Setenv,
+    Intercept,
+    Noexec,
+    Passwd,
+    LogInput,
+    LogOutput,
+    Mail,
+    Follow,
+}
+impl Tag {
+    /// Each tag, the words that turn it on and off, and the name that `-ll`
+    /// shows, if it shows one.
+    pub const ALL: [(Self, &'static str, &'static str, Option<&'static str>); 8] = [
+        (Self::Setenv, "SETENV", "NOSETENV", Some("setenv")),
+        (
+            Self::Intercept,
+            "INTERCEPT",
+            "NOINTERCEPT",
+            Some("intercept"),
+        ),
+        (Self::Noexec, "NOEXEC", "EXEC", Some("noexec")),
+        (Self::Passwd, "PASSWD", "NOPASSWD", Some("authenticate")),
+        (
+            Self::LogInput,
+            "LOG_INPUT",
+            "NOLOG_INPUT",
+            Some("log_input"),
+        ),
+        (
+            Self::LogOutput,
+            "LOG_OUTPUT",
+            "NOLOG_OUTPUT",
+            Some("log_output"),
+        ),
+        (Self::Mail, "MAIL", "NOMAIL", None),
+        (Self::Follow, "FOLLOW", "NOFOLLOW", None),
+    ];
+}
+
+/// What the tags of a command say. One that no tag mentions is left to the
+/// settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tags([Option<bool>; Tag::ALL.len()]);
+impl Tags {
+    pub fn get(&self, tag: Tag) -> Option<bool> {
+        self.0[tag as usize]
+    }
+    pub(crate) fn set(&mut self, tag: Tag, on: bool) {
+        self.0[tag as usize] = Some(on);
+    }
 }
 
 /// One command of a rule, with the runas list and the tags it inherits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub runas: Option<Rc<Runas>>,
-    pub passwd: Option<bool>,
-    pub setenv: Option<bool>,
+    pub tags: Tags,
     pub negated: bool,
     pub what: What,
 }
@@ -97,6 +167,11 @@ pub struct Policy {
     pub specs: Vec<Spec>,
     /// The name of this host, which host lists are matched with.
     pub host: Vec<u8>,
+    /// The addresses and the network masks of this host's interfaces, for
+    /// host lists that have addresses.
+    pub networks: Vec<(IpAddr, IpAddr)>,
+    /// Whether a host list has an address.
+    pub addressed: bool,
     /// Each alias that nothing uses. It is no error.
     pub unused: Vec<Error>,
     /// The files read, in order.
@@ -136,13 +211,35 @@ pub struct Grant<'a> {
 
 impl Grant<'_> {
     pub fn needs_password(&self, defaults: &Defaults) -> bool {
-        self.command.passwd.unwrap_or(defaults.authenticate)
+        self.tag(Tag::Passwd).unwrap_or(defaults.authenticate)
+    }
+    fn tag(&self, tag: Tag) -> Option<bool> {
+        self.command.tags.get(tag)
+    }
+    /// Whether the command may not run other commands.
+    pub fn noexec(&self, defaults: &Defaults) -> bool {
+        self.tag(Tag::Noexec).unwrap_or(defaults.noexec)
+    }
+    /// Take the tag for mail into the settings.
+    pub fn mail(&self, defaults: &mut Defaults) {
+        match self.tag(Tag::Mail) {
+            Some(true) => defaults.mail_all_cmnds = true,
+            Some(false) => {
+                defaults.mail_always = false;
+                defaults.mail_all_cmnds = false;
+                defaults.mail_no_perms = false;
+            }
+            None => {}
+        }
+    }
+    /// Whether sudoedit may open a file through a symbolic link.
+    pub fn follow(&self, defaults: &Defaults) -> bool {
+        self.tag(Tag::Follow).unwrap_or(defaults.sudoedit_follow)
     }
     /// Whether the caller may choose environment variables. An
     /// unrestricted command allows it unless a tag says otherwise.
     pub fn setenv(&self, defaults: &Defaults) -> bool {
-        self.command
-            .setenv
+        self.tag(Tag::Setenv)
             .unwrap_or(defaults.setenv || self.command.what == What::All)
     }
 }
@@ -181,12 +278,34 @@ impl Who {
     }
 }
 
+/// The bits of an address that a mask keeps. Without a mask of the same family
+/// there are none.
+fn masked(address: IpAddr, mask: IpAddr) -> Option<IpAddr> {
+    match (address, mask) {
+        (IpAddr::V4(address), IpAddr::V4(mask)) => Some((address & mask).into()),
+        (IpAddr::V6(address), IpAddr::V6(mask)) => Some((address & mask).into()),
+        _ => None,
+    }
+}
+
 impl Host {
     /// A name without a dot is compared with the host name up to its first dot.
-    fn covers(&self, host: &[u8]) -> Option<bool> {
+    fn covers(&self, policy: &Policy) -> Option<bool> {
         hit(match self {
             Self::All => true,
+            Self::Address(wanted, None) => {
+                let mut own = policy.networks.iter();
+                own.any(|(address, mask)| {
+                    address == wanted || masked(*address, *mask) == Some(*wanted)
+                })
+            }
+            Self::Address(wanted, Some(mask)) => {
+                let wanted = masked(*wanted, *mask);
+                let mut own = policy.networks.iter();
+                own.any(|(address, _)| wanted.is_some() && masked(*address, *mask) == wanted)
+            }
             Self::Name(pattern) => {
+                let host = &policy.host[..];
                 let short = host.split(|&b| b == b'.').next().unwrap_or_default();
                 let host = if pattern.contains(&b'.') { host } else { short };
                 bu_walk::matches_bytes(
@@ -195,7 +314,7 @@ impl Host {
                     false,
                 )
             }
-            Self::Alias(alias) => return last(&alias.members, &|own| own.covers(host)),
+            Self::Alias(alias) => return last(&alias.members, &|own| own.covers(policy)),
         })
     }
 }
@@ -227,11 +346,18 @@ impl Command {
 }
 
 impl What {
-    fn covers(&self, path: &Path, args: &[OsString]) -> Option<bool> {
-        let (pattern, wanted) = match self {
-            Self::All => return Some(true),
-            Self::Alias(alias) => return last(&alias.members, &|what| what.covers(path, args)),
-            Self::Path(pattern, wanted) => (pattern, wanted),
+    fn covers(&self, task: Task) -> Option<bool> {
+        let (pattern, wanted, path, args) = match (self, task) {
+            (Self::All, _) => return Some(true),
+            (Self::Alias(alias), _) => return last(&alias.members, &|what| what.covers(task)),
+            (Self::Edit(None), Task::Edit(_)) => return Some(true),
+            (Self::Edit(Some(patterns)), Task::Edit(files)) => {
+                let mut pairs = patterns.iter().zip(files);
+                return hit(patterns.len() == files.len()
+                    && pairs.all(|(pattern, file)| file_like(pattern, file.as_bytes())));
+            }
+            (Self::Edit(_), Task::Run(..)) | (Self::Path(..), Task::Edit(_)) => return None,
+            (Self::Path(pattern, wanted), Task::Run(path, args)) => (pattern, wanted, path, args),
         };
         let joined = || {
             let words: Vec<_> = args.iter().map(|arg| arg.as_bytes()).collect();
@@ -248,7 +374,7 @@ impl What {
     fn everything(&self) -> Option<bool> {
         match self {
             Self::All => Some(true),
-            Self::Path(..) => None,
+            Self::Path(..) | Self::Edit(_) => None,
             Self::Alias(alias) => last(&alias.members, &Self::everything),
         }
     }
@@ -295,13 +421,33 @@ fn path_like(pattern: &[u8], path: &[u8]) -> bool {
             })
 }
 
+/// Match a file that sudoedit is to open. The name counts as it was typed. A
+/// wildcard covers neither a slash nor the names `.` and `..`, and no part that
+/// is empty, so that a pattern does not reach another directory.
+fn file_like(pattern: &[u8], file: &[u8]) -> bool {
+    let parts = |text: &[u8]| text.split(|&b| b == b'/').count();
+    let mut pairs = pattern
+        .split(|&b| b == b'/')
+        .zip(file.split(|&b| b == b'/'));
+    parts(pattern) == parts(file)
+        && pairs.all(|(want, have)| match have {
+            b"" | b"." | b".." => want == have,
+            _ => bu_walk::matches_bytes(want, have, false),
+        })
+}
+
 impl Policy {
     /// The rules for this caller on this host, in order.
     pub fn entries<'a>(&'a self, caller: &'a Person) -> impl Iterator<Item = &'a Spec> {
         self.specs.iter().filter(|spec| {
             last(&spec.users, &|who| who.covers(caller)) == Some(true)
-                && last(&spec.hosts, &|host| host.covers(&self.host)) == Some(true)
+                && last(&spec.hosts, &|host| host.covers(self)) == Some(true)
         })
+    }
+    /// Whether a rule names this caller, on whatever host.
+    pub fn knows(&self, caller: &Person) -> bool {
+        let mut users = self.specs.iter().map(|spec| &spec.users);
+        users.any(|users| last(users, &|who| who.covers(caller)) == Some(true))
     }
 
     /// Whether an entry holds before the command is known. Those for one user
@@ -312,7 +458,7 @@ impl Policy {
         };
         let answer = match &entry.scope {
             Scope::All => Some(true),
-            Scope::Host(hosts) => last(hosts, &|host| host.covers(&self.host)),
+            Scope::Host(hosts) => last(hosts, &|host| host.covers(self)),
             Scope::User(users) => covers(users, people.map(|people| people.0)),
             Scope::Runas(users) => covers(users, people.map(|people| people.1)),
             Scope::Command(_) => None,
@@ -327,9 +473,9 @@ impl Policy {
         defaults
     }
     /// Add the settings for one command, which come after all the others.
-    pub fn command_defaults(&self, defaults: &mut Defaults, path: &Path, args: &[OsString]) {
+    pub fn command_defaults(&self, defaults: &mut Defaults, task: Task) {
         defaults.take(self.settings.iter().filter(|entry| match &entry.scope {
-            Scope::Command(list) => last(list, &|what| what.covers(path, args)) == Some(true),
+            Scope::Command(list) => last(list, &|what| what.covers(task)) == Some(true),
             _ => false,
         }));
     }
@@ -345,20 +491,20 @@ impl Policy {
     }
 
     /// Of the rules that match, the last one decides.
-    pub fn decide<'a>(
-        &'a self,
-        wish: &Wish<'a>,
-        path: &Path,
-        args: &[OsString],
-    ) -> Option<Grant<'a>> {
+    pub fn decide<'a>(&'a self, wish: &Wish<'a>, task: Task) -> Option<Grant<'a>> {
+        let (grant, allowed) = self.last_match(wish, task)?;
+        Some(grant).filter(|_| allowed)
+    }
+    /// The last rule that matches, and whether it allows the call.
+    pub fn last_match<'a>(&'a self, wish: &Wish<'a>, task: Task) -> Option<(Grant<'a>, bool)> {
         let mut found = None;
         for spec in self.entries(wish.caller) {
             for command in &spec.commands {
                 if !command.allows_target(wish) {
                     continue;
                 }
-                if let Some(yes) = command.what.covers(path, args) {
-                    found = Some(Grant { spec, command }).filter(|_| yes != command.negated);
+                if let Some(yes) = command.what.covers(task) {
+                    found = Some((Grant { spec, command }, yes != command.negated));
                 }
             }
         }

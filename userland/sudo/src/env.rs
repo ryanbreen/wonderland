@@ -199,7 +199,7 @@ mod tests {
     }
     fn run(args: &[&str], free: bool, edit: impl FnOnce(&mut Defaults)) -> Result<String, String> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        let request = request::parse(&args).unwrap();
+        let request = request::parse(&args, false).unwrap();
         let mut defaults = Defaults {
             secure_path: Some(b"/secure".to_vec()),
             ..Defaults::default()
