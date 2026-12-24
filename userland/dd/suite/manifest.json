@@ -141,6 +141,8 @@
     {"id": "sparse-notrunc", "tree": ["b"], "argv": ["if=a", "of=b", "bs=2", "conv=sparse,notrunc", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "sparse-notrunc", "source": "gnu"},
     {"id": "statuses", "argv": ["if=a", "status=noxfer,none"], "env": {"LC_ALL": "C"}, "fixture": "statuses", "source": "gnu"},
     {"id": "partial-read", "argv": ["bs=8", "count=3", "status=noxfer"], "steps": [{"send": "ab\r"}, {"wait": "ab", "row": 2, "col": 1}, {"send": "cd\r"}, {"wait": "cd", "row": 4, "col": 1}, {"send": "ef\r"}, {"exit": true}], "env": {}, "source": "gnu"},
-    {"id": "interrupt-copy", "argv": ["bs=8", "status=noxfer"], "steps": [{"send": "ab\r"}, {"wait": "ab", "row": 2, "col": 1}, {"signal": 2}, {"exit": true}], "env": {}, "source": "gnu"}
+    {"id": "interrupt-copy", "argv": ["bs=8", "status=noxfer"], "steps": [{"send": "ab\r"}, {"wait": "ab", "row": 2, "col": 1}, {"signal": 2}, {"exit": true}], "env": {}, "source": "gnu"},
+    {"id": "seek-cuts", "tree": ["b"], "argv": ["if=a", "of=b", "bs=4", "seek=1", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "seek-cuts", "source": "gnu"},
+    {"id": "existing-output", "tree": ["b"], "argv": ["if=a", "of=b", "conv=excl", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "existing-output", "source": "gnu"}
   ]
 }

@@ -7,6 +7,9 @@ passwd \- Change a password or inspect its status
 Ordinary callers must verify their existing password. Administrative updates require root. An ordinary user's new password has 8 to 1024 bytes. Root may set any password of 1 to 1024 bytes.
 .PP
 The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, passwd asks up to two more times.
+.PP
+The new password is stored with the method SHA512 ($6$), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. passwd(5) says which hashes the builds check. passwd says so when it cannot check one.
+.PP
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP

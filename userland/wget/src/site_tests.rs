@@ -968,7 +968,7 @@ fn a_redirect_to_ftp_keeps_the_first_name() {
     });
     let dir = format!("-P{}", site.origin);
     let url = format!("http://{}/note", site.origin);
-    assert_eq!(wget(&["-qt1", "-T4", &dir, &url]), 0);
+    assert_eq!(wget(&["-qt1", "-T4", "-A*.txt", &dir, &url]), 0);
     assert_eq!(site.read("note"), "body\n");
     assert!(!site.dir().join(".profile").exists());
     server.join().unwrap();

@@ -1,13 +1,28 @@
 //! The local file for a URL. Nothing here follows a symbolic link, and
 //! nothing on disk changes before there is something to write.
 use super::*;
-use std::collections::HashMap;
+use std::{collections::HashMap, os::unix::fs::PermissionsExt};
+
+#[cfg(not(target_os = "breenix"))]
+use bu_sys::xattr::set as set_attribute;
+/// bu-sys sets no attributes on Breenix yet.
+#[cfg(target_os = "breenix")]
+fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
 
 pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
     Entry {
         parent: parent.as_ref(),
         name: Path::new(name),
     }
+}
+/// Whether the name is that of a directory or of a link to one.
+fn folder(parent: &Option<File>, name: &OsStr) -> bool {
+    let entry = entry(parent, name);
+    entry.status().is_ok_and(|about| {
+        about.is_dir() || about.is_symlink() && entry.open_component(true).is_ok()
+    })
 }
 fn identity(file: &File) -> Result<(u64, u64)> {
     let meta = file.metadata()?;
@@ -308,7 +323,7 @@ impl Target {
         }
         self.parent = parent;
         self.ready = true;
-        if opt.adjust && url.scheme != Scheme::Ftp && !self.exists() {
+        if opt.adjust && !url.scheme.is_ftp() && !self.exists() {
             // An earlier run learned the type of the file.
             for suffix in [".html", ".css"] {
                 let mut name = self.name.clone();
@@ -326,7 +341,7 @@ impl Target {
     /// Find the file that the download continues, compares, or replaces.
     fn locate(&mut self, job: &Job, url: &Url) -> Result<()> {
         let opt = job.opt;
-        let shares = opt.walks() && opt.tree() && url.scheme != Scheme::Ftp;
+        let shares = opt.walks() && opt.tree() && !url.scheme.is_ftp();
         let numbers = !opt.replaces() && !opt.no_clobber && opt.backups == 0;
         if !self.suffix.is_empty() && numbers && self.exists() {
             // The number comes before the suffix.
@@ -422,9 +437,11 @@ impl Target {
         let about = entry(&self.parent, &self.name).status();
         self.ready && about.is_ok_and(|about| about.is_symlink())
     }
-    /// Whether there is a file of this name.
+    /// Whether there is a file of this name. A directory is none.
     pub fn exists(&self) -> bool {
-        self.ready && entry(&self.parent, &self.name).status().is_ok()
+        self.ready
+            && entry(&self.parent, &self.name).status().is_ok()
+            && !folder(&self.parent, &self.name)
     }
     /// The file, to read it.
     pub fn read(&self) -> Result<File> {
@@ -559,7 +576,7 @@ impl Target {
                 }
                 let mut opened = dir.open_component(false);
                 let file = |e: &io::Error| e.kind() == io::ErrorKind::NotADirectory;
-                if opt.walks() && url.scheme != Scheme::Ftp && opened.as_ref().is_err_and(file) {
+                if opt.walks() && !url.scheme.is_ftp() && opened.as_ref().is_err_and(file) {
                     let moved = job.kept.make_room(&parent, name);
                     opened = moved.and_then(|()| dir.open_component(false));
                 }
@@ -607,8 +624,10 @@ impl Target {
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let about = entry(&self.parent, &own).status()?;
-                    if about.st_mode & 0o170_000 == 0o040_000 {
+                    if folder(&self.parent, &own) {
+                        if !temporary {
+                            self.name = own;
+                        }
                         return Err(io::Error::from_raw_os_error(EISDIR));
                     }
                     if (opt.replaces() || self.fixed) && !temporary {
@@ -621,8 +640,17 @@ impl Target {
         Ok(())
     }
     /// Move the file with this name, and those with a number after it, one
-    /// number up.
+    /// number up. When a directory would have to move or to make room, nothing
+    /// does.
     fn rotate(&self, name: &OsStr, count: u64) -> Result<()> {
+        let there = |index| {
+            let name = numbered(name, index);
+            entry(&self.parent, &name).status().is_ok()
+        };
+        let folder = |index| folder(&self.parent, &numbered(name, index));
+        if (0..count).any(|index| there(index) && (folder(index) || folder(index + 1))) {
+            return Err(io::Error::from_raw_os_error(EISDIR));
+        }
         for index in (0..count).rev() {
             let (old, new) = (numbered(name, index), numbered(name, index + 1));
             match entry(&self.parent, &old).rename(&entry(&self.parent, &new)) {
@@ -635,12 +663,15 @@ impl Target {
     /// Get the file ready, from `offset` on if `append` is set. An error is
     /// told here.
     pub fn open(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
+        let result = self.begin(job, url, append);
+        result.map_err(|e| self.unwritable(job.opt, &e))
+    }
+    /// The same, for a caller that has the last word about an error.
+    pub fn begin(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         let opt = job.opt;
-        let result = self.prepare(job, url, append);
-        result.map_err(|e| {
-            let (name, reason) = (self.shown(opt), bu_inet::reason(&e));
+        self.prepare(job, url, append).inspect_err(|e| {
+            let (name, reason) = (self.shown(opt), bu_inet::reason(e));
             opt.note(format_args!("{name}: {reason}\n"));
-            self.unwritable(opt, &e)
         })
     }
     /// Say that a write failed.
@@ -731,11 +762,47 @@ impl Target {
             None => Box::new(io::sink()),
         }
     }
+    /// The file that has what came, or that of -O.
+    fn filled<'a>(&'a self, job: &'a Job) -> Option<&'a File> {
+        let output = job.output.as_ref().filter(|_| self.single);
+        output.or(self.file.as_ref())
+    }
+    /// Give the file the permissions that it has on the server.
+    pub fn permit(&self, job: &Job, mode: u32) -> Result<()> {
+        match self.filled(job) {
+            Some(file) if file.metadata()?.is_file() => {
+                file.set_permissions(std::fs::Permissions::from_mode(mode))
+            }
+            _ => Ok(()),
+        }
+    }
+    /// --xattr: write where the file came from into its attributes, with the
+    /// URL that led there if it is another one.
+    pub fn describe(&self, job: &Job, url: &Url, start: Option<String>) {
+        let Some(file) = self.filled(job) else {
+            return;
+        };
+        let mut last = url.clone();
+        last.login = None;
+        let facts = [
+            ("user.xdg.origin.url", Some(show(&last))),
+            ("user.xdg.referrer.url", start),
+        ];
+        for (name, value) in facts {
+            let Some(value) = value else { continue };
+            let set = set_attribute(file, name.as_bytes(), value.as_bytes());
+            // Not every file system has them, and that is no news.
+            if set.is_err() && cfg!(target_os = "breenix") {
+                let place = self.shown(job.opt);
+                job.opt
+                    .note(format_args!("{place}: cannot set the attribute {name}\n"));
+            }
+        }
+    }
     /// Give the file the time that the server has for it. Only its owner can, and
     /// the file is complete without it.
     pub fn stamp(&self, job: &Job, time: Option<SystemTime>) {
-        let output = job.output.as_ref().filter(|_| self.single);
-        let file = output.or(self.file.as_ref());
+        let file = self.filled(job);
         let (Some(file), Some(time)) = (file, time.filter(|_| !job.opt.no_times)) else {
             return;
         };

@@ -9,6 +9,7 @@ mod ask;
 mod convert;
 mod ftp;
 mod hsts;
+mod letters;
 mod line;
 mod links;
 mod log;
@@ -280,7 +281,7 @@ impl<'a> Job<'a> {
     /// neither does FTP on the same host, which would log in with it.
     fn bare(&self, mut url: Url) -> Url {
         let same = |typed: &&Url| {
-            typed.host == url.host && (url.scheme != Scheme::Ftp || typed.allows(&url, false))
+            typed.host == url.host && (!url.scheme.is_ftp() || typed.allows(&url, false))
         };
         if let Some(typed) = self.typed.as_ref().filter(same) {
             url.login.clone_from(&typed.login);
@@ -290,6 +291,7 @@ impl<'a> Job<'a> {
     /// Get what a URL of the user leads to. The error ends the run.
     fn fetch(&mut self, raw: &[u8]) -> Result<()> {
         let opt = self.opt;
+        let raw = &letters::Letters::local(opt).text(raw);
         let mut url = match web::address(raw, opt) {
             Ok(url) => url,
             Err(text) => {
@@ -313,8 +315,8 @@ impl<'a> Job<'a> {
         let opt = self.opt;
         opt.ask(Some(&url).filter(|_| own));
         self.kept = target::Kept::default();
-        let proxied = url.scheme == Scheme::Ftp && opt.proxy(&url).is_ok_and(|p| p.is_some());
-        let result = if url.scheme == Scheme::Ftp && !proxied {
+        let proxied = url.scheme.is_ftp() && opt.proxy(&url).is_ok_and(|p| p.is_some());
+        let result = if url.scheme.is_ftp() && !proxied {
             ftp::fetch(self, &url, own)
         } else {
             self.welcome(&url, own).and_then(|()| {
@@ -333,7 +335,7 @@ impl<'a> Job<'a> {
     }
     fn walk(&mut self, root: Url) {
         let mut walk = spider::Walk::new(root);
-        while let Some((url, page, depth)) = walk.next() {
+        while let Some((url, page, depth)) = walk.next(self.opt) {
             if self.over() {
                 return;
             }
@@ -351,7 +353,7 @@ impl<'a> Job<'a> {
         depth: usize,
     ) -> Result<()> {
         let opt = self.opt;
-        if url.scheme == Scheme::Ftp && opt.proxy(url)?.is_none() {
+        if url.scheme.is_ftp() && opt.proxy(url)?.is_none() {
             return ftp::linked(self, url);
         }
         let want = web::Want {
@@ -435,19 +437,23 @@ impl<'a> Job<'a> {
         let mut place = shown.to_string();
         let mut html = opt.html;
         let base = opt.base.as_ref();
-        let mut start = base.and_then(|base| web::address(base.as_bytes(), opt).ok());
-        let known = [&b"http://"[..], b"https://", b"ftp://"];
+        let mut letters = letters::Letters::local(opt);
+        let base = base.map(|base| letters.text(base.as_bytes()));
+        let mut start = base.and_then(|base| web::address(&base, opt).ok());
+        let known = [&b"http://"[..], b"https://", b"ftp://", b"ftps://"];
         let remote = known.iter().any(|start| name.as_bytes().starts_with(start));
+        let whole = letters.text(name.as_bytes());
         // A server that gives the list does not get to say who hears of a login.
-        let from = remote.then(|| web::address(name.as_bytes(), opt).ok());
+        let from = remote.then(|| web::address(&whole, opt).ok());
         let from = from.flatten();
         let text = if name == "-" {
             let mut text = Vec::new();
             io::stdin().lock().read_to_end(&mut text).map(|_| text)
         } else if remote {
-            let got = self.remote(name.as_bytes());
+            let got = self.remote(&whole);
             got.map_or(Ok(Vec::new()), |got| {
                 html |= got.html;
+                letters = got.letters;
                 if opt.base.is_none() {
                     start = Some(got.url.clone());
                 }
@@ -467,30 +473,32 @@ impl<'a> Job<'a> {
         let mut found: Vec<Url> = Vec::new();
         if html {
             let mut links = links::Links::page(opt.strict_comments);
+            links.letters = letters;
             let _ = links.write_all(&text);
             links.finish();
             let own = links.base.as_deref().map(|own| match &start {
-                Some(start) => web::resolve(start, own).ok(),
+                Some(start) => web::resolve(start, own, opt).ok(),
                 None => web::address(own, opt).ok(),
             });
             let start = own.unwrap_or(start);
             // A page can lead to more than files, so what is no URL is no error.
             for link in &links.found {
                 match &start {
-                    Some(start) => found.extend(web::resolve(start, link).ok()),
+                    Some(start) => found.extend(web::resolve(start, link, opt).ok()),
                     None => found.extend(web::address(link, opt).ok()),
                 }
             }
         } else {
             let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
             for line in lines.filter(|line| !line.is_empty()) {
+                let line = letters.text(line);
                 let whole = start
                     .as_ref()
-                    .and_then(|start| web::resolve(start, line).ok());
-                match whole.map_or_else(|| web::address(line, opt), Ok) {
+                    .and_then(|start| web::resolve(start, &line, opt).ok());
+                match whole.map_or_else(|| web::address(&line, opt), Ok) {
                     Ok(url) => found.push(url),
                     Err(text) => {
-                        let url = masked(line);
+                        let url = masked(&line);
                         opt.note(format_args!("{place}: Invalid URL {url}: {text}\n"));
                         self.note(1);
                     }
@@ -563,17 +571,15 @@ impl<'a> Job<'a> {
                 }
             }
         }
-        if opt.output.is_some() && (opt.walks() || opt.converts()) {
-            use std::os::fd::AsFd;
-            let metadata = match (&self.output, &opt.output) {
-                (Some(file), _) => Some(file.metadata()?),
-                (None, Some(name)) if name != "-" => std::fs::metadata(name).ok(),
-                _ => {
-                    let stdout = io::stdout().as_fd().try_clone_to_owned()?;
-                    Some(File::from(stdout).metadata()?)
-                }
+        let reads = opt.recursive || opt.converts();
+        if let Some(name) = opt.output.as_ref().filter(|_| reads) {
+            // Standard output is no such file, wherever it goes.
+            let regular = match &self.output {
+                _ if name == "-" => false,
+                Some(file) => file.metadata()?.is_file(),
+                None => std::fs::metadata(name).map_or(true, |about| about.is_file()),
             };
-            if metadata.is_some_and(|about| !about.is_file()) {
+            if !regular {
                 eprintln!(
                     "-k or -r can be used together with -O only if outputting to a regular file."
                 );
@@ -681,6 +687,7 @@ fn scheme(url: &Url) -> &'static str {
         Scheme::Http => "http",
         Scheme::Https => "https",
         Scheme::Ftp => "ftp",
+        Scheme::Ftps => "ftps",
     }
 }
 /// The port that a URL of this kind leaves out.
@@ -688,7 +695,7 @@ fn standard(scheme: Scheme) -> u16 {
     match scheme {
         Scheme::Http => 80,
         Scheme::Https => 443,
-        Scheme::Ftp => 21,
+        Scheme::Ftp | Scheme::Ftps => 21,
     }
 }
 /// The host, with a port unless it is the usual one.
@@ -805,6 +812,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if warc::begin(&mut opt).is_err() {
         return ExitCode::FAILURE;
     }
+    opt.trace(format_args!(
+        "DEBUG output created by Wget {} on {}.\n\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    ));
     let mut job = Job::new(&opt);
     if let Err(e) = job.run(urls) {
         job.fail(&e)

@@ -37,10 +37,46 @@ does not start with a hyphen, and it is not a number. Commands also use and
 edit the accounts that have other names, except a name that starts with a
 hyphen or a plus sign.
 .SH PASSWORDS
-The second field of /etc/shadow holds a password hash. The commands here make
-and check the method SHA512 ($6$). A hash of another method, such as the
-yescrypt ($y$) that Debian uses, stays as it is when another account or another
-field changes, but no password matches it here until the password is set again.
+The second field of /etc/shadow holds a password hash, and that of /etc/gshadow
+the hash of a group's password. passwd, gpasswd, chpasswd, chgpasswd, newusers,
+and su and login for an expired password write the method SHA512 ($6$), whatever
+ENCRYPT_METHOD in /etc/login.defs says. A hash of another method stays as it is
+when another account or another field changes.
+.PP
+chfn, chsh, login, newgrp, passwd, sg, su, sudo, sudoedit, sulogin, and vlock
+check a typed password. They check SHA512 with their own code everywhere. SHA256
+($5$) too, though off Linux only chfn, chsh, newgrp, passwd, and sg take it.
+The salt of such a hash can have letters, digits, dots, and slashes, as passwd
+makes it. A hash with another character in its salt counts as damaged.
+.PP
+For every other method that crypt(5) names, such as the yescrypt ($y$) that
+Debian's passwd writes, bcrypt, or MD5, they ask the system's libcrypt on Linux,
+through crypt_r(3), as Debian's own commands do. Which hashes match is then up to
+that library: the BSDI form of DES matches here, though Debian's su refuses it.
+This depends on the build:
+.TP
+.B Linux, not static
+A build for the GNU C library loads libcrypt.so.2, or libcrypt.so.1, from the
+directories of the system's dynamic linker while it runs. No package is needed to
+build it. Without the library, or without the method in
+it, the password is refused.
+.TP
+.B Linux, static
+A static build, such as each one for the musl targets, cannot load the library.
+It refuses the password.
+.TP
+.B Breenix, FreeBSD, and macOS
+The password is refused.
+.PP
+Set\-user\-ID commands ignore LD_LIBRARY_PATH, as the dynamic linker does for
+them. In any other command, the library is not loaded while LD_LIBRARY_PATH is
+set, even to nothing, and the password is refused.
+.PP
+A field that is empty, that starts with ! or *, or that holds a damaged hash
+matches no password. A hash that is too short, too long, or has a character that
+its method does not use is known to be damaged. sulogin does not ask for the
+password then, and vlock does not lock unless it can check another one. A
+character that was changed to another one that the method uses is not noticed.
 .SH EDITS
 The commands that change accounts write back every other line as it was,
 also a line that is no record. The new files keep the owner, the group, and the

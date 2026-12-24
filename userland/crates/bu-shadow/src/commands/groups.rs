@@ -160,8 +160,9 @@ pub(super) fn enter(a: &Args, uid: u32, sg: Option<(&OsStr, Option<&[u8]>)>) -> 
         || protected.is_some_and(|s| members(&s[2]).any(|m| m == user[0]));
     let hash = protected.map_or(&[][..], |s| s[1].as_slice());
     let empty = db.passwords[lookup(&db.passwords, &user[0])?][1].is_empty();
-    if uid != 0 && (!member || empty && hash.starts_with(b"$")) {
-        if !hash.starts_with(b"$") {
+    let secured = bu_crypt::is_hash(hash);
+    if uid != 0 && (!member || empty && secured) {
+        if !secured {
             return Err("group access denied".into());
         }
         passwords::verify(hash, &passwords::prompt("Password: ")?)?;

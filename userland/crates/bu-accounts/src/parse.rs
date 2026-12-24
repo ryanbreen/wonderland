@@ -181,15 +181,6 @@ impl<'a> Shadow<'a> {
             _ => PasswordAge::ChangeRequired,
         }
     }
-    pub fn password_allowed(&self, today: u32) -> bool {
-        let hash = self.fields[1];
-        !self.expired(today)
-            && valid_hash(hash)
-            && self
-                .last_change
-                .zip(self.maximum)
-                .is_none_or(|(last, max)| today <= last.saturating_add(max))
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,30 +190,6 @@ pub enum PasswordAge {
     ChangeRequired,
     /// The grace period after the maximum age has passed as well.
     Inactive,
-}
-
-/// A whole SHA-512-crypt hash, the one method that a login can check.
-fn valid_hash(hash: &[u8]) -> bool {
-    let Some(mut body) = hash.strip_prefix(b"$6$") else {
-        return false;
-    };
-    if let Some(rest) = body.strip_prefix(b"rounds=") {
-        let Some(end) = rest.iter().position(|b| *b == b'$') else {
-            return false;
-        };
-        if !id(&rest[..end]).is_some_and(|n| (1000..=999_999_999).contains(&n)) {
-            return false;
-        }
-        body = &rest[end + 1..];
-    }
-    let Some(end) = body.iter().position(|b| *b == b'$') else {
-        return false;
-    };
-    let alphabet = |b: &u8| b.is_ascii_alphanumeric() || b"./".contains(b);
-    (1..=16).contains(&end)
-        && body[..end].iter().all(alphabet)
-        && body[end + 1..].len() == 86
-        && body[end + 1..].iter().all(alphabet)
 }
 
 #[cfg(test)]
@@ -257,25 +224,14 @@ mod tests {
         let locked = Shadow::parse(b"ok:!:10:0:99999:7::20:").unwrap();
         assert!(!locked.expired(20));
         assert!(locked.expired(21));
-        assert!(!locked.password_allowed(15));
         assert!(Shadow::parse(b"ok::10:0:99999:7:::").is_some());
         assert!(Shadow::parse(b"ok:!:10:0:x:7:::").is_none());
     }
     #[test]
-    fn a_hash_of_any_method_is_a_record_and_only_sha512_is_checked() {
-        let whole = [b"$6$salt$".as_slice(), &[b'a'; 86]].concat();
-        for (hash, usable) in [
-            (&whole[..], true),
-            (b"$6$broken", false),
-            (b"$y$j9T$salt$hash", false),
-            (b"$5$salt$hash", false),
-            (b"*LK*", false),
-            (b"", false),
-        ] {
-            let line = [b"ok:", hash, b":10:0:99999:7:::"].concat();
-            let entry = Shadow::parse(&line).unwrap();
-            assert_eq!(entry.fields[1], hash);
-            assert_eq!(entry.password_allowed(15), usable);
+    fn a_password_field_can_hold_anything() {
+        for field in [&b"$6$salt$hash"[..], b"$y$j9T$salt$hash", b"*LK*", b"!", b""] {
+            let line = [b"ok:", field, b":10:0:99999:7:::"].concat();
+            assert_eq!(Shadow::parse(&line).unwrap().fields[1], field);
         }
     }
     #[test]

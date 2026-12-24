@@ -6208,6 +6208,7 @@ name = "sudo"
 version = "0.1.1"
 dependencies = [
  "bu-accounts",
+ "bu-crypt",
  "bu-diag",
  "bu-login",
  "bu-opt",
@@ -7047,6 +7048,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-inet",
+ "bu-locale",
  "bu-pcre",
  "bu-quote",
  "bu-regex",

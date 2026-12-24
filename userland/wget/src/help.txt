@@ -1,5 +1,5 @@
 Usage: wget [OPTION]... [URL]...
-Retrieve files over HTTP, HTTPS, or FTP.
+Retrieve files over HTTP, HTTPS, FTP, or FTPS.
 
 Starting and messages:
   -b, --background             go on without the terminal
@@ -7,6 +7,7 @@ Starting and messages:
       --config=FILE            read FILE in place of ~/.wgetrc
       --no-config              read no settings file
   -o, --output-file=FILE       write messages to FILE (-a to append)
+  -d, --debug                  also write requests, replies, and decisions
   -q, --quiet                  silence progress and diagnostics
   -nv, --no-verbose            print one line for each file
       --progress=TYPE          show dots or a bar (dot:mega, bar:force)
@@ -39,6 +40,9 @@ Files:
                                lowercase, uppercase, or nocontrol
       --content-disposition    take the file name that the server gives
       --trust-server-names     take the file name that a redirect ends at
+      --local-encoding=NAME    read arguments and name files in this encoding
+      --remote-encoding=NAME   read links of servers in this encoding
+      --no-iri                 leave names and links outside ASCII alone
       --xattr                  note the URL in the attributes of the file
 
 Connections:
@@ -56,6 +60,7 @@ Connections:
   -Q, --quota=SIZE             stop -r and -i once SIZE bytes have arrived
   -4, --inet4-only             connect only to IPv4 addresses (-6 for IPv6)
       --prefer-family=KIND     try addresses of KIND first (IPv4, IPv6, or none)
+      --bind-address=ADDRESS   connect from this address of the machine
       --no-dns-cache           look a name up again for each connection
       --no-proxy               ignore the proxies of the environment
       --proxy-user=NAME, --proxy-password=WORD
@@ -95,6 +100,7 @@ HTTPS:
       --no-check-certificate   disable TLS identity checks (unsafe)
       --ca-certificate=FILE    trust the authorities in FILE
       --ca-directory=DIR       trust the authorities in the files of DIR
+      --crl-file=FILE          refuse the certificates that a list in FILE has
       --certificate=FILE       show the server the certificate in FILE
       --private-key=FILE       prove it with the key in FILE
       --certificate-type, --private-key-type=TYPE
@@ -112,6 +118,12 @@ FTP:
       --no-glob                take * and ? in a file name as they are
       --no-remove-listing      keep the listings of directories
       --preserve-permissions   give files the permissions that they have there
+      --retr-symlinks          get the files that links lead to
+      --ftps-implicit          begin with TLS for an ftps URL (port 990)
+      --no-ftps-resume-ssl     start a new TLS session for each data connection
+      --ftps-clear-data-connection
+                               have TLS for the commands only
+      --ftps-fallback-to-ftp   go on without TLS if the server has none (unsafe)
 
 Archives:
       --warc-file=NAME         also write what came and went to NAME.warc.gz

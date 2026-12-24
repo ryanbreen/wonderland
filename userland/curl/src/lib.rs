@@ -14,7 +14,6 @@ mod ftp;
 mod glob;
 mod gopher;
 mod help;
-mod idn;
 mod imap;
 mod login;
 mod meter;
