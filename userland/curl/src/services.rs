@@ -218,8 +218,8 @@ impl Services {
         // A place for another protocol than that of the server says what to
         // speak too, and one for HTTP/3 has nothing else to offer.
         let speech = match found.to.0 {
-            to if to == found.from.0 => speech,
             Kind::Three => Speech::OnlyThree,
+            to if to == found.from.0 => speech,
             Kind::Two if speech != Speech::OnlyTwo => Speech::Two,
             Kind::One => Speech::One,
             Kind::Two => speech,
@@ -228,7 +228,8 @@ impl Services {
     }
     /// Take the Alt-Svc fields of a reply over HTTPS. They take the place of all
     /// that the server said before (RFC 7838 section 3). What it said over
-    /// another protocol stays as long as the fields name the same place.
+    /// another protocol stays as long as the fields name the same place, for as
+    /// long as they say now.
     pub(crate) fn note(&mut self, url: &Url, reply: &Response, now: i64) {
         let fields: Vec<_> = reply.headers(b"alt-svc").collect();
         if fields.is_empty() {
@@ -273,9 +274,16 @@ impl Services {
                 news.push(service);
             }
         }
-        self.0.retain(|old| {
-            let stays = old.from.0 != spoken && news.iter().any(|new| new.to == old.to);
-            stays || !old.serves(url)
+        self.0.retain_mut(|old| {
+            if !old.serves(url) {
+                return true;
+            }
+            let new = news.iter().find(|new| new.to == old.to);
+            let new = new.filter(|_| old.from.0 != spoken);
+            if let Some(new) = new {
+                (old.until, old.persists) = (new.until, new.persists);
+            }
+            new.is_some()
         });
         for service in &news {
             let (kind, server) = &service.to;
@@ -410,6 +418,26 @@ mod tests {
         services.note(&web, &three("Alt-Svc: clear"), NOW);
         assert_eq!(find(&services, url("https://web.test/")), None);
         assert_eq!(find(&services, url("https://web.test:444/")), Some(2));
+    }
+
+    /// A server can take back over one protocol what it said over another.
+    #[test]
+    fn the_last_word_on_a_place_counts() {
+        let mut services = Services::default();
+        let web = url("https://web.test/");
+        for (version, field) in [
+            ("2", "h3=\":443\"; ma=86400; persist=1"),
+            ("3", "h3=\":443\"; ma=60"),
+        ] {
+            let mut reply = reply(&format!("Alt-Svc: {field}"));
+            reply.version = version;
+            services.note(&web, &reply, NOW);
+        }
+        let left: Vec<_> = services.0.iter().map(|s| (s.until, s.persists)).collect();
+        assert_eq!(left, [(NOW + 60, false); 2]);
+        // Such a place has QUIC, and possibly someone else's port over TCP.
+        let found = services.find(&web, Speech::Three, NOW);
+        assert_eq!(found.unwrap().1, Speech::OnlyThree);
     }
 
     #[test]

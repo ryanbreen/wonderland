@@ -268,6 +268,12 @@ fn an_endless_interim_reply_ends() {
 
 /// An FTP server with one file, which also stands for any listing.
 fn ftp(data: &'static [u8], sized: bool) -> String {
+    storing(data, sized).0
+}
+/// The same, with what it stores.
+fn storing(data: &'static [u8], sized: bool) -> (String, Log) {
+    let log = Log::default();
+    let stored = log.clone();
     let port = listen(move |stream| {
         let mut out = &stream;
         let mut data_port = None;
@@ -297,6 +303,14 @@ fn ftp(data: &'static [u8], sized: bool) -> String {
                     let _ = to.write_all(&data[start..]);
                     "226 done".into()
                 }
+                "STOR" | "APPE" => {
+                    let mut from = data_port.take().unwrap().accept().unwrap().0;
+                    let _ = out.write_all(b"150 go\r\n");
+                    let mut text = format!("{verb} ");
+                    from.read_to_string(&mut text).unwrap();
+                    stored.lock().unwrap().push(text);
+                    "226 done".into()
+                }
                 _ => "200 fine".to_owned(),
             };
             if out.write_all(format!("{answer}\r\n").as_bytes()).is_err() {
@@ -304,7 +318,41 @@ fn ftp(data: &'static [u8], sized: bool) -> String {
             }
         }
     });
-    format!("ftp://127.0.0.1:{port}")
+    (format!("ftp://127.0.0.1:{port}"), log)
+}
+
+/// The size of a text at a server can count each end of a line as one byte or
+/// as two. The original takes it for a place in the local file, and leaves out
+/// what is between the two. A file that is not the start of this one, or longer,
+/// keeps all that it has, and gets no less than from the original.
+#[test]
+fn a_text_that_goes_on_has_all_its_lines() {
+    let dir = Dir::new("text");
+    dir.write("text", "A\nBC");
+    for (there, args, want) in [
+        (&b""[..], &[][..], Some("STOR A\r\nBC")),
+        (b"A", &[], Some("APPE \r\nBC")),
+        (b"A\r\n", &[], Some("APPE BC")),
+        (b"A\r\n", &["-a"], Some("APPE BC")),
+        (b"A\r\nB", &[], Some("APPE C")),
+        (b"A\r\nBC", &[], None),
+        (b"A\r\nBCD", &[], None),
+        (b"A\n", &[], Some("APPE BC")),
+        (b"A\nB", &[], Some("APPE C")),
+        (b"A\nBC", &[], None),
+        (b"12", &[], Some("APPE BC")),
+        (b"123", &[], Some("APPE C")),
+        (b"1234", &[], None),
+        (b"12345", &[], None),
+    ] {
+        let (url, log) = storing(there, true);
+        let url = url + "/f";
+        let own = ["-B", "-C", "-", "-T", "text", &url];
+        let out = dir.curl(&[args, &own].concat());
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        let log = log.lock().unwrap();
+        assert_eq!(log.first().map(String::as_str), want, "{there:?}");
+    }
 }
 /// A TFTP server whose file never ends.
 fn endless_tftp() -> String {
@@ -826,8 +874,10 @@ fn a_place_that_a_server_took_back_does_not_return() {
         format!("h1 127.0.0.1 {own} h1 127.0.0.1 {other} {time} 0 0\n"),
     );
     let url = format!("https://127.0.0.1:{own}/");
-    let args = ["-k", "--http1.1", "--alt-svc", "places", &url];
-    let out = dir.curl(&[&args[..], &["--next", "-sS"], &args].concat());
+    let args = |name| ["-k", "--http1.1", "--alt-svc", name, &url];
+    // Another spelling is the same file.
+    let next = ["--next", "-sS"];
+    let out = dir.curl(&[&args("places")[..], &next, &args("./places")].concat());
     assert_eq!(out.stdout, b"other own ", "{out:?}");
     let left = String::from_utf8(dir.read("places")).unwrap();
     assert!(!left.contains("h1 "), "{left}");
@@ -846,11 +896,96 @@ fn a_cookie_that_a_server_replaced_does_not_return() {
     assert!(dir.read("jar").ends_with(b"\ta\tnew\n"));
 }
 
-/// Answer a question of DNS over HTTPS with the loopback address of its kind.
-fn name_server(asked: Arc<Mutex<Vec<u8>>>) -> u16 {
+/// The original empties the file that the link leads to, in a directory that
+/// takes no new file too.
+#[test]
+fn a_new_jar_takes_the_place_of_a_link() {
+    let dir = Dir::new("link");
+    let (url, _) = site(|_| reply("200 OK", "Set-Cookie: a=new\r\n", ""));
+    dir.write("real", "text");
+    std::os::unix::fs::symlink("real", dir.0.join("jar")).unwrap();
+    let out = dir.curl(&["-c", "jar", &url]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(dir.read("real"), b"text");
+    assert!(dir.read("jar").ends_with(b"\ta\tnew\n"));
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+}
+
+/// Root can write there, so this is for the other users.
+#[test]
+fn a_file_behind_a_link_stays_where_no_new_one_can_be() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("closed");
+    let (url, _) = site(|_| reply("200 OK", "Set-Cookie: a=new\r\n", ""));
+    dir.write("real", "text that is longer than a new jar, ".repeat(9));
+    let old = dir.read("real");
+    let closed = dir.0.join("closed");
+    fs::create_dir(&closed).unwrap();
+    std::os::unix::fs::symlink("../real", closed.join("link")).unwrap();
+    fs::write(closed.join("jar"), &old).unwrap();
+    let mode = |mode| fs::set_permissions(&closed, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o555);
+    let free = fs::write(closed.join("new"), "").is_ok();
+    let args = ["--no-silent", "-c", "closed/link", &url];
+    let out = dir.curl(&[&args[..], &["--next", "-c", "closed/jar", &url]].concat());
+    mode(0o755);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    if free {
+        return;
+    }
+    assert_eq!(dir.read("real"), old);
+    let jar = dir.read("closed/jar");
+    assert!(jar.starts_with(b"# Netscape") && jar.ends_with(b"\ta\tnew\n"));
+    let error = String::from_utf8(out.stderr).unwrap();
+    let words = error.split_whitespace().filter(|word| *word != "Warning:");
+    let error = words.collect::<Vec<_>>().join(" ");
+    let want = "failed to save cookies in closed/link: Permission denied";
+    assert!(error.contains(want), "{error}");
+}
+
+/// The program of --libcurl does with the cookies what the command does.
+#[test]
+fn a_program_keeps_cookies_to_their_operation() {
+    let dir = Dir::new("program");
+    let (url, _) = site(|_| reply("200 OK", "", ""));
+    let args = ["--libcurl", "-", "-e", "x", "-c", "jar", &url, "--next"];
+    let program = |rest: &[&str]| {
+        let out = dir.curl(&[&args[..], rest].concat());
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let alone = program(&["-sS", &url]);
+    let fresh = "  curl_easy_cleanup(hnd);\n  hnd = curl_easy_init();\n";
+    assert!(alone.contains(fresh), "{alone}");
+    let shared = program(&["-sS", "-b", "jar", &url]);
+    let kept = "  curl_easy_reset(hnd);\n  curl_easy_setopt(hnd, CURLOPT_COOKIEJAR, \"jar\");\n";
+    assert!(shared.contains(kept), "{shared}");
+}
+
+#[test]
+fn a_token_waits_for_the_server_to_ask() {
+    let dir = Dir::new("asked");
+    let (url, log) = site(|head| match head.contains("Authorization: Bearer x\r\n") {
+        true => reply("200 OK", "", "in"),
+        false => reply("401 No", "WWW-Authenticate: Basic, Bearer\r\n", "out"),
+    });
+    let args = ["--anyauth", "-u", "a:b", "--oauth2-bearer", "x", &url];
+    let out = dir.curl(&args);
+    assert_eq!(out.stdout, b"in", "{out:?}");
+    let log = log.lock().unwrap();
+    assert!(log.len() == 2 && !log[0].contains("Authorization"));
+}
+
+/// Answer a question of DNS over HTTPS with the loopback address of its kind. The first
+/// one for a kind in `fails` gets an error.
+fn name_server(asked: Arc<Mutex<Vec<u8>>>, fails: &'static [u8]) -> u16 {
     covered(move |question| {
         let kind = question[question.len() - 3];
-        asked.lock().unwrap().push(kind);
+        let mut asked = asked.lock().unwrap();
+        let first = !asked.contains(&kind);
+        asked.push(kind);
+        if first && fails.contains(&kind) {
+            return reply("500 No", "", "");
+        }
         let address: &[u8] = match kind {
             28 => &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             _ => &[127, 0, 0, 1],
@@ -871,7 +1006,7 @@ fn name_server(asked: Arc<Mutex<Vec<u8>>>) -> u16 {
 fn a_lookup_of_one_kind_of_address_does_not_stand_for_the_other() {
     let dir = Dir::new("kinds");
     let asked = Arc::default();
-    let server = name_server(Arc::clone(&asked));
+    let server = name_server(Arc::clone(&asked), &[]);
     let names = format!("https://127.0.0.1:{server}/");
     let listener = TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -890,6 +1025,23 @@ fn a_lookup_of_one_kind_of_address_does_not_stand_for_the_other() {
 }
 
 #[test]
+fn a_failed_lookup_does_not_stand_for_no_address() {
+    let dir = Dir::new("missed");
+    let asked = Arc::default();
+    let server = name_server(Arc::clone(&asked), &[28]);
+    let names = format!("https://127.0.0.1:{server}/");
+    let args = ["--doh-insecure", "--doh-url", &names, "-w", "%{exitcode} "];
+    let url = "http://a.test:1/";
+    let next = ["--next", "-s"];
+    let out = dir.curl(&[&args[..], &[url, url], &next, &["-6"], &args, &[url]].concat());
+    // Nothing waits at either address. The second transfer asks for nothing.
+    assert_eq!(out.stdout, b"7 7 7 ", "{out:?}");
+    let mut asked = asked.lock().unwrap().clone();
+    asked[..2].sort();
+    assert_eq!(asked, [1, 28, 28]);
+}
+
+#[test]
 fn a_silent_name_server_takes_no_more_time_than_there_is() {
     let dir = Dir::new("silent");
     let port = listen(|stream| drop((&stream).read_to_end(&mut Vec::new())));
@@ -897,7 +1049,8 @@ fn a_silent_name_server_takes_no_more_time_than_there_is() {
     let proxy = format!("127.0.0.1:{port}");
     let start = Instant::now();
     let args = ["-m", "1", "--doh-url", &names, "--socks5", &proxy];
-    let out = dir.curl(&[&args[..], &["http://a.test/"]].concat());
+    // A system without a file of authorities would not ask at all.
+    let out = dir.curl(&[&args[..], &["--doh-insecure", "http://a.test/"]].concat());
     assert_eq!(out.status.code(), Some(28), "{out:?}");
     assert!(start.elapsed() < Duration::from_secs(6));
 }
