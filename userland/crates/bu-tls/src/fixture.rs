@@ -56,10 +56,35 @@ fn proof(input: &[u8]) -> Vec<u8> {
     }
     der(48, &[&der(2, &[&r]), &der(2, &[&s])])
 }
-/// A certificate for the loopback host, signed with its own key.
+/// A certificate for the loopback host.
 pub fn identity() -> Vec<u8> {
+    let address = std::net::Ipv4Addr::LOCALHOST.octets();
+    made(
+        &bytes("300c310a300806035504030c0154"),
+        &[&der(0x82, &[b"localhost"]), &der(0x87, &[&address])],
+    )
+}
+/// The host whose certificate has names that try to add lines to the output of
+/// a client, and that certificate.
+const FORGER: &[u8] = b"forger.test";
+fn forged() -> Vec<u8> {
+    let part = |oid: &str, text: &[u8]| {
+        let pair = [&bytes(oid)[..], &der(12, &[text])];
+        der(49, &[&der(48, &pair)])
+    };
+    let name = [
+        part("060355040a", b"a\n*  SSL certificate verify ok."),
+        part("0603550403", b"b\x1b[1m\r'\x7f\xc2\x9b"),
+    ];
+    made(
+        &der(48, &[&name.concat()]),
+        &[&der(0x81, &[b"c\nSubject:CN = forger.test"])],
+    )
+}
+/// A certificate with one name for subject and issuer, and more names, signed
+/// with its own key.
+fn made(name: &[u8], names: &[&[u8]]) -> Vec<u8> {
     let alg = bytes("300a06082a8648ce3d040302");
-    let name = bytes("300c310a300806035504030c0154");
     let dates = der(48, &[b"\x17\r200101000000Z", b"\x17\r491231235959Z"]);
     let pubkey = der(3, &[&[0, 4], &bytes(GX), &bytes(GY)]);
     let spki = der(
@@ -69,15 +94,9 @@ pub fn identity() -> Vec<u8> {
             &pubkey,
         ],
     );
-    // A CA certificate for localhost and the loopback address, so a client can
-    // name it with --cacert (RFC 5280 sections 4.2.1.6 and 4.2.1.9).
-    let names = der(
-        48,
-        &[
-            &der(0x82, &[b"localhost"]),
-            &der(0x87, &[&std::net::Ipv4Addr::LOCALHOST.octets()]),
-        ],
-    );
+    // A CA certificate, so a client can name it with --cacert (RFC 5280 sections
+    // 4.2.1.6 and 4.2.1.9).
+    let names = der(48, names);
     let extensions = der(
         48,
         &[
@@ -93,9 +112,9 @@ pub fn identity() -> Vec<u8> {
         &[
             &bytes("a003020102020101"),
             &alg,
-            &name,
+            name,
             &dates,
-            &name,
+            name,
             &spki,
             &der(0xa3, &[&extensions]),
         ],
@@ -195,6 +214,8 @@ struct Offer {
     suites: Vec<u8>,
     modern: bool,
     extended: bool,
+    /// The host that it asks for, with what is before the name (RFC 6066).
+    host: Vec<u8>,
     /// The name for a login.
     name: Option<Vec<u8>>,
     /// Whether it knows the points of curves.
@@ -231,6 +252,7 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
             offer.rest.extend(extension(kind as u16, val));
         }
         match kind {
+            0 => offer.host = val.to_vec(),
             10 => {
                 let groups = codes(&mut val)?.chunks_exact(2);
                 offer.groups = groups.map(|g| u16::from_be_bytes([g[0], g[1]])).collect();
@@ -393,11 +415,15 @@ fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Re
 /// Answer one handshake.
 pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     ensure(stream.local()?)?;
-    let own = Identity::read(&identity(), &key()).map_err(io::Error::other)?;
-    let own = site.identity.unwrap_or(&own);
     let mut hs = Handshake::default();
     hs.log = hs.next(&mut stream, None, 1)?;
     let mut client = offer(&hs.log[4..])?;
+    let own = match client.host.ends_with(FORGER) {
+        true => forged(),
+        false => identity(),
+    };
+    let own = Identity::read(&own, &key()).map_err(io::Error::other)?;
+    let own = site.identity.unwrap_or(&own);
     ensure(client.cookie.is_empty())?;
     if site.newest == Version::Tls12 || !client.modern {
         return accept_older(stream, site, own, hs, client);

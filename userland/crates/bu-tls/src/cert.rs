@@ -14,7 +14,7 @@ pub(crate) mod tests;
 
 use crate::Reason;
 pub(crate) use der::Der;
-pub use describe::Sheet;
+pub use describe::{printable, Sheet};
 pub use name::Naming;
 pub(crate) use path::{refusal, text};
 pub use revoked::Revocations;

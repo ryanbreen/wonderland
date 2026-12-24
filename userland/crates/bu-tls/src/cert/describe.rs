@@ -215,6 +215,27 @@ fn text(tag: u8, raw: &[u8]) -> String {
         _ => raw.iter().map(|b| char::from(*b)).collect(),
     }
 }
+/// Text of a certificate with its control characters as \0A. Written as they
+/// are, they would let a server add lines to what a program says.
+pub fn printable(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut add = |bad: bool, raw: &[u8]| match bad {
+        true => raw
+            .iter()
+            .for_each(|b| out.extend(format!("\\{b:02X}").bytes())),
+        false => out.extend(raw),
+    };
+    for part in raw.utf8_chunks() {
+        for c in part.valid().chars() {
+            add(c.is_control(), c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        // A terminal can take such a byte for a control character of Latin-1.
+        for &byte in part.invalid() {
+            add(char::from(byte).is_control(), &[byte]);
+        }
+    }
+    out
+}
 /// How a name looks.
 #[derive(Clone, Copy, PartialEq)]
 enum Style {
@@ -249,6 +270,7 @@ fn value(style: Style, tag: u8, raw: &[u8]) -> Vec<u8> {
         Style::Plain => {
             for c in text(tag, raw).chars() {
                 out.extend(match u32::from(c) {
+                    code if c.is_control() => format!("\\{code:02X}").into(),
                     code @ 0..256 => vec![code as u8],
                     code @ 256..0x1_0000 => format!("\\U{code:04X}").into(),
                     code => format!("\\W{code:08X}").into(),
@@ -423,9 +445,9 @@ fn general(names: &mut Der, listed: bool) -> Option<Vec<u8>> {
     let raw = names.read(tag)?;
     let with = |title: &str, value: &[u8]| Some([title.as_bytes(), value].concat());
     match tag {
-        0x81 => with("email:", raw),
-        0x82 => with("DNS:", raw),
-        0x86 => with("URI:", raw),
+        0x81 => with("email:", &printable(raw)),
+        0x82 => with("DNS:", &printable(raw)),
+        0x86 => with("URI:", &printable(raw)),
         0x87 if listed => with("IP Address:", addresses(raw, false).as_bytes()),
         0x87 => with("IP:", addresses(raw, true).as_bytes()),
         0x88 => with("Registered ID:", word(raw).as_bytes()),
@@ -447,10 +469,10 @@ fn general(names: &mut Der, listed: bool) -> Option<Vec<u8>> {
             let tag = own.peek()?;
             let value = own.read(tag)?;
             let value = match tag {
-                12 | 19 | 20 | 22 => value,
-                _ => b"<unsupported>",
+                12 | 19 | 20 | 22 => printable(value),
+                _ => b"<unsupported>".to_vec(),
             };
-            with(&format!("othername: {kind}:"), value)
+            with(&format!("othername: {kind}:"), &value)
         }
         0xa3 => with("X400Name:<unsupported>", b""),
         0xa5 => with("EdiPartyName:<unsupported>", b""),
@@ -526,7 +548,7 @@ fn policies(mut list: Der) -> Option<Vec<u8>> {
             let kind = dotted(own.oid()?);
             if kind == "1.3.6.1.5.5.7.2.1" {
                 out.extend(b"  CPS: ");
-                out.extend(own.read(22)?);
+                out.extend(printable(own.read(22)?));
                 out.push(b'\n');
                 continue;
             }
@@ -540,7 +562,7 @@ fn policies(mut list: Der) -> Option<Vec<u8>> {
                 let mut reference = notice.seq()?;
                 let tag = reference.peek()?;
                 out.extend(b"    Organization: ");
-                out.extend(reference.read(tag)?);
+                out.extend(printable(reference.read(tag)?));
                 let mut numbers = reference.seq()?;
                 let mut own = Vec::new();
                 while numbers.peek().is_some() {
@@ -551,7 +573,7 @@ fn policies(mut list: Der) -> Option<Vec<u8>> {
             }
             if let Some(tag) = notice.peek() {
                 out.extend(b"    Explicit Text: ");
-                out.extend(notice.read(tag)?);
+                out.extend(printable(notice.read(tag)?));
                 out.push(b'\n');
             }
         }
@@ -743,7 +765,7 @@ fn extension(kind: &str, raw: &[u8]) -> Option<Vec<u8>> {
             own.read(5)?;
             b"NULL".to_vec()
         }
-        _ if kind.starts_with("2.16.840.1.113730.1.") => own.read(22)?.to_vec(),
+        _ if kind.starts_with("2.16.840.1.113730.1.") => printable(own.read(22)?),
         _ => return None,
     })
 }
@@ -841,7 +863,7 @@ impl Sheet {
                 let raw = one.read(4)?;
                 let mut value = extension(&dotted(oid), raw).unwrap_or_else(|| {
                     let shown = |b: &u8| match b {
-                        32..127 | b'\n' | b'\r' => *b,
+                        32..127 => *b,
                         _ => b'.',
                     };
                     raw.iter().map(shown).collect()
@@ -904,4 +926,15 @@ fn names_and_numbers() {
     assert_eq!(stamp(951_782_400_007), "Feb 29 00:00:00.007 2000 GMT");
     assert_eq!(quoted(" a\"b"), b"\" a\\\"b\"");
     assert_eq!(quoted("\u{e9}\t"), b"\\C3\\A9\\09");
+    let plain = |tag, raw| value(Style::Plain, tag, raw);
+    assert_eq!(
+        plain(12, "\u{e9}\n\u{85}\u{202e}".as_bytes()),
+        b"\xe9\\0A\\85\\U202E"
+    );
+    assert_eq!(plain(19, b"a\x1b[1m\x9b"), b"a\\1B[1m\\9B");
+    let raw = "\u{e9}\r\n\u{9b}".as_bytes();
+    assert_eq!(printable(raw), "\u{e9}\\0D\\0A\\C2\\9B".as_bytes());
+    assert_eq!(printable(b"\xe9\x9b\0"), b"\xe9\\9B\\00");
+    let mut names = Der(b"\x82\x03a\nb");
+    assert_eq!(general(&mut names, true).unwrap(), b"DNS:a\\0Ab");
 }

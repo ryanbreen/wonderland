@@ -330,7 +330,8 @@ fn named(client: &Client<Wire>, host: &[u8]) -> Result<()> {
         60,
         match naming {
             Naming::Uncommon(name) => {
-                let name = shown(&name);
+                // The name comes from the server, whoever that is.
+                let name = shown(&bu_tls::printable(&name));
                 format!("SSL: certificate subject name '{name}' does not match target hostname '{host}'")
             }
             Naming::Nameless => "SSL: unable to obtain common name from peer certificate".into(),

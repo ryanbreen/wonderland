@@ -470,9 +470,9 @@ that this machine trusts. These are the authorities in /etc/ssl/certs. On macOS
 the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
-apply, except that a certificate whose subjectAltName has no DNS name or address
-can name the host in the last common name of its subject. The system on macOS takes
-no such name, so there it needs
+apply, except that signatures with SHA\-224 count, and that a certificate whose
+subjectAltName has no DNS name or address can name the host in the last common name
+of its subject. The system on macOS takes no such name, so there it needs
 .B \-\-cacert
 or
 .BR \-\-capath .
@@ -851,7 +851,10 @@ how far it is, once a second. The others show a bar instead of the table.
 Tell on standard error what happens. An asterisk starts a note, > a line that
 goes out, < one that arrives, and { or } the size of data. The notes tell each
 step of TLS, what the two sides agree on, and whose certificate the server has.
-Logins show, so take care where you post it.
+Logins show, so take care where you post it. Control characters in the names of a
+certificate show as \e and two hexadecimal digits, as \e0A for a new line. So they
+do in errors and in %{certs}. The original writes them as they are, which lets a
+server add notes of its own, such as that a certificate is good.
 .TP
 .B \-\-trace FILE, \-\-trace\-ascii FILE
 Write that and every byte to FILE, with hexadecimal digits or without. A dash

@@ -5298,6 +5298,24 @@
       }
     },
     {
+      "id": "web-forger",
+      "argv": [
+        "-sS",
+        "--cacert",
+        "forger.pem",
+        "-w",
+        "%{certs}",
+        "--resolve",
+        "forger.test:29433:127.0.0.1",
+        "https://forger.test:29433/a"
+      ],
+      "fixture": "forger",
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-old-version",
       "argv": [
         "-skv",

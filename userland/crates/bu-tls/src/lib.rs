@@ -37,7 +37,7 @@ mod session;
 mod srp;
 mod x25519;
 mod x448;
-pub use cert::{Naming, Revocations, Sheet, Status};
+pub use cert::{printable, Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 pub use locked::Shut;
