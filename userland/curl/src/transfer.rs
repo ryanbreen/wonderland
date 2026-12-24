@@ -9,7 +9,9 @@ use super::{
     options::{Options, Output},
     output::{self, How, Sink, FULL},
     plan::Job,
-    pop3, reason,
+    pop3,
+    quic::Tended,
+    reason,
     report::Report,
     request::{self, Ask},
     route,
@@ -1595,6 +1597,8 @@ impl Try<'_, '_> {
         let raw = opts.has("raw");
         let decoded = opts.has("compressed") && !raw;
         let (kept, consumed) = (RefCell::default(), Cell::new(0));
+        let rate = opts.size("limit-rate");
+        let three = line.three().filter(|_| rate.is_some());
         let mut tap = Tap {
             line: &mut *line,
             kept: raw.then_some(&kept),
@@ -1605,7 +1609,11 @@ impl Try<'_, '_> {
         let written = Cell::new(0);
         let mut counted = Counted::new(&mut *self.sink, opts, &written);
         counted.metered = !raw && !decoded;
-        let mut paced = Paced::new(counted, opts.size("limit-rate"), self.deadline);
+        let tended = Tended {
+            out: counted,
+            three,
+        };
+        let mut paced = Paced::new(tended, rate, self.deadline);
         let result = if raw {
             let mut body = reply.body(&mut tap);
             let mut held = vec![0; 1 << 16];

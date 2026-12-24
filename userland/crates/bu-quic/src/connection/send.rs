@@ -184,7 +184,7 @@ impl Connection {
             return;
         };
         let delay = (now - then).as_micros() as u64 >> EXPONENT;
-        acknowledge(out, &space.seen, delay, end - out.len());
+        acknowledge(out, &space.seen, delay, end.saturating_sub(out.len()));
         (space.owed, space.due) = (0, None);
         items.push(Item::Ack(largest));
     }

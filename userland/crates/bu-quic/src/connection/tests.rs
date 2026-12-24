@@ -479,6 +479,27 @@ fn broken_rules() {
     assert!(client.controls.contains(&Control::Retire(0)));
 }
 
+/// The token of a Retry can fill a datagram, and then this side has no room for
+/// what it has to say.
+#[test]
+fn long_tokens() {
+    let roots = roots();
+    for (size, good) in [(100, true), (944, true), (945, false), (1160, false)] {
+        let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+        let (now, client) = (net.now, &mut net.client.connection);
+        let mut out = Vec::new();
+        client.send(now, &mut out);
+        let mut retry = [&b"\xf0\0\0\0\x01\0\x08a server"[..], &vec![b'a'; size]].concat();
+        retry.extend(bu_tls::quic::retry_tag(&client.first, &retry));
+        client.receive(now, &mut retry);
+        assert_eq!(client.retry.is_some(), good, "{size}");
+        client.frames(now, Level::Initial, 0, b"\x01").unwrap();
+        while client.send(now, &mut out) {
+            assert!(out.len() <= SMALLEST);
+        }
+    }
+}
+
 /// Datagrams of an attacker neither stop a connection nor crash it.
 #[test]
 fn hostile_datagrams() {

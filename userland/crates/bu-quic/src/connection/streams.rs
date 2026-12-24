@@ -233,6 +233,15 @@ impl Connection {
         self.consume(count);
         Read::Data
     }
+    /// Whether the other side gave a stream up, which `read` tells once.
+    pub fn failed(&self, id: u64) -> bool {
+        let stream = self.streams.get(&id);
+        stream.is_some_and(|stream| stream.failed.is_some())
+    }
+    /// How many bytes went out on streams, without those that went again.
+    pub fn sent(&self) -> u64 {
+        self.sent.0
+    }
     fn consume(&mut self, count: u64) {
         self.read += count;
         if self.window - self.read < WINDOW {

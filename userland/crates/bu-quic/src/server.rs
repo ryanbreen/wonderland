@@ -14,6 +14,8 @@ pub enum Greeting {
     Retry,
     /// Claim to speak none of its versions.
     Versions,
+    /// Keep a connection for only a second without a packet.
+    Brief,
 }
 /// What the first datagram of a client leads to.
 pub enum First {
@@ -66,11 +68,14 @@ pub fn first(now: Instant, datagram: &[u8], greeting: Greeting) -> io::Result<Fi
         _ => {}
     }
     let (to, from) = (head.to.to_vec(), head.from.to_vec());
-    let connection = match known {
+    let mut connection = match known {
         // The ID of the Retry stays the one of the server.
         Some(first) => Connection::serve(now, to.clone(), from, first.to_vec(), Some(to)),
         None => Connection::serve(now, random::<ID>()?.to_vec(), from, to, None),
     };
+    if greeting == Greeting::Brief {
+        connection.hurry();
+    }
     Ok(First::Accept(Box::new(connection)))
 }
 fn versions(head: &Head, mut out: Vec<u8>, version: u32) -> Vec<u8> {

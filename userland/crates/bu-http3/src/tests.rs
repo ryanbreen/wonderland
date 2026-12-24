@@ -31,12 +31,18 @@ impl Wire for Pipe {
 }
 /// Connect to a server that does this after its handshake.
 fn meet(serve: impl FnOnce(Server<Pipe>) + Send + 'static) -> io::Result<Exchange<Pipe>> {
+    greet(Greeting::Accept, serve)
+}
+fn greet(
+    greeting: Greeting,
+    serve: impl FnOnce(Server<Pipe>) + Send + 'static,
+) -> io::Result<Exchange<Pipe>> {
     let ((to_server, server_in), (to_client, client_in)) = (channel(), channel());
     thread::spawn(move || {
         let mut site = Site::default();
         site.protocols = &[NAME];
         let wire = Pipe(to_client, server_in);
-        if let Ok(server) = Server::accept(wire, &site, Greeting::Accept) {
+        if let Ok(server) = Server::accept(wire, &site, greeting) {
             serve(server);
         }
     });
@@ -165,6 +171,37 @@ fn replies_during_a_body() {
         own.ask(GET, false).unwrap();
         own.read_to_end(&mut reply).unwrap();
         assert!(reply.ends_with(b"HTTP/3 204 \r\n\r\n"));
+    }
+}
+
+/// A reply counts when the connection ended right after it, or while this side
+/// was away.
+#[test]
+fn the_last_reply_counts() {
+    for greeting in [Greeting::Accept, Greeting::Brief] {
+        let (say, over) = channel();
+        let mut own = greet(greeting, move |mut server| {
+            server.settle(&[]);
+            let stream = server.start().unwrap();
+            server.header(stream, &[(":status", "200")]);
+            server.body(stream, b"all").unwrap();
+            server.finish(stream);
+            server.end.pump(Duration::ZERO).unwrap();
+            if greeting == Greeting::Accept {
+                server.end.close(code::NO_ERROR, true);
+            }
+            say.send(server).unwrap();
+        })
+        .unwrap();
+        own.ask(GET, false).unwrap();
+        let _server = over.recv().unwrap();
+        if greeting == Greeting::Brief {
+            thread::sleep(Duration::from_millis(1200));
+        }
+        let mut reply = Vec::new();
+        own.read_to_end(&mut reply).unwrap();
+        assert_eq!(reply, b"HTTP/3 200 \r\n\r\nall");
+        assert_eq!(own.alive(), greeting == Greeting::Brief);
     }
 }
 
@@ -322,22 +359,32 @@ fn requests_that_can_go_again() {
     }
 }
 
-/// A header can come before the entries of the table that it names.
+/// A header can come before the entries of the table that it names. What
+/// follows it has to wait too, and not here.
 #[test]
 fn a_header_waits_for_the_table() {
-    let mut own = meet(|mut server| {
-        server.settle(&[]);
+    const BODY: usize = 12_000_000;
+    let (say, sent) = channel();
+    let mut own = meet(move |mut server| {
+        // The kind of a stream can take more bytes than it needs.
+        server.stream(b"\x40\x00\x04\x00");
         let stream = server.start().unwrap();
         let mut out = Vec::new();
         // Section 4.5: one entry, and the last one of the fixed names.
         frame(&mut out, HEADERS, b"\x02\x00\xd9\x80");
+        frame(&mut out, DATA, &text(BODY));
         server.end.connection.write(stream, &out);
         server.finish(stream);
         let entries = server.stream(b"\x02\x3f\xe1\x1f");
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_millis(100) {
+        let mut last = (Instant::now(), 0);
+        while last.0.elapsed() < Duration::from_millis(300) {
             server.end.pump(Duration::from_millis(10)).unwrap();
+            let count = server.end.connection.sent();
+            if count > last.1 {
+                last = (Instant::now(), count);
+            }
         }
+        say.send(last.1).unwrap();
         server.end.connection.write(entries, b"\x41a\x01b");
         server.linger();
     })
@@ -345,5 +392,8 @@ fn a_header_waits_for_the_table() {
     own.ask(GET, false).unwrap();
     let mut reply = Vec::new();
     own.read_to_end(&mut reply).unwrap();
-    assert_eq!(reply, b"HTTP/3 200 \r\na: b\r\n\r\n");
+    let head = b"HTTP/3 200 \r\na: b\r\n\r\n";
+    assert!(reply == [head, &text(BODY)[..]].concat());
+    // The limit of a stream, and what little the others have.
+    assert!(sent.recv().unwrap() < (10 << 20) + 100);
 }

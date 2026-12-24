@@ -14240,6 +14240,136 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "http3-only-bare-plain",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "--no-alpn",
+        "http://127.0.0.1:29380/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "web-http3-only-bare",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "--no-alpn",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http3-service-proxy",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "known",
+        "-x",
+        "http://127.0.0.1:29380",
+        "https://z.test:29380/a"
+      ],
+      "source": "gnu",
+      "fixture": "service-http3"
+    },
+    {
+      "id": "h3-services-bare",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--no-alpn",
+        "--alt-svc",
+        "known",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://z.test:29380/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "service-http3"
+    },
+    {
+      "id": "h3-silent-slow",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-Y",
+        "1",
+        "-y",
+        "1",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/silent"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-stalled",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-Y",
+        "1000",
+        "-y",
+        "1",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/stalled"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-paced",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "--limit-rate",
+        "4000",
+        "-o",
+        "paced",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n%{size_download}\\n",
+        "https://127.0.0.1:29482/paced"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

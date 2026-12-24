@@ -58,6 +58,7 @@ pub(super) fn serve(socket: UdpSocket, id: &str, over: Arc<AtomicBool>) -> io::R
     let greeting = match id {
         "h3-retry" => Greeting::Retry,
         "h3-versions" => Greeting::Versions,
+        "h3-paced" => Greeting::Brief,
         _ => Greeting::Accept,
     };
     let mut site = Site::default();
@@ -106,8 +107,9 @@ fn talk(server: &mut Server<Line>, way: &str) -> io::Result<()> {
             }
             settle_down(server)
         };
-        match path.strip_prefix("/none").unwrap_or(&path) {
-            end @ ("/reset" | "/refused" | "/older") => {
+        let end = path.strip_prefix("/none").unwrap_or(&path);
+        match end {
+            "/reset" | "/refused" | "/older" => {
                 start(server)?;
                 let code = match end {
                     "/reset" => 0x102,
@@ -118,7 +120,7 @@ fn talk(server: &mut Server<Line>, way: &str) -> io::Result<()> {
                 continue;
             }
             // The connection ends, with a good or a bad reason, or without one.
-            end @ ("/leave" | "/fail" | "/forget" | "/lost") => {
+            "/leave" | "/fail" | "/forget" | "/lost" => {
                 if end == "/lost" && count == 1 {
                     plain(server, id, "200", &text)?;
                     continue;
@@ -135,6 +137,25 @@ fn talk(server: &mut Server<Line>, way: &str) -> io::Result<()> {
             "/silent" => {
                 server.linger();
                 return Ok(());
+            }
+            // A part of a reply, and then nothing more.
+            "/stalled" => {
+                server.header(id, &[(":status", "200")]);
+                server.body(id, b"part\n")?;
+                server.linger();
+                return Ok(());
+            }
+            // The second part comes while the client is busy with the first.
+            "/paced" => {
+                server.header(id, &[(":status", "200")]);
+                server.body(id, &[b'x'; 7999])?;
+                server.body(id, b"\n")?;
+                for _ in 0..20 {
+                    settle_down(server)?;
+                }
+                server.body(id, b"rest\n")?;
+                server.finish(id);
+                continue;
             }
             // The connection takes no more requests after this one.
             "/last" => {
@@ -172,8 +193,12 @@ fn talk(server: &mut Server<Line>, way: &str) -> io::Result<()> {
                 server.finish(id);
                 continue;
             }
-            "/service" => {
-                let service = ("alt-svc", "h3=\"localhost:29482\"; ma=600");
+            "/service" | "/clear" => {
+                let services = match end {
+                    "/clear" => "clear",
+                    _ => "h3=\"localhost:29482\"; ma=600",
+                };
+                let service = ("alt-svc", services);
                 server.header(id, &[(":status", "200"), service]);
                 server.finish(id);
                 continue;

@@ -10,10 +10,10 @@ mod tests;
 
 use bu_http::fields::{self, Field, LIST};
 use bu_http::Pace;
-use bu_quic::{put, size, Endpoint, Input, Read as Part, Wire};
+use bu_quic::{put, Endpoint, Input, Read as Part, Wire};
 use bu_tls::quic::Settled;
 use std::io::{self, Read};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The protocol's name in a TLS handshake.
 pub const NAME: &[u8] = b"h3";
@@ -144,12 +144,16 @@ impl Buffer {
         }
         &mut self.bytes
     }
+    /// Take what `read` reads, or nothing if that is not all here.
+    fn take<T>(&mut self, read: impl FnOnce(&mut Input) -> Option<T>) -> Option<T> {
+        let mut input = Input(self.rest());
+        let own = read(&mut input)?;
+        self.at = self.bytes.len() - input.0.len();
+        Some(own)
+    }
     /// Take the start of a frame: its kind and its size.
     fn head(&mut self) -> Option<(u64, u64)> {
-        let mut input = Input(self.rest());
-        let head = (input.number()?, input.number()?);
-        self.at = self.bytes.len() - input.0.len();
-        Some(head)
+        self.take(|input| Some((input.number()?, input.number()?)))
     }
 }
 
@@ -203,6 +207,8 @@ pub struct Exchange<W: Wire> {
     interim: usize,
     out: Vec<u8>,
     at: usize,
+    /// The bytes that went out on streams, as far as the wire heard of them.
+    told: u64,
     /// The fields after the body of the last reply, each with its line end.
     pub trailer: Vec<u8>,
 }
@@ -243,6 +249,7 @@ impl<W: Wire> Exchange<W> {
             interim: 0,
             out: Vec::new(),
             at: 0,
+            told: 0,
             trailer: Vec::new(),
         })
     }
@@ -262,7 +269,15 @@ impl<W: Wire> Exchange<W> {
     /// Take what arrived since the last request, and tell whether another one
     /// can follow.
     pub fn alive(&mut self) -> bool {
-        self.idle() && self.pump(Duration::ZERO).is_ok() && !self.leaving
+        // After a pause as long as that, the server can have forgotten.
+        let fresh = Instant::now() < self.end.connection.idle();
+        // The end of a reply without a body may not be read yet.
+        fresh && self.pump(Duration::ZERO).is_ok() && self.take().is_ok() && self.idle()
+    }
+    /// Answer the server while the reader is busy with what it has. The next
+    /// read tells when the connection is over.
+    pub fn tend(&mut self) -> io::Result<()> {
+        self.swap(Duration::ZERO).map(drop)
     }
     /// Send the header of a request on a connection that is idle. `body` tells
     /// whether a body follows.
@@ -277,6 +292,7 @@ impl<W: Wire> Exchange<W> {
                 break id;
             }
             self.pump(LONG)?;
+            self.moved(0)?;
         };
         let mut out = Vec::new();
         frame(&mut out, HEADERS, &qpack::encode(&fields));
@@ -291,7 +307,7 @@ impl<W: Wire> Exchange<W> {
         if !body {
             self.end.connection.finish(self.id);
         }
-        self.pump(Duration::ZERO)
+        self.step(Duration::ZERO)
     }
     /// Send the body, up to its end or to the start of the reply. What is left
     /// goes out as the reply is read.
@@ -354,11 +370,18 @@ impl<W: Wire> Exchange<W> {
     }
 
     fn pump(&mut self, wait: Duration) -> io::Result<()> {
+        self.swap(wait)?
+    }
+    /// Let datagrams go both ways. The inner result is that of the connection,
+    /// whose end does not undo what arrived before it. The next call has it
+    /// again.
+    fn swap(&mut self, wait: Duration) -> io::Result<io::Result<()>> {
         let answer = self.qpack.answer();
         self.end.connection.write(self.answers, &answer);
-        self.end.pump(wait)?;
-        let result = self.others();
-        self.say(result)
+        let result = self.end.pump(wait);
+        let others = self.others();
+        self.say(others)?;
+        Ok(result)
     }
     /// Tell the server why this is the end, if it is.
     fn say<T>(&mut self, result: Result<T, Fault>) -> io::Result<T> {
@@ -372,23 +395,45 @@ impl<W: Wire> Exchange<W> {
         let before = (self.out.len(), self.ended);
         self.take()?;
         if before == (self.out.len(), self.ended) {
-            self.pump(wait)?;
+            let result = self.swap(wait)?;
             self.take()?;
+            if before == (self.out.len(), self.ended) {
+                result?;
+                self.moved(0)?;
+            }
         }
         Ok(())
     }
+    /// Tell the wire how many bytes went out since the last time, and how many
+    /// the reader took.
+    fn moved(&mut self, read: usize) -> io::Result<()> {
+        let sent = self.end.connection.sent();
+        let more = sent - self.told;
+        self.told = sent;
+        self.end.wire.moved(more + read as u64)
+    }
     fn take(&mut self) -> io::Result<()> {
-        if self.ended {
-            return Ok(());
+        while !self.ended {
+            let connection = &mut self.end.connection;
+            if connection.refused(self.id).is_some() {
+                // The server needs no more of the body (section 4.1).
+                (self.sent, self.rest) = (true, None);
+            }
+            // What follows a header that waits for the table stays with the
+            // connection, whose limits then hold the server back.
+            let waits = self.block.is_some() && !connection.failed(self.id);
+            let part = if waits {
+                Part::Wait
+            } else {
+                connection.read(self.id, self.input.room())
+            };
+            let result = self.request(part);
+            self.say(result)?;
+            if !waits || self.block.is_some() {
+                break;
+            }
         }
-        let connection = &mut self.end.connection;
-        if connection.refused(self.id).is_some() {
-            // The server needs no more of the body (section 4.1).
-            (self.sent, self.rest) = (true, None);
-        }
-        let part = connection.read(self.id, self.input.room());
-        let result = self.request(part);
-        self.say(result)
+        Ok(())
     }
 
     /// Take what arrived on the stream of the request.
@@ -537,9 +582,7 @@ impl<W: Wire> Exchange<W> {
         let connection = &mut self.end.connection;
         let part = connection.read(peer.id, peer.input.room());
         if peer.kind.is_none() {
-            let mut input = Input(peer.input.rest());
-            if let Some(kind) = input.number() {
-                peer.input.at += size(kind);
+            if let Some(kind) = peer.input.take(|input| input.number()) {
                 if matches!(kind, CONTROL | ENCODER | DECODER) {
                     let new = self.kinds & 1 << kind == 0;
                     ensure(new, code::STREAM_CREATION, "a second control stream")?;
@@ -655,12 +698,16 @@ impl<W: Wire> Read for Exchange<W> {
                 return Ok(0);
             }
             self.feed()?;
+            if self.ended || !self.out.is_empty() {
+                continue;
+            }
             // A body that can go on has no need to wait for the reply.
             let more = self.rest.is_some() && self.end.connection.room(self.id) > 0;
             self.step(if more { Duration::ZERO } else { LONG })?;
         }
         let n = (&self.out[self.at..]).read(buf)?;
         self.at += n;
+        self.moved(n)?;
         Ok(n)
     }
 }

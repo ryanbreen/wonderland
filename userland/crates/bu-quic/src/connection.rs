@@ -232,6 +232,12 @@ impl Connection {
         new.initial();
         new
     }
+    /// Give up after a second without a packet, before the handshake says how
+    /// long that is.
+    #[cfg(any(test, feature = "fixture"))]
+    pub(crate) fn hurry(&mut self) {
+        self.local.idle = Duration::from_secs(1);
+    }
     /// Go to the next keys as soon as that is possible.
     #[cfg(any(test, feature = "fixture"))]
     pub fn change_keys(&mut self) {
@@ -543,7 +549,11 @@ impl Connection {
     /// A Retry packet (section 17.2.5) starts the connection again, once.
     fn again(&mut self, packet: &[u8], from: Vec<u8>, token: Vec<u8>, tag: [u8; 16]) {
         let fresh = !self.server && self.chosen.is_none() && self.retry.is_none();
-        let fits = !token.is_empty() && from != self.first;
+        // What a datagram needs besides the token. A longer one would leave no
+        // room for the handshake.
+        const ROOM: usize = 256;
+        let good = !token.is_empty() && token.len() + ROOM <= SMALLEST;
+        let fits = good && from != self.first;
         if !fresh || !fits || !same(&retry_tag(&self.first, packet), &tag) {
             return;
         }
@@ -960,10 +970,10 @@ impl Connection {
         first
     }
     /// When the connection ends because nothing arrived (section 10.1).
-    fn idle(&self) -> Instant {
+    pub fn idle(&self) -> Instant {
         let theirs = self.remote.as_ref().map(|remote| remote.idle);
         let theirs = theirs.filter(|idle| !idle.is_zero()).unwrap_or(IDLE);
-        self.active + IDLE.min(theirs).max(3 * self.trip.patience())
+        self.active + self.local.idle.min(theirs).max(3 * self.trip.patience())
     }
     /// When this side asks for a sign of life, so that a slow answer does not
     /// end the connection.

@@ -6,15 +6,19 @@ use crate::report::Report;
 use crate::route::Way;
 use crate::transfer::{transport, TIME};
 use crate::{tls, trace};
-use bu_http::url::{Scheme, Url};
+use bu_http::{
+    url::{Scheme, Url},
+    Pace,
+};
 use bu_http3::Exchange;
 use bu_quic::Endpoint;
 use bu_tls::quic::{Client, Settled};
 use bu_tls::{Fault, Settings, Trust};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::ErrorKind::{ConnectionRefused, Interrupted, WouldBlock};
 use std::net::{SocketAddr, UdpSocket};
 use std::os::fd::AsFd;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
@@ -64,7 +68,12 @@ pub(crate) fn receive(
 ) -> io::Result<Option<usize>> {
     use bu_sys::accounts::session::{wait_ready, Ready};
     for wait in [Some(wait).filter(|wait| !wait.is_zero()), None] {
-        match socket.recv(buffer) {
+        let read = match socket.recv(buffer) {
+            // The server is gone, but what it sent before can still wait here.
+            Err(e) if e.kind() == ConnectionRefused => socket.recv(buffer).map_err(|_| e),
+            read => read,
+        };
+        match read {
             Err(e) if matches!(e.kind(), WouldBlock | Interrupted) => {}
             read => return read.map(Some),
         }
@@ -100,8 +109,53 @@ impl bu_quic::Wire for Wire {
     fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Option<usize>> {
         self.0.fetch(buffer, wait)
     }
+    fn moved(&mut self, bytes: u64) -> io::Result<()> {
+        self.0.tally(bytes)
+    }
 }
-pub(crate) type Three = Exchange<Wire>;
+/// A connection in use. A writer that takes its time can have it too, to answer
+/// the server.
+#[derive(Clone)]
+pub(crate) struct Three(Rc<RefCell<Exchange<Wire>>>);
+impl Three {
+    pub(crate) fn alive(&self) -> bool {
+        self.0.borrow_mut().alive()
+    }
+    pub(crate) fn idle(&self) -> bool {
+        self.0.borrow().idle()
+    }
+    pub(crate) fn trailer(&self) -> Vec<u8> {
+        std::mem::take(&mut self.0.borrow_mut().trailer)
+    }
+    pub(crate) fn ask(&self, request: &[u8], body: bool) -> io::Result<()> {
+        self.0.borrow_mut().ask(request, body)
+    }
+    pub(crate) fn send(&self, body: &[u8], pace: Pace) -> io::Result<()> {
+        self.0.borrow_mut().send(body, pace)
+    }
+}
+impl io::Read for Three {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.borrow_mut().read(buf)
+    }
+}
+/// A writer that is slow on purpose, for --limit-rate. A system answers for a
+/// connection over TCP meanwhile, but no one does for QUIC.
+pub(crate) struct Tended<W> {
+    pub(crate) out: W,
+    pub(crate) three: Option<Three>,
+}
+impl<W: io::Write> io::Write for Tended<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if let Some(three) = &self.three {
+            three.0.borrow_mut().tend()?;
+        }
+        self.out.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
 
 /// There is no QUIC over a Unix socket.
 pub(crate) const SOCKET: Error = (96, "QUIC connection error");
@@ -114,7 +168,10 @@ pub(crate) enum Fit {
 /// An error is for a request that wants HTTP/3 and nothing else.
 pub(crate) fn fits(opts: &Options, url: &Url, place: &Place, speech: Speech) -> Result<Fit> {
     let only = speech == Speech::OnlyThree;
-    if !only && speech != Speech::Three || opts.lacks("alpn") {
+    // As in the reference, there is no HTTP/3 without ALPN, not even for
+    // --http3-only, except at a place of --alt-svc.
+    let bare = opts.lacks("alpn") && place.path.instead.is_none();
+    if !only && (speech != Speech::Three || bare) {
         return Ok(Fit::No(None));
     }
     if url.scheme != Scheme::Https {
@@ -133,6 +190,9 @@ pub(crate) fn fits(opts: &Options, url: &Url, place: &Place, speech: Speech) -> 
         }
         trace::info(text);
         return Ok(Fit::No(Some(text)));
+    }
+    if bare {
+        return Ok(Fit::No(None));
     }
     if opts
         .last(&["unix-socket", "abstract-unix-socket"])
@@ -484,6 +544,7 @@ pub(crate) fn race<T>(
         let kept = Connection::udp(kept, Some(goal.end));
         let end = met.end.with(|_| Wire(kept.clone()), |tls| tls);
         let three = Exchange::new(end).map_err(connect::failure)?;
+        let three = Three(Rc::new(RefCell::new(three)));
         Ok(Won::Quic(Box::new((three, kept))))
     };
     if only {

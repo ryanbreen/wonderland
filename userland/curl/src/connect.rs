@@ -67,8 +67,8 @@ impl Floor {
         rest.max(Duration::from_millis(1))
     }
     /// Count some bytes, and end a transfer that was too slow for too long.
-    fn count(&mut self, bytes: usize) -> io::Result<()> {
-        self.bytes += bytes as u64;
+    fn count(&mut self, bytes: u64) -> io::Result<()> {
+        self.bytes += bytes;
         if self.since.elapsed() < self.time {
             return Ok(());
         }
@@ -206,20 +206,18 @@ impl Connection {
         };
         let floor = self.floor.get();
         let limits = left.into_iter().chain(floor.map(|floor| floor.rest()));
-        let got = quic::receive(udp, b, limits.fold(wait, Duration::min))?;
-        self.tally(got.unwrap_or(0))?;
-        Ok(got)
+        quic::receive(udp, b, limits.fold(wait, Duration::min))
     }
     pub(crate) fn post(&self, datagram: &[u8]) -> io::Result<()> {
         self.remaining()?;
         let Socket::Udp(udp) = &*self.socket else {
             return Err(io::ErrorKind::Unsupported.into());
         };
-        quic::send(udp, datagram)?;
-        self.tally(datagram.len())
+        quic::send(udp, datagram)
     }
-    /// Count bytes for the least speed.
-    fn tally(&self, bytes: usize) -> io::Result<()> {
+    /// Count bytes of streams for the least speed. Datagrams go on while a
+    /// server does nothing.
+    pub(crate) fn tally(&self, bytes: u64) -> io::Result<()> {
         if let Some(mut floor) = self.floor.get() {
             floor.count(bytes)?;
             self.floor.set(Some(floor));
@@ -443,7 +441,7 @@ impl Read for Connection {
                 Some(Err(e)) if !transport_late(&e) => return Err(e),
                 _ => None,
             };
-            floor.count(got.unwrap_or(0))?;
+            floor.count(got.unwrap_or(0) as u64)?;
             self.floor.set(Some(floor));
             if let Some(n) = got {
                 return Ok(n);
@@ -1369,10 +1367,10 @@ impl Streams for quic::Three {
         4 * (count - 1)
     }
     fn ask(&mut self, request: &[u8], _: bool, body: bool) -> io::Result<()> {
-        self.ask(request, body)
+        quic::Three::ask(self, request, body)
     }
     fn send(&mut self, body: &[u8], pace: Pace) -> io::Result<()> {
-        self.send(body, pace)
+        quic::Three::send(self, body, pace)
     }
 }
 /// Send a request as a stream, and wait for its reply to begin.
@@ -1840,10 +1838,11 @@ impl Line {
         // The time limit of the last transfer means nothing here.
         self.connection.deadline.set(None);
         self.connection.floor.set(None);
+        // Bytes that no one read belong to the last reply, not to the next one.
         let input = match &mut self.talk {
             Talk::One(input) => input,
-            Talk::Two(_) => return !self.connection.closed(),
-            Talk::Three(input) => return input.get_mut().alive(),
+            Talk::Two(input) => return input.buffer().is_empty() && !self.connection.closed(),
+            Talk::Three(input) => return input.buffer().is_empty() && input.get_ref().alive(),
         };
         let socket = &self.connection.socket;
         let quiet = socket.set_nonblocking(true).is_ok() && input.get_mut().quiet();
@@ -2048,7 +2047,14 @@ impl Line {
         match &mut self.talk {
             Talk::One(_) => Vec::new(),
             Talk::Two(input) => std::mem::take(&mut input.get_mut().trailer),
-            Talk::Three(input) => std::mem::take(&mut input.get_mut().trailer),
+            Talk::Three(input) => input.get_ref().trailer(),
+        }
+    }
+    /// The connection to answer the server on while its reply goes out slowly.
+    pub(crate) fn three(&self) -> Option<quic::Three> {
+        match &self.talk {
+            Talk::Three(input) => Some(input.get_ref().clone()),
+            _ => None,
         }
     }
     /// The bytes from here on are those of a body, which the trace shows.
@@ -2376,8 +2382,8 @@ pub(crate) fn failure(error: io::Error) -> Error {
         None => transport(error),
     }
 }
-/// The error of an exchange over HTTP/2 without a reply. Only the server's own
-/// word tells that it did nothing with the request.
+/// The error of an exchange over HTTP/2 or 3 without a reply. Only the server's
+/// own word tells that it did nothing with the request.
 fn unanswered(error: io::Error) -> (Again, Error) {
     let fault = h2::Fault::of(&error);
     if matches!(fault, Some(h2::Fault::Refused(_))) {
@@ -2397,9 +2403,13 @@ fn unanswered(error: io::Error) -> (Again, Error) {
         };
         return (again, own);
     }
+    if error.kind() == io::ErrorKind::ConnectionRefused {
+        // Only a datagram meets a refusal this late: no one is there anymore.
+        return (Again::Silent, failure(error));
+    }
     let known = fault.is_some() || Fault::of(&error).is_some();
     let error = match failure(error) {
-        error if known || error == TIME => error,
+        error if known || error.0 == TIME.0 => error,
         _ => (16, "Error in the HTTP2 framing layer"),
     };
     (Again::No, error)

@@ -215,11 +215,11 @@ impl Services {
             shown(&found.from),
             shown(&found.to)
         ));
-        // A place for HTTP/3 has nothing else to offer. A place for another
-        // protocol than that of the server says what to speak too.
+        // A place for another protocol than that of the server says what to
+        // speak too, and one for HTTP/3 has nothing else to offer.
         let speech = match found.to.0 {
-            Kind::Three => Speech::OnlyThree,
             to if to == found.from.0 => speech,
+            Kind::Three => Speech::OnlyThree,
             Kind::Two if speech != Speech::OnlyTwo => Speech::Two,
             Kind::One => Speech::One,
             Kind::Two => speech,
@@ -227,7 +227,8 @@ impl Services {
         Some((found.to.1.clone(), speech))
     }
     /// Take the Alt-Svc fields of a reply over HTTPS. They take the place of all
-    /// that the server said before over the same protocol.
+    /// that the server said before (RFC 7838 section 3). What it said over
+    /// another protocol stays as long as the fields name the same place.
     pub(crate) fn note(&mut self, url: &Url, reply: &Response, now: i64) {
         let fields: Vec<_> = reply.headers(b"alt-svc").collect();
         if fields.is_empty() {
@@ -241,13 +242,12 @@ impl Services {
         // How long the reply was on its way through caches.
         let age = reply.header(b"age").and_then(number).unwrap_or(0);
         let fields = fields.join(&b","[..]);
-        let old = |service: &Service| service.from.0 == spoken && service.serves(url);
-        self.0.retain(|service| !old(service));
-        let mut news = Vec::new();
+        let mut news: Vec<Service> = Vec::new();
         for entry in parts(&fields, b',') {
             // The word clear stands alone, and the case of its letters matters.
             if entry == b"clear" {
-                return;
+                news.clear();
+                break;
             }
             let Some((to, words)) = alternative(entry, &url.host) else {
                 continue;
@@ -273,6 +273,10 @@ impl Services {
                 news.push(service);
             }
         }
+        self.0.retain(|old| {
+            let stays = old.from.0 != spoken && news.iter().any(|new| new.to == old.to);
+            stays || !old.serves(url)
+        });
         for service in &news {
             let (kind, server) = &service.to;
             let server = String::from_utf8_lossy(&authority(server)).into_owned();
@@ -392,7 +396,18 @@ mod tests {
         };
         assert_eq!(find(&services, url("https://WEB.test/")), Some(3));
         assert_eq!(find(&services, url("https://web.test:444/")), Some(2));
-        services.note(&web, &reply("Alt-Svc: clear"), NOW);
+        // What the server said over another protocol counts too.
+        let three = |fields| {
+            let mut reply = reply(fields);
+            reply.version = "3";
+            reply
+        };
+        services.note(&web, &three("Alt-Svc: h1=\":3\", h1=\":4\""), NOW);
+        assert_eq!(find(&services, url("https://web.test/")), Some(3));
+        services.note(&web, &three("Alt-Svc: h1=\":4\""), NOW);
+        assert_eq!(find(&services, url("https://web.test/")), None);
+        services.note(&web, &reply("Alt-Svc: h1=\":3\""), NOW);
+        services.note(&web, &three("Alt-Svc: clear"), NOW);
         assert_eq!(find(&services, url("https://web.test/")), None);
         assert_eq!(find(&services, url("https://web.test:444/")), Some(2));
     }

@@ -107,7 +107,9 @@ QUIC has TLS 1.3 only, so
 .B \-\-tls\-max
 with an older version leaves no HTTP/3, and
 .B \-\-ciphers
-does not count.
+does not count. With
+.BR \-\-no\-alpn ,
+both use HTTP/1.1 over TCP for an https URL, as in the original.
 .TP
 .B \-0, \-\-http1.0, \-\-http0.9
 Speak HTTP/1.0, or take a reply that has no header at all.
@@ -309,7 +311,10 @@ Follow the servers that say in an Alt\-Svc header where else they give the same 
 (RFC 7838), and keep those places in FILE for later runs. An empty name keeps them for
 this run only. The next https request for that server then goes to the first place that
 speaks HTTP/3, HTTP/2, or HTTP/1.1, as the options allow, with an Alt\-Used header that names it. The place needs a certificate
-for the server that the URL names. If the connection there fails, so does the transfer. A match of
+for the server that the URL names. If the connection there fails, so does the transfer, and a place for
+HTTP/3 fails with status 3 when a proxy is in use, as in the original. A new Alt\-Svc header replaces
+all that the server said before. The original keeps what it said over another version of HTTP, even
+when the server takes it back. A match of
 .B \-\-connect\-to
 comes first, HTTP/1.0 uses no such place, and an open HTTP/2 connection to the server itself goes on.
 .TP
@@ -1271,7 +1276,8 @@ and
 put those of a header, as over the other versions. The original writes them into the body over
 HTTP/3, so a file has more in it than the server's. A path that carries no datagrams of 1200 bytes
 has no QUIC. Breenix has no UDP over IPv6, so an IPv6 address does not work there over HTTP/3, and
-the message says that.
+the message says that. A server that asks for a Retry with a token of more than 944 bytes gets no
+answer to it.
 .PP
 A server can close an open connection just as the next request goes out. If
 that ends an HTTP/1.1 or HTTP/3 connection without a word, the request goes out once more over
