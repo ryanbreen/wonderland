@@ -2,7 +2,7 @@ use super::*;
 
 // The compact image stores the superblock, descriptors, concatenated inode
 // tables, and packed bitmaps. Leave machine identification fields blank.
-fn compact(d: &Disk, f: &mut File, path: &OsStr, to: &mut File) -> Result<()> {
+fn compact(d: &Disk, f: &mut File, path: &OsStr, dest: &OsStr) -> Result<()> {
     let mut header = vec![0; d.size];
     put32(&mut header, 0, 0x7f2bb710);
     store(&mut header[4..20], b"Ext2 Image 1.0");
@@ -21,26 +21,32 @@ fn compact(d: &Disk, f: &mut File, path: &OsStr, to: &mut File) -> Result<()> {
     for (i, v) in [d.size, tables, inodes, blocks].into_iter().enumerate() {
         put32(&mut header, 284 + i * 4, v)
     }
+    let copy = |f: &mut File, put: &mut dyn FnMut(usize, &[u8]) -> Result<()>| -> Result<()> {
+        put(0, &header)?;
+        put(d.size, &d.sb)?;
+        for i in 0..desc {
+            put((2 + i) * d.size, &d.block(f, d.first + 1 + i)?)?
+        }
+        for g in 0..d.count {
+            let gd = d.descriptor(f, g)?;
+            for i in 0..d.table {
+                put(
+                    tables + (g * d.table + i) * d.size,
+                    &d.block(f, long(&gd, 8) + i)?,
+                )?;
+            }
+            for (off, start, bytes) in [(0, blocks, d.per / 8), (4, inodes, d.ipg / 8)] {
+                put(start + g * bytes, &d.block(f, long(&gd, off))?[..bytes])?;
+            }
+        }
+        Ok(())
+    };
+    // Read it all once, so that a damaged volume costs no older image.
+    copy(f, &mut |_, _| Ok(()))?;
+    let mut to = destination(f, dest, 0o600)?;
     to.set_len(0)?;
     to.set_len(end as u64)?;
-    write(to, 0, &header)?;
-    write(to, d.size, &d.sb)?;
-    for i in 0..desc {
-        write(to, (2 + i) * d.size, &d.block(f, d.first + 1 + i)?)?
-    }
-    for g in 0..d.count {
-        let gd = d.descriptor(f, g)?;
-        for i in 0..d.table {
-            write(
-                to,
-                tables + (g * d.table + i) * d.size,
-                &d.block(f, long(&gd, 8) + i)?,
-            )?;
-        }
-        for (off, start, bytes) in [(0, blocks, d.per / 8), (4, inodes, d.ipg / 8)] {
-            write(to, start + g * bytes, &d.block(f, long(&gd, off))?[..bytes])?;
-        }
-    }
+    copy(f, &mut |at, data| write(&mut to, at, data))?;
     to.sync_all()
 }
 
@@ -139,8 +145,7 @@ pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) 
         {
             return Err(Error::other("raw mode required"));
         }
-        let mut to = destination(f, dest)?;
-        return compact(d, f, p.operands[0], &mut to);
+        return compact(d, f, p.operands[0], dest);
     }
     let selected = selected(d, f, flag(p, "a"))?;
     let compare = flag(p, "c");
@@ -152,7 +157,7 @@ pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) 
         }
         None
     } else {
-        let to = destination(f, dest)?;
+        let to = destination(f, dest, 0o600)?;
         if !compare && !dry {
             to.set_len(0)?;
         }

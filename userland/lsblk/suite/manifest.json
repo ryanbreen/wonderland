@@ -337,6 +337,8 @@
     {"id": "dedup-partitions", "argv": ["--sysroot", "root", "-E", "FSTYPE", "-o", "NAME,FSTYPE"], "source": "gnu", "fixture": "keys"},
     {"id": "filter-second-place", "argv": ["--sysroot", "root", "-Q", "PKNAME==\"sdb2\"", "-o", "NAME,PKNAME"], "source": "gnu", "fixture": "server"},
     {"id": "filter-every-place", "argv": ["--sysroot", "root", "-T", "-Q", "PKNAME==\"sdb2\"", "-o", "NAME,PKNAME"], "source": "gnu", "fixture": "server"},
-    {"id": "counters-second-place", "argv": ["--sysroot", "root", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "-o", "NAME"], "source": "gnu", "fixture": "server"}
+    {"id": "counters-second-place", "argv": ["--sysroot", "root", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "-o", "NAME"], "source": "gnu", "fixture": "server"},
+    {"id": "counters-list", "argv": ["--sysroot", "root", "-l", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "--ct", "size:SIZE:sum", "-o", "NAME"], "source": "gnu", "fixture": "server"},
+    {"id": "counters-list-first", "argv": ["--sysroot", "root", "-l", "--ct-filter", "PKNAME==\"sda2\"", "--ct", "n", "--ct", "size:SIZE:sum", "-o", "NAME"], "source": "manual", "fixture": "server"}
   ]
 }

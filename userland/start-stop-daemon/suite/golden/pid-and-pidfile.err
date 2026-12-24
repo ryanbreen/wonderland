@@ -1,0 +1,2 @@
+{prog}: need either --pid or --pidfile, not both
+Try '{prog} --help' for more information.

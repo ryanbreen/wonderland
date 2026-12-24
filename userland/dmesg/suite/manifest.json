@@ -45,6 +45,9 @@
     {"id":"follow","argv":["-wt","-f","local7"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_KMSG":"follow"}},
     {"id":"read-clear","argv":["-ct","-f","local7"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_KMSG":"read-clear"}},
     {"id":"cleared","argv":["-St","-s","65536","-f","local7"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_KMSG":"cleared"}},
-    {"id":"follow-file","argv":["-w","-F","log"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1"}}
+    {"id":"follow-file","argv":["-w","-F","log"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1"}},
+    {"id": "color-equals", "argv": ["-L=always", "-F", "log"], "fixture": "logs", "env": {"BTEST_ROOT": "1"}, "source": "gnu"},
+    {"id": "color-equals-bad", "argv": ["-L=sometimes"], "env": {"BTEST_ROOT": "1"}, "source": "gnu"},
+    {"id": "format-none", "argv": ["--time-format=notime", "-x", "-F", "log"], "fixture": "logs", "env": {"BTEST_ROOT": "1"}, "source": "gnu"}
   ]
 }

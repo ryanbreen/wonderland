@@ -8,8 +8,8 @@ blockdev \- query and control block devices
 Apply the requested operations in order to each named device.
 A report without operands uses /proc/partitions, limited to 1 MiB
 and 4096 devices. Unavailable report fields are marked with a dash.
-The ioctl operations require kernel support (KI-2). A regular file
-has no device controls.
+A regular file has no device controls. Only root may use \-\-setro and
+\-\-rereadpt.
 .SH OPTIONS
 .TP
 .B \-\-getsz
@@ -42,5 +42,7 @@ Show this guide
 .B \-V, \-\-version
 Show the version
 .SH HOSTS
+Linux answers every request. Breenix answers all but \-\-getbsz and \-\-getra,
+which fail there, and \-\-report shows a dash for them.
 On macOS and FreeBSD each block-device request fails with
 "Inappropriate ioctl for device".

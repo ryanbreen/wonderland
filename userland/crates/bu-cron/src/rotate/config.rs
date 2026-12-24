@@ -169,8 +169,8 @@ const TABOO: [&[u8]; 20] = [
 ];
 const LIMIT: u64 = 16 << 20;
 
-pub struct Reader<'a, 'b> {
-    pub report: &'a mut Reporter<'b>,
+pub struct Reader<'a> {
+    pub report: &'a mut Reporter,
     pub sets: Vec<Set>,
     pub rule: Rule,
     pub debug: bool,
@@ -407,8 +407,8 @@ fn expand(pattern: &[u8]) -> io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-impl<'a, 'b> Reader<'a, 'b> {
-    pub fn new(report: &'a mut Reporter<'b>, debug: bool) -> Self {
+impl<'a> Reader<'a> {
+    pub fn new(report: &'a mut Reporter, debug: bool) -> Self {
         Self {
             report,
             sets: Vec::new(),

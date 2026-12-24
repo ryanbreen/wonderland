@@ -64,7 +64,7 @@ Read the kernel log or change its console settings.
   -F --file FILE         read a saved syslog stream
   -K --kmsg-file FILE    read NUL-separated device records
   -S --syslog            query the kernel with syslog(2)
-  -s --buffer-size SIZE  limit -S reads in bytes (minimum 4096, ignored with -c)
+  -s --buffer-size SIZE  limit syslog reads in bytes (minimum 4096, not with -c)
   -k --kernel            select kernel records
   -u --userspace         select records from other facilities
   -f --facility LIST     select comma-separated facilities
@@ -75,7 +75,7 @@ Read the kernel log or change its console settings.
   -e --reltime           mark minute changes and intervening intervals
   -d --show-delta        show elapsed seconds between messages
   -t --notime            omit timestamps
-     --time-format FMT   raw, ctime, reltime, iso or delta (repeatable)
+     --time-format FMT   raw, ctime, reltime, iso, delta (repeatable), or notime
   -H --human             relative timestamps, terminal colors and paging
   -P --nopager           write directly to stdout
   -L --color[=WHEN]      auto, always or never
@@ -248,7 +248,7 @@ impl<'a> Options<'a> {
         };
         let human = has("human");
         let delta = has("show-delta");
-        let notime = has("notime");
+        let mut notime = has("notime");
         let mut color = None;
         for opt in parsed.options {
             let v = opt.value.unwrap_or_default();
@@ -264,7 +264,7 @@ impl<'a> Options<'a> {
                 "buffer-size" => {
                     // Action 4 clears the entire snapshot, even for a short buffer.
                     let size = buffer_size(v)?;
-                    if o.syslog && !o.clear {
+                    if !o.clear {
                         o.size = Some(size.max(4096));
                     }
                 }
@@ -295,15 +295,27 @@ impl<'a> Options<'a> {
                     }
                 }
                 "color" => {
-                    color = Some(match opt.value.map(OsStr::as_bytes) {
-                        None | Some(b"auto") => tty,
-                        Some(b"always") => true,
-                        Some(b"never") => false,
-                        _ => return Err(error_value("unsupported color mode: '", v, "'")),
-                    })
+                    color = Some(
+                        match opt.value.map(|v| {
+                            let v = v.as_bytes();
+                            v.strip_prefix(b"=").unwrap_or(v)
+                        }) {
+                            None | Some(b"auto") => tty,
+                            Some(b"always") => true,
+                            Some(b"never") => false,
+                            Some(v) => {
+                                return Err(error_value(
+                                    "unsupported color mode: '",
+                                    OsStr::from_bytes(v),
+                                    "'",
+                                ))
+                            }
+                        },
+                    )
                 }
                 "ctime" => fmt = Some(Ctime),
                 "reltime" => fmt = Some(Rel),
+                "time-format" if v == "notime" => notime = true,
                 "time-format" => {
                     fmt = Some(match v.as_bytes() {
                         b"raw" => Raw,
@@ -327,17 +339,8 @@ impl<'a> Options<'a> {
         {
             return Err("cannot combine log control with a file or follow mode".into());
         }
-        if o.prefix && (o.syslog || o.clear || o.file.is_some() && !o.device_file) {
-            return Err("only kmsg supports multi-line messages".into());
-        }
-        // Raw classic streams bypass per-record selection. JSON still parses them.
-        if o.raw
-            && !o.json
-            && !o.device_file
-            && (o.file.is_some() || o.syslog)
-            && (o.kernel || o.user || !o.levels.is_empty() || !o.facilities.is_empty())
-        {
-            return Err("--raw can be used together with --level or --facility only when reading messages from /dev/kmsg".into());
+        if o.syslog || o.clear || o.file.is_some() && !o.device_file {
+            o.classic()?;
         }
         o.color = !o.json
             && color.unwrap_or_else(|| {
@@ -353,6 +356,20 @@ impl<'a> Options<'a> {
             o.formats.clear();
         }
         Ok(Some(o))
+    }
+
+    /// Check that the options suit syslog records, which are lines of text.
+    pub fn classic(&self) -> Result<()> {
+        if self.prefix {
+            return Err("only kmsg supports multi-line messages".into());
+        }
+        // Raw classic streams bypass per-record selection. JSON still parses them.
+        let filtered =
+            self.kernel || self.user || !self.levels.is_empty() || !self.facilities.is_empty();
+        if self.raw && !self.json && !self.clear && filtered {
+            return Err("--raw can be used together with --level or --facility only when reading messages from /dev/kmsg".into());
+        }
+        Ok(())
     }
 }
 
@@ -373,12 +390,12 @@ fn colors_disabled() -> bool {
 }
 
 #[test]
-fn size_only_limits_explicit_nonclearing_syslog_reads() {
-    let limits = ["-s10", "-cs10", "-cSs10", "-Ss10", "-Ss16392"].map(|arg| {
+fn a_read_that_clears_has_no_size() {
+    let limits = ["-s10", "-cs10", "-cSs10", "-Ss16392"].map(|arg| {
         let args = [OsString::from(arg)];
         Options::parse(&args, false).unwrap().unwrap().size
     });
-    assert_eq!(limits, [None, None, None, Some(4096), Some(16392)]);
+    assert_eq!(limits, [Some(4096), None, None, Some(16392)]);
 }
 
 #[test]

@@ -1,0 +1,2 @@
+{prog}: --no-close is only relevant with --background
+Try '{prog} --help' for more information.

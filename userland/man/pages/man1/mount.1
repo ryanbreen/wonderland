@@ -38,9 +38,11 @@ On Breenix, an smb mount and the default automatic pass over /etc/shares
 run /sbin/smbfsd, which exits with mount's status.
 A listing prefers /proc/self/mountinfo and falls back to /proc/mounts.
 LIBMOUNT_MTAB selects a mountinfo fixture for listings.
-Tables are limited to 1 MiB and 16384 records each.
+A table of more than 256 MiB is refused.
 The daemon handshake is limited to 4096 bytes.
-Mount flags, bind, move, and tmpfs depend on kernel support (KI-1).
+The kernel of Breenix binds and moves directories, but not files, and it refuses
+rbind, the shared and unbindable types, sync, dirsync, and every access-time option but
+relatime.
 .SH OPTIONS
 .SS "What to attach"
 .TP
@@ -173,8 +175,9 @@ A number can have a suffix such as K, MiB, or GB. If a loop device shows the sam
 part of the file already, that one is mounted, also when several mounts start at
 once. Of several that do, it is the one that is mounted somewhere, or the first if
 all were attached by hand. The reference always takes the first, which can mount a
-filesystem from two devices at once and corrupt it. If one shows another part that overlaps, or if DEVICE names one while another
-has the file, mount refuses, since two devices would write over each other's data.
+filesystem from two devices at once and corrupt it. If the mount table cannot be
+read to tell, mount refuses. If one shows another part that overlaps, or if DEVICE
+names one while another has the file, mount refuses, since two devices would write over each other's data.
 A list names the file in place of the device that mount set up. Filesystems without
 a device, bind mounts, moves, and remounts ignore the three options.
 .SH EXIT STATUS

@@ -1,0 +1,101 @@
+debugfs: sif /note uid 7
+debugfs: stat /note
+Inode: 17   Type: regular    Mode:  04755   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     7   Group:     0   Project:     0   Size: 6
+File ACL: 0
+Links: 2   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x368d8ca5:00000000 -- Sat Jan  2 03:04:05 1999
+ mtime: 0x368d8ca5:00000000 -- Sat Jan  2 03:04:05 1999
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0):43
+TOTAL: 1
+
+debugfs: sif <17> gid 70000
+debugfs: ls -l
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 .
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 ..
+     11   40700 (2)      0      0   12288 14-Nov-2023 22:13 lost+found
+     12  100644 (1)  70000  100000   14500  1-Jul-2024 12:00 big
+     13   60644 (4)      0      0       0  1-Jul-2024 12:00 disk
+     14   40755 (2)      0      0    1024  1-Jul-2024 12:00 docs
+     20  100644 (1)      0      0   20003  1-Jul-2024 12:00 holes
+     21  120777 (7)      0      0       4  1-Jul-2024 12:00 link
+     22  120777 (7)      0      0      66  1-Jul-2024 12:00 long
+     17  104755 (1)      7  70000       6  2-Jan-1999 03:04 note
+     23   10644 (5)      0      0       0  1-Jul-2024 12:00 pipe
+
+debugfs: ls -l docs
+     14   40755 (2)      0      0    1024  1-Jul-2024 12:00 .
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 ..
+     17  104755 (1)      7  70000       6  2-Jan-1999 03:04 hard
+     18   40755 (2)      0      0    1024  1-Jul-2024 12:00 old
+     19  100644 (1)      0      0       3  1-Jul-2024 12:00 two words
+
+debugfs: sif docs/hard links_count 0x3
+debugfs: sif /note generation 012
+debugfs: stat note
+Inode: 17   Type: regular    Mode:  04755   Flags: 0x0
+Generation: 10    Version: 0x00000000:00000000
+User:     7   Group: 70000   Project:     0   Size: 6
+File ACL: 0
+Links: 3   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x368d8ca5:00000000 -- Sat Jan  2 03:04:05 1999
+ mtime: 0x368d8ca5:00000000 -- Sat Jan  2 03:04:05 1999
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0):43
+TOTAL: 1
+
+debugfs: ssv volume_name "a name"
+debugfs: ssv last_mounted /mnt
+debugfs: ssv max_mnt_count -5
+debugfs: ssv mnt_count 16
+debugfs: stats -h
+Filesystem volume name:   a name
+Last mounted on:          /mnt
+Filesystem UUID:          11111111-2222-3333-4444-555555555555
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      ext_attr dir_index filetype sparse_super large_file
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Continue
+Filesystem OS type:       Linux
+Inode count:              32
+Block count:              80
+Reserved block count:     0
+Overhead clusters:        13
+Free blocks:              31
+Free inodes:              11
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         32
+Inode blocks per group:   8
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              16
+Maximum mount count:      -5
+Last checked:             Tue Nov 14 22:13:20 2023
+Check interval:           0 (<none>)
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Default directory hash:   half_md4
+Directory Hash Seed:      11111111-2222-3333-4444-555555555556
+Directories:              4

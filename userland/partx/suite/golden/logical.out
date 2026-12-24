@@ -1,0 +1,5 @@
+NR START END SECTORS SIZE NAME UUID
+ 1     1  20      20  10K      1234abcd-01
+ 2    24 127     104  52K      1234abcd-02
+ 5    25  54      30  15K      1234abcd-05
+ 6    60  79      20  10K      1234abcd-06

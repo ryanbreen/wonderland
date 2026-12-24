@@ -138,8 +138,8 @@ impl<'a> Image<'a> {
             reference: real.as_bytes().to_vec(),
         };
         let mounted = || {
-            let active = bu_mount::mounts().unwrap_or_default();
-            active.iter().filter_map(|m| m.device).collect()
+            let active = bu_mount::mounts()?;
+            Ok(active.iter().filter_map(|m| m.device).collect())
         };
         let mut kernel = System;
         let mut loops = Loops {

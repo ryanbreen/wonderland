@@ -1,0 +1,2 @@
+{prog}: process scheduler priority less than min
+Try '{prog} --help' for more information.

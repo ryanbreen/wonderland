@@ -219,9 +219,7 @@ impl Request<'_> {
         };
         let mut held = None;
         if let Some(image) = image {
-            // Without a table, the kernel alone decides.
-            let active = bu_mount::mounts().unwrap_or_default();
-            if image.is_on(&canonical(&named), &active) {
+            if image.is_on(&canonical(&named), &table()?) {
                 let text = b": filesystem already mounted.";
                 if manner.fake {
                     let target = canonical(&named);
@@ -391,14 +389,31 @@ impl Request<'_> {
         // The kernel ignores other flags on a new bind mount, so they take a
         // second call, which changes the top mount alone.
         attach(flags & (BIND | REC))?;
-        let existing = bu_mount::mounts()
-            .ok()
-            .and_then(|all| Some(all.into_iter().rev().find(|m| m.target == target)?.vfs))
-            .unwrap_or_default();
-        attach(self.opts.over(&existing) | REMOUNT).inspect_err(|_| {
+        let change = || {
+            let existing = table()?.into_iter().rev().find(|m| m.target == target);
+            attach(self.opts.over(&existing.unwrap_or_default().vfs) | REMOUNT)
+        };
+        change().inspect_err(|_| {
             // MNT_DETACH, since other mounts may have come along.
             let _ = bu_sys::unmount(target, if flags & REC != 0 { 2 } else { 0 });
         })
+    }
+}
+
+/// What is mounted now, or nothing where that is not shown to this user: then
+/// the kernel alone decides. A table that is there, and cannot be read whole,
+/// must not count as empty.
+fn table() -> io::Result<Vec<bu_mount::Mount>> {
+    match bu_mount::mounts() {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(Vec::new())
+        }
+        all => all,
     }
 }
 

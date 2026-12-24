@@ -44,13 +44,12 @@ fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 /// Where the messages go: standard error, the file of --log, or syslog.
-pub struct Reporter<'a> {
+pub struct Reporter {
     verbose: bool,
     log: Option<File>,
     syslog: bool,
-    _name: std::marker::PhantomData<&'a ()>,
 }
-impl Reporter<'_> {
+impl Reporter {
     fn keep(&mut self, message: &str) {
         if let Some(f) = self.log.as_mut() {
             let _ = writeln!(f, "{message}");
@@ -377,7 +376,7 @@ struct Log {
 }
 struct Runner<'a> {
     opts: &'a Options<'a>,
-    report: Reporter<'a>,
+    report: Reporter,
     zone: Zone,
     seconds: i64,
     now: Stamp,
@@ -1479,7 +1478,6 @@ impl Options<'_> {
             verbose: self.verbose,
             log: None,
             syslog,
-            _name: std::marker::PhantomData,
         };
         if let Some(path) = self.log.filter(|_| !self.debug && !syslog) {
             match log_file(path) {

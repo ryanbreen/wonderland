@@ -94,12 +94,33 @@ fn request(level: &[u8]) -> io::Result<&'static str> {
     })
 }
 
+#[cfg(target_os = "breenix")]
+const SOCKET: &str = libbreenix::services::SOCKET;
+#[cfg(not(target_os = "breenix"))]
+const SOCKET: &str = "/run/breenix/svc.sock";
+
+/// The init of Breenix is the only one that is asked. The error says so,
+/// because on Linux, macOS, and FreeBSD another init runs the system.
+fn connect() -> io::Result<UnixStream> {
+    UnixStream::connect(SOCKET).map_err(|error| {
+        io::Error::other(if cfg!(target_os = "breenix") {
+            format!("cannot reach init at {SOCKET}: {error}")
+        } else {
+            format!("only the init of Breenix can be asked, and none answers at {SOCKET}")
+        })
+    })
+}
+
+/// Whether an init that takes requests is there, before anything is announced.
+pub fn ready() -> io::Result<()> {
+    connect().map(drop)
+}
+
 pub fn send(line: &str) -> io::Result<()> {
-    #[cfg(target_os = "breenix")]
-    let socket = libbreenix::services::SOCKET;
-    #[cfg(not(target_os = "breenix"))]
-    let socket = "/run/breenix/svc.sock"; // Same control protocol for host fixtures.
-    let mut stream = UnixStream::connect(socket)?;
+    exchange(connect()?, line)
+}
+
+fn exchange(mut stream: UnixStream, line: &str) -> io::Result<()> {
     writeln!(stream, "{line}")?;
     let mut reply = String::new();
     BufReader::new(stream.take(1024)).read_line(&mut reply)?;

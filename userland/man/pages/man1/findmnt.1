@@ -187,7 +187,7 @@ does not add the options that only mount helpers know, from /run/mount/utab.
 Labels and UUIDs come from the links in /dev/disk, or from the device itself
 when the caller may read it.
 .PP
-Input tables are limited to 1 MiB and 16384 records.
+An input table of more than 256 MiB is refused.
 .PP
 On macOS and FreeBSD the kernel table gives only SOURCE, TARGET, and FSTYPE, so
 the options and numbers are empty there, and a list takes the place of the tree.

@@ -270,6 +270,19 @@ impl Proc {
         #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
         false
     }
+    /// The bytes in a page, which proc_pid_stat(5) and proc_pid_statm(5) count in.
+    /// It is 16 or 64 KiB on some Linux kernels for ARM64. Breenix has 4 KiB, and
+    /// the native records and another root's files count in the same.
+    pub fn page(&self) -> u64 {
+        #[cfg(target_os = "linux")]
+        if self.root == Path::new("/") {
+            // sysconf(3) _SC_PAGESIZE.
+            if let Ok(Some(size @ 1..)) = bu_sys::configuration::system(30) {
+                return size as u64;
+            }
+        }
+        4096
+    }
     pub fn procfs(&self) -> PathBuf {
         self.root.join("proc")
     }

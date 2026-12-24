@@ -406,8 +406,10 @@ built on another and on what that is built on. Rows with equal values keep the
 order of the devices in \-x. With \-\-sysroot, the swap areas are those of the
 copy, and \-s works for partitions too. A file system is found in a container
 without udev's database.
-Device enumeration on Breenix requires kernel support (KI\-2).
 .SH HOSTS
+Breenix has no /sys/block, so there a partition is not shown below its disk, and
+the columns that come from sysfs are empty.
+.PP
 lsblk reads proc(5) and sysfs(5), which macOS does not have. It is not supported
 there, except with \-\-sysroot: it says so and exits with status 1.
 .SH SEE ALSO

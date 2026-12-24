@@ -1,0 +1,46 @@
+Pass 1: Checking inodes, blocks, and sizes
+Inode 12, i_size is 10, should be 3072.  Fix? no
+
+Inode 12, i_blocks is 2, should be 6.  Fix? no
+
+Inode 13, i_blocks is 4, should be 0.  Fix? no
+
+Inode 14, i_size is 3, should be 1024.  Fix? no
+
+Inode 17 is in use, but has dtime set.  Fix? no
+
+Special (device/socket/fifo) inode 21 has non-zero size.  Fix? no
+
+Inode 19, i_blocks is 3, should be 28.  Fix? no
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Inode 15 ref count is 5, should be 2.  Fix? no
+
+Pass 5: Checking group summary information
+Block bitmap differences:  +20 -(45--46)
+Fix? no
+
+Free blocks count wrong for group #0 (3, counted=18).
+Fix? no
+
+Free blocks count wrong (1, counted=18).
+Fix? no
+
+Inode bitmap differences:  +15 -24
+Fix? no
+
+Free inodes count wrong for group #0 (4, counted=3).
+Fix? no
+
+Directories count wrong for group #0 (9, counted=3).
+Fix? no
+
+Free inodes count wrong (1, counted=3).
+Fix? no
+
+
+disk: ********** WARNING: Filesystem still has errors **********
+
+disk: 23/24 files (0.0% non-contiguous), 59/60 blocks

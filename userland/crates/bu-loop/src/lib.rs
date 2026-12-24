@@ -232,7 +232,8 @@ impl Loops<'_> {
 
     /// A device for this part of `file`, to mount: `device`, or the one that
     /// shows it already, or an unused one. `mounted` gives the devices that
-    /// are mounted now.
+    /// are mounted now. Where that is not known, two devices that show the
+    /// file already are too many.
     ///
     /// Several processes can do this at once. Each one first holds a device
     /// that shows the file, and then looks for others. Of two that hold
@@ -243,7 +244,7 @@ impl Loops<'_> {
         device: Option<&Path>,
         file: &Path,
         setup: &Setup,
-        mounted: &dyn Fn() -> Vec<(u64, u64)>,
+        mounted: &Mounted<'_>,
     ) -> Result<Held, NoDevice> {
         let part = (setup.offset, setup.size_limit);
         let device = device.map(|device| self.resolved(device));
@@ -277,7 +278,7 @@ impl Loops<'_> {
                 if device.is_some() || shown.iter().any(|other| other.part() != part) {
                     return Err(NoDevice::Overlap);
                 }
-                let Some(n) = common(&shown, mounted) else {
+                let Some(n) = common(&shown, mounted).map_err(NoDevice::Failed)? else {
                     reason = NoDevice::Overlap;
                     continue;
                 };
@@ -291,7 +292,9 @@ impl Loops<'_> {
                 shown.iter().all(|other| other.is(&ours))
             } else {
                 shown.iter().all(|other| other.part() == part)
-                    && common(&shown, mounted).is_some_and(|n| shown[n].is(&ours))
+                    && common(&shown, mounted)
+                        .map_err(NoDevice::Failed)?
+                        .is_some_and(|n| shown[n].is(&ours))
             };
             if agreed {
                 return Ok(Held { device: path, _open: open });
@@ -301,20 +304,23 @@ impl Loops<'_> {
     }
 }
 
+/// The numbers of the devices that are mounted now.
+pub type Mounted<'a> = dyn Fn() -> io::Result<Vec<(u64, u64)>> + 'a;
+
 /// Which of the devices that show the same part of a file all of its mounts
 /// use: the only one, or the one that is mounted, since a filesystem must not
 /// be mounted from two. Of several that are not mounted, one with AUTOCLEAR
 /// belongs to a mount that has just started, and which of them stays is not
 /// known yet. Without any such, somebody attached them all by hand, and the
 /// first one serves.
-fn common(shown: &[Device], mounted: &dyn Fn() -> Vec<(u64, u64)>) -> Option<usize> {
+fn common(shown: &[Device], mounted: &Mounted<'_>) -> io::Result<Option<usize>> {
     if shown.len() < 2 {
-        return (!shown.is_empty()).then_some(0);
+        return Ok((!shown.is_empty()).then_some(0));
     }
-    let mounted = mounted();
+    let mounted = mounted()?;
     let on = |device: &Device| device.id().is_some_and(|id| mounted.contains(&id));
     let by_hand = |device: &Device| !device.flag("loop/autoclear", loopdev::AUTOCLEAR);
-    shown.iter().position(on).or_else(|| shown.iter().all(by_hand).then_some(0))
+    Ok(shown.iter().position(on).or_else(|| shown.iter().all(by_hand).then_some(0)))
 }
 
 /// A device that shows a file, open so that it stays until it is mounted.
