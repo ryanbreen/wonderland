@@ -1,0 +1,6 @@
+# Both zones change as March 2018 starts, a second later with the leap second.
+Rule N 2010 max - Mar 1 0:00 1:00 S
+Rule N 2010 max - Jul 1 0:00 0 -
+Zone Once 0 - AAA 2018 Mar
+ 1:00 - BBB
+Zone Yearly 0 N N%sT
