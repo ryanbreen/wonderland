@@ -23,15 +23,17 @@ screen 24x80 cursor 23 1 visible true
 1|$ read -e -p 'name: ' -i 'a b' x; echo "[$x]"
 2|name: a zz bc
 3|[a zz bc]
-4|$ read -e -n 3 x; echo "[$x]"
-5|bcd
+4|$ read -e -p 'n: ' -n 3 x; echo "[$x]"
+5|n: bcd
 6|[bcd]
-7|$ read -e -d x y; echo "[$y]"
-8|a
+7|$ read -e -p 'd: ' -d x y; echo "[$y]"
+8|d: a
 9|[a]
-10|$ read -e -s y; echo "[$y]"
+10|$ read -e -p 's: ' -s y; echo "[$y]"
+11|s:
 12|[ab]
-13|$ read -e y; echo $?
+13|$ read -e -p 'y: ' y; echo $?
+14|y:
 15|1
 16|$ read -e -t 0.1 y; echo $?
 17|142

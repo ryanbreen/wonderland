@@ -1,6 +1,6 @@
 before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
-during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
@@ -9,23 +9,22 @@ during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
-screen 24x80 cursor 20 1 visible true
-1|$ cd /usr; { sleep 0.2 & } 2>/dev/null; sleep 0.4
-2|{ sleep 0.1 & } 2>/dev/null; cd /; sleep 0.2
-3|[1]+  Done                    sleep 0.2
-4|$ { sleep 0.1 & } 2>/dev/null; cd /; sleep 0.2
-5|[1]+  Done                    sleep 0.1  (wd: /usr)
-6|(wd now: /)
-7|$ set -b
-8|$ { (exit 3) & } 2>/dev/null; sleep 0.2
-9|[1]+  Exit 3                  ( exit 3 )
-10|$ bash -c 'echo on; exec sleep 5'
-11|on
-12|^Z
-13|[1]+  Stopped                 bash -c 'echo on; exec sleep 5'
-14|$ bg
-15|[1]+ bash -c 'echo on; exec sleep 5' &
-16|$ kill %1; wait
-17|[1]+  Terminated              bash -c 'echo on; exec sleep 5'
-18|$ exit
-19|exit
+screen 24x80 cursor 19 1 visible true
+1|$ cd /usr; { sleep 0.05 & } 2>/dev/null; sleep 0.15
+2|[1]+  Done                    sleep 0.05
+3|$ { sleep 0.05 & } 2>/dev/null; cd /; sleep 0.15
+4|[1]+  Done                    sleep 0.05  (wd: /usr)
+5|(wd now: /)
+6|$ set -b
+7|$ { (exit 3) & } 2>/dev/null; sleep 0.15
+8|[1]+  Exit 3                  ( exit 3 )
+9|$ bash -c 'echo on; exec sleep 5'
+10|on
+11|^Z
+12|[1]+  Stopped                 bash -c 'echo on; exec sleep 5'
+13|$ bg
+14|[1]+ bash -c 'echo on; exec sleep 5' &
+15|$ kill %1; wait
+16|[1]+  Terminated              bash -c 'echo on; exec sleep 5'
+17|$ exit
+18|exit
