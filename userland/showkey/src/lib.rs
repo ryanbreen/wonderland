@@ -50,7 +50,10 @@ fn run(args: Args) -> io::Result<()> {
     if mode == b'a' {
         return ascii();
     }
-    let dev = keyboard_stdin()?;
+    let dev = args.device()?;
+    // The keys come from the console that was found, which may not be
+    // standard input.
+    bu_sys::launch::redirect(&dev.0, 0)?;
     let saved = dev.mode()?;
     let mut tty = Terminal::open_input(InputMode::Raw)?;
     let result = (|| {
