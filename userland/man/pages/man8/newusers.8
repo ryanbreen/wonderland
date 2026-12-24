@@ -37,3 +37,7 @@ account has it, or when it is 0. This one refuses the row.
 .PP
 The original takes a file, or anything else that is not a directory, for the home of a
 new account when it is there already.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so newusers refuses there with status 1,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

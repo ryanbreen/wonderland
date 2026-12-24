@@ -239,6 +239,9 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     if defaults && !defaults::changes(args)? {
         return defaults::show(&root);
     }
+    if live {
+        commands::has_account_files()?;
+    }
     let (real, effective) = bu_sys::user_ids();
     if real != effective || (live && effective != 0) {
         return Err("root required".into());

@@ -39,3 +39,7 @@ Show the program version.
 .SH EXIT STATUS
 Return 0 on success, 1 for an invalid invocation or database, 2 if any key
 was absent, and 3 for an enumeration request on ethers.
+.SH HOSTS
+On macOS passwd and group come from the directory service, so they hold every account
+that id(1) knows. With \-s files they come from /etc/passwd and /etc/group, which have
+only the system's own accounts.

@@ -81,5 +81,10 @@ set.
 .EX
 setpriv \-\-reuid daemon \-\-regid daemon \-\-init\-groups \-\-nnp id
 .EE
+.SH HOSTS
+On macOS the user and group options work, and names come from the directory service.
+The kernel keeps the effective group ID as the first supplementary group, so
+\-\-clear\-groups leaves that one. Capabilities, securebits, \-\-nnp, Landlock, seccomp,
+and the parent death signal belong to Linux, and those options fail elsewhere.
 .SH SEE ALSO
 su(1), runuser(1), enosys(1), capabilities(7), prctl(2), landlock(7), seccomp(2)

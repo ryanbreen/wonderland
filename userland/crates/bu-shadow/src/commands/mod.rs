@@ -69,7 +69,7 @@ fn snapshot(root: &Path) -> Result<Db> {
 }
 
 /// Whether the accounts of the running system are in files at all.
-fn has_account_files() -> Result<()> {
+pub fn has_account_files() -> Result<()> {
     if cfg!(target_os = "macos") {
         let why = "the accounts of macOS are not in /etc/passwd, so this command cannot read or change them";
         return Err(format!("{why}; use dscl(1) or sysadminctl(8)").into());

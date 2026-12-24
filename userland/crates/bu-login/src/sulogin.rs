@@ -78,11 +78,11 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
                 .ok_or_else(|| quoted("invalid timeout argument", text.as_bytes()))
         })
         .transpose()?;
-    if (session::real_uid(), bu_sys::user_ids().1) != (0, 0) {
-        return Err("only superuser can run this program".into());
-    }
     if cfg!(target_os = "macos") {
         return Err(super::UNSUPPORTED.into());
+    }
+    if (session::real_uid(), bu_sys::user_ids().1) != (0, 0) {
+        return Err("only superuser can run this program".into());
     }
     let text = |e: std::io::Error| bu_diag::file_error(&e);
     if let Some(tty) = parsed.operands.first() {

@@ -81,6 +81,9 @@ Edit the hosts file.
 .TP
 .B SUDO_EDITOR='ed \-s' sudoedit \-u www /srv/www/index.html
 Edit a file of the user www with ed.
+.SH HOSTS
+On macOS sudoedit refuses at the start with status 1. Passwords and sessions belong to
+Apple's own login system there. Use Apple's sudo(8) with \-e.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH SEE ALSO

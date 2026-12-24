@@ -6,6 +6,9 @@ lastlog \- report the most recent login per account
 .SH DESCRIPTION
 Read /etc/passwd and look up each numeric ID in /var/log/lastlog.
 Mark accounts with no recorded login.
+.PP
+On macOS the accounts come from the directory service, and the logins from the
+system's own records of them. With \-R, both files under DIR are read.
 .SH OPTIONS
 .TP
 .B \-u, \-\-user

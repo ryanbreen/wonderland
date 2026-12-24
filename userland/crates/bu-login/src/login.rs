@@ -67,11 +67,11 @@ pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
         complain(NAME, &[why.as_bytes()]);
         ExitCode::FAILURE
     };
-    if (session::real_uid(), bu_sys::user_ids().1) != (0, 0) {
-        return fail("only root may run login");
-    }
     if cfg!(target_os = "macos") {
         return fail(super::UNSUPPORTED);
+    }
+    if (session::real_uid(), bu_sys::user_ids().1) != (0, 0) {
+        return fail("only root may run login");
     }
     let Some(tty) = session::stdin_terminal() else {
         return fail("standard input is not a terminal");
