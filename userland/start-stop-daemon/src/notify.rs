@@ -1,27 +1,27 @@
 //! --notify-await: the part of the readiness protocol of sd_notify(3) that
 //! start-stop-daemon(8) names. The program writes `NAME=VALUE` lines to a
 //! datagram socket whose path is in NOTIFY_SOCKET.
-use crate::{fatal, options::Options, watch, Failure};
+use crate::{fatal, options::Options, start::change_root, watch, Failure};
 use std::{
     ffi::OsStr,
     fs, io,
     os::unix::{
-        fs::{chown, DirBuilderExt, PermissionsExt},
+        fs::{chown, DirBuilderExt, MetadataExt, PermissionsExt},
         net::UnixDatagram,
     },
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-/// The socket, in a directory that only the program's user can enter. Dropping
-/// it removes both.
+/// The socket, in a directory that only the program's user can enter, which is
+/// the working directory from then on. Dropping it removes both.
 pub struct Listener {
     socket: UnixDatagram,
     pub path: PathBuf,
 }
 impl Drop for Listener {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(NAME);
         if let Some(directory) = self.path.parent() {
             let _ = fs::remove_dir(directory);
         }
@@ -65,36 +65,48 @@ fn read(datagram: &[u8]) -> News {
 }
 
 impl Listener {
+    /// Make the socket where the program finds it from its own root directory,
+    /// which this process moves to and does not leave again.
     pub fn new(options: &Options) -> Result<Self, Failure> {
-        let failed =
-            |e: &io::Error| fatal("cannot create notification socket", OsStr::new(""), Some(e));
+        let failed = |e: io::Error| {
+            fatal(
+                "cannot create notification socket",
+                OsStr::new(""),
+                Some(&e),
+            )
+        };
+        // The new root directory may have no /dev/urandom.
+        let mut random = [0; 8];
+        bu_sys::random_bytes(&mut random).map_err(failed)?;
+        let own = format!(".s-s-d-notify.{:016x}", u64::from_ne_bytes(random));
+        if let Some(root) = &options.chroot {
+            change_root(root)?;
+        }
         // The original uses /run where it can write to it.
         let make = |base: &Path| {
-            let mut random = [0; 8];
-            bu_sys::random_bytes(&mut random)?;
-            let directory = base.join(format!(".s-s-d-notify.{:016x}", u64::from_ne_bytes(random)));
-            fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&directory)
-                .map(|()| directory)
+            let directory = base.join(&own);
+            fs::DirBuilder::new().mode(0o700).create(&directory)?;
+            enter(&directory).map(|()| directory)
         };
-        let directory = make(Path::new("/run")).or_else(|_| make(&std::env::temp_dir()));
-        let directory = directory.map_err(|e| failed(&e))?;
-        let path = directory.join("notify");
-        let socket = UnixDatagram::bind(&path).map_err(|e| {
+        let directory = make(Path::new("/run"))
+            .or_else(|_| make(&std::env::temp_dir()))
+            .or_else(|_| make(Path::new("/tmp")))
+            .map_err(failed)?;
+        let socket = UnixDatagram::bind(NAME).map_err(|e| {
             let _ = fs::remove_dir(&directory);
-            failed(&e)
+            failed(e)
         })?;
+        let path = directory.join(NAME);
         let listener = Self { socket, path };
         let uid = options.run_as.as_ref().map(|user| user.uid);
         let gid = options.group.as_ref().map(|group| group.id);
         let gid = gid.or(options.run_as.as_ref().map(|user| user.gid));
-        fs::set_permissions(&listener.path, fs::Permissions::from_mode(0o660))
+        fs::set_permissions(NAME, fs::Permissions::from_mode(0o660))
             .and_then(|()| match (uid, gid) {
                 (None, None) => Ok(()),
-                _ => chown(&listener.path, uid, gid).and_then(|()| chown(&directory, uid, gid)),
+                _ => chown(NAME, uid, gid).and_then(|()| chown(".", uid, gid)),
             })
-            .map_err(|e| failed(&e))?;
+            .map_err(failed)?;
         Ok(listener)
     }
 
@@ -160,6 +172,20 @@ impl Listener {
     }
 }
 
+/// Go into a new directory, so that the names below are of files in it. The
+/// user of a service may own the one above, and put another in its place.
+fn enter(directory: &Path) -> io::Result<()> {
+    std::env::set_current_dir(directory)?;
+    let here = fs::metadata(".")?;
+    let new = here.uid() == bu_sys::user_ids().1
+        && here.mode() & 0o777 == 0o700
+        && fs::read_dir(".")?.next().is_none();
+    new.then_some(())
+        .ok_or_else(|| io::Error::other("the directory was replaced"))
+}
+
+/// The socket in its directory.
+const NAME: &str = "notify";
 /// The variable that names the socket to the program.
 pub const VARIABLE: &str = "NOTIFY_SOCKET";
 

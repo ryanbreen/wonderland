@@ -35,6 +35,7 @@ pub fn run(options: &Options) -> Result<u8, Failure> {
         options,
         finder: &finder,
         sent: 0,
+        refused: false,
     }
     .run()?;
     if status != FAILED && options.remove_pidfile {
@@ -48,13 +49,20 @@ struct Stop<'a> {
     finder: &'a Finder<'a>,
     /// How many times a signal went out.
     sent: usize,
+    /// Whether the last signal could not be sent to a process that goes on.
+    refused: bool,
 }
 
 impl Stop<'_> {
     fn run(mut self) -> Result<u8, Failure> {
         let Some(schedule) = &self.options.retry else {
             let done = self.signal(self.options.signal)?;
-            return Ok(if done { 0 } else { self.finder.none() });
+            // The original calls this nothing to do, or done with --oknodo.
+            return Ok(match (self.refused, done) {
+                (true, _) => FAILED,
+                (false, true) => 0,
+                (false, false) => self.finder.none(),
+            });
         };
         let mut next = 0;
         loop {
@@ -68,8 +76,14 @@ impl Stop<'_> {
             next += 1;
             let left = match step {
                 Step::Signal(number) => self.signal(number)?,
-                Step::Wait(time) => self.wait(time)?,
+                Step::Wait(time) => {
+                    self.refused = false;
+                    self.wait(time)?
+                }
             };
+            if !left && self.refused {
+                return Ok(FAILED);
+            }
             if !left {
                 return Ok(self.gone());
             }
@@ -96,6 +110,7 @@ impl Stop<'_> {
     /// Signal the processes, and tell whether one of them took it.
     fn signal(&mut self, number: i32) -> Result<bool, Failure> {
         let (mut done, mut failed) = (Vec::new(), 0);
+        self.refused = false;
         for pid in self.finder.find(Existence::Assumed)? {
             match signal::kill(pid, number) {
                 Ok(()) => done.push(pid.to_string()),
@@ -103,6 +118,8 @@ impl Stop<'_> {
                     let why = bu_diag::file_error(&e);
                     warn(format_args!("failed to kill {pid}: {why}"));
                     failed += 1;
+                    // One that ended before the signal is as good as stopped.
+                    self.refused |= e.raw_os_error() != Some(bu_sys::errno::ESRCH);
                 }
             }
         }
@@ -114,7 +131,8 @@ impl Stop<'_> {
             let tail = format!(" (pid {}){retry}.\n", done.join(" "));
             say(&[b"Stopped ", self.finder.what().as_bytes(), tail.as_bytes()]);
         }
-        if self.options.level > Level::Quiet && self.options.retry.is_none() && failed > 0 {
+        let last = self.options.retry.is_none() || self.refused && done.is_empty();
+        if self.options.level > Level::Quiet && last && failed > 0 {
             say(&[format!("{failed} pids were not killed\n").as_bytes()]);
         }
         self.sent += usize::from(!done.is_empty());

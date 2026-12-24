@@ -1,5 +1,6 @@
 //! Start, signal, and stop real processes, and compare what happens with what
 //! Debian's start-stop-daemon did with the same script: tests/processes/ORACLE.
+//! safer.txt is what ours does on purpose where the original does harm.
 #![cfg(target_os = "linux")]
 use std::{fs, os::unix::fs::MetadataExt, path::PathBuf, process::Command};
 
@@ -41,6 +42,20 @@ fn processes_of_the_caller() {
     let scratch = Scratch::new("user");
     let script = include_str!("processes/user.sh");
     compare(script, include_str!("processes/user.txt"), &scratch);
+}
+
+/// The last section needs root, as the test after this one does.
+#[test]
+fn processes_that_the_original_would_harm() {
+    let scratch = Scratch::new("safer");
+    let expected = include_str!("processes/safer.txt");
+    let end = expected.find("== a root directory").unwrap();
+    let expected = &expected[..if scratch.is_roots() {
+        expected.len()
+    } else {
+        end
+    }];
+    compare(include_str!("processes/safer.sh"), expected, &scratch);
 }
 
 /// Other users' processes need root, which a throwaway container gives.

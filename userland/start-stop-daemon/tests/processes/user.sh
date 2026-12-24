@@ -87,8 +87,6 @@ say -K -s USR1 -v -p "$here/pid" -n stubborn
 state
 say -K -s 1 -p "$here/pid"
 state
-say -K -s 99 -p "$here/pid"
-state
 say -K -s KILL --pid "$pid" --ppid $$
 state
 say -T -p "$here/pid" -n stubborn

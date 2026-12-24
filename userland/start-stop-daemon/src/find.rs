@@ -88,10 +88,12 @@ impl<'a> Finder<'a> {
             let found = found.map_err(|e| Failure::Fatal(bu_diag::file_error(&e).into()))?;
             return Ok(found.iter().map(|stat| stat.pid as i32).collect());
         };
+        let stat = self.proc.stat(pid as u32);
         if existence == Existence::Assumed && self.alone() {
-            return Ok(vec![pid]);
+            let over = stat.is_ok_and(|stat| ended(&stat));
+            return Ok(if over { Vec::new() } else { vec![pid] });
         }
-        Ok(match self.proc.stat(pid as u32) {
+        Ok(match stat {
             Ok(stat) if stat.pid == pid as u32 && self.matches(&stat) => vec![pid],
             _ => Vec::new(),
         })
@@ -110,6 +112,7 @@ impl<'a> Finder<'a> {
         let options = self.options;
         stat.pid != std::process::id()
             && stat.pid != 0
+            && !ended(stat)
             && options
                 .name
                 .as_ref()
@@ -140,41 +143,59 @@ impl<'a> Finder<'a> {
 
     /// Whether a process runs a program. An upgrade replaces the file under a
     /// service, whose link then says that the old one is deleted. The new file
-    /// of that name counts as its program.
+    /// of that name counts as its program. In another mount namespace, such as
+    /// a container's, the same name means another file.
     fn runs(&self, pid: u32, program: &Metadata) -> bool {
         let same = |m: &Metadata| m.dev() == program.dev() && m.ino() == program.ino();
         let link = format!("{pid}/exe");
-        if self.proc.metadata(&link).is_ok_and(|m| same(&m)) {
+        let file = self.proc.metadata(&link);
+        if file.as_ref().is_ok_and(same) {
             return true;
         }
-        self.proc.read_link(&link).is_ok_and(|path| {
-            let bytes = path.as_os_str().as_bytes();
-            let bytes = bytes.strip_suffix(b" (deleted)").unwrap_or(bytes);
-            fs::metadata(OsStr::from_bytes(bytes)).is_ok_and(|m| same(&m))
-        })
+        let Ok(path) = self.proc.read_link(&link) else {
+            return false;
+        };
+        let bytes = path.as_os_str().as_bytes();
+        let old = bytes.strip_suffix(b" (deleted)");
+        if old.is_none() && file.is_ok() {
+            return false;
+        }
+        // Systems without such namespaces have neither link.
+        let mounts = |who: &str| self.proc.read_link(format!("{who}/ns/mnt")).ok();
+        mounts(&pid.to_string()) == mounts("self")
+            && fs::metadata(OsStr::from_bytes(old.unwrap_or(bytes))).is_ok_and(|m| same(&m))
     }
 
     /// The number in a PID file. A file that others can write could name any
     /// process, and one that a service's own user wrote says nothing certain
-    /// unless something else about the process matches.
+    /// unless something else about the process matches. The same goes for a
+    /// link, which that user can point at a file of root's.
     fn read_pidfile(&self, path: &OsStr) -> Result<Content, Failure> {
+        let insecure = |what: &str| {
+            let message = [OsStr::new(what), path, OsStr::new(" is insecure")];
+            Failure::Fatal(message.into_iter().collect())
+        };
+        // Do not wait for the writer of a FIFO.
+        let mut flags = bu_sys::OpenFlags::NONBLOCK;
+        if self.alone() {
+            flags |= bu_sys::OpenFlags::NOFOLLOW;
+        }
         let open = OpenOptions::new()
             .read(true)
-            // Do not wait for the writer of a FIFO.
-            .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32)
+            .custom_flags(flags as i32)
             .open(path);
         let file = match open {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Content::Missing),
+            Err(_) if self.alone() && Path::new(path).is_symlink() => {
+                return Err(insecure("matching only on symbolic link pidfile "))
+            }
             open => open.map_err(|e| fatal("unable to open pidfile ", path, Some(&e)))?,
         };
         let metadata = file
             .metadata()
             .map_err(|e| fatal("unable to stat pidfile ", path, Some(&e)))?;
         if !is_null(&metadata) {
-            let insecure = |what: &str| {
-                let message = [OsStr::new(what), path, OsStr::new(" is insecure")];
-                Err(Failure::Fatal(message.into_iter().collect()))
-            };
+            let insecure = |what| Err(insecure(what));
             if metadata.mode() & 0o002 != 0 {
                 return insecure("matching on world-writable pidfile ");
             }
@@ -234,6 +255,14 @@ impl<'a> Finder<'a> {
             NOTHING_DONE
         }
     }
+}
+
+/// Whether a process is over, and only its parent has not asked how it ended.
+/// The first thread of a process can end before the others do.
+fn ended(stat: &Stat) -> bool {
+    /// proc_pid_stat(5), num_threads.
+    const THREADS: usize = 20;
+    matches!(stat.state, b'Z' | b'X') && stat.field(THREADS).is_none_or(|threads| threads <= 1)
 }
 
 /// The number at the start of a PID file. Zero and negative numbers mean process

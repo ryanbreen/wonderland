@@ -35,13 +35,6 @@ $ -K -s 1 -p pid
 = 0
 running
 USR1 HUP 
-$ -K -s 99 -p pid
-1 pids were not killed
-No process in pidfile 'pid' found running; none killed.
-start-stop-daemon: warning: failed to kill PID: Invalid argument
-= 1
-running
-USR1 HUP 
 $ -K -s KILL --pid PID --ppid PARENT
 = 0
 gone

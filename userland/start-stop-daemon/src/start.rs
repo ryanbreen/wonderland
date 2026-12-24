@@ -15,12 +15,11 @@ use std::{
     ffi::{OsStr, OsString},
     fmt::Write as _,
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, PipeReader, Read, Write},
     os::unix::{
-        ffi::OsStrExt,
+        ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
     },
-    path::Path,
     process::exit,
 };
 
@@ -47,21 +46,38 @@ pub fn run(options: &Options) -> Result<u8, Failure> {
     }
     let shown = program.to_string_lossy();
     watch(options.level, format_args!("Starting {shown}..."));
+    let start = Start {
+        options,
+        program,
+        groups: groups(options)?,
+    };
     if !options.background {
         write_pidfile(open_pidfile(options)?, std::process::id() as i32)?;
-        return Err(become_program(options, program, None));
+        return Err(start.become_program(None));
     }
-    let listener = match options.notify {
-        true => Some(Listener::new(options)?),
-        false => None,
-    };
     watch(options.level, format_args!("Detaching to start {shown}..."));
-    detach(options, program, listener.as_ref())?;
+    let listener = start.detach()?;
     watch(options.level, "Detaching complete...");
     if let Some(listener) = &listener {
         listener.wait(options)?;
     }
     Ok(0)
+}
+
+/// Every group that lists the user of --chuid, with the group to run as in the
+/// place of the user's own. They are looked up before --chroot: what a service
+/// can write below its root directory does not decide what root grants it.
+fn groups(options: &Options) -> Result<Vec<u32>, Failure> {
+    let Some(user) = &options.run_as else {
+        return Ok(Vec::new());
+    };
+    let gid = options.group.as_ref().map_or(user.gid, |group| group.id);
+    let what = format!("unable to find the groups of user {}", user.uid);
+    let found = System.groups(user);
+    let mut groups = found.map_err(|e| fatal(&what, OsStr::new(""), Some(&e)))?;
+    groups.retain(|&id| id != gid && id != user.gid);
+    groups.insert(0, gid);
+    Ok(groups)
 }
 
 /// What --test says about a start.
@@ -109,53 +125,89 @@ fn preview(options: &Options, program: &OsStr) -> OsString {
     line
 }
 
-/// Run the program in a new session, where init adopts it. The process between
-/// writes the PID file, so the number is there when the command returns.
-fn detach(options: &Options, program: &OsStr, listener: Option<&Listener>) -> Result<(), Failure> {
-    let failed = |e: io::Error| fatal("unable to fork", OsStr::new(""), Some(&e));
-    let between = match fork().map_err(failed)? {
-        Fork::Parent(pid) => pid,
-        Fork::Child => {
-            let done = (|| {
-                // Open the file first: a program whose number is not recorded
-                // could not be stopped again. The original starts it anyway.
-                let inherited = bu_sys::replace_umask(0o022);
-                let pidfile = open_pidfile(options)?;
-                bu_sys::replace_umask(inherited);
-                // The program does not lead the session, so no terminal that it
-                // opens becomes its own.
-                process::setsid()
-                    .map_err(|e| fatal("unable to start a session", OsStr::new(""), Some(&e)))?;
-                match fork().map_err(failed)? {
-                    Fork::Parent(pid) => write_pidfile(pidfile, pid),
-                    Fork::Child => {
-                        let socket = listener.map(|listener| listener.path.as_path());
-                        Err(become_program(options, program, socket))
+/// What a start needs once the files outside --chroot are out of reach.
+struct Start<'a> {
+    options: &'a Options,
+    program: &'a OsStr,
+    groups: Vec<u32>,
+}
+
+/// Wait until this process may become the program, and give the path of the
+/// notification socket. `None` means that the start failed.
+fn permission(mut from: PipeReader) -> Option<Option<OsString>> {
+    let mut bytes = Vec::new();
+    from.read_to_end(&mut bytes).ok()?;
+    let (_, path) = bytes.split_first()?;
+    Some((!path.is_empty()).then(|| OsString::from_vec(path.to_vec())))
+}
+
+impl Start<'_> {
+    /// Run the program in a new session, where init adopts it. The process between
+    /// writes the PID file, so the number is there when the command returns. The
+    /// program starts only after that, when this process says so through a pipe: one
+    /// whose number is not recorded could not be stopped again. The original starts
+    /// it anyway.
+    fn detach(&self) -> Result<Option<Listener>, Failure> {
+        let options = self.options;
+        let failed = |e: io::Error| fatal("unable to fork", OsStr::new(""), Some(&e));
+        let (from, mut to) =
+            io::pipe().map_err(|e| fatal("unable to make a pipe", OsStr::new(""), Some(&e)))?;
+        let between = match fork().map_err(failed)? {
+            Fork::Parent(pid) => pid,
+            Fork::Child => {
+                drop(to);
+                let done = (|| {
+                    let inherited = bu_sys::replace_umask(0o022);
+                    let pidfile = open_pidfile(options)?;
+                    bu_sys::replace_umask(inherited);
+                    // The program does not lead the session, so no terminal that it
+                    // opens becomes its own.
+                    process::setsid().map_err(|e| {
+                        fatal("unable to start a session", OsStr::new(""), Some(&e))
+                    })?;
+                    match fork().map_err(failed)? {
+                        Fork::Parent(pid) => write_pidfile(pidfile, pid),
+                        Fork::Child => match permission(from) {
+                            Some(socket) => Err(self.become_program(socket.as_deref())),
+                            // The other processes have said why.
+                            None => exit(i32::from(FAILED)),
+                        },
                     }
-                }
-            })();
-            // Leave at once: what the parent has to clean up is not this
-            // process's.
-            exit(match done {
-                Ok(()) => 0,
-                Err(Failure::Fatal(message) | Failure::Usage(message)) => {
-                    let line = [crate::NAME.as_bytes(), b": ", message.as_bytes(), b"\n"];
-                    let _ = io::stderr().write_all(&line.concat());
-                    i32::from(FAILED)
-                }
-            })
+                })();
+                // Leave at once: what the parent has to clean up is not this
+                // process's.
+                exit(match done {
+                    Ok(()) => 0,
+                    Err(Failure::Fatal(message) | Failure::Usage(message)) => {
+                        let line = [crate::NAME.as_bytes(), b": ", message.as_bytes(), b"\n"];
+                        let _ = io::stderr().write_all(&line.concat());
+                        i32::from(FAILED)
+                    }
+                })
+            }
+        };
+        drop(from);
+        let status = bu_privilege::wait(between)
+            .map_err(|e| fatal("unable to wait for the child", OsStr::new(""), Some(&e)))?;
+        if !status.success() {
+            let why = match status.code() {
+                Some(code) => format!("child returned error exit status {code}"),
+                None => "child was killed".to_owned(),
+            };
+            return Err(Failure::Fatal(why.into()));
         }
-    };
-    let status = bu_privilege::wait(between)
-        .map_err(|e| fatal("unable to wait for the child", OsStr::new(""), Some(&e)))?;
-    if status.success() {
-        return Ok(());
+        let listener = match options.notify {
+            true => Some(Listener::new(options)?),
+            false => None,
+        };
+        let path = listener
+            .as_ref()
+            .map_or(&[][..], |listener| listener.path.as_os_str().as_bytes());
+        bu_sys::ignore_sigpipe()
+            .and_then(|()| to.write_all(&[b"+", path].concat()))
+            .map_err(|e| fatal("unable to start ", self.program, Some(&e)))?;
+        Ok(listener)
     }
-    let why = match status.code() {
-        Some(code) => format!("child returned error exit status {code}"),
-        None => "child was killed".to_owned(),
-    };
-    Err(Failure::Fatal(why.into()))
 }
 
 fn open_pidfile(options: &Options) -> Result<Option<File>, Failure> {
@@ -194,104 +246,131 @@ fn write_pidfile(file: Option<File>, pid: i32) -> Result<(), Failure> {
     let Some(mut file) = file else {
         return Ok(());
     };
-    writeln!(file, "{pid}").map_err(|e| fatal("unable to write pidfile", OsStr::new(""), Some(&e)))
+    file.write_all(format!("{pid}\n").as_bytes()).map_err(|e| {
+        // The start of a number names another process.
+        let _ = file.set_len(0);
+        fatal("unable to write pidfile", OsStr::new(""), Some(&e))
+    })
 }
 
-/// Set up this process, and replace it with the program. This returns only on
-/// failure.
-fn become_program(options: &Options, program: &OsStr, socket: Option<&Path>) -> Failure {
-    match prepare(options) {
-        Ok(()) => {}
-        Err(failure) => return failure,
+impl Start<'_> {
+    /// Set up this process, and replace it with the program. This returns only on
+    /// failure.
+    fn become_program(&self, socket: Option<&OsStr>) -> Failure {
+        let (options, program) = (self.options, self.program);
+        if let Err(failure) = self.prepare() {
+            return failure;
+        }
+        let mut variables: Vec<_> = std::env::vars_os().collect();
+        let mut set = |name: &str, value: &OsStr| {
+            variables.retain(|(old, _)| old != name);
+            variables.push((name.into(), value.to_owned()));
+        };
+        if let Some(user) = &options.run_as {
+            set("HOME", &user.home);
+        }
+        if let Some(path) = socket {
+            set(VARIABLE, path);
+        }
+        let words =
+            std::iter::once(program).chain(options.arguments.iter().map(OsString::as_os_str));
+        let words: Vec<&OsStr> = words.collect();
+        let paths = [program.as_bytes().to_vec()];
+        let mut error = Environment::new(&variables).exec_first(&paths, &words);
+        if error.raw_os_error() == Some(ENOEXEC) {
+            error = io::Error::other("Exec format error");
+        }
+        fatal("unable to start ", program, Some(&error))
     }
-    let mut variables: Vec<_> = std::env::vars_os().collect();
-    let mut set = |name: &str, value: &OsStr| {
-        variables.retain(|(old, _)| old != name);
-        variables.push((name.into(), value.to_owned()));
-    };
-    if let Some(user) = &options.run_as {
-        set("HOME", &user.home);
+
+    fn prepare(&self) -> Result<(), Failure> {
+        let options = self.options;
+        let plain = |what: &'static str| move |e: io::Error| fatal(what, OsStr::new(""), Some(&e));
+        if options.nice != 0 {
+            let what = format!("unable to alter nice level by {}", options.nice);
+            let nice = process::getpriority(process::Scope::Process, 0);
+            nice.and_then(|now| {
+                let nice = now.saturating_add(options.nice).clamp(-20, 19);
+                process::setpriority(process::Scope::Process, 0, nice)
+            })
+            // setpriority(2) says EACCES where nice(2) says EPERM.
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::PermissionDenied => io::Error::from_raw_os_error(EPERM),
+                _ => e,
+            })
+            .map_err(|e| fatal(&what, OsStr::new(""), Some(&e)))?;
+        }
+        if let Some(policy) = options.policy {
+            bu_sys::klog::sched_setscheduler(0, policy.number, policy.level)
+                .map_err(plain("unable to set process scheduler"))?;
+        }
+        if let Some(class) = options.io_class {
+            // ioprio_set(2) packs the class above 13 bits of level. 1 is a process.
+            let packed = class.number << 13 | class.level as u32;
+            bu_sys::klog::ioprio(1, 0, Some(packed))
+                .map_err(plain("unable to alter IO priority"))?;
+        }
+        if let Some(mask) = options.umask {
+            bu_sys::replace_umask(mask & 0o777);
+        }
+        let null = match options.background && options.close {
+            true => Some(open_null()?),
+            false => None,
+        };
+        if let Some(root) = &options.chroot {
+            change_root(root)?;
+        }
+        enter(&options.chdir)?;
+        let output = match &options.output {
+            None => None,
+            Some(path) => Some(open_output(path).map_err(|e| {
+                let mut quoted = path.clone();
+                quoted.push("'");
+                fatal("unable to open '", &quoted, Some(&e))
+            })?),
+        };
+        self.change_identity()?;
+        if options.background {
+            let failed = plain("unable to redirect the standard files");
+            if let Some(null) = &null {
+                launch::redirect(null, 0).map_err(failed)?;
+            }
+            if let Some(output) = output.as_ref().or(null.as_ref()) {
+                launch::redirect(output, 1).map_err(failed)?;
+                launch::redirect(output, 2).map_err(failed)?;
+            }
+            if options.close {
+                close_others();
+            }
+        }
+        Ok(())
     }
-    if let Some(path) = socket {
-        set(VARIABLE, path.as_os_str());
-    }
-    let words = std::iter::once(program).chain(options.arguments.iter().map(OsString::as_os_str));
-    let words: Vec<&OsStr> = words.collect();
-    let paths = [program.as_bytes().to_vec()];
-    let mut error = Environment::new(&variables).exec_first(&paths, &words);
-    if error.raw_os_error() == Some(ENOEXEC) {
-        error = io::Error::other("Exec format error");
-    }
-    fatal("unable to start ", program, Some(&error))
 }
 
-fn prepare(options: &Options) -> Result<(), Failure> {
-    let plain = |what: &'static str| move |e: io::Error| fatal(what, OsStr::new(""), Some(&e));
-    if options.nice != 0 {
-        let what = format!("unable to alter nice level by {}", options.nice);
-        let nice = process::getpriority(process::Scope::Process, 0);
-        nice.and_then(|now| {
-            let nice = now.saturating_add(options.nice).clamp(-20, 19);
-            process::setpriority(process::Scope::Process, 0, nice)
-        })
-        // setpriority(2) says EACCES where nice(2) says EPERM.
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::PermissionDenied => io::Error::from_raw_os_error(EPERM),
-            _ => e,
-        })
-        .map_err(|e| fatal(&what, OsStr::new(""), Some(&e)))?;
-    }
-    if let Some(policy) = options.policy {
-        bu_sys::klog::sched_setscheduler(0, policy.number, policy.level)
-            .map_err(plain("unable to set process scheduler"))?;
-    }
-    if let Some(class) = options.io_class {
-        // ioprio_set(2) packs the class above 13 bits of level. 1 is a process.
-        let packed = class.number << 13 | class.level as u32;
-        bu_sys::klog::ioprio(1, 0, Some(packed)).map_err(plain("unable to alter IO priority"))?;
-    }
-    if let Some(mask) = options.umask {
-        bu_sys::replace_umask(mask & 0o777);
-    }
-    let null = match options.background && options.close {
-        true => Some(open_null()?),
-        false => None,
+/// Open the file of --output. In a directory of the service's own user, a link
+/// could lead what the program says to any file of root's.
+fn open_output(path: &OsStr) -> io::Result<File> {
+    let mut open = OpenOptions::new();
+    open.create(true).append(true);
+    let first = open
+        .clone()
+        .custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32)
+        .open(path);
+    let Err(error) = first else {
+        return first;
     };
-    if let Some(root) = &options.chroot {
-        enter(root)?;
-        let failed = |e: io::Error| fatal("unable to chroot() to ", root, Some(&e));
-        process::chroot(c".").map_err(failed)?;
+    match fs::symlink_metadata(path) {
+        Ok(link) if link.is_symlink() => match link.uid() {
+            uid if uid == 0 || uid == bu_sys::user_ids().1 => open.open(path),
+            _ => Err(io::Error::other("a symbolic link of another user")),
+        },
+        _ => Err(error),
     }
-    enter(&options.chdir)?;
-    let output = match &options.output {
-        None => None,
-        Some(path) => Some(
-            OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-                .map_err(|e| {
-                    let mut quoted = path.clone();
-                    quoted.push("'");
-                    fatal("unable to open '", &quoted, Some(&e))
-                })?,
-        ),
-    };
-    change_identity(options)?;
-    if options.background {
-        let failed = plain("unable to redirect the standard files");
-        if let Some(null) = &null {
-            launch::redirect(null, 0).map_err(failed)?;
-        }
-        if let Some(output) = output.as_ref().or(null.as_ref()) {
-            launch::redirect(output, 1).map_err(failed)?;
-            launch::redirect(output, 2).map_err(failed)?;
-        }
-        if options.close {
-            close_others();
-        }
-    }
-    Ok(())
+}
+
+pub fn change_root(root: &OsStr) -> Result<(), Failure> {
+    enter(root)?;
+    process::chroot(c".").map_err(|e| fatal("unable to chroot() to ", root, Some(&e)))
 }
 
 fn open_null() -> Result<File, Failure> {
@@ -304,35 +383,35 @@ fn enter(directory: &OsStr) -> Result<(), Failure> {
         .map_err(|e| fatal("unable to chdir() to ", directory, Some(&e)))
 }
 
-/// Take the group and the user, with every group that lists the user, and
-/// check that the way back is closed.
-fn change_identity(options: &Options) -> Result<(), Failure> {
-    let failed = |what: String| move |e: io::Error| fatal(&what, OsStr::new(""), Some(&e));
-    let user = options.run_as.as_ref();
-    let gid = options
-        .group
-        .as_ref()
-        .map(|group| group.id)
-        .or(user.map(|user| user.gid));
-    if let Some(gid) =
-        gid.filter(|&gid| (gid, gid) != (bu_sys::real_gid(), bu_sys::effective_gid()))
-    {
-        process::setresgid(gid, gid, gid).map_err(failed(format!("unable to set gid to {gid}")))?;
+impl Start<'_> {
+    /// Take the group and the user, with every group that lists the user, and
+    /// check that the way back is closed.
+    fn change_identity(&self) -> Result<(), Failure> {
+        let options = self.options;
+        let failed = |what: String| move |e: io::Error| fatal(&what, OsStr::new(""), Some(&e));
+        let user = options.run_as.as_ref();
+        let gid = options
+            .group
+            .as_ref()
+            .map(|group| group.id)
+            .or(user.map(|user| user.gid));
+        if let Some(gid) =
+            gid.filter(|&gid| (gid, gid) != (bu_sys::real_gid(), bu_sys::effective_gid()))
+        {
+            process::setresgid(gid, gid, gid)
+                .map_err(failed(format!("unable to set gid to {gid}")))?;
+        }
+        let (Some(user), Some(gid)) = (user, gid) else {
+            return Ok(());
+        };
+        if (user.uid, user.uid) == bu_sys::user_ids() && user.uid != 0 {
+            return Ok(());
+        }
+        let what = format!("unable to set initgroups() with gid {gid}");
+        process::setgroups(&self.groups).map_err(failed(what))?;
+        let uid = user.uid;
+        process::setresuid(uid, uid, uid).map_err(failed(format!("unable to set uid to {uid}")))
     }
-    let (Some(user), Some(gid)) = (user, gid) else {
-        return Ok(());
-    };
-    if (user.uid, user.uid) == bu_sys::user_ids() && user.uid != 0 {
-        return Ok(());
-    }
-    let what = format!("unable to set initgroups() with gid {gid}");
-    // The chosen group takes the place of the one in the user's entry.
-    let mut groups = System.groups(user).map_err(failed(what.clone()))?;
-    groups.retain(|&id| id != gid && id != user.gid);
-    groups.insert(0, gid);
-    process::setgroups(&groups).map_err(failed(what))?;
-    let uid = user.uid;
-    process::setresuid(uid, uid, uid).map_err(failed(format!("unable to set uid to {uid}")))
 }
 
 /// Leave only the standard files open in the program.
