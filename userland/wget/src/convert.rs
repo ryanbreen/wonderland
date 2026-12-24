@@ -3,6 +3,7 @@
 use super::*;
 use links::{Links, Mark};
 use std::{collections::HashMap, rc::Rc};
+use table::Table;
 
 /// A saved file, by its directories below the -P directory and its name.
 #[derive(Clone, PartialEq)]
@@ -13,7 +14,10 @@ pub(super) struct Place {
 impl Place {
     /// The directory of the file, without following a symbolic link in it.
     fn parent(&self, opt: &Options) -> Result<Option<File>> {
-        let mut parent = root(opt)?;
+        let mut parent = match &opt.prefix {
+            Some(prefix) if opt.output.is_none() => Some(File::open(prefix)?),
+            _ => None,
+        };
         for dir in &self.dirs {
             parent = Some(entry(&parent, dir).open_component(false)?);
         }
@@ -63,13 +67,13 @@ fn quote(out: &mut Vec<u8>, byte: u8) {
 struct Page {
     url: Url,
     place: Rc<Place>,
-    css: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Saved {
     files: HashMap<Vec<u8>, Rc<Place>>,
-    pages: Vec<Page>,
+    pages: Table<Page>,
+    sheets: Table<Page>,
 }
 fn key(url: &Url) -> Vec<u8> {
     let port = url.port.to_be_bytes();
@@ -78,19 +82,29 @@ fn key(url: &Url) -> Vec<u8> {
 impl Saved {
     /// Note a file for the URLs that lead to it. `css` tells the kind of a
     /// page that needs converting.
-    pub fn add(&mut self, asked: &Url, last: &Url, place: Place, css: Option<bool>) {
+    pub fn add(
+        &mut self,
+        opt: &Options,
+        (asked, last): (&Url, &Url),
+        place: Place,
+        css: Option<bool>,
+    ) {
         let place = Rc::new(place);
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
         }
         if let Some(css) = css {
-            // A page that arrives again replaces the earlier copy.
-            self.pages.retain(|page| page.place != place);
-            self.pages.push(Page {
+            let name = opt.path(&place.dirs, &place.name);
+            let page = Page {
                 url: last.clone(),
                 place,
-                css,
-            });
+            };
+            // A page that arrives again replaces the earlier copy.
+            if css {
+                self.sheets.insert(name, page);
+            } else {
+                self.pages.insert(name, page);
+            }
         }
     }
 
@@ -108,61 +122,74 @@ impl Saved {
         }
         for (old, new) in settled {
             let places = self.files.values_mut();
-            for place in places.chain(self.pages.iter_mut().map(|page| &mut page.place)) {
+            let pages = self.pages.values_mut().chain(self.sheets.values_mut());
+            for place in places.chain(pages.map(|page| &mut page.place)) {
                 if *place == old {
                     *place = new.clone();
                 }
             }
         }
+        let pages = self.pages.iter().map(|(_, page)| (page, false));
+        let sheets = self.sheets.iter().map(|(_, page)| (page, true));
         let mut count = 0;
-        for page in &self.pages {
-            count += usize::from(self.rewrite(page, opt)?);
+        for (page, css) in pages.chain(sheets) {
+            self.rewrite(page, css, opt)?;
+            count += 1;
         }
         Ok(count)
     }
 
-    fn rewrite(&self, page: &Page, opt: &Options) -> Result<bool> {
+    fn rewrite(&self, page: &Page, css: bool, opt: &Options) -> Result<()> {
+        let name = opt.shown(&page.place.dirs, &page.place.name);
+        opt.say(format_args!("Converting links in {name}... "));
         let parent = page.place.parent(opt)?;
         let own = entry(&parent, &page.place.name);
         let mut text = Vec::new();
         let mut old = own.open_read_nofollow()?;
         old.read_to_end(&mut text)?;
-        let meta = old.metadata()?;
-        let mut links = if page.css {
+        let mut links = if css {
             Links::css()
         } else {
-            Links::default()
+            Links::page(opt.strict_comments)
         };
         links.write_all(&text)?;
         links.finish();
-        if links.found.is_empty() {
-            return Ok(false);
+        let (new, near, far) = self.text(page, &text, &links, opt);
+        if near + far == 0 {
+            opt.say(format_args!("nothing to do.\n"));
+            return Ok(());
         }
-        let new = self.text(page, &text, &links, opt);
+        opt.say(format_args!("{}.\n{near}-{far}\n", near + far));
         let mut file = if opt.backup {
             let mut name = page.place.name.clone();
             name.push(".orig");
             own.publish(&entry(&parent, &name), true)?;
             own.create_new(0o666)?
         } else {
-            let file = own.open_write_nofollow()?;
-            file.set_len(0)?;
-            file
+            own.remove(false)?;
+            own.create_new(0o666)?
         };
-        file.write_all(&new)?;
-        // -N compares this time with the server's.
-        file.set_modified(meta.modified()?)?;
-        Ok(true)
+        file.write_all(&new)
     }
 
-    fn text(&self, page: &Page, text: &[u8], links: &Links, opt: &Options) -> Vec<u8> {
-        let base = links.base.as_ref().and_then(|b| page.url.resolve(b).ok());
+    /// The new text, with the numbers of links to files and to URLs.
+    fn text(
+        &self,
+        page: &Page,
+        text: &[u8],
+        links: &Links,
+        opt: &Options,
+    ) -> (Vec<u8>, usize, usize) {
+        let (mut near, mut far) = (0, 0);
+        let base = links.base.as_ref();
+        let base = base.and_then(|base| web::resolve(&page.url, base).ok());
         let base = base.as_ref().unwrap_or(&page.url);
         let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
         let marked = links.found.iter().zip(&links.marks);
-        for (link, mark) in marked.filter(|(_, mark)| mark.real) {
-            if let Some(new) = self.link(base, link, &page.place.dirs, opt) {
+        for (link, mark) in marked {
+            if let Some((new, local)) = self.link(base, link, &page.place.dirs, opt) {
                 changes.push((mark, new));
+                *(if local { &mut near } else { &mut far }) += 1;
             }
         }
         if let Some(mark) = &links.base_mark {
@@ -183,28 +210,42 @@ impl Saved {
             at = mark.end;
         }
         out.extend(&text[at..]);
-        out
+        (out, near, far)
     }
 
-    /// What a link becomes, or None to leave it.
-    fn link(&self, base: &Url, link: &[u8], dirs: &[OsString], opt: &Options) -> Option<Vec<u8>> {
-        let url = base.resolve(link).ok()?;
+    /// What a link becomes, and whether that is a file here. None leaves it.
+    fn link(
+        &self,
+        base: &Url,
+        link: &[u8],
+        dirs: &[OsString],
+        opt: &Options,
+    ) -> Option<(Vec<u8>, bool)> {
+        let url = web::resolve(base, link).ok()?;
         let fragment = link.iter().position(|b| *b == b'#');
         let fragment = fragment.map_or(&b""[..], |at| &link[at..]);
-        let mut new = match self.files.get(&key(&url)) {
+        let place = self.files.get(&key(&url));
+        let mut new = match place {
+            // --convert-file-only leaves the way to the file as it is.
+            Some(place) if !opt.convert => {
+                let link = split(split(link, b'#').0, b'?').0;
+                let end = link.iter().rposition(|b| *b == b'/').map_or(0, |at| at + 1);
+                let own = Place {
+                    dirs: Vec::new(),
+                    name: place.name.clone(),
+                };
+                let name = own.from(&[], opt);
+                [&link[..end], &name[..]].concat()
+            }
             Some(place) => place.from(dirs, opt),
             None if link.windows(3).any(|w| w == b"://") => return None,
             None => {
-                let scheme: &[u8] = match url.scheme {
-                    Scheme::Http => b"http://",
-                    Scheme::Https => b"https://",
-                    Scheme::Ftp => b"ftp://",
-                };
-                [scheme, &url.authority, &url.target].concat()
+                let start = format!("{}://", scheme(&url)).into_bytes();
+                [&start[..], &url.authority, &url.target].concat()
             }
         };
         new.extend(fragment);
-        Some(new)
+        Some((new, place.is_some()))
     }
 }
 

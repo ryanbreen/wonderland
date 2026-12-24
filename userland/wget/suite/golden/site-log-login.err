@@ -1,0 +1,13 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/auth
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 401 Unauthorized
+Authentication selected: Basic realm="r"
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 80 [text/plain]
+Saving to: ‘STDOUT’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - written to stdout [80/80]
+

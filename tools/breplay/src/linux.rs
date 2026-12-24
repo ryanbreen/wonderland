@@ -460,7 +460,7 @@ pub fn command(
     // getent's loopback case reads the address's first host line.
     if matches!(program, "hostname" | "dnsdomainname")
         || program == "wget"
-            && matches!(&case.id[..], "cve-2021-31879-redirect-login" | "span")
+            && matches!(&case.id[..], "cve-2016-4971-redirect-ftp" | "cve-2021-31879-redirect-login" | "span" | "web-hsts" | "web-hsts-end" | "web-hsts-nowhere" | "web-no-hsts")
         || program == "getent" && case.id == "loopback"
     {
         allow(&rules, Path::new("/etc/hosts"), READ_FILE)?;
