@@ -106,7 +106,7 @@ impl Totals {
     pub(super) fn add(&mut self, path: &OsStr, c: &Command) -> io::Result<()> {
         let mut file = File::open(path)?;
         let s = bu_xz::inspect(&mut file, c.verbose.max(0) as u8)?;
-        let mut out = io::stdout().lock();
+        let mut out = vec![];
         if c.robot {
             out.write_all(b"name\t")?;
             out.write_all(path.as_bytes())?;
@@ -130,6 +130,8 @@ impl Totals {
         if c.verbose > 0 {
             self.details(&mut out, &s, c, &mut file)?
         }
+        let print = io::stdout().lock().write_all(&out);
+        print.map_err(|e| io::Error::new(e.kind(), Unprinted::from(&e)))?;
         self.files += 1;
         let t = &mut self.info;
         t.streams += s.streams;
@@ -266,7 +268,7 @@ impl Totals {
 }
 
 pub(super) fn info(name: &str, version: &str, c: &Command) -> ExitCode {
-    let mut out = bu_diag::Reports::default();
+    let mut out = Report::default();
     match c.info {
         b'V' => {
             if c.robot {
@@ -285,12 +287,10 @@ pub(super) fn info(name: &str, version: &str, c: &Command) -> ExitCode {
             }
         }
         b'M' => {
-            let ram = options::ram();
-            let soft = 256 * MIB;
-            let mt = if c.opt.mt_memory == 0 {
-                soft
-            } else {
-                c.opt.mt_memory
+            let (ram, soft) = (options::ram(), options::soft_limit());
+            let mt = match c.opt.mt_memory {
+                0 => soft,
+                n => n,
             };
             let mt = if c.decode == 0 { mt } else { mt.min(c.decode) };
             let cpus = std::thread::available_parallelism().map_or(1, usize::from);
@@ -300,14 +300,26 @@ pub(super) fn info(name: &str, version: &str, c: &Command) -> ExitCode {
                     c.compress, c.decode
                 ))
             } else {
-                let bound = |n: usize| {
-                    if n == 0 {
-                        "Disabled".into()
-                    } else {
-                        format!("{} MiB", n.div_ceil(MIB))
-                    }
+                let bound = |n: usize| match n {
+                    0 | usize::MAX => "Disabled".into(),
+                    _ => format!("{} MiB ({n} B)", n.div_ceil(MIB)),
                 };
-                out.line(format_args!("Hardware information:\n  Amount of physical memory (RAM): {}\n  Number of processor threads: {cpus}\nMemory usage limits:\n  Compression: {}\n  Decompression: {}\n  Multi-threaded decompression: {}",bound(ram),bound(c.compress),bound(c.decode),bound(mt)))
+                out.line(format_args!(
+                    "Hardware information:
+  Amount of physical memory (RAM):  {}
+  Number of processor threads:      {cpus}
+
+Memory usage limits:
+  Compression:                      {}
+  Decompression:                    {}
+  Multi-threaded decompression:     {}
+  Default for -T0:                  {}",
+                    bound(ram),
+                    bound(c.compress),
+                    bound(c.decode),
+                    bound(mt),
+                    bound(soft)
+                ))
             }
         }
         _ => {
@@ -334,10 +346,13 @@ Read a dash or no files from standard input.
   --single-stream      Stop at the first stream boundary
   --ignore-check       Skip the payload checksum
   --no-sparse          Write zero runs in full
+  --no-sync            Leave it to the system when to write to the disk
   --block-size=SIZE    Bound the size of each XZ block
   --block-list=LIST    Set successive block lengths
   --flush-timeout=MS   Flush pending LZMA2 data on idle input
   --lzma1, --lzma2     Set preset, dict, lc, lp, pb, mode, nice, mf, or depth
+  --x86, --arm, --armthumb, --arm64, --powerpc, --ia64, --sparc, --riscv
+                       Refused, because their conversions are not specified
   --delta[=dist=N]     Difference bytes N positions apart
   --memlimit-compress, --memlimit-decompress, --memlimit-mt-decompress
                        Set individual memory budgets in bytes or percent
@@ -348,5 +363,37 @@ Read a dash or no files from standard input.
             }
         }
     }
-    out.finish(&bu_diag::Diagnostics(name), ExitCode::SUCCESS)
+    match io::stdout().lock().write_all(out.0.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            unprinted(name, &e);
+            ExitCode::FAILURE
+        }
+    }
+}
+#[derive(Default)]
+struct Report(String);
+impl Report {
+    fn line(&mut self, text: std::fmt::Arguments) {
+        self.0 += &format!("{text}\n");
+    }
+}
+/// A failure to print a listing or a report.
+#[derive(Debug)]
+pub(super) struct Unprinted(String);
+impl From<&io::Error> for Unprinted {
+    fn from(e: &io::Error) -> Self {
+        Self(bu_diag::file_error(e))
+    }
+}
+impl std::fmt::Display for Unprinted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Writing to standard output failed: {}", self.0)
+    }
+}
+impl std::error::Error for Unprinted {}
+pub(super) fn unprinted(name: &str, error: &io::Error) {
+    if error.kind() != io::ErrorKind::BrokenPipe {
+        eprintln!("{name}: {}", Unprinted::from(error));
+    }
 }

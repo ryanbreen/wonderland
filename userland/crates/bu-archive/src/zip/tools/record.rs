@@ -3,10 +3,13 @@ use super::options::{Ends, Method};
 use super::report::{Dots, Progress};
 use super::volumes::{Source, Volumes, MARKER};
 use super::*;
+use crate::zip::{
+    crypt::{Sealed, ENCRYPTED, HEADER},
+    directory::DESCRIPTOR,
+};
 use std::io::SeekFrom;
 
 const LIMIT: u64 = u32::MAX as u64;
-const DESCRIPTOR: u16 = 8;
 
 /// The output archive could not be created. Displays as the cause alone.
 #[derive(Debug)]
@@ -67,6 +70,8 @@ pub(super) struct Archive {
     /// Bytes in front of the first entry, such as a self-extractor.
     pub stub: u64,
     pub progress: Option<Progress>,
+    /// Encrypt new files with this.
+    pub password: Option<Vec<u8>>,
 }
 
 pub(super) enum Output<'a> {
@@ -357,6 +362,7 @@ struct Job<'a> {
     ends: Option<Ends>,
     local: &'a [u8],
     progress: Option<&'a mut Progress>,
+    password: Option<&'a [u8]>,
 }
 impl Job<'_> {
     /// Judge the start of the data, and drop the conversion of a binary file.
@@ -450,10 +456,21 @@ fn stream_entry(
         }
         settle(e, level, text);
         e.attr = attr;
+        if let Some(password) = job.password {
+            e.flags |= ENCRYPTED | DESCRIPTOR;
+            e.needed = e.needed.max(20);
+            let mut sealed = Vec::new();
+            Sealed::new(&mut sealed, password, e.check())?.write_all(&packed)?;
+            (packed, e.compressed) = (sealed, e.compressed + HEADER);
+        }
         let local = header(e, false, None, job.local)?;
         out.write_all(&local)?;
         out.write_all(&packed)?;
-        return Ok((local.len() as u64 + e.compressed, false));
+        let mut len = local.len() as u64 + e.compressed;
+        if job.password.is_some() {
+            len += descriptor(e, false, out)?;
+        }
+        return Ok((len, false));
     }
     // A conversion changes the size, which is then unknown until the end.
     let size = size.filter(|_| ends.is_none());
@@ -465,18 +482,37 @@ fn stream_entry(
     // up front to locate the descriptor.
     if let (0, Some(len)) = (e.method, size) {
         e.size = len;
-        e.compressed = len;
+        e.compressed = len + job.password.map_or(0, |_| HEADER);
+    }
+    if job.password.is_some() {
+        e.flags |= ENCRYPTED;
     }
     let local = header(e, wide, None, job.local)?;
     out.write_all(&local)?;
     let data = converted(prefix.as_slice().chain(input), ends);
-    payload(e, data, out, level, job.dots())?;
+    if let Some(password) = job.password {
+        let mut sealed = Sealed::new(&mut *out, password, e.check())?;
+        payload(e, data, &mut sealed, level, job.dots())?;
+        e.compressed += HEADER;
+    } else {
+        payload(e, data, out, level, job.dots())?;
+    }
     if e.method == 0 && size.is_some_and(|len| len != e.size) {
         return Err(bad("file size changed while storing"));
     }
     if !wide && e.size.max(e.compressed) >= LIMIT {
         return Err(bad("file grew beyond classic ZIP size"));
     }
+    let tail = descriptor(e, wide, out)?;
+    Ok((local.len() as u64 + e.compressed + tail, wide))
+}
+/// Whether a copy keeps its descriptor: the check of a password depends on the
+/// flag.
+fn sealed(e: &Member) -> bool {
+    e.flags & (ENCRYPTED | DESCRIPTOR) == ENCRYPTED | DESCRIPTOR
+}
+/// §4.3.9, the sizes and the CRC behind the data. Returns its length.
+fn descriptor(e: &Member, wide: bool, out: &mut dyn Write) -> Result<u64> {
     out.write_all(MARKER)?;
     out.write_all(&e.crc.to_le_bytes())?;
     for n in [e.compressed, e.size] {
@@ -486,10 +522,7 @@ fn stream_entry(
             out.write_all(&long(n))?;
         }
     }
-    Ok((
-        local.len() as u64 + e.compressed + if wide { 24 } else { 16 },
-        wide,
-    ))
+    Ok(if wide { 24 } else { 16 })
 }
 fn dos(t: i64) -> Result<u32> {
     let date = zone()
@@ -616,9 +649,16 @@ impl Item {
             self.entry.size
         }
     }
+    /// The bytes that a copy takes in a new archive, with its headers.
     pub fn cost(&self) -> u64 {
         let e = &self.entry;
-        76 + (2 * e.name.len() + e.extra.len() + e.comment.len()) as u64
+        let tail = match (sealed(e), e.size.max(e.compressed) >= LIMIT) {
+            (false, _) => 0,
+            (true, false) => 16,
+            (true, true) => 24,
+        };
+        76 + tail
+            + (2 * e.name.len() + e.extra.len() + e.comment.len()) as u64
             + u64::from(e.local_extra.1)
             + e.compressed
     }
@@ -628,20 +668,26 @@ impl Item {
         source: Option<&mut Source>,
         out: &mut Output<'_>,
         progress: Option<&mut Progress>,
+        password: Option<&[u8]>,
     ) -> Result<(u64, bool)> {
         let e = &mut self.entry;
+        // A directory has no data to hide.
+        let password = password.filter(|_| e.kind != DIR);
         let job = Job {
             level: self.level,
             ends: self.ends,
             local: &self.local,
             progress,
+            password,
         };
         match &self.input {
             Input::File(_) => {
                 let input = file.ok_or_else(|| bad("missing input file"))?;
                 let meta = input.metadata()?;
                 match out {
-                    Output::File(f) if meta.is_file() => file_entry(e, input, f, job),
+                    Output::File(f) if meta.is_file() && password.is_none() => {
+                        file_entry(e, input, f, job)
+                    }
                     _ => {
                         let size = Some(meta.len()).filter(|_| meta.is_file());
                         stream_entry(e, input, size, out.writer(), job)
@@ -662,14 +708,21 @@ impl Item {
                 let mut fields = vec![0; e.local_extra.1 as usize];
                 f.read_exact(&mut fields)?;
                 let wide = e.size.max(e.compressed) >= LIMIT;
-                e.flags &= !DESCRIPTOR;
+                let sealed = sealed(e);
+                if !sealed {
+                    e.flags &= !DESCRIPTOR;
+                }
                 let local = header(e, wide, None, &without_zip64(&fields)?)?;
                 out.writer().write_all(&local)?;
                 f.seek(SeekFrom::Start(e.offset))?;
                 if io::copy(&mut f.take(e.compressed), out.writer())? != e.compressed {
                     return Err(bad("short ZIP member"));
                 }
-                Ok((local.len() as u64 + e.compressed, wide))
+                let tail = match sealed {
+                    true => descriptor(e, wide, out.writer())?,
+                    false => 0,
+                };
+                Ok((local.len() as u64 + e.compressed + tail, wide))
             }
         }
     }
@@ -720,6 +773,7 @@ impl Archive {
             source: Some(source),
             stub,
             progress: None,
+            password: None,
         };
         Ok((archive, dir.shift, dir.mismatched))
     }
@@ -769,12 +823,14 @@ impl Archive {
                 }
             }
             let source = self.source.as_mut();
+            let password = self.password.as_deref();
             let (place, len, wide) = match &mut out {
                 Output::Volumes(volumes, scratch) => {
                     scratch.set_len(0)?;
                     scratch.rewind()?;
                     let mut whole = Output::File(scratch);
-                    let (len, wide) = item.emit(file, source, &mut whole, progress.as_mut())?;
+                    let (len, wide) =
+                        item.emit(file, source, &mut whole, progress.as_mut(), password)?;
                     // The header has to stand in one volume.
                     scratch.seek(SeekFrom::Start(26))?;
                     let sizes = bytes(*scratch, 4, 4)?;
@@ -796,7 +852,8 @@ impl Archive {
                     (place, len, wide)
                 }
                 _ => {
-                    let (len, wide) = item.emit(file, source, &mut out, progress.as_mut())?;
+                    let (len, wide) =
+                        item.emit(file, source, &mut out, progress.as_mut(), password)?;
                     ((0, offset), len, wide)
                 }
             };

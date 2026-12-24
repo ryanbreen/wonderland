@@ -5,6 +5,7 @@ unzip \- list ZIP members or extract their contents
 .B unzip
 .RB [ \-l " | " \-p ]
 .RB [ \-joq ]
+.RB [ \-P " password" ]
 .RB [ \-d " directory" ]
 .I archive
 .RI [ pattern ...]
@@ -37,6 +38,11 @@ Create missing directories and extract under this path.
 The directory may follow the option directly. This option may also
 appear after the archive name.
 .TP
+.BI \-P " password"
+Decrypt members with this password. Other users can see it in the list of
+processes. Without this option, an encrypted member asks for the password on
+the terminal, at most three times. One password opens all selected members.
+.TP
 .B \-j
 Remove the directory part of selected paths and omit directory entries.
 Files with the same final name then share one destination.
@@ -52,7 +58,8 @@ Suppress the archive heading and extraction progress. With
 repeat this option to print just the member rows.
 .SH LIMITS
 Reads single-disk ZIP and Zip64 archives with stored, deflate, bzip2,
-LZMA, and xz members. Encryption and Deflate64 are unsupported.
+LZMA, and xz members. Traditional PKWARE encryption is supported.
+Strong encryption, AES, and Deflate64 are not.
 The directory may occupy up to 16 MiB and contain up to 131072 entries.
 The combined declared output limit is 16 GiB. The xz and LZMA decoder
 budget is 72 MiB. A dash as the archive reads up to 8 MiB from standard

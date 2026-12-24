@@ -2802,7 +2802,11 @@ dependencies = [
 name = "dig"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
  "bu-dns",
+ "bu-hash",
+ "bu-inet",
+ "bu-time",
  "libbreenix",
 ]
 
@@ -4804,6 +4808,7 @@ dependencies = [
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-walk",
 ]
 
 [[package]]
@@ -7061,6 +7066,7 @@ name = "xz"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-sys",
  "bu-xz",
 ]

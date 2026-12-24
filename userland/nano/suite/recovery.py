@@ -7,6 +7,7 @@ import signal
 import sys
 import tempfile
 import termios
+import time
 
 
 def wait_for(token):
@@ -38,7 +39,7 @@ with tempfile.TemporaryDirectory() as directory:
             wait_for(b"XYfirst")
             termios.tcsetwinsize(master, (24, 80))
             os.write(master, b"\x13\x18")
-            wait_for(b"Wrote file")
+            wait_for(b"Wrote")
             assert Path("doc").read_bytes() == b"XYfirst\n"
         else:
             os.kill(pid, getattr(signal, "SIG" + action))
@@ -48,7 +49,12 @@ with tempfile.TemporaryDirectory() as directory:
                     break
             except OSError:
                 break
-        child, status = os.waitpid(pid, os.WNOHANG)
+        # The terminal closes a moment before the process ends.
+        for _ in range(50):
+            child, status = os.waitpid(pid, os.WNOHANG)
+            if child:
+                break
+            time.sleep(0.1)
         assert child
         pid = None
         if action != "resize":

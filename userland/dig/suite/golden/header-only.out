@@ -1,0 +1,17 @@
+;; Sending:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 7
+;; flags: rd ad; QUERY: 0, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; QUESTION SECTION:
+
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 7
+;; flags: qr aa rd ra; QUERY: 0, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; AUTHORITY SECTION:
+test.			300	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+

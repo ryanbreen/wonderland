@@ -314,10 +314,10 @@ expand("cve-2014-9636-stored-size", "a stored member has different packed and pl
      err=b"{prog}: inconsistent ZIP sizes\n")
 expand("cve-2015-7696-short-encrypted", "an encrypted member is shorter than its encryption header",
        Zip().add(b"a", b"abc", flags=1).done(),
-     err=b"{prog}: ZIP encryption is not supported\n")
+     err=b"{prog}: inconsistent ZIP sizes\n")
 expand("cve-2018-1000035-encrypted", "an encrypted member asks for a password",
        Zip().add(b"a", b"0" * 20, flags=1, size=8).done(),
-     err=b"{prog}: ZIP encryption is not supported\n")
+     err=b"{prog}: encrypted ZIP member; give its password with -P\n")
 expand("cve-2015-7697-empty-bzip2", "a bzip2 member has no compressed bytes",
        Zip().add(b"a", raw=b"", method=12, size=5, crc=1).done(),
      err=b"{prog}: invalid bzip2 data\n")

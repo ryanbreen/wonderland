@@ -184,9 +184,11 @@ fn sync_point(data: &[u8]) -> Option<usize> {
     None
 }
 
-/// A short input doesn't need a chain for the whole window.
+/// A short input doesn't need tables for the whole window.
 fn fitted(mut p: Params, positions: usize) -> Params {
-    p.chain = p.chain.min(positions.max(1 << 17).ilog2() + 2);
+    let log = positions.max(1 << 17).ilog2() + 2;
+    p.chain = p.chain.min(log);
+    p.hash = p.hash.min(log);
     p
 }
 
