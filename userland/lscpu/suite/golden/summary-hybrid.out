@@ -1,0 +1,30 @@
+Architecture:                aarch64
+CPU op-mode(s):              32-bit, 64-bit
+Address sizes:               39 bits physical, 48 bits virtual
+Byte Order:                  Little Endian
+CPU(s):                      4
+On-line CPU(s) list:         0-3
+Vendor ID:                   GenuineIntel
+Model name:                  Test(R) Processor 9000 @ 3.00GHz
+CPU family:                  6
+Model:                       151
+Thread(s) per core:          2
+Core(s) per socket:          3
+Socket(s):                   1
+Stepping:                    2
+CPU(s) scaling MHz:          21%
+CPU max MHz:                 5100.0000
+CPU min MHz:                 800.0000
+BogoMIPS:                    5990.40
+Flags:                       fpu vme lm vmx constant_tsc
+Virtualization:              VT-x
+L1d cache:                   144 KiB (3 instances)
+L1i cache:                   96 KiB (3 instances)
+L2 cache:                    3.8 MiB (3 instances)
+L3 cache:                    30 MiB (1 instance)
+NUMA node(s):                1
+NUMA node0 CPU(s):           0-3
+Vulnerability Itlb multihit: KVM: Mitigation: Split huge pages
+Vulnerability L1tf:          Mitigation; PTE Inversion; VMX vulnerable
+Vulnerability Mds:           Not affected
+Vulnerability Spectre v1:    Mitigation; usercopy/swapgs barriers

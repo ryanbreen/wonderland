@@ -1,2 +1,9 @@
 invalid	macos-unsupported	host lacks the facility
 cache-error	macos-unsupported	host lacks the facility
+summary-hybrid	golden	x86_64
+summary-arm	golden	x86_64
+summary-server-tree	golden	x86_64
+summary-books	golden	x86_64
+summary-hex-bytes	golden	x86_64
+summary-json-tree	golden	x86_64
+summary-json-flat	golden	x86_64

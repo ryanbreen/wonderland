@@ -1,0 +1,29 @@
+{
+   "cpus": [
+      {
+         "cpu": 0,
+         "socket": "0",
+         "core": "0",
+         "l1d:l2": "0:0",
+         "online": true
+      },{
+         "cpu": 1,
+         "socket": "0",
+         "core": "1",
+         "l1d:l2": "1:0",
+         "online": true
+      },{
+         "cpu": 2,
+         "socket": "0",
+         "core": "0",
+         "l1d:l2": "2:1",
+         "online": true
+      },{
+         "cpu": 3,
+         "socket": "-",
+         "core": "-",
+         "l1d:l2": "-",
+         "online": false
+      }
+   ]
+}
