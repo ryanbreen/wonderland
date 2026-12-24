@@ -130,7 +130,7 @@ pub(crate) fn host(url: &Url) -> &[u8] {
     let port: &[u8] = match url.scheme {
         Scheme::Https => b":443",
         Scheme::Http => b":80",
-        Scheme::Ftp => b":21",
+        Scheme::Ftp | Scheme::Ftps => b":21",
     };
     url.authority.strip_suffix(port).unwrap_or(&url.authority)
 }

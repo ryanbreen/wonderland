@@ -112,10 +112,11 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let found = session::inspect(root(), "root");
     let usable = found
         .as_ref()
-        .is_ok_and(|status| !status.entry.password_locked());
+        .is_ok_and(|status| status.entry.password_usable());
     // --force skips the password only when root has no password: its field is off,
     // or the files are missing or damaged. A root password this command
-    // cannot check, such as another hash method, refuses as without --force.
+    // cannot check, such as one of a method that the system's library lacks,
+    // refuses as without --force.
     let unchecked = !usable && session::holds_password(root(), "root");
     if !usable {
         if !force || unchecked {
@@ -277,7 +278,7 @@ fn authenticate(input: &Input<'_>, root_status: &Status, tty: &str) -> Result<()
     loop {
         // Aging does not count here: this shell is for repairs.
         let secret = input.secret(PROMPT)?;
-        if root_status.entry.secret_matches(&secret.0) {
+        if root_status.entry.check(&secret.0).matches {
             return Ok(());
         }
         drop(secret);

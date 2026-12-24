@@ -3122,6 +3122,7 @@ dependencies = [
  "bu-io",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -3301,6 +3302,7 @@ name = "findmnt"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-filter",
  "bu-mount",
  "bu-opt",
  "bu-probe",
@@ -4447,6 +4449,8 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-holds",
+ "bu-mount",
+ "bu-netcfg",
  "bu-proc",
  "bu-regex",
  "bu-sys",
@@ -5083,6 +5087,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -5387,8 +5392,11 @@ name = "pstree"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
+ "bu-terminfo",
 ]
 
 [[package]]
@@ -6200,6 +6208,7 @@ name = "sudo"
 version = "0.1.1"
 dependencies = [
  "bu-accounts",
+ "bu-crypt",
  "bu-diag",
  "bu-login",
  "bu-opt",
@@ -6453,6 +6462,7 @@ dependencies = [
 name = "timeout"
 version = "0.1.5"
 dependencies = [
+ "bu-fmt",
  "bu-quote",
  "bu-run",
  "bu-sys",
@@ -6689,6 +6699,7 @@ dependencies = [
  "bu-io",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -7039,6 +7050,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-inet",
+ "bu-locale",
  "bu-pcre",
  "bu-quote",
  "bu-regex",

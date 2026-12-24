@@ -69,13 +69,15 @@ impl Session<'_> {
         if self.output.is_some_and(|o| o == "-") {
             Box::new(io::stderr())
         } else {
-            Box::new(io::stdout())
+            Box::new(bu_sys::Stdout)
         }
     }
     fn say(&self, parts: &[&[u8]]) -> io::Result<()> {
         let mut line = parts.concat();
         line.push(b'\n');
-        self.stream().write_all(&line)
+        self.stream()
+            .write_all(&line)
+            .map_err(|e| write_failed(bu_diag::file_error(&e)))
     }
     fn progress(&self, parts: &[&[u8]]) -> io::Result<()> {
         if self.quiet {
@@ -202,6 +204,9 @@ fn backup_name(p: &Parsed, target: &Path, plan: &bu_copy::Backup) -> io::Result<
     path.push(place);
     Ok(Some(path.into()))
 }
+fn write_failed(reason: String) -> io::Error {
+    io::Error::other(format!("write error : {reason}"))
+}
 fn make_parent(path: &Path) -> io::Result<()> {
     match path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => fs::create_dir_all(dir),
@@ -291,7 +296,16 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     number(p, "get", "get option value")?;
     number(p, "debug", "debugging option")?;
     let control = std::env::var_os("VERSION_CONTROL");
-    let suffix = std::env::var_os("SIMPLE_BACKUP_SUFFIX");
+    for (option, what) in [
+        ("prefix", "prefix"),
+        ("basename-prefix", "basename prefix"),
+        ("suffix", "suffix"),
+    ] {
+        if raw(option).is_some_and(OsStr::is_empty) {
+            return Err(invalid(format!("backup {what} is empty")));
+        }
+    }
+    let suffix = std::env::var_os("SIMPLE_BACKUP_SUFFIX").filter(|s| !s.is_empty());
     let backup = match bu_copy::Backup::from_env(
         raw("version-control"),
         Some(
@@ -335,7 +349,12 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         move |e: io::Error| os_reason("create file", &name, &e)
     };
     if let Some(path) = output.filter(|o| *o != "-") {
-        writable(path.as_ref()).map_err(created(path))?;
+        let path_ = Path::new(path);
+        let parent = path_.parent().filter(|dir| !dir.as_os_str().is_empty());
+        parent
+            .map_or(Ok(()), |dir| fs::metadata(dir).map(drop))
+            .and_then(|()| writable(path_))
+            .map_err(created(path))?;
     }
     let input = raw("input")
         .or_else(|| p.operands.get(1).copied())
@@ -366,12 +385,15 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     // POSIX patch deletes no file, and with -o the input stays.
     let posix = has("posix") || std::env::var_os("POSIXLY_CORRECT").is_some();
     let removes = output.is_none() && (!posix || has("remove-empty-files"));
+    // Whether a file whose patch fits imperfectly gets a backup.
+    let backs_up =
+        has("backup") || has("backup-if-mismatch") || !has("no-backup-if-mismatch") && !posix;
     let mut status = 0;
     // The text for -o, once a file has been read for it.
     let mut combined: Option<Vec<u8>> = None;
     // The files that were left alone. If -o names one of them, it stays.
     let mut refused_files: Vec<PathBuf> = vec![];
-    let mut pending_rejects = vec![];
+    let mut pending_rejects: Vec<(PathBuf, Vec<u8>)> = vec![];
     let mut removed = vec![];
     let chunks = if has("ed") {
         vec![data.as_slice()]
@@ -889,12 +911,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             }
             if failed {
                 status = 1;
-                if lost && !skipped && !dry && output.is_none() {
-                    return Err(os_reason(
-                        "reopen file",
-                        target.as_os_str(),
-                        &io::ErrorKind::NotFound.into(),
-                    ));
+                if lost && !skipped && !dry && output.is_none() && backs_up {
+                    s.say(&[b"Cannot stat file ", &shown, b", skipping backup"])?;
                 }
                 if dest_null && removes && !source.is_empty() && !skipped {
                     s.say(&[
@@ -963,7 +981,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                         b" -- saving rejects to file ",
                         &s.quoted(&path),
                     ])?;
-                    pending_rejects.push((path, content));
+                    // One file takes the rejects of every patch for it.
+                    match pending_rejects.iter_mut().find(|(old, _)| *old == path) {
+                        Some((_, rejects)) => rejects.extend(content),
+                        None => pending_rejects.push((path, content)),
+                    }
                 } else {
                     s.say(&[text.as_bytes()])?;
                 }
@@ -993,13 +1015,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         if skipped {
             continue;
         }
-        if (exists || creating && !failed)
-            && (has("backup")
-                || (mismatch || failed)
-                    && (has("backup-if-mismatch")
-                        || !has("no-backup-if-mismatch")
-                            && std::env::var_os("POSIXLY_CORRECT").is_none()))
-        {
+        if (exists || creating && !failed) && (has("backup") || (mismatch || failed) && backs_up) {
             if let Some(path) = backup_name(p, &target, &backup)? {
                 if path == target {
                     return Err(invalid("backup file is the input file"));
@@ -1076,7 +1092,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         }
         match output {
             Some(path) if path == "-" => {
-                bu_diag::stdout(|out| out.write_all(&combined.unwrap_or_default()))?
+                bu_diag::stdout(|out| out.write_all(&combined.unwrap_or_default()))
+                    .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?
             }
             Some(name) => {
                 let path = Path::new(name);
@@ -1104,6 +1121,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             if has("reject-file") {
                 write_output(&path, &content, false).map_err(created(path.as_os_str()))?;
             } else {
+                make_parent(&path)?;
                 publish(&path, &content, None, None)?;
             }
         }

@@ -159,8 +159,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         // This one has TLS 1.2 without the extensions that make it safer.
         ("wget", id) if id.starts_with("web-bare") => 29441,
         ("curl" | "wget", id) if id.starts_with("web-") => 29433,
-        ("curl", id) if id.starts_with("ftp-over-") => COVERED,
-        ("curl", id) if id.starts_with("ftp-implicit-") => SECURE,
+        ("curl" | "wget", id) if id.starts_with("ftp-over-") => COVERED,
+        ("curl" | "wget", id) if id.starts_with("ftp-implicit-") => SECURE,
         ("curl" | "wget", id) if id.starts_with("ftp-") => FILES,
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 29405,

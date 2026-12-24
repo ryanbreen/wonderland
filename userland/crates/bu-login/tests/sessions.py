@@ -488,7 +488,7 @@ def test_sulogin():
     Terminal(BINS / "sulogin", uid=2001).end(1)
     # A root password of a hash method sulogin cannot check is no reason for
     # --force to skip it: sulogin refuses as it does without --force.
-    shadow("root", 1, "$y$j9T$0123456789abcdef$0123456789abcdefghijklmnopqrstuvwxyzABCDE")
+    shadow("root", 1, "$nobody$0123456789abcdef$0123456789abcdefghijklmnopqrstuvwxyzABCDE")
     t = Terminal(BINS / "sulogin", "-e").expect(b"cannot be read").send(b"\n")
     assert b"# " not in t.end(1)
     shadow("root", 1, "!")

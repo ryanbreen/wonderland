@@ -88,6 +88,8 @@ impl Options {
         let Some(name) = name else {
             return;
         };
+        let shown = name.display();
+        self.trace(format_args!("Reading HSTS entries from {shown}\n"));
         if let Ok(about) = std::fs::metadata(&name) {
             // Anyone who can write to it could turn TLS off or on.
             let text = std::fs::read(&name)

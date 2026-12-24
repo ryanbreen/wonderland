@@ -193,15 +193,16 @@ pub fn command(
             profile.push_str(r#"(allow network-inbound (local udp "localhost:*"))"#);
         }
         // These choose where the connection starts.
-        if program == "curl"
-            && matches!(
-                &case.id[..],
+        if matches!(
+            (program, &case.id[..]),
+            (
+                "curl",
                 "site-local-port"
                     | "site-interface-address"
                     | "site-interface-host"
                     | "refused-libcurl-place"
-            )
-        {
+            ) | ("wget", "web-bound")
+        ) {
             profile.push_str(r#"(allow network-bind (local tcp "*:*"))"#);
         }
         if matches!((program, &case.id[..]), ("wget", "binary") | ("curl", "names")) {

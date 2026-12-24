@@ -357,10 +357,17 @@ impl Job<'_> {
                 .iter()
                 .rev()
                 .find(|o| o.name == "line-format" || o.name == format!("{kind}-line-format"))
-                .and_then(|o| o.value.map(OsStrExt::as_bytes))
-                .unwrap_or(b"%L");
+                .and_then(|o| o.value.map(OsStrExt::as_bytes));
             for i in range.clone() {
                 let s = &d.lines(old)[i];
+                let Some(line) = line else {
+                    // Without a format of its own, each line is a whole one.
+                    out.extend_from_slice(s);
+                    if !s.ends_with(b"\n") {
+                        out.push(b'\n');
+                    }
+                    continue;
+                };
                 let number = |c| (c == b'n').then_some(i + 1);
                 expand(line, out, false, number, |c, out| {
                     match c {

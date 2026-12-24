@@ -95,7 +95,7 @@ impl Cookie {
         let own = match url.scheme {
             Scheme::Http => 80,
             Scheme::Https => 443,
-            Scheme::Ftp => return None,
+            Scheme::Ftp | Scheme::Ftps => return None,
         };
         // The default path is the directory of the request.
         let dir = url.dir();

@@ -259,7 +259,8 @@
         "absent"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "check-unused-alias", "argv": ["-c", "-f", "-"], "source": "gnu"}
   ],
   "provenance": "visudo(8) and sudoers(5). The policy of check-names-each-error has forms that only Wonderland's visudo refuses, and its messages for the other mistakes are the original's. The host runner starts no script from a case directory, so the edit cases run in the guest, and visudo/tests/edit.rs covers hosts. The edit of the installed policy needs root. sudo/tests/policy.py covers it."
 }

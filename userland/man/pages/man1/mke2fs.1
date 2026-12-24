@@ -30,7 +30,7 @@ Read every block first, and stop when one is bad
 On an error, have the kernel continue, remount\-ro, or panic
 .TP
 .B \-F
-Do not ask before replacing what is there. The question is asked only on a terminal. This does not allow formatting an image that is in use
+Do not ask before replacing what is there. The question is asked only on a terminal, and names the kind of file system or partition table that was found. Other contents, such as text, are replaced without a question. This does not allow formatting an image that is in use
 .TP
 .B \-I 128
 Set the inode size, which can only be 128

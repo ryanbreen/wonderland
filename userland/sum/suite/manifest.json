@@ -33,6 +33,7 @@
         "-c"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "missing", "argv": ["nosuch"], "source": "gnu"}
   ]
 }

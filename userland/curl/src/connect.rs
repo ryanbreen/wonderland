@@ -4,7 +4,6 @@ use super::*;
 use crate::ahead::{self, Ahead};
 use crate::doh;
 use crate::door::{self, Door, Handshake};
-use crate::idn;
 use crate::origin::{self, Origin};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
@@ -1034,7 +1033,7 @@ pub(crate) fn reach(
     let typed = crate::address::Parts::read(Some(opts), &info.effective).host;
     let (host, typed, wanted) = if typed.eq_ignore_ascii_case(&host) {
         (typed.clone(), typed.clone(), typed)
-    } else if idn::ascii(&typed).as_ref() == Some(&host) {
+    } else if bu_http::idn::ascii(&typed).as_ref() == Some(&host) {
         (host, typed.clone(), typed)
     } else if path.instead.is_none() {
         (host.clone(), host, typed)

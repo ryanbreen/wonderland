@@ -1,0 +1,8 @@
+TARGET VFS-OPTIONS FS-OPTIONS
+/ rw,exec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,nostrictatime,nolazytime,symfollow size=1m
+/usr rw,noexec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,nostrictatime,nolazytime,symfollow mode=700
+/usr rw,exec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,nostrictatime,nolazytime,symfollow 
+/no-such-place rw,exec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,nostrictatime,nolazytime,symfollow 
+/no-such-place rw,exec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,nostrictatime,nolazytime,symfollow 
+/usr/../usr ro,exec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,nostrictatime,nolazytime,symfollow vers=4.2
+/usr/bin ro,exec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,nostrictatime,nolazytime,symfollow 

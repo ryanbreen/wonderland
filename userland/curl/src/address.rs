@@ -1,6 +1,6 @@
 //! The URLs that the user gives: their parts as typed, and what is wrong with
 //! them.
-use super::{idn, message, split, Error, Options, Result};
+use super::{message, split, Error, Options, Result};
 use bu_http::url::{Scheme, Url};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -195,7 +195,7 @@ fn named(host: &[u8]) -> Option<Vec<u8>> {
 }
 /// A host as DNS has it.
 pub(crate) fn spelled(host: &[u8]) -> Option<Vec<u8>> {
-    idn::ascii(&named(host)?)
+    bu_http::idn::ascii(&named(host)?)
 }
 /// An IPv4 address of one to four numbers, each of which can be octal or hexadecimal, as
 /// inet_aton(3) reads it. The last number has all the bytes that are left.
@@ -243,7 +243,7 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
         return Err(message(1, format!("Protocol \"{name}\" not supported")));
     }
     parts.check()?;
-    let place = idn::ascii(&parts.host).ok_or(LETTERS)?;
+    let place = bu_http::idn::ascii(&parts.host).ok_or(LETTERS)?;
     let path = if parts.path.is_empty() {
         &b"/"[..]
     } else {
@@ -349,6 +349,7 @@ pub(crate) fn word(scheme: Scheme) -> &'static str {
         Scheme::Http => "http",
         Scheme::Https => "https",
         Scheme::Ftp => "ftp",
+        Scheme::Ftps => "ftps",
     }
 }
 

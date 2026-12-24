@@ -87,7 +87,8 @@ fn print(text: &[u8]) -> ExitCode {
     match out.write_all(text).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            report(&[format!("sshd: write error: {error}").as_bytes()], 1);
+            let reason = bu_diag::file_error(&error);
+            report(&[format!("sshd: write error: {reason}").as_bytes()], 1);
             ExitCode::FAILURE
         }
     }

@@ -1,0 +1,4 @@
+WARNING: combining -O with -r or -p will mean that all downloaded content
+will be placed in the single file you specified.
+
+-k or -r can be used together with -O only if outputting to a regular file.

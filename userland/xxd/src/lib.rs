@@ -512,7 +512,7 @@ fn place((relative, from_end, seek): (bool, bool, i64)) -> io::Result<Option<See
 /// Move INPUT to where -s puts it, and return the address of what follows. A pipe
 /// is read up to there.
 fn skip(
-    file: &mut File,
+    mut file: &File,
     input: &mut dyn Read,
     start: (bool, bool, i64),
 ) -> io::Result<Option<i64>> {
@@ -636,7 +636,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
     let mut source = None;
     let mut input: Box<dyn Read> = match p.operands.first() {
         Some(f) if *f != "-" => {
-            let mut file = File::open(f).map_err(|e| opening(2, f, &e))?;
+            let file = File::open(f).map_err(|e| opening(2, f, &e))?;
             let info = file.metadata()?;
             source = Some((info.dev(), info.ino()));
             if cfg.name.is_none() {
@@ -647,7 +647,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 cfg.name = Some(n)
             }
             if !cfg.reverse {
-                let at = skip(&mut file.try_clone()?, &mut file, start)?;
+                let at = skip(&file, &mut &file, start)?;
                 cfg.offset = cfg.offset.wrapping_add(at.unwrap_or(0))
             }
             Box::new(Input(file))
@@ -660,7 +660,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 // A file is read from its start, and a pipe from where it is.
                 let _ = file.rewind();
             } else {
-                let at = skip(&mut file, &mut stdin, start)?;
+                let at = skip(&file, &mut stdin, start)?;
                 cfg.offset = cfg.offset.wrapping_add(at.unwrap_or(0))
             }
             Box::new(Input(stdin))

@@ -42,14 +42,27 @@ view. With \-l, \-y shows the resident size in place of the flags and address.
 Match effective or real group IDs. --deselect inverts the selection.
 .TP
 .B \-\-width N, \-\-rows N, \-\-headers, \-\-delimiter BYTE
-Set display dimensions, repeat headings or choose a single byte to
-separate fields.
+Set display dimensions, repeat headings, or choose a single byte to
+separate fields. Without \-\-rows the height is that of LINES or of the terminal, or 24.
 .TP
 .B \-\-signames, \-\-cumulative
 Show named signals or include the CPU time of completed children.
 .TP
+.B \-w, w, n
+Let a line be 132 columns wide, or as long as it is when given twice. Show users
+and groups by number.
+.TP
 .B \-Z, \-M, Z, \-\-context
 Add the security label. A system that gives processes no label shows a hyphen.
+.TP
+.B \-\-help [SECTION]
+Say how to ask for help, or explain the options of a section: simple, list,
+output, threads, misc, or all, or the first letter of one.
+.TP
+.B \-\-info
+Tell the version, the size of the screen, the effective user ID, the numbers of
+the terminal, and the size of a page. A screen_cols of 0 means no limit. This is
+for the report of a problem, and goes with no other option.
 .SH FIELDS
 ps L lists the field names with their headings. Beyond the usual ones they
 include:
@@ -82,12 +95,18 @@ namespaces, and memory node.
 .PP
 rss is the exact resident size, and start and lstart are to the second.
 A value wider than its column pushes the next ones to the right only as far as
-their padding does not take it up.
+their padding does not take it up. A user or group that does not fit ends in a +,
+and in the last column it has the rest of the line. Lines that the columns do not
+fit run over: they are as long as the least multiple of the screen's width that
+holds them.
+.PP
+A mask of signals has 16 digits, or 9 places where the line has no room for more.
+With \-\-signames the real-time signals are RTMIN, RTMIN+01, and so on.
 .SH LIMITS
 Unit and session names come from the control group's path alone, without
 asking the service manager. machine and seat, which only it could tell, always show
-a hyphen. So do alarm and tmout, as they do in the original. \-\-help prints one text, whichever section is
-named, and \-\-info is not known.
+a hyphen. So do alarm and tmout, as they do in the original. The fields that start with an
+underscore, which print a fixed sample, are not known.
 On macOS another account's process is listed without its CPU time,
 memory, or arguments, which only its owner and root may read: those fields
 show as zero, and its command as its bracketed name.
