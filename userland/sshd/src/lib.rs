@@ -7,40 +7,61 @@
 //! (`server.rs`); elsewhere sshd stops after the check with a diagnostic.
 #![forbid(unsafe_code)]
 
+#[cfg(any(target_os = "breenix", test))]
+mod access;
 mod config;
 #[cfg(any(target_os = "breenix", test))]
 mod door;
+mod file;
 mod keys;
+mod keywords;
+mod patterns;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
 #[cfg(target_os = "breenix")]
 mod server;
 mod sftp;
+mod show;
+#[cfg(any(target_os = "breenix", test))]
+mod visit;
 
-use config::Settings;
+use config::{Settings, Task};
 use std::{
     ffi::OsString,
     io::{self, Write},
     process::ExitCode,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 const HELP: &str = "\
-Usage: sshd [-DetV] [-f CONFIG] [-h HOST_KEY] [-p PORT]
+Usage: sshd [-4DeGqTtV] [-C CONNECTION] [-f CONFIG] [-g TIME] [-h HOST_KEY]
+            [-o LINE] [-p PORT]
 Serve SSH logins, commands, and SFTP for the accounts on this system.
 Logins use public keys only, from each account's ~/.ssh/authorized_keys.
 
-  -D           stay in the foreground instead of detaching
-  -e           write the log to standard error (it always goes there)
-  -f CONFIG    read CONFIG instead of /etc/ssh/sshd_config
-  -h HOST_KEY  read the host key from HOST_KEY (an Ed25519 key)
-  -p PORT      listen on PORT instead of the configured ports (22)
-  -t           check the configuration and host keys, then exit
-  -V           show the version and exit
+  -4             listen on IPv4 addresses, as it always does
+  -C CONNECTION  with -T, show the configuration for a connection, such as
+                 user=NAME,addr=ADDRESS
+  -D             stay in the foreground instead of detaching
+  -e             write the log to standard error (it always goes there)
+  -f CONFIG      read CONFIG instead of /etc/ssh/sshd_config
+  -G             show the configuration without a look at the host keys
+  -g TIME        give a login this long instead of LoginGraceTime
+  -h HOST_KEY    read the host key from HOST_KEY (an Ed25519 key)
+  -o LINE        use LINE before those of the configuration file
+  -p PORT        listen on PORT instead of the configured ports (22)
+  -q             say nothing about the configuration and the host keys
+  -T             check the configuration and host keys, and show the settings
+  -t             check the configuration and host keys, then exit
+  -V             show the version and exit
       --help     show this help and exit
       --version  show the version and exit
 
-Only Breenix can serve connections. Elsewhere, use -t.
+Only Breenix can serve connections. Elsewhere, use -t, -T, or -G.
 ";
+
+/// -q: the log says nothing.
+pub(crate) static QUIET: AtomicBool = AtomicBool::new(false);
 
 /// How a run ends: the status, after any diagnostic went to standard error.
 pub(crate) struct Exit(pub u8);
@@ -54,7 +75,9 @@ pub(crate) fn report(lines: &[&[u8]], status: u8) -> Exit {
 /// (its log keeps a terminal in raw mode readable). Other diagnostics end
 /// in LF.
 pub(crate) fn log(lines: &[&[u8]], status: u8) -> Exit {
-    write_lines(lines, b"\r\n");
+    if !QUIET.load(Ordering::Relaxed) {
+        write_lines(lines, b"\r\n");
+    }
     Exit(status)
 }
 
@@ -67,13 +90,15 @@ fn write_lines(lines: &[&[u8]], end: &[u8]) {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let settings = match config::command_line(argv.skip(1)) {
-        Ok(config::Request::Serve(settings)) => settings,
+        Ok(config::Request::Serve(settings)) => *settings,
         Ok(config::Request::Help) => return print(HELP.as_bytes()),
         Ok(config::Request::Version) => {
             let line = bu_diag::version_line("sshd", env!("CARGO_PKG_VERSION"));
             return print(format!("{line}\n").as_bytes());
         }
         Ok(config::Request::Sftp { target_first }) => return sftp_worker(target_first),
+        #[cfg(target_os = "breenix")]
+        Ok(config::Request::ConfinedSftp(args)) => return server::confined_sftp(&args),
         Err(Exit(status)) => return ExitCode::from(status),
     };
     match run(settings) {
@@ -95,12 +120,32 @@ fn print(text: &[u8]) -> ExitCode {
 }
 
 fn run(mut settings: Settings) -> Result<(), Exit> {
-    config::read_file(&mut settings)?;
-    let keys = keys::load_all(&settings)?;
-    if settings.test {
-        return Ok(());
+    config::read(&mut settings)?;
+    if settings.task != Task::ShowAlone {
+        let keys = keys::load_all(&settings)?;
+        match settings.task {
+            Task::Serve => return serve(settings, keys),
+            Task::Check => return Ok(()),
+            _ => {}
+        }
     }
-    serve(settings, keys)
+    let mut connection = settings.connection.take();
+    if let Some(connection) = &mut connection {
+        connection.groups = connection
+            .user
+            .as_deref()
+            .map_or_else(Vec::new, file::groups_of);
+    }
+    let port = connection.as_ref().and_then(|connection| connection.port);
+    if settings.config.port_asked && port.is_none() {
+        let line =
+            "'Match LocalPort' in configuration but 'lport' not in connection test specification.";
+        return Err(log(&[line.as_bytes()], 255));
+    }
+    match print(&show::text(&settings, connection.as_ref())) {
+        ExitCode::SUCCESS => Ok(()),
+        _ => Err(Exit(1)),
+    }
 }
 
 #[cfg(target_os = "breenix")]
@@ -111,7 +156,7 @@ fn serve(settings: Settings, keys: keys::Loaded) -> Result<(), Exit> {
 #[cfg(not(target_os = "breenix"))]
 fn serve(_: Settings, _: keys::Loaded) -> Result<(), Exit> {
     Err(report(
-        &[b"sshd: serving SSH connections needs Breenix; only -t runs on this system"],
+        &[b"sshd: serving SSH connections needs Breenix; only -t, -T, and -G run on this system"],
         1,
     ))
 }
