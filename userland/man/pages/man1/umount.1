@@ -4,7 +4,8 @@ umount \- detach mounted filesystems
 .SH SYNOPSIS
 .B umount [OPTIONS] TARGET... | \-a [\-t TYPES] [\-O OPTIONS]
 .SH DESCRIPTION
-Detach what is mounted on each TARGET, which is a directory or a source.
+Detach what is mounted on each TARGET, which is a directory or a source. Where
+mounts are stacked on a directory, the one on top goes.
 .TP
 .B \-l, \-\-lazy
 Detach now and release held resources later
@@ -18,7 +19,7 @@ Remove children before their parent
 .B \-A, \-\-all\-targets
 Remove every mount of the device that is mounted on TARGET. With
 .BR \-R ,
-remove what is mounted below each one first.
+remove what is mounted below or on top of each one first.
 .TP
 .B \-a, \-\-all
 Process the mount table in reverse
@@ -75,10 +76,10 @@ Helpers for file systems, such as umount.nfs and umount.fuse, are not run: the
 kernel is asked directly. A file system that needs its helper to end cleanly
 wants the helper to be run by hand.
 .PP
-A mount that another one covers, at its own directory or at one above, cannot be
-detached by its path. This version reports that as a failure and leaves both, also
-with \-A and with the filters of \-a. Other versions detach the one on top, which
-nobody named.
+The kernel finds a mount by its path. So \-A, \-a, and \-R, which take their mounts
+from the table, detach what lies on top of a mount that another one covers, even when
+that is a mount of something else. A source whose directory has a later mount on it is
+refused. This is the same in other versions.
 .PP
 Mount and filesystem tables are limited to 1 MiB and 16384 entries.
 .SH HOSTS

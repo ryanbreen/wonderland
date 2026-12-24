@@ -11,6 +11,7 @@ use std::{
     path::Path,
 };
 pub mod columns;
+#[derive(Clone)]
 pub struct Mount {
     pub id: Option<u64>,
     pub parent: Option<u64>,
@@ -221,7 +222,8 @@ pub fn mounts() -> io::Result<Vec<Mount>> {
         })
         .collect())
 }
-/// Children before parents, including stacked mounts. Without IDs use path components.
+/// Children before parents, including stacked mounts, and what was mounted later
+/// first, because it may lie over its neighbors. Without IDs use path components.
 pub fn descendants(rows: &[Mount], base: usize) -> Vec<usize> {
     if rows[base].id.is_none() {
         let mut order: Vec<_> = (0..rows.len())
@@ -246,7 +248,7 @@ pub fn descendants(rows: &[Mount], base: usize) -> Vec<usize> {
         }
         out.push(i);
         if let Some(list) = rows[i].id.and_then(|id| children.get(&id)) {
-            stack.extend(list)
+            stack.extend(list.iter().rev())
         }
     }
     out.reverse();
