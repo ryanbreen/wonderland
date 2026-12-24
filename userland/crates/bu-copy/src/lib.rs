@@ -694,7 +694,9 @@ impl Engine {
                     return Ok(Outcome::Skipped);
                 }
             }
-            if dest.is_dir() != m.is_dir() {
+            // A move with a backup only renames the two.
+            let aside = moving && !matches!(opts.backup, Backup::None);
+            if dest.is_dir() != m.is_dir() && !aside {
                 return Err(directory_conflict(src, dst, m.is_dir()));
             }
             // Replacing the referent with its own link loses the payload.
@@ -717,7 +719,7 @@ impl Engine {
             // Unlinking a distinct hard link leaves the source name intact.
             // Never apply this exception to a followed symlink or a path alias.
             let split_link = (opts.remove_destination
-                || (moving && !matches!(opts.backup, Backup::None))
+                || aside
                 || matches!(opts.operation, Operation::Install { .. }))
                 && source.is_file()
                 && source.nlink() > 1

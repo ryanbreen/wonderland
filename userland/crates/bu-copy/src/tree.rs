@@ -114,7 +114,18 @@ impl Engine {
                         };
                         return Err(said(io::ErrorKind::InvalidInput, text));
                     }
-                    let restore = match lookup(&out).map_err(cannot("stat", &out))? {
+                    let mut existing = lookup(&out).map_err(cannot("stat", &out))?;
+                    if existing.as_ref().is_some_and(|old| !old.is_dir()) {
+                        // A backup makes room for a directory.
+                        if let Some(saved) = self.options.backup.name(&out)? {
+                            if self.destinations.contains(&entry(&saved)?) {
+                                return Err(invalid("backup would overwrite an operand"));
+                            }
+                            fs::rename(&out, saved).map_err(cannot("backup", &out))?;
+                            existing = None;
+                        }
+                    }
+                    let restore = match existing {
                         Some(existing) if id(&existing) == id(&m) => {
                             return Err(same_file(path, &out))
                         }

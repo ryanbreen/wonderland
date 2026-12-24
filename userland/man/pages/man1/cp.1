@@ -62,7 +62,8 @@ or numbered or t, and may be shortened. Set the simple suffix with -S. With -f
 too, cp of a file to its own name makes its backup. If the backup's name is a
 symbolic link then, cp writes to the file it leads to. This needs exactly that
 file and that name: a file found under its own name in the DIR that it is copied
-to is an error, and the backup made before it stays.
+to is an error, and the backup made before it stays. With -r the backup of a
+file also makes room for a directory.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.
