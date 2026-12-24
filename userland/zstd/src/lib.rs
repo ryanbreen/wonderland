@@ -6,6 +6,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -95,6 +96,19 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
         run.trace(path, version, &files)?;
     }
     Ok(run.all(&files))
+}
+
+/// Where a file will be made that is not there yet: a link can lead to it.
+fn landing(name: &Path) -> PathBuf {
+    let mut path = name.to_path_buf();
+    // Links that change meanwhile could form a circle.
+    for _ in 0..40 {
+        let Ok(target) = fs::read_link(&path) else {
+            break;
+        };
+        path = path.parent().map(|dir| dir.join(&target)).unwrap_or(target);
+    }
+    path
 }
 
 fn warn(o: &Options, file: &OsStr, end: &str) {
