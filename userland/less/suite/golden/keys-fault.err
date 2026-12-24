@@ -1,0 +1,6 @@
+keys: line 2: unknown action: "zz"
+keys: line 3: missing action
+keys: line 4: invalid escape sequence "\kz"
+keys: line 6: missing = in variable definition
+keys: line 8: unknown action: "quit"
+Cannot use lesskey source file "keys"

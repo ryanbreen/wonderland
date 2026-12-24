@@ -9,7 +9,7 @@ fn editor() -> Editor {
 }
 
 #[test]
-fn stage3_worker_settings_queries() {
+fn settings_queries() {
     let mut e = editor();
     let mut out = Vec::new();
     e.command(
@@ -33,7 +33,7 @@ fn stage3_worker_settings_queries() {
 }
 
 #[test]
-fn stage3_worker_settings_search() {
+fn settings_search() {
     let mut e = editor();
     let mut out = Vec::new();
     e.command(b"a", &mut &b"A.\nAb\n.\n"[..], &mut out).unwrap();
@@ -55,7 +55,7 @@ fn stage3_worker_settings_search() {
 }
 
 #[test]
-fn stage3_worker_settings_edcompatible() {
+fn settings_edcompatible() {
     let mut e = editor();
     let mut out = Vec::new();
     e.command(b"a", &mut &b"aa\naa\naa\naa\n.\n"[..], &mut out)

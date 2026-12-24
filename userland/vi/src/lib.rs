@@ -1,9 +1,13 @@
 //! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
+mod classes;
 mod display;
 mod edit;
+mod insert;
 mod motion;
+mod object;
+mod operate;
 #[cfg(test)]
 mod tests;
 use bu_diag::Diagnostics;
@@ -23,7 +27,8 @@ use std::{
 const HELP: &str = "Use i to type, Escape to finish, :w to save and :q to quit.
 In ex, enter line commands or type visual to start screen editing.
 view starts read-only. Use :w! for an explicit write.
-  -c COMMAND   run COMMAND before reading standard input
+  -c COMMAND   run COMMAND once the first file is open
+  +COMMAND     the same; +LINE goes to that line
   -r           recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
   -R           require an explicit override to write the current file
@@ -239,6 +244,8 @@ pub fn run_with_args(
     if editor.done() {
         return ExitCode::SUCCESS;
     }
+    // What a startup file did wrong stays on the terminal until it is read.
+    let mut wait = visual && editor.failed();
     editor.arguments(
         files.iter().map(|s| s.as_bytes().to_vec()).collect(),
         recover,
@@ -288,7 +295,8 @@ pub fn run_with_args(
             }
             vi.sync();
         }
-        let result = screen(&mut vi, window, &mut keys, record.as_ref());
+        let wait = std::mem::take(&mut wait);
+        let result = screen(&mut vi, window, &mut keys, record.as_ref(), wait);
         if !matches!(result, Ok(None)) && vi.editor.buffer.modified() {
             if let Err(e) = vi.editor.preserve() {
                 let _ = writeln!(io::stderr(), "{e}");
@@ -338,6 +346,12 @@ fn enter() -> io::Result<Display> {
     Ok(screen)
 }
 
+fn acknowledge() -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(b"Press RETURN or enter a key to continue")?;
+    stdout.flush()
+}
+
 fn resume() -> io::Result<Display> {
     // The primary screen remembers its cursor across alternate-screen visits.
     io::stdout().write_all(b"\r\n")?;
@@ -349,9 +363,15 @@ fn screen(
     window: Option<usize>,
     keys: &mut Vec<u8>,
     record: Option<&std::fs::File>,
+    wait: bool,
 ) -> io::Result<Option<i32>> {
     let mut tty = Terminal::open_in(InputMode::Editor)?;
-    let mut screen = Some(enter()?);
+    let mut screen = if wait {
+        acknowledge()?;
+        None
+    } else {
+        Some(enter()?)
+    };
     let mut decoder = Decoder::default();
     // Keys read from a -s script come before the terminal's.
     if !keys.is_empty() {
@@ -389,7 +409,9 @@ fn screen(
                     tty: &tty,
                 };
                 vi.key(key, &mut out);
-                if let Err(e) = vi.editor.checkpoint_recovery() {
+                // What the command said counts more, such as why it did not write the file.
+                let copied = vi.editor.checkpoint_recovery();
+                if let Some(e) = copied.err().filter(|_| vi.message.is_empty()) {
                     vi.message = e.as_bytes().to_vec();
                 }
                 if vi.redraw || vi.editor.flag("redraw") {
@@ -409,9 +431,7 @@ fn screen(
                 if screen.is_none() {
                     // POSIX vi: leave child output visible until acknowledged.
                     tty.raw()?;
-                    let mut stdout = io::stdout().lock();
-                    stdout.write_all(b"Press RETURN or enter a key to continue")?;
-                    stdout.flush()?;
+                    acknowledge()?;
                 }
             }
             Input::Signal(SIGINT | SIGQUIT) => {

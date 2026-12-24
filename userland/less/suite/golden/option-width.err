@@ -1,0 +1,4 @@
+Line number width must not be larger than 16
+Status column width must not be larger than 4
+Set --use-color before changing colors
+Number is required after line-num-width=x

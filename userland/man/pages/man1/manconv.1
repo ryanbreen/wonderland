@@ -46,6 +46,8 @@ Show the version and exit.
 .SH EXIT STATUS
 0 on success, 1 for a usage error or a file that cannot be read, and 2 when the
 text could not be converted. Nothing is written then.
+.SH LIMITS
+A compressed page that expands to more than 64 MiB cannot be read.
 .SH EXAMPLE
 .EX
 manconv -f UTF-8:ISO-8859-1 -t UTF-8 old.1

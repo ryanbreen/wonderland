@@ -1,0 +1,91 @@
+before 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|lines
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 12 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|Tab stops:
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 41 visible true
+1|line 2
+2|line 3
+3|line 4
+4|line 5
+5|line 6
+6|Tab stops every 4 spaces  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 2 visible true
+1|line 2
+2|line 3
+3|line 4
+4|line 5
+5|line 6
+6|:
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 49 visible true
+1|line 3
+2|line 4
+3|line 5
+4|line 6
+5|line 7
+6|Position target at screen line 3  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 21 visible true
+1|line 3
+2|line 4
+3|line 5
+4|line 6
+5|line 7
+6|Scroll window size:
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 46 visible true
+1|line 3
+2|line 4
+3|line 5
+4|line 6
+5|line 7
+6|Scroll window size is 2 lines  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 47 visible true
+1|line 3
+2|line 4
+3|line 5
+4|line 6
+5|line 7
+6|Scroll window size is -1 lines  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 9 visible true
+1|line 3
+2|line 4
+3|line 5
+4|line 6
+5|line 7
+6|at lines
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 9 visible true
+1|line 4
+2|line 5
+3|line 6
+4|line 7
+5|line 8
+6|at lines
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 22 visible true
+1|line 4
+2|line 5
+3|line 6
+4|line 7
+5|line 8
+6|at %f  (press RETURN)
+after 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x64 cursor 1 1 visible true

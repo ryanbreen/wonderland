@@ -1,0 +1,30 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 4 visible true
+1|Line 29
+2|line 30
+3|line 31
+4|line 32
+5|line 33
+6|line 34
+7|line 35
+8|line 36
+9|line 37
+10|line 38
+11|line 39
+12|line 40
+13|line 41
+14|line 42
+15|line 43
+16|line 44
+17|line 45
+18|line 46
+19|line 47
+20|line 48
+21|line 49
+22|line 50
+23|line 51
+24|:q!
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 1 visible true

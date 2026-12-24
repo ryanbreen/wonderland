@@ -15,5 +15,8 @@ bu-regex = { path = "../crates/bu-regex" }
 bu-roff = { path = "../crates/bu-roff" }
 bu-sys = { path = "../crates/bu-sys" }
 
+[dev-dependencies]
+bu-flate = { path = "../crates/bu-flate" }
+
 [lints]
 workspace = true

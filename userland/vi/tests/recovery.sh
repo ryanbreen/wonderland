@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from the worktree root on the Darwin host. POSIX ex treats piped
+# Run from the checkout root on macOS. POSIX ex treats piped
 # input as -s, so use a tty for startup and pipes for explicit commands.
 set -eu
 ex=$PWD/userland/target/debug/ex
@@ -11,7 +11,7 @@ export HOME=$PWD/home
 unset EXINIT
 printf 'original\n' >doc
 
-stage3_worker_recovery_startup() (
+recovery_startup() (
     printf '\nset number\n' >home/.exrc
     printf 'set nonumber\n' >.exrc
     script -q /dev/null "$ex" -c 1p -c 'q!' doc >startup
@@ -34,9 +34,16 @@ stage3_worker_recovery_startup() (
     ln home/.exrc home/alias
     script -q /dev/null "$ex" -c 1p -c 'q!' doc >linked
     grep -q '1 original' linked
+    # A command that fails is named with its place, and the ones after it still run.
+    rm home/alias
+    printf 'set nosuch\n\nfrobnicate\nset number\n' >home/.exrc
+    script -q /dev/null "$ex" -c 1p -c 'q!' doc >wrong || :
+    grep -q '/home/.exrc: line 1: Unknown option: nosuch' wrong
+    grep -q '/home/.exrc: line 3: Unknown command: frobnicate' wrong
+    grep -q '1 original' wrong
 )
 
-stage3_worker_recovery_roundtrip() (
+recovery_roundtrip() (
     printf 'original\nunsaved\377\n' >expected
     printf 'set directory=snapshots\na\nunsaved\377\n.\npreserve\nq\n' | "$ex" doc
     printf 'set directory=snapshots\nrecover doc\nw restored\nq!\n' | "$ex"
@@ -45,7 +52,7 @@ stage3_worker_recovery_roundtrip() (
 )
 
 status=0
-for case_name in stage3_worker_recovery_startup stage3_worker_recovery_roundtrip
+for case_name in recovery_startup recovery_roundtrip
 do
     echo "$case_name"
     set +e

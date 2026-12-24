@@ -51,6 +51,8 @@
     {"id": "bad-divisor", "argv": ["-d", "abc", "-t", "times", "-I", "log"], "source": "gnu", "fixture": "session", "env": {"SHELL": "/bin/sh"}},
     {"id": "bad-maxdelay", "argv": ["-m", "abc", "-t", "times", "-I", "log"], "source": "gnu", "fixture": "session", "env": {"SHELL": "/bin/sh"}},
     {"id": "extra-operand", "argv": ["-t", "times", "absent", "extra"], "source": "gnu", "fixture": "session", "env": {"SHELL": "/bin/sh"}},
-    {"id": "bad-option", "argv": ["-z"], "source": "gnu", "env": {"SHELL": "/bin/sh"}}
+    {"id": "bad-option", "argv": ["-z"], "source": "gnu", "env": {"SHELL": "/bin/sh"}},
+    {"id": "shell-missing", "argv": ["-t", "times", "-I", "log", "-E", "never"], "source": "gnu", "fixture": "session", "env": {"SHELL": "/nonexistent/nosuchsh"}},
+    {"id": "shell-by-name", "argv": ["-t", "times", "-I", "log", "-c", "read word && echo \"$word\"", "-E", "never"], "source": "gnu", "fixture": "session", "env": {"SHELL": "/nonexistent/sh"}}
   ]
 }

@@ -289,6 +289,16 @@ impl Prompt {
     pub fn line(&self) -> &[u8] {
         &self.line
     }
+    pub fn before_cursor(&self) -> &[u8] {
+        &self.line[..self.cursor]
+    }
+    /// Drop the line, and keep the history.
+    pub fn clear(&mut self) {
+        self.line.clear();
+        self.draft.clear();
+        self.cursor = 0;
+        self.index = self.history.len();
+    }
     pub fn column(&self) -> usize {
         columns(&self.line[..self.cursor])
     }

@@ -1,0 +1,8 @@
+Archive:  z.zip
+the comment
+second line
+ extracting: dest/hello.txt          
+  inflating: dest/numbers            
+ extracting: dest/bin.dat            
+  inflating: dest/unix.txt           
+ extracting: dest/Deep.TXT           

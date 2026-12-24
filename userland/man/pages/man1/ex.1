@@ -1,36 +1,119 @@
 .TH EX 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-ex \- apply line commands to an editing buffer
+ex \- edit text with line commands
 .SH SYNOPSIS
-.B ex [\-Rs] [\-c COMMAND] [\-w ROWS] [FILE]
+.B ex
+[\-R] [\-s | \-v] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
+.br
+.B ex \-r
+[FILE]
 .SH DESCRIPTION
-Read editing commands from a script or pipe. A leading colon is optional.
-An address selects a line, two addresses separated by a comma select a
-range and % selects the whole buffer.
+Read editing commands from a terminal, a script, or a pipe. They are the commands that
+.BR vi (1)
+takes after a colon, and a colon in front of one changes nothing. A command can take a range of
+lines, and several commands on a line are separated by |. On a terminal, ex prints the line
+that a change leaves, and visual starts vi on the same text.
+.SH OPTIONS
 .TP
-.B \-c COMMAND
-Run COMMAND after opening the file.
+.BI \-c " COMMAND\fR, \fP" + COMMAND
+Run COMMAND once the first file is open. +LINE goes to that line, and + alone to the last one.
+Several of them run in the order in which they are given.
 .TP
-.B +COMMAND
-The same as \-c COMMAND. It can stand between the options and the files, and
-all of these commands run in the order in which they are given.
-A + alone goes to the last line.
-
-.TP
-.B \-s
-Suppress prompts and notices during a scripted edit.
+.B \-r
+Recover the edits of FILE that were saved when the editor or the system stopped. Without
+FILE, list the edits that can be recovered.
 .TP
 .B \-R
-Start read-only. An ordinary write to the current file then fails.
+Start read-only. Only w! writes the file.
 .TP
-.B \-w ROWS
-Set the window size used by scrolling commands.
-.SH EXAMPLE
-Capitalize one word, remove lines containing another and save the file.
+.B \-s
+Leave out prompts and notices, for a script. Input that is not a terminal does the same.
+.TP
+.BI \-t " TAG"
+Open the file that defines TAG, and go to the definition.
+.TP
+.B \-v
+Start in vi.
+.TP
+.BI \-w " ROWS"
+Set the option window, which z uses, to a number of rows.
+.TP
+.BI \-w " FILE\fR, \fP" \-W " FILE"
+Append what is typed to FILE, or replace FILE with it.
+.TP
+.B \-\-help, \-\-version
+Show a summary, or the version.
+.SH LINES
+A line is a number, . for the current one, $ for the last, \(aqx for a mark, /PATTERN/ for the next
+match, or ?PATTERN? for the one before. + and \- with a number go further. Two lines with a comma
+make a range, with a semicolon the first one becomes the current line, and % is the whole text.
+.SH COMMANDS
+Names can be shortened to the letters before the brackets.
+.TP
+.B a[ppend], i[nsert], c[hange]
+Add the lines that follow after or before a line, or in place of some, up to a line with only a
+dot. With ! they turn autoindent the other way.
+.TP
+.B d[elete], y[ank], pu[t], co[py], t, m[ove], j[oin], >, <
+Delete lines, copy them to a register, put a register below a line or above it with !, copy and move
+lines to below another, join them, and shift them.
+.TP
+.B s[ubstitute]/PATTERN/TEXT/FLAGS, &, ~
+Replace the first match on each line. The flags are g for all matches, c to ask before each, i and I to
+ignore or respect case, n to only count, e to accept that nothing matches, and p, l, or # to print
+the line. & repeats the last substitution, and ~ does so with the last pattern. In TEXT, & is the
+match, \e1 to \e9 are its groups, \er splits the line, and \eu, \el, \eU, \eL, and \eE change case.
+.TP
+.B g[lobal]/PATTERN/COMMAND, v[global]/PATTERN/COMMAND
+Run COMMAND on the lines that match, or on those that do not. g! is v.
+.TP
+.B p[rint], nu[mber], #, l[ist], =, z
+Print lines, with their numbers, or with the characters that do not show. = prints a line's number, and
+z a screen of lines, which z\-, z., z=, z^, and z+ place differently.
+.TP
+.B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
+Open, read, and write files, and leave. A name that starts with ! is a command to read from or to write
+to. w >>FILE adds to a file. With ! they go on where changes would be lost.
+.TP
+.B n[ext], rew[ind], ar[gs]
+Go to the next file or the first one, and list them.
+.TP
+.B k, ma[rk]
+Name a line with a letter.
+.TP
+.B u[ndo], red[o]
+Undo the last change, and take that back.
+.TP
+.B !, sh[ell], su[spend]
+Run a command, or pass a range of lines through it, start a shell, and stop the editor.
+.TP
+.B se[t], map, unm[ap], ab[breviate], una[bbreviate]
+Show and change options, and define keys and abbreviations for vi.
+.TP
+.B so[urce], @, ta[g], cd, pre[serve], rec[over], ve[rsion], vi[sual], o[pen]
+Run the commands in a file or in a register, go to a tag, change the directory, save the edits for \-r,
+recover them, show the version, and start vi, with one line for open.
+.SH PATTERNS
+A pattern is a basic regular expression, as in
+.BR grep (1),
+and the option magic turns . * [ and ~ into ordinary characters with nomagic. \e+, \e=, \e|, \e<,
+and \e> work as in Vim, and so do the character classes \ea, \ed, \eh, \el, \eo, \es, \eu, \ew, and \ex, with
+their capitals for all other characters. \ec ignores case, and \eC respects it. \ev, \eV,
+\eM, \en, \ez, \e_, \e%, \e@, and \e& are refused.
+.SH EXIT STATUS
+0 if all went well, and 1 if a command failed. 2 if a file for \-s, \-w, or \-W cannot be opened.
+.SH LIMITS
+Vim's commands beyond these are missing, among them normal, sort, ls, left, earlier, and all that need
+windows or scripts. There is no line editing on a terminal. The LIMITS of
+.BR vi (1)
+apply too. ex shows control characters as codes only on a terminal, where Vim sends U+0080 to U+009F
+as they are. To a file or a pipe it writes them unchanged.
+.SH EXAMPLES
+Capitalize one word, remove the lines with another, and save the file.
 .EX
-:%s/one/ONE/g
-:g/two/d
-:wq
+printf '%s\en' '%s/one/ONE/g' 'g/two/d' wq | ex notes
 .EE
 .SH SEE ALSO
-.BR ed (1), " " vi (1)
+.BR ed (1),
+.BR vi (1),
+.BR sed (1)

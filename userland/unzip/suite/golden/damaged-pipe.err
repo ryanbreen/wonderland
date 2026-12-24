@@ -1,0 +1,3 @@
+sum                     bad CRC e6c1c582  (should be 00000bad)
+  error:  invalid compressed data to inflate stream
+   skipping: locked                  unable to get password

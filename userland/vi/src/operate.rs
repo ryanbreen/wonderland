@@ -1,0 +1,1170 @@
+//! Operators, selections, and putting text back. Vim's reference manual describes them in
+//! motion.txt (operators and the shape of a motion), change.txt, and visual.txt.
+use crate::edit::{Result, Text, Visual, MAX_COUNT};
+use crate::insert::Edge;
+use crate::motion::{blank, first, next, prev, Keys, Pos, Shape};
+use bu_bytes::{ByteSlice, Unit};
+use bu_lines::RegisterShape;
+use bu_screen::Key;
+
+pub(crate) const TOO_LONG: &str = "Too much text";
+/// The most bytes that one command puts in.
+pub(crate) const MOST_TEXT: usize = 1 << 30;
+
+/// A selection that has ended, which gv makes again.
+#[derive(Clone, Copy)]
+pub struct Selection {
+    anchor: Pos,
+    pos: Pos,
+    shape: Shape,
+    goal: Option<usize>,
+}
+
+/// How large a selection was, for a repeat at another place.
+#[derive(Clone, Copy)]
+pub struct Size {
+    shape: Shape,
+    /// The lines after the first.
+    rows: usize,
+    /// Characters on the last line, or the display columns of a block.
+    width: usize,
+    /// Whether it goes up to the ends of its lines.
+    to_end: bool,
+}
+
+/// The columns of a block, on the screen.
+#[derive(Clone, Copy)]
+pub(crate) struct Block {
+    pub(crate) top: usize,
+    pub(crate) bottom: usize,
+    pub(crate) left: usize,
+    pub(crate) right: usize,
+}
+
+/// The part of a line that a block takes: bytes, and how many cells of a character that
+/// lies across an edge are outside the block on each side.
+struct Part {
+    start: usize,
+    end: usize,
+    before: usize,
+    after: usize,
+    /// The cells inside the block, up to where the line ends.
+    cells: usize,
+}
+
+fn case(c: char, op: u8) -> char {
+    let one = |mut mapped: std::char::ToUppercase| match (mapped.next(), mapped.next()) {
+        (Some(up), None) => up,
+        _ => c,
+    };
+    let upper = one(c.to_uppercase());
+    let mut mapped = c.to_lowercase();
+    let lower = match (mapped.next(), mapped.next()) {
+        (Some(low), None) => low,
+        _ => c,
+    };
+    match op {
+        b'u' => lower,
+        b'U' => upper,
+        b'?' => match c {
+            'a'..='m' | 'A'..='M' => char::from(c as u8 + 13),
+            'n'..='z' | 'N'..='Z' => char::from(c as u8 - 13),
+            _ => c,
+        },
+        _ if lower != c => lower,
+        _ => upper,
+    }
+}
+
+/// Text with the case of its letters changed as an operator says.
+fn cased(text: &[u8], op: u8) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut utf8 = [0; 4];
+    for unit in text.units() {
+        match unit {
+            Unit::Scalar(c) => out.extend_from_slice(case(c, op).encode_utf8(&mut utf8).as_bytes()),
+            Unit::Invalid(b) => out.push(b),
+        }
+    }
+    out
+}
+
+impl Visual {
+    /// Go to a motion's destination, or let an operator act on the text up to it.
+    /// `numbered` is set for the motions that fill register 1 even within a line.
+    pub fn apply(
+        &mut self,
+        op: Option<u8>,
+        dest: Pos,
+        mut shape: Shape,
+        numbered: bool,
+    ) -> Result<()> {
+        let force = self.force.take();
+        let exact = std::mem::take(&mut self.exact);
+        let Some(op) = op else {
+            self.moved = true;
+            self.pos = dest;
+            self.sized = None;
+            return Ok(());
+        };
+        self.goal = None;
+        let (from, mut to) = (self.pos.min(dest), self.pos.max(dest));
+        match force {
+            Some(Shape::Block) => {
+                let block = self.block_between(self.pos, dest, false);
+                return self.operate_block(op, block, 1);
+            }
+            Some(Shape::Lines) => shape = Shape::Lines,
+            Some(_) => {
+                shape = match shape {
+                    Shape::Exclusive => Shape::Inclusive,
+                    _ => Shape::Exclusive,
+                }
+            }
+            None => (),
+        }
+        if shape == Shape::Inclusive {
+            to.col = next(self.line(to.row), to.col);
+        }
+        if exact
+            && to.col == 0
+            && to.row > from.row
+            && (from.row..to.row).all(|row| self.line(row).is_empty())
+        {
+            // Backspace went over whole lines.
+            to = Pos::new(to.row - 1, 0);
+            shape = Shape::Lines;
+        }
+        if shape == Shape::Exclusive && !exact && to.col == 0 && to.row > from.row {
+            // Vim's help, exclusive: a motion that ends in the first column takes the end of
+            // the line before it, and whole lines if it starts before any text.
+            to = Pos::new(to.row - 1, self.line(to.row - 1).len());
+            if from.col <= first(self.line(from.row)) {
+                shape = Shape::Lines;
+            }
+        }
+        let whole = shape == Shape::Lines || force.is_some();
+        if op == b'd' && !whole && to.row > from.row {
+            // Vim's help, d-special: a deletion that leaves only blanks takes the lines.
+            let before = &self.line(from.row)[..from.col];
+            let after = &self.line(to.row)[to.col..];
+            if before.iter().chain(after).all(blank) {
+                shape = Shape::Lines;
+            }
+        }
+        self.operate(op, from, to, shape == Shape::Lines, numbered)
+    }
+
+    /// Act on the text from one place up to another, or on their lines.
+    pub fn operate(
+        &mut self,
+        op: u8,
+        from: Pos,
+        to: Pos,
+        lines: bool,
+        numbered: bool,
+    ) -> Result<()> {
+        let rows = to.row - from.row + 1;
+        match op {
+            b'!' => {
+                self.filter = Some((from.row, to.row));
+                self.asking = Some(b'!');
+                return Ok(());
+            }
+            b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
+            b'u' | b'U' | b'~' | b'?' => {
+                let (a, b) = if lines {
+                    (
+                        Pos::new(from.row, 0),
+                        Pos::new(to.row, self.line(to.row).len()),
+                    )
+                } else {
+                    (from, to)
+                };
+                self.pos = from;
+                self.set_place(from);
+                self.change_case(a, b, op)?;
+                if rows > self.editor.num("report") {
+                    self.message = format!("{rows} lines changed").into_bytes();
+                }
+                return Ok(());
+            }
+            _ => (),
+        }
+        if op == b'd' && !lines && from == to {
+            // Nothing is deleted, and the registers keep what they have.
+            self.pos = from;
+            self.editor.buffer.touch(from.row);
+            return Ok(());
+        }
+        if op == b'd' && self.editor.buffer.is_empty() {
+            return Ok(());
+        }
+        let text = self.text(from, to, lines);
+        let shape = if lines {
+            RegisterShape::Lines
+        } else {
+            RegisterShape::Chars
+        };
+        let large = rows > 1 || lines || numbered;
+        self.store(text, shape, op, large)?;
+        if op == b'y' {
+            self.pos = from;
+            self.report(rows, "yanked");
+            return Ok(());
+        }
+        self.set_place(from);
+        self.pos = from;
+        if !lines {
+            self.erase(from, to)?;
+        } else if op == b'c' {
+            let mut indent = self.line(from.row).to_vec();
+            indent.truncate(indent.iter().take_while(|b| blank(b)).count());
+            if !self.editor.flag("autoindent") {
+                indent.clear();
+            }
+            self.pos.col = indent.len();
+            self.insertion.indented = !indent.is_empty();
+            let count = if self.editor.buffer.is_empty() {
+                0
+            } else {
+                rows
+            };
+            self.editor
+                .buffer
+                .edit(from.row - 1, count, vec![indent.into()])?;
+        } else {
+            self.editor.buffer.edit(from.row - 1, rows, vec![])?;
+            self.pos.row = from.row.min(self.end());
+            self.pos.col = first(self.line(self.pos.row));
+        }
+        if op == b'c' {
+            self.begin(1, false);
+        }
+        self.report(rows - usize::from(!lines), "deleted");
+        Ok(())
+    }
+
+    fn report(&mut self, rows: usize, what: &str) {
+        if self.expansion == 0 && rows > self.editor.num("report") {
+            self.message = if what == "deleted" {
+                format!("{rows} fewer lines")
+            } else {
+                format!("{rows} lines {what}")
+            }
+            .into_bytes();
+        }
+    }
+
+    /// Undoing the change that follows returns the cursor here.
+    pub(crate) fn set_place(&mut self, p: Pos) {
+        self.editor.buffer.place(p.row, p.col);
+    }
+
+    fn text(&self, from: Pos, to: Pos, lines: bool) -> Vec<Text> {
+        (from.row..=to.row)
+            .map(|row| {
+                let line = self.line(row);
+                let lo = if !lines && row == from.row {
+                    from.col
+                } else {
+                    0
+                };
+                let hi = if !lines && row == to.row {
+                    to.col
+                } else {
+                    line.len()
+                };
+                Text::from(&line[lo..hi])
+            })
+            .collect()
+    }
+
+    /// Put what an operator took in the registers that it fills.
+    fn store(&mut self, text: Vec<Text>, shape: RegisterShape, op: u8, large: bool) -> Result<()> {
+        let register = match self.register {
+            Some(b'"') | None => None,
+            Some(r) if r.is_ascii_alphanumeric() || matches!(r, b'-' | b'_') => Some(r),
+            Some(_) => return Err("This register cannot be written"),
+        };
+        let deleted = (op != b'y').then_some(large);
+        self.editor.buffer.store(register, text, shape, deleted);
+        Ok(())
+    }
+
+    /// Change the case of the letters from one place up to another.
+    pub fn change_case(&mut self, from: Pos, to: Pos, op: u8) -> Result<()> {
+        let mut changed = Vec::new();
+        let mut same = true;
+        for row in from.row..=to.row {
+            let line = self.line(row);
+            let lo = if row == from.row { from.col } else { 0 };
+            let hi = if row == to.row { to.col } else { line.len() };
+            let new = [&line[..lo], &cased(&line[lo..hi], op), &line[hi..]].concat();
+            same &= new == line;
+            changed.push(Text::from(new));
+        }
+        if !same {
+            self.editor
+                .buffer
+                .edit(from.row - 1, changed.len(), changed)?;
+        }
+        Ok(())
+    }
+
+    fn shift(&mut self, from: Pos, last: usize, right: bool, times: usize) -> Result<()> {
+        self.set_place(from);
+        let text = first(self.line(from.row));
+        if let Some(saved) = &mut self.watched {
+            saved.2 = saved.2.min(text);
+        }
+        for _ in 0..times.min(MAX_COUNT) {
+            self.editor.shift(from.row, last, right)?;
+        }
+        self.pos = Pos::new(from.row, first(self.line(from.row)));
+        let rows = last - from.row + 1;
+        if rows > self.editor.num("report") {
+            let sign = if right { '>' } else { '<' };
+            self.message = format!("{rows} lines {sign}ed {times} time").into_bytes();
+            if times > 1 {
+                self.message.push(b's');
+            }
+        }
+        Ok(())
+    }
+
+    /// Join lines, with a space between the text of two unless `plain` is set.
+    pub(crate) fn join(&mut self, from: usize, to: usize, plain: bool) -> Result<()> {
+        let wanted = to - from;
+        let to = to.min(self.end());
+        if to <= from {
+            if wanted > 1 {
+                self.pos.col = 0;
+                return Ok(());
+            }
+            return Err("No more lines");
+        }
+        let (joined, col) = self.editor.joined(from, to, plain);
+        let rows = to - from + 1;
+        self.editor
+            .buffer
+            .edit(from - 1, rows, vec![joined.into()])?;
+        self.pos = Pos::new(from, col);
+        Ok(())
+    }
+
+    /// r replaces characters with one that is typed next.
+    pub(crate) fn replace_characters(&mut self, character: &[u8], entered: bool) -> Result<()> {
+        if self.anchor.is_some() {
+            return self.replace_selection(character, entered);
+        }
+        let (_, count) = self.take_count()?;
+        let n = count.max(1);
+        let mut end = self.pos;
+        let line = self.line(end.row);
+        for _ in 0..n {
+            if end.col >= line.len() {
+                return Err("End of line");
+            }
+            end.col = next(line, end.col);
+        }
+        let from = self.pos;
+        self.erase(from, end)?;
+        if entered {
+            self.insert(&[b"\n", self.indent_of(from.row).as_slice()].concat())?;
+        } else {
+            self.insert(&character.repeat(n))?;
+            self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn erase(&mut self, a: Pos, b: Pos) -> Result<()> {
+        if self.editor.buffer.is_empty() || a == b {
+            self.pos = a;
+            return Ok(());
+        }
+        let line = [&self.line(a.row)[..a.col], &self.line(b.row)[b.col..]].concat();
+        self.editor
+            .buffer
+            .edit(a.row - 1, b.row - a.row + 1, vec![line.into()])?;
+        self.pos = a;
+        self.changed = Some(a);
+        Ok(())
+    }
+
+    /// What a register holds, with those that Vim fills itself.
+    pub(crate) fn contents(&self, name: u8) -> Result<(Vec<Text>, RegisterShape)> {
+        let one = |text: &[u8]| (vec![Text::from(text)], RegisterShape::Chars);
+        let found = match name {
+            b'/' => one(self.editor.last_pattern()),
+            b':' => one(self.editor.last_command()),
+            b'%' => one(self.editor.current_name()),
+            b'#' => one(self.editor.alternate_name()),
+            b'.' => (
+                self.insertion
+                    .last
+                    .split(|&b| b == b'\n')
+                    .map(Text::from)
+                    .collect(),
+                RegisterShape::Chars,
+            ),
+            _ => {
+                let (text, shape) = self
+                    .editor
+                    .buffer
+                    .register(name)
+                    .ok_or("Nothing in the register")?;
+                (text.to_vec(), shape)
+            }
+        };
+        let empty = found.0.len() < 2 && found.0.iter().all(|line| line.is_empty());
+        if found.1 == RegisterShape::Chars && empty {
+            return Err("Nothing in the register");
+        }
+        Ok(found)
+    }
+
+    pub(crate) fn put(&mut self, after: bool, n: usize, follow: bool) -> Result<()> {
+        let (data, shape) = self.contents(self.register.unwrap_or(b'"'))?;
+        self.put_text(&data, shape, after, n, follow)
+    }
+
+    fn put_text(
+        &mut self,
+        data: &[Text],
+        shape: RegisterShape,
+        after: bool,
+        n: usize,
+        follow: bool,
+    ) -> Result<()> {
+        let size: usize = data.iter().map(|line| line.len() + 1).sum();
+        if size.saturating_mul(n) > MOST_TEXT {
+            return Err(TOO_LONG);
+        }
+        match shape {
+            RegisterShape::Chars => {
+                if after {
+                    self.pos.col = next(self.line(self.pos.row), self.pos.col);
+                }
+                let start = self.pos;
+                self.insert(&data.join(&b'\n').repeat(n))?;
+                if follow {
+                    return Ok(());
+                }
+                if self.pos.row != start.row {
+                    self.pos = start;
+                } else {
+                    self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+                }
+            }
+            RegisterShape::Lines => {
+                if self.editor.buffer.is_empty() {
+                    // A text without lines still shows one, and keeps it.
+                    self.editor.buffer.edit(0, 0, vec![Text::from(&b""[..])])?;
+                }
+                let at = self.pos.row - usize::from(!after);
+                let lines: Vec<_> = (0..n).flat_map(|_| data.iter().cloned()).collect();
+                let count = lines.len();
+                self.editor.buffer.edit(at, 0, lines)?;
+                self.pos = if follow {
+                    Pos::new((at + count + 1).min(self.end()), 0)
+                } else {
+                    Pos::new(at + 1, first(self.line(at + 1)))
+                };
+                if count > self.editor.num("report") {
+                    self.message = format!("{count} more lines").into_bytes();
+                }
+            }
+            RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
+        }
+        Ok(())
+    }
+
+    fn put_block(
+        &mut self,
+        data: &[Text],
+        width: usize,
+        after: bool,
+        n: usize,
+        follow: bool,
+    ) -> Result<()> {
+        let columns = self.columns();
+        let Pos { row, col } = self.pos;
+        let line = self.line(row);
+        let col = if after { next(line, col) } else { col };
+        let left = columns.width(&line[..col]);
+        let mut changed = Vec::new();
+        let mut end = 0;
+        let mut size = 0usize;
+        for (i, part) in data.iter().enumerate() {
+            let line = self.line(row + i);
+            let (at, short) = columns.reach(line, left);
+            // The blanks count too: one long line can give them to every other.
+            let wide = width.max(part.len()).saturating_mul(n);
+            size = size.saturating_add(short).saturating_add(wide);
+            if size > MOST_TEXT {
+                return Err(TOO_LONG);
+            }
+            let mut text = line[..at].to_vec();
+            text.resize(text.len() + short, b' ');
+            for time in 0..n {
+                text.extend_from_slice(part);
+                let last = time + 1 == n && at == line.len();
+                if !last {
+                    let blanks = width.saturating_sub(columns.width(part));
+                    text.resize(text.len() + blanks, b' ');
+                }
+            }
+            end = text.len();
+            let mut rest = &line[at..];
+            if short > 0 && rest.starts_with(b"\t") {
+                // The rest of a tab that the block goes into.
+                let cells = columns.width(&line[..next(line, at)]) - left;
+                text.resize(text.len() + cells, b' ');
+                rest = &line[next(line, at)..];
+            }
+            text.extend_from_slice(rest);
+            changed.push(Text::from(text));
+        }
+        let old = data.len().min(self.end() + 1 - row);
+        let old = if self.editor.buffer.is_empty() {
+            0
+        } else {
+            old
+        };
+        self.editor.buffer.edit(row - 1, old, changed)?;
+        self.pos = if follow {
+            Pos::new(row + data.len() - 1, end)
+        } else {
+            Pos::new(row, columns.reach(self.line(row), left).0)
+        };
+        Ok(())
+    }
+
+    /// End a selection, and keep it for gv and for the marks < and >.
+    pub(crate) fn unselect(&mut self) {
+        if let Some((anchor, shape)) = self.anchor.take() {
+            self.keep_selection(anchor, self.pos, shape);
+        }
+    }
+
+    fn keep_selection(&mut self, anchor: Pos, pos: Pos, shape: Shape) {
+        self.selected = Some(Selection {
+            anchor,
+            pos,
+            shape,
+            goal: (self.selected_to_end || self.goal == Some(usize::MAX)).then_some(usize::MAX),
+        });
+        let (mut from, mut to) = (anchor.min(pos), anchor.max(pos));
+        if shape == Shape::Lines {
+            from.col = 0;
+            to.col = self.line(to.row).len();
+        }
+        let _ = self.editor.buffer.mark(b'<', from.row, from.col);
+        let _ = self.editor.buffer.mark(b'>', to.row, to.col);
+    }
+
+    pub(crate) fn select_again(&mut self) -> Result<()> {
+        let last = self.selected.ok_or("No selection to make again")?;
+        if self.anchor.is_some() {
+            self.unselect();
+        }
+        self.anchor = Some((self.clamp(last.anchor, true), last.shape));
+        self.pos = last.pos;
+        self.goal = last.goal;
+        Ok(())
+    }
+
+    /// Select as much text as a change took, for a repeat of it.
+    pub(crate) fn select_size(&mut self, size: Size) {
+        let columns = self.columns();
+        let start = self.pos;
+        let row = (start.row + size.rows).min(self.end());
+        if size.shape == Shape::Exclusive {
+            // Only how far down the text went is repeated.
+            let col = if size.to_end { usize::MAX } else { start.col };
+            self.pos = self.clamp(Pos::new(row, col), false);
+            return;
+        }
+        let line = self.line(row);
+        let end = match size.shape {
+            Shape::Block => {
+                // A line that is too short for the block does not make it narrower.
+                let left = columns.width(&self.line(start.row)[..start.col]);
+                let right = left + size.width - 1;
+                let end = Pos::new(row, columns.at_column(line, right));
+                self.sized = Some((left, right));
+                end
+            }
+            Shape::Lines => self.clamp(Pos::new(row, start.col), false),
+            _ => {
+                let last = size.width - 1;
+                if size.to_end {
+                    Pos::new(row, line.len())
+                } else if size.rows == 0 {
+                    // The first character that starts there or after it.
+                    let last = columns.width(&line[..start.col]) + last;
+                    let mut cells = columns.cells_of(line);
+                    let end = cells.find(|&(_, col, _)| col >= last);
+                    Pos::new(row, end.map_or(line.len(), |(at, _, _)| at))
+                } else if last >= columns.width(line) {
+                    Pos::new(row, line.len())
+                } else {
+                    Pos::new(row, columns.at_column(line, last))
+                }
+            }
+        };
+        self.anchor = Some((start, size.shape));
+        self.pos = end;
+        self.goal = size.to_end.then_some(usize::MAX);
+    }
+
+    /// The block between two places. With `to_end` it goes to the ends of the lines.
+    fn block_between(&self, a: Pos, b: Pos, to_end: bool) -> Block {
+        let columns = self.columns();
+        let span = |p: Pos| {
+            let line = self.line(p.row);
+            let left = columns.width(&line[..p.col.min(line.len())]);
+            let end = columns.width(&line[..next(line, p.col.min(line.len()))]);
+            (left, end.saturating_sub(1).max(left))
+        };
+        let ((a_left, a_right), (b_left, b_right)) = (span(a), span(b));
+        let (left, right) = self
+            .sized
+            .unwrap_or((a_left.min(b_left), a_right.max(b_right)));
+        Block {
+            top: a.row.min(b.row),
+            bottom: a.row.max(b.row),
+            left,
+            right: if to_end { usize::MAX } else { right },
+        }
+    }
+
+    /// The block that is selected.
+    pub(crate) fn block(&self) -> Option<Block> {
+        match self.anchor {
+            Some((anchor, Shape::Block)) => {
+                Some(self.block_between(anchor, self.pos, self.goal == Some(usize::MAX)))
+            }
+            _ => None,
+        }
+    }
+
+    fn part(&self, row: usize, block: Block) -> Option<Part> {
+        let columns = self.columns();
+        let line = self.line(row);
+        let mut part = None;
+        for (i, col, cells) in columns.cells_of(line) {
+            let end = col + cells;
+            if end <= block.left || col > block.right || cells == 0 {
+                if let Some(Part { end, .. }) = part.as_mut().filter(|_| cells == 0) {
+                    *end = next(line, i);
+                }
+                continue;
+            }
+            let part = part.get_or_insert(Part {
+                start: i,
+                end: i,
+                before: block.left.saturating_sub(col),
+                after: 0,
+                cells: 0,
+            });
+            part.end = next(line, i);
+            part.after = end.saturating_sub(block.right.saturating_add(1));
+            part.cells = end - part.after - block.left;
+        }
+        part
+    }
+
+    /// The columns of a block. One without a right edge has one more than its longest line.
+    fn block_width(&self, block: Block) -> usize {
+        if block.right < usize::MAX {
+            return block.right - block.left + 1;
+        }
+        let parts = (block.top..=block.bottom).filter_map(|row| self.part(row, block));
+        parts.map(|part| part.cells).max().unwrap_or(0) + 1
+    }
+
+    /// The text of a part, with spaces for the cells of a character that is cut.
+    fn part_text(&self, row: usize, part: &Part) -> Vec<u8> {
+        let columns = self.columns();
+        let line = self.line(row);
+        let mut out = Vec::new();
+        for (i, _, cells) in columns.cells_of(line) {
+            if i < part.start || i >= part.end {
+                continue;
+            }
+            let end = next(line, i);
+            let cut = if i == part.start { part.before } else { 0 }
+                + if end == part.end { part.after } else { 0 };
+            if cut > 0 {
+                out.resize(out.len() + cells - cut, b' ');
+            } else {
+                out.extend_from_slice(&line[i..end]);
+            }
+        }
+        out
+    }
+
+    pub(crate) fn operate_block(&mut self, op: u8, block: Block, n: usize) -> Result<()> {
+        let rows = block.top..=block.bottom;
+        let columns = self.columns();
+        let corner = |vi: &Self| {
+            let line = vi.line(block.top);
+            Pos::new(block.top, columns.reach(line, block.left).0)
+        };
+        let from = corner(self);
+        self.set_place(from);
+        if op == b'!' {
+            return self.operate(op, from, Pos::new(block.bottom, 0), true, false);
+        }
+        if matches!(op, b'd' | b'c' | b'y') {
+            let mut text = Vec::<Text>::new();
+            let width = self.block_width(block);
+            // A line that ends before the block is blank there. All such lines share the
+            // blanks, because one long line can make them many.
+            let mut blanks = None;
+            for row in rows.clone() {
+                text.push(match self.part(row, block) {
+                    Some(part) => self.part_text(row, &part).into(),
+                    None if columns.width(self.line(row)) < block.left => blanks
+                        .get_or_insert_with(|| Text::from(vec![b' '; width]))
+                        .clone(),
+                    None => Text::default(),
+                });
+            }
+            if op == b'd' && text.len() == 1 && text[0].is_empty() {
+                self.pos = from;
+                self.editor.buffer.touch(from.row);
+                return Ok(());
+            }
+            let width = width - usize::from(block.right == usize::MAX);
+            let large = block.top != block.bottom;
+            self.store(text, RegisterShape::Block(width), op, large)?;
+        }
+        if op == b'y' {
+            self.pos = from;
+            self.report(block.bottom - block.top + 1, "yanked");
+            return Ok(());
+        }
+        let mut changed = Vec::new();
+        let mut reached = Vec::new();
+        for row in rows {
+            let line = self.line(row);
+            if columns.width(line) >= block.left {
+                reached.push(row);
+            }
+            let new = match (op, self.part(row, block)) {
+                (b'<' | b'>', _) => {
+                    let (at, short) = columns.reach(line, block.left);
+                    if short > 0 && line.get(at) != Some(&b'\t') || line.is_empty() {
+                        line.to_vec()
+                    } else {
+                        // The blanks before the block are part of the gap too.
+                        let old = line[at..].iter().take_while(|b| blank(b)).count();
+                        let before = line[..at].iter().rev().take_while(|b| blank(b)).count();
+                        let (at, old) = match op {
+                            b'>' => (at - before, old + before),
+                            _ => (at, old),
+                        };
+                        let from = columns.width(&line[..at]);
+                        let blanks = columns.width(&line[..at + old]) - from;
+                        let step = n * self.editor.shift_width();
+                        let blanks = if op == b'>' {
+                            blanks + step
+                        } else {
+                            blanks.saturating_sub(step)
+                        };
+                        let gap = self.editor.gap(from, blanks);
+                        [&line[..at], &gap, &line[at + old..]].concat()
+                    }
+                }
+                (_, None) => line.to_vec(),
+                (b'd' | b'c', Some(part)) => {
+                    let mut new = line[..part.start].to_vec();
+                    new.resize(new.len() + part.before + part.after, b' ');
+                    new.extend_from_slice(&line[part.end..]);
+                    new
+                }
+                (_, Some(part)) => [
+                    &line[..part.start],
+                    &cased(&line[part.start..part.end], op),
+                    &line[part.end..],
+                ]
+                .concat(),
+            };
+            changed.push(Text::from(new));
+        }
+        self.editor
+            .buffer
+            .edit(block.top - 1, changed.len(), changed)?;
+        self.pos = match op {
+            b'>' => from,
+            _ => corner(self),
+        };
+        if op == b'c' {
+            self.begin_block(reached, Edge::Column(block.left), block.left)?;
+        }
+        Ok(())
+    }
+
+    /// The commands that act on a selection. Returns whether this was one.
+    pub(crate) fn selection_command(&mut self, keys: Keys, count: usize) -> Result<bool> {
+        let Some((anchor, shape)) = self.anchor else {
+            return Ok(false);
+        };
+        let k = keys.1;
+        let n = count.max(1);
+        let to_end = self.selected_to_end;
+        match keys {
+            (0, b'v' | b'V' | 22) => {
+                let new = match k {
+                    b'v' => Shape::Inclusive,
+                    b'V' => Shape::Lines,
+                    _ => Shape::Block,
+                };
+                if new == shape {
+                    self.unselect();
+                } else {
+                    self.anchor = Some((anchor, new));
+                }
+                return Ok(true);
+            }
+            (0, b'o' | b'O') => {
+                if k == b'O' && shape == Shape::Block {
+                    // The other corner on the same line.
+                    let columns = self.columns();
+                    let col = |p: Pos| columns.width(&self.line(p.row)[..p.col]);
+                    let (a, b) = (col(anchor), col(self.pos));
+                    let block = self.block_between(anchor, self.pos, to_end);
+                    self.sized = (!to_end).then_some((block.left, block.right));
+                    let anchor = Pos::new(anchor.row, columns.at_column(self.line(anchor.row), b));
+                    self.pos.col = columns.at_column(self.line(self.pos.row), a);
+                    self.anchor = Some((anchor, shape));
+                } else {
+                    self.anchor = Some((self.pos, shape));
+                    self.pos = anchor;
+                }
+                return Ok(true);
+            }
+            (b'g', b'v') => {
+                self.select_again()?;
+                return Ok(true);
+            }
+            _ => (),
+        }
+        let (op, lines) = match keys {
+            (0, b'd' | b'x' | 8) => (b'd', false),
+            (0, b'X' | b'D') => (b'd', true),
+            (0, b'y') => (b'y', false),
+            (0, b'Y') => (b'y', true),
+            (0, b'c' | b's') => (b'c', false),
+            (0, b'S' | b'R') => (b'c', true),
+            (0, b'C') => (b'c', true),
+            (0, b'<' | b'>' | b'!' | b'J' | b'p' | b'P') => (k, false),
+            (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
+            (b'g', b'J') => (b'j', false),
+            (0, b'I' | b'A') if shape == Shape::Block => (k, false),
+            (0, b'I' | b'A') => (k, false),
+            _ => return Ok(false),
+        };
+        self.end_selection(anchor, shape);
+        let mut typed = Vec::new();
+        if keys.0 != 0 {
+            typed.push(Key::Byte(keys.0));
+        }
+        typed.push(Key::Byte(k));
+        let size = self.size(anchor, shape, to_end);
+        if op != b'y' {
+            self.changed_selection(size, typed);
+        }
+        let (from, end) = (anchor.min(self.pos), anchor.max(self.pos));
+        if shape == Shape::Block && !matches!(op, b'J' | b'j' | b'p' | b'P') {
+            let keep = matches!(k, b'S' | b'R');
+            if !keep {
+                let mut block = self.block_between(anchor, self.pos, to_end);
+                let to_end = to_end || matches!(k, b'D' | b'C');
+                if to_end {
+                    block.right = usize::MAX;
+                }
+                if matches!(op, b'I' | b'A') {
+                    self.set_place(from);
+                    let columns = self.columns();
+                    let reached =
+                        |&row: &usize| op == b'A' || columns.width(self.line(row)) >= block.left;
+                    let rows: Vec<_> = (block.top..=block.bottom).filter(reached).collect();
+                    let edge = match op {
+                        b'I' => Edge::Column(block.left),
+                        _ if to_end => Edge::End,
+                        _ => {
+                            let blanks = |&row: &usize| {
+                                (block.right + 1).saturating_sub(columns.width(self.line(row)))
+                            };
+                            if rows.iter().map(blanks).sum::<usize>() > MOST_TEXT {
+                                return Err(TOO_LONG);
+                            }
+                            Edge::Padded(block.right + 1)
+                        }
+                    };
+                    self.begin_block(rows, edge, block.left)?;
+                    return Ok(true);
+                }
+                self.operate_block(op, block, n)?;
+                return Ok(true);
+            }
+        }
+        let lines = lines || shape == Shape::Lines;
+        let mut from = from;
+        if lines && anchor.row <= self.pos.row {
+            from.col = 0;
+        }
+        match op {
+            b'J' | b'j' => {
+                self.pos = from;
+                self.join(from.row, end.row.max(from.row + 1), op == b'j')?;
+            }
+            b'<' | b'>' => self.shift(from, end.row, op == b'>', n)?,
+            b'p' | b'P' => self.put_over(from, end, shape, n, op == b'P')?,
+            b'I' | b'A' => {
+                let line = self.line(end.row);
+                let col = match self.pos.col {
+                    col if op == b'I' && self.pos.row < anchor.row => col,
+                    _ if op == b'I' || self.pos.row < end.row => 0,
+                    0 => 0,
+                    _ if to_end => prev(line, line.len()),
+                    col => next(line, col),
+                };
+                let row = if op == b'I' { from.row } else { end.row };
+                // A repeat inserts at the cursor, or after it if this one moved on.
+                let again = if op == b'A' && col > 0 && !to_end {
+                    b'a'
+                } else {
+                    b'i'
+                };
+                self.keys = vec![Key::Byte(again)];
+                self.size = Some(Size {
+                    shape: Shape::Exclusive,
+                    rows: row - from.row,
+                    ..size
+                });
+                self.pos = Pos::new(row, col);
+                self.begin(n, false);
+            }
+            _ => {
+                let to = if lines || op == b'!' {
+                    end
+                } else {
+                    self.selection_end(end)
+                };
+                self.operate(op, from, to, lines, false)?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// End a selection at the command that uses it.
+    fn end_selection(&mut self, anchor: Pos, shape: Shape) {
+        self.anchor = None;
+        self.keep_selection(anchor, self.pos, shape);
+        self.goal = None;
+    }
+
+    /// Up to where a selection goes: past its last character, and past the end of the line
+    /// if it went there.
+    fn selection_end(&self, end: Pos) -> Pos {
+        let line = self.line(end.row);
+        if end.col < line.len() {
+            Pos::new(end.row, next(line, end.col))
+        } else if end.row < self.end() {
+            Pos::new(end.row + 1, 0)
+        } else {
+            Pos::new(end.row, line.len())
+        }
+    }
+
+    fn size(&self, anchor: Pos, shape: Shape, to_end: bool) -> Size {
+        let (from, end) = (anchor.min(self.pos), anchor.max(self.pos));
+        let rows = end.row - from.row;
+        let width = match shape {
+            Shape::Block => {
+                let block = self.block_between(anchor, self.pos, false);
+                block.right - block.left + 1
+            }
+            Shape::Lines => 1,
+            _ => {
+                // On one line the columns that it takes, and else the last column.
+                let columns = self.columns();
+                let line = self.line(end.row);
+                let start = if rows == 0 { from.col } else { 0 };
+                let last = columns.width(&line[..next(line, end.col.min(line.len()))]);
+                let past = usize::from(end.col >= line.len());
+                (last + past)
+                    .saturating_sub(columns.width(&line[..start]))
+                    .max(1)
+            }
+        };
+        Size {
+            shape,
+            rows,
+            width,
+            to_end,
+        }
+    }
+
+    fn replace_selection(&mut self, character: &[u8], entered: bool) -> Result<()> {
+        let Some((anchor, shape)) = self.anchor else {
+            return Ok(());
+        };
+        let to_end = self.goal == Some(usize::MAX);
+        self.take_count()?;
+        self.end_selection(anchor, shape);
+        let size = self.size(anchor, shape, to_end);
+        let typed = vec![Key::Byte(b'r')];
+        let typed = if entered {
+            [typed, vec![Key::Enter]].concat()
+        } else {
+            [typed, character.iter().map(|&b| Key::Byte(b)).collect()].concat()
+        };
+        self.changed_selection(size, typed);
+        let with: &[u8] = if entered { b"\n" } else { character };
+        let (from, end) = (anchor.min(self.pos), anchor.max(self.pos));
+        let to = self.selection_end(end);
+        let block = self.block_between(anchor, self.pos, to_end);
+        let mut changed = Vec::new();
+        for row in from.row..=end.row {
+            let line = self.line(row);
+            let mut new;
+            if shape == Shape::Block {
+                let Some(part) = self.part(row, block) else {
+                    changed.push(line.to_vec());
+                    continue;
+                };
+                new = line[..part.start].to_vec();
+                new.resize(new.len() + part.before, b' ');
+                // Each cell is replaced, up to the end of a character that the block cuts.
+                // A tab that it cuts has blanks there.
+                let last = prev(line, part.end);
+                let after = if line[last] == b'\t' { part.after } else { 0 };
+                new.extend(with.repeat(part.cells + part.after - after));
+                new.resize(new.len() + after, b' ');
+                new.extend_from_slice(&line[part.end..]);
+            } else {
+                let lines = shape == Shape::Lines;
+                let lo = if !lines && row == from.row {
+                    from.col
+                } else {
+                    0
+                };
+                let hi = if !lines && row == to.row {
+                    to.col
+                } else {
+                    line.len()
+                };
+                new = line[..lo].to_vec();
+                new.extend(with.repeat(line[lo..hi].units().count()));
+                new.extend_from_slice(&line[hi..]);
+            }
+            changed.push(new);
+        }
+        let count = changed.len();
+        let lines = changed
+            .iter()
+            .flat_map(|line| line.split(|&b| b == b'\n'))
+            .map(Text::from)
+            .collect();
+        self.pos = match shape {
+            Shape::Lines => Pos::new(from.row, 0),
+            Shape::Block => Pos::new(
+                block.top,
+                self.columns().reach(self.line(from.row), block.left).0,
+            ),
+            _ => from,
+        };
+        self.set_place(self.pos);
+        self.editor.buffer.edit(from.row - 1, count, lines)
+    }
+
+    /// Put a register in the place of a selection.
+    fn put_over(&mut self, from: Pos, end: Pos, shape: Shape, n: usize, keep: bool) -> Result<()> {
+        let name = self.register.take().unwrap_or(b'"');
+        // With an empty register, this only deletes.
+        let nothing = |_| (vec![Text::from(&b""[..])], RegisterShape::Chars);
+        let (data, kind) = self.contents(name).unwrap_or_else(nothing);
+        let lines = shape == Shape::Lines;
+        let to = if lines { end } else { self.selection_end(end) };
+        let last = end.row == self.end();
+        let short = end.col >= prev(self.line(end.row), self.line(end.row).len());
+        if keep {
+            self.register = Some(b'_');
+        }
+        if shape == Shape::Block {
+            let block = self.block_between(from, end, self.selected_to_end);
+            let size: usize = data.iter().map(|line| line.len()).sum();
+            let rows = block.bottom - block.top + 1;
+            if size.saturating_mul(n).saturating_mul(rows) > MOST_TEXT {
+                return Err(TOO_LONG);
+            }
+            self.operate_block(b'd', block, 1)?;
+            if kind == RegisterShape::Chars && data.len() == 1 {
+                // Text from within a line goes into each line of the block.
+                self.message.clear();
+                let text = data[0].repeat(n);
+                let at = self.pos;
+                for row in block.top..=block.bottom {
+                    let line = self.line(row);
+                    let (col, short) = self.columns().reach(line, block.left);
+                    if short == 0 {
+                        let line = [&line[..col], &text, &line[col..]].concat();
+                        self.editor.buffer.edit(row - 1, 1, vec![line.into()])?;
+                    }
+                }
+                self.pos = Pos::new(at.row, at.col + text.len().saturating_sub(1));
+                return Ok(());
+            }
+        } else {
+            self.operate(b'd', from, to, lines, false)?;
+        }
+        self.message.clear();
+        if data.iter().all(|line| line.is_empty()) && kind == RegisterShape::Chars && !lines {
+            return Ok(());
+        }
+        if lines {
+            // The pieces of a block go in as lines too.
+            if kind != RegisterShape::Chars {
+                let kind = RegisterShape::Lines;
+                if self.editor.buffer.is_empty() {
+                    let lines = (0..n).flat_map(|_| data.iter().cloned()).collect();
+                    self.editor.buffer.edit(0, 0, lines)?;
+                    self.pos = Pos::new(1, first(self.line(1)));
+                    return Ok(());
+                }
+                self.put_text(&data, kind, last, n, false)
+            } else {
+                let row = if self.editor.buffer.is_empty() {
+                    0
+                } else {
+                    from.row - 1
+                };
+                self.editor
+                    .buffer
+                    .edit(row, 0, vec![Text::from(&b""[..])])?;
+                self.pos = Pos::new(row + 1, 0);
+                self.put_text(&data, kind, false, n, false)
+            }
+        } else if kind == RegisterShape::Lines {
+            // The lines go between what is left of the line on both sides.
+            let line = self.line(self.pos.row);
+            let at = from.col.min(line.len());
+            let (a, b) = (Text::from(&line[..at]), Text::from(&line[at..]));
+            let row = self.pos.row;
+            let old = usize::from(!self.editor.buffer.is_empty());
+            self.editor.buffer.edit(row - 1, old, vec![a, b])?;
+            self.pos = Pos::new(row, 0);
+            self.put_text(&data, kind, true, n, false)
+        } else {
+            let after = short && from.row == self.pos.row && self.pos.col < from.col;
+            self.put_text(&data, kind, after, n, false)
+        }
+    }
+}

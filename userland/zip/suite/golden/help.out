@@ -33,7 +33,6 @@ Choose what is stored:
   -l, -ll  convert the line ends of text to CR LF, or back
   -X  leave out times in seconds and owners
   -fd, -fz  write sizes behind the data as a stream does, or in ZIP64 fields
-
   -e, -P PASSWORD  encrypt files. -e asks for the password; other users can
       see the one behind -P. This old method is weak
   -c, -z  read comments for the entries, or for the archive

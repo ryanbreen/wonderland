@@ -1,0 +1,5 @@
+troff:<standard input>:1: error: numeric overflow
+troff:<standard input>:7: error: numeric overflow
+troff:<standard input>:10: error: addition overflow
+troff:<standard input>:13: error: subtraction overflow
+troff:<standard input>:16: error: multiplication overflow
