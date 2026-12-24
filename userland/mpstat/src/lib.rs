@@ -53,7 +53,7 @@ fn interrupts(data: &[u8]) -> io::Result<Irqs> {
 
 fn irq_sample() -> io::Result<Irqs> {
     let bytes = std::fs::read("/proc/interrupts")
-        .map_err(|e| io::Error::other(format!("cannot read /proc/interrupts: {e}")))?;
+        .map_err(|e| io::Error::other(format!("cannot read /proc/interrupts: {}", bu_diag::file_error(&e))))?;
     interrupts(&bytes)
 }
 fn sample() -> io::Result<Sample> {
@@ -336,7 +336,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("mpstat: {e}");
+            eprintln!("mpstat: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

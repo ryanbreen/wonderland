@@ -119,7 +119,7 @@ impl Policy {
             return Ok(());
         }
         let Some(script) = self.command.as_ref().filter(|_| !self.stdout) else {
-            return payload(e, r, &mut io::stdout().lock());
+            return payload(e, r, &mut Stdout::text(o.tar));
         };
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -153,7 +153,7 @@ impl Policy {
                 cmd.env(key, OsStr::from_bytes(bytes));
             }
         }
-        io::stdout().flush()?;
+        Stdout::text(o.tar).flush()?;
         let mut child = cmd.stdin(Stdio::piped()).spawn()?;
         let written = payload(e, r, &mut child.stdin.take().expect("piped input"));
         let status = child.wait()?;

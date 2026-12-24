@@ -206,7 +206,7 @@ impl<'a> Options<'a> {
                     )
                 }
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| bu_diag::file_error(&e))?;
             return Ok(None);
         }
         if !parsed.operands.is_empty() {

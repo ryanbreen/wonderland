@@ -236,6 +236,7 @@ impl Volumes {
         let (guard, _) = bu_sys::ScratchFile::create(name.clone())?;
         let last = self.guards.len() - 1;
         fs::rename(self.guards[last].path(), &name)?;
+        guard.adopt(&self.out)?;
         self.guards[last] = guard;
         Ok(name)
     }

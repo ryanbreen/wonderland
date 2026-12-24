@@ -48,6 +48,11 @@ in /usr/lib/locale.
 The command reports common formatting fields. Missing fields inherit
 the C defaults. For compatibility, the empty C.UTF\-8 era table reports
 S for time\-era\-entries and zero for time\-era\-num\-entries.
+.SH LIMITS
+The list of \-m holds the encodings that this system can convert. It is much
+shorter than that of the GNU C library, and has no East Asian encoding.
+.BR iconv (1)
+says what is missing.
 .SH EXAMPLE
 .EX
 locale \-ck charmap decimal_point thousands_sep

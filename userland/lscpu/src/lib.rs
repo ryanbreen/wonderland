@@ -205,7 +205,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     let mut machine = Machine::read(root.unwrap_or(Path::new("/")))?;
     #[cfg(all(target_arch = "x86_64", target_os = "breenix"))]
     if root.is_none() {
-        intel::probe(&mut machine).map_err(|e| e.to_string())?
+        intel::probe(&mut machine).map_err(|e| bu_diag::file_error(&e))?
     }
     let live = if root.is_some() {
         Live::default()

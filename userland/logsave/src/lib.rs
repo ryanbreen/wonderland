@@ -22,7 +22,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "logsave: {e}");
+            let _ = writeln!(io::stderr(), "logsave: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

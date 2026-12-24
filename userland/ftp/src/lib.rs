@@ -187,7 +187,7 @@ impl Options {
         let mut ftp = Session::open(stream, self.verbose, self.passive)?;
         if !self.no_login {
             if let Err(error) = autologin(&mut ftp, host) {
-                eprintln!("ftp: login failed: {error}");
+                eprintln!("ftp: login failed: {}", bu_diag::file_error(&error));
                 return Ok(ftp);
             }
         }
@@ -363,7 +363,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
         match opts.open(&hosts) {
             Ok(ftp) => Some(ftp),
             Err(error) if terminal => {
-                eprintln!("ftp: {error}");
+                eprintln!("ftp: {}", bu_diag::file_error(&error));
                 None
             }
             Err(error) => return Err(error),
@@ -405,7 +405,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
             Ok(())
         })();
         if let Err(error) = command {
-            eprintln!("ftp: {error}");
+            eprintln!("ftp: {}", bu_diag::file_error(&error));
         }
         if quit || next.is_none() {
             return Ok(());
@@ -436,7 +436,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 );
                 return ExitCode::from(64);
             }
-            eprintln!("ftp: {e}");
+            eprintln!("ftp: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

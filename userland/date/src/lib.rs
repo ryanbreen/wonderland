@@ -251,7 +251,7 @@ impl DisplayDate<'_> {
             }
         };
         let mut status = 0;
-        let result = bu_io::stdout(|out| {
+        let result = bu_diag::stdout(|out| {
             for line in reader.split(b'\n') {
                 let line = line.map_err(|e| {
                     let problem = bu_diag::file_error(&e);
@@ -417,5 +417,5 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     } else {
         0
     };
-    DIAG.finish(bu_io::stdout(|out| display.show(time, out)), status)
+    DIAG.finish(bu_diag::stdout(|out| display.show(time, out)), status)
 }

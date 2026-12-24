@@ -344,7 +344,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
             // The console lookup's own words carry no command name.
             Err(e) => {
-                let _ = writeln!(err, "{e}");
+                let _ = writeln!(err, "{}", bu_diag::file_error(&e));
                 ExitCode::FAILURE
             }
         },

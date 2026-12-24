@@ -373,7 +373,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             Ok(()) => (),
             Err(e) if e.kind() == io::ErrorKind::NotFound => status = 42,
             Err(e) => {
-                writeln!(err, "pmap: {pid}: {e}")?;
+                writeln!(err, "pmap: {pid}: {}", bu_diag::file_error(&e))?;
                 return Ok(1);
             }
         }
@@ -382,7 +382,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("pmap: {e}");
+        eprintln!("pmap: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();
@@ -394,7 +394,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     match run(&Proc::new("/"), &args, &mut io::stdout().lock(), &mut err) {
         Ok(s) => s.into(),
         Err(e) => {
-            let _ = writeln!(err, "pmap: {e}");
+            let _ = writeln!(err, "pmap: {}", bu_diag::file_error(&e));
             1.into()
         }
     }

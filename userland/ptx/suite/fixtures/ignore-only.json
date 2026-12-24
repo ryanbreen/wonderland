@@ -1,0 +1,5 @@
+{"entries": [
+  {"path": "ig", "kind": "file", "mode": "0644", "text": "the\n"},
+  {"path": "on", "kind": "file", "mode": "0644", "text": "THE\ndog\nfox\n"},
+  {"path": "t", "kind": "file", "mode": "0644", "text": "The dog saw a fox by the Dog house\n"}
+]}

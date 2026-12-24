@@ -4,11 +4,11 @@ use bu_xz::{Format, Listing, Meter, Options, MIB};
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
+    fs::{self, File, FileTimes, Metadata, Permissions},
     io::{self, BufRead, BufReader, IsTerminal, Read, Seek, SeekFrom, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
+        fs::{fchown, MetadataExt, PermissionsExt},
     },
     path::Path,
     process::ExitCode,
@@ -321,6 +321,12 @@ fn check(path: &Path, cmd: &Command) -> io::Result<()> {
     Ok(())
 }
 
+fn stdin() -> io::Result<io::Stdin> {
+    // Std's handle hides that the descriptor is closed.
+    drop(bu_sys::stdin()?);
+    Ok(io::stdin())
+}
+
 fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     if (cmd.stdout || path == Path::new("-"))
         && cmd.mode == Mode::Compress
@@ -337,16 +343,16 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
             ));
         }
         if cmd.mode == Mode::Test {
-            return convert(io::stdin(), io::sink(), cmd, meter, path);
+            return convert(stdin()?, io::sink(), cmd, meter, path);
         }
-        return convert(io::stdin(), io::stdout().lock(), cmd, meter, path);
+        return convert(stdin()?, bu_sys::Stdout, cmd, meter, path);
     }
     check(path, cmd)?;
     if cmd.mode == Mode::Test {
         return convert(File::open(path)?, io::sink(), cmd, meter, path);
     }
     if cmd.stdout {
-        return convert(File::open(path)?, io::stdout().lock(), cmd, meter, path);
+        return convert(File::open(path)?, bu_sys::Stdout, cmd, meter, path);
     }
     let link = fs::symlink_metadata(path)?;
     let meta = if cmd.keep || cmd.force {
@@ -374,13 +380,9 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     if cmd.force && fs::symlink_metadata(&dest).is_ok() {
         fs::remove_file(&dest)?;
     }
-    let out = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&dest)?;
+    let (guard, out) = bu_sys::ScratchFile::create(Path::new(&dest).into())?;
     let created = out.metadata()?;
-    let result = (|| {
+    let result: io::Result<()> = (|| {
         if cmd.mode == Mode::Decode && cmd.sparse {
             convert(input, Sparse { file: &out, len: 0 }, cmd, meter, path)?;
         } else {
@@ -401,12 +403,8 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
         Ok(())
     })();
     drop(out);
-    if let Err(e) = result {
-        if same(&created, Path::new(&dest)) {
-            let _ = fs::remove_file(&dest);
-        }
-        return Err(e);
-    }
+    result?;
+    guard.keep()?;
     if !cmd.keep {
         if !same(&link, path) || !same(&created, Path::new(&dest)) {
             return Err(io::Error::other("File changed during conversion"));
@@ -443,7 +441,7 @@ impl Run<'_> {
         match result {
             Ok(()) => {}
             Err(e) if e.get_ref().is_some_and(|e| e.is::<report::Unprinted>()) => {
-                eprintln!("{}: {e}", self.name);
+                eprintln!("{}: {}", self.name, bu_diag::file_error(&e));
                 self.status = 1;
             }
             Err(e) => self.diagnose(path, e),
@@ -485,7 +483,7 @@ impl Run<'_> {
         } else {
             operand.as_bytes()
         });
-        let _ = writeln!(err, ": {}", msg.split(" (os error").next().unwrap_or(&msg));
+        let _ = writeln!(err, ": {}", msg);
         if let Some(need) = e
             .get_ref()
             .and_then(|e| e.downcast_ref::<bu_xz::MemoryNeeded>())
@@ -550,11 +548,10 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     if cmd.info != 0 {
         return report::info(name, version, &cmd);
     }
-    let limit = env::var_os("BTEST_STEP_LIMIT").and_then(|s| s.to_str()?.parse::<u64>().ok());
     let mut state = Run {
         name,
         cmd: &cmd,
-        meter: Meter::new(limit.unwrap_or(u64::MAX)),
+        meter: Meter::default(),
         totals: Totals::default(),
         status: 0,
     };
@@ -578,9 +575,6 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     if let Err(e) = state.totals.finish(&cmd) {
         report::unprinted(name, &e);
         state.status = 1
-    }
-    if limit.is_some() {
-        eprintln!("BTEST_STEPS={}", state.meter.steps)
     }
     ExitCode::from(state.status)
 }

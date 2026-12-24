@@ -63,7 +63,7 @@ fn incremental_search_waits_for_the_complete_prompt() {
         })
         .unwrap();
     let mut vt = TermEmu::new_wide(64, 6);
-    // The result already matches after the first byte of the query (#3926).
+    // The result already matches after the first byte of the query.
     vt.feed(b"red bird\x1b[6;1H/b");
     let old = Script::parse(
         bu_case::json::Json::parse(r#"[{"wait":"red bird","row":1,"any_col":true},{"exit":true}]"#)

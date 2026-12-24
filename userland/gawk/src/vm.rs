@@ -367,22 +367,31 @@ impl Vm {
             );
         }
     }
-    /// The start of a fatal message.
-    pub(super) fn fatal(&self) -> String {
+    /// The start of a fatal message. A program that has ended is at no line.
+    pub(super) fn fatal(&self, ended: bool) -> String {
+        if ended {
+            return format!("{}: {}fatal: ", self.cfg.name(), self.record_place());
+        }
         format!("{}fatal: ", self.record_spot())
+    }
+    pub(super) fn lost_output(&self, why: &str) {
+        let (name, record) = (self.cfg.name(), self.record_place());
+        eprintln!("{name}: {record}warning: error writing standard output: {why}");
     }
     /// The program's name, its line, and the record that was read.
     fn record_spot(&self) -> String {
+        format!("{}{}", self.spot(), self.record_place())
+    }
+    fn record_place(&self) -> String {
         let fnr = self.globals[FNR as usize].num();
         // Between two files there is no record.
         let between = self.at == usize::MAX && self.library.is_empty();
-        let record = if fnr > 0. && !between {
+        if fnr > 0. && !between {
             let file = self.globals[FILENAME as usize].plain();
             format!("(FILENAME={} FNR={fnr}) ", file.diagnostic())
         } else {
             String::new()
-        };
-        format!("{}{record}", self.spot())
+        }
     }
 
     // Text and numbers.
@@ -777,12 +786,17 @@ impl Vm {
                 "reference to uninitialized variable `{}'",
                 self.describe(place)
             );
-            if &*self.globals[LINT as usize].plain() == b"fatal" {
-                return Err(msg.into());
-            }
-            self.warn(&msg);
+            self.remark(&msg)?;
         }
         Ok(Unset)
+    }
+    /// Say what lint found.
+    fn remark(&self, text: &str) -> Res<()> {
+        if &*self.globals[LINT as usize].plain() == b"fatal" {
+            return Err(text.into());
+        }
+        self.warn(text);
+        Ok(())
     }
     #[inline]
     fn scalar(&self, v: &Value, place: impl FnOnce() -> Place) -> Res<Value> {
@@ -1205,6 +1219,11 @@ impl Vm {
                 Op::Concat(n) => self.join(n as usize, None)?,
                 Op::Pop => {
                     self.pop();
+                }
+                Op::Tested => {
+                    if self.lint {
+                        self.remark("assignment used in conditional context")?;
+                    }
                 }
                 Op::Store(Target::Global(i), keep) => {
                     let slot = &mut self.globals[i as usize];

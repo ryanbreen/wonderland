@@ -25,6 +25,7 @@ Display two files in parallel and optionally merge their changes.
   -d, --minimal             Seek a shortest edit script.
   -H, --speed-large-files   Favor speed on large inputs.
   -a, --text                Compare binary data as lines.
+      --diff-program=PROGRAM Find the changes with PROGRAM.
   --help                    Show this summary.
   --version                 Print the release.
 ";
@@ -47,6 +48,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("minimal", Some('d'), Arg::Flag),
     Spec::new("speed-large-files", Some('H'), Arg::Flag),
     Spec::new("text", Some('a'), Arg::Flag),
+    Spec::new("diff-program", None, Arg::Required),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", Some('v'), Arg::Flag),
 ];
@@ -96,11 +98,13 @@ impl std::fmt::Display for Usage {
 }
 impl std::error::Error for Usage {}
 
+use bu_diff::program::{compare_with, Refusal};
 use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{BufRead, Read},
     os::unix::fs::MetadataExt,
+    path::Path,
     process::Command,
 };
 
@@ -124,7 +128,12 @@ fn edit(choice: &[u8], left: &[u8], right: &[u8]) -> io::Result<Vec<u8>> {
     if !Command::new(editor).arg(guard.path()).status()?.success() {
         return Err(io::Error::other("editor failed"));
     }
-    fs::read(guard.path())
+    // Many editors put a new file in the place of the old one.
+    let mut file = File::open(guard.path())?;
+    guard.adopt(&file)?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text)?;
+    Ok(text)
 }
 
 fn choose(
@@ -177,7 +186,31 @@ fn run(p: Parsed) -> io::Result<u8> {
     let mut width = 130;
     let (mut left, mut hide, mut text) = (false, false, false);
     let mut dest = None;
+    let mut program = None;
+    let mut passed: Vec<&OsStr> = Vec::new();
     for o in p.options {
+        let word = match o.name {
+            "width" => Some("-W"),
+            "left-column" => Some("--left-column"),
+            "ignore-case" => Some("-i"),
+            "ignore-space-change" => Some("-b"),
+            "ignore-all-space" => Some("-w"),
+            "ignore-trailing-space" => Some("-Z"),
+            "expand-tabs" => Some("-t"),
+            "tabsize" => Some("--tabsize"),
+            "ignore-blank-lines" => Some("-B"),
+            "ignore-tab-expansion" => Some("-E"),
+            "ignore-matching-lines" => Some("-I"),
+            "strip-trailing-cr" => Some("--strip-trailing-cr"),
+            "minimal" => Some("-d"),
+            "speed-large-files" => Some("-H"),
+            "text" => Some("-a"),
+            _ => None,
+        };
+        if let Some(word) = word {
+            passed.push(OsStr::new(word));
+            passed.extend(o.value);
+        }
         match o.name {
             "width" => {
                 width = o
@@ -219,6 +252,7 @@ fn run(p: Parsed) -> io::Result<u8> {
             "minimal" => opts.minimal = true,
             "speed-large-files" => opts.speed_large_files = true,
             "text" => text = true,
+            "diff-program" => program = o.value,
             _ => unreachable!(),
         }
     }
@@ -237,6 +271,17 @@ fn run(p: Parsed) -> io::Result<u8> {
             _ => unreachable!(),
         });
     };
+    // Without a file to write, the program's own output is the whole answer.
+    if let (Some(program), None) = (program, dest) {
+        use std::os::unix::process::CommandExt;
+        let e = Command::new(program)
+            .args(&passed)
+            .args(hide.then_some("--suppress-common-lines"))
+            .args(["-y", "--"])
+            .args([a, b])
+            .exec();
+        return Err(bu_diag::labeled(bu_diag::option_value(program), e));
+    }
     let complain = |path: &OsStr, e: &io::Error| {
         let mut err = io::stderr().lock();
         let _ = err
@@ -244,12 +289,22 @@ fn run(p: Parsed) -> io::Result<u8> {
             .and_then(|_| err.write_all(path.as_encoded_bytes()))
             .and_then(|_| writeln!(err, ": {}", bu_diag::file_error(e)));
     };
+    // A directory stands for its file of the other operand's name.
+    let is_directory = |path: &OsStr| path != "-" && fs::metadata(path).is_ok_and(|m| m.is_dir());
+    let within = |dir: &OsStr, file: &OsStr| -> Option<OsString> {
+        let name = Path::new(file).file_name()?;
+        (is_directory(dir) && !is_directory(file) && file != "-")
+            .then(|| Path::new(dir).join(name).into_os_string())
+    };
+    let (first, second) = (within(a, b), within(b, a));
+    let a = first.as_deref().unwrap_or(a);
+    let b = second.as_deref().unwrap_or(b);
     // The reference's diff opens both files before reading either, and names
     // each one it cannot open, so a missing file leaves stdin unread. '-'
     // on both sides is one input compared with itself.
     let mut opened = Vec::new();
     for path in [a, b] {
-        if *path == "-" {
+        if path == "-" {
             opened.push(None);
             continue;
         }
@@ -281,8 +336,8 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
     }
     let [a_data, b_data] = data;
-    let mut out = io::stdout().lock();
-    if !text && (a_data.contains(&0) || b_data.contains(&0)) {
+    let mut out = io::BufWriter::new(bu_diag::Labeled::new("standard output", bu_sys::Stdout));
+    if !text && program.is_none() && (a_data.contains(&0) || b_data.contains(&0)) {
         if a_data == b_data {
             return Ok(0);
         }
@@ -292,6 +347,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         out.write_all(b" and ")?;
         out.write_all(b.as_bytes())?;
         writeln!(out, " differ")?;
+        out.flush()?;
         return Ok(1);
     }
     let ignored = |line: &[u8]| {
@@ -302,9 +358,37 @@ fn run(p: Parsed) -> io::Result<u8> {
     opts.ignore = (!patterns.is_empty()).then_some(&ignored);
     opts.tab_width = (ignore_tabs && !opts.trim_end).then_some(tab);
     let diff = bu_diff::compare(&a_data, &b_data, &opts);
-    let code = u8::from(diff.different());
+    let edits = match program {
+        Some(program) => {
+            let shape = ["-W", "--left-column", "-t"];
+            let mut words = passed.into_iter();
+            let mut args = Vec::new();
+            while let Some(word) = words.next() {
+                if !shape.iter().any(|&w| word == w) {
+                    args.push(word);
+                } else if word == "-W" {
+                    words.next();
+                }
+            }
+            let pair = [(a, &a_data[..]), (b, &b_data[..])];
+            compare_with("sdiff", program, &args, pair)?.map_err(|refusal| match refusal {
+                Refusal::Failed(text) => io::Error::other(text),
+                Refusal::Said(line) => {
+                    let line = String::from_utf8_lossy(&line);
+                    io::Error::other(line.trim_end_matches('\n').to_owned())
+                }
+            })?
+        }
+        None => diff.edits().collect(),
+    };
+    let code = u8::from(!edits.is_empty());
     let Some(path) = dest else {
-        out.write_all(&diff.display_columns(width, left, hide, tab, expand))?;
+        let columns = diff.display_columns(width, left, hide, tab, expand);
+        if let Err(e) = out.write_all(&columns).and_then(|()| out.flush()) {
+            // Without -o, the reference's sdiff becomes its diff.
+            bu_diag::Diagnostics("diff").error(e, 2);
+            return Ok(2);
+        }
         return Ok(code);
     };
     if let Ok(target) = fs::metadata(path) {
@@ -314,11 +398,14 @@ fn run(p: Parsed) -> io::Result<u8> {
             }
         }
     }
-    let mut dest = File::create(path)?;
+    let mut dest = File::create(path).map_err(|e| {
+        let name = bu_diag::option_value(path);
+        bu_diag::labeled(name, e)
+    })?;
     let (l, r) = (diff.lines(true), diff.lines(false));
     let mut prior = 0;
-    for (x, y) in diff
-        .edits()
+    for (x, y) in edits
+        .into_iter()
         .chain(std::iter::once((l.len()..l.len(), r.len()..r.len())))
     {
         let same = l[prior..x.start].concat();
@@ -341,5 +428,6 @@ fn run(p: Parsed) -> io::Result<u8> {
             return Ok(2);
         }
     }
+    out.flush()?;
     Ok(code)
 }

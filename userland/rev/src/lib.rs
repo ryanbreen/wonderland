@@ -44,10 +44,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         files.push(None)
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
+            // Input that does not read or decode ends the whole run.
+            let refuse = |reason: &str| io::Error::other(format!("fgetwc() failed: {reason}"));
             let input: Box<dyn Read> = match file.map(File::open) {
-                None => Box::new(io::stdin().lock()),
+                None => Box::new(bu_sys::stdin().map_err(|e| refuse(&bu_diag::file_error(&e)))?),
                 Some(Ok(input)) => Box::new(input),
                 Some(Err(error)) => {
                     failed = true;
@@ -60,8 +62,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
             };
             let mut input = BufReader::new(input);
-            // Input that does not read or decode ends the whole run.
-            let refuse = |reason: &str| io::Error::other(format!("fgetwc() failed: {reason}"));
             let (mut line, mut reversed) = (Vec::new(), Vec::new());
             while input
                 .read_until(end as u8, &mut line)

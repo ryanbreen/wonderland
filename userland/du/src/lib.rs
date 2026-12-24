@@ -516,6 +516,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     );
                     status = 1;
                 }
+                Ok(path) if path == b"-" && file == "-" => {
+                    let text = "when reading file names from stdin, no file name of '-' allowed";
+                    DIAG.error(text, 1);
+                    status = 1;
+                }
                 Ok(path) => paths.push(PathBuf::from(OsStr::from_bytes(&path))),
                 Err(e) => {
                     let problem = bu_diag::file_error(&e);
@@ -527,6 +532,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     } else if paths.is_empty() {
         paths.push(".".into());
     }
-    let result = bu_io::stdout(|out| walk(&settings, &paths, out, &mut status));
+    let result = bu_diag::stdout(|out| walk(&settings, &paths, out, &mut status));
     DIAG.finish(result, status)
 }

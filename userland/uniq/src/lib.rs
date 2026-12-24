@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
+use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -91,7 +92,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::BufRead;
 
 #[derive(Default)]
 struct Compare {
@@ -210,15 +211,12 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             bu_quote::diagnostic(p.operands[2])
         )));
     }
-    let input: Box<dyn BufRead> = match p.operands.first() {
-        Some(&path) if path != "-" => Box::new(BufReader::new(File::open(path).map_err(|e| {
-            io::Error::other(format!(
-                "{}: {}",
-                bu_diag::input_name(path),
-                bu_diag::file_error(&e)
-            ))
-        })?)),
-        _ => Box::new(io::stdin().lock()),
+    let path = p.operands.first().copied().unwrap_or(OsStr::new("-"));
+    let reading = format!("error reading {}", bu_quote::diagnostic(path));
+    let input = match bu_io::input(path) {
+        Ok(input) => bu_diag::Labeled::new(reading, input),
+        Err(e) if path == "-" => return Err(bu_diag::labeled(reading, e)),
+        Err(e) => return Err(bu_diag::labeled(bu_diag::input_name(path), e)),
     };
     let emit = |out: &mut dyn Write| -> io::Result<()> {
         let mut first = None::<Vec<u8>>;
@@ -279,9 +277,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         Ok(())
     };
     if let Some(&path) = p.operands.get(1).filter(|s| **s != "-") {
-        bu_io::buffered(File::create(path)?, |w| emit(w))?
+        let file = File::create(path);
+        let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(path), e))?;
+        bu_io::buffered(file, |w| emit(w))?
     } else {
-        bu_io::stdout(|w| emit(w))?
+        bu_diag::stdout(|w| emit(w))?
     }
     Ok(0)
 }

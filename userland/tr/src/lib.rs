@@ -229,16 +229,28 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let translate = !delete && (!squeeze || p.operands.len() > 1);
     let need = if translate || delete && squeeze { 2 } else { 1 };
     if p.operands.len() != need {
-        return Err(io::Error::other(
-            if p.operands.len() < need {
-                "missing operand".to_owned()
-            } else {
-                format!(
-                    "extra operand ‘{}’",
-                    p.operands[need].as_bytes().diagnostic()
-                )
-            } + "\nTry 'tr --help' for more information.",
-        ));
+        let given = p.operands.len();
+        let named = |at: usize| p.operands[at].as_bytes().diagnostic();
+        let text = match given {
+            0 => "missing operand".to_owned(),
+            1 if translate => format!(
+                "missing operand after ‘{}’\nTwo strings must be given when translating.",
+                named(0)
+            ),
+            1 => format!(
+                "missing operand after ‘{}’\n\
+                 Two strings must be given when both deleting and squeezing repeats.",
+                named(0)
+            ),
+            2 => format!(
+                "extra operand ‘{}’\n\
+                 Only one string may be given when deleting without squeezing repeats.",
+                named(need)
+            ),
+            _ => format!("extra operand ‘{}’", named(need)),
+        };
+        let text = format!("{text}\nTry 'tr --help' for more information.");
+        return Err(io::Error::other(text));
     }
     let (mut left, mut right) = (Vec::new(), Vec::new());
     let mut a = expand(p.operands[0].as_bytes(), None, translate, &mut left)?;
@@ -298,7 +310,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         .and_then(|f| f.as_fd().try_clone_to_owned())
         .map(File::from)
         .map_err(unread)?;
-    bu_io::stdout(|w| {
+    bu_diag::stdout(|w| {
         let mut buf = vec![0; 64 * 1024];
         // The byte before, once there is one.
         let mut last = 256;

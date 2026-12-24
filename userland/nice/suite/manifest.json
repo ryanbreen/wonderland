@@ -67,6 +67,8 @@
       "env": {
         "BTEST_TERMINAL": "1"
       }
-    }
+    },
+    {"id": "missing-command", "argv": ["./missing"], "source": "gnu"},
+    {"id": "directory-command", "argv": ["-n", "5", "./d"], "fixture": "directory-command", "source": "gnu"}
   ]
 }

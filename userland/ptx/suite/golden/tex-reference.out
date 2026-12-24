@@ -1,0 +1,6 @@
+\xx {}{two three four}{five}{ six}{one}{:2}
+\xx {}{one two three}{four}{ five six}{}{:2}
+\xx {five six}{}{one}{ two three four}{}{:1}
+\xx {}{three four five}{six}{}{one two}{:2}
+\xx {}{one two}{three}{ four five six}{}{:1}
+\xx {six}{one}{two}{ three four five}{}{:1}

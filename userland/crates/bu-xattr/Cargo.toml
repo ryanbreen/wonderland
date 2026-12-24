@@ -13,8 +13,5 @@ bu-regex = { path = "../bu-regex" }
 bu-sys = { path = "../bu-sys" }
 bu-walk = { path = "../bu-walk" }
 
-[target.'cfg(target_os = "breenix")'.dependencies]
-libbreenix.workspace = true
-
 [lints]
 workspace = true

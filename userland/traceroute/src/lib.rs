@@ -224,7 +224,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
-    match Options::parse(&args).and_then(|o| run(o).map_err(|e| e.to_string().into())) {
+    match Options::parse(&args).and_then(|o| run(o).map_err(|e| bu_diag::file_error(&e).into())) {
         Ok(status) => status,
         Err(e) => {
             let mut err = io::stderr().lock();

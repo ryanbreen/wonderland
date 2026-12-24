@@ -80,7 +80,7 @@ fn parse(file: &Path, data: &[u8], out: &mut Vec<Service>) -> io::Result<()> {
                 "{}:{}: {:?}: {e}",
                 file.display(),
                 index + 1,
-                OsStr::from_bytes(fields[0])
+                OsStr::from_bytes(fields[0]), e = bu_diag::file_error(&e)
             );
             report(&format!("{msg}, service ignored"));
         }

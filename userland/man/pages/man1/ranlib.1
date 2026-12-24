@@ -16,3 +16,8 @@ Use current metadata when writing the index.
 .TP
 .B \-t
 Update just the date of an existing index. An archive without an index fails.
+.SH LIMITS
+The members of an index are little-endian ELF64 objects. There are no plugins,
+so \-\-plugin is refused.
+.SH SEE ALSO
+ar(1), nm(1)

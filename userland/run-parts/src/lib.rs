@@ -57,7 +57,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(parsed) {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "run-parts: {e}");
+            let _ = writeln!(io::stderr(), "run-parts: {}", bu_diag::file_error(&e));
             ExitCode::from(1)
         }
     }
@@ -227,7 +227,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             err.write_all(path.as_os_str().as_bytes())?;
             match result {
                 Ok(s) => writeln!(err, " exited with return code {}", s.code().unwrap_or(1))?,
-                Err(e) => writeln!(err, ": {e}")?,
+                Err(e) => writeln!(err, ": {}", bu_diag::file_error(&e))?,
             }
             if has("exit-on-error") {
                 break;

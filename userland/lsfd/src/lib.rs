@@ -275,7 +275,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Some(line) => {
                     let _ = io::stderr().write_all(&line);
                 }
-                None => eprintln!("lsfd: {e}"),
+                None => eprintln!("lsfd: {}", bu_diag::file_error(&e)),
             }
             ExitCode::FAILURE
         }

@@ -46,7 +46,7 @@ impl<'a> Modes<'a> {
         action: i32,
         edit: impl FnOnce(&mut Termios),
     ) -> Result<Self, Stop> {
-        let failed = |e| Stop::Failed(format!("terminal: {e}"));
+        let failed = |e| Stop::Failed(format!("terminal: {}", bu_diag::file_error(&e)));
         let saved = bu_sys::terminal_attributes(fd).map_err(failed)?;
         let mut next = saved;
         edit(&mut next);
@@ -170,7 +170,7 @@ impl<'a> Input<'a> {
                     Ok(0) => continue,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Ok(_) => {}
-                    Err(e) => return Err(Stop::Failed(format!("wait for input: {e}"))),
+                    Err(e) => return Err(Stop::Failed(format!("wait for input: {}", bu_diag::file_error(&e)))),
                 }
             }
             match file.read(&mut byte) {
@@ -182,7 +182,7 @@ impl<'a> Input<'a> {
                         e.kind(),
                         io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
                     ) => {}
-                Err(e) => return Err(Stop::Failed(format!("read: {e}"))),
+                Err(e) => return Err(Stop::Failed(format!("read: {}", bu_diag::file_error(&e)))),
             }
         }
     }

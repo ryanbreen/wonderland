@@ -35,7 +35,11 @@ fn separated_columns_match_the_reference() {
             normalize_stderr(&output.stderr, binary),
             output.status.code().unwrap().to_string(),
         );
-        let want = (golden.out.escape_ascii().to_string(), golden.err, golden.status);
+        let want = (
+            golden.out.escape_ascii().to_string(),
+            golden.err,
+            golden.status,
+        );
         if got != want {
             failures.push(format!("{}: got {got:?}, reference {want:?}", case.id));
         }

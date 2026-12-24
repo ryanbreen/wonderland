@@ -273,7 +273,7 @@ pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>
     }) {
         Ok(status) => ExitCode::from(status),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "{e}");
+            let _ = writeln!(io::stderr(), "{}", bu_diag::file_error(&e));
             if let Some(Fail(status, _)) = e.get_ref().and_then(|r| r.downcast_ref::<Fail>()) {
                 ExitCode::from(*status)
             } else if check && e.kind() == io::ErrorKind::InvalidInput {

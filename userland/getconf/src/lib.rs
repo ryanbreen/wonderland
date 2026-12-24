@@ -102,7 +102,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage("too many arguments", 2);
     }
     let mut status = 0;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for &(name, query) in selected {
             let value = match query.value(path) {
                 Ok(value) => value,

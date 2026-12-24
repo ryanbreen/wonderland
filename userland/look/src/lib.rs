@@ -65,7 +65,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     let file = rest.first().copied().unwrap_or(&default);
     let input = match std::fs::File::open(file) {
-        Ok(f) => BufReader::new(f),
+        Ok(f) => BufReader::new(bu_diag::Labeled::new(bu_diag::input_name(file), f)),
         // The reference names the file by its exact bytes and exits 1
         // (bcapture, util-linux 2.41.5).
         Err(e) => {
@@ -90,7 +90,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let prefix: Vec<_> = raw.units().filter(accept).collect();
     let mut found = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for line in input.split(b'\n') {
             let line = line?;
             let mut chars = line.units().filter(accept);

@@ -1,0 +1,6 @@
+{"entries": [
+  {"path": "d", "kind": "directory"},
+  {"path": "d/dang", "kind": "symlink", "target": "missing"},
+  {"path": "d/file", "kind": "file", "text": ""},
+  {"path": "d/good", "kind": "symlink", "target": "file"}
+]}

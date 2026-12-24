@@ -329,6 +329,18 @@ fn shell(cmd: &[u8]) -> Command {
     sh.arg("-c").arg(OsStr::from_bytes(cmd));
     sh
 }
+/// Output that did not reach PATH, or standard output if that is empty.
+fn unwritten(action: &str, path: &[u8]) -> impl Fn(io::Error) -> Flow {
+    let name = match path {
+        b"" => "standard output".into(),
+        path => path.diagnostic().to_string(),
+    };
+    let text = format!("{action} \"{name}\" failed");
+    move |e| {
+        let why = bu_diag::file_error(&e);
+        Flow::Fail(Box::new(crate::Failure::Write(format!("{text}: {why}"))))
+    }
+}
 impl Channel {
     fn open(kind: Kind, path: &[u8], append: bool) -> Res<Self> {
         let mut channel = Self {
@@ -393,8 +405,13 @@ impl Channel {
         } else {
             0
         };
-        result.transpose()?;
-        Ok(status)
+        match result.transpose() {
+            Err(e) if self.kind == Kind::Output => Err(unwritten("flush to", &self.path)(e)),
+            result => {
+                result?;
+                Ok(status)
+            }
+        }
     }
 }
 
@@ -438,7 +455,7 @@ impl Streams {
         };
         let c = self.channel(kind, path, dest == Dest::Append)?;
         if let Some(out) = &mut c.output {
-            out.write_all(data)?;
+            out.write_all(data).map_err(unwritten("print to", path))?;
             return Ok(());
         }
         if kind != Kind::Output {
@@ -458,8 +475,8 @@ impl Streams {
                     Box::new(bu_io::Output::stdout(bu_sys::Stdout))
                 }
             })
-            .write_all(data)?;
-        Ok(())
+            .write_all(data)
+            .map_err(unwritten("print to", b""))
     }
     pub(super) fn close(&mut self, path: &[u8], direction: &[u8]) -> Res<i32> {
         if !matches!(direction, b"" | b"to" | b"from") {
@@ -490,19 +507,28 @@ impl Streams {
         }
         Ok(status)
     }
+    fn flush_stdout(&mut self) -> io::Result<()> {
+        self.stdout.as_mut().map_or(Ok(()), |out| out.flush())
+    }
     pub(super) fn flush(&mut self, path: &[u8]) -> Res<i32> {
         let mut found =
             path.is_empty() || matches!(path, b"/dev/stdout" | b"/dev/fd/1" | b"/dev/stderr");
         if found {
-            if let Some(out) = &mut self.stdout {
-                out.flush()?
-            }
+            self.flush_stdout().map_err(|e| {
+                let why = bu_diag::file_error(&e);
+                let text = format!("fflush: cannot flush standard output: {why}");
+                Flow::Fail(Box::new(crate::Failure::Write(text)))
+            })?;
             io::stderr().flush()?
         }
         for c in &mut self.open {
             if path.is_empty() || c.path == path {
                 if let Some(out) = &mut c.output {
-                    out.flush()?;
+                    out.flush().map_err(|e| {
+                        let (path, why) = (c.path.diagnostic(), bu_diag::file_error(&e));
+                        let text = format!("fflush: cannot flush file `{path}': {why}");
+                        Flow::Fail(Box::new(crate::Failure::Write(text)))
+                    })?;
                     found = true
                 }
             }
@@ -525,6 +551,8 @@ impl Streams {
         for mut c in self.open.drain(..) {
             result = result.and(c.close(b"").map(|_| ()));
         }
-        result.and(self.flush(b"").map(|_| ()))
+        result.and(self.flush_stdout().map_err(|e| {
+            Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e))))
+        }))
     }
 }

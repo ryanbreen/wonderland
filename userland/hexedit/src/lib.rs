@@ -197,7 +197,7 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
                     msg.extend(prompt.line().iter().filter(|c| !c.is_ascii_control()));
                     msg
                 }
-                Dialog::Failed(what, e) => format!("{what} failed: {e}").into_bytes(),
+                Dialog::Failed(what, e) => format!("{what} failed: {}", bu_diag::file_error(&e)).into_bytes(),
                 Dialog::Notice(s) => s.as_bytes().to_vec(),
             };
             row = rows / 2;

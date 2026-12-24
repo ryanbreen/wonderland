@@ -79,12 +79,16 @@ Two sources that are the same directory are copied once, unless -L or -H is give
 Bare --reflink and --reflink=always fail and change nothing. --preserve=context
 is an error, as it is for the original without SELinux. The attributes that
 xattr.conf(5) leaves out by default are not copied, but cp does not read
-/etc/xattr.conf. On macOS, access control lists are not copied. Where a file system cannot keep an access control list, cp gives the
+/etc/xattr.conf. On FreeBSD, access control lists are not copied, and only the extended
+attributes of the user namespace are. File flags, chflags(1), are not copied on any
+system. Where a file system cannot keep an access control list, cp gives the
 file's group only what the list allowed it, and the original gives it all that the
 list's mask allows. Where the source has no list and the destination has one, or a new
 file gets one from its directory's default list, a copy that keeps the mode removes it,
 and the original leaves it. With --no-preserve=mode, a new file in a directory with a default
-access control list keeps what that list gives it. A backup that would replace a file
+access control list keeps what that list gives it. Where a default list denies the
+group or others permission to write in a new directory, cp leaves it so, and the
+original can give it to them. A backup that would replace a file
 that the same command just made is refused; the original replaces it.
 --keep-directory-symlink is not supported. Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and

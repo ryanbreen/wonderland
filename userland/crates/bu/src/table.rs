@@ -395,7 +395,7 @@ const COMMANDS: &[Command] = &[
     ("red", "ed", Pipe::Ignore, red::main),
     ("rename", "rename", Pipe::Ignore, rename::main),
     ("renice", "renice", Pipe::Inherit, renice::main),
-    ("reset", "reset", Pipe::Ignore, reset::main),
+    ("reset", "reset", Pipe::Default, reset::main),
     ("resize", "resize", Pipe::Ignore, resize::main),
     ("resize2fs", "resize2fs", Pipe::Default, resize2fs::main),
     ("resizecons", "resizecons", Pipe::Ignore, resizecons::main),

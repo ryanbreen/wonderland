@@ -157,7 +157,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         None
     };
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             for _ in 0..count {
                 let id = match fixed {
                     Some(id) => id,

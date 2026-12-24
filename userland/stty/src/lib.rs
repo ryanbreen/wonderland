@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-mod modes;
+pub mod modes;
 
 use bu_diag::{file_error, Diagnostics};
 use bu_quote::locale;
@@ -388,11 +388,7 @@ fn write_output(output: &str) -> Result<()> {
         return Ok(());
     }
     bu_diag::stdout(|out| out.write_all(output.as_bytes())).map_err(|e| {
-        if bu_diag::is_write_error(&e) {
-            error(e.to_string())
-        } else {
-            error(format!("write error: {}", file_error(&e)))
-        }
+        error(bu_diag::write_error(&e))
     })
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {

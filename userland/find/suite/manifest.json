@@ -921,6 +921,11 @@
     {"id": "point-first", "argv": ["empty", "-mtime", "-.5", "-mmin", "-600."], "fixture": "late-option", "source": "gnu"},
     {"id": "blank-counts", "argv": ["empty", "-links", "+ 0", "-size", " +0c", "-o", "-size", "+ 0c"], "fixture": "late-option", "source": "gnu"},
     {"id": "signed-depth", "argv": ["empty", "-maxdepth", "+1"], "fixture": "late-option", "source": "gnu"},
-    {"id": "large-depth", "argv": ["empty", "-maxdepth", "99999999999999999999"], "fixture": "late-option", "source": "gnu"}
+    {"id": "large-depth", "argv": ["empty", "-maxdepth", "99999999999999999999"], "fixture": "late-option", "source": "gnu"},
+    {"id": "regex-emacs-class", "argv": [".", "-regex", "./a[[:alpha:]]b"], "fixture": "regex-emacs-class", "source": "gnu"},
+    {"id": "regex-emacs-collating", "argv": [".", "-regex", "./a[[.+.]]b"], "fixture": "regex-emacs-collating", "source": "gnu"},
+    {"id": "regex-emacs-braces", "argv": [".", "-regex", "./a\\{2\\}b"], "fixture": "regex-emacs-braces", "source": "gnu"},
+    {"id": "regex-emacs-colon", "argv": [".", "-regex", "./a[[:]b"], "fixture": "regex-emacs-colon", "source": "gnu"},
+    {"id": "regex-emacs-plus", "argv": [".", "-regex", "./a[a+]+b"], "fixture": "regex-emacs-plus", "source": "gnu"}
   ]
 }

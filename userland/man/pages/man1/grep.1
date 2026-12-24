@@ -6,8 +6,7 @@ grep \- search records for matching patterns
 .SH DESCRIPTION
 Use basic expressions by default. -E selects extended syntax, -F literal
 text, -G basic syntax, and -P Perl-style matching. Conflicting matchers
-fail. -P accepts one pattern only, and its classes, such as \ew and
-[[:alpha:]], hold ASCII characters alone.
+fail. -P accepts one pattern only, and part of the Perl syntax (see LIMITS).
 .PP
 Read lines from files or standard input. Exit 0 for a selection, 1 for
 none, or 2 for trouble. A successful -q search takes precedence over
@@ -64,6 +63,23 @@ Use NUL records with -z or end printed filenames with NUL using -Z.
 Apply GREP_COLORS always, never, or automatically. Use line buffering to
 flush each result.
 .SH LIMITS
+-P knows part of the Perl syntax. These items are refused with an error, and
+the original accepts them:
+.IP \(bu 2
+the Unicode properties \ep and \eP, a character cluster \eX, and a byte \eC;
+.IP \(bu 2
+conditional groups, as in (?(1)yes|no), and branch reset groups, (?|...);
+.IP \(bu 2
+recursion and calls of a group, as in (?R), (?1), (?&name), and \eg<1>;
+.IP \(bu 2
+verbs and assertions by name, as in (*SKIP), (*UCP), and (*atomic:...), but
+for (*UTF) and (*UTF8), which change nothing;
+.IP \(bu 2
+callouts, (?C), and the options (?J), (?U), (?n), (?^), and (?xx).
+.PP
+The classes of -P, such as \ew and [[:alpha:]], hold ASCII characters alone,
+as in the original. A group may be nested 64 deep.
+.PP
 A search with a back-reference ends with an error when one record takes more
 than 50 million steps, as records of many thousand characters can. The original
 has no such limit.

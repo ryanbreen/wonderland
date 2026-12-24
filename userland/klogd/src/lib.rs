@@ -70,7 +70,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(parsed, &args) {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "klogd: {e}");
+            let _ = writeln!(io::stderr(), "klogd: {}", bu_diag::file_error(&e));
             ExitCode::from(1)
         }
     }
@@ -153,7 +153,7 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
                 if value("file").is_some() {
                     return Err(e);
                 }
-                eprintln!("klogd: {e}")
+                eprintln!("klogd: {}", bu_diag::file_error(&e))
             }
         }
     }
@@ -188,7 +188,7 @@ fn sequenced(file: &Path, state: &Path, input: Option<&OsStr>) -> io::Result<u8>
         match result {
             // A kernel without the snapshot file does not gain one later.
             Err(e) if e.kind() == io::ErrorKind::NotFound && !source.exists() => {
-                return Err(io::Error::new(e.kind(), format!("{}: {e}", cursor::SOURCE)))
+                return Err(io::Error::new(e.kind(), format!("{}: {}", cursor::SOURCE, bu_diag::file_error(&e))))
             }
             Err(e) => {
                 // An append may have reached disk without its cursor: restore
@@ -196,7 +196,7 @@ fn sequenced(file: &Path, state: &Path, input: Option<&OsStr>) -> io::Result<u8>
                 follower = None;
                 failures = failures.saturating_add(1);
                 if failures == 1 {
-                    eprintln!("klogd: kernel log unavailable; retrying: {e}");
+                    eprintln!("klogd: kernel log unavailable; retrying: {}", bu_diag::file_error(&e));
                 }
             }
             Ok(()) if failures != 0 => {

@@ -109,12 +109,10 @@ fn probe() {
             io::stdin().read_line(&mut line).unwrap();
             assert_eq!(line, "ok\n");
         }
-        b"meter" => {
-            assert_eq!(env::var("BTEST_STEP_LIMIT").unwrap(), "5");
+        b"damage" => {
             let mut seed = [0];
             io::stdin().read_exact(&mut seed).unwrap();
             assert_eq!(seed[0].count_ones(), 1);
-            eprintln!("BTEST_STEPS=4");
             process::exit(1);
         }
         b"overflow" => io::stdout()
@@ -530,7 +528,7 @@ fn main() {
     }
     run(
         &format!(
-            r#"{raw},{{"id":"seed","source":"manual","argv":["meter"],"fuzz":{{"seed":1,"mutation":"flip","status":1,"count":2,"steps":5,"memory":67108864}}}}"#
+            r#"{raw},{{"id":"seed","source":"manual","argv":["damage"],"fuzz":{{"seed":1,"mutation":"flip","status":1,"count":2,"steps":5,"memory":67108864}}}}"#
         ),
         0,
         [3, 0, 0],

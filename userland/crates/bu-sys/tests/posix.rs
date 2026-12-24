@@ -149,7 +149,40 @@ fn timestamps() -> io::Result<()> {
 #[test]
 fn scratch_cleanup() -> io::Result<()> {
     if let Some(path) = std::env::var_os("BU_RUN") {
-        let (_run, _file) = bu_sys::ScratchFile::create(path.into())?;
+        let mut kept = path.clone();
+        kept.push(".kept");
+        bu_sys::ScratchFile::create(kept.into())?.0.keep()?;
+        let (_run, _file) = bu_sys::ScratchFile::create(path.clone().into())?;
+        let beside = |end: &str| {
+            let mut path = path.clone();
+            path.push(end);
+            std::path::PathBuf::from(path)
+        };
+        let replace = |path: &std::path::Path| {
+            fs::write(beside(".new"), "of another program")?;
+            fs::rename(beside(".new"), path)
+        };
+        // Another program puts its file at the path before the signal, and
+        // before the guard drops.
+        let (_replaced, _file) = bu_sys::ScratchFile::create(beside(".replaced"))?;
+        replace(&beside(".replaced"))?;
+        let dropped = bu_sys::ScratchFile::create(beside(".dropped"))?;
+        replace(&beside(".dropped"))?;
+        drop(dropped);
+        // One that is written after it was closed can have the same inode.
+        let (settled, _) = bu_sys::ScratchFile::create(beside(".settled"))?;
+        settled.settle()?;
+        fs::write(beside(".settled"), "of another program")?;
+        let (_closed, _) = bu_sys::ScratchFile::create(beside(".closed"))?;
+        _closed.settle()?;
+        // A link goes, and the file that it leads to stays.
+        fs::write(beside(".target"), "")?;
+        std::os::unix::fs::symlink(beside(".target"), beside(".link"))?;
+        let (_link, _file) = bu_sys::ScratchFile::overwrite(beside(".link"))?;
+        // An editor puts a new file in place of the one it was given.
+        let (edited, _) = bu_sys::ScratchFile::create(beside(".edited"))?;
+        replace(&beside(".edited"))?;
+        edited.adopt(&File::open(edited.path())?)?;
         bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGTERM)?;
         panic!("SIGTERM returned");
     }
@@ -160,7 +193,19 @@ fn scratch_cleanup() -> io::Result<()> {
         .status()?;
     assert_eq!(status.signal(), Some(bu_sys::signal::SIGTERM));
     assert!(!path.try_exists()?);
-    Ok(())
+    for name in ["closed", "link", "edited"] {
+        assert!(
+            path.with_extension(name).symlink_metadata().is_err(),
+            "{name}"
+        );
+    }
+    for name in ["replaced", "dropped", "settled"] {
+        let left = fs::read(path.with_extension(name))?;
+        assert_eq!(left, b"of another program", "{name}");
+        fs::remove_file(path.with_extension(name))?;
+    }
+    fs::remove_file(path.with_extension("target"))?;
+    fs::remove_file(path.with_extension("kept"))
 }
 
 #[test]

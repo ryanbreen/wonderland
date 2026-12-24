@@ -1,4 +1,3 @@
-use bu_color::When;
 use bu_human::{BlockSize, Display, Scale};
 use bu_opt::{Arg, OptionValue, Spec};
 use bu_quote::Style;
@@ -121,6 +120,56 @@ pub enum Indicator {
     Classify,
 }
 
+/// Why the options cannot be used. The words of a choice end ls with status 1.
+pub struct Refusal {
+    pub message: String,
+    pub status: u8,
+    pub hint: bool,
+}
+impl Refusal {
+    fn usage(message: String, status: u8) -> Self {
+        Self {
+            message,
+            status,
+            hint: true,
+        }
+    }
+    fn plain(message: String) -> Self {
+        Self {
+            message,
+            status: 2,
+            hint: false,
+        }
+    }
+}
+
+/// The time style of -l, whose word may be abbreviated.
+pub fn time_style(raw: &std::ffi::OsStr) -> Result<std::ffi::OsString, Refusal> {
+    if raw.as_encoded_bytes().starts_with(b"+") {
+        return Ok(raw.to_owned());
+    }
+    const WORDS: [&str; 4] = ["full-iso", "long-iso", "iso", "locale"];
+    let word = raw.to_str().unwrap_or("?");
+    let word = word.strip_prefix("posix-").unwrap_or(word);
+    let mut near = WORDS.into_iter().filter(|w| w.starts_with(word));
+    let problem = match (WORDS.contains(&word), near.next(), near.next()) {
+        (true, ..) => return Ok(word.into()),
+        (_, Some(one), None) => return Ok(one.into()),
+        (_, None, _) => "invalid",
+        _ => "ambiguous",
+    };
+    let mut message = format!(
+        "{problem} argument {} for ‘time style’\nValid arguments are:",
+        bu_quote::locale(raw)
+    );
+    for word in WORDS {
+        message.push_str("\n  - [posix-]");
+        message.push_str(word);
+    }
+    message.push_str("\n  - +FORMAT (e.g., +%H:%M) for a 'date'-style format");
+    Err(Refusal::usage(message, 2))
+}
+
 pub struct Options {
     pub format: Format,
     pub sort: Order,
@@ -177,7 +226,7 @@ impl Options {
                 && !self.hide.iter().any(|p| bu_walk::matches(p, name))))
             && !self.ignore.iter().any(|p| bu_walk::matches(p, name))
     }
-    pub fn parse(name: &str, opts: &[OptionValue<'_>]) -> Result<Self, String> {
+    pub fn parse(name: &str, opts: &[OptionValue<'_>]) -> Result<Self, Refusal> {
         use std::os::fd::AsFd;
         let tty = bu_sys::isatty_fd(1);
         let vars: HashMap<_, _> = env::vars_os()
@@ -209,12 +258,8 @@ impl Options {
             size: Display::FileSize.resolve(get),
             show_blocks: false,
             inode: false,
-            quote: Style::for_ls(
-                get("QUOTING_STYLE"),
-                (name != "ls").then_some("escape"),
-                tty,
-            )
-            .unwrap_or(Style::Literal),
+            quote: Style::for_ls(None, (name != "ls").then_some("escape"), tty)
+                .unwrap_or(Style::Literal),
             mask: tty && name == "ls",
             color: false,
             dired: false,
@@ -230,96 +275,69 @@ impl Options {
             ignore: vec![],
             hide: vec![],
         };
+        if let Some(word) = env::var_os("QUOTING_STYLE") {
+            match word.to_str().and_then(Style::parse) {
+                Some(style) => o.quote = style,
+                None => {
+                    bu_diag::Diagnostics(name).error(
+                        format_args!(
+                            "ignoring invalid value of environment variable QUOTING_STYLE: {}",
+                            bu_quote::locale(&word)
+                        ),
+                        0,
+                    );
+                }
+            }
+        }
+        let names = Style::NAMES.map(|(name, _)| [name]);
+        let quoting = names.each_ref().map(|name| &name[..]);
         let mut explicit = false;
         for opt in opts {
             let raw = opt.value.unwrap_or_default();
-            if opt.name == "time-style" && raw.as_encoded_bytes().starts_with(b"+") {
-                o.style = Some(raw.to_owned());
-                continue;
-            }
-            let word = raw.to_str().ok_or_else(|| {
-                format!(
-                    "invalid argument {} for '--{}'",
-                    bu_quote::diagnostic(raw),
-                    opt.name
-                )
-            });
-            let word = if matches!(opt.name, "hide" | "ignore") {
-                ""
-            } else {
-                word?
-            };
-            let choices: &[&str] = match opt.name {
+            let choices: bu_choice::Choices = match opt.name {
                 "sort" => &[
-                    "size",
-                    "time",
-                    "version",
-                    "none",
-                    "extension",
-                    "width",
-                    "name",
+                    &["none"],
+                    &["size"],
+                    &["time"],
+                    &["version"],
+                    &["extension"],
+                    &["name"],
+                    &["width"],
                 ],
                 "time" => &[
-                    "atime",
-                    "access",
-                    "use",
-                    "ctime",
-                    "status",
-                    "birth",
-                    "creation",
-                    "mtime",
-                    "modification",
+                    &["atime", "access", "use"],
+                    &["ctime", "status"],
+                    &["mtime", "modification"],
+                    &["birth", "creation"],
                 ],
                 "format" => &[
-                    "across",
-                    "horizontal",
-                    "commas",
-                    "long",
-                    "verbose",
-                    "single-column",
-                    "vertical",
+                    &["verbose", "long"],
+                    &["commas"],
+                    &["horizontal", "across"],
+                    &["vertical"],
+                    &["single-column"],
                 ],
-                "color" | "hyperlink" | "classify" => &[
-                    "always", "auto", "never", "yes", "no", "force", "none", "tty", "if-tty",
+                "color" | "hyperlink" | "classify" if opt.value.is_some() => &[
+                    &["always", "yes", "force"],
+                    &["never", "no", "none"],
+                    &["auto", "tty", "if-tty"],
                 ],
-                "indicator-style" => &["none", "slash", "file-type", "classify"],
-                "quoting-style" => &[
-                    "literal",
-                    "shell",
-                    "shell-always",
-                    "shell-escape",
-                    "c",
-                    "escape",
-                    "locale",
-                ],
-                "time-style" => &["full-iso", "long-iso", "iso", "locale"],
+                "indicator-style" => &[&["none"], &["slash"], &["file-type"], &["classify"]],
+                "quoting-style" => &quoting,
                 _ => &[],
             };
-            let mut matches = choices.iter().copied().filter(|v| v.starts_with(word));
-            let v = match (matches.next(), matches.next()) {
-                (Some(one), None) => one,
-                _ => word,
+            let v = if choices.is_empty() {
+                raw.to_str().unwrap_or_default()
+            } else {
+                bu_choice::choose(&format!("--{}", opt.name), raw, choices)
+                    .map_err(|message| Refusal::usage(message, 1))?
             };
-            let invalid = || {
-                let mut message = format!(
-                    "invalid argument {} for ‘--{}’",
-                    Style::Locale.quote(v),
-                    opt.name
-                );
-                if !choices.is_empty() {
-                    message.push_str("\nValid arguments are:");
-                    for choice in choices {
-                        message.push_str(&format!("\n  - ‘{choice}’"));
-                    }
-                }
-                message
-            };
-            let when = || match v {
-                "" if opt.value.is_none() => Ok(true),
-                "yes" | "force" => Ok(true),
-                "no" | "none" => Ok(false),
-                "tty" | "if-tty" => Ok(tty),
-                _ => When::parse(v).map(|w| w.enabled(tty)).ok_or_else(invalid),
+            let invalid =
+                |what: &str| Refusal::plain(format!("invalid {what}: {}", bu_quote::locale(raw)));
+            let when = match v {
+                "never" => false,
+                "auto" => tty,
+                _ => true,
             };
             let sort = match opt.name {
                 "-S" => Some(Order::Size),
@@ -334,8 +352,7 @@ impl Options {
                     "none" => Order::None,
                     "extension" => Order::Extension,
                     "width" => Order::Width,
-                    "name" => Order::Name,
-                    _ => return Err(invalid()),
+                    _ => Order::Name,
                 }),
                 _ => None,
             };
@@ -382,24 +399,22 @@ impl Options {
                 }
                 "format" => {
                     o.format = match v {
-                        "across" | "horizontal" => Format::Across,
+                        "horizontal" => Format::Across,
                         "commas" => Format::Comma,
-                        "long" | "verbose" => Format::Long,
+                        "verbose" => Format::Long,
                         "single-column" => Format::One,
-                        "vertical" => Format::Columns,
-                        _ => return Err(invalid()),
+                        _ => Format::Columns,
                     }
                 }
-                "time-style" => o.style = Some(v.into()),
+                "time-style" => o.style = Some(raw.to_owned()),
                 "-u" => o.time = Time::Access,
                 "-c" => o.time = Time::Change,
                 "time" => {
                     o.time = match v {
-                        "atime" | "access" | "use" => Time::Access,
-                        "ctime" | "status" => Time::Change,
-                        "birth" | "creation" => Time::Birth,
-                        "mtime" | "modification" => Time::Modified,
-                        _ => return Err(invalid()),
+                        "atime" => Time::Access,
+                        "ctime" => Time::Change,
+                        "birth" => Time::Birth,
+                        _ => Time::Modified,
                     }
                 }
                 "size" => o.show_blocks = true,
@@ -409,14 +424,14 @@ impl Options {
                     o.size = match opt.name {
                         "si" => BlockSize::Human(Scale::Si),
                         "human-readable" => BlockSize::Human(Scale::Iec),
-                        _ => bu_human::parse(v).ok_or_else(invalid)?,
+                        _ => bu_human::size("--block-size", raw).map_err(Refusal::plain)?,
                     };
                     o.blocks = o.size.clone()
                 }
                 "escape" => o.quote = Style::Escape,
                 "literal" => o.quote = Style::Literal,
                 "quote-name" => o.quote = Style::C,
-                "quoting-style" => o.quote = Style::parse(v).ok_or_else(invalid)?,
+                "quoting-style" => o.quote = Style::parse(v).unwrap_or(Style::Literal),
                 "hide-control-chars" => o.mask = true,
                 "show-control-chars" => o.mask = false,
                 "dired" => {
@@ -425,14 +440,14 @@ impl Options {
                     o.hyperlink = false
                 }
                 "hyperlink" => {
-                    o.hyperlink = when()?;
+                    o.hyperlink = when;
                     if o.hyperlink {
                         o.dired = false
                     }
                 }
-                "color" => o.color = when()?,
+                "color" => o.color = when,
                 "-F" | "classify" => {
-                    o.mark = if when()? {
+                    o.mark = if when {
                         Indicator::Classify
                     } else {
                         Indicator::None
@@ -445,8 +460,7 @@ impl Options {
                         "none" => Indicator::None,
                         "slash" => Indicator::Slash,
                         "file-type" => Indicator::Type,
-                        "classify" => Indicator::Classify,
-                        _ => return Err(invalid()),
+                        _ => Indicator::Classify,
                     }
                 }
                 "width" => {
@@ -459,11 +473,11 @@ impl Options {
                         if e.kind() == &std::num::IntErrorKind::PosOverflow {
                             Ok(usize::MAX)
                         } else {
-                            Err(invalid())
+                            Err(invalid("line width"))
                         }
                     })?
                 }
-                "tabsize" => o.tab = v.parse().map_err(|_| invalid())?,
+                "tabsize" => o.tab = v.parse().map_err(|_| invalid("tab size"))?,
                 "zero" => {
                     o.zero = true;
                     o.quote = Style::Literal;
@@ -478,7 +492,7 @@ impl Options {
                 "dereference-command-line-symlink-to-dir" => {
                     o.follow = Some(bu_walk::Follow::Physical)
                 }
-                _ => return Err(invalid()),
+                _ => {}
             }
         }
         if !explicit && o.format != Format::Long && o.time != Time::Modified {

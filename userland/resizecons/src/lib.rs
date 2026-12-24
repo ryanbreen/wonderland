@@ -173,7 +173,7 @@ pub fn resize<C: Consoles>(
         (None, Some(open)) => match open() {
             Ok(consoles) => consoles,
             // The console lookup's own words carry no command name.
-            Err(e) => return failed(e.to_string()),
+            Err(e) => return failed(bu_diag::file_error(&e)),
         },
         // -lines found no console, so its columns were 0 and refused above.
         (None, None) => unreachable!("-lines without a console has no columns"),

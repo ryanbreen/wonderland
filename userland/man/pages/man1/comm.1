@@ -17,6 +17,11 @@ Stop on disorder or omit order checking.
 .TP
 .B \-\-output\-delimiter=TEXT, \-\-total, \-z
 Change the column separator, append counts or use NUL records.
+.SH LIMITS
+Lines must be ordered by their bytes in every locale, as sort(1) orders them.
+In a language's locale, such as en_US.UTF\-8, the GNU program expects the order
+of that language. Files that another sort ordered that way are out of order
+here: sort them with this sort, or with LC_ALL=C.
 .SH EXAMPLE
 .EX
 comm -12 old new
