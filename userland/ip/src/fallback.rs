@@ -117,7 +117,7 @@ impl Ip<'_> {
                 add(c.address(), c.prefix_len().into(), scope, broadcast)
             }
             if family != INET {
-                for (ip, len, scope) in self.net.v6(dev)? {
+                for (ip, len, scope, _) in self.net.v6(dev)? {
                     // The kernel's IPv6 scopes, ipv6 in the rust-lang libc
                     // crate, as the scopes of ip-address(8).
                     let scope = match scope {

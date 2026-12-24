@@ -842,6 +842,338 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "netns-list",
+      "argv": [
+        "netns"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-json",
+      "argv": [
+        "-j",
+        "-p",
+        "netns",
+        "list-id"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-add-none",
+      "argv": [
+        "netns",
+        "add"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-add-path",
+      "argv": [
+        "netns",
+        "add",
+        "../name"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-exec-none",
+      "argv": [
+        "netns",
+        "exec"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-exec-command",
+      "argv": [
+        "netns",
+        "exec",
+        "name"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-exec-missing",
+      "argv": [
+        "netns",
+        "exec",
+        "name",
+        "true"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-delete-missing",
+      "argv": [
+        "netns",
+        "delete",
+        "name"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-pids-missing",
+      "argv": [
+        "netns",
+        "pids",
+        "name"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-identify-word",
+      "argv": [
+        "netns",
+        "identify",
+        "self"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-identify-two",
+      "argv": [
+        "netns",
+        "identify",
+        "1",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-set-word",
+      "argv": [
+        "netns",
+        "set",
+        "name",
+        "five"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-set-negative",
+      "argv": [
+        "netns",
+        "set",
+        "name",
+        "-5"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-attach-word",
+      "argv": [
+        "netns",
+        "attach",
+        "name",
+        "one"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-number-twice",
+      "argv": [
+        "netns",
+        "list-id",
+        "nsid",
+        "1",
+        "nsid",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-number-word",
+      "argv": [
+        "netns",
+        "list-id",
+        "target-nsid",
+        "one"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-number-unknown",
+      "argv": [
+        "netns",
+        "list-id",
+        "nsid",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-unknown",
+      "argv": [
+        "netns",
+        "move"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-option",
+      "argv": [
+        "-n",
+        "name",
+        "link"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netns-all",
+      "argv": [
+        "-all",
+        "netns",
+        "exec",
+        "true"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "batch-option",
+      "argv": [
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "label-show",
+      "argv": [
+        "link",
+        "show",
+        "test0:1"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "label-missing",
+      "argv": [
+        "addr",
+        "show",
+        "dev",
+        "nosuch:1"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "label-address",
+      "argv": [
+        "addr",
+        "show",
+        "dev",
+        "test0:1"
+      ],
+      "source": "gnu",
+      "fixture": "netns",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "label-change",
+      "argv": [
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "label-change",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

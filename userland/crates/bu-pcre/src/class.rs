@@ -1,20 +1,12 @@
-use super::{
-    categories::{FOLDS, RUNS},
-    Category,
-};
+use super::folds::FOLDS;
 
-fn category(c: char) -> Option<Category> {
-    let n = c as u32;
-    let i = RUNS.partition_point(|&(_, end, _)| end < n);
-    RUNS.get(i)
-        .filter(|&&(start, _, _)| start <= n)
-        .map(|r| r.2)
-}
+// The classes hold ASCII characters alone, as PCRE2's do unless a pattern asks
+// for Unicode properties.
 pub fn word(c: char) -> bool {
-    matches!(
-        category(c),
-        Some(Category::L | Category::N | Category::Digit | Category::Mark | Category::Connector)
-    )
+    c.is_ascii_alphanumeric() || c == '_'
+}
+fn space(c: char) -> bool {
+    matches!(c, '\t'..='\r' | ' ')
 }
 pub fn vertical(c: char) -> bool {
     matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
@@ -65,7 +57,7 @@ impl Set {
                         != match k.to_ascii_lowercase() {
                             'd' => c.is_ascii_digit(),
                             'w' => word(c),
-                            's' => c.is_whitespace(),
+                            's' => space(c),
                             'h' => horizontal(c),
                             'v' => vertical(c),
                             '.' => true,
@@ -78,25 +70,20 @@ impl Set {
     }
 }
 pub fn posix(name: &str, c: char, fold: bool) -> Option<bool> {
-    let alpha = matches!(category(c), Some(Category::L));
-    let alnum = matches!(
-        category(c),
-        Some(Category::L | Category::N | Category::Digit)
-    );
     Some(match name {
-        "alpha" => alpha,
-        "alnum" => alnum,
+        "alpha" => c.is_ascii_alphabetic(),
+        "alnum" => c.is_ascii_alphanumeric(),
         "ascii" => c.is_ascii(),
-        "blank" => horizontal(c),
-        "cntrl" => c.is_control(),
-        "digit" => matches!(category(c), Some(Category::Digit)),
-        "graph" => !c.is_control() && !c.is_whitespace(),
-        "print" => !c.is_control() && !vertical(c),
-        "lower" => c.is_lowercase() || fold && c.is_uppercase(),
-        "upper" => c.is_uppercase() || fold && c.is_lowercase(),
-        "space" => c.is_whitespace(),
+        "blank" => matches!(c, '\t' | ' '),
+        "cntrl" => c.is_ascii_control(),
+        "digit" => c.is_ascii_digit(),
+        "graph" => c.is_ascii_graphic(),
+        "print" => c.is_ascii_graphic() || c == ' ',
+        "lower" => c.is_ascii_lowercase() || fold && c.is_ascii_uppercase(),
+        "upper" => c.is_ascii_uppercase() || fold && c.is_ascii_lowercase(),
+        "space" => space(c),
         "word" => word(c),
-        "punct" => matches!(category(c), Some(Category::Punct | Category::Connector)),
+        "punct" => c.is_ascii_punctuation(),
         "xdigit" => c.is_ascii_hexdigit(),
         _ => return None,
     })

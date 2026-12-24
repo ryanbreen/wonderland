@@ -8,6 +8,9 @@ pub use crate::os::abi::ENOTSUP;
 #[cfg(not(target_os = "breenix"))]
 pub use crate::os::abi::{EBADF, EIO, ELOOP, EMFILE, ENODEV, ENOTTY, ENXIO, EPERM, ESRCH};
 
+/// The system takes the file for no program. The number is the same everywhere.
+pub const ENOEXEC: i32 = 8;
+
 #[cfg(target_os = "breenix")]
 pub use guest::*;
 #[cfg(target_os = "breenix")]

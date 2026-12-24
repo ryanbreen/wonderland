@@ -1,5 +1,5 @@
-scale	Homebrew bc	bc 1.08.2
-wrap	Homebrew bc	bc 1.08.2
-bases	Homebrew bc	bc 1.08.2
-stack	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
+scale	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bc	bc 1.07.1-4+b1
+wrap	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bc	bc 1.07.1-4+b1
+bases	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bc	bc 1.07.1-4+b1
+stack	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
 factors	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 factor	coreutils 9.7-3

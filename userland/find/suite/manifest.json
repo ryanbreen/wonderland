@@ -908,6 +908,19 @@
     {"id": "ask-local", "argv": ["d/g", "-okdir", "echo", "got", "{}", ";"], "source": "gnu", "fixture": "kinds"},
     {"id": "file-listing", "argv": ["f", "-fls", "/dev/stdout"], "source": "gnu", "fixture": "kinds", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " -rw-r--r--   1 ", "row": 1, "any_col": true}, {"wait": "        3 Feb 13  2009 f", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]},
     {"id": "debug", "argv": ["-D", "exec", "one"], "source": "gnu", "fixture": "debug"},
-    {"id": "debug-missing", "argv": ["-D"], "source": "gnu"}
+    {"id": "debug-missing", "argv": ["-D"], "source": "gnu"},
+    {"id": "open-group", "argv": ["root", "(", "-name", "a"], "source": "gnu"},
+    {"id": "empty-group", "argv": ["root", "(", ")"], "source": "gnu"},
+    {"id": "late-operator", "argv": ["root", "-o", "-true"], "source": "gnu"},
+    {"id": "type-list", "argv": ["root", "-type", "fd"], "source": "gnu"},
+    {"id": "size-unit", "argv": ["root", "-size", "4x"], "source": "gnu"},
+    {"id": "late-option", "argv": ["empty", "-warn", "-type", "d", "-maxdepth", "0"], "fixture": "late-option", "source": "gnu"},
+    {"id": "name-slash", "argv": ["empty", "-warn", "-name", "a/b"], "fixture": "late-option", "source": "gnu"},
+    {"id": "bad-regex", "argv": ["root", "-regex", "\\(a"], "source": "gnu"},
+    {"id": "reserved-format", "argv": ["root", "-printf", "%{x}"], "source": "gnu"},
+    {"id": "point-first", "argv": ["empty", "-mtime", "-.5", "-mmin", "-600."], "fixture": "late-option", "source": "gnu"},
+    {"id": "blank-counts", "argv": ["empty", "-links", "+ 0", "-size", " +0c", "-o", "-size", "+ 0c"], "fixture": "late-option", "source": "gnu"},
+    {"id": "signed-depth", "argv": ["empty", "-maxdepth", "+1"], "fixture": "late-option", "source": "gnu"},
+    {"id": "large-depth", "argv": ["empty", "-maxdepth", "99999999999999999999"], "fixture": "late-option", "source": "gnu"}
   ]
 }

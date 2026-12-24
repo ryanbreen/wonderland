@@ -23,7 +23,8 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     id(a).is_some_and(|a| Some(a) == id(b))
 }
 // Explicit output streams must keep their directory entries.
-pub(crate) fn write_output(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// A result that takes a new file, `private`, is for its owner alone.
+pub(crate) fn write_output(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
         return fs::OpenOptions::new()
             .write(true)
@@ -32,7 +33,13 @@ pub(crate) fn write_output(path: &Path, bytes: &[u8]) -> io::Result<()> {
             .write_all(bytes);
     }
     writable(path)?;
-    publish(path, bytes, None, None)
+    let private = private && !path.exists();
+    publish(path, bytes, None, None)?;
+    if private {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
 }
 // Write beside the destination. A short write must leave the old file intact.
 pub(crate) fn publish(

@@ -3,6 +3,32 @@
 use super::*;
 use std::io::{BufReader, SeekFrom};
 
+/// The data has the right size and another CRC. The caller has all of it by then.
+#[derive(Debug)]
+pub(super) struct Mismatch {
+    found: u32,
+    wanted: u32,
+    sealed: bool,
+}
+impl std::error::Error for Mismatch {}
+impl std::fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("ZIP CRC mismatch")
+    }
+}
+impl Mismatch {
+    /// What the reference prints after the name of the member.
+    pub(super) fn message(&self) -> String {
+        let Self { found, wanted, .. } = self;
+        let hint = if self.sealed {
+            "    (may instead be incorrect password)\n"
+        } else {
+            ""
+        };
+        format!(" bad CRC {found:08x}  (should be {wanted:08x})\n{hint}")
+    }
+}
+
 struct Checked<W> {
     out: W,
     left: u64,
@@ -114,7 +140,12 @@ impl Member {
             return Err(bad("incorrect ZIP member size"));
         }
         if dest.crc != self.crc {
-            return Err(bad("ZIP CRC mismatch"));
+            let mismatch = Mismatch {
+                found: dest.crc,
+                wanted: self.crc,
+                sealed: self.flags & crypt::ENCRYPTED != 0,
+            };
+            return Err(io::Error::new(io::ErrorKind::InvalidData, mismatch));
         }
         Ok(())
     }

@@ -14,7 +14,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_long(options::OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage(e, 2),
+        Err(e) => {
+            report_error(&usage(&[e.to_string().as_bytes()]));
+            return 2.into();
+        }
     };
     for o in &parsed.options {
         match o.name {
@@ -69,6 +72,65 @@ fn file_error(name: &Path, e: io::Error) -> Vec<u8> {
     ]
     .concat()
 }
+fn usage(reason: &[&[u8]]) -> Vec<u8> {
+    let hint = b"\ndiff: Try 'diff --help' for more information.";
+    [&reason.concat(), hint.as_slice()].concat()
+}
+/// A count as strtoumax(3) reads it: blanks and a plus sign may come first,
+/// one that is too large becomes the largest, and an empty value is zero.
+fn count(raw: &std::ffi::OsStr) -> Option<usize> {
+    let digits = raw.as_bytes().trim_ascii_start();
+    let digits = digits.strip_prefix(b"+").unwrap_or(digits);
+    let read = raw.is_empty() || !digits.is_empty();
+    (read && digits.iter().all(u8::is_ascii_digit)).then(|| {
+        digits.iter().fold(0, |n: usize, d| {
+            n.saturating_mul(10).saturating_add(usize::from(d - b'0'))
+        })
+    })
+}
+/// The options that may come again only with the same value, and the names
+/// that a report gives them.
+fn conflict(options: &[bu_opt::OptionValue]) -> Result<()> {
+    const GROUPS: [&str; 4] = ["unchanged", "old", "new", "changed"];
+    let mut seen = std::collections::HashMap::<String, Vec<u8>>::new();
+    for o in options {
+        let value = o.value.unwrap_or_default().as_bytes();
+        let mut set = |slot: String, value: &[u8]| -> bool {
+            let old = seen.entry(slot).or_insert_with(|| value.to_vec());
+            old != value
+        };
+        let found: Option<(String, Vec<u8>)> = match o.name {
+            "width" | "tabsize" => {
+                let number = count(o.value.unwrap_or_default()).unwrap_or(0);
+                if set(o.name.into(), number.to_string().as_bytes()) {
+                    return Err(format!("conflicting {} options", o.name).into());
+                }
+                None
+            }
+            "from-file" | "to-file" => {
+                set(o.name.into(), value).then(|| (format!("--{}", o.name), value.to_vec()))
+            }
+            "starting-file" => set(o.name.into(), value).then(|| ("-S".into(), value.to_vec())),
+            "line-format" => GROUPS[..3]
+                .iter()
+                .any(|kind| set(format!("{kind}-line-format"), value))
+                .then(|| ("--line-format".into(), value.to_vec())),
+            "ifdef" => GROUPS.iter().find_map(|kind| {
+                let format = output::ifdef(kind, value);
+                set(format!("{kind}-group-format"), &format).then(|| ("-D".into(), format))
+            }),
+            name if name.ends_with("-format") => {
+                set(name.into(), value).then(|| (format!("--{name}"), value.to_vec()))
+            }
+            _ => None,
+        };
+        if let Some((name, value)) = found {
+            let head = format!("conflicting {name} option value '");
+            return Err(usage(&[head.as_bytes(), &value, b"'"]));
+        }
+    }
+    Ok(())
+}
 fn report_error(e: &[u8]) {
     let _ = io::stderr().write_all(&[b"diff: ".as_slice(), e, b"\n"].concat());
 }
@@ -121,14 +183,16 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
     // Traditional digits set the context length independently of the style.
     // Let getopt consume values first so e.g. --label -1 remains a label.
     let mut legacy = None::<usize>;
+    // The longest of several context lengths counts, but -c and -u on their
+    // own leave the choice to the digits.
+    let (mut lines, mut usual) = (None::<usize>, false);
     let mut in_digits = false;
     for o in &job.p.options {
         if let [d @ b'0'..=b'9'] = o.name.as_bytes() {
             let prev = if in_digits { legacy.unwrap_or(0) } else { 0 };
             legacy = Some(
-                prev.checked_mul(10)
-                    .and_then(|n| n.checked_add(usize::from(*d - b'0')))
-                    .ok_or("invalid context length")?,
+                prev.saturating_mul(10)
+                    .saturating_add(usize::from(*d - b'0')),
             );
             in_digits = true;
             continue;
@@ -138,43 +202,45 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
             continue;
         }
         let raw = o.value.unwrap_or_default();
-        let v = || raw.to_str().ok_or("invalid argument");
-        let num = || {
-            v()?.parse::<usize>()
-                .map_err(|_| [b"invalid number '".as_slice(), raw.as_bytes(), b"'"].concat())
-        };
+        let invalid =
+            |what: &str| usage(&[b"invalid ", what.as_bytes(), b" '", raw.as_bytes(), b"'"]);
         let kind = match o.name {
-            "short-unified" | "unified" | "unified-lines" => {
-                Some(Format::Unified(if raw.is_empty() { 3 } else { num()? }))
-            }
-            "short-context" | "context" | "context-lines" => {
-                Some(Format::Context(if raw.is_empty() { 3 } else { num()? }))
-            }
-            "ed" => Some(Format::Ed),
-            "forward-ed" => Some(Format::ForwardEd),
-            "side-by-side" => Some(Format::SideBySide(0)),
-            "normal" => Some(Format::Normal),
+            "short-unified" | "unified" | "unified-lines" => Some(("unified", Format::Unified(3))),
+            "short-context" | "context" | "context-lines" => Some(("context", Format::Context(3))),
+            "ed" => Some(("ed", Format::Ed)),
+            "forward-ed" => Some(("forward-ed", Format::ForwardEd)),
+            "side-by-side" => Some(("side-by-side", Format::SideBySide(0))),
+            "normal" => Some(("normal", Format::Normal)),
+            "rcs" => Some(("rcs", Format::Normal)),
+            "ifdef" => Some(("ifdef", Format::Normal)),
+            name if name.ends_with("-format") => Some(("ifdef", Format::Normal)),
             _ => None,
         };
-        if let Some(f) = kind {
-            let k = std::mem::discriminant(&f);
-            if style.replace(k).is_some_and(|s| s != k)
-                || matches!(f, Format::ForwardEd)
-                    && job.p.options.iter().any(|opt| {
-                        matches!(opt.name, "rcs" | "ifdef") || opt.name.ends_with("-format")
-                    })
-            {
-                return Err(concat!(
-                    "conflicting output style options\n",
-                    "diff: Try 'diff --help' for more information."
-                )
-                .into());
+        if let Some(("unified" | "context", _)) = kind {
+            if o.value.is_none() {
+                usual = true;
+            } else {
+                let n = count(raw).ok_or_else(|| invalid("context length"))?;
+                lines = lines.max(Some(n));
             }
-            job.format = f;
+        }
+        if let Some((name, format)) = kind {
+            if style.replace(name).is_some_and(|s| s != name) {
+                return Err(usage(&[b"conflicting output style options"]));
+            }
+            job.format = format;
         }
         match o.name {
-            "width" => width = num()?,
-            "tabsize" => job.tab = num()?,
+            "width" => {
+                width = count(raw)
+                    .filter(|n| (1..=1_000_000).contains(n))
+                    .ok_or_else(|| invalid("width"))?
+            }
+            "tabsize" => {
+                job.tab = count(raw)
+                    .filter(|n| (1..=65536).contains(n))
+                    .ok_or_else(|| invalid("tabsize"))?
+            }
             "exclude" => job.exclude.push(raw.to_owned()),
             "exclude-from" => job.exclude.extend(
                 input(Path::new(raw))?
@@ -194,13 +260,9 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
                         ..Default::default()
                     },
                 )
-                .map_err(|_| {
-                    [
-                        b"invalid regular expression '".as_slice(),
-                        raw.as_bytes(),
-                        b"'",
-                    ]
-                    .concat()
+                .map_err(|e| {
+                    let reason = e.regcomp(raw.as_bytes());
+                    [raw.as_bytes(), b": ", reason.as_bytes()].concat()
                 })?;
                 if o.name == "ignore-matching-lines" {
                     job.ignore.push(re)
@@ -209,18 +271,26 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
                 }
             }
             "color" => {
-                job.color = bu_color::When::parse(if raw.is_empty() { "auto" } else { v()? })
-                    .ok_or("invalid color policy")?
+                let when = o.value.map_or(Some("auto"), std::ffi::OsStr::to_str);
+                job.color = when
+                    .and_then(bu_color::When::parse)
+                    .ok_or_else(|| invalid("color"))?
                     .enabled(std::io::IsTerminal::is_terminal(&io::stdout()))
             }
             "horizon-lines" => {
-                num()?;
+                count(raw).ok_or_else(|| invalid("horizon length"))?;
             }
             _ => {}
         }
     }
-    if width == 0 || width > 1_000_000 || job.tab == 0 || job.tab > 65536 {
-        return Err("invalid width or tab size".into());
+    conflict(&job.p.options)?;
+    if job.p.options.iter().filter(|o| o.name == "label").count() > 2 {
+        return Err("too many file label options".into());
+    }
+    if job.color {
+        job.color = job
+            .raw("palette")
+            .is_none_or(|palette| output::check_palette(palette.as_bytes()));
     }
     if matches!(job.format, Format::SideBySide(_)) {
         job.format = Format::SideBySide(width)
@@ -228,21 +298,30 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
     if style.is_none() && !job.functions.is_empty() {
         job.format = Format::Context(3)
     }
-    if let Some(n) = legacy {
-        job.format = match job.format {
-            Format::Unified(_) => Format::Unified(n),
-            Format::Context(_) => Format::Context(n),
-            other => other,
-        };
-    }
+    let lines = match lines {
+        Some(n) => n.max(legacy.unwrap_or(0)).max(if usual { 3 } else { 0 }),
+        None => legacy.unwrap_or(3),
+    };
+    job.format = match job.format {
+        Format::Unified(_) => Format::Unified(lines),
+        Format::Context(_) => Format::Context(lines),
+        other => other,
+    };
     let mut names = job.p.operands.iter().map(PathBuf::from).collect::<Vec<_>>();
     let from = job.raw("from-file").map(PathBuf::from);
     let to = job.raw("to-file").map(PathBuf::from);
     if from.is_some() && to.is_some() {
-        return Err("conflicting --from-file and --to-file options".into());
+        return Err("--from-file and --to-file both specified".into());
     }
-    if names.is_empty() || (from.is_none() && to.is_none() && names.len() != 2) {
-        return Err("expected two file operands".into());
+    if from.is_none() && to.is_none() {
+        if names.len() < 2 {
+            let last = args.last().map_or(b"diff".as_slice(), |s| s.as_bytes());
+            return Err(usage(&[b"missing operand after '", last, b"'"]));
+        }
+        if let Some(name) = names.get(2) {
+            let name = name.as_os_str().as_bytes();
+            return Err(usage(&[b"extra operand '", name, b"'"]));
+        }
     }
     let pairs: Vec<_> = if let Some(f) = from {
         names.into_iter().map(|n| (f.clone(), n)).collect()
@@ -267,22 +346,33 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
     let mut status = 0;
     bu_io::stdout(|out| {
         for (mut a, mut b) in pairs {
-            if Path::new(&a).is_dir() != Path::new(&b).is_dir() {
-                let (dir, file) = if Path::new(&a).is_dir() {
+            // Without --dereference a link to a directory is a file too.
+            let is_dir = |path: &Path| job.metadata(path).is_ok_and(|m| m.is_dir());
+            if is_dir(&a) != is_dir(&b) {
+                let (dir, file) = if is_dir(&a) {
                     (&mut a, &b)
                 } else {
                     (&mut b, &a)
                 };
-                if !(job.has("new-file")
-                    && file != Path::new("-")
-                    && matches!(fs::metadata(file), Err(e) if e.kind() == io::ErrorKind::NotFound))
-                {
+                if file == Path::new("-") {
+                    report_error(b"cannot compare '-' to a directory");
+                    status = 2;
+                    continue;
+                }
+                if job.metadata(file).is_ok() {
                     if let Some(name) = Path::new(file).file_name() {
                         dir.push(name);
+                        // Not even -N compares FILE with a file that the
+                        // directory lacks.
+                        if let Err(e) = job.metadata(dir) {
+                            report_error(&file_error(dir, e));
+                            status = 2;
+                            continue;
+                        }
                     }
                 }
             }
-            match job.compare(&a, &b, true, out) {
+            match job.compare(&a, &b, None, out) {
                 Ok(n) => status = status.max(n),
                 Err(e) => {
                     report_error(&e);
@@ -314,6 +404,35 @@ fn header_path(path: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     out.into()
 }
 
+/// Whether a file is neither regular, nor a directory, nor a link. Opening one
+/// may wait for ever.
+fn special(m: &fs::Metadata) -> bool {
+    !m.is_file() && !m.is_dir() && !m.is_symlink()
+}
+
+/// What a report calls a file of this type.
+fn kind(m: &fs::Metadata) -> &'static str {
+    use std::os::unix::fs::FileTypeExt;
+    let t = m.file_type();
+    if t.is_dir() {
+        "a directory"
+    } else if t.is_symlink() {
+        "a symbolic link"
+    } else if t.is_fifo() {
+        "a fifo"
+    } else if t.is_socket() {
+        "a socket"
+    } else if t.is_char_device() {
+        "a character special file"
+    } else if t.is_block_device() {
+        "a block special file"
+    } else if m.len() == 0 {
+        "a regular empty file"
+    } else {
+        "a regular file"
+    }
+}
+
 fn output_error(e: io::Error) -> String {
     format!("standard output: {}", bu_diag::file_error(&e))
 }
@@ -321,58 +440,110 @@ impl Job<'_> {
     fn has(&self, key: &str) -> bool {
         self.p.options.iter().any(|o| o.name == key)
     }
-    fn val(&self, key: &str) -> Option<&str> {
-        self.raw(key)?.to_str()
-    }
     fn raw(&self, key: &str) -> Option<&std::ffi::OsStr> {
         self.p.options.iter().rev().find(|o| o.name == key)?.value
     }
+    fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
+        if self.has("no-dereference") {
+            fs::symlink_metadata(path)
+        } else {
+            fs::metadata(path)
+        }
+    }
+    /// Compare two files or directories. PRESENT is whether each is in the
+    /// directory that a recursion reads, and `None` for the operands.
     fn compare(
         &mut self,
         left: &Path,
         right: &Path,
-        root: bool,
+        present: Option<[bool; 2]>,
         out: &mut impl Write,
     ) -> Result<u8> {
+        let root = present.is_none();
         let (a, b) = (left.as_os_str().as_bytes(), right.as_os_str().as_bytes());
-        let meta = |s: &Path| {
-            if self.has("no-dereference") {
-                fs::symlink_metadata(s)
-            } else {
-                fs::metadata(s)
+        let mut info = [left, right].map(|path| Some(self.metadata(path)));
+        match present {
+            // Only what a directory lacks may stand for an empty file. A name
+            // that is there, and leads to nothing, is an error.
+            Some(present) => {
+                for (info, present) in info.iter_mut().zip(present) {
+                    info.take_if(|_| !present);
+                }
             }
-        };
-        let (ma, mb) = match (meta(left), meta(right)) {
-            (Err(l), Err(r)) if root && self.has("new-file") && a != b"-" && b != b"-" => {
-                report_error(&file_error(left, l));
-                return Err(file_error(right, r));
+            None => {
+                let found = info.each_ref().map(|m| matches!(m, Some(Ok(_))));
+                for (i, name) in [a, b].into_iter().enumerate() {
+                    let empty =
+                        self.has("new-file") || i == 0 && self.has("unidirectional-new-file");
+                    info[i].take_if(|m| {
+                        let gone = matches!(m, Err(e) if e.kind() == io::ErrorKind::NotFound);
+                        let other = [a, b][1 - i] == b"-" || found[1 - i];
+                        name == b"-" || gone && empty && other
+                    });
+                }
             }
-            (ma, mb) => (ma.ok(), mb.ok()),
-        };
+        }
+        let mut failed = false;
+        let [ma, mb] = [(left, info[0].take()), (right, info[1].take())].map(|(path, m)| {
+            m.and_then(|m| {
+                m.map_err(|e| {
+                    report_error(&file_error(path, e));
+                    failed = true;
+                })
+                .ok()
+            })
+        });
+        if failed {
+            return Ok(2);
+        }
         let da = ma.as_ref().is_some_and(fs::Metadata::is_dir);
         let db = mb.as_ref().is_some_and(fs::Metadata::is_dir);
         let emit = |out: &mut dyn Write, parts: &[&[u8]]| {
             out.write_all(&parts.concat())
                 .map_err(|e| e.to_string().into_bytes())
         };
-        if da || db {
-            if da && mb.is_some() && !db || db && ma.is_some() && !da {
-                let kind = |dir| if dir { "a directory" } else { "a regular file" };
+        let brief = self.has("brief");
+        let merged =
+            self.has("ifdef") || self.p.options.iter().any(|o| o.name.ends_with("-format"));
+        let link = |m: &Option<fs::Metadata>| m.as_ref().is_some_and(fs::Metadata::is_symlink);
+        // Links are only said to differ, in every format.
+        let common_output = !(brief || link(&ma) && link(&mb))
+            && (matches!(self.format, Format::SideBySide(_)) || merged);
+        let mut same = false;
+        if let (Some(ma), Some(mb)) = (&ma, &mb) {
+            // A file is equal to itself, and only a format that shows what is
+            // common needs to read it.
+            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
+            if same && !common_output && !(da && merged) {
+                if !da && self.has("report-identical-files") {
+                    emit(out, &[b"Files ", a, b" and ", b, b" are identical\n"])?;
+                }
+                return Ok(0);
+            }
+            if da != db
+                || ma.is_symlink() != mb.is_symlink()
+                || !root && (special(ma) || special(mb))
+            {
                 emit(
                     out,
                     &[
                         b"File ",
                         a,
                         b" is ",
-                        kind(da).as_bytes(),
+                        kind(ma).as_bytes(),
                         b" while file ",
                         b,
                         b" is ",
-                        kind(db).as_bytes(),
+                        kind(mb).as_bytes(),
                         b"\n",
                     ],
                 )?;
                 return Ok(1);
+            }
+        }
+        if da || db {
+            if merged {
+                return Err("-D option not supported with directories".into());
             }
             if !root && !self.has("recursive") {
                 emit(out, &[b"Common subdirectories: ", a, b" and ", b, b"\n"])?;
@@ -387,75 +558,32 @@ impl Job<'_> {
                 return Err("recursive directory loop".into());
             }
             self.active.extend(ids.iter().copied());
-            let r = self.tree(left, right, root, out);
+            let r = self.tree(left, right, [ma.is_some(), mb.is_some()], root, out);
             for id in ids {
                 self.active.remove(&id);
             }
             return r;
         }
-        if !root {
-            use std::os::unix::fs::FileTypeExt;
-            let kind = |m: Option<&fs::Metadata>| {
-                let Some(t) = m.map(fs::Metadata::file_type) else {
-                    return "absent";
-                };
-                if t.is_fifo() {
-                    "a fifo"
-                } else if t.is_socket() {
-                    "a socket"
-                } else if t.is_char_device() {
-                    "a character special file"
-                } else if t.is_block_device() {
-                    "a block special file"
-                } else if m.is_some_and(|m| m.is_file() && m.len() == 0) {
-                    "a regular empty file"
-                } else {
-                    "a regular file"
-                }
-            };
-            if [&ma, &mb]
-                .into_iter()
-                .flatten()
-                .any(|m| !m.is_file() && !m.is_symlink())
-            {
-                emit(
-                    out,
-                    &[
-                        b"File ",
-                        a,
-                        b" is ",
-                        kind(ma.as_ref()).as_bytes(),
-                        b" while file ",
-                        b,
-                        b" is ",
-                        kind(mb.as_ref()).as_bytes(),
-                        b"\n",
-                    ],
-                )?;
-                return Ok(1);
+        // An empty file cannot stand for a link.
+        for (m, other, path) in [(&ma, &mb, left), (&mb, &ma, right)] {
+            if m.is_none() && link(other) && path != Path::new("-") {
+                return Err(file_error(path, io::ErrorKind::NotFound.into()));
             }
         }
-        let open =
-            |name: &Path, m: Option<&fs::Metadata>, left: bool| -> Result<Box<dyn BufRead>> {
-                if m.is_some_and(|m| m.is_symlink()) {
-                    return fs::read_link(name)
-                        .map(|v| {
-                            Box::new(io::Cursor::new(v.as_os_str().as_encoded_bytes().to_vec()))
-                                as Box<dyn BufRead>
-                        })
-                        .map_err(|e| e.to_string().into_bytes());
-                }
-                if m.is_none()
-                    && name != Path::new("-")
-                    && !name.is_symlink()
-                    && (self.has("new-file") || left && self.has("unidirectional-new-file"))
-                    && matches!(meta(name),Err(e) if e.kind()==io::ErrorKind::NotFound)
-                {
-                    return Ok(Box::new(io::empty()));
-                }
-                bu_io::input(name.as_os_str()).map_err(|e| file_error(name, e))
-            };
-        let brief = self.has("brief");
+        let open = |name: &Path, m: Option<&fs::Metadata>| -> Result<Box<dyn BufRead>> {
+            if m.is_some_and(|m| m.is_symlink()) {
+                return fs::read_link(name)
+                    .map(|v| {
+                        Box::new(io::Cursor::new(v.as_os_str().as_encoded_bytes().to_vec()))
+                            as Box<dyn BufRead>
+                    })
+                    .map_err(|e| e.to_string().into_bytes());
+            }
+            if m.is_none() && name != Path::new("-") {
+                return Ok(Box::new(io::empty()));
+            }
+            bu_io::input(name.as_os_str()).map_err(|e| file_error(name, e))
+        };
         let exact = !self.p.options.iter().any(|o| {
             matches!(
                 o.name,
@@ -469,11 +597,7 @@ impl Job<'_> {
                     | "ignore-trailing-space"
             )
         });
-        let forward = matches!(self.format, Format::ForwardEd) && !brief;
-        let common_output = !brief
-            && (matches!(self.format, Format::SideBySide(_))
-                || self.has("ifdef")
-                || self.p.options.iter().any(|o| o.name.ends_with("-format")));
+        let script = matches!(self.format, Format::Ed | Format::ForwardEd) && !brief;
         let report = |out: &mut dyn Write, different: bool| -> Result<u8> {
             if different {
                 let prefix = if ma.as_ref().is_some_and(fs::Metadata::is_symlink)
@@ -494,15 +618,24 @@ impl Job<'_> {
             }
             Ok(different.into())
         };
-        let mut first = open(left, ma.as_ref(), true)?;
+        let first = open(left, ma.as_ref());
         if left == right && !common_output {
+            first?;
             return report(out, false);
         }
-        let mut second = if left == right {
-            None
-        } else {
-            Some(open(right, mb.as_ref(), false)?)
-        };
+        let mut second = None;
+        if left != right && !same {
+            match open(right, mb.as_ref()) {
+                Ok(file) => second = Some(file),
+                Err(e) => {
+                    if let Err(e) = first {
+                        report_error(&e);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        let mut first = first?;
         let err = |e: io::Error| e.to_string().into_bytes();
         let mut x = vec![];
         let mut y = vec![];
@@ -520,7 +653,7 @@ impl Job<'_> {
             }
             // Only regular files can be read again if a long common prefix ends.
             if !common_output
-                && !forward
+                && !script
                 && x == y
                 && left != Path::new("-")
                 && right != Path::new("-")
@@ -530,8 +663,8 @@ impl Job<'_> {
                 if !differ(&mut first, other).map_err(err)? {
                     return report(out, false);
                 }
-                first = open(left, ma.as_ref(), true)?;
-                *other = open(right, mb.as_ref(), false)?;
+                first = open(left, ma.as_ref())?;
+                *other = open(right, mb.as_ref())?;
                 x.clear();
                 y.clear();
             }
@@ -544,9 +677,9 @@ impl Job<'_> {
             }
             y.clone_from(&x);
         }
-        // Forward scripts compare complete lines, but report each missing newline.
+        // Scripts compare complete lines, but report each missing newline.
         let mut incomplete = false;
-        if forward {
+        if script {
             for (path, data) in [(left, &mut x), (right, &mut y)] {
                 if !data.is_empty() && !data.ends_with(b"\n") {
                     let mut stderr = io::stderr().lock();
@@ -562,8 +695,12 @@ impl Job<'_> {
                 }
             }
         }
-        if !common_output && x == y && !incomplete {
-            return report(out, false);
+        if !common_output && x == y {
+            return if incomplete {
+                Ok(2)
+            } else {
+                report(out, false)
+            };
         }
         let ignored = |s: &[u8]| {
             self.ignore
@@ -587,11 +724,11 @@ impl Job<'_> {
                 } else {
                     bu_diff::Space::Exact
                 },
-                // The captured diffutils 3.8 -EZ combination uses -Z's comparison.
+                // The captured -EZ combination uses -Z's comparison.
                 tab_width: (self.has("ignore-tab-expansion") && !self.has("ignore-trailing-space"))
                     .then_some(self.tab),
                 trim_end: self.has("ignore-trailing-space"),
-                horizon: self.val("horizon-lines").and_then(|s| s.parse().ok()),
+                horizon: self.raw("horizon-lines").and_then(count),
             },
         );
         let different = d.different();
@@ -599,11 +736,14 @@ impl Job<'_> {
             return report(out, different);
         }
         {
-            let mut bytes = self.render(&d, left, right)?;
+            let mut bytes = self.render(&d, left, right);
             if self.has("paginate") {
                 bytes = self.paginate(&bytes, a, b)?;
             }
-            if !root && !self.has("paginate") && !bytes.is_empty() {
+            // Two columns are announced even where they are empty.
+            let columns =
+                matches!(self.format, Format::SideBySide(_)) && !self.has("suppress-common-lines");
+            if !root && !self.has("paginate") && (columns || !bytes.is_empty()) {
                 let mut labels = self
                     .p
                     .options
@@ -621,7 +761,15 @@ impl Job<'_> {
         }
         Ok(if incomplete { 2 } else { different.into() })
     }
-    fn tree(&mut self, a: &Path, b: &Path, root: bool, out: &mut impl Write) -> Result<u8> {
+    /// Compare two directories, one of which may not be there.
+    fn tree(
+        &mut self,
+        a: &Path,
+        b: &Path,
+        there: [bool; 2],
+        root: bool,
+        out: &mut impl Write,
+    ) -> Result<u8> {
         let mut entries = BTreeMap::<OsString, [Option<OsString>; 2]>::new();
         let fold = self
             .p
@@ -630,16 +778,17 @@ impl Job<'_> {
             .rev()
             .find(|o| o.name.ends_with("ignore-file-name-case"))
             .is_some_and(|o| o.name == "ignore-file-name-case");
-        for (i, dir) in [a, b].into_iter().enumerate() {
-            let list = match fs::read_dir(dir) {
-                Ok(l) => l,
-                Err(e)
-                    if (!root || self.has("new-file")) && e.kind() == io::ErrorKind::NotFound =>
-                {
-                    continue
-                }
-                Err(e) => return Err(file_error(dir, e)),
-            };
+        let mut lists = Vec::new();
+        for (i, dir) in [a, b].into_iter().enumerate().filter(|(i, _)| there[*i]) {
+            match fs::read_dir(dir) {
+                Ok(list) => lists.push((i, list)),
+                Err(e) => report_error(&file_error(dir, e)),
+            }
+        }
+        if lists.len() < there.iter().filter(|there| **there).count() {
+            return Ok(2);
+        }
+        for (i, list) in lists {
             for item in list {
                 let name = item.map_err(|e| e.to_string())?.file_name();
                 if self.exclude.iter().any(|p| bu_walk::matches(p, &name))
@@ -666,11 +815,22 @@ impl Job<'_> {
             let dir = if l.is_some() { a } else { b };
             let assume_empty =
                 self.has("new-file") || l.is_none() && self.has("unidirectional-new-file");
-            if (l.is_none() || r.is_none())
-                && (!assume_empty
-                    || fs::symlink_metadata(dir.join(name))
-                        .is_ok_and(|m| !m.is_file() && !m.is_dir() && !m.is_symlink()))
-            {
+            let mut only = false;
+            if l.is_none() || r.is_none() {
+                only = !assume_empty;
+                if assume_empty {
+                    let path = dir.join(name);
+                    match self.metadata(&path) {
+                        Ok(m) => only = special(&m),
+                        Err(e) => {
+                            report_error(&file_error(&path, e));
+                            status = 2;
+                            continue;
+                        }
+                    }
+                }
+            }
+            if only {
                 out.write_all(
                     &[
                         b"Only in ".as_slice(),
@@ -687,7 +847,7 @@ impl Job<'_> {
             }
             let left = Path::new(a).join(l.as_ref().unwrap_or(name));
             let right = Path::new(b).join(r.as_ref().unwrap_or(name));
-            match self.compare(&left, &right, false, out) {
+            match self.compare(&left, &right, Some([l.is_some(), r.is_some()]), out) {
                 Ok(n) => status = status.max(n),
                 Err(e) => {
                     report_error(&e);

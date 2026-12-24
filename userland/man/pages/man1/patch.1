@@ -28,7 +28,7 @@ Without this option, patch refuses a link.
 .TP
 .B \-\-read\-only=ACTION
 Handle a file that you may not write. ACTION is ignore, warn (the default),
-or fail.
+or fail. With \-o it does not matter, because the file is only read.
 .SS Applying changes
 .TP
 .B \-R, \-N
@@ -86,7 +86,7 @@ rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
 Redirect the result or the rejected changes, or remove empty files. A FILE of
 \- means standard output, and with \-r it discards the rejects. A FILE that you
 may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
-changed then.
+changed then. A result in a new file is readable by you alone.
 .TP
 .B \-\-reject\-format=FORMAT
 Write rejects as context or unified text. The default is the format of the
@@ -117,11 +117,10 @@ ends its file without a newline keeps the marker that says so.
 .PP
 With \-o, a file that is there already stays as it is when patch read no file to
 write in its place, or when it is itself a file whose patch was refused. The exit
-status is then 1. GNU patch 2.7.6 leaves the file empty, and returns 0 when a change
-of the mode alone names a file that is not there.
+status is then 1. GNU patch 2.8 leaves the file empty.
 .PP
 A file that takes nothing from its patch keeps its mode, also when \-\-merge marks
-every hunk as a conflict. GNU patch 2.7.6 sets the mode that the patch gives, which
+every hunk as a conflict. GNU patch 2.8 sets the mode that the patch gives, which
 can let others read a private file.
 .SH EXAMPLE
 .EX

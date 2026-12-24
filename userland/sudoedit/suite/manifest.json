@@ -1,0 +1,343 @@
+{
+  "format": 1,
+  "program": "sudoedit",
+  "binary": "sudoedit",
+  "cases": [
+    {
+      "id": "edit",
+      "argv": [
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "editor-with-option",
+      "argv": [
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "VISUAL": "sh edit -x",
+        "EDITOR": "sh fail"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "sudo-editor-first",
+      "argv": [
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "SUDO_EDITOR": "sh edit",
+        "VISUAL": "sh fail"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "two-files",
+      "argv": [
+        "file",
+        "other"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file",
+        "other"
+      ]
+    },
+    {
+      "id": "new-file",
+      "argv": [
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "new"
+      ]
+    },
+    {
+      "id": "unchanged",
+      "argv": [
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh keep"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "directory",
+      "argv": [
+        "dir",
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "missing-parent",
+      "argv": [
+        "none/new"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      }
+    },
+    {
+      "id": "link",
+      "argv": [
+        "link"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file",
+        "link"
+      ]
+    },
+    {
+      "id": "editor-fails",
+      "argv": [
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh fail"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "not-the-target",
+      "argv": [
+        "-u",
+        "nobody",
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "group",
+      "argv": [
+        "-g",
+        "adm",
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "no-question",
+      "argv": [
+        "-n",
+        "-k",
+        "-S",
+        "-B",
+        "-p",
+        "?",
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "refuses-close-from",
+      "argv": [
+        "-C",
+        "5",
+        "file"
+      ],
+      "source": "gnu",
+      "fixture": "edit",
+      "env": {
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file"
+      ]
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "version",
+      "argv": [
+        "-V"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "unknown-option",
+      "argv": [
+        "--bad"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "no-file",
+      "argv": [],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "no-list",
+      "argv": [
+        "-l",
+        "file"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "one-user-only",
+      "argv": [
+        "-u",
+        "a",
+        "-u",
+        "b",
+        "file"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "refuses-askpass",
+      "argv": [
+        "-A",
+        "file"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "refuses-chdir",
+      "argv": [
+        "-D",
+        "/",
+        "file"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "refuses-chroot",
+      "argv": [
+        "-R",
+        "/",
+        "file"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "refuses-timeout",
+      "argv": [
+        "-T",
+        "5",
+        "file"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    }
+  ],
+  "provenance": "sudoedit(8) and sudoers(5). The gnu cases run as root and come from the reference through bcapture. The manual cases are its own help, usage errors, and the options that it refuses. sudo/tests/policy.py covers the rules, the checks of other callers, and what signals do."
+}

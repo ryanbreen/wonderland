@@ -1,0 +1,7 @@
+Archive:  z.zip
+   creating: dest/d/
+    linking: dest/d/link             -> file  extracting: dest/file               
+    linking: dest/good               -> file 
+finishing deferred symbolic links:
+  dest/d/link            -> file
+  dest/good              -> file

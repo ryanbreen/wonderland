@@ -14,8 +14,9 @@ use Value::*;
 enum Size {
     None,
     Fixed(usize),
-    /// An argument, by its position or the next one.
-    Arg(Option<usize>),
+    /// An argument, by its position or the next one, and where the format
+    /// asks for it.
+    Arg(Option<usize>, usize),
 }
 
 #[derive(Debug)]
@@ -25,6 +26,8 @@ struct Spec {
     precision: Size,
     position: Option<usize>,
     kind: u8,
+    /// Where KIND stands in the format.
+    at: usize,
 }
 
 #[derive(Debug)]
@@ -36,18 +39,25 @@ enum Piece {
 #[derive(Debug, Default)]
 pub(super) struct Format {
     pieces: Vec<Piece>,
+    text: String,
     /// The digits, for %.6g and its like.
     general: Option<usize>,
 }
 
 const LIMIT: usize = 1_000_000;
 
-fn positional(input: &mut &str) -> Res<Option<usize>> {
+/// The position that a `$` ends, which awk's own formats, as opposed to
+/// gawk's, must not have.
+fn positional(input: &mut &str, traditional: bool) -> Res<Option<usize>> {
     let rest = input.trim_start_matches(|c: char| c.is_ascii_digit());
     if let Some(tail) = rest.strip_prefix('$') {
-        let n = input[..input.len() - rest.len()]
-            .parse()
-            .map_err(|_| "invalid positional argument")?;
+        if traditional {
+            return Err("`$' is not permitted in awk formats".into());
+        }
+        let n = match &input[..input.len() - rest.len()] {
+            "" => 0,
+            digits => digits.parse().unwrap_or(usize::MAX),
+        };
         *input = tail;
         Ok(Some(n))
     } else {
@@ -55,10 +65,20 @@ fn positional(input: &mut &str) -> Res<Option<usize>> {
     }
 }
 
-fn size(input: &mut &str) -> Res<Option<Size>> {
+/// Read a size from INPUT, the end of a format of LEN bytes. POSITIONS says
+/// whether a position there is one, and not text.
+fn size(input: &mut &str, len: usize, traditional: bool, positions: bool) -> Res<Option<Size>> {
     if let Some(rest) = input.strip_prefix('*') {
+        let star = len - input.len();
         *input = rest;
-        return Ok(Some(Size::Arg(positional(input)?)));
+        let position = if positions {
+            positional(input, traditional)?
+        } else {
+            None
+        };
+        // The place is the end of the position.
+        let at = position.map_or(star, |_| len - input.len() - 1);
+        return Ok(Some(Size::Arg(position, at)));
     }
     let digits = input.trim_start_matches(|c: char| c.is_ascii_digit());
     let n = &input[..input.len() - digits.len()];
@@ -73,7 +93,7 @@ fn size(input: &mut &str) -> Res<Option<Size>> {
 }
 
 impl Format {
-    pub(super) fn new(fmt: &[u8]) -> Res<Self> {
+    pub(super) fn new(fmt: &[u8], traditional: bool) -> Res<Self> {
         let mut pieces = Vec::new();
         let mut text = Vec::new();
         let fmt = syntax(fmt);
@@ -86,14 +106,15 @@ impl Format {
                 input = rest;
                 continue;
             }
-            let position = positional(&mut input)?;
+            let position = positional(&mut input, traditional)?;
             let tail = input.trim_start_matches([' ', '-', '+', '0', '#', '\'']);
             let flags = input[..input.len() - tail.len()].to_owned();
             input = tail;
-            let width = size(&mut input)?.unwrap_or(Size::None);
+            let len = fmt.len();
+            let width = size(&mut input, len, traditional, true)?.unwrap_or(Size::None);
             let precision = if let Some(rest) = input.strip_prefix('.') {
                 input = rest;
-                size(&mut input)?.unwrap_or(Size::Fixed(0))
+                size(&mut input, len, traditional, !traditional)?.unwrap_or(Size::Fixed(0))
             } else {
                 Size::None
             };
@@ -104,6 +125,7 @@ impl Format {
                     input = &input[1..];
                 }
                 Some(kind) if b"diouxXfFeEgGaAcs".contains(&kind) => {
+                    let at = fmt.len() - input.len();
                     input = &input[1..];
                     if !text.is_empty() {
                         pieces.push(Piece::Text(std::mem::take(&mut text)));
@@ -114,6 +136,7 @@ impl Format {
                         precision,
                         position,
                         kind,
+                        at,
                     }));
                 }
                 // Unknown and incomplete directives are literal text. Leave
@@ -135,14 +158,69 @@ impl Format {
                 precision: Size::Fixed(digits),
                 position: None,
                 kind: b'g',
+                ..
             })] if flags.is_empty() && *digits < 100 => Some(*digits),
             _ => None,
         };
-        Ok(Self { pieces, general })
+        // Every value is asked for by its position, or none is.
+        let (mut numbered, mut ordered) = (false, false);
+        for piece in &pieces {
+            if let Piece::Spec(spec) = piece {
+                numbered |= spec.position.is_some();
+                let sizes = [&spec.width, &spec.precision];
+                ordered |= spec.position.is_none()
+                    || sizes.iter().any(|size| matches!(size, Size::Arg(None, _)));
+            }
+        }
+        if numbered && ordered {
+            return Err("must use `count$' on all formats or none".into());
+        }
+        let text = fmt;
+        Ok(Self {
+            pieces,
+            text,
+            general,
+        })
+    }
+    /// The value at POSITION, or the next one, is missing at AT.
+    #[cold]
+    fn missing(&self, position: Option<usize>, supplied: usize, at: usize) -> String {
+        match position {
+            Some(0) => "argument index with `$' must be > 0".into(),
+            Some(i) if i > supplied => {
+                format!("argument index {i} greater than total number of supplied arguments")
+            }
+            _ => format!(
+                "not enough arguments to satisfy format string\n\t`{}'\n\t{:2$}^ ran out for this one",
+                String::from_utf8_lossy(&raw(&self.text)),
+                "",
+                raw(&self.text[..at]).len()
+            ),
+        }
     }
 }
 
-/// Add TEXT, whose first SIGN bytes stay in front of padding with zeros.
+/// The bytes of character N, in the form of RFC 2279, whose numbers have 31 bits.
+/// Another number, or half of a surrogate pair, is one byte.
+fn character(n: u32, out: &mut [u8; 6]) -> &[u8] {
+    let len = match n {
+        0..=0x7f | 0xd800..=0xdfff | 0x8000_0000.. => {
+            out[0] = n as u8;
+            return &out[..1];
+        }
+        ..=0x7ff => 2,
+        ..=0xffff => 3,
+        ..=0x1f_ffff => 4,
+        ..=0x3ff_ffff => 5,
+        _ => 6,
+    };
+    for (i, byte) in out[..len].iter_mut().rev().enumerate() {
+        *byte = 0x80 | (n >> (6 * i)) as u8 & 0x3f;
+    }
+    out[0] = !(0xff_u8 >> len) | (n >> (6 * (len - 1))) as u8;
+    &out[..len]
+}
+/// Add TEXT, whose sign stays in front of padding with zeros.
 fn pad(out: &mut Vec<u8>, text: &[u8], count: usize, width: usize, flags: Pad) {
     let n = width.saturating_sub(count);
     match flags {
@@ -180,7 +258,7 @@ impl Vm {
         let format = match self.formats.get(fmt) {
             Some(format) => format.clone(),
             None => {
-                let format = Rc::new(Format::new(fmt)?);
+                let format = Rc::new(Format::new(fmt, self.cfg.traditional)?);
                 if self.formats.len() >= 1000 {
                     self.formats.clear();
                 }
@@ -221,9 +299,7 @@ impl Vm {
                 index += 1;
                 index
             });
-            i.checked_sub(1)
-                .and_then(|i| args.get(i))
-                .ok_or("not enough arguments to satisfy format string")
+            i.checked_sub(1).and_then(|i| args.get(i))
         };
         for piece in &format.pieces {
             let spec = match piece {
@@ -238,7 +314,11 @@ impl Vm {
                 Ok(match size {
                     Size::None => None,
                     Size::Fixed(n) => Some(*n as i64),
-                    Size::Arg(pos) => Some(get(*pos)?.num() as i64),
+                    Size::Arg(Some(0), _) => None,
+                    Size::Arg(pos, at) => match get(*pos) {
+                        Some(v) => Some(v.num() as i64),
+                        None => return Err(format.missing(None, args.len(), *at).into()),
+                    },
                 })
             };
             let width = size(&spec.width)?.unwrap_or(0);
@@ -250,7 +330,8 @@ impl Vm {
             if width > LIMIT || precision.is_some_and(|n| n > LIMIT) {
                 return Err("format width too large".into());
             }
-            let v = get(spec.position)?;
+            let v = get(spec.position)
+                .ok_or_else(|| format.missing(spec.position, args.len(), spec.at))?;
             match spec.kind {
                 b's' | b'c' => {
                     self.format_text(out, spec, v, width, precision, left, plain)?;
@@ -275,16 +356,16 @@ impl Vm {
         let side = if left { Pad::Right } else { Pad::Left };
         if spec.kind == b'c' {
             if let Some(n) = v.numeric() {
-                let n = n as i64 as u32;
-                let mut one = [0; 4];
-                let text = match char::from_u32(n) {
-                    Some(c) if !self.cfg.bytes => c.encode_utf8(&mut one).as_bytes(),
-                    _ => {
-                        one[0] = n as u8;
-                        &one[..1]
-                    }
+                let n = n as u64 as u32;
+                let mut one = [0; 6];
+                let text = if self.cfg.bytes {
+                    one[0] = n as u8;
+                    &one[..1]
+                } else {
+                    character(n, &mut one)
                 };
-                pad(out, text, 1, width, side);
+                // The width counts the bytes of a character that a number names.
+                pad(out, text, text.len(), width, side);
                 return Ok(());
             }
         }
@@ -342,10 +423,26 @@ impl Vm {
             pad(out, text.as_bytes(), text.len(), width, side);
             return Ok(());
         }
-        let n = self.number(v);
+        let n = v.num();
         if !n.is_finite() && (exact.is_none() || matches!(kind, b'a' | b'A')) {
-            // The width is for digits.
-            out.extend_from_slice(&number(n));
+            let mut text = number(n).to_vec();
+            if kind.is_ascii_uppercase() && !(self.cfg.posix && kind == b'X') {
+                text.make_ascii_uppercase();
+            }
+            if self.cfg.posix {
+                // As printf(3) writes them.
+                let text = text.strip_prefix(b"+").unwrap_or(&text);
+                let mut signed = Vec::new();
+                if !n.is_sign_negative() {
+                    signed.extend(sign);
+                }
+                signed.extend_from_slice(text);
+                let side = if left { Pad::Right } else { Pad::Left };
+                pad(out, &signed, signed.len(), width, side);
+            } else {
+                // The width is for digits.
+                out.extend_from_slice(&text);
+            }
             return Ok(());
         }
         let mut text = Vec::new();

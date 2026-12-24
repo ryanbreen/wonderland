@@ -702,7 +702,7 @@ fn a_scanner_agrees_with_the_regular_expression() {
         r"\y(a|b)",
         r"(a|c)*\>.",
     ] {
-        for policy in [WordEdges::Gawk, WordEdges::Sed, WordEdges::Grep] {
+        for policy in [WordEdges::GawkBytes, WordEdges::Sed, WordEdges::Grep] {
             let options = super::Options {
                 word_edges: policy,
                 ..Default::default()

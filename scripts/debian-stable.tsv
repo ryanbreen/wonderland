@@ -90,8 +90,8 @@ package	GNU sed	sed	4.9-2+deb13u1	sed
 package	Sendmail	sendmail-bin	8.18.1-6+b1	
 package	GNU Sharutils	sharutils	1:4.15.2-12	shar unshar uudecode uuencode
 package	socat	socat	1.8.0.3-1+deb13u1	socat
-package	sudo	sudo	1.9.16p2-3+deb13u9	sudo visudo
-package	sudo	sudo-ldap	1.9.16p2-3+deb13u9	sudo visudo
+package	sudo	sudo	1.9.16p2-3+deb13u9	sudo sudoedit visudo
+package	sudo	sudo-ldap	1.9.16p2-3+deb13u9	sudo sudoedit visudo
 package	sysstat	sysstat	12.7.5-2+b2	iostat mpstat pidstat sadf sar
 package	sysvinit	sysvinit-core	3.14-4	halt poweroff reboot runlevel shutdown telinit
 package	sysvinit	sysvinit-utils	3.14-4	killall5 pidof

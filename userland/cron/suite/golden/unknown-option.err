@@ -1,0 +1,3 @@
+{prog}: invalid option -- 'Z'
+Usage: cron [-n|-f] [-iP] [--spool DIR --once]
+Run personal schedules. -n and -f stay attached, -i selects polling, and -P inherits PATH.

@@ -350,7 +350,7 @@ case("unzip", "cve-2025-46394-list-name", "a member name erases its own line in 
 case("unzip", "cve-2025-46394-extract-name", "a member name and the comment erase lines during extraction",
      ["a.zip", "-d", "dest"], env=visible({}),
      files={**PEN, b"a.zip": F(Zip().add(HIDING).done(comment=b"c\x1b[2K"))},
-     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"\n",
+     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"  \n",
      tree={**PEN, b"dest/" + HIDING: F()})
 
 # --- gzip family -----------------------------------------------------------
@@ -652,9 +652,10 @@ case("ed", "cve-2017-5357-bad-expression", "a script refuses an expression and s
 case("grep", "cve-2015-1345-short-text", "fixed strings meet input shorter than they are",
      ["-F", "-e", "aaaaaaaaaaaaaaab", "-e", "cab"], stdin=b"aaab\ncaab\nxcab", out=b"xcab\n")
 case("awk", "cve-2021-42378-reused-field", "an expression changes the record while it reads a field", ["{ $0 = $1 = $2 $(NF = 1); print }"],
-     stdin=b"a b c\n", out=b"ba\n")
+     stdin=b"a b c\n", out=b"ba\n", source="gnu")
 case("gawk", "cve-2023-4156-argument-number", "a format names an argument that does not exist",
-     ['BEGIN { printf "%9$s%1$s\\n", "a" }'], out=b"", err=b"{prog}: cmd. line:1: fatal: not enough arguments to satisfy format string\n", status=2)
+     ['BEGIN { printf "%9$s%1$s\\n", "a" }'],
+     err=b"{prog}: cmd. line:1: fatal: argument index 9 greater than total number of supplied arguments\n", status=2, source="gnu")
 DB = b"\0LOCATE02\0\0LOCATE02\0"
 case("locate", "cve-2007-2452-old-format", "a database in the old format holds a long name",
      ["-d", "db", "a"], files={b"db": F(bytes(range(32, 127)) * 3 + b"\x1e" + b"a" * 3000)},

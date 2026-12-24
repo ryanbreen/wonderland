@@ -1,1 +1,1 @@
-{prog}: expected time format ctime or iso
+{prog}: invalid time-format argument: unknown

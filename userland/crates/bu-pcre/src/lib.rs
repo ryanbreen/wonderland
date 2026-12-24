@@ -1,12 +1,12 @@
 //! UTF-8 pattern matching for grep -P. Syntax follows pcre2pattern and
-//! pcre2syntax, with grep's ASCII \d and Unicode word boundaries.
+//! pcre2syntax. The classes and word boundaries know ASCII alone.
 //! Match offsets are bytes. Reuse a compiled pattern across records.
 #![forbid(unsafe_code)]
 use bu_bytes::ByteSlice;
 use std::{fmt, ops::Range};
 
-mod categories;
 mod class;
+mod folds;
 mod parse;
 mod run;
 
@@ -28,15 +28,6 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 type Result<T> = std::result::Result<T, Error>;
-#[derive(Clone, Copy)]
-enum Category {
-    L,
-    N,
-    Digit,
-    Mark,
-    Connector,
-    Punct,
-}
 #[derive(Clone, Copy, Default)]
 struct Flags {
     i: bool,

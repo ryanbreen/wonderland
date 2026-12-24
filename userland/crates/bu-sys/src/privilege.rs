@@ -6,9 +6,14 @@
 //! `SYS_*` bindings. A host without a call answers ENOSYS.
 use crate::calls::{call, number, shared};
 use std::{
+    ffi::{CStr, CString, OsStr, OsString},
     fs::File,
     io,
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{ffi::OsStrExt, process::CommandExt},
+    },
+    process::Command,
 };
 
 const PR_SET_PDEATHSIG: usize = 1;
@@ -211,6 +216,149 @@ pub fn filter_system_calls(program: &[Instruction]) -> io::Result<()> {
     }
 }
 
+/// A filter that lets one execve(2) call through and fails every other one with
+/// EACCES. That call has `key` behind the three arguments that execve reads.
+/// The program it starts has other registers and other memory, so the key is
+/// gone.
+fn one_exec(key: [u32; 6]) -> Vec<Instruction> {
+    // bpf(4): load a word of struct seccomp_data, compare, and return.
+    let load = |value| Instruction {
+        code: 0x20,
+        jump_true: 0,
+        jump_false: 0,
+        value,
+    };
+    let equal = |value, jump_true, jump_false| Instruction {
+        code: 0x15,
+        jump_true,
+        jump_false,
+        value,
+    };
+    let answer = |value| Instruction {
+        code: 0x06,
+        jump_true: 0,
+        jump_false: 0,
+        value,
+    };
+    // seccomp(2): SECCOMP_RET_ALLOW, and SECCOMP_RET_ERRNO with EACCES.
+    let allow = answer(0x7fff_0000);
+    let deny = answer(0x0005_0000 | 13);
+    const NUMBER: u32 = 0;
+    const ARCHITECTURE: u32 = 4;
+    const FOURTH_ARGUMENT: u32 = 40;
+    // The architecture of 64-bit programs, that of 32-bit programs with the
+    // number of their execveat, and execve and execveat of the x32 programs.
+    // The numbers are those of the rust-lang libc crate.
+    let (own, narrow, narrow_at, x32): (u32, u32, u32, &[u32]) = if cfg!(target_arch = "x86_64") {
+        (
+            0xc000_003e,
+            0x4000_0003,
+            358,
+            &[0x4000_0000 | 520, 0x4000_0000 | 545],
+        )
+    } else {
+        (0xc000_00b7, 0x4000_0028, 387, &[])
+    };
+    const NARROW_EXECVE: u32 = 11;
+    let mut program = vec![
+        load(ARCHITECTURE),
+        // Over the six instructions for 32-bit programs.
+        equal(narrow, 0, 6),
+        load(NUMBER),
+        equal(NARROW_EXECVE, 0, 1),
+        deny,
+        equal(narrow_at, 0, 1),
+        deny,
+        allow,
+        equal(own, 1, 0),
+        deny,
+        load(NUMBER),
+    ];
+    for &number in [number::EXECVEAT as u32].iter().chain(x32) {
+        program.extend([equal(number, 0, 1), deny]);
+    }
+    program.extend([equal(number::EXECVE as u32, 1, 0), allow]);
+    for (at, word) in (FOURTH_ARGUMENT..).step_by(4).zip(key) {
+        program.extend([load(at), equal(word, 1, 0), deny]);
+    }
+    program.push(allow);
+    program
+}
+
+/// Replace the process with a program that cannot run another one, and
+/// neither can its children. A file that the system takes for no program goes
+/// to /bin/sh, as in execvp(3). `command` says what else to set up first, such
+/// as the standard streams; its own program does not run. This returns only on
+/// failure.
+pub fn exec_alone(
+    mut command: Command,
+    path: &OsStr,
+    words: &[&OsStr],
+    environment: &[(OsString, OsString)],
+) -> io::Error {
+    let strings = |list: Vec<Vec<u8>>| {
+        list.into_iter()
+            .map(CString::new)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let variables = environment
+        .iter()
+        .map(|(name, value)| [name.as_bytes(), b"=", value.as_bytes()].concat());
+    let path = CString::new(path.as_bytes());
+    let args = strings(words.iter().map(|word| word.as_bytes().to_vec()).collect());
+    let (Ok(path), Ok(args), Ok(environment)) = (path, args, strings(variables.collect())) else {
+        return io::ErrorKind::InvalidInput.into();
+    };
+    let shell = [c"sh".into(), path.clone()];
+    let start = move || {
+        let mut key = [0u32; 6];
+        let mut bytes = [0u8; 24];
+        crate::random_bytes(&mut bytes)?;
+        for (word, bytes) in key.iter_mut().zip(bytes.chunks_exact(4)) {
+            *word = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        }
+        set_no_new_privs()
+            .and_then(|()| filter_system_calls(&one_exec(key)))
+            .map_err(|e| {
+                io::Error::other(format!(
+                    "the system cannot keep it from running other commands: {e}"
+                ))
+            })?;
+        let pointers = |list: &[CString]| -> Vec<usize> {
+            list.iter()
+                .map(|text| text.as_ptr() as usize)
+                .chain([0])
+                .collect()
+        };
+        let (args, environment) = (pointers(&args), pointers(&environment));
+        let script = [&pointers(&shell)[..2], args.get(1..).unwrap_or(&[0])].concat();
+        let pair = |at: usize| (u64::from(key[at]) | u64::from(key[at + 1]) << 32) as usize;
+        let run = |path: &CStr, args: &[usize]| {
+            let call_args = [
+                path.as_ptr() as usize,
+                args.as_ptr() as usize,
+                environment.as_ptr() as usize,
+                pair(0),
+                pair(2),
+                pair(4),
+            ];
+            // SAFETY: execve(2) only reads the terminated path and two arrays
+            // of pointers to terminated strings that end with a null pointer.
+            // All of them outlive the call. The kernel does not read the other
+            // three arguments as addresses.
+            unsafe { call(number::EXECVE, call_args) }.map(drop)
+        };
+        match run(&path, &args) {
+            Err(e) if e.raw_os_error() == Some(crate::errno::ENOEXEC) => run(c"/bin/sh", &script),
+            result => result,
+        }
+    };
+    // SAFETY: `exec` below calls this in this process and not in a forked
+    // child, so it may allocate. Std cannot pass the key.
+    unsafe { command.pre_exec(start) };
+    command.exec()
+}
+
 /// A landlock(7) ruleset under construction.
 pub struct Ruleset(OwnedFd);
 
@@ -259,6 +407,27 @@ mod tests {
         let instruction = Instruction::from_bytes(bytes);
         assert_eq!((instruction.jump_true, instruction.jump_false), (1, 2));
         assert_eq!(instruction.to_bytes(), bytes);
+    }
+
+    /// The kernel checks a filter when it takes it, so this has one run it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_that_runs_alone_starts_no_other() {
+        use crate::shell::{fork, wait, Fork};
+        let status = |script: &str| {
+            let words = ["sh", "-c", script].map(OsStr::new);
+            match fork().unwrap() {
+                Fork::Child => {
+                    let error =
+                        exec_alone(Command::new("/none"), OsStr::new("/bin/sh"), &words, &[]);
+                    std::process::exit(error.raw_os_error().unwrap_or(99))
+                }
+                Fork::Parent(pid) => wait(pid, true, false).unwrap().unwrap().1.code(),
+            }
+        };
+        assert_eq!(status("exit 7"), Some(7));
+        assert_eq!(status("/bin/true 2>/dev/null; exit $?"), Some(126));
+        assert_eq!(status("(exec /bin/true) 2>/dev/null; exit $?"), Some(126));
     }
 
     /// Reads alone, so the test process keeps its privileges.

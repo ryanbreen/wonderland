@@ -1,0 +1,19 @@
+{prog}: ./parts/bad.cfg:2: option with empty value
+run-parts /etc/network/if-down.d
+ip -6 addr flush dev e1 scope global
+ip link set dev e1 down
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+echo 'No DHCP client software found!' >&2; false
+ip link set dev e1 down
+run-parts /etc/network/if-post-down.d
+
+run-parts /etc/network/if-down.d
+echo 'No DHCPv6 client software found!' >&2; false
+ip link set dev e2 down
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+ip -6 addr flush dev e2 2>/dev/null || true
+ip link set dev e2 down 2>/dev/null || true
+run-parts /etc/network/if-post-down.d
+

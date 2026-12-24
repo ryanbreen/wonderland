@@ -1,0 +1,18 @@
+spool: /var/spool/cron/crontabs
+crontabs:
+  - user: "table"
+    crontab: table
+    system: 0
+    entries:
+      - user: table
+        cmd: "echo "q\" %x "
+        flags: 0x08
+        flagnames: DOW_STAR
+        delay: 0
+        next: 600
+        nextstring: Thu Jan  1 00:10:00 1970
+  - user: "other"
+    crontab: other
+    system: 0
+    entries:
+next: 600

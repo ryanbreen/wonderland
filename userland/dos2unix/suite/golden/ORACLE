@@ -1,10 +1,10 @@
-strip	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-pair	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-force	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-bom	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-raw-argument	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-raw-name	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-raw-input	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-binary-status	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-quiet-missing	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
-pair-report	breenix-p2c-oracle dos2unix	dos2unix 7.4.3 (2022-06-05)
+strip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+pair	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+force	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+bom	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+raw-argument	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+raw-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+raw-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+binary-status	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+quiet-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1
+pair-report	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dos2unix	dos2unix 7.5.2-1+b1

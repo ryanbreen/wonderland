@@ -128,4 +128,23 @@ fn interface_addresses() {
         }
     }
     assert_eq!(bu_sys::interface_addresses().unwrap(), expected);
+    // The same addresses with their masks, whose bits have no gaps.
+    let networks = bu_sys::networks().unwrap();
+    assert!(expected
+        .iter()
+        .all(|own| networks.iter().any(|(address, _)| address == own)));
+    for (address, mask) in networks {
+        let (bits, ones) = match (address, mask) {
+            (IpAddr::V4(_), IpAddr::V4(mask)) => (
+                32,
+                mask.to_bits().leading_ones() + mask.to_bits().trailing_zeros(),
+            ),
+            (IpAddr::V6(_), IpAddr::V6(mask)) => (
+                128,
+                mask.to_bits().leading_ones() + mask.to_bits().trailing_zeros(),
+            ),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(ones.min(bits), bits, "{address} {mask}");
+    }
 }

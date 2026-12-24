@@ -1,0 +1,10 @@
+(standard_in) 1: Break outside a for/while
+(standard_in) 2: Continue outside a for
+(standard_in) 4: Return outside of a function.
+(standard_in) 4: Return outside of a function.
+(standard_in) 5: Break outside a for/while
+Runtime error (func=(main), adr=2): Function f not defined.
+(standard_in) 7: Return expression in a void function.
+(standard_in) 8: variable in both parameter and auto lists
+(standard_in) 9: duplicate auto variable names
+(standard_in) 10: duplicate parameter names

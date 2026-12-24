@@ -1,0 +1,2 @@
+{prog}: conflicting --old-line-format option value 'b'
+{prog}: Try '{prog} --help' for more information.

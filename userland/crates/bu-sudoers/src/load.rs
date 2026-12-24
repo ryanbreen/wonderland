@@ -25,6 +25,8 @@ const DEPTH: usize = 128;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
     pub path: PathBuf,
+    /// The policy itself, to show the line of a mistake.
+    pub text: Vec<u8>,
     /// Found through an `@includedir`.
     pub directory: bool,
 }
@@ -67,6 +69,8 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
                 settings: draft.settings,
                 specs: draft.specs,
                 host: host.to_vec(),
+                networks: Vec::new(),
+                addressed: draft.addressed,
                 unused,
                 files,
             })
@@ -95,6 +99,7 @@ impl Loader<'_> {
         };
         self.files.push(File {
             path: path.to_owned(),
+            text: bytes.clone(),
             directory,
         });
         let mut include = |directive: Directive, draft: &mut Draft| {

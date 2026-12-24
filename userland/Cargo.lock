@@ -734,6 +734,7 @@ dependencies = [
  "stty",
  "su",
  "sudo",
+ "sudoedit",
  "sulogin",
  "sum",
  "swaplabel",
@@ -1489,6 +1490,7 @@ name = "bu-sudoers"
 version = "0.1.0"
 dependencies = [
  "bu-accounts",
+ "bu-sys",
  "bu-walk",
 ]
 
@@ -2036,6 +2038,7 @@ dependencies = [
  "stty",
  "su",
  "sudo",
+ "sudoedit",
  "sulogin",
  "sum",
  "swaplabel",
@@ -2462,6 +2465,7 @@ dependencies = [
 name = "chroot"
 version = "0.1.5"
 dependencies = [
+ "bu-quote",
  "bu-run",
  "bu-sys",
 ]
@@ -2652,6 +2656,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -3831,8 +3836,10 @@ dependencies = [
 name = "ifup"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
  "bu-inet",
  "bu-netcfg",
+ "bu-opt",
  "bu-sys",
  "libbreenix",
 ]
@@ -3907,8 +3914,10 @@ dependencies = [
 name = "ip"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
  "bu-inet",
  "bu-netcfg",
+ "bu-sys",
  "libbreenix",
 ]
 
@@ -6187,7 +6196,15 @@ dependencies = [
  "bu-proc",
  "bu-sudoers",
  "bu-sys",
+ "bu-syslog",
  "bu-time",
+]
+
+[[package]]
+name = "sudoedit"
+version = "0.1.1"
+dependencies = [
+ "sudo",
 ]
 
 [[package]]
@@ -6348,6 +6365,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-initctl",
+ "bu-sys",
 ]
 
 [[package]]

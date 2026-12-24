@@ -45,6 +45,7 @@ unless an output, execution or deletion action is present.
  --help displays this summary and --version prints the version.
 ";
 type Result<T> = std::result::Result<T, String>;
+const DAY: i128 = 86_400_000_000_000;
 struct Plan {
     walk: bu_walk::Options,
     min: usize,
@@ -330,7 +331,8 @@ enum Expr {
     Same(u64, u64),
     Newer(char, Timestamp),
     Age(char, Number, i128, i128),
-    Used(Number),
+    /// The sign of the count, and the time that it stands for.
+    Used(char, i128),
     Prune,
     Quit,
     Delete,
@@ -437,10 +439,19 @@ impl Expr {
             Self::Age(k, n, base, unit) => {
                 stamp(m, *k).is_some_and(|a| n.test((*base - nanos(a)).div_euclid(*unit)))
             }
-            Self::Used(n) => {
-                let diff = i128::from(m.atime()) - i128::from(m.ctime());
-                diff >= 0 && n.test((diff + 86399) / 86400)
-            }
+            // A file that was read as it was changed counts in the first day.
+            &mut Self::Used(sign, time) => match (stamp(m, 'a'), stamp(m, 'c')) {
+                (Some(read), Some(changed)) => {
+                    let used = nanos(read) - nanos(changed);
+                    used >= 0
+                        && match sign {
+                            '+' => used > time,
+                            '-' => used < time,
+                            _ => (time - DAY..time).contains(&used),
+                        }
+                }
+                _ => false,
+            },
             Self::Prune => {
                 s.prune = true;
                 true
@@ -840,8 +851,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                             dir: children.as_ref().ok().map(|(_, dir)| dir.clone()),
                         });
                         stack.push(Step::Leave);
-                        let (mut names, _) = children?;
-                        names.sort_unstable();
+                        // In the order of the file system, as the reference has it.
+                        let (names, _) = children?;
                         stack.extend(names.into_iter().rev().map(|name| Step::Enter(name.into())));
                     } else {
                         ancestors.remove(&id);

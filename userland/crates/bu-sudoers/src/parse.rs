@@ -3,10 +3,14 @@ use super::{
     alias::{Aliases, Kind, Place},
     defaults::{Entry as Settings, Operator, Scope, Setting},
     load::Directive,
-    rules::{Alias, Args, Command, Host, Item, Runas, Spec, What, Who},
+    rules::{Alias, Args, Command, Host, Item, Runas, Spec, Tag, Tags, What, Who},
     Defaults, Error,
 };
-use std::{path::Path, rc::Rc};
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    path::Path,
+    rc::Rc,
+};
 
 type Parsed<T> = Result<T, String>;
 /// Reads the files of an include directive into the same policy.
@@ -19,6 +23,8 @@ pub struct Draft {
     pub specs: Vec<Spec>,
     pub aliases: Aliases,
     pub errors: Vec<Error>,
+    /// Whether a host list has an address.
+    pub addressed: bool,
 }
 
 struct Parser<'a> {
@@ -27,6 +33,8 @@ struct Parser<'a> {
     at: usize,
     /// The alias names of this entry, and where they stand.
     uses: Vec<(Kind, String, usize)>,
+    /// Whether a host list has an address.
+    addressed: bool,
 }
 
 const ALIASES: [(&str, Kind); 5] = [
@@ -36,23 +44,19 @@ const ALIASES: [(&str, Kind); 5] = [
     ("Cmnd_Alias", Kind::Command),
     ("Cmd_Alias", Kind::Command),
 ];
-/// Tags of sudoers(5) that this does not carry out.
-const TAGS: [&str; 14] = [
-    "EXEC",
-    "NOEXEC",
-    "FOLLOW",
-    "NOFOLLOW",
-    "INTERCEPT",
-    "NOINTERCEPT",
-    "LOG_INPUT",
-    "NOLOG_INPUT",
-    "LOG_OUTPUT",
-    "NOLOG_OUTPUT",
-    "MAIL",
-    "NOMAIL",
-    "LOG_SUBCMDS",
-    "NOLOG_SUBCMDS",
-];
+/// Tags that ask for what this does not carry out. Their opposites say what is
+/// so in any case, and are taken.
+const LACKING: [Tag; 3] = [Tag::Intercept, Tag::LogInput, Tag::LogOutput];
+
+/// The tag that a word names, and whether the word turns it on.
+fn tag(word: &str) -> Option<(Tag, bool)> {
+    let named = |&(tag, on, off, _)| match word {
+        _ if word == on => Some((tag, true)),
+        _ if word == off => Some((tag, false)),
+        _ => None,
+    };
+    Tag::ALL.iter().find_map(named)
+}
 
 /// Read the entries of one file. After an error, go on behind the entry, so
 /// that one look shows the other bad lines too. `include` gets each include directive
@@ -63,6 +67,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         bytes,
         at: 0,
         uses: Vec::new(),
+        addressed: false,
     };
     while parser.at < bytes.len() {
         let start = parser.at;
@@ -101,6 +106,36 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
             parser.skip_entry();
         }
     }
+    draft.addressed |= parser.addressed;
+}
+
+/// A mask of 32 or 128 bits, as a number of bits or in the form of an address.
+/// One without any bits is no mask but a slip, or another way to write ALL.
+fn mask(address: IpAddr, text: &str) -> Option<IpAddr> {
+    let bits = text
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| text.parse::<u32>().ok());
+    Some(match (address, bits) {
+        (IpAddr::V4(_), Some(bits)) => {
+            let bits = bits.filter(|bits| (1..=32).contains(bits))?;
+            Ipv4Addr::from(u32::MAX << (32 - bits)).into()
+        }
+        (IpAddr::V6(_), Some(bits)) => {
+            let bits = bits.filter(|bits| (1..=128).contains(bits))?;
+            Ipv6Addr::from(u128::MAX << (128 - bits)).into()
+        }
+        (IpAddr::V4(_), None) => text
+            .parse()
+            .ok()
+            .filter(|mask: &Ipv4Addr| mask.to_bits() != 0)?
+            .into(),
+        (IpAddr::V6(_), None) => text
+            .parse()
+            .ok()
+            .filter(|mask: &Ipv6Addr| mask.to_bits() != 0)?
+            .into(),
+    })
 }
 
 enum Entry {
@@ -505,6 +540,7 @@ impl<'a> Parser<'a> {
                     bytes: &text,
                     at: 0,
                     uses: Vec::new(),
+                    addressed: false,
                 };
                 let who = inner.who_text(kind, group, true)?;
                 if inner.at < text.len() {
@@ -540,9 +576,7 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Some(b'+') => return Err("netgroups are not supported".into()),
             Some(b':') if group => return Err("groups of other databases are not supported".into()),
-            Some(b'%') if plain => {
-                return Err("syntax error: a runas group has no '%'".into())
-            }
+            Some(b'%') if plain => return Err("syntax error: a runas group has no '%'".into()),
             _ => {}
         }
         let name = rest(self)?;
@@ -563,20 +597,12 @@ impl<'a> Parser<'a> {
         if self.peek() == Some(b'+') {
             return Err("netgroups are not supported".into());
         }
-        let quoted = self.next_is(b'"');
-        let name = if quoted {
-            self.quoted()?
-        } else {
-            self.name()?
-        };
-        // Digits and dots, or colons, or a mask.
-        let address = name.iter().all(|b| b.is_ascii_digit() || *b == b'.')
-            || name.contains(&b'/')
-            || name.contains(&b':');
-        if address {
-            self.at = start;
-            return Err("host addresses are not supported".into());
+        if let Some(address) = self.address()? {
+            self.addressed = true;
+            return Ok(address);
         }
+        let quoted = self.next_is(b'"');
+        let name = if quoted { self.quoted()? } else { self.name()? };
         Ok(match &name[..] {
             b"ALL" if !quoted => Host::All,
             _ if !quoted && alias(&name) => Host::Alias(self.alias(Kind::Host, &name, start)),
@@ -584,10 +610,46 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// An IP address, and its mask if it has one. In an IPv6 address the
+    /// colons do not end the host's name.
+    fn address(&mut self) -> Parsed<Option<Host>> {
+        let run = |text: &[u8], takes: fn(u8) -> bool| {
+            let end = text.iter().position(|&b| !takes(b)).unwrap_or(text.len());
+            String::from_utf8_lossy(&text[..end]).into_owned()
+        };
+        let six: fn(u8) -> bool = |b| b.is_ascii_hexdigit() || b == b':' || b == b'.';
+        let four: fn(u8) -> bool = |b| b.is_ascii_alphanumeric() || b"._-/".contains(&b);
+        let rest = &self.bytes[self.at..];
+        let mut text = run(rest, six);
+        if text.bytes().filter(|&b| b == b':').count() > 1 {
+            if let Some(tail) = rest[text.len()..].strip_prefix(b"/") {
+                text = format!("{text}/{}", run(tail, six));
+            }
+        } else {
+            text = run(rest, four);
+            let digits = text.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+            let more = matches!(rest.get(text.len()), Some(b'*' | b'?' | b'[' | b'\\'));
+            if text.is_empty() || more || !(digits || text.contains('/')) {
+                return Ok(None);
+            }
+        }
+        let (address, bits) = match text.split_once('/') {
+            Some((address, bits)) => (address, Some(bits)),
+            None => (&text[..], None),
+        };
+        let wrong = || "the host address is not correct".to_string();
+        let address: IpAddr = address.parse().map_err(|_| wrong())?;
+        let bits = bits
+            .map(|bits| mask(address, bits).ok_or_else(wrong))
+            .transpose()?;
+        self.at += text.len();
+        Ok(Some(Host::Address(address, bits)))
+    }
+
     fn commands(&mut self) -> Parsed<Vec<Command>> {
         let mut commands = Vec::new();
         let mut runas = None;
-        let (mut passwd, mut setenv) = (None, None);
+        let mut tags = Tags::default();
         loop {
             self.blank();
             if self.next_is(b'(') {
@@ -598,24 +660,19 @@ impl<'a> Parser<'a> {
                 let start = self.at;
                 let word = self.word();
                 self.blank();
-                let known = ["PASSWD", "NOPASSWD", "SETENV", "NOSETENV"].contains(&&word[..])
-                    || TAGS.contains(&&word[..])
-                    || word.starts_with("sha");
+                let named = tag(&word);
                 match self.peek() {
                     // An alias can stand before a colon too.
-                    Some(b':') if known => {
-                        match &word[..] {
-                            "PASSWD" => passwd = Some(true),
-                            "NOPASSWD" => passwd = Some(false),
-                            "SETENV" => setenv = Some(true),
-                            "NOSETENV" => setenv = Some(false),
-                            _ => {
-                                self.at = start;
-                                return Err(format!("the tag or digest {word} is not supported"));
-                            }
+                    Some(b':') if named.is_some() || word.starts_with("sha") => match named {
+                        Some((tag, on)) if !(on && LACKING.contains(&tag)) => {
+                            tags.set(tag, on);
+                            self.at += 1;
                         }
-                        self.at += 1;
-                    }
+                        _ => {
+                            self.at = start;
+                            return Err(format!("the tag or digest {word} is not supported"));
+                        }
+                    },
                     Some(b'=') if !word.is_empty() => {
                         self.at = start;
                         return Err(format!("the option {word} is not supported"));
@@ -630,8 +687,7 @@ impl<'a> Parser<'a> {
             let what = self.command(true)?;
             commands.push(Command {
                 runas: runas.clone(),
-                passwd,
-                setenv,
+                tags,
                 negated,
                 what,
             });
@@ -688,9 +744,12 @@ impl<'a> Parser<'a> {
                     start,
                 )));
             }
+            if word == "sudoedit" {
+                return self.edit(arguments);
+            }
             self.at = start;
             return match &word[..] {
-                "sudoedit" | "list" => Err(format!("the command {word} is not supported")),
+                "list" => Err("the command list is not supported".into()),
                 _ if self.peek() == Some(b'^') => {
                     Err("regular expressions are not supported".into())
                 }
@@ -698,10 +757,34 @@ impl<'a> Parser<'a> {
             };
         }
         let path = self.pattern()?;
+        // As in the original, the path of sudoedit is its name.
+        if path.ends_with(b"/sudoedit") {
+            return self.edit(arguments);
+        }
         if !arguments {
             return Ok(What::Path(path, Args::Any));
         }
-        let mut args: Option<Vec<u8>> = None;
+        let args = self.arguments()?;
+        if path.ends_with(b"/") && args.is_some() {
+            return Err("a directory takes no arguments".into());
+        }
+        Ok(What::Path(
+            path,
+            match args {
+                None => Args::Any,
+                Some(args) if args.is_empty() => Args::None,
+                Some(args) => Args::Like(args.join(&b' ')),
+            },
+        ))
+    }
+    /// The files behind `sudoedit`.
+    fn edit(&mut self, arguments: bool) -> Parsed<What> {
+        let files = if arguments { self.arguments()? } else { None };
+        Ok(What::Edit(files))
+    }
+    /// The patterns behind a command. `""` alone stands for no argument.
+    fn arguments(&mut self) -> Parsed<Option<Vec<Vec<u8>>>> {
+        let mut args: Option<Vec<Vec<u8>>> = None;
         // Escaped quotes are an argument.
         let mut quotes = false;
         loop {
@@ -715,23 +798,9 @@ impl<'a> Parser<'a> {
             let start = self.at;
             let word = self.pattern()?;
             quotes = args.is_none() && self.bytes[start..self.at] == *b"\"\"";
-            let args = args.get_or_insert_with(Vec::new);
-            if !args.is_empty() {
-                args.push(b' ');
-            }
-            args.extend(word);
+            args.get_or_insert_with(Vec::new).push(word);
         }
-        if path.ends_with(b"/") && args.is_some() {
-            return Err("a directory takes no arguments".into());
-        }
-        Ok(What::Path(
-            path,
-            match args {
-                None => Args::Any,
-                Some(_) if quotes => Args::None,
-                Some(args) => Args::Like(args),
-            },
-        ))
+        Ok(if quotes { Some(Vec::new()) } else { args })
     }
     /// One word of a command. Only the escapes that this grammar needs end
     /// here. The matcher gets the others.
@@ -741,7 +810,7 @@ impl<'a> Parser<'a> {
         while let Some(byte) = self.peek() {
             match byte {
                 b' ' | b'\t' | b'\n' | b',' | b':' | b'#' => break,
-                b'=' => return Err("syntax error: '=' in a command needs a backslash".into()),
+                b'=' => return Err("'=' in a command needs a backslash".into()),
                 b'\\' => {
                     let byte = self.escaped()?;
                     if !b",:=#\\ \t\"".contains(&byte) {

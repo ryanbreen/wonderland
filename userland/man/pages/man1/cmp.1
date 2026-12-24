@@ -5,8 +5,9 @@ cmp \- locate byte differences between two streams
 .B cmp [OPTION]... FILE1 [FILE2 [SKIP1 [SKIP2]]]
 .SH DESCRIPTION
 Read standard input for a dash or absent second file. Normally report the
-first differing position. Status is zero for equality, one for differences
-and two for an error.
+first differing position. Status is zero for equality, one for differences,
+and two for an error. A file or directory that opens equals
+itself unread.
 .SH OPTIONS
 .TP
 .B \-b, \-c, \-l
@@ -16,9 +17,18 @@ with octal byte values using -l.
 .B \-i N[:M], \-n COUNT
 Skip a common prefix length or different lengths on the two sides. Limit
 the comparison to COUNT bytes.
+No more than the skipped bytes and COUNT bytes are read
+from each side, so the rest of standard input is left for the next command.
+Each number is at most 9223372036854775807.
 .TP
 .B \-s, \-\-quiet, \-\-silent
 Use the exit status alone. Do not combine with a detailed listing.
+A file that cannot be opened is not reported either, but a directory or a
+read error is.
+.SH NOTES
+Two names for one file are equal without a read, when the comparison starts
+at the same place in both. With -s, so are two regular files unequal when their
+sizes differ.
 .SH EXAMPLE
 .EX
 cmp -n 512 first second

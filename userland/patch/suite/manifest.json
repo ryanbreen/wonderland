@@ -86,7 +86,22 @@
         "left"
       ],
       "fixture": "pair",
-      "source": "gnu"
+      "source": "manual"
+    },
+    {
+      "id": "ed-output",
+      "argv": [
+        "-e",
+        "-o",
+        "result",
+        "left"
+      ],
+      "fixture": "pair",
+      "source": "gnu",
+      "tree": [
+        "left",
+        "result"
+      ]
     },
     {
       "id": "forward",

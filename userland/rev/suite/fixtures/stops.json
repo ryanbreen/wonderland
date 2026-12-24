@@ -1,0 +1,4 @@
+{"entries": [
+  {"path": "bad", "kind": "file", "hex": "6f6b0a62ff640a6d6f72650a"},
+  {"path": "good", "kind": "file", "text": "abc\n"}
+]}

@@ -1,26 +1,26 @@
-order	Homebrew ggrep	ggrep (GNU grep) 3.12
-lazy	Homebrew ggrep	ggrep (GNU grep) 3.12
-greedy	Homebrew ggrep	ggrep (GNU grep) 3.12
-commit	Homebrew ggrep	ggrep (GNU grep) 3.12
-repeat	Homebrew ggrep	ggrep (GNU grep) 3.12
-named	Homebrew ggrep	ggrep (GNU grep) 3.12
-classes	Homebrew ggrep	ggrep (GNU grep) 3.12
-ahead	Homebrew ggrep	ggrep (GNU grep) 3.12
-behind	Homebrew ggrep	ggrep (GNU grep) 3.12
-quote	Homebrew ggrep	ggrep (GNU grep) 3.12
-lines	Homebrew ggrep	ggrep (GNU grep) 3.12
-unicode	Homebrew ggrep	ggrep (GNU grep) 3.12
-digits	Homebrew ggrep	ggrep (GNU grep) 3.12
-word-2048	Homebrew ggrep	ggrep (GNU grep) 3.12
-foo-2048	Homebrew ggrep	ggrep (GNU grep) 3.12
-retry-2048	Homebrew ggrep	ggrep (GNU grep) 3.12
-js-2048	Homebrew ggrep	ggrep (GNU grep) 3.12
-base64-2048	Homebrew ggrep	ggrep (GNU grep) 3.12
-word-65536	Homebrew ggrep	ggrep (GNU grep) 3.12
-foo-65536	Homebrew ggrep	ggrep (GNU grep) 3.12
-retry-65536	Homebrew ggrep	ggrep (GNU grep) 3.12
-email-65536	Homebrew ggrep	ggrep (GNU grep) 3.12
-hex-65536	Homebrew ggrep	ggrep (GNU grep) 3.12
-bytes-dot	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-bytes-negated	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-bytes-class	Homebrew ggrep	ggrep (GNU grep) 3.12
+order	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+lazy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+greedy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+commit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+repeat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+named	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+classes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+ahead	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+behind	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+quote	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+unicode	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+digits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+word-2048	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+foo-2048	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+retry-2048	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+js-2048	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+base64-2048	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+word-65536	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+foo-65536	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+retry-65536	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+email-65536	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+hex-65536	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+bytes-dot	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+bytes-negated	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+bytes-class	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1

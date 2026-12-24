@@ -1,0 +1,32 @@
+{prog}: ./parts/bad.cfg:2: option with empty value
+run-parts /etc/network/if-down.d
+ip addr del dev e5 ::1 2>/dev/null
+ip link set dev e5 down 2>/dev/null
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+ip link set dev e5 down
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+poff p
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+avahi-autoipd --kill e5
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+ip addr del dev e5 ::1 2>/dev/null
+ip link set dev e5 down 2>/dev/null
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+ip link set dev e5 down
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+poff p
+run-parts /etc/network/if-post-down.d
+run-parts /etc/network/if-down.d
+avahi-autoipd --kill e5
+run-parts /etc/network/if-post-down.d
+
+run-parts /etc/network/if-down.d
+start-stop-daemon --stop -x /usr/bin/wvdial                       -p /run/wvdial.e6.pid -s 2
+run-parts /etc/network/if-post-down.d
+

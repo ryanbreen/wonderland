@@ -32,13 +32,17 @@ Report the first disorder, check silently or annotate key positions.
 Merge already sorted inputs or send the result to a file.
 .TP
 .B \-S SIZE, \-T DIR, \-\-batch\-size=N
-Set the buffer budget, temporary directory and number of runs per merge.
---compress-program=PROG packs temporary runs.
+Set the buffer budget, temporary directory, and number of runs per merge.
+--compress-program=PROG packs temporary runs. The budget is 8 MiB unless SIZE
+says otherwise. It counts the text and 32 bytes for each record. With less
+memory than that, sort writes temporary runs sooner.
 .TP
 .B \-\-sort=WORD, \-\-check[=MODE]
 Select numeric, general-numeric, human-numeric, month, random or version
 order. Check modes are diagnose-first, quiet and silent.
 .SH LIMITS
+Each record must fit in memory. Otherwise sort stops with status two, before it
+changes the file of -o.
 --parallel=N validates a worker limit. The sort still runs serially. A merge
 reads at most 32 runs at once, however large --batch-size is.
 .SH EXAMPLE

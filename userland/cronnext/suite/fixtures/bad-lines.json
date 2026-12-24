@@ -1,0 +1,3 @@
+{"entries": [
+  {"path": "table", "kind": "file", "text": "99 * * * * x\n5 * * *\nwords\n@never x\n# note\n\n  7 * * * *   spaced  cmd  \n*/1 */1 */1 */1 */1 b\n0-59 0-23 1-31 * 0-7 c\n1 1 * jan * f\n@midnight d\n@annually e\n@weekly w\n@monthly m"}
+]}

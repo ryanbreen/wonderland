@@ -457,7 +457,7 @@ pub fn apply_defined(
     let same = |a: &[u8], b: &[u8]| {
         a == b
             || loose && loose_match(a, b)
-            || fold.get() && {
+            || fold.get() && a.ends_with(b"\n") == b.ends_with(b"\n") && {
                 let cut = |s: &[u8]| bare(s).unwrap_or(content(s).len());
                 a[..cut(a)] == b[..cut(b)]
             }

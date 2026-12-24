@@ -1,0 +1,4 @@
+diff -rN --no-dereference missing/sub/text new/sub/text
+0a1,2
+> 1
+> 2

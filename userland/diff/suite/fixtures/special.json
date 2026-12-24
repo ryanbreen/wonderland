@@ -1,0 +1,14 @@
+{"entries": [
+  {"path": "l", "kind": "directory"},
+  {"path": "r", "kind": "directory"},
+  {"path": "l/both", "kind": "directory"},
+  {"path": "r/both", "kind": "directory"},
+  {"path": "l/one", "kind": "directory"},
+  {"path": "r/one", "kind": "directory"},
+  {"path": "l/both/null", "kind": "symlink", "target": "/dev/null"},
+  {"path": "r/both/null", "kind": "symlink", "target": "/dev/null"},
+  {"path": "l/one/null", "kind": "symlink", "target": "/dev/null"},
+  {"path": "l/one/text", "kind": "file", "text": "text\n"},
+  {"path": "a", "kind": "file", "text": "1\n"},
+  {"path": "b", "kind": "file", "text": "1\n2\n"}
+]}

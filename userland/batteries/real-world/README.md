@@ -6,22 +6,31 @@ requests, and ours may take at most 1.20 times as long.
 
 `results.tsv` is the result, failures included. `python3 run.py compare` makes it again.
 
-## The first result
+## The latest result
 
-Our curl and wget first met these scripts on 2026-12-23, built from `76054170` on main. None of the
-100 passed. In 40 the only difference was the form of the requests: their HTTP version, and the
-names, order, and values of their headers. In 12 a different exit status came back.
+On 2026-12-24, with our programs built from `fd99ddbc` on main, 98 of the 100 scripts gave the same
+result as with the originals, down to each request.
 
-| Scripts | Count | Same in every way | Only the requests' form differs | Exit status differs |
-|---|---|---|---|---|
-| about curl | 35 | 0 | 17 | 3 |
-| about wget | 25 | 0 | 2 | 6 |
-| shared | 40 | 0 | 21 | 3 |
+| Scripts | Count | Same in every way | Same, and within 1.20 | Same, but slower | Same, but too short to time |
+|---|---|---|---|---|---|
+| about curl | 35 | 34 | 4 | 27 | 3 |
+| about wget | 25 | 25 | 18 | 2 | 5 |
+| shared | 40 | 39 | 16 | 21 | 2 |
 
-Of the 88 that were timed, 19 were within 1.20 times the original's time, 62 were slower, and 7 were
-too short to tell. An earlier run of the same day was stopped after about 18 scripts, because the
-replay sent some answers in a form that the original curl refused too. The replay was mended, and
-the run started over.
+The two that differ are faults of our curl. In `ourea-docs-etag` it does not know the encodings br and
+zstd, so it neither asks for them nor reads the recorded answer, which is in br. In
+`php-curl-cookbook-console` its progress meter does not count the bodies of redirects.
+
+The 51 slow scripts, the second of these among them, wait for our curl or wget over TLS. Our curl takes
+longer to load the system's root certificates and check a server's, and both take many times the
+original's processor time to decrypt AES-GCM, which shows in large downloads. The original wget spends much
+of its time waiting, so ours is often done sooner although it uses more processor time: see `cpu ratio`.
+
+The machine was not idle. A script whose spread crossed 1.20 was timed again, up to three times, and its row
+is the last timing, not the best. `daily-crypto-fetch-prices` did not settle: its four ratios were 1.05,
+1.04, 1.33, and 0.94.
+
+In the first run, on 2026-12-23, built from `76054170`, none of the 100 passed.
 
 ## Where a script lives
 
