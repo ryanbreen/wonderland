@@ -441,10 +441,11 @@ struct Key {
 }
 impl Key {
     fn new(opts: &Options, peer: &Peer) -> Self {
-        const OWN: [&str; 7] = [
+        const OWN: [&str; 8] = [
             "cert-status",
             "curves",
             "sigalgs",
+            "tls-earlydata",
             "tls-max",
             "tlsv1",
             "tlsv1.2",
@@ -524,40 +525,85 @@ pub(crate) fn resume(
     opts: &Options,
     peer: &Peer,
     session: Option<Box<Session>>,
+    wire: Wire,
+    info: &mut Report,
+) -> Result<Client<Wire>> {
+    // Until there is an answer, no one vouches for the other end.
+    match peer.side {
+        Side::Server => info.verdicts.0 = 1,
+        Side::Proxy => info.verdicts.1 = 1,
+    }
+    let terms = Terms::read(opts, peer)?;
+    begin(opts, peer, terms, session, None, wire, info)
+}
+/// What the options leave of TLS, and the certificate of the user.
+pub(crate) struct Terms {
+    versions: (Version, Option<Version>),
+    limits: Limits,
+    identity: Option<Identity>,
+}
+impl Terms {
+    pub(crate) fn read(opts: &Options, peer: &Peer) -> Result<Self> {
+        let versions = versions(opts, peer.side)?;
+        let limits = Limits::read(opts, peer.side)?;
+        let identity = match peer.own {
+            true => identity(opts, peer.side, limits.short)?,
+            false => None,
+        };
+        Ok(Self {
+            versions,
+            limits,
+            identity,
+        })
+    }
+}
+/// What goes ahead of the handshake, and what to do once it is out.
+pub(crate) struct Early<'a> {
+    pub(crate) data: &'a [u8],
+    pub(crate) sent: &'a dyn Fn(),
+}
+/// The same with bytes that go ahead of the handshake, if there are any. The
+/// user has seen then what the session is.
+pub(crate) fn begin(
+    opts: &Options,
+    peer: &Peer,
+    terms: Terms,
+    session: Option<Box<Session>>,
+    early: Option<Early>,
     mut wire: Wire,
     info: &mut Report,
 ) -> Result<Client<Wire>> {
     let side = peer.side;
     let anyone = side.has(opts, "insecure");
-    // Until there is an answer, no one vouches for the other end.
-    match side {
-        Side::Server => info.verdicts.0 = 1,
-        Side::Proxy => info.verdicts.1 = 1,
-    }
-    let (oldest, newest) = versions(opts, side)?;
-    let limits = Limits::read(opts, side)?;
-    let identity = if peer.own {
-        identity(opts, side, limits.short)?
-    } else {
-        None
-    };
-    if let Some(session) = &session {
+    let Terms {
+        versions: (oldest, newest),
+        limits,
+        identity,
+    } = terms;
+    if let Some(session) = session.as_ref().filter(|_| early.is_none()) {
         // The reference keeps no protocol for a session of TLS 1.2.
         let name = session.protocol();
         let name = name.filter(|_| session.version() == Version::Tls13);
         let name = String::from_utf8_lossy(name.unwrap_or(b"-"));
         trace::info(&format!("SSL reusing session with ALPN '{name}'"));
     }
-    if !peer.protocols.is_empty() {
+    if !peer.protocols.is_empty() && early.is_none() {
         let offered = peer.protocols.join(&b","[..]);
         let offered = String::from_utf8_lossy(&offered);
         trace::info(&format!("ALPN: curl offers {offered}"));
     }
     let grounds = || {
+        if let Some(early) = &early {
+            let count = early.data.len();
+            trace::info(&format!("SSL sending {count} bytes of early data"));
+        }
         let authorities = match anyone {
             true => None,
             false => authorities(opts, side)?,
         };
+        if let Some(early) = &early {
+            (early.sent)();
+        }
         Ok(Grounds {
             anyone,
             authorities,
@@ -604,7 +650,7 @@ pub(crate) fn resume(
         unnamed: true,
         status,
         session: session.as_deref(),
-        early: None,
+        early: early.as_ref().map(|early| early.data),
         watch: Some(&keeper),
     };
     let client = Client::connect(wire, peer.server.0, &settings);
@@ -638,7 +684,14 @@ pub(crate) fn resume(
             None => LOST,
         },
     })?;
-    shown::agreed(&client, !peer.protocols.is_empty());
+    shown::agreed(&client, !peer.protocols.is_empty(), early.is_some());
+    // The request is made for this protocol.
+    if early.is_some() && client.protocol().unwrap_or(b"http/1.1") != peer.protocols[0] {
+        return Err((
+            35,
+            "the server does not go on with the protocol of the session",
+        ));
+    }
     if !client.resumed() {
         info.certificates = client.certificates().to_vec();
     }
@@ -662,6 +715,9 @@ pub(crate) fn resume(
     let pin = side.get(opts, "pinnedpubkey");
     if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, &client.public_key())) {
         return Err((90, "SSL: public key does not match pinned public key"));
+    }
+    if early.is_some() {
+        shown::early(client.early());
     }
     Ok(client)
 }

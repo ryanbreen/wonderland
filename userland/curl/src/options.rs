@@ -41,6 +41,13 @@ pub(crate) struct Options {
     pub(crate) format: Option<Vec<u8>>,
 }
 impl Options {
+    /// The options alone, for what outlives the step that has them.
+    pub(crate) fn copy(&self) -> Self {
+        Self {
+            list: self.list.clone(),
+            ..Self::default()
+        }
+    }
     /// Whether a switch is on. Its last use counts.
     pub(crate) fn has(&self, key: &str) -> bool {
         self.find(key).is_some_and(|given| given.on)

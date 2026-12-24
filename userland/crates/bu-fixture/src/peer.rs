@@ -136,6 +136,9 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
             | "certificate" | "certificate-key" | "certificate-der" | "family" | "family-other",
         ) => 49433,
         ("wget", "tls-older" | "certificate-older" | "tls-too-old") => 49434,
+        // This one lets clients take up their sessions, and send ahead of the
+        // handshake.
+        ("curl", id) if id.starts_with("web-ahead") => 49439,
         // The first word of these names the server.
         ("curl", id) if id.starts_with("site-") => 49416,
         ("wget", id) if id.starts_with("site-") => 49417,
@@ -205,7 +208,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49433 | 49434 | 49451 | 49453 | 49454 | 49470..=49471)
+        if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49433 | 49434 | 49439 | 49451 | 49453 | 49454 | 49470..=49471)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -231,7 +234,7 @@ impl Peer {
                     }
                     49421..=49430 => advisory::serve(stream, listener, port),
                     49416 | 49417 => site::serve(stream, listener, port),
-                    49433 | 49434 => web::serve(stream, listener, port),
+                    49433 | 49434 | 49439 => web::serve(stream, listener, port),
                     49386 => clients::spider(stream, listener),
                     49387 => clients::probe(stream),
                     49405 => bu_tls::fixture::serve(stream),

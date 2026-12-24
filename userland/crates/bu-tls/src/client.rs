@@ -99,9 +99,9 @@ pub struct Settings<'a> {
     pub status: bool,
     /// Take this up again if the server still knows it.
     pub session: Option<&'a Session>,
-    /// What to send first. With a session that allows it, this goes out ahead
-    /// of the handshake, where someone could send it once more (RFC 8446
-    /// section 8).
+    /// What a session that allows it sends ahead of the handshake, where
+    /// someone could send it once more (RFC 8446 section 8). The server need not
+    /// take it, which `Client::early` tells.
     pub early: Option<&'a [u8]>,
     pub watch: Option<&'a Arc<dyn Watch>>,
 }
@@ -179,8 +179,6 @@ impl<S: Read + Write> Client<S> {
         client.early = agreed.early;
         client.short = settings.short;
         client.watch = settings.watch.cloned();
-        let rest = client.early;
-        client.write_all(&settings.early.unwrap_or_default()[rest..])?;
         Ok(client)
     }
     fn agree(
@@ -380,6 +378,7 @@ impl<S: Read + Write> Client<S> {
         }
         if let Some(keys) = early.as_mut().filter(|_| taken) {
             let end = message(5, &[]);
+            keys.watch.clone_from(&hs.watch);
             keys.say(&mut out, &end)?;
             hs.log.extend(end);
         }
@@ -575,7 +574,8 @@ impl<S: Read + Write> Client<S> {
     pub fn trouble(&self) -> io::Result<u8> {
         Ok(cert::verdict(self.certificates(), cert::now()?, self.short))
     }
-    /// How many bytes the server took ahead of the handshake.
+    /// How many bytes the server took ahead of the handshake. The others are
+    /// still to be sent.
     pub fn early(&self) -> usize {
         self.early
     }

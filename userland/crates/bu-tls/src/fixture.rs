@@ -325,8 +325,10 @@ pub struct Server<S = TcpStream> {
     pub protocol: Option<Vec<u8>>,
     /// Whether the client showed a certificate and proved that it has the key.
     pub known: bool,
-    /// Whether the client took up an earlier session.
+    /// Whether the client took up an earlier session, and how many bytes it sent
+    /// ahead of the handshake that the server took.
     pub resumed: bool,
+    pub ahead: usize,
 }
 impl<S: Read + Write> Server<S> {
     /// Write a record for each part, all at once.
@@ -551,6 +553,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         stream,
         tx,
         rx,
+        ahead: data.len(),
         pending: io::Cursor::new(data),
         closed: false,
         resumed,
@@ -647,6 +650,7 @@ fn accept_older<S: Local>(
             pending: io::Cursor::default(),
             closed: false,
             resumed: true,
+            ahead: 0,
             group: 0,
             version: Version::Tls12,
             protocol,
@@ -758,6 +762,7 @@ fn accept_older<S: Local>(
         pending: io::Cursor::default(),
         closed: false,
         resumed: false,
+        ahead: 0,
         group,
         version: Version::Tls12,
         protocol,
@@ -1116,9 +1121,7 @@ mod tests {
                     ..Settings::default()
                 };
                 let mut client = Client::connect(socket, b"127.0.0.1", &settings).unwrap();
-                if early.is_none() {
-                    client.write_all(request).unwrap();
-                }
+                client.write_all(&request[client.early()..]).unwrap();
                 let mut response = Vec::new();
                 client.read_to_end(&mut response).unwrap();
                 assert!(response.ends_with(b"tls\n"));

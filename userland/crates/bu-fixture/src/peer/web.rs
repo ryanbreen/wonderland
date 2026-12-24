@@ -305,6 +305,8 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
     } else {
         Version::Tls13
     };
+    let keep = fixture::Keep::default();
+    let keep = Some(&keep).filter(|_| port == 49439);
     thread::scope(|scope| {
         let mut next = Some(first);
         for connection in 1.. {
@@ -338,6 +340,9 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
             site.asks = true;
             let staple = staples.get(connection - 1).copied();
             site.staple = staple.unwrap_or(Some(Staple::Good));
+            (site.keep, site.early) = (keep, 2000);
+            // The fourth connection does not take what comes ahead.
+            site.takes = connection != 4;
             // A client that has what it needs can leave at any time.
             scope.spawn(move || drop(talk(Start::new(stream), way, site)));
         }
@@ -376,6 +381,9 @@ fn talk(mut stream: Start, mut way: Way, site: fixture::Site) -> io::Result<()> 
                 way.text += &format!(", TLS 1.{version}, ALPN {agreed}");
                 if tls.known {
                     way.text += ", certificate shown";
+                }
+                if tls.resumed {
+                    way.text += &format!(", session taken up, {} bytes ahead", tls.ahead);
                 }
                 if two {
                     return two_requests(Start::new(tls), way, None, site);
@@ -760,7 +768,18 @@ fn two_requests(
             let Some(reply) = reply(&request, &mut way, body)? else {
                 return Ok(());
             };
+            let last = reply.last;
+            if last {
+                // GOAWAY: this connection takes no more requests.
+                let mut out = Vec::new();
+                h2::frame(&mut out, 7, 0, 0, &[0, 0, 0, id as u8, 0, 0, 0, 0]);
+                stream.write_all(&out)?;
+            }
             send(&mut stream, id, reply, request.verb == "HEAD")?;
+            if last {
+                // What the client still says must not reset the connection.
+                return io::copy(&mut stream, &mut io::sink()).map(drop);
+            }
         }
     }
 }

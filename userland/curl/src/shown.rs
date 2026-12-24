@@ -203,13 +203,17 @@ pub(crate) fn broken(error: &io::Error) -> Option<Error> {
 }
 
 /// Say what the two sides agreed on.
-pub(crate) fn agreed(client: &Client<Wire>, protocols: bool) {
+pub(crate) fn agreed(client: &Client<Wire>, protocols: bool, early: bool) {
     let (suite, group, kind) = client.agreed();
     let own = version(client.version());
     trace::info(&format!(
         "SSL connection using {own} / {suite} / {group} / {kind}"
     ));
     match client.protocol() {
+        Some(name) if early => {
+            let name = String::from_utf8_lossy(name);
+            trace::info(&format!("ALPN: server confirmed to use '{name}'"));
+        }
         Some(name) => {
             let name = String::from_utf8_lossy(name);
             trace::info(&format!("ALPN: server accepted {name}"));
@@ -222,6 +226,14 @@ pub(crate) fn agreed(client: &Client<Wire>, protocols: bool) {
 }
 fn line(title: &str, value: &[u8]) {
     trace::note(&[title.as_bytes(), value].concat());
+}
+/// What became of the bytes that went ahead of the handshake.
+pub(crate) fn early(taken: usize) {
+    if taken > 0 {
+        trace::info(&format!("Server accepted {taken} bytes of TLS early data."));
+    } else {
+        trace::info("Server rejected TLS early data.");
+    }
 }
 /// Say whose certificate the other end has, up to its name.
 pub(crate) fn subject(sheet: Option<&Sheet>, proxy: bool) {

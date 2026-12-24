@@ -70,6 +70,9 @@ pub(crate) struct Report {
     pub(crate) verdicts: (u8, u8),
     /// The certificates that came with the last one.
     pub(crate) certificates: Vec<Vec<u8>>,
+    /// The bytes that the server took ahead of the handshake. Those that it
+    /// refused count below 0.
+    pub(crate) early: i64,
     pub(crate) file: Option<Vec<u8>>,
     /// The directory of an FTP server after the login.
     pub(crate) entry: Option<Vec<u8>>,
@@ -130,6 +133,7 @@ impl Report {
             proxied: false,
             verdicts: (0, 0),
             certificates: Vec::new(),
+            early: 0,
             file: None,
             entry: None,
             ended: false,
@@ -317,7 +321,7 @@ impl Report {
             "time_starttransfer" => Time(self.first),
             "time_total" => Time(self.total),
             "url" => text(&self.given),
-            "tls_earlydata" => Number(0),
+            "tls_earlydata" => Number(self.early),
             "url_effective" => text(&self.effective),
             "urlnum" => size(self.number),
             "xfer_id" => size(self.id),

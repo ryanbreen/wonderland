@@ -597,6 +597,20 @@ Skip peer certificate checks. This permits impersonation.
 Start every connection anew. Without this, a connection takes up the TLS session of
 an earlier one to the same server with the same options, which spares the
 certificates. Sessions end with the run of curl.
+.TP
+.B \-\-tls\-earlydata
+Send the start of a request along with the first message of TLS, which saves a
+round trip. This takes a session of TLS 1.3 from an earlier transfer with this
+option, a server that allows it, and an agreement on HTTP by ALPN, and it is not for
+connections through a proxy. The request and its body go ahead, up to 16384 bytes
+or what the server allows. If the server refuses them, they go out again after the
+handshake.
+.sp
+Someone on the way can send such a request to the server once more. So use this only
+where doing it twice does no harm.
+.sp
+%{tls_earlydata} of \-w is the number of bytes that the server took, or below 0 the
+number that it refused.
 .SH FTP
 .TP
 .B \-l, \-\-list\-only
@@ -906,7 +920,7 @@ Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of
 proxy, or a login that has no support.
 .TP
-.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
+.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen
 Change nothing.
 .TP
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
