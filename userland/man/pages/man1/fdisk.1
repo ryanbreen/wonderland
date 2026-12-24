@@ -12,6 +12,10 @@ Edit the partition table of DISK, a block device or an image file, by commands o
 one letter. The changes stay in memory: w writes them and leaves, and q leaves
 without writing. A disk without a table starts with a new, empty DOS one.
 .PP
+Ctrl\-C and Ctrl\-D end a question, and the command that asked it changes nothing.
+At the prompt for a command they leave the editor, which asks first if there are
+changes that were not written: an answer that starts with n goes back to them.
+.PP
 After a write to a device, the kernel reads the new table. If a partition of the
 disk is in use, fdisk warns at the start, and the kernel keeps the old table
 until partprobe(8) or partx(8) is run or the system starts again; the exit status
