@@ -5,7 +5,7 @@ use bu_run::*;
 use bu_sys::identity::parse::{Group, Passwd};
 use bu_sys::process;
 use std::{
-    ffi::{CString, OsStr, OsString},
+    ffi::{CString, OsStr},
     fs, io,
     os::unix::ffi::OsStrExt,
     path::Path,
@@ -23,27 +23,19 @@ fn id(s: &[u8]) -> Option<u32> {
         .ok()
         .filter(|&n| n != u32::MAX)
 }
-fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, OsString> {
+fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, String> {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
     let passwd = fs::read("/etc/passwd").unwrap_or_default();
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
     let group = fs::read("/etc/group").unwrap_or_default();
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
     let groups = || group.split(|&c| c == b'\n').filter_map(Group::parse);
-    let unknown = |what: &str, raw: &[u8]| {
-        let mut msg = OsString::from(what);
-        msg.push(OsStr::from_bytes(raw));
-        msg.push("’");
-        msg
-    };
     let gid_for = |s: &[u8]| {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
         let number = bu_sys::identity::group_id(s);
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
         let number = groups().find(|g| g.fields[0] == s).map(|g| g.gid);
-        number
-            .or_else(|| id(s))
-            .ok_or_else(|| unknown("invalid group ‘", s))
+        number.or_else(|| id(s))
     };
     let mut parts = spec.splitn(2, |&c| c == b':');
     let user = parts.next().unwrap();
@@ -64,16 +56,16 @@ fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, OsString> {
                 .as_ref()
                 .map(|p| p.uid)
                 .or_else(|| id(user))
-                .ok_or_else(|| unknown("invalid user ‘", user))?,
+                .ok_or("invalid user")?,
         )
     };
     let gid = if !group_name.is_empty() {
-        Some(gid_for(group_name)?)
+        Some(gid_for(group_name).ok_or("invalid group")?)
     } else if uid.is_some() {
         Some(
             entry
                 .as_ref()
-                .ok_or_else(|| unknown("no group specified for unknown uid ‘", user))?
+                .ok_or_else(|| format!("no group specified for unknown uid: {}", uid.unwrap_or(0)))?
                 .gid,
         )
     } else {
@@ -81,18 +73,35 @@ fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, OsString> {
     };
     let groups = match list {
         Some([]) => Some(vec![]),
-        Some(raw) => Some(
-            raw.split(|&c| c == b',')
-                .map(gid_for)
-                .collect::<Result<_, _>>()?,
-        ),
+        Some(raw) => {
+            let names = raw.split(|&c| c == b',').filter(|name| !name.is_empty());
+            let (mut groups, mut wrong) = (Vec::new(), Vec::new());
+            for name in names {
+                match gid_for(name) {
+                    Some(gid) => groups.push(gid),
+                    None => wrong.push(format!(
+                        "invalid group {}",
+                        bu_quote::locale(OsStr::from_bytes(name))
+                    )),
+                }
+            }
+            if !wrong.is_empty() {
+                return Err(wrong.join("\nchroot: "));
+            }
+            Some(groups)
+        }
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
         None if uid.is_some() => Some(match &entry {
             Some(account) => {
-                let groups = account.group_list();
+                // The group that was asked for stands in for the account's own.
+                let groups = bu_sys::identity::Account {
+                    gid: gid.unwrap_or(account.gid),
+                    ..account.clone()
+                }
+                .group_list();
                 #[cfg(target_os = "macos")]
                 let groups = groups.and_then(bu_sys::identity::limit_credential_groups);
-                groups.map_err(|_| OsString::from("cannot determine group list"))?
+                groups.map_err(|_| "cannot determine group list")?
             }
             None => Vec::new(),
         }),
@@ -175,17 +184,28 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<()> {
     }
     let before = resolve(spec, list);
     if let Err(e) = process::chroot(&CString::new(root.as_bytes())?) {
-        let mut msg = OsString::from("cannot change root directory to ‘");
-        msg.push(root);
-        msg.push(format!("’: {}", file_error(&e)));
+        let msg = format!(
+            "cannot change root directory to {}: {}",
+            bu_quote::diagnostic(root),
+            file_error(&e)
+        );
         fail("chroot", msg, 125)
     }
     if !skip {
         std::env::set_current_dir("/")?;
     }
-    let identity = resolve(spec, list)
-        .or(before)
-        .unwrap_or_else(|msg| fail("chroot", msg, 125));
+    let identity = resolve(spec, list).or(before).unwrap_or_else(|msg| {
+        // Older specifications have a dot between the names.
+        let dot = spec.iter().position(|&c| c == b'.');
+        if let (Some(dot), false) = (dot, spec.contains(&b':')) {
+            let spec = [&spec[..dot], b":", &spec[dot + 1..]].concat();
+            if let Ok(identity) = resolve(&spec, list) {
+                eprintln!("chroot: warning: '.' should be ':'");
+                return identity;
+            }
+        }
+        fail("chroot", msg, 125)
+    });
     if let Some(groups) = identity.groups {
         process::setgroups(&groups)?;
     }

@@ -70,8 +70,9 @@ Put these facts ahead of the lines.
 .TP
 .B \-q, \-N, \-Q
 Show control characters in names as ?, show names as they are, or put them in
-double quotes. Otherwise such characters are octal escapes, and in a locale
-other than UTF\-8 so is all that is not ASCII.
+double quotes. Otherwise such characters are octal escapes. In a name that is not
+UTF\-8, and in a locale other than UTF\-8, so is all that is not ASCII, and a
+backslash stands before a space.
 .SH ORDER
 .TP
 .B \-v, \-t, \-c, \-U, \-\-sort WORD

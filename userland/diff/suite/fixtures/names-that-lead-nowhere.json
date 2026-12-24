@@ -1,0 +1,17 @@
+{"entries": [
+  {"path": "l", "kind": "directory"},
+  {"path": "r", "kind": "directory"},
+  {"path": "l/device", "kind": "symlink", "target": "/dev/null"},
+  {"path": "r/device", "kind": "symlink", "target": "gone"},
+  {"path": "l/folder", "kind": "directory"},
+  {"path": "l/folder/text", "kind": "file", "text": "text\n"},
+  {"path": "r/folder", "kind": "symlink", "target": "gone"},
+  {"path": "link", "kind": "symlink", "target": "l"},
+  {"path": "new", "kind": "directory"},
+  {"path": "new/empty", "kind": "file", "text": ""},
+  {"path": "new/link", "kind": "symlink", "target": "gone"},
+  {"path": "new/sub", "kind": "directory"},
+  {"path": "new/sub/text", "kind": "file", "text": "1\n2\n"},
+  {"path": "end", "kind": "file", "text": "1\n2"},
+  {"path": "end-link", "kind": "symlink", "target": "end"}
+]}

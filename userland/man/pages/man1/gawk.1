@@ -31,7 +31,8 @@ With \-n, octal and hexadecimal input keeps its spelling when it is printed.
 .TP
 .B \-P, \-\-posix, \-c, \-S
 Request POSIX or traditional rules, which have no modules, no namespaces, and
-no lines that start with @. Sandbox mode blocks external commands,
+no lines that start with @. With \-c, a character that \ex or an octal escape names in
+a pattern stands for itself. Sandbox mode blocks external commands,
 redirections, and modules.
 .TP
 .B \-L[KIND], \-t
@@ -111,6 +112,18 @@ statement, and a library read with \-i appears as part of it. typeof() calls
 A for loop over an array visits text subscripts in byte order, and then
 integers from the lowest. The original's order depends on how the array was
 filled. Set PROCINFO["sorted_in"] when the order matters.
+.PP
+The reference is GNU Awk 5.2.1, the version in Debian 13. \-k is an
+extension from a later version. As in the reference, \eu in a string is a plain
+u, and a warning names an escape sequence that means nothing.
+.PP
+rand() has a sequence of its own, so a program that sets srand() gets other
+numbers than from the original. PROCINFO["version"] is Wonderland's version.
+.PP
+Text that is not valid in the locale keeps its bytes. toupper(), tolower(), and
+a precision or width in printf can replace or drop such a byte in the original.
+In gsub(), gensub(), and split(), a pattern that matches an empty string
+matches between characters, and not inside one as in the original.
 .PP
 Calls that wait for one another can hold 512 MiB of values and strings. A
 program that needs more stops with an error.

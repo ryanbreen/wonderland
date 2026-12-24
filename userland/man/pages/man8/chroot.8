@@ -10,10 +10,12 @@ selected root.
 .SH OPTIONS
 .TP
 .B \-\-userspec=USER[:GROUP], \-\-groups=LIST
-Choose the identity and a comma-separated list of supplementary groups.
+Choose the identity and a comma-separated list of supplementary groups. Without \-\-groups, the user's own groups are set. A user ID without an account needs a GROUP. A dot in place of the colon works, with a warning.
 .TP
 .B \-\-skip\-chdir
 Keep the working directory. This is refused unless ROOT is the old root.
+.SH EXIT STATUS
+125 if chroot itself fails, 126 if COMMAND cannot be run, 127 if it is not found, and COMMAND's own status otherwise.
 .SH EXAMPLE
 .EX
 chroot / pwd

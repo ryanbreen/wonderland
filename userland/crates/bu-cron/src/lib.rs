@@ -49,6 +49,11 @@ pub struct Job {
     pub user: Vec<u8>,
     pub command: Vec<u8>,
     pub input: Vec<u8>,
+    /// The command as its line gives it.
+    pub text: Vec<u8>,
+    /// The fields that start with an asterisk, from bit 0: minute, hour, day of the
+    /// month, and day of the week.
+    pub stars: u8,
     calendar: Option<Calendar>,
     zone: Zone,
 }
@@ -207,6 +212,13 @@ fn assignment(line: &[u8]) -> Option<Option<Pair<'_>>> {
 }
 fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
     let special = line.starts_with(b"@");
+    // Each word stands for a table entry of its own, whatever its fields say here.
+    let mut stars = match line.split(u8::is_ascii_whitespace).next()? {
+        b"@hourly" => 2,
+        b"@weekly" => 4,
+        b"@monthly" | b"@yearly" | b"@annually" => 8,
+        _ => 0,
+    };
     let mut spec = if special {
         match token(&mut line)? {
             b"@reboot" => b"".as_slice(),
@@ -231,8 +243,11 @@ fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
             if i < 2 && word.contains(&b'*') {
                 fixed = false
             }
-            if (i == 2 || i == 4) && word.starts_with(b"*") {
-                either = false
+            if word.starts_with(b"*") {
+                either &= i != 2 && i != 4;
+                if !special {
+                    stars |= [1, 2, 4, 0, 8][i];
+                }
             }
             *slot = mask(word, i)?;
         }
@@ -250,6 +265,7 @@ fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
     } else {
         Vec::new()
     };
+    let text = line.to_vec();
     let (command, input) = command(line);
     if command.is_empty() || command.iter().all(u8::is_ascii_whitespace) {
         return None;
@@ -265,35 +281,46 @@ fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
         calendar,
         command,
         input,
+        text,
+        stars,
         zone,
     })
 }
 /// A personal table: five fields or an @ name, and then the command.
 pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
-    table(data, false)
+    table(data, false, true)
 }
 /// /etc/crontab and /etc/cron.d, whose lines name an account before the command.
 pub fn parse_system(data: &[u8]) -> io::Result<Vec<Job>> {
-    table(data, true)
+    table(data, true, true)
 }
-fn table(data: &[u8], system: bool) -> io::Result<Vec<Job>> {
-    if !data.is_empty() && !data.ends_with(b"\n") {
+/// The entries of a table that may have mistakes, without the lines that have them.
+pub fn valid(data: &[u8], system: bool) -> io::Result<Vec<Job>> {
+    table(data, system, false)
+}
+fn table(data: &[u8], system: bool, strict: bool) -> io::Result<Vec<Job>> {
+    if strict && !data.is_empty() && !data.ends_with(b"\n") {
         return Err(fault(0, NO_NEWLINE));
     }
     let mut env = Env::new();
     let mut jobs = Vec::new();
     let mut size = 0usize;
-    for (n, line) in data.split(|&b| b == b'\n').enumerate() {
+    // A last line that nothing ends is no entry.
+    let whole = data.iter().rposition(|&b| b == b'\n').unwrap_or(0);
+    for (n, line) in data[..whole].split(|&b| b == b'\n').enumerate() {
         let line = line.trim_ascii_start();
         if line.is_empty() || line[0] == b'#' {
             continue;
         }
-        if line.contains(&0) {
+        if strict && line.contains(&0) {
             return Err(fault(n + 1, "bad command"));
         }
         if let Some(pair) = assignment(line) {
-            let (key, val) = pair.ok_or_else(|| fault(n + 1, "bad command"))?;
-            env.insert(key.to_vec(), val.to_vec());
+            match pair {
+                Some((key, val)) => env.insert(key.to_vec(), val.to_vec()),
+                None if strict => return Err(fault(n + 1, "bad command")),
+                None => (),
+            }
             continue;
         }
         size += env
@@ -303,17 +330,18 @@ fn table(data: &[u8], system: bool) -> io::Result<Vec<Job>> {
         if size > 4 * 1024 * 1024 || jobs.len() >= 1000 {
             return Err(fault(n + 1, "too many entries"));
         }
-        let job = entry(line, &env, system).ok_or_else(|| {
+        if let Some(job) = entry(line, &env, system) {
+            jobs.push(job)
+        } else if strict {
             let mut rest = line;
             // The reference counts the line of an unknown @ name one short.
-            match token(&mut rest) {
+            return Err(match token(&mut rest) {
                 Some(word) if word.starts_with(b"@") && !SPECIAL.contains(&word) => {
                     fault(n, "bad time specifier")
                 }
                 _ => fault(n + 1, "bad command"),
-            }
-        })?;
-        jobs.push(job)
+            });
+        }
     }
     Ok(jobs)
 }

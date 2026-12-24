@@ -2,6 +2,7 @@
 //! parses. Written from the manual. The policy is judged as a whole, with the
 //! edited copies in the place of the files they will replace.
 #![forbid(unsafe_code)]
+use bu_accounts::policy;
 use bu_login::input::Held;
 use bu_opt::{Arg, Spec};
 use bu_sudoers::{Defaults, Error, Policy, POLICY};
@@ -9,7 +10,6 @@ use bu_sys::{
     handlers::caught,
     signal::{self, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIG_IGN},
 };
-use bu_accounts::policy;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Permissions},
@@ -64,6 +64,12 @@ const SPECS: &[Spec] = &[
 fn say(parts: &[&[u8]]) {
     let line = [b"visudo: ", &parts.concat()[..], b"\n"].concat();
     let _ = io::stderr().lock().write_all(&line);
+}
+/// A line about a policy file starts with the file's name.
+fn bare(parts: &[&[u8]]) {
+    let _ = io::stderr()
+        .lock()
+        .write_all(&[&parts.concat()[..], b"\n"].concat());
 }
 fn fail(parts: &[&[u8]]) -> u8 {
     say(parts);
@@ -217,11 +223,48 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 impl Options {
-    fn report(&self, errors: &[Error]) {
+    /// Syntax errors show their line, with a mark below the wrong word.
+    fn report(&self, files: &[bu_sudoers::File], errors: &[Error]) {
         for error in errors {
-            if !self.quiet {
-                say(&[&error.bytes()]);
+            if self.quiet {
+                continue;
             }
+            let name = error.file.as_os_str().as_bytes();
+            if error.why == "too many levels of includes" {
+                bare(&[name, b": ", error.why.as_bytes()]);
+                continue;
+            }
+            let (Some((row, mut column)), true) = (error.at, error.why.starts_with("syntax error"))
+            else {
+                let unread = error.file == self.path && error.why.starts_with(": ");
+                let open: &[u8] = if unread { b"unable to open " } else { b"" };
+                say(&[open, &error.bytes()]);
+                continue;
+            };
+            let text = files.iter().find(|f| f.path == error.file);
+            let line = text
+                .and_then(|f| f.text.split(|&b| b == b'\n').nth(row - 1))
+                .unwrap_or_default();
+            let quote = error.why.ends_with("unclosed quote");
+            if quote || error.why.ends_with("unknown directive") {
+                column = line.len() + 1;
+            }
+            let word = line
+                .get(column - 1..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|b| !b.is_ascii_whitespace() && !b",=:()!\"#".contains(b))
+                .count();
+            let why = if word > 0 && error.why.ends_with("path or ALL was expected") {
+                "expected a fully-qualified path name"
+            } else if quote {
+                "unexpected line break in string"
+            } else {
+                "syntax error"
+            };
+            let mark = format!("{}^{}", " ".repeat(column - 1), "~".repeat(word.max(1) - 1));
+            let place = format!(":{row}:{column}: {why}\n");
+            bare(&[name, place.as_bytes(), line, b"\n", mark.as_bytes()]);
         }
     }
 
@@ -255,8 +298,7 @@ impl Options {
             let bytes = read(path)?;
             if let Ok(meta) = fs::metadata(path) {
                 if self.owner && (meta.uid(), meta.gid()) != (0, 0) {
-                    unsafe_files
-                        .push((path.to_owned(), "wrong owner (uid, gid), should be (0, 0)"));
+                    unsafe_files.push((path.to_owned(), "wrong owner (uid, gid) should be (0, 0)"));
                 }
                 if self.mode && main && meta.mode() & 0o7777 != MODE {
                     unsafe_files.push((path.to_owned(), "bad permissions, should be mode 0440"));
@@ -269,14 +311,14 @@ impl Options {
                 self.warn(&policy);
                 policy.files
             }
-            Err((_, errors)) => {
-                self.report(&errors);
+            Err((files, errors)) => {
+                self.report(&files, &errors);
                 return Err(1);
             }
         };
         for (path, why) in &unsafe_files {
             if !self.quiet {
-                say(&[path.as_os_str().as_bytes(), b": ", why.as_bytes()]);
+                bare(&[path.as_os_str().as_bytes(), b": ", why.as_bytes()]);
             }
         }
         if !unsafe_files.is_empty() {
@@ -354,8 +396,8 @@ impl Options {
         for draft in &mut drafts {
             draft.edit(&editor, broken(&draft.path), signals)?;
         }
-        while let Err((_, errors)) = self.load(&drafts, true) {
-            self.report(&errors);
+        while let Err((files, errors)) = self.load(&drafts, true) {
+            self.report(&files, &errors);
             match question(signals)? {
                 b'x' => return Ok(()),
                 b'Q' => break,
@@ -739,7 +781,7 @@ impl Draft {
                 let right = (!options.owner || had == wants)
                     && (!options.mode || meta.mode() & 0o7777 == MODE);
                 if *old == text && right {
-                    say(&[self.name.as_os_str().as_bytes(), b" unchanged"]);
+                    say(&[self.name.as_os_str().as_bytes(), b".tmp unchanged"]);
                     return Ok(());
                 }
                 (uid, gid) = (Some(had.0), Some(had.1));

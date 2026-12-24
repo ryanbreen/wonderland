@@ -35,7 +35,7 @@ pub fn compile(pattern: &[u8]) -> Result<Regex> {
     }
     let groups = p.widths.len() - 1;
     if p.highest_ref > groups {
-        return Err(Syntax("unknown capture"));
+        return Err(Syntax("reference to non-existent subpattern"));
     }
     if p.highest_ref == 0 {
         assign_memo_ids(&mut branches, 0);
@@ -119,6 +119,7 @@ impl Piece {
 fn syntax(bytes: &[u8]) -> Result<&str> {
     std::str::from_utf8(bytes).map_err(|_| Syntax("invalid character in pattern syntax"))
 }
+const UNCLOSED: &str = "missing terminating ] for character class";
 impl<'a> Parser<'a> {
     fn eat(&mut self, s: &str) -> bool {
         if let Some(t) = self.rest.strip_prefix(s.as_bytes()) {
@@ -152,7 +153,9 @@ impl<'a> Parser<'a> {
             .rest
             .iter()
             .position(|&b| b == end as u8)
-            .ok_or(Syntax("missing delimiter"))?;
+            .ok_or(Syntax(
+                "syntax error in subpattern name (missing terminator?)",
+            ))?;
         let s = syntax(&self.rest[..i])?;
         self.rest = &self.rest[i + 1..];
         Ok(s)
@@ -208,7 +211,7 @@ impl<'a> Parser<'a> {
                     self.single(Part::Literal(c))
                 } else {
                     if self.bounds()?.is_some() {
-                        return Err(Syntax("nothing to repeat"));
+                        return Err(Syntax("quantifier does not follow a repeatable item"));
                     }
                     match self.bump()? {
                         '(' => {
@@ -279,12 +282,12 @@ impl<'a> Parser<'a> {
         let count = |s: &str| {
             s.parse::<u16>()
                 .map(usize::from)
-                .map_err(|_| Syntax("repeat count too large"))
+                .map_err(|_| Syntax("number too big in {} quantifier"))
         };
         let min = if a.is_empty() { 0 } else { count(a)? };
         let max = if b.is_empty() { usize::MAX } else { count(b)? };
         if min > max {
-            return Err(Syntax("reversed repetition bounds"));
+            return Err(Syntax("numbers out of order in {} quantifier"));
         }
         self.rest = tail;
         Ok(Some((min, max)))
@@ -329,7 +332,7 @@ impl<'a> Parser<'a> {
                         '-' if on => on = false,
                         ')' => return Ok(None),
                         ':' => break,
-                        _ => return Err(Syntax("unknown group or option")),
+                        _ => return Err(Syntax("unrecognized character after (? or (?-")),
                     }
                 }
             }
@@ -339,7 +342,7 @@ impl<'a> Parser<'a> {
             if let Some(s) = name {
                 if s.is_empty()
                     || s.starts_with(|c: char| c.is_ascii_digit())
-                    || !s.chars().all(class::word)
+                    || !s.chars().all(|c| c.is_alphanumeric() || c == '_')
                     || self.names.insert(s, id).is_some()
                 {
                     return Err(Syntax("invalid or duplicate group name"));
@@ -356,7 +359,7 @@ impl<'a> Parser<'a> {
         self.depth -= 1;
         self.assertions -= usize::from(look.is_some());
         if !self.eat(")") {
-            return Err(Syntax("unterminated group"));
+            return Err(Syntax("missing closing parenthesis"));
         }
         self.flags = outer;
         if let Some(id) = id {
@@ -370,7 +373,7 @@ impl<'a> Parser<'a> {
                         .map(|b| {
                             self.width(b)
                                 .filter(|&n| n <= 65535)
-                                .ok_or(Syntax("lookbehind requires fixed length"))
+                                .ok_or(Syntax("length of lookbehind assertion is not limited"))
                         })
                         .collect::<Result<_>>()?,
                 )
@@ -422,7 +425,9 @@ impl<'a> Parser<'a> {
         } else {
             s.parse().ok().or_else(|| self.names.get(s).copied())
         };
-        let id = id.filter(|&n| n > 0).ok_or(Syntax("unknown capture"))?;
+        let id = id
+            .filter(|&n| n > 0)
+            .ok_or(Syntax("reference to non-existent subpattern"))?;
         self.highest_ref = self.highest_ref.max(id);
         Ok(Atom::Ref(id, self.flags.i))
     }
@@ -431,6 +436,9 @@ impl<'a> Parser<'a> {
             return Ok(a);
         }
         let start = self.rest;
+        if start.is_empty() {
+            return Err(Syntax(r"\ at end of pattern"));
+        }
         let c = self.bump()?;
         match c {
             'A' | 'G' | 'Z' | 'z' | 'b' | 'B' => Ok(Atom::Anchor(c, false)),
@@ -525,10 +533,10 @@ impl<'a> Parser<'a> {
                     .rest
                     .windows(2)
                     .position(|w| w == b":]")
-                    .ok_or(Syntax("unterminated character class"))?;
+                    .ok_or(Syntax(UNCLOSED))?;
                 let s = syntax(&self.rest[..i])?;
                 let t = &self.rest[i + 2..];
-                class::posix(s, 'a', false).ok_or(Syntax("unknown character class"))?;
+                class::posix(s, 'a', false).ok_or(Syntax("unknown POSIX class name"))?;
                 self.rest = t;
                 return Ok(Part::Posix(s.to_owned(), neg));
             }
@@ -543,13 +551,16 @@ impl<'a> Parser<'a> {
             if !self.quoted && !parts.is_empty() && self.eat("]") {
                 break;
             }
+            if self.rest.is_empty() {
+                return Err(Syntax(UNCLOSED));
+            }
             let first = self.part()?;
             self.skip(true);
             if !self.quoted && !self.rest.starts_with(b"-]") && self.eat("-") {
                 self.skip(true);
                 match (first, self.part()?) {
                     (Part::Literal(a), Part::Literal(b)) if a <= b => parts.push(Part::Range(a, b)),
-                    _ => return Err(Syntax("invalid class range")),
+                    _ => return Err(Syntax("range out of order in character class")),
                 }
             } else {
                 parts.push(first)

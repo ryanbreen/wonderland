@@ -14,7 +14,8 @@ Every .tmp file that remains when visudo ends was made during this run, either b
 .PP
 A file in an include directory is edited only when it has an error. Use \-f to edit such a file on its own.
 .PP
-After an error visudo names the file, the line, and the column, and asks what to do:
+After an error visudo names the file, the line, and the column, shows the line with a mark below the wrong word, and asks what to do. A form that sudo has and this sudo does not support is an error with its reason and without the line.
+The answers are:
 .TP
 .B e
 Edit again, at the line of the error.

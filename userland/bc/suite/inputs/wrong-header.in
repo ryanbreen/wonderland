@@ -1,0 +1,5 @@
+define void f(){7}
+define f(){auto x,x;return(6)}
+f()+1
+define f(x,x){break}
+f()+1

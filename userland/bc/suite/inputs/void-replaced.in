@@ -1,0 +1,12 @@
+define void f(x) {
+}
+f(1)
+define f(x) {
+return(x+1)
+}
+f(1)+1
+define void f(x) {
+x
+}
+f(7)
+f(1)+1

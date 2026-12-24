@@ -1,0 +1,6 @@
+invalid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 telinit	sysvinit-core 3.14-4
+extra	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 telinit	sysvinit-core 3.14-4
+reload	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 telinit	sysvinit-core 3.14-4
+maintenance	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 telinit	sysvinit-core 3.14-4
+no-level	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 telinit	sysvinit-core 3.14-4
+delay	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 telinit	sysvinit-core 3.14-4

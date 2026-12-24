@@ -1,5 +1,3 @@
 {prog}: Q command argument exceeded string execution depth
-{prog}: exponent too large in raise
-{prog}: warning: 'a' command is deprecated
-	(contact <bug-dc@gnu.org> if you actually use it)
+Runtime warning: non-zero scale in exponent
 {prog}: square root of negative number

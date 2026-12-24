@@ -1,0 +1,45 @@
+policy:1:14: syntax error
+ua ALL=(root foo) ls
+             ^~~
+policy:2:9: syntax error
+	ua	ALL	ALL
+        ^~~
+policy:3:8: expected a fully-qualified path name
+ua ALL=ls
+       ^~
+policy:4:8: syntax error
+ub ALL=
+       ^
+policy:5:13: syntax error
+ua ALL=ALL, , ALL
+            ^
+policy:6:20: syntax error
+Defaults env_reset x
+                   ^
+policy:8:3: expected a fully-qualified path name
+  ls \
+  ^~
+policy:10:12: syntax error
+ua ALL=ALL extra
+           ^~~~~
+policy:11:1: syntax error
+= ALL
+^
+policy:12:8: syntax error
+ua, ALL=ALL
+       ^
+policy:13:17: syntax error
+ua ALL=(ALL) ALL) x
+                ^
+policy:14:14: syntax error
+ua ALL=(root ALL=x
+             ^~~
+policy:15:11: syntax error
+ua ALL=(a,)ALL
+          ^
+policy:16:9: syntax error
+Defaults
+        ^
+policy:17:7: syntax error
+ua ALL
+      ^

@@ -13,7 +13,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP: &str = "Usage: findfs [--sysroot DIR] UUID=value | LABEL=value
+const HELP: &str = "Usage: findfs [--sysroot DIR] UUID=value | LABEL=value | DEVICE
 Print the first matching device path.
   --sysroot DIR   Look under an alternate proc and device tree
   -h, --help       Show this guide
@@ -28,7 +28,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 1),
+        Err(e) => return diag.usage_os(&e, 2),
     };
     for o in &p.options {
         match o.name {
@@ -36,6 +36,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
             _ => {}
         }
+    }
+    if p.operands.len() != 1 {
+        return diag.usage("bad usage", 2);
     }
     let mut out = io::stdout().lock();
     match run(&p, &mut out).and_then(|code| {
@@ -48,16 +51,32 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
-    let [tag] = p.operands.as_slice() else {
-        return Ok(2);
-    };
+    let tag = p.operands[0];
+    // A name that is no tag is a device already.
+    if !tag.as_bytes().contains(&b'=') {
+        out.write_all(tag.as_bytes())?;
+        writeln!(out)?;
+        return Ok(0);
+    }
     let root = p
         .options
         .iter()
         .rev()
         .find_map(|o| o.value)
         .unwrap_or(OsStr::new("/"));
-    if let Some(path) = bu_probe::devices::resolve(Path::new(root), tag)? {
+    // Without devices to read, or the right to read them, none has the tag.
+    let found = match bu_probe::devices::resolve(Path::new(root), tag) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound
+            ) =>
+        {
+            None
+        }
+        found => found?,
+    };
+    if let Some(path) = found {
         out.write_all(path.as_os_str().as_bytes())?;
         writeln!(out)?;
         Ok(0)

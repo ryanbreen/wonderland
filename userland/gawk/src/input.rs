@@ -4,7 +4,7 @@ use super::{
     cli,
     code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, PROCINFO, RT},
     modules,
-    streams::Reader,
+    streams::{nameless, Reader},
     table::Look,
     value::Value,
     vm::{Place, Vm},
@@ -52,13 +52,23 @@ impl Vm {
             if !self.cfg.exec {
                 if let Some(e) = cli::unqualified(&path, self.cfg.traditional) {
                     eprintln!("{}: {e}", self.cfg.name());
-                } else if let Some((k, v)) = cli::assignment(&path, self.cfg.bytes) {
+                } else if let Some((k, v)) = cli::assignment(&path, &self.cfg) {
+                    let function = self.code.functions.iter().any(|f| f.name == k);
+                    if function || cli::reserved(&path, &self.cfg) {
+                        self.within("");
+                        let what = if function { "function" } else { "gawk builtin" };
+                        return Err(format!("cannot use {what} `{k}' as variable name").into());
+                    }
                     self.set(&k, Value::input(&v))?;
                     continue;
                 }
             }
             if self.cfg.sandbox && self.cfg.args.get(i) != Some(&path) {
-                return Err("opening new files not allowed in sandbox mode".into());
+                return Err(format!(
+                    "cannot add a new file ({}) to ARGV in sandbox mode",
+                    path.diagnostic()
+                )
+                .into());
             }
             self.globals[ARGIND as usize] = Num(i as f64);
             return Ok(Some(path));
@@ -150,6 +160,13 @@ impl Vm {
                 return Err("redirection not allowed in sandbox mode".into());
             }
             let path = self.text(&path)?;
+            if path.is_empty() {
+                return Err(nameless(match source {
+                    Source::Pipe => "|",
+                    Source::Coprocess => "|&",
+                    _ => "<",
+                }));
+            }
             let mut out = std::mem::take(&mut self.scratch);
             let next = self
                 .streams
@@ -180,7 +197,7 @@ impl Vm {
                 }
                 Ok(1.)
             }
-            Err(Flow::Fail(e)) if matches!(*e, Failure::Error(_)) => {
+            Err(Flow::Fail(e)) if source != Source::Main && matches!(*e, Failure::Error(_)) => {
                 self.globals[ERRNO as usize] = Value::text(e.text().as_bytes());
                 Ok(-1.)
             }

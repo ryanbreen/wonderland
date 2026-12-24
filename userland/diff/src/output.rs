@@ -1,4 +1,4 @@
-use super::{Format, Job, Result};
+use super::{report_error, Format, Job, Result};
 use bu_diff::Diff;
 use std::{io::Write, ops::Range, os::unix::fs::MetadataExt};
 
@@ -30,7 +30,7 @@ fn label(file: &Path, context: bool) -> std::ffi::OsString {
     );
     let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
         .unwrap_or_else(|_| bu_time::Zone::utc());
-    let format = if context {
+    let format = if context && traditional_dates() {
         "%a %b %e %T %Y"
     } else {
         "%Y-%m-%d %H:%M:%S.%N %z"
@@ -40,13 +40,82 @@ fn label(file: &Path, context: bool) -> std::ffi::OsString {
     }
     file
 }
+/// Context output has the traditional date in the POSIX locale only.
+fn traditional_dates() -> bool {
+    ["LC_ALL", "LC_TIME", "LANG"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty())
+        .is_none_or(|value| value == "C" || value == "POSIX")
+}
+/// The group format that `-D name` gives to a kind of group.
+pub(super) fn ifdef(kind: &str, name: &[u8]) -> Vec<u8> {
+    match kind {
+        "new" => [
+            b"#ifdef ".as_slice(),
+            name,
+            b"\n%>#endif /* ",
+            name,
+            b" */\n",
+        ]
+        .concat(),
+        "old" => [
+            b"#ifndef ".as_slice(),
+            name,
+            b"\n%<#endif /* ! ",
+            name,
+            b" */\n",
+        ]
+        .concat(),
+        "changed" => [
+            b"#ifndef ".as_slice(),
+            name,
+            b"\n%<#else /* ",
+            name,
+            b" */\n%>#endif /* ",
+            name,
+            b" */\n",
+        ]
+        .concat(),
+        _ => b"%=".to_vec(),
+    }
+}
+/// Report what is wrong with a --palette value. Its colors then stay off.
+pub(super) fn check_palette(palette: &[u8]) -> bool {
+    for entry in palette.split(|&b| b == b':').filter(|e| !e.is_empty()) {
+        let key = match entry {
+            [a, b, b'=', ..] => [*a, *b],
+            _ => {
+                report_error(b"unparsable value for --palette");
+                return false;
+            }
+        };
+        if ![b"rs", b"hd", b"ad", b"de", b"ln"].contains(&&key) {
+            report_error(&[b"unrecognized prefix: ".as_slice(), &key].concat());
+            report_error(b"unparsable value for --palette");
+            return false;
+        }
+    }
+    true
+}
 fn color_prefix(line: &[u8]) -> Option<(&[u8], &[u8])> {
     let rest = line.strip_prefix(b"\x1b[")?;
     let end = rest.iter().position(|&b| b == b'm')?;
     Some((&rest[..end], &rest[end + 1..]))
 }
 impl Job<'_> {
-    pub(super) fn render(&self, d: &Diff, a: &Path, b: &Path) -> Result<Vec<u8>> {
+    /// The --palette code for a key, or the usual one.
+    fn color_code<'a>(&'a self, key: &[u8], usual: &'a [u8]) -> &'a [u8] {
+        self.raw("palette")
+            .and_then(|p| {
+                p.as_bytes()
+                    .split(|&b| b == b':')
+                    .rev()
+                    .find_map(|entry| entry.strip_prefix(key)?.strip_prefix(b"="))
+            })
+            .unwrap_or(usual)
+    }
+    pub(super) fn render(&self, d: &Diff, a: &Path, b: &Path) -> Vec<u8> {
         let mut out = vec![];
         if self.has("rcs") {
             for (l, r) in d.edits() {
@@ -60,15 +129,15 @@ impl Job<'_> {
                     }
                 }
             }
-            return Ok(out);
+            return out;
         }
         if self.has("ifdef") || self.p.options.iter().any(|o| o.name.ends_with("-format")) {
             let (mut i, mut j) = (0, 0);
             for (l, r) in d.edits() {
-                self.group(d, i..l.start, j..r.start, true, &mut out)?;
+                self.group(d, i..l.start, j..r.start, true, &mut out);
                 i = l.end;
                 j = r.end;
-                self.group(d, l, r, false, &mut out)?;
+                self.group(d, l, r, false, &mut out);
             }
             self.group(
                 d,
@@ -76,8 +145,8 @@ impl Job<'_> {
                 j..d.lines(false).len(),
                 true,
                 &mut out,
-            )?;
-            return Ok(out);
+            );
+            return out;
         }
         let mut labels = self
             .p
@@ -93,9 +162,6 @@ impl Job<'_> {
         let y = labels
             .next()
             .unwrap_or_else(|| label(b, context).into_vec());
-        if labels.next().is_some() {
-            return Err("too many file labels".into());
-        }
         let raw = if let Format::SideBySide(w) = self.format {
             d.columns(
                 w,
@@ -107,34 +173,34 @@ impl Job<'_> {
             )
         } else {
             d.render(self.format, [&x, &y], self.color)
-                .map_err(|_| "No newline at end of file")?
+                .expect("a script has complete lines")
         };
         let mut edits = d.edits().peekable();
         for line in raw.split_inclusive(|&c| c == b'\n') {
-            let line = if self.color {
-                if let Some((code, body)) = color_prefix(line) {
-                    let key = match code {
-                        b"31" => b"de",
-                        b"32" => b"ad",
-                        b"36" => b"ln",
-                        b"1" => b"hd",
-                        _ => b"  ",
-                    };
-                    let palette = self.raw("palette").and_then(|p| {
-                        p.as_bytes().split(|&b| b == b':').rev().find_map(|entry| {
-                            entry.strip_prefix(key.as_slice())?.strip_prefix(b"=")
-                        })
-                    });
-                    out.extend(b"\x1b[");
-                    out.extend_from_slice(palette.unwrap_or(code));
-                    out.push(b'm');
-                    body
-                } else {
-                    line
+            let mut line = line;
+            let colored;
+            // Columns put the reset after the newline, so before the next color.
+            while let Some((code, body)) = color_prefix(line).filter(|_| self.color) {
+                let key = match code {
+                    b"31" => b"de",
+                    b"32" => b"ad",
+                    b"36" => b"ln",
+                    b"1" => b"hd",
+                    b"0" => b"rs",
+                    _ => b"  ",
+                };
+                out.extend(b"\x1b[");
+                out.extend_from_slice(self.color_code(key, code));
+                out.push(b'm');
+                line = body;
+                if code != b"0" {
+                    break;
                 }
-            } else {
-                line
-            };
+            }
+            if let Some(text) = line.strip_suffix(b"\x1b[0m\n").filter(|_| self.color) {
+                colored = [text, b"\x1b[", self.color_code(b"rs", b"0"), b"m\n"].concat();
+                line = &colored;
+            }
             let hunk = line.starts_with(b"@@ ") || line.starts_with(b"***************");
             if hunk && !self.functions.is_empty() {
                 let n = match self.format {
@@ -184,7 +250,9 @@ impl Job<'_> {
                 continue;
             }
             if prefix > 0 && self.has("initial-tab") {
-                out.push(line[0]);
+                if prefix == 2 || line[0] != b' ' {
+                    out.push(line[0]);
+                }
                 out.push(b'\t')
             } else {
                 out.extend_from_slice(&line[..prefix])
@@ -207,7 +275,7 @@ impl Job<'_> {
                 out.extend_from_slice(data)
             }
         }
-        Ok(out)
+        out
     }
     pub(super) fn paginate(&self, bytes: &[u8], a: &[u8], b: &[u8]) -> Result<Vec<u8>> {
         let now = std::time::SystemTime::now()
@@ -236,16 +304,9 @@ impl Job<'_> {
         }
         Ok(out)
     }
-    fn group(
-        &self,
-        d: &Diff,
-        l: Range<usize>,
-        r: Range<usize>,
-        common: bool,
-        out: &mut Vec<u8>,
-    ) -> Result<()> {
+    fn group(&self, d: &Diff, l: Range<usize>, r: Range<usize>, common: bool, out: &mut Vec<u8>) {
         if l.is_empty() && r.is_empty() {
-            return Ok(());
+            return;
         }
         let (key, default) = if common {
             ("unchanged", "%=")
@@ -262,35 +323,7 @@ impl Job<'_> {
         };
         let conditional;
         let fmt = if let Some(name) = self.raw("ifdef").filter(|_| !common) {
-            let name = name.as_bytes();
-            conditional = match key {
-                "new" => [
-                    b"#ifdef ".as_slice(),
-                    name,
-                    b"\n%>#endif /* ",
-                    name,
-                    b" */\n",
-                ]
-                .concat(),
-                "old" => [
-                    b"#ifndef ".as_slice(),
-                    name,
-                    b"\n%<#endif /* ! ",
-                    name,
-                    b" */\n",
-                ]
-                .concat(),
-                _ => [
-                    b"#ifndef ".as_slice(),
-                    name,
-                    b"\n%<#else /* ",
-                    name,
-                    b" */\n%>#endif /* ",
-                    name,
-                    b" */\n",
-                ]
-                .concat(),
-            };
+            conditional = ifdef(key, name.as_bytes());
             conditional.as_slice()
         } else if key == "changed" && group(key).is_none() {
             conditional = [group("old").unwrap_or(b"%<"), group("new").unwrap_or(b"%>")].concat();
@@ -300,57 +333,63 @@ impl Job<'_> {
                 .or_else(|| if common { None } else { group("changed") })
                 .unwrap_or(default.as_bytes())
         };
-        expand(fmt, out, |c, out| {
-            if matches!(c, b'<' | b'>' | b'=') {
-                let old = c != b'>';
-                let kind = match c {
-                    b'<' => "old",
-                    b'>' => "new",
-                    _ => "unchanged",
-                };
-                let line = self
-                    .p
-                    .options
-                    .iter()
-                    .rev()
-                    .find(|o| o.name == "line-format" || o.name == format!("{kind}-line-format"))
-                    .and_then(|o| o.value.map(OsStrExt::as_bytes))
-                    .unwrap_or(b"%L");
-                for i in if old { l.clone() } else { r.clone() } {
-                    let s = &d.lines(old)[i];
-                    expand(line, out, |k, out| {
-                        match k {
-                            b'L' => out.extend_from_slice(s),
-                            b'l' => out.extend_from_slice(s.strip_suffix(b"\n").unwrap_or(s)),
-                            b'n' => return Ok(Some(i + 1)),
-                            _ => return Err("invalid line format".into()),
-                        }
-                        Ok(None)
-                    })?;
-                }
-                return Ok(None);
-            }
+        let number = |c: u8| {
             let side = if c.is_ascii_uppercase() { &r } else { &l };
-            Ok(Some(match c.to_ascii_lowercase() {
+            Some(match c.to_ascii_lowercase() {
                 b'f' => side.start + 1,
                 b'l' => side.end,
                 b'n' => side.len(),
                 b'e' => side.start,
                 b'm' => side.end + 1,
-                _ => return Err("invalid group format".into()),
-            }))
-        })
+                _ => return None,
+            })
+        };
+        expand(fmt, out, true, number, |c, out| {
+            let (kind, old, range) = match c {
+                b'<' => ("old", true, &l),
+                b'>' => ("new", false, &r),
+                b'=' => ("unchanged", true, &l),
+                _ => return false,
+            };
+            let line = self
+                .p
+                .options
+                .iter()
+                .rev()
+                .find(|o| o.name == "line-format" || o.name == format!("{kind}-line-format"))
+                .and_then(|o| o.value.map(OsStrExt::as_bytes))
+                .unwrap_or(b"%L");
+            for i in range.clone() {
+                let s = &d.lines(old)[i];
+                let number = |c| (c == b'n').then_some(i + 1);
+                expand(line, out, false, number, |c, out| {
+                    match c {
+                        b'L' => out.extend_from_slice(s),
+                        b'l' => out.extend_from_slice(s.strip_suffix(b"\n").unwrap_or(s)),
+                        _ => return false,
+                    }
+                    true
+                });
+            }
+            true
+        });
     }
 }
+/// Expand a line or group format into `out`. A `%` that starts no directive
+/// stands for itself.
 fn expand(
     fmt: &[u8],
     out: &mut Vec<u8>,
-    mut field: impl FnMut(u8, &mut Vec<u8>) -> Result<Option<usize>>,
-) -> Result<()> {
-    let mut it = fmt.iter().copied().peekable();
+    conditions: bool,
+    number: impl Fn(u8) -> Option<usize>,
+    item: impl Fn(u8, &mut Vec<u8>) -> bool,
+) {
+    let mut rest = fmt;
     let mut branches: Vec<(bool, bool)> = Vec::new();
     let mut enabled = true;
-    while let Some(c) = it.next() {
+    let mut skipped = Vec::new();
+    while let Some((&c, tail)) = rest.split_first() {
+        rest = tail;
         if let Some(&(parent, yes)) = branches.last() {
             if c == b':' {
                 enabled = parent && !yes;
@@ -362,104 +401,112 @@ fn expand(
                 continue;
             }
         }
-        if c == b'%' && it.next_if_eq(&b'(').is_some() {
-            let mut operand = |end| -> Result<usize> {
-                let mut n = 0usize;
-                loop {
-                    let ch = it.next().ok_or("unterminated conditional")?;
-                    if ch == end {
-                        return Ok(n);
-                    }
-                    if ch.is_ascii_digit() {
-                        n = n
-                            .checked_mul(10)
-                            .and_then(|v| v.checked_add((ch - b'0') as usize))
-                            .ok_or("number too large")?;
-                    } else {
-                        n = field(ch, &mut Vec::new())?.ok_or("expected group number")?;
-                    }
-                }
-            };
-            let yes = operand(b'=')? == operand(b'?')?;
-            branches.push((enabled, yes));
-            enabled &= yes;
-            continue;
-        }
-        if !enabled {
-            continue;
-        }
-        if c != b'%' {
-            out.push(c);
-            continue;
-        }
-        if it.next_if_eq(&b'%').is_some() {
-            out.push(b'%');
-            continue;
-        }
-        if it.next_if_eq(&b'c').is_some() {
-            if it.next() != Some(b'\'') {
-                return Err("invalid character format".into());
+        skipped.clear();
+        let out = if enabled { &mut *out } else { &mut skipped };
+        if c == b'%' {
+            if let Some((yes, after)) = condition(tail, &number).filter(|_| conditions) {
+                branches.push((enabled, yes));
+                enabled &= yes;
+                rest = after;
+                continue;
             }
-            let mut c = it.next().ok_or("missing character")?;
-            if c == b'\\' {
-                c = 0;
-                for _ in 0..3 {
-                    if let Some(n) = it.next_if(|n| matches!(n, b'0'..=b'7')) {
-                        c = c.wrapping_mul(8) + (n - b'0');
-                    }
-                }
-            }
-            if it.next() != Some(b'\'') {
-                return Err("unterminated character".into());
-            }
-            out.push(c);
-            continue;
-        }
-        let zero = it.peek() == Some(&b'0');
-        let mut width = 0;
-        while let Some(n) = it.next_if(u8::is_ascii_digit) {
-            width = width * 10 + usize::from(n - b'0');
-            if width > 65535 {
-                return Err("field too wide".into());
+            if let Some(after) = directive(tail, out, &number, &item) {
+                rest = after;
+                continue;
             }
         }
-        let mut precision = None;
-        if it.next_if_eq(&b'.').is_some() {
-            let mut p = 0usize;
-            while let Some(n) = it.next_if(u8::is_ascii_digit) {
-                p = p * 10 + usize::from(n - b'0');
-                if p > 65535 {
-                    return Err("precision too large".into());
-                }
-            }
-            precision = Some(p);
-        }
-        let radix = it.next_if(|c| b"doxX".contains(c));
-        let k = it.next().ok_or("incomplete format")?;
-        if let Some(n) = field(k, out)? {
-            let mut s = match radix {
-                Some(b'o') => format!("{n:o}"),
-                Some(b'x') => format!("{n:x}"),
-                Some(b'X') => format!("{n:X}"),
-                _ => n.to_string(),
-            };
-            if precision == Some(0) && n == 0 {
-                s.clear();
-            }
-            let zeros = precision.unwrap_or(0).saturating_sub(s.len());
-            out.resize(
-                out.len() + width.saturating_sub(s.len() + zeros),
-                if zero && precision.is_none() {
-                    b'0'
-                } else {
-                    b' '
-                },
-            );
-            out.resize(out.len() + zeros, b'0');
-            out.extend(s.as_bytes());
-        }
+        out.push(c);
     }
-    Ok(())
+}
+/// Take the leading digits. A number that is too large becomes the largest.
+fn digits(s: &[u8]) -> (Option<usize>, &[u8]) {
+    let end = s.iter().take_while(|b| b.is_ascii_digit()).count();
+    let n = s[..end].iter().fold(0usize, |n, d| {
+        n.saturating_mul(10).saturating_add(usize::from(d - b'0'))
+    });
+    ((end > 0).then_some(n), &s[end..])
+}
+/// Read `(A=B?`, where A and B are numbers or the letters that stand for one.
+fn condition<'a>(s: &'a [u8], number: impl Fn(u8) -> Option<usize>) -> Option<(bool, &'a [u8])> {
+    let operand = |s: &'a [u8], end: u8| {
+        let (n, rest) = match digits(s) {
+            (Some(n), rest) => (n, rest),
+            (None, s) => (number(*s.first()?)?, &s[1..]),
+        };
+        Some((n, rest.strip_prefix(&[end])?))
+    };
+    let (a, rest) = operand(s.strip_prefix(b"(")?, b'=')?;
+    let (b, rest) = operand(rest, b'?')?;
+    Some((a == b, rest))
+}
+/// Print what follows a `%`, and return the text after it. `None` when it is
+/// no directive.
+fn directive<'a>(
+    s: &'a [u8],
+    out: &mut Vec<u8>,
+    number: impl Fn(u8) -> Option<usize>,
+    item: impl Fn(u8, &mut Vec<u8>) -> bool,
+) -> Option<&'a [u8]> {
+    let (&first, tail) = s.split_first()?;
+    if first == b'%' {
+        out.push(b'%');
+        return Some(tail);
+    }
+    if first == b'c' {
+        let (&c, rest) = tail.strip_prefix(b"'")?.split_first()?;
+        let (c, rest) = if c == b'\\' {
+            let octal = |b: &&u8| matches!(b, b'0'..=b'7');
+            let end = rest.iter().take(3).take_while(octal).count();
+            let c = rest[..end]
+                .iter()
+                .fold(0u8, |c, d| c.wrapping_mul(8) + (d - b'0'));
+            ((end > 0).then_some(c)?, &rest[end..])
+        } else {
+            (c, rest)
+        };
+        let rest = rest.strip_prefix(b"'")?;
+        out.push(c);
+        return Some(rest);
+    }
+    if item(first, out) {
+        return Some(tail);
+    }
+    // The flag for thousands changes nothing in the POSIX locale.
+    let end = s.iter().take_while(|b| b"-'0".contains(b)).count();
+    let (flags, s) = s.split_at(end);
+    let left = flags.contains(&b'-');
+    let zero = flags.contains(&b'0');
+    let (width, s) = digits(s);
+    let (precision, s) = match s.strip_prefix(b".") {
+        Some(s) => {
+            let (n, s) = digits(s);
+            (Some(n.unwrap_or(0)), s)
+        }
+        None => (None, s),
+    };
+    let [radix, letter, rest @ ..] = s else {
+        return None;
+    };
+    let (width, zeros) = (width.unwrap_or(0), precision.unwrap_or(0));
+    if width > 65535 || zeros > 65535 {
+        return None;
+    }
+    let n = number(*letter)?;
+    let digits = match radix {
+        b'd' | b'o' | b'x' | b'X' if precision == Some(0) && n == 0 => String::new(),
+        b'd' => format!("{n:0zeros$}"),
+        b'o' => format!("{n:0zeros$o}"),
+        b'x' => format!("{n:0zeros$x}"),
+        b'X' => format!("{n:0zeros$X}"),
+        _ => return None,
+    };
+    match (left, zero && precision.is_none()) {
+        (true, _) => write!(out, "{digits:<width$}"),
+        (_, true) => write!(out, "{digits:0>width$}"),
+        _ => write!(out, "{digits:>width$}"),
+    }
+    .unwrap();
+    Some(rest)
 }
 
 #[test]

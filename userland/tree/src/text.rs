@@ -133,23 +133,16 @@ impl<'a> Text<'a> {
         }
         if o.names == Names::Raw {
             out.extend_from_slice(name);
-        } else if self.utf8 {
-            for chunk in name.utf8_chunks() {
-                for c in chunk.valid().chars() {
-                    let mut bytes = [0; 4];
-                    let bytes = c.encode_utf8(&mut bytes).as_bytes();
-                    match (c.is_control(), o.names) {
-                        (false, _) => out.extend_from_slice(bytes),
-                        (true, Names::Question) => out.push(b'?'),
-                        (true, _) => octal(&mut out, bytes),
-                    }
-                }
-                match o.names {
-                    Names::Question => out.extend_from_slice(chunk.invalid()),
-                    _ => octal(&mut out, chunk.invalid()),
+        } else if let (true, Ok(name)) = (self.utf8, std::str::from_utf8(name)) {
+            for c in name.chars() {
+                match (c.is_control(), o.names) {
+                    (false, _) => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+                    (true, Names::Question) => out.push(b'?'),
+                    (true, _) => octal(&mut out, u32::from(c)),
                 }
             }
         } else {
+            // A name that is not UTF-8 is shown by its bytes in every locale.
             for &b in name {
                 match b {
                     7..=13 => out.extend_from_slice(&[b'\\', b"abtnvfr"[usize::from(b - 7)]]),
@@ -157,8 +150,9 @@ impl<'a> Text<'a> {
                     b'"' if o.quote => out.extend_from_slice(b"\\\""),
                     b' ' if !o.quote => out.extend_from_slice(b"\\ "),
                     b' '..=b'~' => out.push(b),
+                    0x80.. if self.utf8 && o.names == Names::Question => out.push(b),
                     _ if o.names == Names::Question => out.push(b'?'),
-                    _ => octal(&mut out, &[b]),
+                    _ => octal(&mut out, b.into()),
                 }
             }
         }
@@ -254,10 +248,8 @@ pub fn group(gid: u32) -> String {
     bu_sys::group_name(gid).map_or_else(|| gid.to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-fn octal(out: &mut Vec<u8>, bytes: &[u8]) {
-    for b in bytes {
-        out.extend_from_slice(format!("\\{b:03o}").as_bytes());
-    }
+fn octal(out: &mut Vec<u8>, n: u32) {
+    out.extend_from_slice(format!("\\{n:03o}").as_bytes());
 }
 
 /// Up to four digits as they are, then one unit up. One decimal is kept

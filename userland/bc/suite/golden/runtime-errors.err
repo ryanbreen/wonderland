@@ -1,0 +1,14 @@
+Runtime error (func=(main), adr=5): Modulo by zero
+Runtime error (func=(main), adr=4): divide by zero
+Runtime error (func=(main), adr=17): exponent too large in raise
+Runtime error (func=(main), adr=4): Array a subscript out of bounds.
+Runtime error (func=(main), adr=7): Array a subscript out of bounds.
+Runtime error (func=(main), adr=5): Array a subscript out of bounds.
+Runtime error (func=(main), adr=5): Array a subscript out of bounds.
+Runtime error (func=(main), adr=15): Array a subscript out of bounds.
+Runtime error (func=(main), adr=4): Square root of a negative number
+Runtime error (func=(main), adr=3): Function g not defined.
+Runtime warning (func=(main), adr=4): negative scale, set to 0
+Runtime warning (func=(main), adr=15): scale too large, set to 2147483647
+Runtime warning (func=(main), adr=3): ibase too small, set to 2
+Runtime warning (func=(main), adr=3): obase too small, set to 2

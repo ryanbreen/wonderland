@@ -148,7 +148,7 @@ fn run(parsed: &bu_opt::Parsed) -> Result<(), Vec<u8>> {
         return Err("only root can stop console switching".into());
     }
     if !bu_sys::isatty(std::io::stdin().as_fd()) {
-        return Err("standard input is not a terminal".into());
+        return Err("stdin is not a terminal".into());
     }
     let keys = Keys::find()?;
     let mut terminal = File::from(

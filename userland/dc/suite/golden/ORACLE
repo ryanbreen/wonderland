@@ -1,25 +1,39 @@
-corpus	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-stack	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-registers	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-bases	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-read	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-files	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-modular	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-ask	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-macro	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-underflow	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-divide	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-byte-operand	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-byte-file	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-byte-input	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-wrapped	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-small-width	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-stack-edges	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-question	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-tail-depth	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-multiline	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-stray	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-fractional-power	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-library	Homebrew dc	dc 1.5.2 (GNU bc 1.08.2)
-shell	sha256:ea15906b8d3c0dff3a0f63aa3d636f90061b3cca0ca058bca1ece3db58090120 dc	dc 1.07.1-4+b1
-missing-file	sha256:8c6ceea3af8ff0eb8968b067bb63c85ef3e47270387180e5b13118819204229a dc	dc 1.07.1-4+b1
+corpus	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+stack	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+registers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+bases	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+read	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+modular	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+ask	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+macro	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+underflow	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+divide	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+byte-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+byte-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+byte-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+wrapped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+small-width	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+stack-edges	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+question	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+tail-depth	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+multiline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+stray	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+fractional-power	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+library	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+shell	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+missing-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+quit-levels	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+quit-program	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+register-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+array-errors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+bad-settings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+powers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+roots	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+zero-divisors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+modular-fractions	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+characters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+unknown-command	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+bare-signs	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+shared-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1
+directory-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 dc	dc 1.07.1-4+b1

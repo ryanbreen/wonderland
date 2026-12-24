@@ -1,0 +1,8 @@
+{prog}: cmd. line:1: warning: escape sequence `\q' treated as plain `q'
+{prog}: cmd. line:1: warning: escape sequence `\w' treated as plain `w'
+{prog}: cmd. line:1: warning: escape sequence `\.' treated as plain `.'
+{prog}: cmd. line:2: warning: regexp escape sequence `\q' is not a known regexp operator
+{prog}: cmd. line:2: warning: regexp escape sequence `\8' treated as plain `8'
+{prog}: cmd. line:2: warning: no hex digits in `\x' escape sequence
+{prog}: cmd. line:2: warning: no hex digits in `\x' escape sequence
+{prog}: cmd. line:2: warning: regexp escape sequence `\j' is not a known regexp operator

@@ -306,7 +306,9 @@ impl Oracle {
                 Ok(cmd)
             }
             Self::Debian(path) | Self::Linux { path, .. } => {
-                // A shell's cases also run the scripts in their fixtures.
+                // A shell's cases also run the scripts in their fixtures, and
+                // access(2) finds no file executable on a noexec mount, so
+                // the program `which` would report none.
                 // The loader must be able to map executable segments of the
                 // trusted version fixture even when tracing dependencies.
                 let process = case.is_some_and(|c| c.env.contains_key("BTEST_PROCESS"));
@@ -315,7 +317,7 @@ impl Oracle {
                 }
                 let mut cmd = container(
                     process
-                        || matches!(self.name(), "bash" | "run-parts")
+                        || matches!(self.name(), "bash" | "run-parts" | "which")
                         || self.name() == "ldd" && case.is_some_and(|c| c.id == "versions"),
                 );
                 // Only these shadow tools need chroot into the private copy.
@@ -348,7 +350,7 @@ impl Oracle {
                 // Both daemons lock their pid file, including in no-action mode.
                 if matches!(
                     path.as_str(),
-                    "/usr/sbin/watchdog" | "/opt/records/shutdown"
+                    "/usr/sbin/watchdog" | "/opt/sysvinit-core/usr/sbin/shutdown"
                 ) {
                     cmd.arg("--tmpfs=/run:mode=0755,size=1m");
                 }
@@ -357,9 +359,11 @@ impl Oracle {
                 // audit write PAM needs, a private /run for sudo's records,
                 // and a host name that resolves, as the guest's does.
                 // A BTEST_UNPRIVILEGED case runs as an ordinary account, as btest
-                // runs it, without them.
-                let unprivileged =
-                    case.is_some_and(|c| c.env.get("BTEST_UNPRIVILEGED").is_some_and(|v| v == "1"));
+                // runs it, without them. So do telinit's cases, which btest runs that
+                // way: telinit answers root and other callers differently.
+                let unprivileged = self.name() == "telinit"
+                    || case
+                        .is_some_and(|c| c.env.get("BTEST_UNPRIVILEGED").is_some_and(|v| v == "1"));
                 if matches!(
                     self.name(),
                     "su" | "runuser" | "sudo" | "visudo" | "login" | "sulogin"
@@ -415,6 +419,14 @@ impl Oracle {
                                 "--cap-add=SETUID",
                                 "--cap-add=SETGID",
                                 "--cap-add=SYS_CHROOT",
+                            ]);
+                        }
+                        // chroot changes the root directory, then both IDs.
+                        "chroot" => {
+                            cmd.args([
+                                "--cap-add=SYS_CHROOT",
+                                "--cap-add=SETUID",
+                                "--cap-add=SETGID",
                             ]);
                         }
                         "setpriv" => {
@@ -996,7 +1008,8 @@ fn capture(
         line.contains("Operation not permitted") && !label_refusal(line) && !privilege_refusal(line)
     })
         || diagnostic.contains("Read-only file system")
-        || diagnostic.contains("failed to run command")
+        // chroot names a command that is not there, which a case may ask for.
+        || oracle.name() != "chroot" && diagnostic.contains("failed to run command")
     {
         return Err(format!("possible sandbox restriction: {diagnostic}").into());
     }
@@ -1017,6 +1030,10 @@ fn capture(
         && status.code() == Some(125)
         && (raw.starts_with(b"runcon: ")
             || raw.starts_with(format!("{}: ", oracle.path()).as_bytes()));
+    // So does chroot(1), and with 126 or 127 for a command that it cannot run.
+    let chroot_failure = oracle.name() == "chroot"
+        && matches!(status.code(), Some(125..=127))
+        && raw.starts_with(b"chroot: ");
     // iptunnel exits 255 for an address, a number, or a device it refuses,
     // after a diagnostic.
     let iptunnel_failure =
@@ -1028,6 +1045,7 @@ fn capture(
     if !matches!(oracle, Oracle::Brew(_))
         && !sigpipe
         && !runcon_failure
+        && !chroot_failure
         && !iptunnel_failure
         && !swap_failure
         && !matches!(status.code(), Some(0..=123))

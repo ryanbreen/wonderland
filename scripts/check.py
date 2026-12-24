@@ -265,18 +265,20 @@ def goldens_text(problems):
         f"{rows['ours']:,} record our own build's output checked by decoding it with the "
         f"reference, and {rows['none']:,} name no reference (`none`): Breenix-only cases "
         f"with no reference golden. {unrowed_text}")
+    named = [f"{rows[kind]:,} by {form}" for kind, form in (
+        ("image", "a container image's SHA-256 ID (`sha256:...`)"),
+        ("digest", f"a base image's digest ({quoted('digest', '@sha256:...')})"),
+        ("tag", f"a local image tag ({quoted('tag')})"),
+        ("homebrew", "a Homebrew package")) if rows[kind]]
+    forms = "\n".join(fill(form + (";" if form != named[-1] else "."), "  - ", "    ")
+                      for form in named)
     detail = "\n".join([
         fill(cases),
         "",
         fill(opening),
         "",
         fill(f"{reference:,} rows name a pinned reference program:", "- ", "  "),
-        fill(f"{rows['image']:,} by a container image's SHA-256 ID (`sha256:...`);",
-             "  - ", "    "),
-        fill(f"{rows['digest']:,} by a base image's digest ({quoted('digest', '@sha256:...')});",
-             "  - ", "    "),
-        fill(f"{rows['tag']:,} by a local image tag ({quoted('tag')});", "  - ", "    "),
-        fill(f"{rows['homebrew']:,} by a Homebrew package.", "  - ", "    "),
+        forms,
         "",
         fill(f"{noted:,} of these rows carry a `manual:` note: bcapture did not record the "
              "case, and the note says why. The other "

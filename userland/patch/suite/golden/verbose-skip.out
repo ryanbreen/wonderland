@@ -5,7 +5,6 @@ The text leading up to this was:
 |+++ b/f	2026-01-03 03:04:05.500000000 +0000
 --------------------------
 patching file f
-Using Plan A...
 Reversed (or previously applied) patch detected!  Skipping patch.
 Hunk #1 ignored at 1.
 Hunk #2 ignored at 8.

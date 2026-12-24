@@ -105,52 +105,29 @@ project	vlock	https://tracker.debian.org/pkg/vlock	vlock
 project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
-image	debian@sha256:e67eeead736f	sed	sed 4.9-1+deb12u1
-image	debian@sha256:e67eeead736f	cmp diff	diffutils 1:3.8-4
-image	debian@sha256:e67eeead736f	grep egrep fgrep	grep 3.8-5
-image	debian@sha256:e67eeead736f	find xargs	findutils 4.9.0-4
-image	debian@sha256:e67eeead736f	getconf	libc-bin 2.36-9+deb12u14
-image	debian@sha256:e67eeead736f	tput reset tset	ncurses-bin 6.4-4
-image	debian@sha256:e67eeead736f	rev	util-linux 2.38.1-5+deb12u3
-image	sha256:9d9c6971feee	column	bsdextrautils 2.38.1-5+deb12u4
-image	breenix-p2c-oracle	getopt	util-linux 2.38.1-5+deb12u4
-image	breenix-p2c-oracle	hd hexdump	bsdextrautils 2.38.1-5+deb12u4
-image	breenix-p2c-oracle	strings	binutils 2.40-2
-image	breenix-p2c-oracle	dos2unix unix2dos	dos2unix 7.4.3-1
-image	breenix-p2c-oracle	xxd	xxd 2:9.0.1378-2+deb12u2
 image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
-image	breenix-w2f-patch	patch	patch 2.7.6-7+deb12u1
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 program	beep	beep
-program	chroot	GNU Coreutils
-program	clockdiff	iputils
-program	cron	cron
-program	cronnext	cronie
-program	domainname	hostname
-program	findfs	util-linux
 program	logoutd	shadow-utils
-program	nisdomainname	hostname
 program	psh	none
 program	setpgid	util-linux
-program	telinit	sysvinit
 program	vigr	shadow-utils
 program	vipw	shadow-utils
-program	visudo	sudo
-program	vlock	vlock
-program	ypdomainname	hostname
 options	bzip2	1.0.8
 options	crond	own
 options	klogd	own
 options	psh	none
 options	tar	1.35
-note	chroot	The other commands of GNU Coreutils are compared with the release that `userland/COREUTILS-REFERENCE` pins.
-note	sed	Most of its cases ran Debian 12's package of the same release.
+note	gawk	Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
-note	crond	Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run.
+note	crond	Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`.
 note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
 note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
 note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.
+note	beep	Debian 13's needs a sound device to do anything but show its usage text, and a container has none.
+note	vigr	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
+note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 reader	zip	UnZip
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
@@ -171,6 +148,7 @@ own	lsirq	order pairs
 own	mpstat	usage
 own	ntpd	minsane foreground
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
+own	patch	ed
 own	pgrep	namespace environment
 own	pidof	separator
 own	pidstat	usage
@@ -231,8 +209,8 @@ system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kern
 system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
 system	stty	freebsd	FreeBSD 15.2	Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay).
 system	stty	macos	macOS 27.0.1	Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md).
-system	tset	freebsd	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
-system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
-system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	tset	freebsd	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
+system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
+system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
 system	utmpdump	x86_64	util-linux 2.38.1-5+deb12u3	The original on x86-64, where a record is shorter.
 system	xzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
