@@ -5,6 +5,7 @@
 # private keys are thrown away, so each run gives other bytes with the same shape.
 set -eu
 cd "$(dirname "$0")"
+here=$PWD
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 make() {
@@ -21,3 +22,40 @@ make p256 TRUE ec -pkeyopt ec_paramgen_curve:P-256
 make p384 TRUE ec -pkeyopt ec_paramgen_curve:P-384
 make site FALSE ec -pkeyopt ec_paramgen_curve:P-256
 mv "$work/all" anchors.der
+
+# Make revoked.pem for the lists_that_revoke test in src/cert/tests.rs: a chain of
+# a server, an authority, and its own authority, and then lists of what the two
+# revoked. In turn these are empty ones of the root and of the authority below it,
+# one with the server, one with the authority, one from the past, and one that is
+# only about authorities.
+cd "$work"
+sign() { # name, issuer, and extensions
+    openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -subj "/CN=$1" \
+        -keyout "$1.key" -out "$1.csr" 2>>log
+    printf '%b' "$3" >"$1.ext"
+    if [ "$2" = "$1" ]; then own="-signkey $1.key"; else own="-CA $2.pem -CAkey $2.key"; fi
+    # shellcheck disable=SC2086
+    openssl x509 -req -sha256 -days 36500 -in "$1.csr" $own -set_serial "$4" \
+        -extfile "$1.ext" -out "$1.pem" 2>>log
+}
+sign root root 'basicConstraints=critical,CA:TRUE\n' 1
+sign middle root 'basicConstraints=critical,CA:TRUE\n' 2
+sign server middle 'subjectAltName=DNS:localhost\n' 3
+list() { # issuer, revoked serial or nothing, last day, and extensions
+    : >index
+    [ -z "$2" ] || printf 'R\t491231235959Z\t260101000000Z,keyCompromise\t%s\tunknown\t/CN=x\n' "$2" >index
+    printf '[ca]\ndefault_ca=d\n[d]\ndatabase=index\ndefault_md=sha256\ncrl_extensions=e\n[e]\n%b' "$4" >config
+    openssl ca -config config -cert "$1.pem" -keyfile "$1.key" -gencrl \
+        -crl_lastupdate 20200101000000Z -crl_nextupdate "$3" 2>>log
+}
+late=21200101000000Z
+{
+    cat server.pem middle.pem root.pem
+    list root '' $late ''
+    list middle '' $late ''
+    list middle 03 $late ''
+    list root 02 $late ''
+    list middle '' 20210101000000Z ''
+    list middle '' $late 'issuingDistributionPoint=critical,@f\n[f]\nonlyCA=TRUE\n'
+} >revoked.pem
+mv revoked.pem "$here"

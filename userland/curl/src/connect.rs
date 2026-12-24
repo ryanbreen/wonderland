@@ -916,7 +916,6 @@ pub(crate) fn reach(
                 } else {
                     &[b"http/1.1"]
                 };
-                info.unverified.1 = opts.has("proxy-insecure");
                 let peer = tls::Peer {
                     side: tls::Side::Proxy,
                     inner: false,
@@ -926,7 +925,7 @@ pub(crate) fn reach(
                     sessions: &shared.sessions,
                     only: None,
                 };
-                let tls = tls::secure(opts, &peer, wire)?;
+                let tls = tls::secure(opts, &peer, wire, info)?;
                 two = tls.protocol() == Some(b"h2");
                 wire = Box::new(tls);
             }
@@ -1032,6 +1031,7 @@ const SHAPE: &[&str] = &[
     "cert-status",
     "cert-type",
     "ciphers",
+    "crlfile",
     "curves",
     "http1.0",
     "http1.1",
@@ -1050,6 +1050,7 @@ const SHAPE: &[&str] = &[
     "proxy-cert",
     "proxy-cert-type",
     "proxy-ciphers",
+    "proxy-crlfile",
     "proxy-header",
     "proxy-http2",
     "proxy-insecure",
@@ -1159,7 +1160,6 @@ impl Line {
         introduce(opts, kept.ends(), &mut wire)?;
         let secure = url.scheme == Scheme::Https;
         let (wire, two): (Wire, bool) = if secure {
-            info.unverified.0 = opts.has("insecure");
             let peer = tls::Peer {
                 side: tls::Side::Server,
                 inner: place.path.proxies.iter().any(|proxy| proxy.secure),
@@ -1169,7 +1169,7 @@ impl Line {
                 sessions: &shared.sessions,
                 only: None,
             };
-            let tls = tls::secure(opts, &peer, wire)?;
+            let tls = tls::secure(opts, &peer, wire, info)?;
             info.secure += info.hop.elapsed();
             let two = tls.protocol() == Some(b"h2");
             (Box::new(tls), two)

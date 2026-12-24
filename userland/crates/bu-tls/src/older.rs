@@ -18,6 +18,7 @@ pub(super) struct Agreed {
     pub(super) rx: Traffic,
     pub(super) session: Session,
     pub(super) resumed: bool,
+    pub(super) status: Option<Vec<u8>>,
 }
 
 /// The master secret: from the transcript through ClientKeyExchange when both
@@ -68,9 +69,11 @@ pub(super) fn handshake(
     let mut protocol = None;
     let mut extended = false;
     let mut guarded = false;
+    let mut stapled = false;
     for &(kind, value) in &reply.extensions {
         match kind {
             0 if value.is_empty() => {}
+            5 if value.is_empty() && settings.status => stapled = true,
             11 => {
                 let mut value = value;
                 ensure(vector(&mut value, 1)?.contains(&0) && value.is_empty())?;
@@ -109,13 +112,25 @@ pub(super) fn handshake(
             rx,
             session,
             resumed: true,
+            status: None,
         });
     }
 
     let certs = hs.next(stream, None, 11)?;
-    let chain = chain(&certs[4..], false)?;
+    let Shown { chain, .. } = Shown::read(&certs[4..], false, false)?;
     hs.log.extend(certs);
-    let exchange = hs.next(stream, None, 12)?;
+    let mut status = None;
+    let mut exchange = if stapled {
+        hs.next_one_of(stream, None, &[12, 22])?
+    } else {
+        hs.next(stream, None, 12)?
+    };
+    if exchange[0] == 22 {
+        // A server can say that it has a status and then send none.
+        status = Some(super::stapled(&exchange[4..])?);
+        hs.log.extend(exchange);
+        exchange = hs.next(stream, None, 12)?;
+    }
     let mut body = &exchange[4..];
     let whole = body;
     ensure(number(&mut body, 1)? == 3)?;
@@ -133,7 +148,7 @@ pub(super) fn handshake(
         message: &[random, reply.random, params].concat(),
         signature,
     };
-    cert::verify(&chain, host, judge, &proof)?;
+    cert::verify(&chain, (host, settings.unnamed), judge, &proof)?;
     let shared = secrets.shared(group, key)?;
     hs.log.extend(&exchange);
 
@@ -197,6 +212,7 @@ pub(super) fn handshake(
             chain,
         },
         resumed: false,
+        status,
     })
 }
 /// Seal this side's Finished message.

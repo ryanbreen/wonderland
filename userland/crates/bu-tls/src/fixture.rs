@@ -4,6 +4,9 @@ use super::hello::*;
 use super::*;
 use std::{net::TcpStream, sync::Mutex, time::Instant};
 
+mod staple;
+pub use staple::Staple;
+
 fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
         .step_by(2)
@@ -25,6 +28,7 @@ fn der(tag: u8, fields: &[&[u8]]) -> Vec<u8> {
     out
 }
 const GX: &str = "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296";
+const GY: &str = "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
 // The fixture's P-256 public point is the generator itself. With the
 // public test scalars d=k=1, r=Gx and s=(digest+r) mod n (FIPS 186-5).
 fn proof(input: &[u8]) -> Vec<u8> {
@@ -56,14 +60,7 @@ pub fn identity() -> Vec<u8> {
     let alg = bytes("300a06082a8648ce3d040302");
     let name = bytes("300c310a300806035504030c0154");
     let dates = der(48, &[b"\x17\r200101000000Z", b"\x17\r491231235959Z"]);
-    let pubkey = der(
-        3,
-        &[
-            &[0, 4],
-            &bytes(GX),
-            &bytes("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"),
-        ],
-    );
+    let pubkey = der(3, &[&[0, 4], &bytes(GX), &bytes(GY)]);
     let spki = der(
         48,
         &[
@@ -137,6 +134,8 @@ pub struct Site<'a> {
     /// the server keeps to that.
     pub early: u32,
     pub takes: bool,
+    /// What to say about the certificate to a client that asks.
+    pub staple: Option<Staple>,
 }
 /// What a server remembers of its connections.
 #[derive(Default)]
@@ -171,6 +170,7 @@ impl Default for Site<'_> {
             keep: None,
             early: 0,
             takes: true,
+            staple: None,
         }
     }
 }
@@ -189,6 +189,8 @@ struct Offer {
     /// The name of the ticket, and whether data follows.
     ticket: Option<Vec<u8>>,
     early: bool,
+    /// Whether the client wants the status of the certificate.
+    status: bool,
     /// The whole message except for a cookie extension and the key shares.
     rest: Vec<u8>,
 }
@@ -209,6 +211,7 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
             offer.rest.extend(extension(kind as u16, val));
         }
         match kind {
+            5 => offer.status = val.starts_with(&[1]),
             13 => offer.schemes = codes(&mut val)?.to_vec(),
             16 => {
                 let mut list = vector(&mut val, 2)?;
@@ -260,6 +263,11 @@ fn hello(random: &[u8], session: &[u8], suite: Suite, ext: &[u8]) -> Vec<u8> {
     hello.push(0);
     hello.extend(sized(2, ext));
     message(2, &hello)
+}
+/// The CertificateStatus of RFC 6066 section 8.
+fn staple(site: &Site, client: &Offer) -> Option<Vec<u8>> {
+    let staple = site.staple.filter(|_| client.status)?;
+    Some([vec![1], sized(3, &staple.answer())].concat())
 }
 fn alpn(protocol: &Option<Vec<u8>>) -> Vec<u8> {
     let list = |name: &Vec<u8>| extension(16, &sized(2, &sized(1, name)));
@@ -346,7 +354,7 @@ fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Re
         signature: vector(&mut body, 2)?,
     };
     ensure(body.is_empty())?;
-    cert::verify(chain, b"client", cert::Judge::Anyone, &proof)
+    cert::verify(chain, (b"client", false), cert::Judge::Anyone, &proof)
 }
 
 /// Answer one handshake.
@@ -443,8 +451,10 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     if !resumed {
         let mut chain = Vec::new();
         for raw in &own.chain {
+            let staple = staple(site, &client).filter(|_| chain.is_empty());
+            let staple = staple.map(|staple| extension(5, &staple));
             chain.extend(sized(3, raw));
-            chain.extend([0, 0]);
+            chain.extend(sized(2, &staple.unwrap_or_default()));
         }
         hs.log
             .extend(message(11, &[vec![0], sized(3, &chain)].concat()));
@@ -486,7 +496,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     let mut proven = false;
     if site.asks && !resumed {
         let cert = hs.next(&mut stream, Some(&mut keys.client), 11)?;
-        let chain = certificates(&cert[4..])?;
+        let Shown { chain, .. } = Shown::modern(&cert[4..], false)?;
         hs.log.extend(cert);
         if !chain.is_empty() {
             let verify = hs.next(&mut stream, Some(&mut keys.client), 15)?;
@@ -613,9 +623,16 @@ fn accept_older<S: Local>(
             })
         })?;
     }
+    let staple = staple(site, &client);
+    if staple.is_some() {
+        ext.extend(extension(5, &[]));
+    }
     hs.log.extend(hello(&random, &session, suite, &ext));
     let chain: Vec<u8> = own.chain.iter().flat_map(|raw| sized(3, raw)).collect();
     hs.log.extend(message(11, &sized(3, &chain)));
+    if let Some(staple) = staple {
+        hs.log.extend(message(22, &staple));
+    }
     let secrets = Secrets::new()?;
     let group = site.group.unwrap_or(X25519);
     let mut exchange = vec![3];
@@ -636,7 +653,7 @@ fn accept_older<S: Local>(
     let mut chain = Vec::new();
     if site.asks {
         let cert = hs.next(&mut stream, None, 11)?;
-        chain = super::chain(&cert[4..], false)?;
+        chain = Shown::read(&cert[4..], false, false)?.chain;
         hs.log.extend(cert);
     }
     let exchange = hs.next(&mut stream, None, 16)?;

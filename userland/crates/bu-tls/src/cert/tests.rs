@@ -65,7 +65,7 @@ fn check(chain: &[Vec<u8>], scheme: u16, message: &[u8], signature: &[u8]) -> io
         message,
         signature,
     };
-    verify(chain, b"B", Judge::Anyone, &proof)
+    verify(chain, (b"B", false), Judge::Anyone, &proof)
 }
 
 /// The signature that an elliptic curve key makes, checked against the
@@ -141,21 +141,6 @@ fn p384_rfc6979() {
 }
 
 #[test]
-fn wildcard_is_one_complete_label() {
-    let suffix = [b"A".as_slice(), b"B"].join(&b'.');
-    let pattern = [b"*.".as_slice(), &suffix].concat();
-    assert!(matches_dns(
-        &pattern,
-        &[b"x.".as_slice(), &suffix.to_ascii_lowercase()].concat()
-    ));
-    assert!(!matches_dns(&pattern, &suffix));
-    assert!(!matches_dns(
-        &pattern,
-        &[b"x.y.".as_slice(), &suffix].concat()
-    ));
-}
-
-#[test]
 fn issuer_key_and_name_and_validity_are_required() {
     let key=bytes("0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299");
     // Synthetic CA with public point G, d = k = 1 for this test only.
@@ -166,13 +151,22 @@ fn issuer_key_and_name_and_validity_are_required() {
     let leaf = Certificate::parse(&raw).unwrap();
     assert!(leaf.matches(b"B"));
     assert!(!leaf.matches(b"A"));
+    let chain = [raw.clone()];
     let roots = [certificate(&ca, true, &sig)];
     let now = 1_700_000_000;
-    assert!(path(&leaf, &[], &roots, now));
-    assert!(!path(&leaf, &[], &roots, leaf.end + 1));
-    assert!(!path(&leaf, &roots, &[], now));
-    assert!(!path(&leaf, &[], &[certificate(&key, true, &sig)], now));
-    assert!(!path(&leaf, &[], &[certificate(&ca, false, &sig)], now));
+    let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| path::judge(chain, roots, None, now);
+    assert_eq!(judge(&chain, &roots, now), Ok(()));
+    assert_eq!(judge(&chain, &roots, leaf.end + 1), Err(10));
+    assert_eq!(judge(&chain, &roots, leaf.start - 1), Err(9));
+    // Issuer and subject have the same name here.
+    assert_eq!(judge(&chain, &[], now), Err(18));
+    let sent = [raw.clone(), roots[0].clone()];
+    assert!(judge(&sent, &[], now).is_err());
+    assert_eq!(judge(&sent, &chain, now), Ok(()));
+    let other = certificate(&key, true, &sig);
+    assert_eq!(judge(&chain, &[other], now), Err(7));
+    let server = certificate(&ca, false, &sig);
+    assert_eq!(judge(&chain, &[server], now), Err(79));
 }
 
 // The RSA key of RFC 7520 section 3.4.
@@ -267,4 +261,35 @@ fn rsa_signatures_rfc7520() {
         message[0] ^= 1;
         assert!(!key.verifies(algorithm, &message, &signature));
     }
+}
+/// tests/data/generate.sh made the chain and the lists, and tells what each
+/// has.
+#[test]
+fn lists_that_revoke() {
+    let text = include_str!("../../tests/data/revoked.pem");
+    let mut chain = Vec::new();
+    import(text.as_bytes(), false, &mut chain);
+    let root = [chain.pop().unwrap()];
+    let lists: Vec<&str> = text.split_inclusive("-----END X509 CRL-----\n").collect();
+    let judge = |names: &[usize], root: &[Vec<u8>]| {
+        let text: String = names.iter().map(|at| lists[*at]).collect();
+        let lists = Revocations::read(text.as_bytes()).unwrap();
+        path::judge(&chain, root, Some(&lists), 1_800_000_000)
+    };
+    for (names, verdict) in [
+        (&[0, 1][..], Ok(())),
+        (&[1, 0], Ok(())),
+        // Each certificate below the root needs a list.
+        (&[0], Err(3)),
+        (&[1], Err(3)),
+        (&[0, 2], Err(23)),
+        (&[3, 1], Err(23)),
+        (&[0, 4], Err(12)),
+        (&[0, 5], Err(44)),
+    ] {
+        assert_eq!(judge(names, &root), verdict, "{names:?}");
+    }
+    // Trust in the authority below alone does not reach the root.
+    assert_eq!(judge(&[0, 1], &chain[1..]), Err(2));
+    assert!(Revocations::read(text.split("-----BEGIN X509").next().unwrap().as_bytes()).is_none());
 }

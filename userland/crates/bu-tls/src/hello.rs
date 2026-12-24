@@ -97,6 +97,10 @@ impl Offer<'_> {
             name.extend(sized(2, host.strip_suffix(b".").unwrap_or(host)));
             ext.extend(extension(0, &sized(2, &name)));
         }
+        if self.settings.status {
+            // RFC 6066 section 8: OCSP, with no names and no extensions.
+            ext.extend(extension(5, &[1, 0, 0, 0, 0]));
+        }
         let group = |code: &u16| allows(self.settings.groups, *code);
         let groups: Vec<u8> = [X25519, P256, P384]
             .into_iter()

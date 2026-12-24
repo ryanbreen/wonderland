@@ -220,6 +220,14 @@ web-pin	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc 
 web-pin-wrong	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-pin-file	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-status	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-status-news	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-status-older	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-revoked-list	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-revoked-absent	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-proxy-revoked	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-other-name	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-unknown-authority	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-trusted-anyway	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-suites	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-suites-bad	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-suites-new	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
@@ -279,8 +287,6 @@ lacks-ntlm	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2daca
 lacks-proxy-ntlm	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-ntlm http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-alt-svc	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --alt-svc f http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-aws-sigv4	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --aws-sigv4 aws:amz http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
-lacks-crlfile	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --crlfile f http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
-lacks-proxy-crlfile	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-crlfile f http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-doh-url	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --doh-url https://d.test/ http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-interface	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --interface lo http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-libcurl	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --libcurl c http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7

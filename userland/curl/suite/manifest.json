@@ -3696,6 +3696,159 @@
       }
     },
     {
+      "id": "web-status-news",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "--cacert",
+        "ca.pem",
+        "--cert-status",
+        "--http1.1",
+        "-w",
+        "%{errormsg}, %{ssl_verify_result}, %{num_certs}\\n",
+        "https://127.0.0.1:49433/[1-9]"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-status-older",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "--cacert",
+        "ca.pem",
+        "--cert-status",
+        "--tls-max",
+        "1.2",
+        "--http1.1",
+        "-w",
+        "%{errormsg}, %{ssl_verify_result}, %{num_certs}\\n",
+        "https://127.0.0.1:49433/[1-9]"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-revoked-list",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--cacert",
+        "ca.pem",
+        "--crlfile",
+        "none.crl",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-revoked-absent",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--cacert",
+        "ca.pem",
+        "--crlfile",
+        "ca.pem",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-proxy-revoked",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--proxy-cacert",
+        "ca.pem",
+        "--proxy-crlfile",
+        "none.crl",
+        "-x",
+        "https://127.0.0.1:49433",
+        "http://a.test/a"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-other-name",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--cacert",
+        "ca.pem",
+        "-w",
+        "%{ssl_verify_result} %{num_certs}\\n",
+        "--resolve",
+        "other.test:49433:127.0.0.1",
+        "https://other.test:49433/a"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-unknown-authority",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--cacert",
+        "other.pem",
+        "-w",
+        "%{ssl_verify_result} %{num_certs}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-trusted-anyway",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "-w",
+        "%{ssl_verify_result} %{num_certs}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-suites",
       "argv": [
         "--no-progress-meter",
@@ -4532,24 +4685,6 @@
       "argv": [
         "--aws-sigv4",
         "aws:amz",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-crlfile",
-      "argv": [
-        "--crlfile",
-        "f",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-proxy-crlfile",
-      "argv": [
-        "--proxy-crlfile",
-        "f",
         "http://h.test/"
       ],
       "source": "manual"

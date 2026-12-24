@@ -283,10 +283,12 @@ reaches only a proxy for HTTP, never the server at the end of a tunnel.
 .B \-\-proxy\-http2
 Speak HTTP/2 with an HTTPS proxy that agrees to it.
 .TP
-.B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
+.B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-crlfile FILE, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
 Do for the TLS to a proxy what the options without proxy\- in their names do for
-the server. No other option about TLS reaches the proxy, and neither do the
-variables that name authorities.
+the server. Of the other options about TLS, only
+.BR \-\-capath " and " \-\-crlfile
+reach a proxy that has none of its own, and the variables that name authorities
+do not.
 .TP
 .B \-\-proxy\-cert FILE, \-\-proxy\-key FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-key\-type TYPE, \-\-proxy\-pass PASSWORD
 Show this certificate to a proxy that asks for one, as the options without proxy\-
@@ -394,16 +396,22 @@ that this machine trusts. These are the authorities in /etc/ssl/certs. On macOS
 the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
-apply.
+apply, except that a certificate whose subjectAltName has no DNS name or address
+can name the host in the last common name of its subject.
 .PP
 Without the options below, the variable CURL_CA_BUNDLE can name a file of
 authorities to trust instead. If it is unset or empty, SSL_CERT_FILE can name a
-file and SSL_CERT_DIR a directory. One that names no usable file ends the
-transfer with status 77.
+file and SSL_CERT_DIR a directory. They count as the two options below. A file
+without a certificate ends the transfer with status 77.
 .TP
 .B \-\-cacert FILE, \-\-capath DIR
-Trust the certificate authorities in FILE or in the files of DIR, and no
-others. The names of the files in DIR do not matter.
+Trust the certificates in FILE, or in the files of DIR whose names are a hash of
+eight digits, a period, and a number, as c_rehash(1ssl) names them. DIR can be
+several directories with colons between them. As with the original curl in Debian,
+FILE stands in for /etc/ssl/certs/ca\-certificates.crt alone and DIR for /etc/ssl/certs
+alone, so the other one of the two still counts. To trust no other authorities,
+give both options. On macOS only what they name counts. The certificate of a server
+can be in FILE too, and then needs no authority.
 .TP
 .B \-\-dump\-ca\-embed
 Print nothing, as this curl has no authorities built in.
@@ -454,8 +462,22 @@ algorithms, as in ECDSA+SHA256 and rsa_pss_rsae_sha256. Colons separate them. An
 unknown name ends with status 59.
 .TP
 .B \-\-cert\-status
-Require proof from the authority that the certificate still counts. This curl
-cannot read such a proof, so an HTTPS transfer ends with status 91.
+Ask the server for proof from its authority that the certificate still counts
+(OCSP, as RFC 6066 has a server pass it on), and end with status 91 when there is
+none, when it is too old, or when it says otherwise. The server has to send the
+certificate of its authority too. With
+.B \-k
+no proof is good enough. It does not reach a proxy.
+.TP
+.B \-\-crlfile FILE
+Refuse the certificates that a list in FILE revokes. FILE holds lists in PEM, one
+from each authority between the server and the root, which must be there and be
+current. If two lists from one authority differ, a certificate that either
+revokes does not count. Lists of changes and lists for some reasons only have no
+support. A file without a list ends the transfer with status 82.
+On macOS, name the authorities with
+.B \-\-cacert
+as well.
 .TP
 .B \-\-hsts FILE
 Use HTTPS for the hosts that FILE lists, and add those whose replies ask for that
@@ -659,8 +681,9 @@ scheme, user, password, options, host, port, path, query, fragment, or zoneid.
 %{conn_id}, %{xfer_id}, %{local_ip}, %{local_port}, %{remote_ip}, %{remote_port},
 %{proxy_used}, %{ssl_verify_result}, %{proxy_ssl_verify_result},
 %{tls_earlydata}, %{certs}, %{ftp_entry_path}, and %{filename_effective} give the
-rest. This curl does not collect certificates, so %{num_certs} is 0 and %{certs}
-is empty.
+rest. %{num_certs} counts the certificates that came with the last new
+connection, and %{certs} is empty. The two about verification are numbers of
+verify(1ssl), as 20 for an unknown authority, and 0 when all is well.
 .IP
 %{json} is an object with all of these, and %{header_json} one with the header
 fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and
@@ -697,14 +720,14 @@ URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
 HTTP/3, logins with NTLM, Negotiate, Kerberos, SRP, or AWS signatures, alternative
-services, name servers of one's own choice, DNS over HTTPS, and certificate revocation lists have no support.
+services, name servers of one's own choice, and DNS over HTTPS have no support.
 The options below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-aws\-sigv4, \-\-crlfile, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ntlm, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
+.B \-\-alt\-svc, \-\-aws\-sigv4, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ntlm, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
 Unsupported.
 .TP
-.B \-\-proxy\-crlfile, \-\-proxy\-negotiate, \-\-proxy\-ntlm, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
+.B \-\-proxy\-negotiate, \-\-proxy\-ntlm, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
 Unsupported.
 .TP
 .B \-\-engine NAME
@@ -734,7 +757,8 @@ With
 the steps of TLS and the certificate of the server stay out of what this curl
 tells.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 4217, RFC 5246, RFC 7292, RFC 7541, RFC 7914, RFC 8018, RFC 8305,
+RFC 1928, RFC 1929, RFC 4217, RFC 5246, RFC 5280, RFC 6066,
+RFC 6960, RFC 7292, RFC 7541, RFC 7914, RFC 8018, RFC 8305,
 RFC 8446, RFC 9110, RFC 9112, and RFC 9113.
 .SH SEE ALSO
 .BR wget (1)

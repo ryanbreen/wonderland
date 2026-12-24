@@ -2,20 +2,28 @@
 //! independently of the caller's policy on path and hostname verification
 //! (RFC 8446 §4.4.3, and RFC 5246 §7.4.3 for the key exchange of TLS 1.2).
 mod der;
+mod name;
+mod path;
+mod revoked;
 mod signature;
+mod status;
 mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub(crate) use der::Der;
+pub use name::Naming;
+pub(crate) use path::text;
+pub use revoked::Revocations;
 use signature::Algorithm;
 pub(crate) use signature::{pkcs1, pss, Key};
+pub(crate) use status::status;
+pub use status::Status;
 use std::io;
-use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use store::anchors;
-pub(crate) use store::{blocks, decode, import, load, texts};
+pub(crate) use store::{blocks, collect, decode, import, load, texts};
 
 /// The key of the certificate of the peer or of a client.
 pub(crate) fn leaf_key(raw: &[u8]) -> Option<Key<'_>> {
@@ -40,25 +48,26 @@ pub(crate) struct Proof<'a> {
 /// Who decides if a server is the one asked for.
 #[derive(Clone, Copy)]
 pub(crate) enum Judge<'a> {
-    /// These authorities.
-    Roots(&'a [Vec<u8>]),
+    /// These authorities, and the lists of what they revoked.
+    Roots(&'a [Vec<u8>], Option<&'a Revocations>),
     /// The operating system, which knows more than a list of authorities.
     #[cfg(target_os = "macos")]
-    System,
+    System(Option<&'a Revocations>),
     Anyone,
 }
 
 pub(crate) fn verify(
     chain: &[Vec<u8>],
-    host: &[u8],
+    (host, unnamed): (&[u8], bool),
     judge: Judge,
     proof: &Proof<'_>,
 ) -> io::Result<()> {
     let bad = |s| io::Error::new(io::ErrorKind::InvalidData, crate::Fault::Untrusted(s));
+    use crate::Reason;
     let leaf = chain
         .first()
         .and_then(|der| Certificate::parse(der))
-        .ok_or_else(|| bad("the server's certificate has an unsupported form or key"))?;
+        .ok_or_else(|| bad(Reason::Form))?;
     let older = !proof.modern;
     let algorithm = match (proof.scheme, leaf.key) {
         (0x0403, Key::Ec(key)) if older || key.len() == 65 => Algorithm::Ec(256),
@@ -75,39 +84,56 @@ pub(crate) fn verify(
         return Err(crate::invalid("the server's signature is wrong"));
     }
     if !matches!(judge, Judge::Anyone) {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_secs() as i64;
-        if !leaf.matches(host) {
-            return Err(bad("the certificate is for another name"));
-        }
-        if now > leaf.end || now < leaf.start {
-            return Err(bad("the certificate has expired or is not valid yet"));
-        }
-        let trusted = match judge {
-            Judge::Roots(anchors) => path(&leaf, &chain[1..], anchors, now),
+        let now = now()?;
+        let found = match judge {
+            Judge::Roots(anchors, lists) => path::judge(chain, anchors, lists, now),
             #[cfg(target_os = "macos")]
-            Judge::System => {
+            // The system tells no path, and so no one to answer for a list.
+            Judge::System(Some(_)) => Err(3),
+            #[cfg(target_os = "macos")]
+            Judge::System(None) => {
                 let name = match crate::address(host) {
                     Some(ip) => ip.to_string(),
                     None => String::from_utf8_lossy(host).into_owned(),
                 };
-                bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?
+                let trusted = !leaf.matches(host)
+                    || bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?;
+                let trouble = || match verdict(chain, now) {
+                    _ if now < leaf.start => 9,
+                    _ if now > leaf.end => 10,
+                    code => code,
+                };
+                trusted.then_some(()).ok_or_else(trouble)
             }
-            Judge::Anyone => true,
+            Judge::Anyone => Ok(()),
         };
-        if !trusted {
-            return Err(bad("no trusted authority vouches for the certificate"));
+        found.map_err(|code| bad(Reason::Path(code)))?;
+        if !unnamed && !leaf.matches(host) {
+            return Err(bad(Reason::Name));
         }
     }
     Ok(())
 }
+pub(crate) fn now() -> io::Result<i64> {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    Ok(since.map_err(io::Error::other)?.as_secs() as i64)
+}
+/// What the first certificate of a chain says about the name of a server.
+pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
+    let leaf = chain.first().and_then(|raw| Certificate::parse(raw));
+    leaf.map_or(Naming::Nameless, |leaf| leaf.naming(host))
+}
+/// What is wrong with a chain when nobody is trusted.
+pub(crate) fn verdict(chain: &[Vec<u8>], now: i64) -> u8 {
+    path::judge(chain, &[], None, now).map_or_else(|code| code, |()| path::FINE)
+}
 
 struct Certificate<'a> {
     signed: &'a [u8],
+    serial: &'a [u8],
     algorithm: &'a [u8],
     signature: &'a [u8],
+    /// The names, with their tags and lengths.
     issuer: &'a [u8],
     subject: &'a [u8],
     start: i64,
@@ -115,11 +141,20 @@ struct Certificate<'a> {
     key: Key<'a>,
     /// The whole element that holds the key.
     info: &'a [u8],
+    /// The bits of the key in it.
+    point: &'a [u8],
     san: Option<&'a [u8]>,
     ca: bool,
     limit: u32,
     usage: u8,
-    allowed: bool,
+    /// Whether it can be that of a server, or lead to one.
+    server: bool,
+    /// Whether it can sign the status of others.
+    responds: bool,
+    /// It limits itself in a way that is unknown here.
+    strange: bool,
+    /// Where the lists are that could revoke it.
+    points: Option<&'a [u8]>,
 }
 
 impl<'a> Certificate<'a> {
@@ -135,24 +170,27 @@ impl<'a> Certificate<'a> {
         if v3 && tbs.read(0xa0)? != [2, 1, 2] {
             return None;
         }
-        tbs.integer()?;
+        let serial = tbs.read(2)?;
         if tbs.seq()?.0 != algorithm {
             return None;
         }
-        let issuer = tbs.seq()?.0;
-        if issuer.is_empty() {
+        let (issuer, names) = tbs.element(48)?;
+        if names.is_empty() {
             return None;
         }
         let mut validity = tbs.seq()?;
         let start = validity.time()?;
         let end = validity.time()?;
         validity.end()?;
-        let subject = tbs.seq()?.0;
-        let rest = tbs.0;
-        let key = public_key(tbs.seq()?)?;
-        let info = &rest[..rest.len() - tbs.0.len()];
+        let subject = tbs.element(48)?.0;
+        let (info, inside) = tbs.element(48)?;
+        let key = public_key(Der(inside))?;
+        let mut inside = Der(inside);
+        inside.seq()?;
+        let point = inside.aligned_bits()?;
         let mut c = Self {
             signed,
+            serial,
             algorithm,
             signature,
             issuer,
@@ -161,11 +199,15 @@ impl<'a> Certificate<'a> {
             end,
             key,
             info,
+            point,
             san: None,
             ca: false,
             limit: u32::MAX,
             usage: 255,
-            allowed: true,
+            server: true,
+            responds: false,
+            strange: false,
+            points: None,
         };
         if v3 && tbs.peek() == Some(0xa3) {
             c.extensions(Der::sequence(tbs.read(0xa3)?)?)?;
@@ -213,120 +255,25 @@ impl<'a> Certificate<'a> {
                     let mut eku = Der::sequence(value)?;
                     let mut server = false;
                     while eku.peek().is_some() {
-                        server |= matches!(
-                            eku.oid()?,
-                            b"\x2b\x06\x01\x05\x05\x07\x03\x01" | b"\x55\x1d\x25\x00"
-                        );
+                        match eku.oid()? {
+                            b"\x2b\x06\x01\x05\x05\x07\x03\x01" | b"\x55\x1d\x25\x00" => {
+                                server = true;
+                            }
+                            b"\x2b\x06\x01\x05\x05\x07\x03\x09" => self.responds = true,
+                            _ => {}
+                        }
                     }
-                    self.allowed &= server;
+                    self.server &= server;
                 }
                 [85, 29, 17] => self.san = Some(Der::sequence(value)?.0),
-                [85, 29, 30 | 33 | 36 | 54] => self.allowed = false,
-                _ if critical => self.allowed = false,
+                [85, 29, 31] => self.points = Some(Der::sequence(value)?.0),
+                [85, 29, 30 | 33 | 36 | 54] => self.strange = true,
+                _ if critical => self.strange = true,
                 _ => {}
             }
         }
         Some(())
     }
-
-    fn matches(&self, host: &[u8]) -> bool {
-        let host = host.strip_suffix(b".").unwrap_or(host);
-        let ip = crate::address(host);
-        let Some(san) = self.san else {
-            return false;
-        };
-        let mut names = Der(san);
-        let mut found = false;
-        while let Some(tag) = names.peek() {
-            let Some(value) = names.read(tag) else {
-                return false;
-            };
-            found |= match (tag, ip) {
-                (0x82, None) => matches_dns(value, host),
-                (0x87, Some(IpAddr::V4(addr))) => addr.octets() == value,
-                (0x87, Some(IpAddr::V6(addr))) => addr.octets() == value,
-                _ => false,
-            };
-        }
-        found
-    }
-
-    fn valid(&self, now: i64) -> bool {
-        self.allowed && self.start <= now && now <= self.end
-    }
-
-    fn issued_by(&self, issuer: &Self, now: i64, depth: u32, budget: &mut usize) -> bool {
-        if self.issuer != issuer.subject
-            || !issuer.ca
-            || issuer.usage & 4 == 0
-            || !issuer.valid(now)
-            || issuer.limit < depth
-            || *budget == 0
-        {
-            return false;
-        }
-        *budget -= 1;
-        signature_algorithm(Der(self.algorithm))
-            .is_some_and(|alg| issuer.key.verifies(alg, self.signed, self.signature))
-    }
-}
-
-// A bounded search for a path from the leaf to a local trust anchor.
-// Server-supplied certificates can be in arbitrary order after the leaf.
-// Names must match byte-for-byte. A peer's self-signature confers no trust.
-fn path(leaf: &Certificate<'_>, chain: &[Vec<u8>], anchors: &[Vec<u8>], now: i64) -> bool {
-    if chain.len() > 15 || leaf.usage & 128 == 0 || !leaf.valid(now) {
-        return false;
-    }
-    let intermediates: Vec<_> = chain
-        .iter()
-        .filter_map(|data| Certificate::parse(data))
-        .collect();
-    let roots: Vec<_> = anchors
-        .iter()
-        .filter_map(|data| Certificate::parse(data))
-        .collect();
-    let mut queue = std::collections::VecDeque::from([(leaf, 0)]);
-    let mut seen = 0u16;
-    let mut budget = 48;
-    while let Some((child, depth)) = queue.pop_front() {
-        if roots
-            .iter()
-            .any(|root| child.issued_by(root, now, depth, &mut budget))
-        {
-            return true;
-        }
-        for (i, parent) in intermediates.iter().enumerate() {
-            if seen & (1 << i) == 0 && child.issued_by(parent, now, depth, &mut budget) {
-                seen |= 1 << i;
-                queue.push_back((parent, depth + u32::from(parent.subject != parent.issuer)));
-            }
-        }
-    }
-    false
-}
-
-// RFC 6125 §6.4. Require a subjectAltName and allow only a single,
-// complete leftmost wildcard. Literal IP addresses use only iPAddress.
-fn matches_dns(pattern: &[u8], host: &[u8]) -> bool {
-    if host.len() > 253
-        || !host.split(|&b| b == b'.').all(|part| {
-            (1..=63).contains(&part.len())
-                && !part.starts_with(b"-")
-                && !part.ends_with(b"-")
-                && part.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
-        })
-    {
-        return false;
-    }
-    if let Some(suffix) = pattern.strip_prefix(b"*.") {
-        return suffix.contains(&b'.')
-            && host
-                .splitn(2, |&b| b == b'.')
-                .nth(1)
-                .is_some_and(|rest| rest.eq_ignore_ascii_case(suffix));
-    }
-    host.eq_ignore_ascii_case(pattern)
 }
 
 const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01";
@@ -337,6 +284,10 @@ fn optional_null(mut params: Der<'_>) -> Option<()> {
     params.end()
 }
 
+/// Whether a key is shorter than what this client accepts.
+fn key_weak(own: &Certificate) -> bool {
+    matches!(own.key, Key::Rsa(n, _) if 8 * n.len() < 2048)
+}
 fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
     let mut algorithm = spki.seq()?;
     let data = spki.aligned_bits()?;

@@ -5,7 +5,7 @@
 use super::{check, TIME};
 use bu_http::h2::{self, hpack, Frame};
 use bu_tls::{
-    fixture::{self, Local},
+    fixture::{self, Local, Staple},
     Version,
 };
 use std::{
@@ -195,8 +195,25 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
                 text: format!("connection {connection}"),
                 requests: 0,
             };
+            // Each connection has other news about the certificate.
+            let staples = [
+                Some(Staple::Revoked),
+                Some(Staple::Unknown),
+                Some(Staple::Later),
+                Some(Staple::Other),
+                Some(Staple::Stale),
+                Some(Staple::Forged),
+                Some(Staple::Broken),
+                None,
+            ];
+            let mut site = fixture::Site::default();
+            site.newest = newest;
+            site.protocols = &[b"h2", b"http/1.1"];
+            site.asks = true;
+            let staple = staples.get(connection - 1).copied();
+            site.staple = staple.unwrap_or(Some(Staple::Good));
             // A client that has what it needs can leave at any time.
-            scope.spawn(move || drop(talk(Start::new(stream), way, newest)));
+            scope.spawn(move || drop(talk(Start::new(stream), way, site)));
         }
         Ok(())
     })
@@ -216,7 +233,7 @@ fn text(bytes: Vec<u8>) -> io::Result<String> {
 
 /// The first byte tells what a client speaks. After a proxy's part, the
 /// connection goes on as one to the server.
-fn talk(mut stream: Start, mut way: Way, newest: Version) -> io::Result<()> {
+fn talk(mut stream: Start, mut way: Way, site: fixture::Site) -> io::Result<()> {
     loop {
         let Some(first) = stream.peek(1)?.first().copied() else {
             return Ok(());
@@ -225,10 +242,6 @@ fn talk(mut stream: Start, mut way: Way, newest: Version) -> io::Result<()> {
             4 => four(&mut stream, &mut way)?,
             5 => five(&mut stream, &mut way)?,
             22 => {
-                let mut site = fixture::Site::default();
-                site.newest = newest;
-                site.protocols = &[b"h2", b"http/1.1"];
-                site.asks = true;
                 let mut tls = fixture::accept(stream, &site)?;
                 let two = tls.protocol.as_deref() == Some(b"h2");
                 let agreed = tls.protocol.take().map(text).transpose()?;
@@ -239,25 +252,25 @@ fn talk(mut stream: Start, mut way: Way, newest: Version) -> io::Result<()> {
                     way.text += ", certificate shown";
                 }
                 if two {
-                    return two_requests(Start::new(tls), way, None, newest);
+                    return two_requests(Start::new(tls), way, None, site);
                 }
                 loop {
                     match one(&mut tls, &mut way)? {
                         Next::Request => {}
-                        Next::Tunnel => return talk(Start::new(tls), way, newest),
+                        Next::Tunnel => return talk(Start::new(tls), way, site),
                         Next::Two(reply) => {
-                            return two_requests(Start::new(tls), way, Some(reply), newest)
+                            return two_requests(Start::new(tls), way, Some(reply), site)
                         }
                         Next::End => return tls.close(),
                     }
                 }
             }
             b'P' if stream.peek(3)? == b"PRI" => {
-                return two_requests(stream, way, None, newest);
+                return two_requests(stream, way, None, site);
             }
             _ => match one(&mut stream, &mut way)? {
                 Next::Request | Next::Tunnel => {}
-                Next::Two(reply) => return two_requests(stream, way, Some(reply), newest),
+                Next::Two(reply) => return two_requests(stream, way, Some(reply), site),
                 Next::End => return Ok(()),
             },
         }
@@ -440,7 +453,7 @@ fn two_requests(
     mut stream: Start,
     mut way: Way,
     waiting: Option<Reply>,
-    newest: Version,
+    site: fixture::Site,
 ) -> io::Result<()> {
     let start = bytes(&mut stream, h2::PREFACE.len())?;
     check(start == h2::PREFACE)?;
@@ -508,7 +521,7 @@ fn two_requests(
                         id: next.stream,
                         pending: io::Cursor::default(),
                     };
-                    return talk(Start::new(tunnel), way, newest);
+                    return talk(Start::new(tunnel), way, site);
                 }
                 let target = text(own(":path").unwrap_or_default())?;
                 let pairs = fields

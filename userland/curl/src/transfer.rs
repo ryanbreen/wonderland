@@ -12,7 +12,7 @@ use super::{
     request::{self, Ask},
     route, split,
     store::{self, Strict},
-    tls::Sessions,
+    tls::{self, Sessions},
     trace, Error, Payload, Result, BAD,
 };
 use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
@@ -257,7 +257,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         if let Err(error) = &mut result {
             *error = timed(*error, &info);
             // The reference tells no reason for these.
-            let mute = ["", connect::LOST.1, ftp::LEVEL.1];
+            let mute = ["", connect::LOST.1, ftp::LEVEL.1, tls::UNKNOWN.1];
             let told = !mute.contains(&error.1);
             if error.0 != 0 && told && !info.ended {
                 trace::info(error.1);

@@ -3,10 +3,12 @@
 use super::*;
 use crate::connect::{Stream, Wire};
 use crate::options::Given;
+use crate::report::Report;
 use crate::trace;
 use crate::transfer::{held, transport, TIME};
 use bu_tls::{
-    Authorities, Client, Fault, Identity, IdentityError, Session, Shut, Trust, Version, Watch,
+    Authorities, Client, Fault, Identity, IdentityError, Naming, Reason, Revocations, Session,
+    Shut, Status, Trust, Version, Watch,
 };
 use std::sync::{Arc, Mutex};
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, rc::Rc};
@@ -19,12 +21,13 @@ pub(crate) enum Side {
 }
 /// The options about a server that an HTTPS proxy has too. It keeps to none of
 /// the others, such as --tls-max and --curves.
-const PAIRS: [(&str, &str); 11] = [
+const PAIRS: [(&str, &str); 12] = [
     ("cacert", "proxy-cacert"),
     ("capath", "proxy-capath"),
     ("cert", "proxy-cert"),
     ("cert-type", "proxy-cert-type"),
     ("ciphers", "proxy-ciphers"),
+    ("crlfile", "proxy-crlfile"),
     ("insecure", "proxy-insecure"),
     ("key", "proxy-key"),
     ("key-type", "proxy-key-type"),
@@ -43,7 +46,10 @@ impl Side {
         }
     }
     fn get<'a>(self, opts: &'a Options, name: &'static str) -> Option<&'a [u8]> {
-        opts.get(self.name(name)?)
+        // These two count for a proxy as well, unless it has its own.
+        let shared = matches!(name, "capath" | "crlfile");
+        let own = opts.get(self.name(name)?);
+        own.or_else(|| opts.get(name).filter(|_| shared))
     }
     pub(crate) fn has(self, opts: &Options, name: &'static str) -> bool {
         self.name(name).is_some_and(|name| opts.has(name))
@@ -207,20 +213,24 @@ fn package(name: &[u8], raw: io::Result<Vec<u8>>, password: Option<Vec<u8>>) -> 
     })
 }
 
+/// An error that -v tells once more, as the original does.
+fn twice(code: u8, text: String) -> Error {
+    trace::info(&text);
+    message(code, text)
+}
+/// Where the system keeps authorities. On macOS it answers for itself.
+const STORE: &str = "/etc/ssl/certs";
+
 /// The authorities that --cacert and --capath name, or else, for a server,
-/// those of the variables that curl(1) lists. None leaves it to the system.
+/// those of the variables that curl(1) lists. Each of the two stands in for one
+/// half of the system's, a file and a directory. None leaves it to the system.
 fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
-    let wrong = |name: &[u8]| {
-        let name = String::from_utf8_lossy(name);
-        message(77, format!("error setting certificate file: {name}"))
-    };
     let set = |name: &str| {
         let value = std::env::var_os(name)?.as_bytes().to_vec();
         Some(value).filter(|value| !value.is_empty())
     };
     let own = |name| side.get(opts, name).map(<[u8]>::to_vec);
     let (mut file, mut directory) = (own("cacert"), own("capath"));
-    let named = directory.is_some();
     if file.is_none() && directory.is_none() && side == Side::Server {
         file = set("CURL_CA_BUNDLE");
         if file.is_none() {
@@ -228,24 +238,144 @@ fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
             directory = set("SSL_CERT_DIR");
         }
     }
-    let mut roots: Option<Authorities> = None;
-    if let Some(name) = file {
-        let text = std::fs::read(OsStr::from_bytes(&name)).ok();
-        let found = text.and_then(|text| Authorities::read(&text));
-        roots = Some(found.ok_or_else(|| wrong(&name))?);
-    }
-    if let Some(name) = directory {
-        match Authorities::directory(std::path::Path::new(OsStr::from_bytes(&name))) {
-            Some(found) => match &mut roots {
-                Some(roots) => roots.join(found),
-                None => roots = Some(found),
-            },
-            // The variable for a directory is one more place to look.
-            None if roots.is_some() && !named => {}
-            None => return Err(wrong(&name)),
+    let read = |name: &[u8]| {
+        let text = std::fs::read(OsStr::from_bytes(name)).ok();
+        text.and_then(|text| Authorities::read(&text))
+    };
+    let store = !cfg!(target_os = "macos");
+    let mut roots = match (&file, &directory) {
+        (None, None) => return Ok(None),
+        (Some(name), _) => read(name).ok_or_else(|| {
+            let name = String::from_utf8_lossy(name);
+            twice(77, format!("error setting certificate file: {name}"))
+        })?,
+        (None, Some(_)) => {
+            let text = format!("{STORE}/ca-certificates.crt");
+            let found = store.then(|| read(text.as_bytes()));
+            found.flatten().unwrap_or_default()
         }
+    };
+    let directory = directory.or_else(|| store.then(|| STORE.into()));
+    for name in directory
+        .iter()
+        .flat_map(|names| names.split(|b| *b == b':'))
+    {
+        let name = std::path::Path::new(OsStr::from_bytes(name));
+        roots.join(Authorities::hashed(name));
     }
-    Ok(roots)
+    Ok(Some(roots))
+}
+
+/// The lists of revoked certificates of --crlfile.
+fn revoked(opts: &Options, side: Side) -> Result<Option<Revocations>> {
+    let Some(name) = side.get(opts, "crlfile") else {
+        return Ok(None);
+    };
+    let text = std::fs::read(OsStr::from_bytes(name)).ok();
+    let found = text.and_then(|text| Revocations::read(&text));
+    let name = String::from_utf8_lossy(name);
+    let found = found.ok_or_else(|| twice(82, format!("error loading CRL file: {name}")))?;
+    trace::info("successfully loaded CRL file:");
+    trace::info(&format!("  CRLfile: {name}"));
+    Ok(Some(found))
+}
+
+/// Refuse a certificate for another name than that of the server.
+fn named(client: &Client<Wire>, host: &[u8]) -> Result<()> {
+    let naming = client.named(host);
+    if naming.fits() {
+        return Ok(());
+    }
+    let shown = |text: &[u8]| String::from_utf8_lossy(text).into_owned();
+    let kind = match bu_tls::address(host) {
+        None => "hostname",
+        Some(std::net::IpAddr::V4(_)) => "ipv4 address",
+        Some(std::net::IpAddr::V6(_)) => "ipv6 address",
+    };
+    let host = shown(host);
+    Err(message(
+        60,
+        match naming {
+            Naming::Uncommon(name) => {
+                let name = shown(&name);
+                format!("SSL: certificate subject name '{name}' does not match target hostname '{host}'")
+            }
+            Naming::Nameless => "SSL: unable to obtain common name from peer certificate".into(),
+            _ => format!(
+                "SSL: no alternative certificate subject name matches target {kind} '{host}'"
+            ),
+        },
+    ))
+}
+
+/// The issuer does not know the certificate.
+pub(crate) const UNKNOWN: Error = (91, "SSL server certificate status verification FAILED");
+/// Refuse a certificate whose issuer does not vouch for it, for --cert-status.
+fn vouched(client: &Client<Wire>, anyone: bool) -> Result<()> {
+    // The names of RFC 6960 section 4.2.1, and of RFC 5280 section 5.3.1.
+    const REFUSALS: [&str; 7] = [
+        "successful",
+        "malformedrequest",
+        "internalerror",
+        "trylater",
+        "(UNKNOWN)",
+        "sigrequired",
+        "unauthorized",
+    ];
+    const REASONS: [&str; 11] = [
+        "unspecified",
+        "keyCompromise",
+        "cACompromise",
+        "affiliationChanged",
+        "superseded",
+        "cessationOfOperation",
+        "certificateHold",
+        "(UNKNOWN)",
+        "removeFromCRL",
+        "privilegeWithdrawn",
+        "aACompromise",
+    ];
+    let name = |names: &[&'static str], code: u8| {
+        let name = names.get(usize::from(code));
+        name.copied().unwrap_or("(UNKNOWN)")
+    };
+    let state = |text: &str| trace::info(&format!("SSL certificate status: {text}"));
+    let status = client
+        .status()
+        .map_err(|_| (91, "No OCSP response received"))?;
+    Err(match status {
+        Status::Missing => (91, "No OCSP response received"),
+        Status::Broken => (91, "Invalid OCSP response"),
+        Status::Refused(code) => {
+            let name = name(&REFUSALS, code);
+            message(91, format!("Invalid OCSP response status: {name} ({code})"))
+        }
+        // With -k there is no authority to count on.
+        _ if anyone => (91, "OCSP response verification failed"),
+        Status::Good => {
+            state("good (0)");
+            return Ok(());
+        }
+        Status::Revoked(why) => {
+            state("revoked (1)");
+            let (name, code) = match why {
+                Some(code) => (name(&REASONS, code), i32::from(code)),
+                None => ("(UNKNOWN)", -1),
+            };
+            message(
+                91,
+                format!("SSL certificate revocation reason: {name} ({code})"),
+            )
+        }
+        Status::Unknown => {
+            state("unknown (2)");
+            UNKNOWN
+        }
+        Status::Unsigned => (91, "OCSP response verification failed"),
+        Status::NoIssuer => (91, "Error computing OCSP ID"),
+        Status::Other => (91, "Could not find certificate ID in OCSP response"),
+        Status::Stale => (91, "OCSP response has expired"),
+    })
 }
 
 /// Who is at the other end of TLS.
@@ -347,8 +477,13 @@ pub(crate) fn recall(opts: &Options, peer: &Peer) -> Option<Box<Session>> {
 
 /// TLS over a connection, trusting the system's authorities, those that the
 /// user names, or with -k anyone.
-pub(crate) fn secure(opts: &Options, peer: &Peer, wire: Wire) -> Result<Client<Wire>> {
-    resume(opts, peer, recall(opts, peer), wire)
+pub(crate) fn secure(
+    opts: &Options,
+    peer: &Peer,
+    wire: Wire,
+    info: &mut Report,
+) -> Result<Client<Wire>> {
+    resume(opts, peer, recall(opts, peer), wire, info)
 }
 /// TLS that takes up a session, if there is one.
 pub(crate) fn resume(
@@ -356,21 +491,35 @@ pub(crate) fn resume(
     peer: &Peer,
     session: Option<Box<Session>>,
     wire: Wire,
+    info: &mut Report,
 ) -> Result<Client<Wire>> {
     let side = peer.side;
     let anyone = side.has(opts, "insecure");
-    let roots = if anyone {
-        None
-    } else {
-        authorities(opts, side)?
-    };
+    // Until there is an answer, no one vouches for the other end.
+    info.certificates = 0;
+    match side {
+        Side::Server => info.verdicts.0 = 1,
+        Side::Proxy => info.verdicts.1 = 1,
+    }
+    let (oldest, newest) = versions(opts, side)?;
+    let limits = Limits::read(opts, side)?;
     let identity = if peer.own {
         identity(opts, side)?
     } else {
         None
     };
-    let (oldest, newest) = versions(opts, side)?;
-    let limits = Limits::read(opts, side)?;
+    if !peer.protocols.is_empty() {
+        let offered = peer.protocols.join(&b","[..]);
+        let offered = String::from_utf8_lossy(&offered);
+        trace::info(&format!("ALPN: curl offers {offered}"));
+    }
+    let roots = if anyone {
+        None
+    } else {
+        authorities(opts, side)?
+    };
+    let revoked = revoked(opts, side)?;
+    let status = side.has(opts, "cert-status");
     let keeper = Keeper(peer.sessions.clone(), Key::new(opts, peer));
     let keeper: Rc<dyn Watch> = Rc::new(keeper);
     let settings = bu_tls::Settings {
@@ -386,15 +535,14 @@ pub(crate) fn resume(
         suites: &limits.suites,
         groups: &limits.groups,
         schemes: &limits.schemes,
+        revoked: revoked.as_ref(),
+        // What the certificate says of the name goes to the user.
+        unnamed: true,
+        status,
         session: session.as_deref(),
         early: None,
         watch: Some(&keeper).filter(|_| !opts.lacks("sessionid")),
     };
-    if !settings.protocols.is_empty() {
-        let offered = settings.protocols.join(&b","[..]);
-        let offered = String::from_utf8_lossy(&offered);
-        trace::info(&format!("ALPN: curl offers {offered}"));
-    }
     let client = Client::connect(wire, peer.server.0, &settings);
     let client = client.inspect(|client| {
         let version = match client.version() {
@@ -415,14 +563,25 @@ pub(crate) fn resume(
             _ => "SSL certificate verified.",
         });
     });
+    let verdict = match side {
+        Side::Server => &mut info.verdicts.0,
+        Side::Proxy => &mut info.verdicts.1,
+    };
     let client = client.map_err(|e| match Fault::of(&e) {
         // The reference loses the reason when its own alert went out through
         // TLS to a proxy, and ends with the status of a failed handshake.
-        Some(Fault::Untrusted(reason)) if peer.inner => {
-            trace::info(&format!("SSL certificate problem: {reason}"));
-            (35, "TLS connect error: error:00000000:lib(0)::reason(0)")
+        Some(Fault::Untrusted(reason)) => {
+            *verdict = match reason {
+                Reason::Path(code) => code,
+                _ => 1,
+            };
+            let text = format!("SSL certificate problem: {}", reason.text());
+            if peer.inner {
+                trace::info(&text);
+                return (35, "TLS connect error: error:00000000:lib(0)::reason(0)");
+            }
+            message(60, text)
         }
-        Some(Fault::Untrusted(reason)) => message(60, format!("SSL certificate problem: {reason}")),
         _ if e.kind() == io::ErrorKind::InvalidData => {
             message(35, format!("TLS connect error: {e}"))
         }
@@ -432,10 +591,18 @@ pub(crate) fn resume(
         _ if transport(e) == TIME => TIME,
         _ => (35, "TLS connect error: the connection ended"),
     })?;
-    // This client never asks for the status of a certificate, so no server
-    // sends one.
-    if side.has(opts, "cert-status") {
-        return Err((91, "No OCSP response received"));
+    if !client.resumed() {
+        info.certificates = client.certificates().len();
+    }
+    if anyone {
+        *verdict = client.trouble().unwrap_or(1);
+    } else {
+        *verdict = 0;
+        named(&client, peer.server.0).inspect_err(|_| *verdict = 1)?;
+    }
+    // The issuer vouched for the certificate of a session when it began.
+    if status && !client.resumed() {
+        vouched(&client, anyone)?;
     }
     let pin = side.get(opts, "pinnedpubkey");
     if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, &client.public_key())) {

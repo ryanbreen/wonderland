@@ -29,6 +29,7 @@ mod record;
 mod rsa;
 mod session;
 mod x25519;
+pub use cert::{Naming, Revocations, Status};
 pub use client::{Authorities, Client, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 pub use locked::Shut;
@@ -42,7 +43,27 @@ pub enum Fault {
     /// The server gave up, with this alert (RFC 8446 section 6).
     Alert(u8),
     /// The server did not prove that it is the one asked for.
-    Untrusted(&'static str),
+    Untrusted(Reason),
+}
+/// Why a server's certificate does not count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// It is for another name.
+    Name,
+    /// Its form or its key is unknown here.
+    Form,
+    /// No good path leads from it to an authority. The number is that of
+    /// verify(1ssl).
+    Path(u8),
+}
+impl Reason {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Name => "the certificate is for another name",
+            Self::Form => "the server's certificate has an unsupported form or key",
+            Self::Path(code) => cert::text(code),
+        }
+    }
 }
 impl Fault {
     /// The fault behind an error, if one of these caused it.
@@ -53,7 +74,7 @@ impl Fault {
 impl std::fmt::Display for Fault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let code = match self {
-            Self::Untrusted(reason) => return f.write_str(reason),
+            Self::Untrusted(reason) => return f.write_str(reason.text()),
             Self::Alert(code) => *code,
         };
         let name = match code {
@@ -105,7 +126,7 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
             == 0
 }
 /// The address that a host name stands for, without its zone (RFC 6874).
-fn address(host: &[u8]) -> Option<std::net::IpAddr> {
+pub fn address(host: &[u8]) -> Option<std::net::IpAddr> {
     let text = std::str::from_utf8(host).ok()?;
     text.split('%').next()?.parse().ok()
 }
@@ -222,23 +243,51 @@ impl Handshake {
     }
 }
 
-/// The certificates of a TLS 1.3 message (section 4.4.2).
-fn certificates(mut body: &[u8]) -> io::Result<Vec<Vec<u8>>> {
-    ensure(vector(&mut body, 1)?.is_empty())?;
-    chain(body, true)
+/// What a message with certificates has.
+#[derive(Default)]
+struct Shown {
+    chain: Vec<Vec<u8>>,
+    /// The status of the first one (RFC 6066 section 8), if the client asked.
+    status: Option<Vec<u8>>,
 }
-/// A list of certificates, of which each has extensions in TLS 1.3.
-fn chain(mut body: &[u8], modern: bool) -> io::Result<Vec<Vec<u8>>> {
-    let mut list = vector(&mut body, 3)?;
+/// CertificateStatus (RFC 6066 section 8).
+fn stapled(mut body: &[u8]) -> io::Result<Vec<u8>> {
+    ensure(number(&mut body, 1)? == 1)?;
+    let status = vector(&mut body, 3)?;
     ensure(body.is_empty())?;
-    let mut chain = Vec::new();
-    while !list.is_empty() {
-        ensure(chain.len() < 12)?;
-        let der = vector(&mut list, 3)?;
-        ensure(!der.is_empty() && (!modern || vector(&mut list, 2)?.is_empty()))?;
-        chain.push(der.to_vec());
+    Ok(status.to_vec())
+}
+impl Shown {
+    /// The certificates of a TLS 1.3 message (section 4.4.2). `asked` tells
+    /// whether the client wants the status.
+    fn modern(mut body: &[u8], asked: bool) -> io::Result<Self> {
+        ensure(vector(&mut body, 1)?.is_empty())?;
+        Self::read(body, true, asked)
     }
-    Ok(chain)
+    /// A list of certificates, of which each has extensions in TLS 1.3.
+    fn read(mut body: &[u8], modern: bool, asked: bool) -> io::Result<Self> {
+        let mut list = vector(&mut body, 3)?;
+        ensure(body.is_empty())?;
+        let mut shown = Self::default();
+        while !list.is_empty() {
+            ensure(shown.chain.len() < 12)?;
+            let der = vector(&mut list, 3)?;
+            ensure(!der.is_empty())?;
+            let mut extensions = if modern { vector(&mut list, 2)? } else { &[] };
+            while !extensions.is_empty() {
+                let kind = number(&mut extensions, 2)?;
+                let value = vector(&mut extensions, 2)?;
+                ensure(kind == 5 && asked)?;
+                // That of an issuer counts for nothing here.
+                if shown.chain.is_empty() {
+                    ensure(shown.status.is_none())?;
+                    shown.status = Some(stapled(value)?);
+                }
+            }
+            shown.chain.push(der.to_vec());
+        }
+        Ok(shown)
+    }
 }
 /// The bytes that CertificateVerify signs (section 4.4.3).
 fn signed(who: &str, bits: usize, log: &[u8]) -> Vec<u8> {

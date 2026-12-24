@@ -3,6 +3,7 @@
 //! to certificates, but never open a device or pipe as an anchor.
 use std::fs;
 use std::io::{self, Read};
+use std::os::unix::ffi::OsStrExt;
 
 pub(crate) fn decode(body: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
@@ -63,10 +64,11 @@ pub(crate) fn texts(input: &[u8]) -> Vec<(&[u8], &[u8])> {
     found
 }
 
-pub(crate) fn import(input: &[u8], anchors: &mut Vec<Vec<u8>>) {
+/// Read the certificates of a file. With `only`, those of servers are left out.
+pub(crate) fn import(input: &[u8], only: bool, anchors: &mut Vec<Vec<u8>>) {
     let mut insert = |raw: Vec<u8>| {
         if anchors.len() < 2048
-            && super::Certificate::parse(&raw).is_some_and(|c| c.ca)
+            && super::Certificate::parse(&raw).is_some_and(|c| c.ca || !only)
             && !anchors.contains(&raw)
         {
             anchors.push(raw);
@@ -99,6 +101,7 @@ pub(crate) fn anchors() -> io::Result<Vec<Vec<u8>>> {
         let mut roots = Vec::new();
         import(
             include_bytes!("../../../../../libs/libbreenix/src/x509/ca-certificates.der"),
+            true,
             &mut roots,
         );
         if !roots.is_empty() {
@@ -108,13 +111,18 @@ pub(crate) fn anchors() -> io::Result<Vec<Vec<u8>>> {
     result
 }
 
-pub(crate) fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
-    let mut roots = Vec::new();
+/// Read the files of a directory that have a fitting name.
+pub(crate) fn collect(
+    directory: &std::path::Path,
+    only: bool,
+    roots: &mut Vec<Vec<u8>>,
+    fits: impl Fn(&[u8]) -> bool,
+) {
     let mut budget = 8 * 1024 * 1024;
     if let Ok(entries) = fs::read_dir(directory) {
         for entry in entries.take(4096).flatten() {
             let path = entry.path();
-            if !path.is_file() {
+            if !fits(entry.file_name().as_bytes()) || !path.is_file() {
                 continue;
             }
             let Ok(file) = fs::File::open(path) else {
@@ -124,13 +132,17 @@ pub(crate) fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
             let read = file.take(budget).read_to_end(&mut raw);
             budget -= raw.len() as u64;
             if read.is_ok() {
-                import(&raw, &mut roots);
+                import(&raw, only, roots);
             }
             if budget == 0 {
                 break;
             }
         }
     }
+}
+pub(crate) fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
+    let mut roots = Vec::new();
+    collect(directory, true, &mut roots, |_| true);
     if roots.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -157,7 +169,11 @@ fn empty_store_explains_refusal() {
 #[test]
 fn made_anchors() {
     let mut roots = Vec::new();
-    import(include_bytes!("../../tests/data/anchors.der"), &mut roots);
+    import(
+        include_bytes!("../../tests/data/anchors.der"),
+        true,
+        &mut roots,
+    );
     let count = |size| {
         roots
             .iter()

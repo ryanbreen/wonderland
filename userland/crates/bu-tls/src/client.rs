@@ -3,19 +3,34 @@ use super::hello::*;
 use super::*;
 use std::{io::ErrorKind::WouldBlock, rc::Rc, time::Instant};
 
-/// Certificate authorities that the user names.
+/// Certificates that the user trusts.
+#[derive(Default)]
 pub struct Authorities(Vec<Vec<u8>>);
 impl Authorities {
-    /// Read PEM or DER certificates. None when the text holds no authority.
+    /// Read PEM or DER certificates. Those of servers count too, for themselves.
+    /// None when the text holds none.
     pub fn read(text: &[u8]) -> Option<Self> {
         let mut roots = Vec::new();
-        cert::import(text, &mut roots);
+        cert::import(text, false, &mut roots);
         (!roots.is_empty()).then_some(Self(roots))
     }
     /// Read every certificate file in a directory. None when it holds no
     /// authority.
     pub fn directory(path: &std::path::Path) -> Option<Self> {
         cert::load(path).ok().map(Self)
+    }
+    /// Read the files of a directory whose names are hashes, as those that
+    /// c_rehash(1ssl) makes: eight digits, a period, and a number.
+    pub fn hashed(path: &std::path::Path) -> Self {
+        let mut roots = Vec::new();
+        cert::collect(path, false, &mut roots, |name| {
+            let hash = name.get(..9).is_some_and(|hash| {
+                let hex = |b: &u8| b.is_ascii_digit() || matches!(b, b'a'..=b'f');
+                hash[..8].iter().all(hex) && hash[8] == b'.'
+            });
+            hash && name.len() > 9 && name[9..].iter().all(u8::is_ascii_digit)
+        });
+        Self(roots)
     }
     /// Trust the others too.
     pub fn join(&mut self, others: Self) {
@@ -56,6 +71,13 @@ pub struct Settings<'a> {
     pub suites: &'a [u16],
     pub groups: &'a [u16],
     pub schemes: &'a [u16],
+    /// What the authorities revoked. Then each of a chain has to have a list.
+    pub revoked: Option<&'a Revocations>,
+    /// Leave it to the caller to refuse a certificate for another name, which
+    /// `named` tells, so that it can say more about it.
+    pub unnamed: bool,
+    /// Ask for the status of the server's certificate, which `status` tells.
+    pub status: bool,
     /// Take this up again if the server still knows it.
     pub session: Option<&'a Session>,
     /// What to send first. With a session that allows it, this goes out ahead
@@ -79,6 +101,9 @@ impl Default for Settings<'_> {
             suites: &[],
             groups: &[],
             schemes: &[],
+            revoked: None,
+            unnamed: false,
+            status: false,
             session: None,
             early: None,
             watch: None,
@@ -95,6 +120,8 @@ pub struct Client<S: Read + Write> {
     /// What a later connection can take up again. A ticket adds its part.
     session: Session,
     resumed: bool,
+    /// What the server passed on about its certificate.
+    status: Option<Vec<u8>>,
     /// The bytes that the server took ahead of the handshake.
     early: usize,
     watch: Option<Rc<dyn Watch>>,
@@ -115,13 +142,13 @@ impl<S: Read + Write> Client<S> {
         let system;
         let judge = match settings.trust {
             #[cfg(target_os = "macos")]
-            Trust::System => Judge::System,
+            Trust::System => Judge::System(settings.revoked),
             #[cfg(not(target_os = "macos"))]
             Trust::System => {
                 system = cert::anchors()?;
-                Judge::Roots(&system)
+                Judge::Roots(&system, settings.revoked)
             }
-            Trust::Only(named) => Judge::Roots(&named.0),
+            Trust::Only(named) => Judge::Roots(&named.0, settings.revoked),
             Trust::Anyone => Judge::Anyone,
         };
         let secrets = Secrets::new()?;
@@ -215,9 +242,11 @@ impl<S: Read + Write> Client<S> {
                 rx,
                 session,
                 resumed,
+                status,
             } = agreed;
             let mut client = Self::new(stream, tx, rx, session);
             client.resumed = resumed;
+            client.status = status;
             if let Some(watch) = settings.watch {
                 if !resumed && !client.session.name.is_empty() {
                     watch.session(client.session.clone());
@@ -264,8 +293,11 @@ impl<S: Read + Write> Client<S> {
         let sound = ticket.is_some_and(|t| t.suite == suite && t.protocol == protocol);
         ensure(!taken || early.is_some() && sound)?;
         let mut requested = None;
-        let chain = if let Some(ticket) = ticket {
-            ticket.chain.clone()
+        let Shown { chain, status } = if let Some(ticket) = ticket {
+            Shown {
+                chain: ticket.chain.clone(),
+                status: None,
+            }
         } else {
             let server = &mut keys.server;
             Self::certified(
@@ -330,6 +362,7 @@ impl<S: Read + Write> Client<S> {
         let mut client = Self::new(stream, tx, rx, session);
         client.watch = settings.watch.cloned();
         client.resumed = resumed;
+        client.status = status;
         client.early = if taken { ahead } else { 0 };
         let rest = client.early;
         client.write_all(&data[rest..])?;
@@ -344,14 +377,14 @@ impl<S: Read + Write> Client<S> {
         host: &[u8],
         settings: &Settings,
         judge: Judge,
-    ) -> io::Result<Vec<Vec<u8>>> {
+    ) -> io::Result<Shown> {
         let mut certs = hs.next_one_of(stream, Some(keys), &[11, 13])?;
         if certs[0] == 13 {
             *requested = Some(request(&certs[4..])?);
             hs.log.extend(certs);
             certs = hs.next(stream, Some(keys), 11)?;
         }
-        let chain = certificates(&certs[4..])?;
+        let shown = Shown::modern(&certs[4..], settings.status)?;
         hs.log.extend(certs);
         let verify = hs.next(stream, Some(keys), 15)?;
         let mut body = &verify[4..];
@@ -366,9 +399,9 @@ impl<S: Read + Write> Client<S> {
             message: &signed("server", keys.suite.bits, &hs.log),
             signature,
         };
-        cert::verify(&chain, host, judge, &proof)?;
+        cert::verify(&shown.chain, (host, settings.unnamed), judge, &proof)?;
         hs.log.extend(&verify);
-        Ok(chain)
+        Ok(shown)
     }
     pub(super) fn new(stream: S, tx: Traffic, rx: Traffic, session: Session) -> Self {
         Self {
@@ -377,6 +410,7 @@ impl<S: Read + Write> Client<S> {
             rx,
             session,
             resumed: false,
+            status: None,
             early: 0,
             watch: None,
             raw: Vec::new(),
@@ -434,6 +468,24 @@ impl<S: Read + Write> Client<S> {
     /// Whether this connection took up an earlier one again.
     pub fn resumed(&self) -> bool {
         self.resumed
+    }
+    /// The status of the server's certificate, for a client that asked for it
+    /// and trusts the certificate.
+    pub fn status(&self) -> io::Result<Status> {
+        let now = cert::now()?;
+        let known = self.status.as_ref();
+        Ok(known.map_or(Status::Missing, |raw| {
+            cert::status(raw, self.certificates(), now)
+        }))
+    }
+    /// What the server's certificate says about this name.
+    pub fn named(&self, host: &[u8]) -> Naming {
+        cert::naming(self.certificates(), host)
+    }
+    /// What is wrong with the server's certificates for someone who trusts no
+    /// one: a number of verify(1ssl).
+    pub fn trouble(&self) -> io::Result<u8> {
+        Ok(cert::verdict(self.certificates(), cert::now()?))
     }
     /// How many bytes the server took ahead of the handshake.
     pub fn early(&self) -> usize {

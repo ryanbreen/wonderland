@@ -1,0 +1,200 @@
+//! The path from a certificate to an authority that is trusted here (RFC 5280
+//! section 6), and what is wrong when there is none. The numbers are those that
+//! verify(1ssl) lists, as programs print them.
+use super::revoked::Revocations;
+use super::{key_weak, signature_algorithm, Certificate, Der};
+
+pub(crate) const FINE: u8 = 0;
+
+/// What a number says.
+pub(crate) fn text(code: u8) -> &'static str {
+    match code {
+        FINE => "ok",
+        2 => "unable to get issuer certificate",
+        3 => "unable to get certificate CRL",
+        7 => "certificate signature failure",
+        8 => "CRL signature failure",
+        9 => "certificate is not yet valid",
+        10 => "certificate has expired",
+        11 => "CRL is not yet valid",
+        12 => "CRL has expired",
+        18 => "self-signed certificate",
+        19 => "self-signed certificate in certificate chain",
+        20 => "unable to get local issuer certificate",
+        23 => "certificate revoked",
+        25 => "path length constraint exceeded",
+        26 => "unsuitable certificate purpose",
+        34 => "unhandled critical extension",
+        35 => "key usage does not include CRL signing",
+        36 => "unhandled critical CRL extension",
+        44 => "different CRL scope",
+        66 => "EE certificate key too weak",
+        67 => "CA certificate key too weak",
+        79 => "invalid CA certificate",
+        _ => "unspecified certificate verification error",
+    }
+}
+
+impl Certificate<'_> {
+    pub(super) fn valid(&self, now: i64) -> bool {
+        self.server && !self.strange && self.start <= now && now <= self.end
+    }
+    /// Whether the key of `issuer` signed this one.
+    pub(super) fn signed_by(&self, issuer: &Self) -> bool {
+        signature_algorithm(Der(self.algorithm))
+            .is_some_and(|alg| issuer.key.verifies(alg, self.signed, self.signature))
+    }
+    fn issued_by(&self, issuer: &Self, now: i64, depth: u32, budget: &mut usize) -> bool {
+        if self.issuer != issuer.subject
+            || !issuer.ca
+            || issuer.usage & 4 == 0
+            || !issuer.valid(now)
+            || issuer.limit < depth
+            || *budget == 0
+        {
+            return false;
+        }
+        *budget -= 1;
+        self.signed_by(issuer)
+    }
+}
+
+fn parsed(raw: &[Vec<u8>]) -> Vec<Certificate<'_>> {
+    raw.iter()
+        .filter_map(|raw| Certificate::parse(raw))
+        .collect()
+}
+
+/// Whether a chain, whose first certificate is that of the server, leads to one
+/// of the anchors. The number tells what is wrong.
+pub(super) fn judge(
+    chain: &[Vec<u8>],
+    anchors: &[Vec<u8>],
+    lists: Option<&Revocations>,
+    now: i64,
+) -> Result<(), u8> {
+    let certificates = parsed(chain.get(1..).unwrap_or_default());
+    let leaf = chain.first().and_then(|raw| Certificate::parse(raw));
+    let leaf = leaf.ok_or(20)?;
+    let roots = parsed(anchors);
+    let named = anchors.contains(&chain[0]);
+    // Lists of revoked certificates have to go all the way up, to an authority
+    // that answers for itself.
+    if named && lists.is_some() && leaf.issuer != leaf.subject {
+        return Err(20);
+    }
+    let found = path(&leaf, &certificates, &roots, named, now);
+    let path = found.ok_or_else(|| trouble(&leaf, &certificates, &roots, named, now))?;
+    if let Some(lists) = lists {
+        let last = path[path.len() - 1];
+        if last.issuer != last.subject {
+            return Err(2);
+        }
+        for pair in path.windows(2) {
+            lists.check(pair[0], pair[1], now)?;
+        }
+    }
+    Ok(())
+}
+
+// A bounded search for a path from the leaf to a local trust anchor.
+// Server-supplied certificates can be in arbitrary order after the leaf.
+// Names must match byte-for-byte. A peer's self-signature confers no trust.
+pub(super) fn path<'a, 'b>(
+    leaf: &'b Certificate<'a>,
+    intermediates: &'b [Certificate<'a>],
+    roots: &'b [Certificate<'a>],
+    named: bool,
+    now: i64,
+) -> Option<Vec<&'b Certificate<'a>>> {
+    if intermediates.len() > 15 || leaf.usage & 128 == 0 || !leaf.valid(now) {
+        return None;
+    }
+    if named {
+        return Some(vec![leaf]);
+    }
+    // Each step has the certificate, its depth, and the step before it.
+    let mut steps = vec![(leaf, 0, 0)];
+    let mut seen = 0u16;
+    let mut budget = 48;
+    let mut at = 0;
+    while let Some(&(child, depth, _)) = steps.get(at) {
+        let mut roots = roots.iter();
+        if let Some(root) = roots.find(|root| child.issued_by(root, now, depth, &mut budget)) {
+            let mut path = vec![root];
+            while at > 0 {
+                path.push(steps[at].0);
+                at = steps[at].2;
+            }
+            path.push(leaf);
+            path.reverse();
+            return Some(path);
+        }
+        for (i, parent) in intermediates.iter().enumerate() {
+            if seen & (1 << i) == 0 && child.issued_by(parent, now, depth, &mut budget) {
+                seen |= 1 << i;
+                let own = u32::from(parent.subject != parent.issuer);
+                steps.push((parent, depth + own, at));
+            }
+        }
+        at += 1;
+    }
+    None
+}
+
+/// What keeps a chain from being trusted: follow the names up, and tell what
+/// comes first of an authority that is missing, a wrong use, and a wrong date.
+pub(super) fn trouble(
+    leaf: &Certificate,
+    intermediates: &[Certificate],
+    roots: &[Certificate],
+    named: bool,
+    now: i64,
+) -> u8 {
+    let mut line = vec![leaf];
+    let mut ended = named;
+    while !ended {
+        let last = line[line.len() - 1];
+        if let Some(root) = roots.iter().find(|root| root.subject == last.issuer) {
+            line.push(root);
+            ended = true;
+            continue;
+        }
+        if last.issuer == last.subject {
+            return if line.len() == 1 { 18 } else { 19 };
+        }
+        let mut more = intermediates.iter();
+        match more.find(|c| c.subject == last.issuer) {
+            Some(next) if line.len() < 16 => line.push(next),
+            _ => return 20,
+        }
+    }
+    let issuers = &line[1..];
+    if line.iter().any(|c| c.strange) {
+        return 34;
+    }
+    if issuers.iter().any(|c| !c.ca || c.usage & 4 == 0) {
+        return 79;
+    }
+    if line.iter().any(|c| !c.server) || leaf.usage & 128 == 0 {
+        return 26;
+    }
+    if issuers.iter().zip(0..).any(|(c, depth)| c.limit < depth) {
+        return 25;
+    }
+    if key_weak(leaf) {
+        return 66;
+    }
+    if issuers.iter().any(|c| key_weak(c)) {
+        return 67;
+    }
+    for c in line.iter().rev() {
+        if c.start > now {
+            return 9;
+        }
+        if c.end < now {
+            return 10;
+        }
+    }
+    7
+}

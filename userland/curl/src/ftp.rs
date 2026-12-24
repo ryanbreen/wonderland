@@ -100,9 +100,8 @@ impl Control<'_> {
     }
     /// Start TLS on the connection of the session.
     fn cover(&mut self, info: &mut Report) -> Result<()> {
-        info.unverified.0 = self.opts.has("insecure");
         let wire = Box::new(self.line.clone());
-        let client = tls::secure(self.opts, &self.peer(), wire)?;
+        let client = tls::secure(self.opts, &self.peer(), wire, info)?;
         self.input = BufReader::new(Talk::Secure(Box::new(client)));
         info.secure += info.hop.elapsed();
         self.greet();
@@ -289,12 +288,16 @@ impl Control<'_> {
     /// Start TLS on a data connection, if the session has agreed on that. It
     /// takes up the session of this connection, which shows the server that
     /// both have the same client.
-    fn start(&self, (data, session): (Connection, Option<Box<Session>>)) -> Result<Talk> {
+    fn start(
+        &self,
+        (data, session): (Connection, Option<Box<Session>>),
+        info: &mut Report,
+    ) -> Result<Talk> {
         if !self.private {
             return Ok(Talk::Clear(data));
         }
         let wire = Box::new(data.clone());
-        let client = tls::resume(self.opts, &self.peer(), session, wire)?;
+        let client = tls::resume(self.opts, &self.peer(), session, wire, info)?;
         second(&data);
         Ok(Talk::Secure(Box::new(client)))
     }
@@ -662,7 +665,7 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
     if c.send(verb, Some(file))?[0] != b'1' {
         return Err(failed(c));
     }
-    let mut data = c.start(c.open(data)?)?;
+    let mut data = c.start(c.open(data)?, this.info)?;
     meter::upload(Some(bytes.len() as u64));
     let mut paced = bu_http::Paced::new(&mut data, opts.size("limit-rate"), this.deadline);
     for piece in bytes.chunks(1 << 16) {
@@ -742,7 +745,7 @@ fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<
     }
     let data = c.open(data)?;
     trace::info("Maxdownload = -1");
-    let data = c.start(data)?;
+    let data = c.start(data, this.info)?;
     // A listing comes in ASCII mode; each CR LF arrives as LF.
     let input = Shown { data };
     let written = Cell::new(0);
@@ -852,7 +855,7 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
     let expected = number(this.info.expected);
     trace::info(&format!("Getting file with size: {expected}"));
     meter::expect(this.info.expected);
-    let data = c.start(data)?;
+    let data = c.start(data, this.info)?;
     let mut input = Shown { data };
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
