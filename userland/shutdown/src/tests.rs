@@ -5,11 +5,15 @@ fn countdown() {
     assert_eq!(minutes(b"+5", 30), Some(5));
     assert_eq!(minutes(b"+1:01", 30), Some(61));
     assert_eq!(minutes(b"0:02", 1439), Some(3));
+    assert_eq!(minutes(b"5", 30), Some(5));
+    assert_eq!(minutes(b"+0:5", 30), Some(5));
+    assert_eq!(minutes(b"1:5", 60), Some(5));
     for bad in [
         b"24:00".as_slice(),
         b"+2:60",
         b"+",
-        b"1:1",
+        b"5:",
+        b":5",
         b"+99999999999999999999999",
     ] {
         assert_eq!(minutes(bad, 0), None);
@@ -60,4 +64,64 @@ fn modifier_without_halt_is_a_usage_error() {
         usage.0,
         "-H and -P flags can only be used along with -h flag."
     );
+}
+
+#[test]
+fn options_stand_anywhere_and_the_last_action_counts() {
+    let parse = |s: &str| Options::parse(s.split_whitespace().map(OsString::from));
+    let warn = parse("now -k").unwrap();
+    assert!(warn.warn && warn.request().is_none());
+    assert_eq!(parse("now -r").unwrap().request(), Some("shutdown reboot"));
+    assert_eq!(parse("-rh now").unwrap().request(), Some("shutdown halt"));
+    assert_eq!(parse("-hr now").unwrap().request(), Some("shutdown reboot"));
+    assert_eq!(parse("now -- -k").unwrap().message, b"-k");
+    assert_eq!(parse("-k now -h hello").unwrap().message, b"hello");
+    for refused in ["-a", "-f", "-F", "-n", "-t5"] {
+        let words = format!("{refused} -r now");
+        assert!(parse(&words)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("not supported"));
+    }
+}
+
+/// A system in a directory of its own, whose broadcasts go to the channel.
+fn system(name: &str, ready: fn() -> io::Result<()>) -> (System, std::sync::mpsc::Receiver<u32>) {
+    let dir = std::env::temp_dir().join(format!("shutdown-{name}-{}", std::process::id()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let system = System {
+        nologin: dir.join("nologin"),
+        dir,
+        root: true,
+        ready,
+        send: |line| Err(io::Error::other(format!("sent {line}"))),
+        broadcast: Box::new(move |_, left| tx.send(left).unwrap()),
+    };
+    (system, rx)
+}
+
+#[test]
+fn nothing_is_announced_without_an_init_to_ask() {
+    let run = |words: &str, system: &mut System| {
+        Options::parse(words.split_whitespace().map(OsString::from))
+            .unwrap()
+            .run(system)
+    };
+    let (mut none, told) = system("none", || Err(io::Error::other("no init")));
+    for words in ["-r now", "-hP now", "now", "-r +5"] {
+        assert_eq!(run(words, &mut none).unwrap_err().to_string(), "no init");
+        assert!(told.try_recv().is_err(), "{words}");
+        assert!(!none.dir.exists());
+    }
+    // A warning asks no init.
+    run("-kr now", &mut none).unwrap();
+    assert_eq!(told.try_recv(), Ok(0));
+
+    let (mut one, told) = system("one", || Ok(()));
+    assert_eq!(
+        run("-r now", &mut one).unwrap_err().to_string(),
+        "sent shutdown reboot"
+    );
+    assert_eq!(told.try_recv(), Ok(0));
 }
