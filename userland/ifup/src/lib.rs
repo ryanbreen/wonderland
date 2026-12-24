@@ -216,7 +216,7 @@ fn run(
     if state && (operands.is_empty() || !all) {
         let mut names = operands;
         if names.is_empty() {
-            names = runner.configured();
+            names = runner.configured().ok_or_else(stop)?;
         }
         let mut worked = true;
         for dev in &names {
@@ -302,7 +302,7 @@ fn run(
         _ if listed => members.clone(),
         (true, true) => members.clone(),
         (true, false) => {
-            let mut list = runner.configured();
+            let mut list = runner.configured().ok_or_else(stop)?;
             list.retain(|dev| {
                 let left = runner.config.no_auto_down.iter().any(|p| glob(p, dev));
                 !left && (allow.is_none() || member(dev))

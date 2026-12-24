@@ -46,8 +46,9 @@ When nobody reads what ifup prints, it goes on, so the record stays right.
 When a command fails, ifup stops with that interface, records that it is not
 configured, and goes on with the next one.
 What the commands before it did stays, as with the original.
-A setting that sysctl(8) refuses, such as an MTU that is too small for IPv6, has
-its message and does not stop the interface.
+A setting for IPv6 that sysctl(8) refuses, or an MTU for IPv6 that is too small,
+or too large for the device, has its message and does not stop the interface, as
+with the original.
 .SH OPTIONS
 .TP
 .BR \-a ", " \-\-all

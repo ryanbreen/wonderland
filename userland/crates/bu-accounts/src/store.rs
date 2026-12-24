@@ -459,8 +459,11 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
             let mut lines = status.split(|&b| b == b'\n');
             lines.find_map(|l| l.strip_prefix(name))
         };
-        // One that has ended, and whose parent has not asked how, runs no more.
-        if field(b"State:").is_some_and(|state| state.trim_ascii().starts_with(b"Z")) {
+        // One that has ended, and whose parent has not asked how, runs no more,
+        // unless only its first thread has ended.
+        let ended = field(b"State:").is_some_and(|state| state.trim_ascii().starts_with(b"Z"));
+        let threads = field(b"Threads:").and_then(|count| parse::id(count.trim_ascii()));
+        if ended && threads.is_none_or(|count| count < 2) {
             continue;
         }
         let ids = field(b"Uid:").ok_or("process status has no user IDs")?;

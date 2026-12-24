@@ -563,6 +563,17 @@ def test_account_removal():
         assert not {"ub", "extra"} & set(re.split("[:,\n]", text)), text
     assert os.stat("/etc/shadow").st_mode & 0o777 == 0o600
     assert subprocess.run([BINS / "deluser", "ua"], user=2001, capture_output=True).returncode == 54
+    # A process whose first thread alone has ended runs.
+    script = ("import ctypes, threading, time; threading.Thread(target=time.sleep, args=(60,)).start(); "
+              "ctypes.CDLL(None).pthread_exit(None)")
+    running = subprocess.Popen([sys.executable, "-c", script], user=2003)
+    end = time.monotonic() + 20
+    while "State:\tZ" not in Path(f"/proc/{running.pid}/status").read_text():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    run("userdel", "old", code=8)
+    running.kill()
+    running.wait()
     # A process that ended, and whose parent has not asked about it yet, does not run.
     ended = subprocess.Popen(["true"], user=2003)
     time.sleep(0.5)

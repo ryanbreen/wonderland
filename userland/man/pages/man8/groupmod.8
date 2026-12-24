@@ -4,7 +4,7 @@ groupmod \- rename a group or change its numeric ID
 .SH SYNOPSIS
 .B groupmod [OPTIONS] GROUP
 .SH DESCRIPTION
-The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, groupmod changes nothing and its exit status is 10. A lock file that names a process that is gone is replaced. The next update puts back a set of files that a killed one left in part.
+The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, groupmod changes nothing and its exit status is 10. A lock file that names a process that is gone is replaced, if the file system can exchange two names. The next update puts back a set of files that a killed one left in part.
 .TP
 .B \-n, \-\-new\-name NAME
 Set the new group name.

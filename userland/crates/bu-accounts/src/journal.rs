@@ -57,17 +57,24 @@ const ORIGINAL: &str = "original-";
 const REPLACEMENT: &str = "replacement-";
 /// A saved file that is not whole yet.
 const PARTIAL: &str = "saving";
+/// A lock file that is being replaced.
+const STALE: &str = "stale-lock";
 const PID: &str = "pid";
 const EDITING: &str = "editing";
 const PENDING: &str = "publishing";
 const SETTLED: &str = "settled";
 
-const TABLES: [(&str, u32); 4] = [
+const TABLES: [(&str, u32); 6] = [
     ("shadow", 0o600),
     ("gshadow", 0o600),
     ("group", 0o644),
     ("passwd", 0o644),
+    ("subuid", 0o644),
+    ("subgid", 0o644),
 ];
+/// Not every system has these, and few sets change them. The journal has a copy
+/// of one only in a set that does.
+const RANGES: [&str; 2] = ["subuid", "subgid"];
 
 /// The private directory of this process.
 fn own(root: &Path) -> PathBuf {
@@ -147,12 +154,18 @@ struct Table {
 fn survey(root: &Path, dir: &Path, hook: Hook) -> Result<Vec<Table>> {
     let mut tables = Vec::new();
     for (name, mode) in TABLES {
+        let original = copy(&original(dir, name), hook)?;
+        let replacement = copy(&replacement(dir, name), hook)?;
+        let apart = RANGES.contains(&name) && original.is_none() && replacement.is_none();
         tables.push(Table {
             name,
             mode,
-            now: published(root, name, mode, hook)?,
-            original: copy(&original(dir, name), hook)?,
-            replacement: copy(&replacement(dir, name), hook)?,
+            now: match apart {
+                true => None,
+                false => published(root, name, mode, hook)?,
+            },
+            original,
+            replacement,
         });
     }
     Ok(tables)
@@ -216,34 +229,54 @@ pub fn open(root: &Path, hook: Hook) -> std::result::Result<PathBuf, Unopened> {
         hook,
     )?;
     for name in LOCKS {
-        take(&marker, &etc, name)?;
+        take(&dir, &etc, name)?;
     }
     Ok(dir)
 }
 
 /// Link the PID file to the name of a lock. The programs of shadow and an
 /// administrator's own can have it. A lock whose process is gone is replaced.
-fn take(marker: &Path, etc: &Path, name: &'static str) -> std::result::Result<(), Unopened> {
+fn take(dir: &Path, etc: &Path, name: &'static str) -> std::result::Result<(), Unopened> {
     let path = etc.join(name);
-    let mut linked = fs::hard_link(marker, &path);
-    if linked.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::AlreadyExists) {
-        let database = name.trim_end_matches(".lock");
-        held(&path).map_err(|why| Unopened::Busy {
-            database,
-            path: etc.join(database),
-            why,
-        })?;
-        linked = fs::remove_file(&path).and_then(|()| fs::hard_link(marker, &path));
+    match fs::hard_link(dir.join(PID), &path) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let database = name.trim_end_matches(".lock");
+            let free = held(&path, &path).and_then(|()| supplant(dir, &path));
+            free.map_err(|why| Unopened::Busy {
+                database,
+                path: etc.join(database),
+                why,
+            })
+        }
+        linked => linked.map_err(|e| {
+            Unopened::Failed(format!("cannot acquire {name}: {}", bu_sys::errno::reason(&e)))
+        }),
     }
-    linked.map_err(|e| {
-        Unopened::Failed(format!("cannot acquire {name}: {}", bu_sys::errno::reason(&e)))
-    })
+}
+
+/// Put a link to the PID file in the place of a stale lock. Another program can
+/// do the same since `held` looked, and an unlink would then remove its lock. So
+/// this exchanges the two names and looks at what was there. A live lock goes back.
+fn supplant(dir: &Path, path: &Path) -> Result<()> {
+    let old = dir.join(STALE);
+    let swap = || bu_sys::storage::exchange(&old, path);
+    fs::hard_link(dir.join(PID), &old).map_err(failure)?;
+    let taken = swap()
+        .map_err(|e| format!("cannot replace lock {}: {}", path.display(), failure(e)))
+        .and_then(|()| {
+            held(&old, path).inspect_err(|_| {
+                // Without a file there, its program has let go of the lock already.
+                let _ = swap();
+            })
+        });
+    fs::remove_file(&old).map_err(failure)?;
+    taken
 }
 
 /// Fails unless the lock is that of a process that is gone. A file that names
-/// no process may be anyone's, so it stays.
-fn held(path: &Path) -> Result<()> {
-    let shown = path.display();
+/// no process may be anyone's, so it stays. Messages have the name `shown`.
+fn held(path: &Path, shown: &Path) -> Result<()> {
+    let shown = shown.display();
     if !fs::symlink_metadata(path).map_err(failure)?.is_file() {
         return Err(format!("lock {shown} is not a file"));
     }
@@ -305,8 +338,11 @@ pub fn begin(root: &Path, writes: &[(&str, u32, Vec<u8>, Vec<u8>)], hook: Hook) 
     let dir = own(root);
     let mut tables = Vec::new();
     for (name, mode) in TABLES {
-        let now = published(root, name, mode, hook)?;
         let new = writes.iter().find(|w| w.0 == name).map(|w| w.2.clone());
+        if RANGES.contains(&name) && new.is_none() {
+            continue;
+        }
+        let now = published(root, name, mode, hook)?;
         if now.is_none() && (name != "gshadow" || new.is_some()) {
             return Err(format!("missing {name}"));
         }
@@ -354,11 +390,24 @@ fn settle(dir: &Path, state: &str, hook: Hook) -> Result<()> {
     rename(&dir.join(state), &dir.join(SETTLED), hook)
 }
 
+/// Whether a path is a link to the PID file.
+fn linked(path: &Path, marker: &fs::Metadata, hook: Hook) -> Result<bool> {
+    let found = lookup(path, hook)?;
+    Ok(found.is_some_and(|m| (m.dev(), m.ino()) == (marker.dev(), marker.ino())))
+}
+
 /// Whether the four lock files are still links to the PID file. If one is not,
 /// someone removed it, or another program has that lock and the staged files.
-fn holds_locks(dir: &Path, hook: Hook) -> Result<bool> {
-    let marker = lookup(&dir.join(PID), hook)?;
-    Ok(marker.is_some_and(|m| m.nlink() == 1 + LOCKS.len() as u64))
+fn holds_locks(root: &Path, dir: &Path, hook: Hook) -> Result<bool> {
+    let Some(marker) = lookup(&dir.join(PID), hook)? else {
+        return Ok(false);
+    };
+    for name in LOCKS {
+        if !linked(&root.join("etc").join(name), &marker, hook)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 const UNLOCKED: &str = "a lock file of a lost edit is missing";
@@ -378,7 +427,7 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
             _ => return Err(format!("{} changed after a lost edit", t.name)),
         }
     }
-    if !holds_locks(dir, hook)? {
+    if !holds_locks(root, dir, hook)? {
         return Err(UNLOCKED.into());
     }
     scratch(root, hook)?;
@@ -401,9 +450,9 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
 /// table up to the last copy must be the same as its copy, and with new contents
 /// that is the last table. A refusal comes before the first change.
 fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()> {
-    let locked = holds_locks(dir, hook)?;
+    let locked = holds_locks(root, dir, hook)?;
     // Any other file came after the locks.
-    if !locked && names.iter().any(|name| name != EDITING && name != PID) {
+    if !locked && names.iter().any(|name| name != EDITING && name != PID && name != STALE) {
         return Err(UNLOCKED.into());
     }
     let any = |kind: &str| {
@@ -441,11 +490,10 @@ fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()>
 fn discard(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     let etc = root.join("etc");
     sync(dir, hook)?;
-    if let Some(owner) = lookup(&dir.join(PID), hook)? {
+    if let Some(marker) = lookup(&dir.join(PID), hook)? {
         for name in LOCKS {
             let path = etc.join(name);
-            let held = lookup(&path, hook)?;
-            if held.is_some_and(|m| (m.dev(), m.ino()) == (owner.dev(), owner.ino())) {
+            if linked(&path, &marker, hook)? {
                 unlink(&path, hook)?
             }
         }
@@ -532,13 +580,8 @@ pub fn reclaim(root: &Path, hook: Hook) -> Result<()> {
 }
 
 /// Under .pwd.lock, remove the staged files of a lost writer.
-pub fn scratch(root: &Path, hook: Hook) -> Result<()> {
+fn scratch(root: &Path, hook: Hook) -> Result<()> {
     for (name, _) in TABLES {
-        unlink(&root.join("etc").join(format!("{name}+")), hook)?
-    }
-    // An edit of these is not in the journal: a range of subordinate IDs that
-    // is lost or left over with a stopped writer does no harm.
-    for name in ["subuid", "subgid"] {
         unlink(&root.join("etc").join(format!("{name}+")), hook)?
     }
     Ok(())
@@ -576,4 +619,30 @@ pub fn read(root: &Path, name: &str, mode: u32) -> Result<Option<Vec<u8>>> {
         return Err(format!("{name} exceeds 1 MiB"));
     }
     Ok(Some(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Another program can replace a stale lock after `take` looked at it.
+    #[test]
+    fn a_lock_that_came_meanwhile_goes_back() {
+        let dir = std::env::temp_dir().join(format!("bu-accounts-lock-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("passwd.lock");
+        fs::write(dir.join(PID), "own").unwrap();
+        // Process 1 always runs. The other number is over the kernel's limit.
+        fs::write(&path, "1").unwrap();
+        let theirs = fs::metadata(&path).unwrap().ino();
+        let why = supplant(&dir, &path).unwrap_err();
+        assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
+        assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
+        assert!(!dir.join(STALE).exists());
+        fs::write(&path, "2147483646").unwrap();
+        supplant(&dir, &path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"own");
+        assert!(!dir.join(STALE).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

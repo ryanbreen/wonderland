@@ -263,8 +263,10 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         || tool == "chage" && args.has("list")
     {
         operation()
+    } else if defaults {
+        cleanup::guarded(&root, defaults::FILE, operation)
     } else {
-        cleanup::guarded(&root, operation)
+        cleanup::journaled(&root, operation)
     };
     if live {
         let label = if parse::known_name(target) {

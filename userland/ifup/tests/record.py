@@ -5,7 +5,8 @@ a message, and the interfaces exist only in its files. IFUP and IFDOWN can name
 other programs, such as the originals. Those leave an interface recorded with
 --ignore-errors, after a second signal, and when nobody reads what they say
 about the signal. They do not run the programs of a directory that a signal
-leaves out, and still call the interface configured.
+leaves out, and still call the interface configured. The original ifquery
+takes a list that it cannot read for an empty one.
 """
 
 import os
@@ -20,6 +21,7 @@ import unittest
 DEBUG = Path(__file__).resolve().parents[2] / "target/debug"
 IFUP = os.environ.get("IFUP") or str(DEBUG / "ifup")
 IFDOWN = os.environ.get("IFDOWN") or str(DEBUG / "ifdown")
+IFQUERY = os.environ.get("IFQUERY") or str(DEBUG / "ifquery")
 
 
 class Record(unittest.TestCase):
@@ -120,10 +122,13 @@ class Record(unittest.TestCase):
         self.assertEqual(self.state(), ["t0=known"])
 
     def test_a_setting_that_the_kernel_refuses(self):
-        # No interface can have an MTU of 1 for IPv6.
-        status, out = self.go(IFUP, "iface lo inet6 manual\n mtu 1\n", "lo")
-        self.assertIn("sysctl: ", out)
-        self.assertEqual((status, self.state()), (0, ["lo=lo"]))
+        # No interface can have an MTU of 1 for IPv6, or one of 34 bits. sysctl
+        # refuses the one, and ip the other.
+        for mtu, said in (("1", "sysctl: "), ("9999999999", "mtu")):
+            with self.subTest(mtu=mtu):
+                status, out = self.go(IFUP, f"iface lo inet6 manual\n mtu {mtu}\n", "--force", "lo")
+                self.assertIn(said, out)
+                self.assertEqual((status, self.state()), (0, ["lo=lo"]))
 
     def test_a_list_that_cannot_be_written(self):
         # A directory is in the way.
@@ -133,6 +138,19 @@ class Record(unittest.TestCase):
             status, out = self.go(IFUP, text, "t0")
             self.assertEqual(status, 1)
             self.assertIn("failed to record the state", out)
+
+    def test_a_list_that_cannot_be_read(self):
+        text = "iface t0 inet manual\n"
+        (self.work / "state/ifstate").mkdir()
+        said = f": failed to open statefile {self.work}/state/ifstate: Is a directory\n"
+        self.assertEqual(self.go(IFQUERY, text, "--state"), (1, "ifquery" + said))
+        self.assertEqual(self.go(IFDOWN, text, "-a"), (1, "ifdown" + said))
+        (self.work / "state/ifstate").rmdir()
+        (self.work / "state/ifstate.t0").mkdir()
+        said = f"ifquery: failed to open statefile {self.work}/state/ifstate.t0: Is a directory\n"
+        self.assertEqual(self.go(IFQUERY, text, "--state", "t0"), (1, said))
+        (self.work / "state/ifstate").write_text("t0=t0\n")
+        self.assertEqual(self.go(IFQUERY, text, "--state"), (1, said))
 
 
 if __name__ == "__main__":

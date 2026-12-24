@@ -4,7 +4,7 @@ grpck \- check group records or sort by group ID
 .SH SYNOPSIS
 .B grpck [OPTIONS] [GROUP GSHADOW]
 .SH DESCRIPTION
-The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, grpck changes nothing and its exit status is 4. A lock file that names a process that is gone is replaced. The next update puts back a set of files that a killed one left in part.
+The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, grpck changes nothing and its exit status is 4. A lock file that names a process that is gone is replaced, if the file system can exchange two names. The next update puts back a set of files that a killed one left in part.
 The two file operands must name the standard pair under the same etc directory. The default check reports errors without deleting entries.
 .TP
 .B \-r, \-\-read\-only

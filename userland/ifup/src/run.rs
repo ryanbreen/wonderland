@@ -108,6 +108,12 @@ fn plain(dev: &[u8]) -> bool {
     let safe = |b: &u8| b.is_ascii_alphanumeric() || !b.is_ascii() || b"_.:-+@,%".contains(b);
     !dev.is_empty() && dev[0] != b'-' && dev.iter().all(safe)
 }
+/// The first line of the file of an interface: its logical name, if it is
+/// configured.
+fn first(data: &[u8]) -> Option<Vec<u8>> {
+    let line = data.split(|b| *b == b'\n').next()?.trim_ascii();
+    (!line.is_empty()).then(|| line.to_vec())
+}
 fn held(dev: &[u8]) -> Vec<u8> {
     let word = |b: &u8| if b.is_ascii_alphanumeric() { *b } else { b'_' };
     HELD.bytes().chain(dev.iter().map(word)).collect()
@@ -380,7 +386,9 @@ impl Runner<'_> {
                 }
                 // A command without messages may fail: ::1 can be there.
                 let end = text.trim_ascii_end();
-                // One that sysctl refuses leaves the kernel's setting.
+                // One that sysctl refuses leaves the kernel's setting. So does
+                // an MTU for IPv6 over the device's, which ip refuses, as in the
+                // original.
                 let sysctl = text.windows(7).any(|w| w == b"sysctl ");
                 let quiet = sysctl || end.ends_with(b"|| true") || end.ends_with(b"2>/dev/null");
                 if !self.net.fixture() && (self.net.netlink() || native.is_empty()) {
@@ -577,9 +585,17 @@ impl Runner<'_> {
     }
     /// The logical name under which an interface is configured.
     fn state(&self, dev: &[u8]) -> Option<Vec<u8>> {
-        let data = optional(self.marker(dev)).ok()?;
-        let line = data.split(|b| *b == b'\n').next()?.trim_ascii();
-        (!line.is_empty()).then(|| line.to_vec())
+        first(&optional(self.marker(dev)).ok()?)
+    }
+    /// Read a file of the state directory, or say why that failed.
+    fn recorded(&self, path: PathBuf) -> Option<Vec<u8>> {
+        optional(&path)
+            .map_err(|e| {
+                let name = path.as_os_str().as_bytes();
+                let why = reason(&e);
+                self.say(&[b"failed to open statefile ", name, b": ", why.as_bytes()]);
+            })
+            .ok()
     }
     /// Wait for the other programs that work on this interface.
     fn lock(&self, dev: &[u8]) -> Option<File> {
@@ -648,15 +664,19 @@ impl Runner<'_> {
         fs::write(&temporary, new)?;
         fs::rename(temporary, path)
     }
-    /// The interfaces in the record, the latest first.
-    pub fn configured(&self) -> Vec<Vec<u8>> {
-        let data = optional(self.dir.join("ifstate")).unwrap_or_default();
+    /// The interfaces in the record, the latest first. None after a message when
+    /// it cannot be read.
+    pub fn configured(&self) -> Option<Vec<Vec<u8>>> {
+        let data = self.recorded(self.dir.join("ifstate"))?;
         let lines = data.split(|b| *b == b'\n').rev();
         let pairs = lines.filter_map(|l| l.iter().position(|b| *b == b'=').map(|at| &l[..at]));
-        pairs
-            .filter(|dev| plain(dev) && self.state(dev).is_some())
-            .map(<[u8]>::to_vec)
-            .collect()
+        let mut found = Vec::new();
+        for dev in pairs.filter(|dev| plain(dev)) {
+            if first(&self.recorded(self.marker(dev))?).is_some() {
+                found.push(dev.to_vec());
+            }
+        }
+        Some(found)
     }
 
     fn defined(&self, logical: &[u8]) -> bool {
@@ -719,7 +739,8 @@ impl Runner<'_> {
     }
     /// Write what is recorded for an interface.
     pub fn show_state(&self, dev: &[u8], out: &mut dyn Write) -> Result<bool> {
-        let Some(logical) = Some(dev).filter(|d| plain(d)).and_then(|d| self.state(d)) else {
+        let own = Some(dev).filter(|d| plain(d)).and_then(|d| self.recorded(self.marker(d)));
+        let Some(logical) = own.and_then(|data| first(&data)) else {
             return Ok(false);
         };
         out.write_all(&[dev, b"=", &logical, b"\n"].concat())?;
@@ -823,7 +844,10 @@ impl Runner<'_> {
         }
         if !self.up {
             // The VLANs on a device go down before it.
-            for child in self.configured() {
+            let Some(others) = self.configured() else {
+                return false;
+            };
+            for child in others {
                 let mut stays = self.config.no_auto_down.iter().filter(|_| self.all);
                 if self.excludes(&child) || stays.any(|p| glob(p, &child)) {
                     continue;
