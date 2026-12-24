@@ -77,12 +77,12 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 320 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 101 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,574 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,594 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 31 | `last lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 25 | `addpart cal delpart irqtop` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux-extra 2.42.4-1 | 19 | `getino lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
-| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 182 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
+| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 195 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 31 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 14 | `lsof` |
@@ -96,16 +96,16 @@ the one that these cases were run from.
 | [cronie](https://github.com/cronie-crond/cronie/releases) | 1.7.2 | same | cronie 1.7.2-4 | 19 | `cronnext` |
 | [anacron](https://tracker.debian.org/pkg/anacron) | 2.3 | same | anacron 2.3-43 | 5 | `anacron` |
 | [logrotate](https://github.com/logrotate/logrotate/releases) | 3.22.0 | same | logrotate 3.22.0-1+b2 | 11 | `logrotate` |
-| [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.14 | same | sysvinit-core 3.14-4, sysvinit-utils 3.14-4 | 29 | `halt killall5 pidof poweroff reboot runlevel shutdown telinit` |
+| [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.14 | same | sysvinit-core 3.14-4, sysvinit-utils 3.14-4 | 34 | `halt killall5 pidof poweroff reboot runlevel shutdown telinit` |
 | [GNU Accounting Utilities](https://ftp.gnu.org/gnu/acct/) | 6.6.4 | same | acct 6.6.4-8 | 156 | `ac accton dump-acct dump-utmp lastcomm sa` |
 | [sysklogd](https://github.com/troglobit/sysklogd/releases) | 1.5.1 | no package | sysklogd 1.5.1-r5 | 2 | `klogd` |
-| [dpkg](https://tracker.debian.org/pkg/dpkg) | 1.22.22 | same | dpkg 1.22.22 | 7 | `start-stop-daemon` |
+| [dpkg](https://tracker.debian.org/pkg/dpkg) | 1.22.22 | same | dpkg 1.22.22 | 50 | `start-stop-daemon` |
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 10 | `run-parts` |
 | [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 4 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 2 | `adjtimex` |
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 50 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 89 | `envsubst gettext ngettext` |
-| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 454 | `curl` |
+| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 627 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 174 | `wget` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-server 1:10.0p1-7+deb13u4 | 22 | `sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 110 | `ip ss` |
@@ -117,16 +117,16 @@ the one that these cases were run from.
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | same | netcat-openbsd 1.229-1 | 38 | `nc` |
 | [socat](http://www.dest-unreach.org/socat/) | 1.8.0.3 | same | socat 1.8.0.3-1+deb13u1 | 36 | `socat` |
 | [tftp-hpa](https://www.kernel.org/pub/software/network/tftp/) | 5.2+20240610 | same | tftp-hpa 5.2+20240610-3, tftpd-hpa 5.2+20240610-3 | 11 | `tftp tftpd` |
-| [hostname](https://tracker.debian.org/pkg/hostname) | 3.25 | same | hostname 3.25 | 17 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
+| [hostname](https://tracker.debian.org/pkg/hostname) | 3.25 | same | hostname 3.25 | 18 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
 | [ifupdown](https://tracker.debian.org/pkg/ifupdown) | 0.8.44 | same | ifupdown 0.8.44+deb13u1 | 54 | `ifdown ifup` |
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 4 | `ipcalc` |
 | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 3 | `rdate` |
 | [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 4 | `sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 248 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
-| [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 108 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck.ext2 logsave lsattr mke2fs mkfs-ext2 mkfs.ext2 mklost+found mklost-found resize2fs tune2fs` |
+| [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 131 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck.ext2 logsave lsattr mke2fs mkfs-ext2 mkfs.ext2 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 66 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
-| [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 3 | `partprobe` |
+| [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 4 | `partprobe` |
 | [acl](https://download.savannah.nongnu.org/releases/acl/) | 2.3.2 | same | acl 2.3.2-2+b1 | 129 | `chacl getfacl setfacl` |
 | [attr](https://download.savannah.nongnu.org/releases/attr/) | 2.5.2 | same | attr 1:2.5.2-3 | 13 | `attr getfattr setfattr` |
 | [pciutils](https://www.kernel.org/pub/software/utils/pciutils/) | 3.13.0 | same | pciutils 1:3.13.0-2 | 70 | `lspci` |
@@ -273,7 +273,7 @@ written by hand.
 | `sshd` | OpenSSH 10.0p1 | 22 | `unsupported-keyword` |
 | `su` | util-linux 2.41.5 | 18 | `no-set-id` |
 | `sudo` | sudo 1.9.16p2 | 15 | `no-set-id` |
-| `sysctl` | procps 4.0.4 | 13 | `roundtrip quiet config help` |
+| `sysctl` | procps 4.0.4 | 23 | `roundtrip quiet config help` |
 | `syslogd` | GNU Inetutils 2.6 | 1 | `inet` |
 | `top` | procps 4.0.4 | 30 | `help geometry once keys inspect-shell` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |

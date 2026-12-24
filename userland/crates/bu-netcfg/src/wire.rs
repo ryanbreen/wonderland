@@ -75,9 +75,10 @@ pub(super) fn route(
     Ok(b)
 }
 
-// ioctl_list(2) names rtentry, route(8) defines the flags and metric.
-// K16 is LP64. Keep the unused compatibility slots zero and store addresses
-// as sockaddr_in. A zero metric means unspecified in the ioctl interface.
+// ioctl_list(2) names rtentry, route(8) defines the flags and metric. The
+// layout is the 64-bit one. Keep the unused compatibility slots zero and store
+// addresses as sockaddr_in. A zero metric means unspecified in the ioctl
+// interface.
 pub(super) fn route_entry(dst: Cidr, gw: Option<Ip>, metric: Option<u32>) -> Result<[u8; 120]> {
     let mut buf = [0; 120];
     for (i, ip) in [

@@ -1,0 +1,16 @@
+*   Trying 127.0.0.1:29472...
+* Connected to 127.0.0.1 (127.0.0.1) port 29472
+< * OK ready
+> A001 CAPABILITY
+< * CAPABILITY IMAP4rev1 AUTH=PLAIN AUTH=LOGIN AUTH=CRAM-MD5 AUTH=DIGEST-MD5 AUTH=XOAUTH2 AUTH=OAUTHBEARER AUTH=EXTERNAL
+< A001 OK done
+> A002 LOGIN ann pw
+< A002 OK done
+> A003 LIST "" *
+< * LIST (\HasNoChildren) "/" INBOX
+{ [35 bytes data]
+< * 2 EXISTS
+< * LIST () "/" "a b"
+{ [21 bytes data]
+< A003 OK done
+* Connection #0 to host 127.0.0.1 left intact

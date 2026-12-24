@@ -166,6 +166,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
             Table::load(&mut f)?
         };
         let table = table.filter(|t| only.is_none_or(|gpt| gpt == t.gpt));
+        sfdisk::notes(table.as_ref())?;
         if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
             writeln!(io::stderr(), "GPT backup is not at the end of the image")?;
         }
@@ -226,6 +227,7 @@ fn start(
     if table.as_ref().is_some_and(|t| t.sectors != sectors) {
         return Err(Error::other("cannot edit a displaced GPT backup"));
     }
+    sfdisk::notes(table.as_ref())?;
     if let (Some(gpt), Some(t)) = (only, &table) {
         if gpt != t.gpt {
             return Err(Error::other(format!(

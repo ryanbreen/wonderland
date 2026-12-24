@@ -1,13 +1,13 @@
 //! partx(8): list a disk's partition table, and tell the kernel about its
-//! partitions with BLKPG (Breenix need K42).
+//! partitions with BLKPG.
 //!
-//! Listing reads the MBR (with its logical partitions) or GPT through
-//! bu-part. Adding, deleting, and updating use BLKPG on the whole disk, which
-//! Breenix answers for root on a whole-disk node; the kernel's own list of a
-//! disk's partitions comes from /proc/partitions, since Breenix has no sysfs.
-//! Adding the partitions of an image file needs a loop device (Breenix need
-//! K40), so it is refused until that lands. The layout and messages follow
-//! util-linux 2.41.5's partx as captured in the pinned image.
+//! Listing reads the MBR (with its logical partitions) or GPT through bu-part.
+//! Adding, deleting, and updating use BLKPG on the whole disk, which Breenix
+//! answers for root on a whole-disk node; the kernel's own list of a disk's
+//! partitions comes from /proc/partitions. The reference attaches a loop device
+//! to add the partitions of an image file, and this one refuses to. The layout
+//! and messages follow util-linux 2.41.5's partx as captured in the pinned
+//! image.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};

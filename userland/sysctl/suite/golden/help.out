@@ -10,6 +10,8 @@ Usage: sysctl [OPTIONS] KEY[=VALUE] ...
   -e, --ignore         skip unknown keys
   -p, -f, --load       apply files in order (use - for standard input)
       --system         apply sysctl.d files and then /etc/sysctl.conf
-  -o, -x               accepted for compatibility
+      --deprecated     list names that newer ones replaced too
+      --dry-run        show assignments without making them
+  -o, -x               no effect, as in the original
   -d, -h, --help       show this guide
   -V, --version        show the version

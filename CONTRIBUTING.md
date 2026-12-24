@@ -6,8 +6,12 @@ Pull requests merge here, with merge commits. Before you open one, run
 python3 scripts/check.py
 ```
 
-which runs the policy checks and the Python tests. It needs Python 3.11 or later. The
-`python3` in Apple's developer tools is older.
+which runs the policy checks and the Python tests. It needs Git, Python 3.11 or later, and
+the Rust toolchain that `rust-toolchain.toml` names, because some of the tests build
+commands with Cargo. [rustup](https://rustup.rs) installs that toolchain the first time
+Cargo runs here. The `python3` in Apple's developer tools is too old. The checks do not
+replay the suites of the commands: [the README](README.md#run-the-tests) says how to run
+one suite, and all of them.
 
 ## Conventions
 
@@ -68,15 +72,16 @@ Apache License, Version 2.0, provides.
 
 ## Clean room
 
-Read [CLEAN-ROOM.md](CLEAN-ROOM.md) before you start. It summarizes the clean-room rule
-Breenix publishes in `.claude/skills/os-research/SKILL.md` and links it. Each pull
-request attests, in the pull request template, that its author:
+Read [CLEAN-ROOM.md](CLEAN-ROOM.md) before you start. Nobody reads the source of any
+program that Wonderland stands in for. Each pull request attests, in the pull request
+template, that its author:
 
+- did not read the source of any program that Wonderland stands in for;
 - did not read, fetch, quote, copy, or adapt implementation source from another
   operating system, a copyleft emulator, or another C library (the rule names Linux,
   BSD, illumos, QEMU, glibc, musl, newlib, and bionic), including mirrors, vendored
   copies, and source excerpts in secondary material;
-- treated BusyBox and the reference programs as black boxes, observed through their
+- treated BusyBox and the original programs as black boxes, observed through their
   public interfaces;
 - worked from the sources the rule allows, which CLEAN-ROOM.md lists;
 - added no third-party crate to any command.

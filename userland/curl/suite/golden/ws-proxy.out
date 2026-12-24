@@ -1,0 +1,10 @@
+GET ws://h.test/log HTTP/1.1
+Host: h.test
+User-Agent: t
+Accept: */*
+Proxy-Connection: Keep-Alive
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Version: 13
+Sec-WebSocket-Key: (16 bytes)
+

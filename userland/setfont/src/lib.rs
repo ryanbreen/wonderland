@@ -1,4 +1,4 @@
-//! setfont(8), with the Breenix reset operation in console contract §1.5.
+//! setfont(8), with the reset request of Breenix's console.
 #![forbid(unsafe_code)]
 mod format;
 #[cfg(test)]

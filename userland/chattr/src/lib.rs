@@ -1,10 +1,9 @@
-//! chattr(1): change inode flags (FS_IOC_GETFLAGS and FS_IOC_SETFLAGS,
-//! Breenix need K35). Breenix keeps immutable (i), append-only (a), and
-//! no-dump (d), and refuses the others with EOPNOTSUPP; only root changes i
-//! and a (ioctl_iflags(2)). -v and -p use FS_IOC_SETVERSION and
-//! FS_IOC_FSSETXATTR, which Breenix does not provide yet, so there they
-//! report the kernel's refusal. Diagnostics follow e2fsprogs 1.47.2's chattr
-//! as observed in the pinned capture image.
+//! chattr(1): change inode flags (FS_IOC_GETFLAGS and FS_IOC_SETFLAGS). Breenix
+//! keeps immutable (i), append-only (a), and no-dump (d), and refuses the
+//! others with EOPNOTSUPP; only root changes i and a (ioctl_iflags(2)). -v and
+//! -p use FS_IOC_SETVERSION and FS_IOC_FSSETXATTR, which Breenix does not
+//! provide yet, so there they report the kernel's refusal. Diagnostics follow
+//! e2fsprogs 1.47.2's chattr as observed in the pinned capture image.
 #![forbid(unsafe_code)]
 use bu_sys::storage::{self, flag};
 use std::{

@@ -1,0 +1,9 @@
+* XLOG <A001 CAPABILITY>
+* XLOG <A002 LOGIN ann pw>
+* XLOG <A003 APPEND \"a b\" (\\Seen) {50}>
+* XLOG <From: ann@a.test\r\nSubject: dots\r\n\r\n.one\r\n..\r\nend\r\n>
+* XLOG <>
+* XLOG <A004 APPEND \"a b\" (\\Seen) {50}>
+* XLOG <From: ann@a.test\r\nSubject: dots\r\n\r\n.one\r\n..\r\nend\r\n>
+* XLOG <>
+* XLOG <A005 XLOG>

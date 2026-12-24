@@ -3,21 +3,20 @@
 //!
 //! Breenix and Linux take the same requests: the inode flags of
 //! ioctl_iflags(2), FIEMAP and FIBMAP, FITRIM, BLKDISCARD, BLKPG, and
-//! renameat2(2)'s RENAME_EXCHANGE (Breenix PR #4386, which names the source of
-//! each). The request numbers and argument layouts come from the rust-lang
-//! libc crate's linux_like bindings where it has them (FS_IOC_GETFLAGS,
-//! FS_IOC_SETFLAGS, FS_IOC_GETVERSION, FS_IOC_SETVERSION, RENAME_EXCHANGE, and
-//! the renameat2 system call numbers), from Breenix's own interface where it
-//! defines them (FS_IOC_FIEMAP, FIBMAP, FITRIM, BLKDISCARD, BLKPG and its two
-//! structures), and from man pages for the structures (ioctl_xfs_fsgetxattr(2)
-//! for `struct fsxattr`, fstrim(8) for `struct fstrim_range`). The rest were
-//! observed as black boxes: strace 6.13 (`-X raw`) of the e2fsprogs 1.47.2 and
-//! util-linux 2.41.5 commands in the pinned Debian capture image, on a Linux
-//! 7.0.14 loop-mounted ext4 image and loop disk, recorded FIGETBSZ 0x2, the
-//! extent status cache request 0xc020662a and FIEMAP_FLAG_CACHE 0x4 (filefrag
-//! -E and -P),
-//! FS_IOC_FSGETXATTR 0x801c581f, FS_IOC_FSSETXATTR 0x401c5820, BLKSECDISCARD
-//! 0x127d, and BLKZEROOUT 0x127f, each with the argument it passed.
+//! renameat2(2)'s RENAME_EXCHANGE. The request numbers and argument layouts
+//! come from the rust-lang libc crate's linux_like bindings where it has them
+//! (FS_IOC_GETFLAGS, FS_IOC_SETFLAGS, FS_IOC_GETVERSION, FS_IOC_SETVERSION,
+//! RENAME_EXCHANGE, and the renameat2 system call numbers), from Breenix's own
+//! interface where it defines them (FS_IOC_FIEMAP, FIBMAP, FITRIM, BLKDISCARD,
+//! BLKPG and its two structures), and from man pages for the structures
+//! (ioctl_xfs_fsgetxattr(2) for `struct fsxattr`, fstrim(8) for `struct
+//! fstrim_range`). The rest were observed as black boxes: strace 6.13 (`-X
+//! raw`) of the e2fsprogs 1.47.2 and util-linux 2.41.5 commands in the pinned
+//! Debian capture image, on a Linux 7.0.14 loop-mounted ext4 image and loop
+//! disk, recorded FIGETBSZ 0x2, the extent status cache request 0xc020662a and
+//! FIEMAP_FLAG_CACHE 0x4 (filefrag -E and -P), FS_IOC_FSGETXATTR 0x801c581f,
+//! FS_IOC_FSSETXATTR 0x401c5820, BLKSECDISCARD 0x127d, and BLKZEROOUT 0x127f,
+//! each with the argument it passed.
 //!
 //! macOS and FreeBSD keep three of the flags in `st_flags` (chflags(2)), and
 //! macOS exchanges two names with renamex_np(2)'s RENAME_SWAP; the constants
@@ -263,7 +262,7 @@ pub struct Extent {
     pub flags: u32,
 }
 
-/// FIEMAP's flags, as Breenix defines them (PR #4386) for LAST, UNKNOWN,
+/// FIEMAP's flags, as Breenix defines them for LAST, UNKNOWN,
 /// DELALLOC, SYNC, and XATTR; the others were read back from FIEMAP on the
 /// observation image (an fallocated ext4 file, a btrfs inline file).
 pub mod fiemap {

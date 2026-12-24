@@ -1,0 +1,6 @@
+*   Trying 127.0.0.1:29481...
+* Connected to 127.0.0.1 (127.0.0.1) port 29481
+{ [2 bytes data]
+* RCVD IAC NOP
+{ [1 bytes data]
+* shutting down connection #0

@@ -1,0 +1,5 @@
+*   Trying 127.0.0.1:29481...
+* Connected to 127.0.0.1 (127.0.0.1) port 29481
+* Syntax error in telnet option: TTYPE
+* shutting down connection #0
+{prog}: (49) Syntax error in telnet option: TTYPE

@@ -18,5 +18,4 @@ volumes, so there no mount point but the read-only root is found.
 
 `listed-empty` and `listed-missing-empty` are manual: the reference exits
 255 there, which bcapture reads as a failure of the container. Breenix
-serves FITRIM to root and answers EOPNOTSUPP until a filesystem trims
-(need K38).
+serves FITRIM to root and answers EOPNOTSUPP until a filesystem trims.

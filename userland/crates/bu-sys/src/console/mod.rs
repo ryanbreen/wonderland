@@ -9,13 +9,12 @@
 //!
 //! Breenix and Linux take the same numbers for the console switching and
 //! routing requests, the keyboard mode, and the screen query, and for the
-//! lights, repeat, colour map, screen map, resize, and blanking requests
-//! (Breenix's K56 to K60 and K71), and for reading the scancode table and
-//! reading and loading the Unicode map. The keymap, function string,
-//! compose, and font tables, and the keycodes setkeycodes assigns, hold
-//! Breenix's own encodings (docs/console/contract.md sections 1.5 and 9.3),
-//! so other hosts refuse those as unsupported. macOS has no virtual consoles and no frame
-//! buffer device, so no descriptor there takes any of these requests.
+//! lights, repeat, colour map, screen map, resize, and blanking requests, and
+//! for reading the scancode table and reading and loading the Unicode map. The
+//! keymap, function string, compose, and font tables, and the keycodes
+//! setkeycodes assigns, hold Breenix's own encodings, so other hosts refuse
+//! those as unsupported. macOS has no virtual consoles and no frame buffer
+//! device, so no descriptor there takes any of these requests.
 
 #[cfg(target_os = "breenix")]
 mod breenix;
@@ -99,8 +98,7 @@ const VT_RESIZE: u64 = 0x5609;
 /// kbdrate(8) names KDKBDREP, but no manual page gives its number or
 /// struct kbd_repeat (two ints, the delay then the period, in
 /// milliseconds; a negative field asks without changing it). Both come from
-/// the black-box capture of kbd's kbdrate that Breenix records in
-/// docs/console/requests-capture.txt.
+/// a black-box capture of the requests that kbd's kbdrate sends.
 const KDKBDREP: u64 = 0x4b52;
 /// E_TABSZ, the entries in a screen map (ioctl_kd(2)).
 pub const SCREEN_MAP: usize = 256;
@@ -669,8 +667,7 @@ impl Display {
     }
 }
 
-/// Breenix's GPU display modes (docs/gui/gpu-abi.md). Other hosts have no
-/// such interface and refuse.
+/// Breenix's GPU display modes. Other hosts have no such interface and refuse.
 pub fn display() -> Result<Display> {
     let display = backend::display()?;
     if display.current >= display.modes.len() {

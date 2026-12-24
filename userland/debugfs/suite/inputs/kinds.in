@@ -1,0 +1,15 @@
+stat big
+stat note
+stat /docs
+stat link
+stat long
+stat pipe
+stat disk
+stat holes
+stat <1>
+stat <32>
+cat long
+blocks big
+blocks holes
+blocks long
+blocks docs

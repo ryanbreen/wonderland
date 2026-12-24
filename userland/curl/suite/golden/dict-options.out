@@ -1,0 +1,5 @@
+220 ready
+250 ok
+501 DEFINE ! word
+221 bye
+dict POST 47 0 1 000 0 29478

@@ -491,7 +491,7 @@ mod tests {
     }
 
     // -N closes the sending side at the end of the input, so a server that
-    // answers after reading everything gets to answer (#4350).
+    // answers after reading everything gets to answer.
     #[test]
     fn half_close_lets_the_server_answer() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -536,7 +536,7 @@ mod tests {
         assert!(reader.join().unwrap() == input);
     }
 
-    // A peer that writes back before it has read everything (PR #129).
+    // A peer that writes back before it has read everything.
     #[test]
     fn a_large_echo_does_not_stop() {
         let (ours, mut theirs) = UnixStream::pair().unwrap();

@@ -389,7 +389,13 @@ pub(super) fn run(o: &Args, w: &mut impl Write) -> Result<()> {
                 let (v, r, n) = previous.get(key).map(|p| p.memory).unwrap_or_default();
                 t.memory = (
                     v.saturating_add(t.stat.field(23).unwrap_or(0) / 1024),
-                    r.saturating_add(t.stat.field(24).unwrap_or(0).saturating_mul(4)),
+                    r.saturating_add(
+                        t.stat
+                            .field(24)
+                            .unwrap_or(0)
+                            .saturating_mul(p.page().into())
+                            / 1024,
+                    ),
                     n + 1,
                 );
             }

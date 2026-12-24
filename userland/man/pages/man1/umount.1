@@ -45,7 +45,8 @@ Make a mount that is busy read-only instead of failing.
 .B \-d, \-\-detach\-loop
 Free the loop device of the mount as well. A device that mount attached frees
 itself without this. Where mounts are stacked, this is the device of the one that
-was detached.
+was detached. The device is known by its number: if its name leads to another one
+by now, that other one stays attached, which other versions detach.
 .TP
 .B \-N, \-\-namespace NS
 Work in the mount namespace of the process with ID NS, or in the one that the
@@ -64,8 +65,11 @@ Omit missing mount diagnostics
 Report successful detachments
 .TP
 .B \-c, \-\-no\-canonicalize
-Use literal target paths, and do not look at them first. A link or a relative path
-goes to the kernel as it is.
+Use literal target paths, and do not look at them first. A relative path is one
+below the current directory. A link goes to the kernel as it is, and with
+.B \-d
+its loop device is then the one of the mount that is gone from the table, which
+other versions leave attached with a message.
 .TP
 .B \-\-fake
 Resolve targets without detaching
@@ -103,7 +107,7 @@ Without /proc, only directories can be detached, and not with \-A or \-R. So umo
 .PP
 \-r leaves a busy mount as it is if the mount table does not have the path given.
 .PP
-Mount and filesystem tables are limited to 1 MiB and 16384 entries.
+A mount table of more than 256 MiB is refused.
 .SH HOSTS
 On macOS and FreeBSD the mount table comes from the kernel's mount list.
 A plain detach uses unmount(2); \-l and \-f fail there.

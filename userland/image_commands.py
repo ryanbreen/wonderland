@@ -1,4 +1,4 @@
-"""Run against the six debug binaries with python3 -m unittest image_commands."""
+"""Check wipefs, blkid, fsck, and mkfs of the debug build on regular images."""
 import os
 from pathlib import Path
 import subprocess

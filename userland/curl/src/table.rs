@@ -366,6 +366,7 @@ const TABLE: &[Rule] = &[
     global("trace-time", 0, Switch),
     rule("unix-socket", 0, File),
     rule("upload-file", b'T', File),
+    rule("upload-flags", 0, Text),
     rule("url", 0, Text),
     rule("url-query", 0, Text),
     rule("use-ascii", b'B', Switch),

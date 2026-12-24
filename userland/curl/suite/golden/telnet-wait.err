@@ -1,0 +1,6 @@
+*   Trying 127.0.0.1:29481...
+* Connected to 127.0.0.1 (127.0.0.1) port 29481
+{ [5 bytes data]
+* Time-out
+* shutting down connection #0
+{prog}: (28) Time-out

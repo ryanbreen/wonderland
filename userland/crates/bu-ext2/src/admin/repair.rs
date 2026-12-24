@@ -65,12 +65,16 @@ pub(super) fn run(
     };
     let mut f = match opened {
         Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::ResourceBusy => {
+        Err(e) if e.kind() == io::ErrorKind::ResourceBusy || name == "debugfs" => {
             return Err(open_failure(name, path, e, out))
         }
         Err(e) => return Err(e),
     };
-    let mut disk = Disk::load(&mut f)?;
+    let mut disk = if name == "debugfs" {
+        Disk::signed(&mut f).map_err(|e| open_failure(name, path, e, out))?
+    } else {
+        Disk::load(&mut f)?
+    };
     if value(&p, "b")
         .or_else(|| value(&p, "B"))
         .map(number)
@@ -80,7 +84,10 @@ pub(super) fn run(
         return Err(bad());
     }
     match name {
-        "debugfs" if p.operands.len() == 1 => debug::run(&mut disk, &mut f, &p, out),
+        "debugfs" if p.operands.len() == 1 => match debug::run(&mut disk, &mut f, &p, out)? {
+            0 => Ok(()),
+            status => Err(reported(Vec::new(), status)),
+        },
         "resize2fs" if p.operands.len() <= 2 => resize::run(&mut disk, &mut f, &p, out),
         "e2image" if p.operands.len() == 2 => image::run(&disk, &mut f, &p, out),
         _ => Err(Error::other("wrong number of operands")),
@@ -88,12 +95,12 @@ pub(super) fn run(
 }
 
 // Open without truncation until the actual descriptor has been checked for aliases.
-fn destination(src: &File, path: &OsStr) -> Result<File> {
+fn destination(src: &File, path: &OsStr, mode: u32) -> Result<File> {
     let dest = match OpenOptions::new()
         .read(true)
         .write(true)
         .create_new(true)
-        .mode(0o600)
+        .mode(mode)
         .open(path)
     {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -125,11 +132,17 @@ impl Disk {
     }
     fn inode(&self, f: &mut File, n: usize) -> Result<Vec<u8>> {
         let pos = self.inode_offset(f, n)?;
-        read(f, pos, self.inode_bytes())
+        let mut block = self.block(f, pos / self.size)?;
+        block.drain(..pos % self.size);
+        block.truncate(self.inode_bytes());
+        Ok(block)
     }
     fn block(&self, f: &mut File, n: usize) -> Result<Vec<u8>> {
         if n >= self.blocks {
             return Err(bad());
+        }
+        if let Some(block) = self.staged.get(&n) {
+            return Ok(block.clone());
         }
         read(f, n * self.size, self.size)
     }

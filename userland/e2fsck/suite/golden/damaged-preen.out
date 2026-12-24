@@ -1,0 +1,9 @@
+disk: Inode 12, i_size is 10, should be 3072.  FIXED.
+disk: Inode 12, i_blocks is 2, should be 6.  FIXED.
+disk: Inode 13, i_blocks is 4, should be 0.  FIXED.
+disk: Inode 14, i_size is 3, should be 1024.  FIXED.
+disk: Inode 17 is in use, but has dtime set.  FIXED.
+disk: Special (device/socket/fifo) inode 21 has non-zero size.  FIXED.
+disk: Inode 19, i_blocks is 3, should be 28.  FIXED.
+disk: Inode 15 ref count is 5, should be 2.  FIXED.
+disk: 21/24 files (0.0% non-contiguous), 41/60 blocks

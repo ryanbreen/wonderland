@@ -1,4 +1,4 @@
-//! Hand-built blocks for each rule of Breenix's docs/lzop-format.md. reference.py has
+//! Hand-built blocks for each rule of docs/lzop-format.md. reference.py has
 //! the same cases run by the reference.
 use bu_lzo::{compress, decompress, After, Error, Reader, Sums, Work, WINDOW};
 

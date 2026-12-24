@@ -199,6 +199,38 @@ fn snapshot() {
 }
 
 #[test]
+fn shares_of_several_processors_fit_their_columns() {
+    // The reference showed 402, 99, 999, 99.999, and 99.999 for a program with
+    // four busy threads, and 100 for one at exactly that.
+    let root = std::env::temp_dir().join(format!("ps-shares-{}", std::process::id()));
+    let proc = Proc::new(&root);
+    for (pid, ticks) in [(5, 20123), (6, 5000), (7, 4999)] {
+        fs::create_dir_all(proc.process(pid)).unwrap();
+        fs::write(
+            proc.process(pid).join("stat"),
+            format!("{pid} (job) R 1 5 5 0 -1 0 7 2 3 4 {ticks} 0 0 0 20 0 2 0 0 12288 2"),
+        )
+        .unwrap();
+        fs::write(
+            proc.process(pid).join("status"),
+            "Uid: 1 2 3 4\nGid: 5 6 7 8\n",
+        )
+        .unwrap();
+    }
+    fs::write(proc.procfs().join("uptime"), "50 0").unwrap();
+    fs::write(proc.procfs().join("meminfo"), "MemTotal: 100 kB\n").unwrap();
+    let args = ["-q5,6,7", "--delimiter=|", "-opcpu=,c=,cp=,cuc=,cuu="];
+    let args = args.iter().map(|a| a.as_bytes()).collect();
+    let mut out = Vec::new();
+    assert!(execute(&proc, 5, args, None, &mut out).unwrap());
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "402|99|999|99.999|99.999\n100|99|999|99.999|99.999\n99.9|99|999|99.980|99.980\n"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn wave_four() {
     let root = std::env::temp_dir().join(format!("ps-wave-{}", std::process::id()));
     let proc = Proc::new(&root);

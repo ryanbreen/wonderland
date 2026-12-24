@@ -1,5 +1,5 @@
 //! Byte-oriented keymaps(5) reader and writer. Numeric actions are Breenix
-//! codes (console contract §9.3).
+//! codes.
 use super::*;
 use std::{collections::BTreeMap, path::Path};
 

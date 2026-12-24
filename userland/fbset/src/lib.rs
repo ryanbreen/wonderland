@@ -1,5 +1,5 @@
-//! fbset(1), fb.modes(5), xorg.conf(5) Monitor and Display sections,
-//! and docs/console/contract.md §1.5. MODES publishes sizes and scale,
+//! fbset(1), fb.modes(5), and the Monitor and Display sections of
+//! xorg.conf(5). Breenix's MODES request gives sizes and scale,
 //! so only a database can supply dot clocks and sync intervals for X.
 #![forbid(unsafe_code)]
 #[cfg(test)]
@@ -207,8 +207,8 @@ fn run(argv: impl Iterator<Item = OsString>) {
             _ => name = Some(word),
         }
     }
-    // Breenix's display is its GPU's (docs/gui/gpu-abi.md). Other hosts, and
-    // -fb on any host, use a frame buffer device.
+    // Breenix's display is its GPU's. Other hosts, and -fb on any host, use a
+    // frame buffer device.
     if fb.is_some() || !cfg!(target_os = "breenix") {
         let path = fb.unwrap_or_else(|| OsString::from("/dev/fb0"));
         return framebuffer(&path, device(&path), name, info, xfree);

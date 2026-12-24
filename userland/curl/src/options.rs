@@ -575,21 +575,20 @@ impl Parser {
                     let word = word.strip_prefix(b"-").unwrap_or(word);
                     let word = word.strip_prefix(b"=").unwrap_or(word);
                     let word = word.strip_prefix(b"+").unwrap_or(word);
-                    let known = super::address::SCHEMES.iter().any(|known| {
-                        word.eq_ignore_ascii_case(known.as_bytes())
-                            || word.eq_ignore_ascii_case(b"all")
-                    });
-                    if !known {
+                    let known = super::address::known(&word.to_ascii_lowercase());
+                    if known.is_none() && !word.eq_ignore_ascii_case(b"all") {
                         let word = shown(word);
                         console::warn(&format!("unrecognized protocol '{word}'"));
                     }
                 }
             }
             "proto-default" => {
-                let known = super::address::SCHEMES;
-                if !known.iter().any(|known| known.as_bytes() == value) {
+                if super::address::known(value).is_none() {
                     return Err(Fault::Protocol);
                 }
+            }
+            "upload-flags" if super::imap::flags(value).is_none() => {
+                return Err(Fault::Unknown);
             }
             "hostpubmd5" if value.len() != 32 => return Err(Fault::Misused),
             "delegation" if !matches!(value, b"none" | b"policy" | b"always") => {

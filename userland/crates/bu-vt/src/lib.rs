@@ -1,5 +1,4 @@
-//! Text console commands' shared parts, docs/console/contract.md
-//! sections 1.1 to 1.3 and 4.1. The requests are bu_sys::console's.
+//! Text console commands' shared parts. The requests are bu_sys::console's.
 #![forbid(unsafe_code)]
 use bu_diag::file_error;
 use bu_opt::{Arg, Parsed, Spec};
@@ -14,7 +13,7 @@ use std::{
 
 pub use console::{log, redirect, set_log};
 
-pub const LAST: u8 = 8; // Contract §1.1.
+pub const LAST: u8 = 8; // Breenix has eight consoles.
 pub const DEVICE: Spec = Spec::new("console", Some('C'), Arg::Required);
 
 pub fn options<'a>(
@@ -169,7 +168,7 @@ pub fn release(fd: &File, n: u8) -> io::Result<()> {
     console::release(fd, n.into())
 }
 
-// Contract §9.3. Snapshot just the unmodified positions a fixture uses.
+// Snapshot just the unmodified positions a fixture uses.
 pub fn keyboard_mode(fd: &File) -> io::Result<u8> {
     console::keyboard_mode(fd)
 }

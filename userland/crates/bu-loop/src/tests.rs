@@ -37,7 +37,7 @@ impl Fake {
     fn share(&mut self, device: Option<&str>, part: (u64, u64), mounted: &[(u64, u64)]) -> Result<PathBuf, NoDevice> {
         let (root, setup) = (self.root.clone(), Setup { offset: part.0, size_limit: part.1, ..Setup::default() });
         let mut loops = Loops { root: &root, kernel: self };
-        loops.share(device.map(Path::new), &root.join("img"), &setup, &|| mounted.to_vec()).map(|held| held.device)
+        loops.share(device.map(Path::new), &root.join("img"), &setup, &|| Ok(mounted.to_vec())).map(|held| held.device)
     }
 }
 impl Drop for Fake {
@@ -117,6 +117,12 @@ fn a_file_is_shown_by_one_device() {
     // Of two that somebody attached by hand, the first.
     fake.attached.values_mut().for_each(|status| status.flags = 0);
     assert_eq!(fake.share(None, (0, 0), &[]).unwrap(), device(1));
+    // Neither, where it is not known which one is mounted.
+    let root = fake.root.clone();
+    let mut loops = Loops { root: &root, kernel: &mut fake };
+    let unread = || Err(io::ErrorKind::InvalidData.into());
+    let found = loops.share(None, &root.join("img"), &Setup::default(), &unread);
+    assert!(matches!(found, Err(NoDevice::Failed(_))));
 }
 
 #[test]

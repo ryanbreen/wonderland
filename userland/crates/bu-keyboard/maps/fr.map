@@ -1,6 +1,6 @@
 # Microsoft Learn, French (Legacy, AZERTY) Keyboard
 # https://learn.microsoft.com/en-us/globalization/keyboards/kbdfr
-# Set 1 positions, modifier weights and Meta bytes: Breenix console contract §9.3.
+# Key positions are set 1 scancodes. Modifier weights and Meta bytes are the Breenix console's.
 include "pc.map"
 keycode 100 = AltGr
 keycode 2 = U+0026 U+0031 U+0026 U+0031 U+0026 U+0031 U+0026 U+0031 0xdc26 0xdc31 0xdc26 0xdc31 0xdc26 0xdc31 0xdc26 0xdc31

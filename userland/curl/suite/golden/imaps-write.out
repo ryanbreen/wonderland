@@ -1,0 +1,1 @@
+imaps 42 000 1 GET 29473 imaps://{loopback}:29473/INBOX;UID=1 0

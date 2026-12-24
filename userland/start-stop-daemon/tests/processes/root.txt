@@ -1,0 +1,55 @@
+== users and groups
+$ -S -n none -c games -a /usr/bin/id
+uid=5(games) gid=60(games) groups=60(games)
+= 0
+$ -S -n none -c games:daemon -a /usr/bin/id
+uid=5(games) gid=1(daemon) groups=1(daemon)
+= 0
+$ -S -n none -c games -g daemon -a /usr/bin/id
+uid=5(games) gid=1(daemon) groups=1(daemon)
+= 0
+$ -S -n none -c 5:1 -a /usr/bin/id
+uid=5(games) gid=1(daemon) groups=1(daemon)
+= 0
+$ -S -n none -c games -a /bin/sh -- -c echo $HOME
+/usr/games
+= 0
+$ -S -n none -c absent -a /usr/bin/id
+start-stop-daemon: user 'absent' not found
+= 2
+$ -S -n none -c games: -a /usr/bin/id
+start-stop-daemon: missing group name
+= 2
+$ -S -t -n none -c games:daemon -r /srv -N 3 -P rr:4 -I idle -a /bin/true -- a b
+Would start /bin/true a b  (as user games[5], and group daemon[1]) in directory /srv, and add 3 to the priority, with scheduling policy rr with priority 4, with IO scheduling class idle with priority 7.
+= 0
+== a service of another user
+$ -S -b -m -p pid -c games -x nap -- 60
+= 0
+-rw-r--r-- 1 root root
+Uid:	5	5	5	5
+Gid:	60	60	60	60
+$ -T -u games -n nap
+= 0
+$ -T -u 5 -n nap
+= 0
+$ -T -u root -n nap
+= 3
+$ -K -p pid
+start-stop-daemon: matching only on non-root pidfile pid is insecure
+= 2
+running
+$ -K -v -p pid -u games
+Stopped process in pidfile 'pid' (pid PID).
+= 0
+gone
+== a root directory
+$ -S -r tree -x /bin/absent
+start-stop-daemon: unable to stat tree//bin/absent (No such file or directory)
+= 2
+$ -S -r absent -n none -a /bin/true
+start-stop-daemon: unable to chdir() to absent (No such file or directory)
+= 2
+$ -S -t -r tree -x /bin/pwd
+Would start /bin/pwd  in directory tree.
+= 0
