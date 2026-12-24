@@ -3,7 +3,7 @@
 The daily options are `-n -p`. Full coverage adds `-h -V`.
 See [choom(1)](https://man7.org/linux/man-pages/man1/choom.1.html) and
 [proc_pid_oom_score_adj(5)](https://man7.org/linux/man-pages/man5/proc_pid_oom_score_adj.5.html).
-Breenix keeps the adjustment through K44.
+Breenix keeps the adjustment.
 
 The `run` cases set choom's own adjustment and read it back with `cat
 /proc/self/oom_score_adj`, so they need the facility and do not run on

@@ -236,7 +236,9 @@ Wonderland is pre-release, and being on the list does not mean that every option
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
   not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
   made before this repository existed, covers 161 commands: 2,464 cases passed, and 31
-  could not run there. For macOS, `docs/portable` holds only the shell's results.
+  could not run there. For macOS, `docs/portable` holds only the shell's results, and for
+  Linux it holds no results of the suites. [Run them yourself](#run-the-tests) to see
+  what passes.
 
 ## How it was built and tested
 
@@ -251,7 +253,8 @@ does the same, and compare. The real program is a black box throughout:
 - **breplay** runs the cases against a build and compares the output with the goldens
   ([`tools/breplay/README.md`](tools/breplay/README.md)).
 - `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-  Run it locally before a merge. It needs Python 3.11 or later.
+  Run it locally before a merge. It needs Python 3.11 or later. It does not replay the
+  suites: [Run the tests](#run-the-tests) says how to do that.
 
 [Test records](#test-records) has the exact counts, and says which goldens are not a
 reference's output.
@@ -314,6 +317,54 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 
 `bu` is then in `userland/target/TARGET/release/`.
 
+## Run the tests
+
+`breplay` replays a command's cases against a build of it, and compares the output, the
+exit status, and the files with the goldens. On macOS or FreeBSD, use an ordinary account,
+not root. To run one suite, such as `sort`'s:
+
+```sh
+cargo build --manifest-path tools/breplay/Cargo.toml --release --locked
+cargo build --manifest-path userland/Cargo.toml --release --locked -p sort
+tools/breplay/target/release/breplay userland/target/release/sort userland/sort/suite userland/target/work
+```
+
+`userland/target/work` must not exist yet: breplay makes it and removes it. The result is JSON, with
+each case that passed, failed, or is unsupported, such as one that needs root. Some suites
+run a second command, which must be built too. The
+[breplay guide](tools/breplay/README.md) lists those.
+
+`--all` runs every suite and prints the totals and the failures. It takes a directory of
+commands, and `bu` makes one:
+
+```sh
+cargo build --manifest-path userland/Cargo.toml --release --locked -p bu
+userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
+tools/breplay/target/release/breplay --package bu --all userland/target/links userland \
+  userland/target/work
+```
+
+On Linux, run the suites in the container that recorded the goldens, because many of them
+read the system: its accounts, its processes, and its network. This works on macOS too,
+with Docker. Build `bu` as [a static binary](#a-static-linux-binary), and breplay the same
+way, with `tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
+
+```sh
+docker build -t breenix-bcapture-linux -f tools/bcapture/linux.Dockerfile tools/bcapture
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/tmp:exec,mode=1777 \
+  --volume "$PWD:/w:ro" --workdir /w breenix-bcapture-linux sh -c '
+    userland/target/TARGET/release/bu --install /tmp/links --symlink --privileged --object-tools
+    tools/breplay/target/TARGET/release/breplay --package bu --all /tmp/links userland /tmp/work'
+```
+
+The kernel must be Linux 6.2 or later, for the Landlock rules that confine each case. The
+suites of `chroot`, `hostname`, `dnsdomainname`, `losetup`, and `setarch` need other
+container options, which the guide gives, and some of their cases fail without them.
+
+The Rust tests of a command or a crate run with
+`cargo test --manifest-path userland/Cargo.toml --locked -p sort`.
+
 ## What is where
 
 - `userland/`: the Cargo workspace. Each top-level directory is a command package,
@@ -367,12 +418,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 10,976 cases. bcapture records the 10,014 marked
+The suites' manifests hold 10,977 cases. bcapture records the 10,015 marked
 `"source":"gnu"`, and the 962 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 10,435 rows, for 573 commands: 10,320 name a pinned reference
+ORACLE files hold 10,436 rows, for 573 commands: 10,321 name a pinned reference
 program (347 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 14 name
-no reference (`none`): Breenix-only cases with no reference golden. 578 of 10,976
+no reference (`none`): Breenix-only cases with no reference golden. 578 of 10,977
 cases have no ORACLE row (578 of the 962 marked `manual`).
 <!-- goldens: end -->
 

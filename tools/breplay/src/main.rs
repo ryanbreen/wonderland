@@ -1,7 +1,8 @@
-//! Run one suite against a verified, prebuilt command.
+//! Run one suite, or every suite, against verified, prebuilt commands.
 #[cfg(test)]
 mod backlog;
 mod capture;
+mod every;
 #[cfg(target_os = "freebsd")]
 #[path = "freebsd.rs"]
 mod host;
@@ -926,12 +927,14 @@ fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
 
 // renice -u reaches the account's other processes that the caller can see.
 // Run it only where the host shows that the suite has the account to itself.
+// A user that does not exist has no processes to reach.
 fn shared_account(
     program: &str,
     case: &Case,
     private: impl FnOnce() -> io::Result<bool>,
 ) -> io::Result<bool> {
-    Ok(program == "renice" && case.argv.iter().any(|a| a == "-u" || a == "--user") && !private()?)
+    let reaches = |w: &[OsString]| (w[0] == "-u" || w[0] == "--user") && w[1] != "no-such-user";
+    Ok(program == "renice" && case.argv.windows(2).any(reaches) && !private()?)
 }
 
 fn root_suite(suite: &Suite, package: Option<&str>) -> Result<()> {
@@ -1182,7 +1185,8 @@ fn run() -> Result<bool> {
     let rooted = host::contained_root()?;
     let mut args = env::args_os().skip(1);
     const USAGE: &str =
-        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]";
+        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]
+       breplay [--nice VALUE] [--package NAME] --all BINARIES SUITES NEW_WORK_ROOT";
     let mut first = args.next().ok_or(USAGE)?;
     if first == "--nice" {
         let value = args
@@ -1239,6 +1243,14 @@ fn run() -> Result<bool> {
         (None, first)
     };
     let binary = PathBuf::from(binary);
+    if binary == Path::new("--all") {
+        let mut path = || args.next().map(PathBuf::from).ok_or(USAGE);
+        let (binaries, suites, root) = (path()?, path()?, path()?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        return every::replay(package.as_deref(), &binaries, &suites, &root);
+    }
     if rooted && binary == Path::new("__pty-job") {
         return Err("PTY supervision requires an unprivileged account".into());
     }

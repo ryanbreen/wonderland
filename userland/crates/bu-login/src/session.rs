@@ -1,8 +1,7 @@
 //! Starting a session as an account, shared by login, su, runuser, sulogin,
-//! vlock, and sudo (`docs/users/design.md`, section 3, "Identity, PAM-free").
-//! There is no pluggable module layer: each program authenticates its own way,
-//! then reads the account files through these checks and becomes the account
-//! through bu-sys.
+//! vlock, and sudo. There is no pluggable module layer: each program
+//! authenticates its own way, then reads the account files through these checks
+//! and becomes the account through bu-sys.
 //!
 //! 1. `inspect` and `validate`: a strict passwd entry, a shadow line, not
 //!    expired, and a shell listed in `/etc/shells`.
@@ -23,7 +22,7 @@ use std::{
     path::Path,
 };
 
-/// The group that owns terminals (`docs/users/design.md`, section 4).
+/// The group that owns terminals, tty.
 pub const TTY_GROUP: u32 = 5;
 /// The PATH an administrative command receives (sudo resets to it).
 pub const SECURE_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";

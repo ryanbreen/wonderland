@@ -1,11 +1,10 @@
-//! POSIX ACLs (acl(5)) as Linux and Breenix keep them: the extended
-//! attributes `system.posix_acl_access` and `system.posix_acl_default`, whose
-//! value is the published layout (version 2, then one `{u16 tag, u16 perm,
-//! u32 id}` record per entry; Breenix PR #4422 takes the same layout). bu-acl
-//! encodes and decodes the value; this module moves it, by name or, with
-//! `get_open`, `set_open`, and `remove_open`, through an open file, which a
-//! link put in the place of one of its names cannot redirect. `Held` is one
-//! file held for reading and changing its owner, mode, and ACLs.
+//! POSIX ACLs (acl(5)) as Linux and Breenix keep them: the extended attributes
+//! `system.posix_acl_access` and `system.posix_acl_default`, whose value is the
+//! published layout (version 2, then one `{u16 tag, u16 perm, u32 id}` record
+//! per entry). bu-acl encodes and decodes the value; this module moves it, by
+//! name or, with `get_open`, `set_open`, and `remove_open`, through an open
+//! file, which a link put in the place of one of its names cannot redirect.
+//! `Held` is one file held for reading and changing its owner, mode, and ACLs.
 //!
 //! A file with no ACL answers ENODATA, which `get` reports as `None` and
 //! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep

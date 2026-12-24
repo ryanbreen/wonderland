@@ -1,6 +1,6 @@
 //! ctrlaltdel(8): show or set what the Ctrl-Alt-Del combination does, through
 //! /proc/sys/kernel/ctrl-alt-del (proc(5)) and reboot(2)'s
-//! LINUX_REBOOT_CMD_CAD_ON and CAD_OFF (Breenix K61).
+//! LINUX_REBOOT_CMD_CAD_ON and CAD_OFF.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
 use std::{

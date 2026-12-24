@@ -1,7 +1,6 @@
-// Expected streams from bcapture, compare-merge/golden/records.
+// The expected output is the original's, from ../batteries/compare-merge/golden/records.
 use std::process::Command;
 
-// Step 143
 #[test]
 fn partial_deck() {
     let got = Command::new(env!("CARGO_BIN_EXE_shuf"))
@@ -20,7 +19,6 @@ fn partial_deck() {
     );
 }
 
-// Step 145
 #[test]
 fn range_with_recycled_draws() {
     let got = Command::new(env!("CARGO_BIN_EXE_shuf"))

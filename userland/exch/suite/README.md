@@ -2,4 +2,4 @@ The reference is util-linux-extra 2.41.5's exch in the pinned Debian image.
 The swap cases record the tree after the exchange, so a copy in place of an
 exchange would show. FreeBSD's renameat2(2) has the exchange, but its UFS does
 not, so the cases that swap are declared unsupported there. The kernel side on Breenix is renameat2(2) with
-RENAME_EXCHANGE (need K46).
+RENAME_EXCHANGE.

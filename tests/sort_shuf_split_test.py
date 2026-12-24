@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Pass the directory containing host builds of sort, shuf and split."""
+"""What a recorded case cannot hold of sort, shuf, and split: memory, signals, and large input.
+
+Run by itself, this file is also the compressor that sort starts in one of the tests.
+"""
 import os
 from pathlib import Path
 import signal
@@ -7,6 +10,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+binary = ROOT / "userland/target/debug"
+
+
+def setUpModule():
+    subprocess.run(
+        ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--offline", "--locked",
+         "--quiet", "--target-dir", ROOT / "userland/target", "-p", "sort", "-p", "shuf", "-p", "split"],
+        check=True, timeout=600)
 
 
 class StreamTests(unittest.TestCase):
@@ -24,7 +37,6 @@ class StreamTests(unittest.TestCase):
                 self.assertEqual(child.returncode, 0)
                 self.assertEqual(size, 16 * 1024 * 1024)
                 rss = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-                print(f"split peak RSS {rss} bytes")
                 self.assertLess(rss, 32 * 1024 * 1024)
 
     def test_round_robin_stops_after_last_filter(self):
@@ -51,8 +63,10 @@ class StreamTests(unittest.TestCase):
             root = Path(directory)
             os.mkfifo(root / "release")
             compressor = root / "compress"
+            # The first run that sort compresses waits for the release.
             compressor.write_text(
-                '#!/bin/sh\nif [ "$#" = 0 ]; then echo ready >&2; cat release >/dev/null; fi\ncat\n'
+                '#!/bin/sh\n[ "$#" = 0 ] && mkdir first 2>/dev/null && '
+                '{ echo ready >&2; cat release >/dev/null; }\ncat\n'
             )
             compressor.chmod(0o700)
             with subprocess.Popen(
@@ -60,13 +74,13 @@ class StreamTests(unittest.TestCase):
                 cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN),
             ) as child:
-                child.stdin.write(b"one\n")
+                child.stdin.write(b"b\na\n")
                 child.stdin.close()
                 self.assertEqual(child.stderr.readline(), b"ready\n")
                 with (root / "release").open("wb"):
                     child.send_signal(signal.SIGHUP)
                 self.assertEqual(child.wait(), 0)
-                self.assertEqual(child.stdout.read(), b"one\n")
+                self.assertEqual(child.stdout.read(), b"a\nb\n")
                 self.assertEqual(list(root.glob("sort-*")), [])
 
     def test_signal_during_second_spill(self):
@@ -81,7 +95,7 @@ class StreamTests(unittest.TestCase):
             with subprocess.Popen(
                 [binary / "sort", "-S1b", "-T.", f"--compress-program={Path(__file__).resolve()}"],
                 cwd=root, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
-                env={**os.environ,"BREENIX_SPILL_COMPRESSOR":"1"},
+                env={**os.environ, "SPILL_COMPRESSOR": "1"},
             ) as child:
                 child.stdin.write(b"b\na\n")
                 child.stdin.close()
@@ -135,13 +149,12 @@ class StreamTests(unittest.TestCase):
             child.returncode = os.waitstatus_to_exitcode(status)
             self.assertEqual(child.returncode, 0)
             rss = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-            print(f"shuf peak RSS {rss} bytes")
             self.assertLess(rss, 32 * 1024 * 1024)
             self.assertEqual(list(map(int, output.splitlines())), [65535, 1, 2])
 
 
 if __name__ == "__main__":
-    if os.environ.get("BREENIX_SPILL_COMPRESSOR") == "1":
+    if os.environ.get("SPILL_COMPRESSOR") == "1":
         # As sort's compressor, hold the second run open until the test reaps sort.
         if len(list(Path.cwd().glob("sort-*"))) == 2:
             print("spilling", file=sys.stderr, flush=True)
@@ -150,5 +163,4 @@ if __name__ == "__main__":
         else:
             sys.stdout.buffer.write(sys.stdin.buffer.read())
     else:
-        binary = Path(sys.argv.pop(1) if len(sys.argv)>1 else os.environ.get("BREENIX_BIN","userland/target/debug")).resolve()
         unittest.main()

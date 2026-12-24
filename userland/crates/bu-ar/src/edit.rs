@@ -40,8 +40,8 @@ impl Options {
 
     fn add(&self, members: &mut Vec<Member>, m: Member, operand: &[u8]) -> Result<()> {
         if self.op == b'r' {
-            // Only original members have an offset in this archive. E25 bar
-            // also replaces earlier operands, preserving its last input wins rule.
+            // Only original members have an offset in this archive. With an
+            // encoder, an operand also replaces an earlier one: the last wins.
             if let Some(i) = members.iter().position(|old| {
                 (old.offset != 0 || self.encoder.is_some())
                     && self.key(&old.name) == self.key(&m.name)

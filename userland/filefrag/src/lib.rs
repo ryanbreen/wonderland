@@ -1,5 +1,5 @@
 //! filefrag(8): report how a file's blocks are laid out, from FIEMAP, or from
-//! FIBMAP when FIEMAP is unsupported or -B asks for it (Breenix need K36).
+//! FIBMAP when FIEMAP is unsupported or -B asks for it.
 //!
 //! Breenix answers FIEMAP on BreenFS only, with FIEMAP_FLAG_SYNC as its one
 //! request flag; any other flag (-x, -P) gets EBADR. Its FIBMAP is root's

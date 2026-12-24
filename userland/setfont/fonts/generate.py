@@ -5,7 +5,7 @@
 The font comes from https://dejavu-fonts.github.io/ and is not in this repository.
 
 PSF2 layout and UTF-8 separators from PC Screen Font (Wikipedia).
-The console contract §1.5 places the left pixel in the high bit.
+The left pixel is the high bit.
 """
 from pathlib import Path
 from struct import pack

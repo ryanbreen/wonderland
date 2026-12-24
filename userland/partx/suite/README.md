@@ -15,6 +15,6 @@ handling of entries past a disk's end were checked against the reference
 before the fixtures were fixed; host tests cover the readers and the
 column layout (`cargo test -p partx` and `-p bu-part`).
 
-Breenix serves BLKPG on a whole disk to root (need K42). Adding the
-partitions of an image file needs a loop device, which Breenix lacks until
-need K40, so `-a` on an image is refused there.
+Breenix serves BLKPG on a whole disk to root. Adding the
+partitions of an image file needs a loop device, which our partx does not
+attach, so `-a` on an image is refused.

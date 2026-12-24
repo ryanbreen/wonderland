@@ -1,5 +1,5 @@
-//! dump-acct(8): print process accounting records (acct(5) version 3, as
-//! Breenix K55 writes them) one per line, or copy them raw.
+//! dump-acct(8): print process accounting records (acct(5) version 3) one per
+//! line, or copy them raw.
 #![forbid(unsafe_code)]
 use bu_acct::{Clock, Record, Terminals};
 use bu_opt::{Arg::*, Spec};

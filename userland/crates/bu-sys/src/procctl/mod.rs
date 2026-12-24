@@ -4,7 +4,7 @@
 //! poll(2)), process accounting (acct(2)), and the Ctrl-Alt-Del switch
 //! (reboot(2) LINUX_REBOOT_CMD_CAD_ON and CAD_OFF).
 //!
-//! Breenix serves these through its needs K45, K47, K55, and K61. Linux serves
+//! Breenix serves these through its own system calls. Linux serves
 //! them through the C library and syscall(2). macOS and FreeBSD have acct(2)
 //! but no pipe sizes, process descriptors, or Ctrl-Alt-Del switch: their
 //! backend reports ENOSYS for those, and watches a process by probing it with
@@ -124,7 +124,7 @@ pub fn oom_score(pid: i32) -> io::Result<i64> {
 }
 
 /// A process's score adjustment, /proc/PID/oom_score_adj
-/// (proc_pid_oom_score_adj(5)): Breenix K44 and Linux.
+/// (proc_pid_oom_score_adj(5)), on Breenix and Linux.
 pub fn oom_score_adj(pid: i32) -> io::Result<i64> {
     read_number(&format!("/proc/{pid}/oom_score_adj"))
 }

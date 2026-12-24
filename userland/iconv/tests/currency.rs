@@ -1,7 +1,6 @@
-// Expected streams from bcapture, numbers-dates/golden/records.
+// The expected output is the original's, from ../batteries/numbers-dates/golden/records.
 use std::process::Command;
 
-// Step 135
 #[test]
 fn transliterate_currencies() {
     let got = Command::new(env!("CARGO_BIN_EXE_iconv"))

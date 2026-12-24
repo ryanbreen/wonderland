@@ -1,9 +1,9 @@
 # Tar options and reference cases
 
-**Daily 10/10, full 150/150.**
-[REMAINING.md](REMAINING.md) records the stage 3 baseline of 94, additions
-of 15, 19, and 18, and the four refusals that later became options
-(`--acls`, `--selinux`, `--rmt-command`, and `--rsh-command`).
+The reference is GNU tar 1.35, in the image and package that
+[golden/ORACLE](golden/ORACLE) names. The options and their limits are in tar(1).
+These notes say how the inputs were made, so that a case can be captured
+again, and which checks a capture cannot hold.
 
 ## Creation, snapshots, verification, and reporting
 
@@ -15,7 +15,7 @@ See GNU tar 1.35 on [checkpoints and warnings](https://www.gnu.org/software/tar/
 [verification](https://www.gnu.org/software/tar/manual/tar.pdf#page=194),
 and [tar(1)](https://man7.org/linux/man-pages/man1/tar.1.html).
 
-Use `bcapture --linux` for the part 3 manifest rows and add
+Capture these cases with `bcapture --linux`, and add
 `--cross-decode tar` for `checked-links`. The `ignores` fixture records
 that GNU tar 1.35 matches the local `*.tmp` glob against nested paths
 too. The VCS case reads both a Git rule and a CVS rule below it.
@@ -27,7 +27,7 @@ group values exercise the precedence of a matching rule.
 The `check-link` capture creates a second link at record 32, inside
 the preceding file. GNU reports the first name without a count.
 The `raw-link` tree checks both names after removal. With a directory
-link, Breenix refuses removal before walking the target to avoid
+link, our tar refuses removal before walking the target to avoid
 deleting its contents. Run `python3 userland/tar/creation.py PATH_TO_BUILT_TAR`
 on Linux for link identities, directory cycles, ignore scope, snapshot
 device changes, full snapshots, raw map bytes, and changed payloads.
@@ -45,7 +45,7 @@ See [GNU tar 1.35, Multiple Members with the Same Name](https://www.gnu.org/soft
 [the option summary](https://www.gnu.org/software/tar/manual/tar.pdf#page=46),
 and [tar(1)](https://man7.org/linux/man-pages/man1/tar.1.html).
 
-Capture the part 2 rows with `bcapture --linux`. Use `command` for the
+Capture these cases with `bcapture --linux`. Use `command` for the
 ordered requests, the starting name, the directory cases, and the child
 commands. The `start-at` capture returns just `src/A.txt`. Adding `member`
 as the next operand also returns it. A missing start leaves both names
@@ -92,13 +92,6 @@ on Linux to check that a second name for one inode can be read independently.
 
 ## Creation metadata
 
-Group (h) covers 12 options, 11 new since group (c). Count `--owner`, `--group`, `--mode`,
-`--mtime`, `--sort`, `--pax-option`, `--clamp-mtime`, `--label`, `--remove-files`,
-`--atime-preserve`, `--hole-detection`, and `--sparse-version`. The short
-spelling of the volume label shares its count. Stage 1 used numeric IDs,
-whole seconds, and name sorting for fixed output without counting these
-options. The five refusal cases remain outside the counts.
-
 See [GNU tar 1.35, Overriding File Metadata](https://www.gnu.org/software/tar/manual/tar.pdf#page=80),
 [Extended Header Keywords](https://www.gnu.org/software/tar/manual/tar.pdf#page=160),
 [Volume Labels](https://www.gnu.org/software/tar/manual/tar.pdf#page=192),
@@ -106,7 +99,8 @@ and [Sparse Formats](https://www.gnu.org/software/tar/manual/tar.pdf#page=222).
 Use the cross-decoder below for the six archive-member cases. The removal
 case records both the archive and the missing source directory.
 
-Capture each sparse input with `bcapture --linux`. Create
+A sparse input needs a file with a hole, which a fixture cannot hold. So
+each sparse case makes one while tar runs. Capture it with `bcapture --linux`. Create
 `pad` with 36 blocks of 512 bytes of A and `member` with the four bytes
 DATA, mode 0644. Use `-cf - -b1 --checkpoint=32`, the single argument
 `--checkpoint-action=exec=truncate -s 65536 member`, and
@@ -135,11 +129,6 @@ of both. The label and path checks reuse `label-gnu` and `fraction`.
 
 ## Volumes
 
-Group (c) adds five options. Count `-M` (`--multi-volume`), `-L` (`--tape-length`),
-`-F` (`--info-script` and `--new-volume-script`), `--volno-file`, and
-`-V` (`--label`). Group (h) shares the last spelling. Count it once.
-`volume-suffix` checks the previously counted `--no-auto-compress`.
-
 See [GNU tar 1.35, sections 9.6 and 9.7](https://www.gnu.org/software/tar/manual/tar.pdf#page=188)
 and [tar(1), Device selection and switching](https://man7.org/linux/man-pages/man1/tar.1.html).
 To reproduce `volumes`, use `bcapture --linux` with `volume-data` and
@@ -148,6 +137,8 @@ To reproduce `volumes`, use `bcapture --linux` with `volume-data` and
 Split stdout at byte 4096. The label time uses the creation clock.
 The second tape begins with V, then M with offset 3072 and 693 bytes left.
 The unlabeled `volume-write` compares both files and the updated counter.
+`volume-suffix` names an archive `a.gz` and checks that `--no-auto-compress`
+keeps it plain.
 `volume-cross` gives the cross-decoder a set that fits on one volume.
 
 For the pax layout probe, add a 4100-byte file named `tail` filled with x,
@@ -179,7 +170,6 @@ a tmpfs, with setfacl and getfacl on both sides. The same was done for a context
 
 ## Extended attributes
 
-Group (i) adds `--xattrs`, `--xattrs-include`, and `--xattrs-exclude`.
 See [GNU tar 1.35, section 4.3.2](https://www.gnu.org/software/tar/manual/tar.pdf#page=82)
 and [xattr(7)](https://man7.org/linux/man-pages/man7/xattr.7.html).
 
@@ -210,10 +200,6 @@ of a pre-existing symlink.
 
 ## Blocking
 
-Group (g) adds four options. Count `-b` (`--blocking-factor`),
-`--record-size`, `-B` (`--read-full-records`), and `-i` (`--ignore-zeros`).
-The plan lists both spellings of `-B`. They share one count.
-
 See [GNU tar, Reading Full Records and Ignoring Blocks of Zeros](https://www.gnu.org/software/tar/manual/tar.pdf#page=85),
 [Blocking Factor](https://www.gnu.org/software/tar/manual/tar.pdf#page=179),
 and [tar(1), Size suffixes](https://man7.org/linux/man-pages/man1/tar.1.html).
@@ -229,7 +215,6 @@ of 0x01 and two blocks of 0x00. Ignoring zeros must still report the bad header.
 
 ## Incremental archives
 
-Group (b) adds `-g` (`--listed-incremental`) and `-G` (`--incremental`).
 See [GNU tar 1.35, Incremental Dumps](https://www.gnu.org/software/tar/manual/tar.pdf#page=98)
 and [Snapshot Files and Dumpdir](https://www.gnu.org/software/tar/manual/tar.pdf#page=226).
 Snapshots use the backup start time. Format 2 has a separate record
@@ -255,14 +240,6 @@ type changes, and malformed dumpdirs.
 
 ## Extraction policy
 
-Group (e) adds 13 options to the previous 56. Count the short and long
-spellings of an option once.
-
-- `-k`, `--keep-newer-files`, `--skip-old-files`, and `--overwrite`
-- `-U` (`--unlink-first`), `--recursive-unlink`, and `--no-overwrite-dir`
-- `--same-owner`, `--no-same-permissions`, `--delay-directory-restore`, and `-m`
-- `-O` and `--to-command`
-
 See [GNU tar 1.35, section 4.4.2](https://www.gnu.org/software/tar/manual/tar.pdf#page=87)
 and [tar(1), Output stream selection](https://man7.org/linux/man-pages/man1/tar.1.html).
 The Linux captures use the existing GNU member, selection, and native
@@ -278,14 +255,6 @@ checksum. With `--same-owner` the Linux tree records the local IDs.
 
 ## Selection and names
 
-Stage 3 group (d) adds 15 options. Count each once.
-
-- `--wildcards`, `--no-wildcards`, `--wildcards-match-slash`, and `--no-wildcards-match-slash`
-- `--anchored`, `--no-anchored`, `--ignore-case`, and `--no-ignore-case`
-- `--recursion`, `--no-recursion`, and `--one-file-system`
-- `-N` (also `--newer` and `--after-date`)
-- `--exclude-vcs`, `--exclude-caches`, and `--exclude-tag`
-
 See [GNU tar 1.35, chapter 6](https://www.gnu.org/software/tar/manual/tar.pdf#page=116)
 and [tar(1), Local file selection](https://man7.org/linux/man-pages/man1/tar.1.html).
 The `cross-slash` and `component` captures distinguish explicit wildcard
@@ -300,24 +269,7 @@ read cases except `native-pattern`, which uses the existing `native` input.
 The `changed` case uses the cross-decoder below. The file's mtime predates
 the cutoff, but its status changes when the fixture is created.
 
-## Stage 2
-
-The board's daily ten are `-c`, `-x`, `-t`, `-f`, `-v`, `-C`, `-z`, `-j`, `-J`, and `-a`.
-The plan also includes `-p`, `--numeric-owner`, `--strip-components`, `--exclude`,
-`-T`, `-X`, `--transform`, and `-S`. For the full count, retain stage 1's
-16 and add the four daily filters, `--lzma`, `-Z`, `-I`, `--lzip`, `--lzop`,
-`--zstd`, and `--no-auto-compress`. Count aliases once. The refusal of an
-archive on another host earns no credit.
-
-## Progress and output
-
-Stage 3 group (f) adds eight options. Count `--checkpoint`, `--totals`, `--index-file`, `-R`,
-`--show-transformed-names`, `--utc`, `--full-time`, and `-w`.
-
 ## Archive operations
-
-Stage 3 group (a) adds six operations. Count `-r`, `-u`, `-A`, `-d`, `--delete`, and `--test-label`
-once each. The long forms of the short options are aliases.
 
 The edit fixtures use the first four blocks of the existing gnu or
 ustar golden, including the two end blocks. Their output trees check
@@ -335,11 +287,11 @@ Run `python3 userland/tar/operations.py PATH_TO_BUILT_TAR` for edits
 involving multiple invocations, sparse data, links, and damaged headers.
 See the [GNU tar manual, sections 4.2 and 9](https://www.gnu.org/software/tar/manual/tar.pdf#page=73).
 
-## Reference cases
+## Compressed archives, progress, and output
 
 Run `bcapture --linux --cross-decode tar userland/tar/suite`. The
 `archive-member` cases require the exact reference archive. For
-`compressed-member`, the reference extracts the file from the Breenix
+`compressed-member`, the reference extracts the file from our
 archive and compares it to the fixture. The argument identifying the
 compressor must be a separate word.
 
@@ -359,7 +311,7 @@ The compressed input samples come from separate `bcapture --linux`
 creation cases with the same file and fixed metadata as `create-gzip`.
 Replace `-z` with `-j`, `-J`, `-Z`, or `-I 'xz --format=lzma'` as appropriate.
 The last form forces a legacy stream. The two named inputs also use
-these xz and compress samples. The pinned tar version is in ORACLE.
+these xz and compress samples.
 
 Run `python3 userland/tar/filters.py PATH_TO_BUILT_TAR` for suffix selection,
 signature precedence, invalid trailers, and PATH handling. The probes

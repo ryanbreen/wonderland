@@ -21,7 +21,7 @@ pub enum Key {
     PageUp,
     PageDown,
     Function(u8),
-    /// Breenix console contract §5.5 (Shift 1, Alt 2, Control 4, and Super 8).
+    /// A key with modifiers: Shift 1, Alt 2, Control 4, and Super 8.
     Modified(Box<Key>, u8),
     Paste(Vec<u8>),
 }
@@ -100,7 +100,7 @@ fn modified(bytes: &[u8]) -> Option<(Key, usize)> {
     if body.starts_with(b"Z") {
         return Some((Key::Modified(Box::new(Key::Byte(b'\t')), 1), 3));
     }
-    // Console contract §5.5 adds Super, CSI byte;modifier u, and :2.
+    // Breenix's console adds Super, CSI byte;modifier u, and :2.
     // Each repeat is one more occurrence of the same key.
     let split = body.iter().take(4).position(|&b| b == b';')?;
     let (modifier, tail) = match &body[split + 1..] {

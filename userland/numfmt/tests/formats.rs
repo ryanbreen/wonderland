@@ -1,7 +1,6 @@
-// Expected streams from bcapture, numbers-dates/golden/records.
+// The expected output is the original's, from ../batteries/numbers-dates/golden/records.
 use std::process::Command;
 
-// Step 35
 #[test]
 fn zero_pad_precision() {
     let got = Command::new(env!("CARGO_BIN_EXE_numfmt"))
@@ -20,7 +19,6 @@ fn zero_pad_precision() {
     );
 }
 
-// Step 36
 #[test]
 fn pad_scaled_number() {
     let got = Command::new(env!("CARGO_BIN_EXE_numfmt"))
@@ -36,7 +34,6 @@ fn pad_scaled_number() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(), "[       13k]\n");
 }
 
-// Step 37
 #[test]
 fn left_align() {
     let got = Command::new(env!("CARGO_BIN_EXE_numfmt"))
@@ -52,7 +49,6 @@ fn left_align() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(), "42        |\n");
 }
 
-// Step 39
 #[test]
 fn round_small_fields() {
     let got = Command::new(env!("CARGO_BIN_EXE_numfmt"))
@@ -72,7 +68,6 @@ fn round_small_fields() {
     );
 }
 
-// Step 48
 #[test]
 fn grouping_in_c_utf8() {
     let got = Command::new(env!("CARGO_BIN_EXE_numfmt"))
@@ -88,7 +83,6 @@ fn grouping_in_c_utf8() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(), "1234567\n");
 }
 
-// Step 50
 #[test]
 fn debug_valid_input() {
     let got = Command::new(env!("CARGO_BIN_EXE_numfmt"))

@@ -1,5 +1,5 @@
 //! blkdiscard(8): discard, securely discard, or zero a byte range of a block
-//! device (Breenix need K38).
+//! device.
 //!
 //! The manual's safety rules hold: nothing happens without the device the
 //! user names, and the device is opened exclusively (O_EXCL) unless --force,

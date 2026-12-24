@@ -5,5 +5,5 @@ the refusal of a file that is not a block device (with and without `-f`),
 and the option errors. The range planning (alignment, the clamp at the
 device's end, the step) and the messages are covered by host tests
 (`cargo test -p blkdiscard`). Breenix serves BLKDISCARD with the device
-open for writing and a sector-aligned range (need K38); `-s` and `-z` land
-as the kernel answers.
+open for writing and a sector-aligned range. `-s` and `-z` report
+what the kernel answers.

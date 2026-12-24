@@ -1,12 +1,11 @@
 //! getty and agetty: ask for a login name on a terminal, then become login.
 //!
-//! Before the prompt a terminal that the last session left owned by its
-//! account is returned to root (mode 0620, group tty) and the logout is
-//! recorded (`docs/users/design.md`, section 3). Then the terminal is revoked
-//! from the descriptions still open on it (vhangup), so a process left from
-//! the last session cannot read the next login's input. The first prompt is
-//! drawn on a cleared screen. The acquisition marker goes to the service log,
-//! not to the terminal.
+//! Before the prompt a terminal that the last session left owned by its account
+//! is returned to root (mode 0620, group tty) and the logout is recorded. Then
+//! the terminal is revoked from the descriptions still open on it (vhangup), so
+//! a process left from the last session cannot read the next login's input. The
+//! first prompt is drawn on a cleared screen. The acquisition marker goes to
+//! the service log, not to the terminal.
 use super::{
     bytes, complain,
     config::Config,

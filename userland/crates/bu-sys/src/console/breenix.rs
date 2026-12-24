@@ -1,5 +1,5 @@
-//! Breenix backend: ioctl(2) on the console's descriptor (console contract
-//! section 4), and the GPU's MODES and SET_MODE (docs/gui/gpu-abi.md).
+//! Breenix backend: ioctl(2) on the console's descriptor, and the GPU's
+//! MODES and SET_MODE requests.
 use super::{Arg, Display, Mode};
 use libbreenix::{
     error::Error as OsError,
@@ -30,7 +30,7 @@ pub fn ioctl(fd: &File, request: u64, arg: Arg<'_>) -> Result<i32> {
 
 pub fn display() -> Result<Display> {
     // The first CAPS starts the native GPU. MODES alone returns ENODEV
-    // before admission (gpu::op_caps and docs/gui/gpu-abi.md).
+    // before that.
     let (rc, caps) = gpu::caps();
     if rc != 0 || caps.status != gpu::abi::status::ADMITTED {
         return Err(Error::other(format!(

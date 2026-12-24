@@ -17,5 +17,5 @@ CAP_LINUX_IMMUTABLE, which the container drops.
 
 macOS and FreeBSD map only d, i, and a to st_flags. There the owner of a file
 may set i, which would leave the replay root undeletable, so `immutable`,
-`quiet`, and `no-atime` are declared unsupported on both. Breenix keeps i, a, and d, with root for i and a
-(need K35); its refusals of the other letters land as the kernel answers.
+`quiet`, and `no-atime` are declared unsupported on both. Breenix keeps i, a, and d, with root for i and a.
+For the other letters, chattr reports the kernel's refusal.

@@ -1,5 +1,5 @@
 //! A privileged parent records the session. The child handles file commands
-//! after C3 sets supplementary groups, group IDs, and user IDs.
+//! after it takes the user's supplementary groups, group IDs, and user IDs.
 use super::{transfer, Options};
 use bu_accounts::{self as accounts, parse::PasswordAge, Account};
 use bu_login::session::{self, LoginDefs, Secret};

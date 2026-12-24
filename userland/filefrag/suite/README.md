@@ -12,6 +12,5 @@ back to FIBMAP, which maps only data. A block size over 1G, no file, and
 an unknown option print this command's own usage line, which bcapture
 refuses to record, so host tests check them instead. macOS and FreeBSD
 have neither request, so the cases that reach them are declared
-unsupported there. Breenix maps BreenFS files with FIEMAP and FIBMAP
-(need K36); it takes only the sync flag, so `-x` lands as the kernel
-answers.
+unsupported there. Breenix maps BreenFS files with FIEMAP and FIBMAP.
+It takes only the sync flag, so `-x` reports its refusal there.

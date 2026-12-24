@@ -2,10 +2,9 @@
 //! prctl(2)'s PR_SCHED_CORE. Tasks share a physical core's threads only with
 //! tasks that have the same cookie.
 //!
-//! Breenix never runs two tasks on one core's threads and answers EINVAL
-//! (Breenix PR #4413), as a kernel without CONFIG_SCHED_CORE does, so there
-//! every request that reaches the kernel reports that core scheduling is not
-//! supported.
+//! Breenix never runs two tasks on one core's threads and answers EINVAL, as a
+//! kernel without CONFIG_SCHED_CORE does, so there every request that reaches
+//! the kernel reports that core scheduling is not supported.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
 use bu_sys::sched::{self, Scope};

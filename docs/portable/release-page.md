@@ -23,8 +23,7 @@ Paths are relative to the manifest. Commits are full hashes.
 ```json
 {
   "format": 1,
-  "commit": "BREENIX COMMIT",
-  "mirror": "PUBLIC REPOSITORY COMMIT",
+  "commit": "RELEASE COMMIT",
   "runs": [{
     "host": "linux", "arch": "aarch64", "form": "bu",
     "commit": "COMMIT", "runner": "BREPLAY COMMIT",
@@ -37,13 +36,14 @@ Paths are relative to the manifest. Commits are full hashes.
 }
 ```
 
-`mirror`, `version`, `image`, and `published` are optional. The page lists what is
-absent. Evidence needs a version for each host but Linux, and a checksum for
+`version`, `image`, and `published` are optional. The page lists what is absent.
+Evidence needs a version for each host but Linux, and a checksum for
 each binary a run used. `host` is `macos`, `linux`, `freebsd`, or `breenix`. `form` is `bu`
 for suites run through its links, or `individual`.
 
 Omit `records` to load a run from
-`~/Library/Caches/breenix-wonderland/records/COMMIT/HOST-ARCH-FORM/`.
+`~/Library/Caches/breenix-wonderland/records/COMMIT/HOST-ARCH-FORM/`, where the
+[writer](#saving-records) puts them.
 The commit, host, architecture, and form in the cached JSON must agree with
 the manifest. To use an explicit path, set `records` to one of the following.
 
@@ -74,8 +74,21 @@ directory of built binaries and records each length and SHA-256.
 
 ## Known issues
 
-Place an optional [known-issues.json](releases/57376db1/known-issues.json)
-beside the manifest. Its commit must match the release. Each row names a
+Place an optional `known-issues.json` beside the manifest:
+
+```json
+{
+  "commit": "RELEASE COMMIT",
+  "issues": [{
+    "case": "less/compiled-keys", "host": "linux", "arch": "x86_64",
+    "forms": ["individual", "bu"],
+    "reason": "The release's less refuses -k. The fix adds compiled key file support.",
+    "fix": "FIXING COMMIT"
+  }]
+}
+```
+
+Its commit must match the release. Each row names a
 command/case, host, architecture, affected forms, public reason, and fixing
 commit on main (8 to 40 hexadecimal digits). Use plain text for the reason.
 The page never copies failure details from a replay into this table.
@@ -120,7 +133,8 @@ The battery is Breenix's: its `scripts/shell-acid.py` writes these records to
 `~/Library/Caches/breenix-wonderland/records/COMMIT/shell-acid/`, through its copy of
 `scripts/release_records.py`. A release copies that folder to
 `docs/portable/releases/COMMIT/shell-acid/` here, where COMMIT is the first eight
-digits of the commit it ran. Breenix's `tests/shell-acid/README.md` describes the
+digits of the commit it ran. The [folders there now](releases/README.md) are named
+after commits of Breenix. Breenix's `tests/shell-acid/README.md` describes the
 suites and the scoring.
 
 ## Saving records
@@ -140,7 +154,7 @@ an existing record. Keep the pipeline status, since the runner also reports
 failed comparisons in JSON. Saved case details retain only recognized
 unsupported reasons. Inspect the original runner output for diagnostics.
 
-For a Breenix guest, use the saved btest summary that bdev collected. Breenix
+For a Breenix guest, use the summary that bdev, Breenix's test tool, saved. Breenix
 converts it in its own tree, with a module that imports `release_records.py`.
 To produce a five-column case table for the manifest, run this in Breenix:
 
@@ -174,18 +188,18 @@ the SHA-256 that the run measured. The cached JSON keeps that digest as `binary`
 Each command in `core.tsv` needs a row. Any other command that the userland
 workspace builds can have one, which this page does not score. A row that
 names no built command fails `tests/release_records_test.py`.
-The [reconciliation](option-totals.tsv) compares the December 18
-`gnu-userland` board snapshot with the counts of distinct names. It records
-only commands whose totals moved. The snapshot is historical and has no
-role in scoring.
 
-Start with the daily usage examples in the GNU userland plan and the
-board. Expand clusters and explicit compression ranges. Count repeated
-values once (including negative counts for head). Use the command pages in
-`userland/man/pages` for names and aliases, supplementing the existing
-declarations, parsers, and suite notes. Apply family examples only where
-the command offers that form. For example, alphabet selectors belong to
-basenc. Help and version count only where the plan requests them.
+The daily names are the maintainers' judgment of what people type in ordinary
+use of a command. No survey stands behind them: the second column of that file is
+the whole list, and a change to the choice is a change to that column. The third
+column is the full set, from the manual page of the command. Where a row leaves
+an option out, a comment beside it says so.
+Clusters and ranges of compression levels are written out as separate options.
+A repeated value counts once (including negative counts for head). Use the command
+pages in `userland/man/pages` for names and aliases. A form counts only for a
+command that offers it. For example, alphabet selectors belong to basenc. Help and
+version are daily names for few commands, such as true and false, which have no
+other options.
 
 The three tab-separated fields are commands, daily names, and full groups.
 Sharing a row alone does not imply shared evidence. Spaces separate
@@ -194,9 +208,9 @@ spelling that takes a required value with `:` and each that accepts an
 attached optional value with `?`. For example, `-p:,--tmpdir?` is one
 mktemp group. A standalone colon is expr's match operator.
 
-The `#alias` rows implement the portable plan’s section 4.1 families
-for names in `core.tsv` with a common option interface. The command
-entry points identify the shared parser. For example, bracket invokes
+The `#alias` rows group the names in `core.tsv` that share one option interface,
+such as gzip, gunzip, and zcat. The command entry points identify the shared
+parser. For example, bracket invokes
 test with a required closing delimiter. The `#family` rows retain the
 listed options locally. A star keeps a distinct interface local, so
 `zcmp -i` cannot count as `zdiff -i`.
@@ -208,7 +222,7 @@ in the case field means the name still needs a witness. An explicit
 override is not evidence of a default. For example, vdir’s `-g` selects
 long format even when invoked as ls. The page still shows a record made
 before a default was renamed or given another witness, but gives that
-evidence no credit. The lzcat witness decodes an LZMA file
+evidence no weight. The lzcat witness decodes an LZMA file
 and, with `-f`, copies an xz file unchanged, which automatic detection
 would decode. The unlzma witness does the same. The vdir witness lists two
 empty directories, where the totals show `-l` and an escaped heading shows `-b`.
@@ -226,8 +240,8 @@ keeps the gate open. The macOS row shows, for example, `3/4 + 1 privileged`,
 and the table "Privileged options on macOS" names each option with the runs
 that pass it. The rule covers macOS alone, and only these four options. Any
 other daily option stays a gap there, whatever reason its case gives.
-FreeBSD gets no such credit. `renice -u` passes there, because the guest
-keeps an account for replay. Run chroot in the
+FreeBSD has no such exception. `renice -u` passes there, because the machine
+has an account that does nothing but replay. Run chroot in the
 [FreeBSD guest jail](freebsd-vm.md#chroot-in-a-temporary-jail) for its three
 privileged options, once for each form that the page lists. An unprivileged FreeBSD record leaves them open on
 both FreeBSD and macOS.

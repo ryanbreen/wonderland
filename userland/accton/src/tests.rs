@@ -3,8 +3,7 @@
 //! with the default file, which the container's read-only root lacks; the
 //! refusal an unprivileged caller gets (EPERM, which bcapture does not
 //! record); the exit status that carries the error number; and the usage
-//! complaints, which bcapture leaves unrecorded. See acct(2) and acct(5);
-//! Breenix serves acct(2) through K55.
+//! complaints, which bcapture leaves unrecorded. See acct(2) and acct(5).
 use super::*;
 
 #[derive(Default)]

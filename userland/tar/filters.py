@@ -1,4 +1,4 @@
-"""Run with a built Breenix tar. The PATH probes only forward bytes."""
+"""Run with the path of our built tar. The PATH probes only forward bytes."""
 import os
 from pathlib import Path
 import subprocess

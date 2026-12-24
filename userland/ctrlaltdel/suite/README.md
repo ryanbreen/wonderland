@@ -4,7 +4,7 @@ The daily forms are `hard` and `soft`. Full coverage adds the report with
 no argument and `-h -V`. See
 [ctrlaltdel(8)](https://man7.org/linux/man-pages/man8/ctrlaltdel.8.html)
 and [reboot(2)](https://man7.org/linux/man-pages/man2/reboot.2.html).
-Breenix serves LINUX_REBOOT_CMD_CAD_ON and CAD_OFF through K61 and starts
+Breenix serves LINUX_REBOOT_CMD_CAD_ON and CAD_OFF, and starts
 with `soft`.
 
 Setting `hard` or `soft` needs privilege. The pinned container runs the

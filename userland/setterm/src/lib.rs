@@ -329,7 +329,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
     Ok(io::stdout().write_all(&bu_terminfo::unpadded(&out))?)
 }
 
-/// TIOCLINUX on standard input: Breenix's K71 and Linux. macOS has no
+/// TIOCLINUX on standard input, on Breenix and Linux. macOS has no
 /// console, so the request is refused there.
 fn console_blank(action: Blank) -> io::Result<i32> {
     use std::os::fd::AsFd;

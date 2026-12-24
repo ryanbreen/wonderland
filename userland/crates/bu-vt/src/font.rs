@@ -1,4 +1,4 @@
-//! Console contract §1.5. An empty bitmap denotes the built-in typeface.
+//! The font request of Breenix's console. An empty bitmap denotes the built-in typeface.
 //! Each FONTX slot has 32 rows, including padding after the visible rows.
 use bu_sys::console;
 use std::{fs::File, io};
