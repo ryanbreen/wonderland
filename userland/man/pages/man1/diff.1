@@ -62,9 +62,17 @@ Compare multiple operands against a common first or second file.
 Paginate or select terminal coloring and its palette. SPEC sets rs, hd,
 ad, de, and ln as in ad=1;32:de=1;31. A mistake in it turns color off.
 .TP
-.B \-d, \-H, \-\-horizon\-lines=N
-Request smaller edits, favor large inputs, or keep extra boundary lines for
-matching.
+.B \-d, \-\-minimal
+Find a smallest set of changes, however long that takes. Without it, the changes
+can be more than the fewest when files of many thousand lines have large parts in
+another order.
+.TP
+.B \-H, \-\-speed\-large\-files
+Ask for a fast comparison of large files with many small changes. The comparison
+is as fast without it, so it changes nothing.
+.TP
+.B \-\-horizon\-lines=N
+Keep N lines of the common start and of the common end for matching.
 .TP
 .B \-\-ignore\-file\-name\-case, \-\-no\-ignore\-file\-name\-case
 Fold case when pairing names across directories or require matching case.

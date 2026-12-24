@@ -28,3 +28,9 @@ two-separators	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 extra-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
 suffix-like-count	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
 count-after-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
+own-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
+start-kept	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
+count-among-letters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
+decimal-size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
+bare-unit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3
+blank-before-count	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 split	coreutils 9.7-3

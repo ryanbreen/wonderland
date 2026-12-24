@@ -92,10 +92,17 @@ impl Backup {
             }
         }
         if self.method == Method::Numbered || highest != 0 {
-            let next = highest
-                .checked_add(1)
-                .ok_or_else(|| bad("backup number overflow"))?;
-            name.extend_from_slice(format!(".~{next}~").as_bytes());
+            // On a file system that takes no account of case, the backup of another
+            // spelling can have a name.
+            name = loop {
+                highest = highest
+                    .checked_add(1)
+                    .ok_or_else(|| bad("backup number overflow"))?;
+                let name = [&name, format!(".~{highest}~").as_bytes()].concat();
+                if entry(dir, &CString::new(&name[..])?).status().is_err() {
+                    break name;
+                }
+            };
         } else {
             let env = std::env::var_os("SIMPLE_BACKUP_SUFFIX").map(OsStringExt::into_vec);
             let suffix = self.suffix.as_deref().or(env.as_deref()).unwrap_or(b"~");

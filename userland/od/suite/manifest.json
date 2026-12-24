@@ -60,6 +60,11 @@
     {"id": "bad-size", "argv": ["-t", "x3"], "source": "gnu"},
     {"id": "bad-type", "argv": ["-t", "x1q"], "source": "gnu"},
     {"id": "bad-radix", "argv": ["-A", "q"], "source": "gnu"},
-    {"id": "bad-order", "argv": ["--endian=x"], "source": "gnu"}
+    {"id": "bad-order", "argv": ["--endian=x"], "source": "gnu"},
+    {"id": "two-widths", "argv": ["-An", "-td8", "-tx2"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "three-widths", "argv": ["-a", "-tu4z", "-to8", "-tf4", "-w24"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "float-digits", "argv": ["-An", "-tf4", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "float-digits"},
+    {"id": "half", "argv": ["-tfHz", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "half"},
+    {"id": "brain", "argv": ["-An", "-tfB", "-tx2", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "brain"}
   ]
 }

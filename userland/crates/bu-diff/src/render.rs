@@ -1,4 +1,5 @@
 use super::{content, Change, Diff, Line};
+use bu_bytes::{Charset, Unit};
 use std::{io::Write, ops::Range};
 
 #[derive(Clone, Copy, Debug)]
@@ -305,7 +306,9 @@ impl Diff<'_> {
             (width.saturating_add(3).saturating_add(tab) / tab / 2) * tab
         };
         let half = width.saturating_sub(right).min(right.saturating_sub(3));
-        let gutter = if half == 0 { 0 } else { (half + right - 1) / 2 };
+        // A width without room for text still has its two marks.
+        let right = if half == 0 { width } else { right };
+        let gutter = (half + right).saturating_sub(1) / 2;
         let mut row = |left: Option<&[u8]>, right_line: Option<&[u8]>, mark: u8| {
             if suppress && (mark == b' ' || (sdiff && matches!(mark, b'(' | b')'))) {
                 return;
@@ -323,15 +326,15 @@ impl Diff<'_> {
             out.start(code);
             let l = left.unwrap_or_default();
             let r = right_line.unwrap_or_default();
-            let mut col = column(&mut out.buf, content(l), half, tab, expand);
+            let mut col = column(&mut out.buf, content(l), half, 0, tab, expand);
             if mark != b' ' {
                 pad(&mut out.buf, col, gutter, tab, expand);
                 out.buf.push(mark);
                 col = gutter + 1;
             }
-            if !content(r).is_empty() && half > 0 {
+            if !content(r).is_empty() {
                 pad(&mut out.buf, col, right, tab, expand);
-                column(&mut out.buf, content(r), half, tab, expand);
+                column(&mut out.buf, content(r), half, right, tab, expand);
             }
             if l.ends_with(b"\n") || r.ends_with(b"\n") {
                 out.buf.push(b'\n');
@@ -399,33 +402,67 @@ fn pad(out: &mut Vec<u8>, mut col: usize, to: usize, tab: usize, expand: bool) {
     }
     out.resize(out.len() + to.saturating_sub(col), b' ');
 }
-fn column(out: &mut Vec<u8>, line: &[u8], width: usize, tab: usize, expand: bool) -> usize {
-    let mut col = 0usize;
-    for chunk in line.utf8_chunks() {
-        for c in chunk.valid().chars() {
-            let next = match c {
-                '\t' => (col / tab + 1) * tab,
-                '\r' => 0,
-                '\x08' => col.saturating_sub(1),
-                _ => col + bu_locale::wcwidth(c).max(0) as usize,
-            };
-            if next > width {
-                return col;
+/// Write what `width` columns show of a line that begins at column `start`, and return the
+/// column after it. Text past the width counts on, so a backspace can lead back.
+fn column(
+    out: &mut Vec<u8>,
+    line: &[u8],
+    width: usize,
+    start: usize,
+    tab: usize,
+    expand: bool,
+) -> usize {
+    let charset = Charset::of_locale();
+    let (mut col, mut shown) = (0usize, 0);
+    for unit in charset.units(line) {
+        let c = match unit {
+            Unit::Scalar(c) => c,
+            // It takes no column, and in a UTF-8 locale it needs one to be free.
+            Unit::Invalid(c) => {
+                if col < width || charset == Charset::Bytes && col == width {
+                    out.push(c);
+                }
+                continue;
             }
-            if expand && c == '\t' {
-                out.resize(out.len() + next - col, b' ');
-            } else {
-                out.extend(c.encode_utf8(&mut [0; 4]).as_bytes());
+        };
+        match c {
+            '\t' => {
+                let next = (col / tab + 1) * tab;
+                if expand && col < width {
+                    shown = next.min(width);
+                    out.resize(out.len() + shown - col, b' ');
+                } else if next < width {
+                    out.push(b'\t');
+                    shown = next;
+                }
+                col = next;
             }
-            col = next;
-        }
-        for &c in chunk.invalid() {
-            if col >= width {
-                return col;
+            '\r' => {
+                out.push(b'\r');
+                pad(out, 0, start, tab, expand);
+                (col, shown) = (0, 0);
             }
-            out.push(c);
-            col += 1;
+            '\x08' if col == 0 => {}
+            '\x08' => {
+                col -= 1;
+                if col < width {
+                    if shown > col {
+                        out.push(b'\x08');
+                    }
+                    // It can lead back into a tab that was left out for its length.
+                    out.resize(out.len() + col.saturating_sub(shown), b' ');
+                    shown = col;
+                }
+            }
+            '\0' if col == width => {}
+            c => {
+                col += bu_locale::wcwidth(c).max(0) as usize;
+                if col <= width {
+                    out.extend(c.encode_utf8(&mut [0; 4]).as_bytes());
+                    shown = col;
+                }
+            }
         }
     }
-    col
+    shown
 }

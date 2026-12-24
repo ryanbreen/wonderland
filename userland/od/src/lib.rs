@@ -120,6 +120,7 @@ const NAMES: &str = "nul soh stx etx eot enq ack bel bs ht nl vt ff cr so si \
     dle dc1 dc2 dc3 dc4 nak syn etb can em sub esc fs gs rs us sp";
 
 struct Field {
+    /// The letter of the type, or B for the bfloat16 form of f.
     kind: char,
     size: usize,
     z: bool,
@@ -127,7 +128,7 @@ struct Field {
 
 fn fields(all: &str, formats: &mut Vec<Field>) -> io::Result<()> {
     let mut s = all;
-    while let Some(kind) = s.chars().next() {
+    while let Some(mut kind) = s.chars().next() {
         let all = || bu_quote::locale(all);
         if !"acdfoux".contains(kind) {
             return Err(io::Error::other(format!(
@@ -147,6 +148,13 @@ fn fields(all: &str, formats: &mut Vec<Field>) -> io::Result<()> {
                 n
             } else {
                 match (kind, s.as_bytes().first()) {
+                    ('f', Some(b'H' | b'B')) => {
+                        if s.starts_with('B') {
+                            kind = 'B';
+                        }
+                        s = &s[1..];
+                        2
+                    }
                     ('f', Some(b'F')) => {
                         s = &s[1..];
                         4
@@ -175,7 +183,7 @@ fn fields(all: &str, formats: &mut Vec<Field>) -> io::Result<()> {
                     _ => 4,
                 }
             };
-            if !matches!(size, 1 | 2 | 4 | 8) || (kind == 'f' && size < 4) {
+            if !matches!(size, 1 | 2 | 4 | 8) || (kind == 'f' && size < 2) {
                 let kind = if kind == 'f' {
                     "floating point"
                 } else {
@@ -200,30 +208,56 @@ fn printable(b: u8) -> bool {
     (b' '..=b'~').contains(&b)
 }
 
-// Use the shortest round-trippable digits with %g's fixed-point range.
-// Start at FLT_DIG or DBL_DIG and widen for values needing more digits.
-fn float(
-    value: impl std::fmt::Display + std::fmt::LowerExp + Copy + Into<f64>,
-    precision: i32,
-) -> Vec<u8> {
+/// The number as printf(3) has it for %g, at the least precision from `least` up that gives
+/// the number back. At a power of two that can be a digit more than the shortest that does,
+/// because the shortest is then not the nearest of its length.
+fn float<T>(value: T, least: usize) -> Vec<u8>
+where
+    T: std::fmt::Display + std::fmt::LowerExp + std::str::FromStr + PartialEq + Copy + Into<f64>,
+{
     let exact: f64 = value.into();
     if exact.is_nan() && exact.is_sign_negative() {
         return b"-nan".to_vec();
     }
-    let scientific = format!("{value:e}");
-    let Some((digits, exponent)) = scientific.split_once('e') else {
-        return scientific.to_ascii_lowercase().into_bytes();
+    let shortest = format!("{value:e}");
+    if !exact.is_finite() {
+        return shortest.to_ascii_lowercase().into_bytes();
+    }
+    let digits = |s: &str| {
+        let mantissa = s.split('e').next().unwrap_or_default();
+        mantissa.bytes().filter(u8::is_ascii_digit).count()
     };
-    let exponent: i32 = exponent.parse().unwrap();
-    let significant = digits.bytes().filter(u8::is_ascii_digit).count() as i32;
-    if (-4..precision.max(significant)).contains(&exponent) {
-        let places = (significant - 1 - exponent).max(0) as usize;
+    let mut significant = digits(&shortest);
+    let mut precision = least.max(significant);
+    let mut scientific = shortest;
+    // Up to `least`, the shortest is the nearest too.
+    while significant > least {
+        let nearest = format!("{value:.0$e}", significant - 1);
+        if nearest == scientific || nearest.parse().is_ok_and(|v: T| v == value) {
+            scientific = nearest;
+            break;
+        }
+        significant += 1;
+        precision = significant;
+    }
+    let (mantissa, exponent) = scientific.split_once('e').expect("an exponent");
+    let exponent: i32 = exponent.parse().expect("a number");
+    if (-4..precision as i32).contains(&exponent) {
+        let places = (significant as i32 - 1 - exponent).max(0) as usize;
         format!("{value:.places$}").into_bytes()
     } else {
-        let places = (significant - 1) as usize;
-        let rounded = format!("{value:.places$e}");
-        let mantissa = rounded.split_once('e').unwrap().0;
         format!("{mantissa}e{exponent:+03}").into_bytes()
+    }
+}
+
+/// The number that 16 bits stand for: 5 bits of exponent and 10 of fraction.
+fn half(n: u16) -> f32 {
+    let (exponent, fraction) = (u32::from(n >> 10 & 31), u32::from(n & 1023));
+    let sign = u32::from(n >> 15) << 31;
+    match exponent {
+        0 => (fraction as f32 / (1 << 24) as f32).copysign(f32::from_bits(sign | 1)),
+        31 => f32::from_bits(sign | 0x7f80_0000 | fraction << 13),
+        _ => f32::from_bits(sign | (exponent + 112) << 23 | fraction << 13),
     }
 }
 
@@ -246,7 +280,7 @@ impl Field {
             'o' => bits.div_ceil(3),
             'u' => [3, 5, 10, 20][self.size.ilog2() as usize],
             'd' => [4, 6, 11, 20][self.size.ilog2() as usize],
-            'f' if bits == 32 => 15,
+            'f' | 'B' if bits <= 32 => 15,
             _ => 24,
         }
     }
@@ -285,6 +319,8 @@ impl Field {
                 let n = ((n << shift) as i64) >> shift;
                 out.extend_from_slice(n.to_string().as_bytes())
             }
+            'f' if self.size == 2 => out.extend(float(half(n as u16), 6)),
+            'B' => out.extend(float(f32::from_bits((n as u32) << 16), 6)),
             'f' if self.size == 4 => out.extend(float(f32::from_bits(n as u32), 6)),
             'f' => out.extend(float(f64::from_bits(n), 15)),
             _ => out.extend_from_slice(n.to_string().as_bytes()),
@@ -662,9 +698,13 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
                 } else {
                     write!(out, "{:width$}", "", width = addr.len())?
                 }
-                let fields = unit / f.size;
+                // The blanks that make this row as wide as the widest go to its fields as
+                // evenly as they can, the first ones first.
+                let fields = width / f.size;
+                let spare = line * width / unit - fields * (f.width() + 1);
                 for (j, chunk) in data.chunks(f.size).enumerate() {
-                    let col = (j % fields + 1) * line / fields - (j % fields) * line / fields;
+                    let left = fields - j;
+                    let col = f.width() + 1 + spare * left / fields - spare * (left - 1) / fields;
                     value.clear();
                     f.render(chunk, big, &mut value);
                     let pad = col.saturating_sub(value.len());

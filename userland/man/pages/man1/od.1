@@ -47,8 +47,10 @@ for two-byte hex and -H or -X for four-byte hex.
 Accept a trailing +OFFSET, normally octal. A final dot selects decimal and
 0x selects hexadecimal.
 .SH LIMITS
-A floating value has four or eight bytes. The sizes 2 and 16 and the letters H, B,
-and L are refused, and so is a row of more than 16 MiB.
+A floating value has two, four, or eight bytes: fH and f2 are half precision, fB is
+bfloat16, fF and f4 are single precision, and fD and f8 are double precision. The size
+16 and the letter L, which mean another format on each kind of processor, are refused,
+and so is a row of more than 16 MiB.
 .SH EXAMPLE
 .EX
 od -A x -t x1z -N 64 data

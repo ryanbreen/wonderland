@@ -31,6 +31,9 @@ const LONG_HEADER: u16 = 0x0940;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Header {
+    /// Of the program that wrote it, of its library, and the one that a reader
+    /// needs. `encode` sets its own.
+    pub versions: [u16; 3],
     pub method: u8,
     pub level: u8,
     pub flags: u32,
@@ -86,13 +89,15 @@ impl Header {
             seen: Vec::new(),
         };
         let writer = fields.half()?;
-        fields.half()?;
+        let library = fields.half()?;
         if writer < 0x0900 {
             return Err(Error::Header("header corrupted"));
         }
         let long = writer >= LONG_HEADER;
+        let mut needed = 0x0900;
         if long {
-            match fields.half()? {
+            needed = fields.half()?;
+            match needed {
                 0..=0x08ff => return Err(Error::Header("header corrupted")),
                 0x0900..=WRITER => {}
                 _ => return Err(Error::Header("you need a newer version of lzop")),
@@ -139,6 +144,7 @@ impl Header {
             skip_extra(input, flags)?;
         }
         Ok(Self {
+            versions: [writer, library, needed],
             method,
             level,
             flags,
