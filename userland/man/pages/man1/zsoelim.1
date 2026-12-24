@@ -39,7 +39,12 @@ Show the synopsis and exit.
 \fB\-V\fR, \fB\-\-version\fR
 Show the version and exit.
 .SH EXIT STATUS
-0 on success, even when an include request failed, and 1 for a usage error.
+0 on success, even when an include request failed, 1 for a usage error, and 2 when
+files include each other without an end or hold too much text.
+.SH LIMITS
+A compressed file may expand to 64 MiB at most, and the included files may take the
+text to that size. A larger one is an error, so that a small file cannot use up the
+memory.
 .SH EXAMPLE
 .EX
 zsoelim man1/foo.1 | nroff -man

@@ -85,13 +85,82 @@ fn code_point(c: char) -> Vec<u8> {
     format!("<U+{:04X}>", u32::from(c)).into_bytes()
 }
 
-/// Add a sequence to those in effect. Of equal ones only the last matters, and
-/// past 64 the oldest go, so that a long line does not repeat them all in each
-/// of its rows.
-fn take_up<'a>(pen: &mut Vec<&'a [u8]>, sequence: &'a [u8]) {
-    pen.retain(|old| *old != sequence);
-    pen.push(sequence);
-    pen.drain(..pen.len().saturating_sub(64));
+/// What is in effect on a terminal: for each thing a sequence of ECMA-48's SGR
+/// can set, such as the background, the parameters that set it last. So a long
+/// line does not repeat every sequence before a place in each of its rows.
+#[derive(Clone, Default)]
+struct Pen<'a>(Vec<(u32, &'a [u8])>);
+
+impl<'a> Pen<'a> {
+    fn take_up(&mut self, sequence: &'a [u8]) {
+        let body = sequence.strip_prefix(b"\x1b[");
+        let Some(body) = body.and_then(|s| s.strip_suffix(b"m")) else {
+            return;
+        };
+        let value = |text: &[u8]| {
+            let digits = text.split(|&b| b == b':').next().unwrap_or_default();
+            digits.iter().fold(0u32, |n, b| {
+                n.saturating_mul(10)
+                    .saturating_add(u32::from(b.wrapping_sub(b'0')))
+            })
+        };
+        let mut rest = body;
+        loop {
+            let end = |text: &[u8]| text.iter().position(|&b| b == b';').unwrap_or(text.len());
+            let mut n = end(rest);
+            let code = value(&rest[..n]);
+            // A color from the table, or one by its parts, takes more
+            // parameters unless colons join them.
+            if matches!(code, 38 | 48 | 58) && !rest[..n].contains(&b':') {
+                let kind = rest.get(n + 1..).unwrap_or_default();
+                let more = match value(&kind[..end(kind)]) {
+                    5 => 2,
+                    2 => 4,
+                    _ => 0,
+                };
+                for _ in 0..more {
+                    if n < rest.len() {
+                        n += 1 + end(&rest[n + 1..]);
+                    }
+                }
+            }
+            self.set(code, &rest[..n]);
+            match rest.get(n + 1..) {
+                Some(more) => rest = more,
+                None => break,
+            }
+        }
+    }
+
+    fn set(&mut self, code: u32, parameters: &'a [u8]) {
+        let (thing, on) = match code {
+            0 => return self.0.clear(),
+            // Bold and dim have one end, and so have the two kinds of blinking.
+            22 => {
+                self.0.retain(|(thing, _)| !matches!(thing, 1 | 2));
+                return;
+            }
+            6 => (5, true),
+            21 => (4, true),
+            10..=19 => (10, code != 10),
+            23..=29 => (code - 20, false),
+            30..=39 | 90..=97 => (30, code != 39),
+            40..=49 | 100..=107 => (40, code != 49),
+            58 | 59 => (58, code != 59),
+            _ => (code, true),
+        };
+        self.0.retain(|(old, _)| *old != thing);
+        if on {
+            self.0.push((thing, parameters));
+        }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let parts = self.0.iter();
+        parts
+            .flat_map(|(_, parameters)| [&b"\x1b["[..], parameters, b"m"].concat())
+            .collect()
+    }
 }
 
 impl Layout<'_, '_> {
@@ -190,16 +259,20 @@ impl Layout<'_, '_> {
         let mut last = 0;
         let mut colored = false;
         let mut link = false;
-        // The color and font sequences in effect. A row's margin ends in a
-        // reset, so with -N the row takes them up again after it.
-        let mut pen: Vec<&[u8]> = Vec::new();
-        let next = |pen: &[&[u8]]| match opt.number {
-            true => [&margin[..], &pen.concat()].concat(),
-            false => margin.clone(),
+        // The colors and fonts in effect. They end before a margin, and the
+        // row takes them up again after it.
+        let mut pen = Pen::default();
+        let end_row = |line: &mut Vec<u8>, pen: &Pen| {
+            let mut row = std::mem::replace(line, margin.clone());
+            if !margin.is_empty() && !pen.0.is_empty() {
+                row.extend_from_slice(b"\x1b[m");
+                line.extend(pen.bytes());
+            }
+            row
         };
         let mut skip = self.shift;
         let mut original = 0usize;
-        let mut word: Option<(usize, usize, Vec<&[u8]>)> = None;
+        let mut word: Option<(usize, usize, Pen)> = None;
         let bs = opt.bs.unwrap_or(opt.special);
         let cr = opt.cr.unwrap_or(opt.special);
         let tab = opt.tab.unwrap_or(opt.special);
@@ -211,11 +284,7 @@ impl Layout<'_, '_> {
                     link |= tail.starts_with(b"\x1b]");
                     colored = true;
                     line.extend_from_slice(&tail[..n]);
-                    if matches!(&tail[..n], b"\x1b[m" | b"\x1b[0m") {
-                        pen.clear();
-                    } else if opt.number && tail.starts_with(b"\x1b[") {
-                        take_up(&mut pen, &tail[..n]);
-                    }
+                    pen.take_up(&tail[..n]);
                     offset += n;
                     continue;
                 }
@@ -309,7 +378,7 @@ impl Layout<'_, '_> {
                 }
                 if cell > 0 {
                     if opt.wrap && tail[0].is_ascii_whitespace() {
-                        rows.push(std::mem::replace(&mut line, next(&pen)));
+                        rows.push(end_row(&mut line, &pen));
                         cell = 0;
                         word = None;
                         offset += consumed;
@@ -317,11 +386,11 @@ impl Layout<'_, '_> {
                     }
                     if let Some((boundary, used, before)) = word.take() {
                         let remainder = line.split_off(boundary);
-                        rows.push(std::mem::replace(&mut line, next(&before)));
+                        rows.push(end_row(&mut line, &before));
                         line.extend_from_slice(&remainder);
                         cell -= used;
                     } else {
-                        rows.push(std::mem::replace(&mut line, next(&pen)));
+                        rows.push(end_row(&mut line, &pen));
                         cell = 0;
                     }
                 }
@@ -491,13 +560,23 @@ mod tests {
 
     #[test]
     fn the_last_colors_stay_in_effect() {
+        let pen = |sequences: &[&str]| {
+            let mut pen = Pen::default();
+            for sequence in sequences {
+                pen.take_up(sequence.as_bytes());
+            }
+            String::from_utf8(pen.bytes()).unwrap()
+        };
         let colors: Vec<_> = (0..200).map(|i| format!("\x1b[38;5;{i}m")).collect();
-        let mut pen = Vec::new();
-        for color in &colors {
-            take_up(&mut pen, b"\x1b[1m");
-            take_up(&mut pen, color.as_bytes());
-        }
-        assert_eq!(pen.len(), 64);
-        assert_eq!(pen[62..], [b"\x1b[1m", colors[199].as_bytes()]);
+        let mut line = vec!["\x1b[1;44m"];
+        line.extend(colors.iter().map(String::as_str));
+        assert_eq!(pen(&line), "\x1b[1m\x1b[44m\x1b[38;5;199m");
+        let rgb = "\x1b[3;38;2;1;0;3;48:2::4:5:6;4m";
+        let whole = "\x1b[3m\x1b[38;2;1;0;3m\x1b[48:2::4:5:6m\x1b[4m";
+        assert_eq!(pen(&[rgb]), whole);
+        assert_eq!(pen(&[rgb, "\x1b[39;23m"]), "\x1b[48:2::4:5:6m\x1b[4m");
+        assert_eq!(pen(&["\x1b[1m\x1b[2m", "\x1b[0;7m"]), "\x1b[7m");
+        assert_eq!(pen(&["\x1b[1m", "\x1b[m"]), "");
+        assert_eq!(pen(&["\x1b[1m", "\x1b[K", "\x1b[38m"]), "\x1b[1m\x1b[38m");
     }
 }

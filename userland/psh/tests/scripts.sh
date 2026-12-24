@@ -4,7 +4,8 @@
 # usage: scripts.sh BINARIES [IMAGE]
 # BINARIES is the release directory of a static Linux build of the packages
 # psh, bunzip2, bzcat, bzip2, ed, ex, gzip, lsipc, start-stop-daemon, tload,
-# uudecode, and vi, with btest's example bcapture-pty.
+# uudecode, and vi, with btest's example bcapture-pty. IMAGE is the reference
+# image, which tools/bcapture/README.md shows how to build.
 # The scripts of btest/ need Breenix. `bdev test` runs its bootstrap there.
 set -u
 bins=$(cd "$1" && pwd) || exit 2

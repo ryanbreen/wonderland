@@ -68,6 +68,20 @@ fn tables_and_mdoc_pages_are_formatted() {
     assert!(text(&host, "m/cat5/b.5.gz").contains(" \u{2014} two\n"));
 }
 
+/// The original says that it cannot open such a file, and leaves it out.
+#[test]
+fn a_page_can_include_a_file_of_another_hierarchy() {
+    let host = sample("catman-included");
+    let page = ".TH A 1\n.SH NAME\na \\- one\n.SH D\n.so man1/common.1\n";
+    host.file("m/man1/a.1", page)
+        .file("n/man1/common.1", "from the other one\n")
+        .file("n/index.db", "wonderland-man-index 1\n");
+    let (status, _, problems) = host.run(BIN, &["-M", "m:n", "1"]);
+    assert_eq!((status, &*problems), (0, ""));
+    let formatted = text(&host, "m/cat1/a.1.gz");
+    assert!(formatted.contains("       from the other one\n"));
+}
+
 #[test]
 fn variables_choose_what_to_format() {
     let host = sample("catman-variables");

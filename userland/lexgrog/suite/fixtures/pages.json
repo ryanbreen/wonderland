@@ -12,6 +12,12 @@
     },
     {
       "kind": "file",
+      "path": "lzip.cat",
+      "text": "LZIP(1)          User Commands          LZIP(1)\n\nNAME\n       lzip - reduces the size of files\n\nSYNOPSIS\n       lzip\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
       "path": "plain.1",
       "text": ".TH FOO 1\n.SH NAME\nfoo \\- does foo\n.SH B\nmore\n",
       "mtime": 1700000000

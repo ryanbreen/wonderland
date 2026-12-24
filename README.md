@@ -276,7 +276,8 @@ export MANPATH="$PWD/userland/man/pages:"
 ```
 
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
-shows Wonderland's page. `--hardlink` makes hard links instead of symbolic ones. The list
+shows Wonderland's page. `mandb "$PWD/userland/man/pages"` makes the index that `man -k`
+and `man -f` search. `--hardlink` makes hard links instead of symbolic ones. The list
 has a few more names than the tables above, because some commands
 have a second spelling, such as `bracket` for `[`. The 18 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link

@@ -112,7 +112,22 @@ pub(crate) fn show(name: &str, next: Option<Text>) {
 }
 
 fn page(text: &[u8]) -> Vec<u8> {
-    let text = bu_roff::render(text, console::columns().min(100), false);
+    // Neither move text to the right margin nor cut words. The title of a
+    // whole page sets these from the registers and the string.
+    let width = console::columns().min(100);
+    let settings = bu_roff::Settings {
+        plain: true,
+        man: true,
+        registers: vec![
+            ("LL".into(), format!("{width}n")),
+            ("HY".into(), "0".into()),
+        ],
+        strings: vec![("AD".into(), "l".into())],
+        ..Default::default()
+    };
+    let text = String::from_utf8_lossy(text);
+    let document = ("curl.1".into(), format!(".ll {width}n\n.nh\n.ad l\n{text}"));
+    let (text, _) = bu_roff::nroff(&settings, &[document], &mut io::sink());
     let start = text.iter().position(|b| *b != b'\n').unwrap_or(0);
     [text[start..].trim_ascii_end(), b"\n"].concat()
 }

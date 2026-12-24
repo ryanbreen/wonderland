@@ -412,7 +412,12 @@ mod tests {
     /// The examples of RFC 2195 section 2 and of RFC 2831 section 4.
     #[test]
     fn published_proofs() {
-        let tim = login("tim", "tanstaaftanstaaf", "imap", "postoffice.reston.mci.net");
+        let tim = login(
+            "tim",
+            "tanstaaftanstaaf",
+            "imap",
+            "postoffice.reston.mci.net",
+        );
         assert_eq!(
             tim.cram(b"<1896.697170952@postoffice.reston.mci.net>"),
             b"tim b913a602c7eda7a495b4e6e7334d3890"

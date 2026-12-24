@@ -161,6 +161,44 @@ fn a_page_can_come_from_a_pipe() {
 }
 
 #[test]
+fn a_page_cannot_take_all_of_the_memory() {
+    let large = vec![b'a'; 70 << 20];
+    let packed = |data: &[u8]| {
+        let mut packed = Vec::new();
+        bu_flate::encode(
+            &mut &data[..],
+            &mut packed,
+            bu_flate::Format::Gzip,
+            1,
+            None,
+            0,
+        )
+        .unwrap();
+        packed
+    };
+    let twice = ".TH A 1\n.SH NAME\na \\- b\n.so man1/half.1\n.so man1/half.1\n";
+    let wide = ".TH A 1\n.SH NAME\na \\- b\\h'99999999n'c\n.br\n\
+                d\\l'99999999n'\n.br\ne\\L'99999999v'\n";
+    let tree = Tree::new("large", &[("man1/twice.1", twice), ("man1/wide.1", wide)]);
+    fs::write(tree.0.join("man1/bomb.1.gz"), packed(&large)).unwrap();
+    let half = packed(&large[..40 << 20]);
+    fs::write(tree.0.join("man1/half.1.gz"), half).unwrap();
+    for (page, status, reason) in [
+        ("bomb", 2, ".1.gz: The text is over 64 MiB\n"),
+        ("twice", 3, ".1: its .so requests make a page over 64 MiB\n"),
+    ] {
+        let out = tree.man(&[page]);
+        assert_eq!(out.status.code(), Some(status), "{page}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.ends_with(&format!("{page}{reason}")), "{err}");
+    }
+    let out = tree.man(&["wide"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.len() < 40_000, "{}", out.stdout.len());
+}
+
+#[test]
 fn a_page_cannot_name_a_file_without_an_end() {
     let page = ".TH A 1\n.SH NAME\na \\- b\n.so /dev/zero\n";
     let tree = Tree::new(

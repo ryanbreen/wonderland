@@ -5,6 +5,15 @@
   "provenance": "man-db 2.13.1 lexgrog in the pinned Debian image",
   "cases": [
     {
+      "id": "cat-lzip",
+      "argv": [
+        "-c",
+        "lzip.cat"
+      ],
+      "source": "gnu",
+      "fixture": "pages"
+    },
+    {
       "id": "plain",
       "argv": [
         "plain.1"

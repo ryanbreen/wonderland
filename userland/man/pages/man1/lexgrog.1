@@ -53,6 +53,8 @@ Show the version and exit.
 .SH EXIT STATUS
 0 when every page had a name and summary, 1 for a usage error, and 2 when a file
 could not be read or had no usable NAME section.
+.SH LIMITS
+A compressed page that expands to more than 64 MiB cannot be read.
 .SH EXAMPLES
 .EX
 lexgrog man1/foo.1

@@ -210,7 +210,7 @@ pub(crate) fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .map(|s| s.as_encoded_bytes())
         .collect::<Vec<_>>();
     let result = Options::startup(&words, bu_sys::user_ids().1 == 0).and_then(|mut o| {
-        let snapshots = std::env::var_os("BREENIX_TOP_SNAPSHOTS").map(std::path::PathBuf::from);
+        let snapshots = std::env::var_os("TOP_SNAPSHOTS").map(std::path::PathBuf::from);
         let p = Proc::new(snapshots.as_deref().unwrap_or(std::path::Path::new("/")));
         let output = if o.help {
             writeln!(io::stdout(), "{HELP}")
