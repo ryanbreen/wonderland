@@ -141,20 +141,24 @@ pub(crate) fn keeps_cookies(opts: &Options) -> bool {
 /// that fits an empty tag.
 pub(crate) fn tag(opts: &Options) -> Option<Vec<u8>> {
     let name = opts.get("etag-compare")?;
-    let text = std::fs::read(OsStr::from_bytes(name)).unwrap_or_else(|error| {
+    let (tag, error) = entry(name);
+    if let Some(error) = error {
         let name = String::from_utf8_lossy(name);
         console::warn(&format!("Failed to open {name}: {}", super::reason(&error)));
-        Vec::new()
-    });
-    let text: Vec<u8> = text
-        .into_iter()
-        .filter(|b| !matches!(b, b'\n' | b'\r' | 0))
-        .collect();
-    Some(if text.is_empty() {
-        b"\"\"".to_vec()
-    } else {
-        text
-    })
+    }
+    Some(tag)
+}
+/// The tag in a file, and why the file cannot be read.
+pub(crate) fn entry(name: &[u8]) -> (Vec<u8>, Option<std::io::Error>) {
+    let (mut text, error) = match std::fs::read(OsStr::from_bytes(name)) {
+        Ok(text) => (text, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    text.retain(|b| !matches!(b, b'\n' | b'\r' | 0));
+    if text.is_empty() {
+        text = b"\"\"".to_vec();
+    }
+    (text, error)
 }
 /// Whether the file of --etag-save can take a tag. What it holds stays until
 /// one arrives.

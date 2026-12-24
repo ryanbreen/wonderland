@@ -21,7 +21,7 @@ pub(crate) type Text = &'static [u8];
 pub(crate) struct Given {
     pub(crate) name: &'static str,
     pub(crate) value: Option<Text>,
-    on: bool,
+    pub(crate) on: bool,
 }
 
 /// The options of one set of transfers, in their order.
@@ -445,6 +445,10 @@ impl Parser {
         }
         if table::GONE.contains(&name) {
             gone(name);
+            if name == "krb" {
+                // Only --libcurl tells of it.
+                self.keep(rule, Some(value), true);
+            }
             return Ok(());
         }
         const RESUME: &str = "--continue-at is mutually exclusive with";
@@ -574,7 +578,9 @@ impl Parser {
             "create-file-mode" => {
                 let text = std::str::from_utf8(value).ok();
                 let mode = text.and_then(|t| u32::from_str_radix(t, 8).ok());
-                mode.filter(|mode| *mode <= 0o777).ok_or(Fault::Improper)?;
+                if mode.ok_or(Fault::Improper)? > 0o777 {
+                    return Err(Fault::Large);
+                }
             }
             "local-port" => {
                 ports(value).ok_or(Fault::Misused)?;

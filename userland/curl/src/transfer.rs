@@ -7,12 +7,13 @@ use super::{
     file, ftp, gopher, imap, login, message,
     meter::{self, Board, Look},
     options::{Options, Output},
-    output::{How, Sink, FULL},
+    output::{self, How, Sink, FULL},
     plan::Job,
     pop3, reason,
     report::Report,
     request::{self, Ask},
     route,
+    sample::{Case, Depth, Sample},
     services::{authority, Services},
     sign, smtp, split,
     store::{self, Strict},
@@ -36,7 +37,6 @@ use std::{
     io::{self, BufRead, IsTerminal, Read, Write},
     net::SocketAddr,
     os::unix::ffi::OsStrExt,
-    path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Arc, Mutex, MutexGuard, PoisonError,
@@ -141,6 +141,8 @@ pub(crate) struct Shared {
     /// Whether a transfer began, and whether one was left out.
     pub(crate) began: AtomicBool,
     pub(crate) skipped: AtomicBool,
+    /// The transfers for --libcurl.
+    pub(crate) sample: Sample,
 }
 pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
@@ -255,13 +257,51 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     let limit = limit.map(Duration::from_secs);
     let start = Instant::now();
     let mut pause = 1;
-    let mut info = Report::new(&job.url);
+    let address = address::complete(opts, &job.url, job.upload.as_deref());
+    let address = address.as_deref().map_err(|error| *error);
+    let given = address.unwrap_or(&job.url);
+    let mut info = Report::new(given);
     (info.number, info.id) = (job.number, job.id);
-    let ready = prepare(job).and_then(|ready| Ok(ready.zip(Some(job.plan.body(&job.url)?))));
-    let ((upload, mut sink), body) = match ready {
-        Ok(Some(ready)) => ready,
-        Ok(None) => return 0,
+    let sample = |offset, depth, skips| {
+        if let (Some(_), Ok(url)) = (opts.get("libcurl"), address) {
+            let mut case = Case::new(&job.plan, url, job.upload.as_deref());
+            (case.offset, case.depth) = (offset, depth);
+            if skips {
+                // The command did not look at the file of -T.
+                case.size = 0;
+            }
+            case.metered = board.is_none() && metered(job);
+            shared.sample.add(job.id, case);
+        }
+    };
+    if !store::keeps_tag(opts) {
+        shared.skipped.store(true, Relaxed);
+        return 0;
+    }
+    let place = |offset| match offset {
+        _ if job.upload.is_some() && opts.get("continue-at") == Some(b"-") => -1,
+        Some(offset) => i64::try_from(offset).unwrap_or(i64::MAX),
+        None => 0,
+    };
+    let ready = prepare(job).and_then(|ready| Ok((ready, job.plan.body(&job.url)?)));
+    let (upload, mut sink, body) = match ready {
+        Ok((Ready::Go(upload, sink), body)) => (upload, sink, body),
+        Ok((Ready::Skip(name, offset), _)) => {
+            sample(place(offset), Depth::Set, true);
+            info.file = Some(name.into_encoded_bytes());
+            if let Some(format) = &opts.format {
+                let _ = info.write(format);
+            }
+            return 0;
+        }
         Err(error) => {
+            let unread = error == UNREAD && job.upload.is_some();
+            let depth = match error {
+                UNREAD if !unread => Depth::Began,
+                UNREAD => Depth::Set,
+                _ => Depth::Linked,
+            };
+            sample(0, depth, false);
             console::complain(error);
             shared.over.store(true, Relaxed);
             info.failure = Some(error);
@@ -271,11 +311,12 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             return error.0;
         }
     };
-    if !store::keeps_tag(opts) {
-        shared.skipped.store(true, Relaxed);
-        return 0;
-    }
     shared.began.store(true, Relaxed);
+    let offset = match sink.how {
+        How::Resume(offset) => Some(offset),
+        _ => None,
+    };
+    sample(place(offset), Depth::Set, false);
     let body = upload.as_ref().or(body);
     if let Some(board) = board {
         meter::join(board);
@@ -284,6 +325,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     loop {
         let mut this = Try {
             job,
+            address,
             opts,
             shared,
             pool,
@@ -295,12 +337,21 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             deadline: None,
             away: false,
         };
+        if board.is_none() {
+            shared.sample.run(job.id);
+        }
         let mut result = this.run();
         info.total = info.start.elapsed();
         if let Err(error) = &mut result {
             *error = timed(*error, &info);
             // The reference tells no reason for these.
-            let mute = ["", connect::LOST.1, ftp::LEVEL.1, tls::UNKNOWN.1];
+            let mute = [
+                "",
+                connect::LOST.1,
+                ftp::LEVEL.1,
+                tls::UNKNOWN.1,
+                file::UNSENT.1,
+            ];
             let told = !mute.contains(&error.1) && *error != super::shown::RESET;
             if error.0 != 0 && told && !info.ended {
                 trace::info(error.1);
@@ -308,7 +359,13 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             if let Some(id) = info.connection.filter(|_| !info.ended) {
                 let word = match error.0 {
                     5 | 6 => "shutting down",
+                    _ if *error == file::UNSENT => "shutting down",
                     _ => "closing",
+                };
+                // As the reference tells it, a file that is not there has no connection.
+                let id = match info.scheme {
+                    Some("file") if error.0 == 37 => "-1".to_string(),
+                    _ => id.to_string(),
                 };
                 trace::info(&format!("{word} connection #{id}"));
             }
@@ -349,7 +406,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
                 pause = (pause * 2).min(600);
                 left -= 1;
                 sink.again();
-                let mut next = Report::new(&job.url);
+                let mut next = Report::new(given);
                 (next.number, next.id) = (job.number, job.id);
                 next.retries = info.retries + 1;
                 info = next;
@@ -384,9 +441,51 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     info.failure.map_or(0, |(code, _)| code)
 }
 
-/// The upload, and the output, or None when there is nothing to do.
-fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
+enum Ready<'a> {
+    /// Send this, and write there.
+    Go(Option<Payload>, Sink<'a>),
+    /// The file is there already, as --skip-existing wants. The number is the place
+    /// where -C starts.
+    Skip(OsString, Option<u64>),
+}
+fn prepare(job: &Job) -> Result<Ready<'_>> {
     let opts = &job.plan.opts;
+    let mut resume = None;
+    let name = match job.output {
+        Some(Output::File(template)) => Some(job.name(template)).filter(|name| name != b"-"),
+        Some(Output::Remote) => Some(remote(opts, &job.url)),
+        None => None,
+    };
+    let own = job.output == Some(Output::Remote) && opts.has("remote-header-name");
+    let within = |name: Vec<u8>| within(opts, &name);
+    let name = name.map(within);
+    if let Some(value) = opts.get("continue-at") {
+        let length = || {
+            let meta = std::fs::metadata(name.as_ref()?).ok()?;
+            meta.is_file().then_some(meta.len())
+        };
+        resume = Some(match value {
+            b"-" if job.upload.is_some() => 0,
+            b"-" => length().unwrap_or(0),
+            _ => opts.number("continue-at").unwrap_or(0),
+        });
+        let posts = [
+            ("--data", opts.data.is_some() && !opts.has("get")),
+            ("--form", opts.has("form") || opts.has("form-string")),
+        ];
+        let posts = posts.iter().find(|(_, given)| *given);
+        if let Some((name, _)) = posts.filter(|_| resume > Some(0) && value != b"-") {
+            console::detail(&format!("cannot mix --continue-at with {name}"));
+            return Err((2, "Failed initialization"));
+        }
+    }
+    if let Some(name) = name.as_ref().filter(|_| opts.has("skip-existing")) {
+        if std::path::Path::new(name).exists() {
+            let text = name.to_string_lossy();
+            console::note(&format!("skips transfer, \"{text}\" exists locally"));
+            return Ok(Ready::Skip(name.clone(), resume));
+        }
+    }
     let mut upload = None;
     if let Some(name) = &job.upload {
         // A conversation takes standard input as it comes, and every byte of a
@@ -413,42 +512,6 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
             asks: typed,
         });
     }
-    let mut resume = None;
-    let name = match job.output {
-        Some(Output::File(template)) => Some(job.name(template)).filter(|name| name != b"-"),
-        Some(Output::Remote) => Some(remote(opts, &job.url)),
-        None => None,
-    };
-    let own = job.output == Some(Output::Remote) && opts.has("remote-header-name");
-    let within = |name: Vec<u8>| within(opts, &name);
-    let name = name.map(within);
-    if let Some(name) = name.as_deref().filter(|_| opts.has("skip-existing")) {
-        if std::path::Path::new(name).exists() {
-            let name = name.to_string_lossy();
-            console::note(&format!("skips transfer, \"{name}\" exists locally"));
-            return Ok(None);
-        }
-    }
-    if let Some(value) = opts.get("continue-at") {
-        let length = || {
-            let meta = std::fs::metadata(name.as_ref()?).ok()?;
-            meta.is_file().then_some(meta.len())
-        };
-        resume = Some(match value {
-            b"-" if upload.is_some() => 0,
-            b"-" => length().unwrap_or(0),
-            _ => opts.number("continue-at").unwrap_or(0),
-        });
-        let posts = [
-            ("--data", opts.data.is_some() && !opts.has("get")),
-            ("--form", opts.has("form") || opts.has("form-string")),
-        ];
-        let posts = posts.iter().find(|(_, given)| *given);
-        if let Some((name, _)) = posts.filter(|_| resume > Some(0) && value != b"-") {
-            console::detail(&format!("cannot mix --continue-at with {name}"));
-            return Err((2, "Failed initialization"));
-        }
-    }
     let how = match resume {
         Some(offset) => How::Resume(offset),
         None if opts.lacks("clobber") => How::New { next: true },
@@ -468,7 +531,7 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
         && sink.exact
         && opts.has("include")
         && sink.name.as_ref().and_then(begins) == Some(true);
-    Ok(Some((upload, sink)))
+    Ok(Ready::Go(upload, sink))
 }
 /// Every end of a line as CR LF.
 pub(crate) fn lines(text: &[u8]) -> Vec<u8> {
@@ -484,7 +547,10 @@ pub(crate) fn lines(text: &[u8]) -> Vec<u8> {
 fn within(opts: &Options, name: &[u8]) -> OsString {
     let name = OsStr::from_bytes(name);
     match opts.get("output-dir") {
-        Some(dir) => PathBuf::from(OsStr::from_bytes(dir)).join(name).into(),
+        // A name that starts with a slash is below the directory too.
+        Some(dir) => [OsStr::from_bytes(dir), "/".as_ref(), name]
+            .into_iter()
+            .collect(),
         None => name.to_owned(),
     }
 }
@@ -622,6 +688,15 @@ fn retry_after(value: &[u8]) -> Option<u64> {
     let until = || u64::try_from(date::parse(value)? - now()).ok();
     seconds.or_else(until).filter(|n| *n > 0)
 }
+/// How long the header field is that gives a name to the file.
+fn offered_by(headers: &[u8]) -> usize {
+    let mut lines = headers.split_inclusive(|b| *b == b'\n');
+    let line = lines.find(|line| {
+        let name = split(line, b':').0;
+        name.eq_ignore_ascii_case(b"content-disposition")
+    });
+    line.map_or(0, <[u8]>::len)
+}
 fn check_range(reply: &Response, offset: u64) -> Result<()> {
     let mut fields = reply.headers(b"Content-Range");
     let (unit, span) = split(fields.next().ok_or(RANGE)?, b' ');
@@ -654,6 +729,8 @@ fn check_range(reply: &Response, offset: u64) -> Result<()> {
 /// One try of a transfer.
 pub(crate) struct Try<'a, 'o> {
     pub(crate) job: &'a Job,
+    /// The URL with all that the options add to it.
+    address: Result<&'a [u8]>,
     pub(crate) opts: &'a Options,
     pub(crate) shared: &'a Shared,
     pub(crate) pool: &'a mut Pool,
@@ -690,8 +767,7 @@ impl Try<'_, '_> {
         if self.sink.headed {
             return Err(HEADED);
         }
-        let through = address::gateway(opts, &self.job.url)?;
-        let text = through.as_deref().unwrap_or(&self.job.url);
+        let text = self.address?;
         let parts = Parts::read(Some(opts), text);
         if parts.scheme == b"file" {
             route::permitted(opts, "file", false)?;
@@ -702,16 +778,19 @@ impl Try<'_, '_> {
             let text = "URL rejected: Credentials was passed in the URL when prohibited";
             return Err((67, text));
         }
-        let (parts, mut url) = address::read(opts, text)?;
+        let (parts, url) = address::read(opts, text)?;
         let name = String::from_utf8_lossy(&parts.scheme);
         let known = address::known(name.as_bytes()).map_or("http", |(name, _)| name);
         route::permitted(opts, known, false)?;
-        self.query(&mut url)?;
         self.info.scheme = Some(known);
         self.info.effective = parts.whole(&url.target);
         self.info.url = Some(url.clone());
         self.begin();
         connect::announce(opts);
+        if known != "http" && known != "https" {
+            // A .netrc file that is not there counts before any connection.
+            self.login(&url)?;
+        }
         match known {
             "http" | "https" => self.http(&parts, url),
             _ => self.other(known, &url),
@@ -743,7 +822,14 @@ impl Try<'_, '_> {
         if !self.alone || !metered(self.job) {
             return;
         }
-        if let How::Resume(offset @ 1..) = self.sink.how {
+        let asks = self.put && self.opts.get("continue-at") == Some(b"-");
+        let place = match self.sink.how {
+            // The server knows the place.
+            How::Resume(_) if asks => Some("-1".to_string()),
+            How::Resume(offset @ 1..) => Some(offset.to_string()),
+            _ => None,
+        };
+        if let Some(offset) = place {
             let text = format!("** Resuming transfer from byte position {offset}\n");
             console::say(text.as_bytes());
         }
@@ -753,40 +839,6 @@ impl Try<'_, '_> {
             Look::Table
         });
     }
-    /// Add what -G, --url-query, and -T put into the URL.
-    fn query(&self, url: &mut Url) -> Result<()> {
-        let opts = self.opts;
-        let mut add = opts.query.clone();
-        if opts.has("get") {
-            add = opts.data.clone().or(add);
-        }
-        // -T to a URL that ends in a slash names the remote file after the
-        // local one, unless there is a query.
-        if let Some(name) = &self.job.upload {
-            let bare = !url.target.contains(&b'?');
-            if bare && url.path().ends_with(b"/") && !matches!(&name[..], b"-" | b".") {
-                let base = name.rsplit(|b| *b == b'/').next().unwrap_or(name);
-                url.target.extend(bu_http::url::encode(base));
-            }
-        }
-        let Some(mut add) = add.filter(|add| !add.is_empty()) else {
-            return Ok(());
-        };
-        if add.iter().any(|b| *b <= b' ' || *b == 127) {
-            return Err((3, "URL rejected: Malformed input to a URL function"));
-        }
-        if opts.has("get") {
-            lower_escapes(&mut add);
-        }
-        url.target.push(if url.target.contains(&b'?') {
-            b'&'
-        } else {
-            b'?'
-        });
-        url.target.extend(add);
-        Ok(())
-    }
-
     /// Whether --hsts turns a URL into one over HTTPS.
     fn secured(&self, url: &mut Url) -> bool {
         let strict = held(&self.shared.strict);
@@ -890,7 +942,11 @@ impl Try<'_, '_> {
             self.info.proxied = !path.proxies.is_empty();
             let mut place = Place::new(opts, &url, path, origin.allows(&url, false))?;
             // An HTTP/2 connection to the server itself goes on.
-            let settled = self.pool.0.iter().any(|line| !line.old() && line.place == place);
+            let settled = self
+                .pool
+                .0
+                .iter()
+                .any(|line| !line.old() && line.place == place);
             let old = opts.last(&["http1.0", "http1.1", "http2"]) == Some("http1.0");
             let turns = tls && opts.has("alt-svc") && !settled && !old;
             if turns && route::chosen(opts, &url)?.is_none() {
@@ -1091,7 +1147,7 @@ impl Try<'_, '_> {
             let follows = opts.has("location") || opts.has("location-trusted");
             let moved = matches!(status, 301 | 302 | 303 | 307 | 308);
             let location = reply.header(b"location").filter(|_| moved);
-            let next = location.map(|location| url.resolve(location));
+            let next = location.map(|location| url.resolve(&address::plain(location)));
             if let Some(Ok(next)) = next.as_ref().filter(|_| !follows) {
                 self.info.elsewhere = Some(shown(next));
             }
@@ -1251,7 +1307,21 @@ impl Try<'_, '_> {
             if status >= 400 && opts.has("fail") {
                 return http_error();
             }
-            if offset > 0 && !put && !head {
+            let begun = offset > 0 && !put && !head;
+            let offered = reply.disposition().filter(|_| self.sink.waits);
+            if begun && offered.is_some() {
+                // The first part is not in a file that only gets its name now.
+                return Err(output::refused(offered_by(&headers)));
+            }
+            if begun && status == 200 && reply.length() == Some(offset) {
+                // The server sends all of it again, and all of it is here.
+                trace::info("The entire document is already downloaded");
+                self.info.expected = None;
+                line.leave(false, self.pool);
+                self.sink.finish()?;
+                return Ok(());
+            }
+            if begun {
                 check_range(&reply, offset)?;
             }
             let most = opts.size("max-filesize");
@@ -1269,14 +1339,9 @@ impl Try<'_, '_> {
             // -J takes the name the server gives, but replaces no file for it.
             if self.sink.waits {
                 self.sink.waits = false;
-                if let Some(name) = reply.disposition() {
+                if let Some(name) = offered {
                     self.sink.rename(within(opts, &name));
-                    let line = headers.split_inclusive(|b| *b == b'\n').find(|line| {
-                        split(line, b':')
-                            .0
-                            .eq_ignore_ascii_case(b"content-disposition")
-                    });
-                    let opened = self.sink.open(line.map_or(0, <[u8]>::len));
+                    let opened = self.sink.open(offered_by(&headers));
                     opened.map_err(|_| self.sink.cause(FULL))?;
                 }
             }

@@ -7,19 +7,37 @@ const MISUSED: Error = (2, "option -F: is badly used here");
 
 /// How the bytes of a part go out.
 #[derive(Clone, Copy, PartialEq)]
-enum Coding {
+pub(crate) enum Coding {
     /// These two only name what the bytes are.
     Plain(&'static str),
     Base64,
     Quoted,
 }
+impl Coding {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Plain(name) => name,
+            Self::Base64 => "base64",
+            Self::Quoted => "quoted-printable",
+        }
+    }
+}
 #[derive(Default)]
-struct Part {
-    file: Option<Vec<u8>>,
-    kind: Option<Vec<u8>>,
-    headers: Vec<Vec<u8>>,
-    coding: Option<Coding>,
-    bytes: Vec<u8>,
+pub(crate) struct Part {
+    pub(crate) file: Option<Vec<u8>>,
+    pub(crate) kind: Option<Vec<u8>>,
+    pub(crate) headers: Vec<Vec<u8>>,
+    pub(crate) coding: Option<Coding>,
+    pub(crate) bytes: Vec<u8>,
+}
+/// What the name and the type of a file are if the user gives none.
+#[derive(Clone, Copy, PartialEq)]
+enum Usual {
+    Web,
+    /// Plain text is what a mail holds without a type.
+    Mail,
+    /// None, for what only tells the options.
+    Bare,
 }
 /// Parts under one roof: the form, or a "=(" inside it.
 struct Level {
@@ -97,7 +115,8 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
             continue;
         }
         let mut parts = if form {
-            parse(content, mail, &mut read)?
+            let usual = if mail { Usual::Mail } else { Usual::Web };
+            parse(content, usual, &mut read)?
         } else {
             vec![Part {
                 bytes: content.to_vec(),
@@ -242,9 +261,7 @@ fn write(out: &mut Vec<u8>, boundary: &[u8], head: &[u8], part: &Part, style: St
         // A mail can go through servers that take only ASCII otherwise.
         None if style.mail && text => Some("8bit"),
         None => None,
-        Some(Coding::Plain(name)) => Some(name),
-        Some(Coding::Base64) => Some("base64"),
-        Some(Coding::Quoted) => Some("quoted-printable"),
+        Some(coding) => Some(coding.name()),
     };
     if let Some(coding) = coding {
         out.extend(format!("Content-Transfer-Encoding: {coding}\r\n").bytes());
@@ -322,14 +339,70 @@ pub(crate) fn typed(raw: &[u8]) -> bool {
         Ok(Vec::new())
     };
     // `build` tells what is wrong with it.
-    let _ = parse(split(raw, b'=').1, false, &mut look);
+    let _ = parse(split(raw, b'=').1, Usual::Web, &mut look);
     typed
+}
+
+/// Where a part has its content. That of a file stands for it by the name of the file.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum From {
+    Text,
+    /// A file whose name the server gets.
+    File,
+    /// Only what is in a file.
+    Content,
+}
+/// One use of -F or --form-string.
+pub(crate) enum Piece {
+    /// A form inside the form begins, as with "=(". It has no content of its own.
+    Open(Part),
+    Close,
+    /// The parts of one name.
+    Parts(Vec<Part>, From),
+}
+/// What the options say about the form, each with the name of its part. What is wrong
+/// with them shows when the form is made.
+pub(crate) fn pieces(opts: &Options) -> Vec<(Vec<u8>, Piece)> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut read = |path: &[u8], header: bool| match header {
+        true => Ok(std::fs::read(std::ffi::OsStr::from_bytes(path)).unwrap_or_default()),
+        false => Ok(path.to_vec()),
+    };
+    let mut pieces = Vec::new();
+    for given in opts.uses(&["form", "form-string"]) {
+        let (name, content) = split(given.value.unwrap_or_default(), b'=');
+        let piece = if given.name == "form-string" {
+            let bytes = content.to_vec();
+            let part = Part {
+                bytes,
+                ..Part::default()
+            };
+            Piece::Parts(vec![part], From::Text)
+        } else if let Some(mut rest) = content.strip_prefix(b"(") {
+            let mut part = Part::default();
+            word(&mut rest, b";");
+            let _ = attributes(&mut rest, b";", &mut part, &mut read);
+            Piece::Open(part)
+        } else if name.is_empty() && content.starts_with(b")") {
+            Piece::Close
+        } else {
+            let parts = parse(content, Usual::Bare, &mut read).unwrap_or_default();
+            let from = match content.first() {
+                Some(b'@') => From::File,
+                Some(b'<') => From::Content,
+                _ => From::Text,
+            };
+            Piece::Parts(parts, from)
+        };
+        pieces.push((name.to_vec(), piece));
+    }
+    pieces
 }
 
 /// How to get the bytes of a file. The flag is for one with header fields.
 type Source<'a> = &'a mut dyn FnMut(&[u8], bool) -> Result<Vec<u8>>;
 /// What follows "NAME=": @FILES, <FILE, or the value itself.
-fn parse(content: &[u8], mail: bool, read: Source) -> Result<Vec<Part>> {
+fn parse(content: &[u8], usual: Usual, read: Source) -> Result<Vec<Part>> {
     if let Some(mut rest) = content.strip_prefix(b"@") {
         let mut parts = Vec::new();
         loop {
@@ -339,13 +412,20 @@ fn parse(content: &[u8], mail: bool, read: Source) -> Result<Vec<Part>> {
                 ..Part::default()
             };
             attributes(&mut rest, b";,", &mut part, read)?;
+            if usual == Usual::Bare && path != b"-" {
+                parts.push(part);
+                match rest.strip_prefix(b",") {
+                    Some(more) => rest = more,
+                    None => return Ok(parts),
+                }
+                continue;
+            }
             let base = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
             let name = part.file.get_or_insert_with(|| base.to_vec());
             if part.kind.is_none() && path != b"-" {
-                // Plain text is what a mail holds without a type.
                 let kind = guess(name).or_else(|| guess(&path));
                 let kind = kind.or(Some(b"application/octet-stream"));
-                let kind = kind.filter(|kind| !mail || *kind != b"text/plain");
+                let kind = kind.filter(|kind| usual != Usual::Mail || *kind != b"text/plain");
                 part.kind = kind.map(<[u8]>::to_vec);
             }
             parts.push(part);
@@ -491,15 +571,18 @@ fn values_and_attributes() {
         ("\"unclosed", "", "", "\"unclosed"),
         ("x;other=1", "", "", "x"),
     ] {
-        let part = &parse(content.as_bytes(), false, &mut |path, _| self::file(path)).unwrap()[0];
+        let part = &parse(content.as_bytes(), Usual::Web, &mut |path, _| {
+            self::file(path)
+        })
+        .unwrap()[0];
         assert_eq!(part.bytes, bytes.as_bytes(), "{content}");
         assert_eq!(part.kind.as_deref().unwrap_or_default(), kind.as_bytes());
         assert_eq!(part.file.as_deref().unwrap_or_default(), file.as_bytes());
     }
     assert!(
-        parse(b"x;headers=\"A: 1\r\nB: 2\"", false, &mut |path, _| file(
-            path
-        ))
+        parse(b"x;headers=\"A: 1\r\nB: 2\"", Usual::Web, &mut |path, _| {
+            file(path)
+        })
         .is_err()
     );
     let long = [b'a'; 80];

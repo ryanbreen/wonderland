@@ -982,6 +982,9 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     if let Some(address) = addresses.first() {
         this.info.remote = (address.ip().to_string().into(), address.port());
     }
+    let id = this.shared.connection();
+    this.info.connection = Some(id);
+    this.info.connects += 1;
     let origin = Origin::read(opts, false)?;
     let open = |address| {
         let socket = origin.packets(address)?;

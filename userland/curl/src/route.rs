@@ -168,7 +168,7 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
     };
     let secure = scheme.as_deref() == Some(b"https");
     let rest = mark.map_or(raw, |at| &raw[at + 3..]);
-    let proxy = Url::parse(&[b"http://", rest].concat());
+    let proxy = Url::parse(&address::plain(&[b"http://", rest].concat()));
     let proxy = proxy.map_err(|_| (5, "Could not resolve proxy: invalid name"))?;
     let after = proxy.authority.rsplit(|b| *b == b']').next();
     let port = if after.unwrap_or_default().contains(&b':') {
@@ -280,11 +280,11 @@ pub(crate) fn chosen(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, u16)>
 /// The protocols that a redirect can lead to without --proto-redir. Whoever
 /// writes one is not the user, and most of the others can tell a server on the
 /// network of the user to do something.
-const REDIRECTS: [&str; 4] = ["ftp", "ftps", "http", "https"];
+pub(crate) const REDIRECTS: [&str; 4] = ["ftp", "ftps", "http", "https"];
 
 /// The protocols that a list such as "=https" or "-all,http" leaves of those
 /// that are `allowed` without it.
-fn listed(list: &[u8], name: &str, mut allowed: bool) -> bool {
+pub(crate) fn listed(list: &[u8], name: &str, mut allowed: bool) -> bool {
     for entry in list.split(|b| *b == b',') {
         let entry = entry.trim_ascii();
         let (sign, word) = match entry.split_first() {

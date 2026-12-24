@@ -222,7 +222,8 @@ The suffixes k, m, and g stand for powers of 1024.
 .TP
 .B \-z, \-\-time-cond DATE|FILE
 Fetch only what changed after the date, or after the file did. With a dash in
-front, fetch only what did not. Dates are in GMT, as in "1 Jan 2026 12:00:00".
+front, fetch only what did not. With an equals sign in front, ask the server with a
+Last\-Modified field. A plus sign means nothing. Dates are in GMT, as in "1 Jan 2026 12:00:00".
 Otherwise write nothing, and leave the output file alone, but
 .B \-i
 and
@@ -935,6 +936,23 @@ No proxy can read these protocols, so an HTTP proxy makes a tunnel for them.
 and
 .B \-\-speed\-limit
 do nothing for telnet, as in the original.
+.SH HOSTS
+A host in a URL can have letters that are not ASCII, in UTF\-8 whatever the locale is, and DNS gets
+the name in its ASCII form (RFC 3492). The case of the letters does not count, but nothing composes
+them, so an accented letter has to be one character. Escapes such as %41 stand for their characters. An
+IPv4 address can have fewer than four numbers, which can be octal or hexadecimal, so 127.1 and
+0x7f000001 are 127.0.0.1. The request, a proxy, and
+.B \-w
+get the usual form.
+.SH FILES OF THIS COMPUTER
+.TP
+.B file:///PATH, file://localhost/PATH, file://127.0.0.1/PATH, file:/PATH
+Read a file, or write it with
+.BR \-T .
+Another host, a port, or a user in such a URL ends with status 3. A directory gives the names in
+it, except for those that start with a dot. The parts . and .. of the path go away first, unless
+.B \-\-path\-as\-is
+keeps them.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -955,28 +973,41 @@ With
 .BR \-O ,
 use the name that the server gives in Content-Disposition, without any
 directory. A file that already has that name stays, and the transfer fails.
-This does not combine with
-.BR \-C .
+This does not combine with \-C and a dash. With \-C and an offset, a server that gives a name ends
+the transfer with status 23.
 .TP
 .B \-\-output-dir DIR
 Put the files of
 .B \-o
 and
 .B \-O
-in DIR.
+in DIR, even one whose name starts with a slash.
 .TP
 .B \-R, \-\-remote-time
 Give the file the modification time that the server reports.
 .TP
 .B \-\-no\-clobber, \-\-skip\-existing
 Leave an existing file alone, and write to its name with .1 or the next free
-number after it, or do not fetch the URL at all.
+number after it, or do not fetch the URL at all. In the second case,
+.B \-w
+still writes its text.
 .TP
 .B \-\-remove\-on\-error
 Remove the output file when the transfer fails, if it is a regular file.
 .TP
 .B \-\-create\-file\-mode MODE
-Make files with these permissions, in octal (default 0644).
+Give a file that \-T makes at a file:// URL these permissions, in octal (default 0644), without
+those that the umask takes away. The files of \-o and \-O have the usual ones.
+.TP
+.B \-\-libcurl FILE
+Write a program in C to FILE that makes the same transfers with the library libcurl, or to standard
+output for a dash. It has a setting for each option, and the text of the original curl for the
+same command line, with three differences: the user agent names this curl, the lists of protocols
+hold those of this one, and a character that is not ASCII stands as %XX in a URL that the command adds something to. FILE also holds
+the passwords of the command line. With
+.B \-\-next
+there is one program for all, and the last of several such options counts. If FILE cannot be written, the command
+warns, and its status stays the same.
 .TP
 .B \-\-xattr
 Note the URL, the type, and the referring URL in extended attributes of the file.
@@ -991,7 +1022,8 @@ Skip OFFSET bytes of the source, and append the rest to the output. With a
 dash, resume a download from the length of the local file.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
-length as the local file succeeds without appending. With a dash, a local file
+length as the local file succeeds without appending, and so does a complete response of exactly
+OFFSET bytes. With a dash, a local file
 whose length changes before the data arrives ends the transfer with status 23.
 Servers of IMAP, POP3, SMTP, TFTP, DICT, and Gopher send all of the source again. The
 command leaves OFFSET bytes of that out, and ends with status 36 when there are not so
@@ -1234,7 +1266,7 @@ HTTP/3 and logins with Negotiate or Kerberos have no support. The options
 below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-http3, \-\-http3\-only, \-\-libcurl, \-\-negotiate
+.B \-\-http3, \-\-http3\-only, \-\-negotiate
 Unsupported.
 .TP
 .B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions

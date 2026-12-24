@@ -27,20 +27,25 @@ pub(crate) fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> 
     Ok(())
 }
 
-/// The time of -z: fetch what changed after it or, with `unmodified`, before.
+/// The time of -z: fetch what changed after it or, with a "-", before.
 #[derive(Clone, Copy)]
 pub(crate) struct Since {
-    at: i64,
-    unmodified: bool,
+    pub(crate) at: i64,
+    pub(crate) unmodified: bool,
+    /// The field that tells the server.
+    pub(crate) field: &'static str,
 }
 impl Since {
     /// A date in UTC, or else a file whose time counts.
     pub(crate) fn read(opts: &Options) -> Option<Self> {
         let text = opts.get("time-cond")?;
-        let (text, unmodified) = match text.strip_prefix(b"-") {
-            Some(text) => (text, true),
-            None => (text, false),
+        let (field, text) = match text.split_first() {
+            Some((b'-', text)) => ("If-Unmodified-Since", text),
+            Some((b'=', text)) => ("Last-Modified", text),
+            Some((b'+', text)) => ("If-Modified-Since", text),
+            _ => ("If-Modified-Since", text),
         };
+        let unmodified = field == "If-Unmodified-Since";
         let midnight = || date::parse(&[text, b" 00:00"].concat());
         let seconds = |time: SystemTime| {
             let after = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
@@ -61,7 +66,11 @@ impl Since {
                 "Disabling time condition. See curl_getdate(3) for valid date syntax.",
             );
         }
-        at.map(|at| Self { at, unmodified })
+        at.map(|at| Self {
+            at,
+            unmodified,
+            field,
+        })
     }
     /// Whether the reply has nothing that the user wants. A server that
     /// checks If-Unmodified-Since itself answers 412.
@@ -325,11 +334,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Cookie", &cookies)?
     }
     if let Some(since) = ask.since {
-        let name: &[u8] = if since.unmodified {
-            b"If-Unmodified-Since"
-        } else {
-            b"If-Modified-Since"
-        };
+        let name = since.field.as_bytes();
         own(&mut buf, name, date::format(since.at).as_bytes())?
     }
     let kind = body.and_then(|body| body.kind.as_deref());

@@ -4,6 +4,7 @@ use super::*;
 use crate::ahead::{self, Ahead};
 use crate::doh;
 use crate::door::{self, Door, Handshake};
+use crate::idn;
 use crate::origin::{self, Origin};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
@@ -497,6 +498,19 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
         if !matches!(known, Some(Ok(_))) || !removes && list.is_empty() {
             return Err(wrong());
         }
+        // A wrong address counts, whoever it is for.
+        let address = |text: &[u8]| {
+            let bare = text.strip_prefix(b"[").and_then(|t| t.strip_suffix(b"]"));
+            let ip = bu_inet::parse_ip(bare.unwrap_or(text)).ok_or_else(wrong)?;
+            Ok(SocketAddr::new(ip, port))
+        };
+        let list = match removes {
+            true => Vec::new(),
+            false => list
+                .split(|b| *b == b',')
+                .map(address)
+                .collect::<Result<_>>()?,
+        };
         let found = if host.eq_ignore_ascii_case(name) {
             &mut own
         } else if host == b"*" {
@@ -507,15 +521,7 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
         if number != port.to_string().as_bytes() {
             continue;
         }
-        found.clear();
-        if removes {
-            continue;
-        }
-        for text in list.split(|b| *b == b',') {
-            let bare = text.strip_prefix(b"[").and_then(|t| t.strip_suffix(b"]"));
-            let ip = bu_inet::parse_ip(bare.unwrap_or(text)).ok_or_else(wrong)?;
-            found.push(SocketAddr::new(ip, port));
-        }
+        *found = list;
     }
     Ok(if own.is_empty() { any } else { own })
 }
@@ -1009,21 +1015,23 @@ pub(crate) fn reach(
     }
     // The name as the user wrote it, for messages.
     let typed = crate::address::Parts::read(Some(opts), &info.effective).host;
-    let host = if typed.eq_ignore_ascii_case(&host) {
-        typed
+    let (host, typed) = if typed.eq_ignore_ascii_case(&host) {
+        (typed.clone(), typed)
+    } else if idn::ascii(&typed).as_ref() == Some(&host) {
+        (host, typed)
     } else {
-        host
+        (host.clone(), host)
     };
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
         let waits = ["ftp", "imap", "pop3", "smtp", "telnet"];
         let leads = !info.scheme.is_some_and(|name| waits.contains(&name));
-        let stream = open(opts, shared, server, leads, unknown(&host), end, info)?;
+        let stream = open(opts, shared, server, leads, unknown(&typed), end, info)?;
         info.connects += 1;
         return Ok(Reached {
             wire: Box::new(stream.clone()),
             connection: stream,
-            name: host,
+            name: typed,
             two: false,
             bound: false,
         });

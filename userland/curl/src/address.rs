@@ -1,7 +1,10 @@
 //! The URLs that the user gives: their parts as typed, and what is wrong with
 //! them.
-use super::{message, split, Error, Options, Result};
+use super::{idn, message, split, Error, Options, Result};
 use bu_http::url::{Scheme, Url};
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+const HOST: Error = (3, "URL rejected: Bad hostname");
 
 /// What this curl transfers with, and the port of each. IPFS goes through a
 /// gateway over HTTP.
@@ -61,6 +64,10 @@ fn scheme(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     if !rest.starts_with(least) {
         return None;
     }
+    // A file needs no place, which would come after two slashes.
+    if name == b"file" && !rest.starts_with(b"//") {
+        return Some((name, rest));
+    }
     // Browsers take one slash or three for two, and so does the reference.
     let most = if name == b"file" { 2 } else { 3 };
     for _ in 0..most {
@@ -111,6 +118,25 @@ impl Parts {
         };
         parts
     }
+    /// Check the place, and give the host the form that counts.
+    pub(crate) fn check(&mut self) -> Result<()> {
+        if self.host.is_empty() {
+            return Err((3, "URL rejected: No host part in the URL"));
+        }
+        if self.port.as_ref().is_some_and(|port| !port.is_empty()) && self.number().is_none() {
+            let text = "URL rejected: Port number was not a decimal number between 0 and 65535";
+            return Err((3, text));
+        }
+        if self
+            .login
+            .as_ref()
+            .is_some_and(|login| login.contains(&b'@'))
+        {
+            return Err(HOST);
+        }
+        self.host = named(&self.host).ok_or(HOST)?;
+        Ok(())
+    }
     /// The port of the URL or of its scheme.
     pub(crate) fn number(&self) -> Option<u16> {
         match &self.port {
@@ -127,7 +153,10 @@ impl Parts {
             out.extend(login);
             out.push(b'@');
         }
-        out.extend(&self.host);
+        match (&self.zone, self.host.strip_suffix(b"]")) {
+            (Some(zone), Some(open)) => out.extend([open, b"%25", zone, b"]"].concat()),
+            _ => out.extend(&self.host),
+        }
         if self.port.as_ref().is_some_and(|port| !port.is_empty()) {
             out.extend(format!(":{}", self.number().unwrap_or(0)).bytes());
         }
@@ -144,32 +173,77 @@ fn starts(text: &[u8], start: &[u8]) -> bool {
         .is_some_and(|text| text.eq_ignore_ascii_case(start))
 }
 
+/// A host as it counts and as messages show it: without escapes, and with an address in
+/// its usual form.
+fn named(host: &[u8]) -> Option<Vec<u8>> {
+    let shorter = |text: String| Some(text.into_bytes()).filter(|text| text.len() < host.len());
+    if let Some(inner) = host.strip_prefix(b"[").and_then(|n| n.strip_suffix(b"]")) {
+        let address: Ipv6Addr = std::str::from_utf8(inner).ok()?.parse().ok()?;
+        return shorter(format!("[{address}]")).or_else(|| Some(host.to_vec()));
+    }
+    let escapes = host.iter().filter(|b| **b == b'%').count();
+    let whole = |w: &&[u8]| w[0] == b'%' && w[1..].iter().all(u8::is_ascii_hexdigit);
+    if host.windows(3).filter(whole).count() != escapes {
+        return None;
+    }
+    let name = bu_http::url::decode(host);
+    let bad = |b: &u8| b.is_ascii_control() || b" /:#?!@{}[]\\$'\"^`*<>=;,+&()%".contains(b);
+    if name.iter().any(bad) {
+        return None;
+    }
+    Some(address(&name).map_or(name, |ip| ip.to_string().into()))
+}
+/// A host as DNS has it.
+pub(crate) fn spelled(host: &[u8]) -> Option<Vec<u8>> {
+    idn::ascii(&named(host)?)
+}
+/// An IPv4 address of one to four numbers, each of which can be octal or hexadecimal, as
+/// inet_aton(3) reads it. The last number has all the bytes that are left.
+fn address(name: &[u8]) -> Option<Ipv4Addr> {
+    let number = |text: &str| match text.strip_prefix("0x").or(text.strip_prefix("0X")) {
+        Some(digits) => u32::from_str_radix(digits, 16).ok(),
+        None if text.len() > 1 && text.starts_with('0') => u32::from_str_radix(text, 8).ok(),
+        None => text.parse().ok(),
+    };
+    let parts = std::str::from_utf8(name).ok()?.split('.').map(number);
+    let mut parts = parts.collect::<Option<Vec<u32>>>()?;
+    let last = parts.pop().filter(|_| parts.len() < 4)?;
+    let left = 32 - 8 * parts.len() as u32;
+    if parts.iter().any(|part| *part > 255) || u64::from(last) >> left != 0 {
+        return None;
+    }
+    let first = (0..).zip(&parts).map(|(at, part)| part << (24 - 8 * at));
+    Some(first.fold(last, |all, part| all | part).into())
+}
+/// The reference of a redirect, with the name of its host as DNS has it.
+pub(crate) fn plain(text: &[u8]) -> Vec<u8> {
+    let mut parts = Parts::read(None, text);
+    let host = spelled(&parts.host);
+    match host.filter(|host| absolute(text).is_some() && *host != parts.host) {
+        Some(host) => {
+            parts.host = host;
+            let query = parts.query.as_ref();
+            let query = query.map_or(Vec::new(), |query| [b"?", &query[..]].concat());
+            parts.whole(&[&parts.path[..], &query].concat())
+        }
+        None => text.to_vec(),
+    }
+}
+
 /// Check a URL and read it.
 pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     const MALFORMED: Error = (3, "URL rejected: Malformed input to a URL function");
-    const HOST: Error = (3, "URL rejected: Bad hostname");
+    const LETTERS: Error = (3, "URL using bad/illegal format or missing URL");
     if text.iter().any(|b| *b <= b' ' || *b == 127) {
         return Err(MALFORMED);
     }
-    let parts = Parts::read(Some(opts), text);
+    let mut parts = Parts::read(Some(opts), text);
     let name = String::from_utf8_lossy(&parts.scheme);
     if known(&parts.scheme).is_none() {
         return Err(message(1, format!("Protocol \"{name}\" not supported")));
     }
-    if parts.host.is_empty() {
-        return Err((3, "URL rejected: No host part in the URL"));
-    }
-    if parts.port.as_ref().is_some_and(|port| !port.is_empty()) && parts.number().is_none() {
-        let text = "URL rejected: Port number was not a decimal number between 0 and 65535";
-        return Err((3, text));
-    }
-    if parts
-        .login
-        .as_ref()
-        .is_some_and(|login| login.contains(&b'@'))
-    {
-        return Err(HOST);
-    }
+    parts.check()?;
+    let place = idn::ascii(&parts.host).ok_or(LETTERS)?;
     let path = if parts.path.is_empty() {
         &b"/"[..]
     } else {
@@ -178,9 +252,9 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     let query = parts.query.as_ref();
     let query = query.map_or(Vec::new(), |query| [b"?", &query[..]].concat());
     let zone = parts.zone.as_ref();
-    let host = match (zone, parts.host.strip_suffix(b"]")) {
+    let host = match (zone, place.strip_suffix(b"]")) {
         (Some(zone), Some(open)) => [open, b"%25", zone, b"]"].concat(),
-        _ => parts.host.clone(),
+        _ => place,
     };
     let port = parts.port.as_ref().filter(|port| !port.is_empty());
     let port = port.map_or(String::new(), |_| {
@@ -199,6 +273,61 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     url.login = parts.login.clone();
     url.port = parts.number().unwrap_or(url.port);
     Ok((parts, url))
+}
+
+/// The URL of a transfer, with what an IPFS gateway, -T, -G, and --url-query make of
+/// it. One that they leave alone stays as typed.
+pub(crate) fn complete(opts: &Options, text: &[u8], upload: Option<&[u8]>) -> Result<Vec<u8>> {
+    let through = gateway(opts, text)?;
+    let text = through.as_deref().unwrap_or(text);
+    let get = opts.has("get");
+    let add = opts.data.as_ref().filter(|_| get).or(opts.query.as_ref());
+    let named = upload.filter(|name| !matches!(*name, b"-" | b"."));
+    let mut parts = Parts::read(Some(opts), text);
+    parts.query = parts.query.filter(|query| !query.is_empty());
+    let named = named.filter(|_| {
+        let path = &parts.path;
+        parts.query.is_none() && (path.is_empty() || path.ends_with(b"/"))
+    });
+    if add.is_none() && named.is_none() {
+        return Ok(text.to_vec());
+    }
+    let mut target = match &parts.scheme[..] {
+        b"file" => local(opts, &mut parts)?,
+        _ => read(opts, text)?.1.target,
+    };
+    if parts.query.is_none() {
+        target = split(&target, b'?').0.to_vec();
+        // -T to a URL that ends in a slash names the remote file after the local one,
+        // unless there is a query.
+        if let Some(name) = named.filter(|_| target.ends_with(b"/")) {
+            let base = name.rsplit(|b| *b == b'/').next().unwrap_or(name);
+            target.extend(bu_http::url::encode(base));
+        }
+    }
+    if let Some(add) = add.filter(|add| !add.is_empty()) {
+        target.push(if parts.query.is_some() { b'&' } else { b'?' });
+        let mut add = add.clone();
+        if get {
+            super::transfer::lower_escapes(&mut add);
+        }
+        target.extend(add);
+    }
+    Ok(parts.whole(&target))
+}
+
+/// The path and the query of a URL of a file, which is on this computer and so needs no
+/// other part.
+pub(crate) fn local(opts: &Options, parts: &mut Parts) -> Result<Vec<u8>> {
+    let host = std::mem::take(&mut parts.host).to_ascii_lowercase();
+    let more = parts.login.is_some() || parts.port.is_some() || parts.path.is_empty();
+    if more || !matches!(&host[..], b"" | b"localhost" | b"127.0.0.1") {
+        return Err((3, "URL rejected: Bad file:// URL"));
+    }
+    let query = parts.query.as_ref();
+    let query = query.map_or(Vec::new(), |query| [b"?", &query[..]].concat());
+    let text = [b"http://h", &parts.path[..], &query].concat();
+    Ok(read(opts, &text)?.1.target)
 }
 
 /// The scheme of a reference that names one.
@@ -258,6 +387,40 @@ pub(crate) fn gateway(opts: &Options, text: &[u8]) -> Result<Option<Vec<u8>>> {
     Ok(Some([base, b"/", kind, b"/", rest].concat()))
 }
 
+#[test]
+fn hosts() {
+    let form = |text: &str| {
+        let host = named(text.as_bytes())?;
+        Some(String::from_utf8(host).unwrap())
+    };
+    for (text, want) in [
+        ("H.test", "H.test"),
+        ("h%41%2dx", "hA-x"),
+        ("127.1", "127.0.0.1"),
+        ("0x7f.0.0.1", "127.0.0.1"),
+        ("%32130706433", "127.0.0.1"),
+        ("0177.0.258", "127.0.1.2"),
+        ("256.1.1.1", "256.1.1.1"),
+        ("08.1.1.1", "08.1.1.1"),
+        ("1.2.3.4.5", "1.2.3.4.5"),
+        ("4294967296", "4294967296"),
+        ("127.0.0.1.", "127.0.0.1."),
+        ("[0:0::1]", "[::1]"),
+        ("[FE80::1]", "[FE80::1]"),
+    ] {
+        assert_eq!(form(text).as_deref(), Some(want), "{text}");
+    }
+    for text in [
+        "h%4", "h%", "h%00", "h%2fx", "h%40x", "h%25x", "h;x", "[::1::]", "[h]",
+    ] {
+        assert_eq!(form(text), None, "{text}");
+    }
+    let next = |text: &str| String::from_utf8(plain(text.as_bytes())).unwrap();
+    let wide = "http://a@b\u{fc}cher.test:81/x?y#z";
+    assert_eq!(next(wide), "http://a@xn--bcher-kva.test:81/x?y#z");
+    assert_eq!(next("/b\u{fc}/x"), "/b\u{fc}/x");
+    assert_eq!(next("http://h.test/%41?"), "http://h.test/%41?");
+}
 #[test]
 fn pieces() {
     let shown = |text: &str| {

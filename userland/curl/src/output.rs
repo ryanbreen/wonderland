@@ -226,7 +226,7 @@ impl<'a> Sink<'a> {
         self.failed.take().unwrap_or(other)
     }
 }
-fn refused(bytes: usize) -> Error {
+pub(crate) fn refused(bytes: usize) -> Error {
     let text = format!("client returned ERROR on write of {bytes} bytes");
     super::message(23, text)
 }

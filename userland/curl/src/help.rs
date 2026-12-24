@@ -27,6 +27,7 @@ Output
  -v, --trace FILE, --trace-ascii FILE
                  show what goes on, with every byte in FILE
  -w FORMAT       print transfer information such as %{http_code}
+ --libcurl FILE  write a C program that does the same as this command
 Requests
  -L, -f          follow redirects or fail on HTTP errors
  -I, -i, -D FILE request headers only, include headers, or save them

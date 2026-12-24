@@ -27,6 +27,7 @@ mod pop3;
 mod report;
 mod request;
 mod route;
+mod sample;
 mod sasl;
 mod services;
 mod shown;

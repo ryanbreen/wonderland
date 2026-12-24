@@ -108,7 +108,11 @@ impl Plan {
         // Whatever is wrong with the form shows before the first transfer.
         let forms = Forms::default();
         let first = urls.first().map_or(&b""[..], |url| url.text);
-        let form = forms.get(&opts, first).map_err(tell)?.is_some();
+        let form = match forms.get(&opts, first) {
+            // The transfer itself says that a file is not there.
+            Err(transfer::UNREAD) => true,
+            form => form.map_err(tell)?.is_some(),
+        };
         if conflict(&opts, !uploads.is_empty(), form) {
             return Err(2);
         }
@@ -125,8 +129,10 @@ impl Plan {
         if outputs.len().max(uploads.len()) > urls.len() {
             console::warn("Got more output options than URLs");
         }
-        if opts.has("remote-header-name") && opts.has("continue-at") {
-            console::detail("--continue-at and --remote-header-name cannot be combined");
+        if opts.has("remote-header-name") && opts.get("continue-at") == Some(b"-") {
+            // This shows even with -s.
+            console::say(b"curl: --continue-at and --remote-header-name cannot be combined\n");
+            console::hint();
             return Err(2);
         }
         login::complete(&mut opts).map_err(tell)?;
@@ -281,6 +287,15 @@ impl Jobs<'_> {
 /// Make the transfers. The result is the exit status.
 pub(crate) fn run(operations: Vec<Operation>) -> u8 {
     let shared = Shared::default();
+    let first = operations.first();
+    let program = first.and_then(|operation| operation.opts.get("libcurl"));
+    let code = all(operations, &shared);
+    if let Some(name) = program {
+        shared.sample.save(name);
+    }
+    code
+}
+fn all(operations: Vec<Operation>, shared: &Shared) -> u8 {
     let opts = operations.first().map(|operation| &operation.opts);
     let has = |name| opts.is_some_and(|opts| opts.has(name));
     let early = has("fail-early");
@@ -289,7 +304,7 @@ pub(crate) fn run(operations: Vec<Operation>) -> u8 {
     let most = most.filter(|n| *n > 0).map_or(50, |n| n.min(300) as usize);
     let wait = opts.and_then(|opts| super::rate(opts.get("rate")?).ok());
     let mut jobs = Jobs {
-        shared: &shared,
+        shared,
         operations: operations.into_iter(),
         now: None,
         plans: Vec::new(),
