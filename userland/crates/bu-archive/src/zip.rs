@@ -58,6 +58,24 @@ impl Member {
         zone.parse(&date, Timestamp::new(0, 0).ok()?).ok()
     }
 
+    /// The permissions to give the file, and whether the umask limits them.
+    fn permissions(&self) -> (u32, bool) {
+        // APPNOTE §4.4.2 and §4.4.15. These hosts have Unix permissions in the
+        // high half of the attributes. An MS-DOS host has them if the owner's bits
+        // agree with its own attributes. Captures of each host fix the list.
+        let high = self.external >> 16;
+        let writable = self.external & 1 == 0;
+        let directory = self.kind == DIR;
+        let owner = 0o400 | u32::from(writable) << 7 | u32::from(directory) << 6;
+        match self.creator >> 8 {
+            2 | 3 | 5 | 12 | 13 | 16 | 17 | 18 | 30 => return (high, false),
+            0 if high & 0o700 == owner => return (high, false),
+            _ => (),
+        }
+        let all = if directory { 0o777 } else { 0o666 };
+        (if writable { all } else { all & 0o555 }, true)
+    }
+
     fn destination(&self, junk: bool) -> Result<Vec<u8>> {
         // APPNOTE §4.4.17 uses forward slashes. Refuse rooted names even
         // with -j, and check parents before dropping directory components.
@@ -339,9 +357,28 @@ impl Options {
         let mut dest = extract::zip::Destination::new(&self.dir, self.replace)?;
         // Defer symbolic links until the second pass. Chmod directories only
         // after their last child, so a read-only directory can have files.
+        let loud = self.quiet == 0;
         for symlinks in [false, true] {
+            if symlinks && loud && !links.is_empty() {
+                writeln!(out, "finishing deferred symbolic links:")?;
+            }
             for (name, e) in &selected {
-                if (e.kind == SYM) != symlinks {
+                if e.kind == SYM {
+                    if !symlinks && !loud {
+                        continue;
+                    }
+                    let mut target = Vec::new();
+                    e.decode(r, &mut target, work, password)?;
+                    if symlinks {
+                        let time = e.timestamp(zone).map(Timestamp::seconds);
+                        dest.add(name, SYM, (0, false), time, |w| w.write_all(&target))?;
+                    }
+                    if loud {
+                        self.report(out, name, e, Some((&target, symlinks)))?;
+                    }
+                    continue;
+                }
+                if symlinks {
                     continue;
                 }
                 if name.is_empty() {
@@ -349,18 +386,25 @@ impl Options {
                     continue;
                 }
                 let time = e.timestamp(zone).map(Timestamp::seconds);
-                dest.add(name, e.kind, e.mode, time, |w| {
+                let new = dest.add(name, e.kind, e.permissions(), time, |w| {
                     e.decode(r, w, work, password)
                 })?;
-                if self.quiet == 0 {
-                    self.report(out, name, e)?;
+                if loud && new {
+                    self.report(out, name, e, None)?;
                 }
             }
         }
         dest.finish()
     }
 
-    fn report(&self, out: &mut impl Write, name: &[u8], e: &Member) -> Result<()> {
+    /// Name one member. A symbolic link has its target, and whether it is made now.
+    fn report(
+        &self,
+        out: &mut impl Write,
+        name: &[u8],
+        e: &Member,
+        link: Option<(&[u8], bool)>,
+    ) -> Result<()> {
         let action = match (e.kind, e.method) {
             (DIR, _) => "creating",
             (SYM, _) => "linking",
@@ -369,8 +413,12 @@ impl Options {
             (_, 12) => "bunzip2",
             _ => "unpacking",
         };
-        write!(out, " {action:>10}: ")?;
-        let name = shown(name, io::stdout().is_terminal());
+        match link {
+            Some((_, true)) => write!(out, "  ")?,
+            _ => write!(out, " {action:>10}: ")?,
+        }
+        let terminal = io::stdout().is_terminal();
+        let name = shown(name, terminal);
         let mut len = name.len();
         if !self.dir.is_empty() {
             out.write_all(&self.dir)?;
@@ -384,7 +432,17 @@ impl Options {
         if e.kind == DIR {
             out.write_all(b"/")?;
         } else {
-            write!(out, "{:width$}", "", width = 24usize.saturating_sub(len))?;
+            // At least 22 columns, and then two spaces, whatever follows.
+            write!(out, "{:width$}", "", width = 22usize.saturating_sub(len))?;
+            match link {
+                Some((_, true)) => out.write_all(b" -> ")?,
+                Some((_, false)) => out.write_all(b"  -> ")?,
+                None => out.write_all(b"  ")?,
+            }
+        }
+        if let Some((target, made)) = link {
+            out.write_all(&shown(target, terminal))?;
+            out.write_all(if made { b"" } else { b" " })?;
         }
         writeln!(out)
     }
