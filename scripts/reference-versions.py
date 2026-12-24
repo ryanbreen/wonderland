@@ -1,28 +1,46 @@
 #!/usr/bin/env python3
 """Write docs/compatibility.tsv and docs/compatibility.md: the exact version of the original
-that each command is compared with.
+that each command is compared with, beside the version in Debian stable, which is the goal.
 
-    python3 scripts/reference-versions.py
+    python3 scripts/reference-versions.py          # write the two documents
+    python3 scripts/reference-versions.py stable   # read Debian stable's versions again first
 
 The versions come from the records that captures keep (userland/COMMAND/suite/golden/ORACLE),
 and the names from bu's command table. scripts/reference-projects.tsv holds what those cannot
 say. A package that it does not name stops the script, which then says what to add.
+scripts/debian-stable.tsv holds Debian stable's versions. `stable` rewrites it from Debian's
+package index, read in the Debian image that tools/bcapture/linux.Dockerfile pins, so it
+needs Docker and the network.
 docs/compatibility.md describes the table's columns.
 """
 
 import json
 import re
+import subprocess
 import sys
 import textwrap
 import tomllib
 from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 USERLAND = ROOT / "userland"
 HAND = ROOT / "scripts/reference-projects.tsv"
+STABLE = ROOT / "scripts/debian-stable.tsv"
 COLUMNS = ("program", "project", "version", "package", "cases", "announced", "option_list",
-           "own_cases", "systems")
+           "own_cases", "systems", "stable_version", "stable_package", "standing")
+NONE = ("none", "none", "none")
+# The release, the packages, and the files in the directories of commands, from Debian's index.
+INDEX = r"""set -e
+{ apt-get update && apt-get install -y --no-install-recommends apt-file && apt-file update; } >&2
+cd /var/lib/apt/lists
+sed -n 's/^\(Version\|Codename\): //p' *_debian_dists_stable_InRelease
+echo ==
+apt-cache dumpavail | grep -E '^(Package|Source|Version): |^$'
+echo ==
+/usr/lib/apt/apt-helper cat-file *Contents* | grep -E '^(usr/)?s?bin/'
+"""
 HOMEBREW = "unknown (Homebrew)"
 SYSTEMS = {"freebsd": "FreeBSD", "linux": "Linux", "macos": "macOS", "x86_64": "x86-64"}
 MANUAL = re.compile(r"manpages\.debian\.org/\w+/([^/\s]+)/([^/\s]+?)\.\d\w*\.")
@@ -35,7 +53,9 @@ def hand_kept():
         if not line or line.startswith("#"):
             continue
         kind, name, *rest = line.split("\t")
-        if kind == "image":
+        if kind == "absent":
+            kept[kind].update(dict.fromkeys(name.split(), rest[0]))
+        elif kind == "image":
             for command in rest[0].split():
                 kept[kind][name, command] = rest[1]
         elif kind == "project":
@@ -74,6 +94,96 @@ def upstream(package):
     return name, re.sub(r"\+(?:dfsg|ds|deb)[\du]*$", "", version)
 
 
+def read_stable(names, kept):
+    """Write scripts/debian-stable.tsv: the packages of Debian stable that are built from the
+    source of a project's packages, where the hand-kept file names the package, or it has one of
+    our commands."""
+    dockerfile = (ROOT / "tools/bcapture/linux.Dockerfile").read_text(encoding="utf-8")
+    image = re.search(r"^FROM (debian:stable-slim@sha256:\w+)$", dockerfile, re.M)[1]
+    index = subprocess.run(["docker", "run", "--rm", "--platform", "linux/arm64", image, "sh", "-c",
+                            INDEX], check=True, stdout=subprocess.PIPE, text=True).stdout
+    release, stanzas, files = index.split("==\n")
+    packages, sources, owners, commands = {}, {}, defaultdict(set), defaultdict(list)
+    for stanza in stanzas.split("\n\n"):
+        if fields := dict(line.split(": ", 1) for line in stanza.splitlines()):
+            source = fields.get("Source", fields["Package"]).split()[0]
+            packages[fields["Package"]] = fields["Version"], source
+    # A package that two projects list, such as login, is the first one's: Debian 13's.
+    listed = {}
+    for package, project in kept["package"].items():
+        listed.setdefault(package.split("+")[0], project)
+    for package in listed.keys() & packages.keys():
+        sources[packages[package][1]] = listed[package]
+    for line in files.splitlines():
+        path, places = line.rsplit(None, 1)
+        owners[path.rsplit("/", 1)[1]].update(place.rsplit("/", 1)[1] for place in places.split(","))
+    for name, _ in names:
+        # A command that Debian's alternatives choose is there under a longer name: which.gnu.
+        for package in owners.get(name) or [package for path in owners if path.startswith(name + ".")
+                                            for package in owners[path]]:
+            commands[package].append(name)
+    lines = ["# Debian stable's packages, written by `python3 scripts/reference-versions.py stable`.",
+             "# release, its version, its codename, and the day that its package index was read",
+             "# package, its project, its name, its version, and which of our commands it has",
+             "\t".join(["release", *release.split(), date.today().isoformat()])]
+    for package, (version, source) in sorted(packages.items()):
+        if source in sources and (package in listed or commands[package]):
+            lines.append("\t".join(["package", sources[source], package, version,
+                                    " ".join(dict.fromkeys(commands[package]))]))
+    STABLE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def stable_packages():
+    """(release, rows): a (project, upstream version, exact package) row, as reference() gives,
+    by (command, project), and by the package's name."""
+    release, rows = [], {}
+    for line in STABLE.read_text(encoding="utf-8").splitlines():
+        kind, *fields = line.split("\t")
+        if kind == "release":
+            release = fields
+        elif kind == "package":
+            project, name, version, commands = fields
+            package = f"{name} {version}"
+            row = project, upstream(package)[1], package
+            rows[upstream(package)[0]] = row
+            for command in commands.split():
+                rows.setdefault((command, project), row)
+    return release, rows
+
+
+def in_stable(name, seen, kept, stable):
+    """The row of the Debian stable package that has the original of a command, or None. The
+    index does not show links that a package makes when it is installed, such as vi, or our
+    second spellings. Those count as in a package that their records name, if stable has it, so
+    a command that such a package lacks needs an absent line in the hand-kept file."""
+    for project, _, _ in seen:
+        if row := stable.get((name, project)):
+            return row
+    if name in kept["absent"]:
+        return None
+    return next((stable[package] for row in seen if row != NONE
+                 for package in upstream(row[2])[:1] if package in stable), None)
+
+
+def beside(row, goal, stable):
+    """Debian stable's version of the original that a row names, or "no package"."""
+    if goal and goal[0] == row[0]:
+        return goal[1]
+    package = upstream(row[2])[0]
+    return stable[package][1] if goal and package in stable else "no package"
+
+
+def standing(name, tally, goal, kept, stable):
+    """How a command stands against the goal: the last column of compatibility.tsv."""
+    if kept["program"].get(name) == "none":
+        return "own"
+    if not tally:
+        return "not compared"
+    if not goal:
+        return "no package"
+    return "same" if all(beside(row, goal, stable) == row[1] for row in tally) else "other"
+
+
 def reference(line, kept):
     """(project, upstream version, exact package) that an ORACLE row names, or None."""
     fields = line.split("\t")
@@ -101,14 +211,17 @@ def reference(line, kept):
 
 
 def records(path, kept, own=()):
-    """How many rows of an ORACLE file name each reference, and the same for the rows of the
-    cases in own, whose expected output that reference did not give."""
+    """How many rows of an ORACLE file name each reference, and the cases of the other rows:
+    those in own, whose expected output that reference did not give, and those that name none."""
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    given, not_given, left = Counter(), Counter(), set(own)
+    given, not_given, left = Counter(), defaultdict(list), set(own)
     for line in lines:
-        if line.strip() and not line.startswith("#") and (row := reference(line, kept)):
-            case = line.split("\t")[0]
-            (not_given if case in own else given)[row] += 1
+        if line.strip() and not line.startswith("#"):
+            case, row = line.split("\t")[0], reference(line, kept)
+            if row and case not in own:
+                given[row] += 1
+            else:
+                not_given[row or NONE].append(case)
             if "manual:" in line:
                 left.discard(case)
     if left:
@@ -177,7 +290,7 @@ def para(text):
                            break_on_hyphens=False), ""]
 
 
-def document(names, tallies, own, systems, options, kept):
+def document(names, tallies, own, systems, options, goals, standings, release, stable, kept):
     """docs/compatibility.md."""
     projects = kept["project"]
     order = {project: index for index, project in enumerate(projects)}
@@ -187,51 +300,78 @@ def document(names, tallies, own, systems, options, kept):
     groups = defaultdict(lambda: {"names": [], "packages": set(), "cases": {}})
     for name, directory in original:
         for (project, version, package), count in tallies[directory].items():
-            group = groups[project, version]
+            group = groups[project, version, beside((project, version, package), goals[name], stable)]
             group["names"].append(name)
             group["packages"].add(package)
             group["cases"][directory, package] = count
     directories = dict.fromkeys(directory for _, directory in names)
-    several = [(name, directory) for name, directory in original
-               if len({row[:2] for row in tallies[directory]}) > 1]
-    used = {project for project, _ in groups}
+    other = [(name, directory) for name, directory in original if standings[name] == "other"]
+    absent = [(name, directory) for name, directory in original if standings[name] == "no package"]
+    stands = Counter(standings.values())
+    debian = f"Debian {release[0].split('.')[0]}"
+    used = {group[0] for group in groups}
     out = ["<!-- Written by `python3 scripts/reference-versions.py`. Do not edit it by hand. -->", "",
            "# The versions Wonderland is compared with", ""]
-    out += para(f"""Wonderland claims compatibility with the versions named here, not with whatever is
-        newest. When a project releases a new version, nothing here speaks for it until its
-        output has been captured and compared.""")
+    out += para(f"""The goal is for every command to match the version in the current Debian stable,
+        which is {debian} ({release[1]}) today, and to follow it as it updates. This page says what
+        each command was really compared with, and Wonderland claims no other version. When Debian
+        stable moves to a new one, nothing here speaks for it until its output has been captured and
+        compared.""")
+    out += para(f"""Debian stable's versions are those in its package index, Debian {release[0]} with its
+        updates and security updates, on {release[2]}. The original's own version decides, so the
+        revision of Debian's package can differ. The {len(names)} installed names stand like this:""")
+    out += table(("Names", "Compared with"), [
+        (stands["same"], "Debian stable's version, in every recorded case"),
+        (stands["other"], "[another version](#commands-on-another-version), in some cases or all"),
+        (stands["no package"], "[another source's version](#commands-that-debian-stable-does-not-have), "
+                               "because no package in Debian stable has the command"),
+        (stands["not compared"], "[no original yet](#programs-with-no-original-or-no-record-of-one)"),
+        (stands["own"], "nothing to match: `psh` is Wonderland's own")])
+    out += [""]
     out += para(f"""Each version was read from the records that captures keep, in
         `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
         expected output, or that read ours back, and its version. {len(names)} names are
         installed, second spellings such as `mkfs-ext2` for `mkfs.ext2` included. {len(original)} of
         them have such records, from {len(used)} projects, and {len(unrecorded)} have none. Being
         listed does not mean that every option works: see the [status](../README.md#status).""")
+    ours = sum(len(cases) for directory in directories for cases in own[directory].values())
     out += para(f"""An original gave a case's expected output when its bytes are in it, or its form is,
         where the values are the system's own. Some records name an original that could not do that,
         because it needs a console, for example, or whose answer ours does not follow, such as
-        its usage text. Those {sum(sum(own[directory].values()) for directory in directories)} cases are Wonderland's own.
+        its usage text, and some name none. Those {ours} cases are Wonderland's own.
         They count for no version here, and are [listed below](#cases-that-the-original-did-not-give).""")
     out += ["## By project", ""]
     out += para("""A project's name links to where it announces new versions. The cases are the
         recorded cases of these commands' suites. A name without a suite of its own, such as
         `linux32`, which is `setarch`, shares its program's cases, which are counted once.""")
-    out += table(("Project", "Version", "Package it was run from", "Cases", "Commands"), [
-        (f"[{project}]({projects[project]})", version, cell(sorted(group["packages"])),
-         f"{sum(group['cases'].values()):,}", ticked(dict.fromkeys(group["names"])))
-        for (project, version), group in sorted(
+    heads = "Project", "Version", debian, "Package it was run from", "Cases", "Commands"
+    out += table(heads, [
+        (f"[{project}]({projects[project]})", version, "same" if goal == version else goal,
+         cell(sorted(group["packages"])), f"{sum(group['cases'].values()):,}",
+         ticked(dict.fromkeys(group["names"])))
+        for (project, version, goal), group in sorted(
             groups.items(), key=lambda item: (order[item[0][0]], -len(item[1]["names"])))])
     out += [""]
     for name, text in kept["note"].items():
-        if name not in dict(unrecorded + several):
+        if name not in dict(unrecorded + other):
             out += para(f"`{name}`: {text}")
-    out += ["## Programs measured against more than one version", ""]
-    out += para("""Where these are versions of one project, the program should settle on one of them,
-        with its other cases captured again. A program can also have different expected output on
-        one system: see [the next section](#cases-that-differ-by-system).""")
-    out += table(("Program", "Versions, with the cases from each", "Note"), [
-        (f"`{name}`", ", ".join(f"{project} {version} ({count})" for (project, version, _), count
-                                in tallies[directory].most_common()), kept["note"].get(name, ""))
-        for name, directory in several])
+
+    def versions(directory):
+        return ", ".join(f"{project} {version} ({count})" for (project, version), count
+                         in merge(tallies[directory]).most_common())
+
+    out += ["## Commands on another version", ""]
+    out += para("""Some of these commands' cases, or all of them, came from a version that Debian
+        stable does not have. Those cases are to be captured again from Debian stable's.""")
+    out += table(("Program", "Versions, with the cases from each", debian, "Note"), [
+        (f"`{name}`", versions(directory), goals[name][1], kept["note"].get(name, ""))
+        for name, directory in other])
+    out += ["", "## Commands that Debian stable does not have", ""]
+    out += para("""No package in Debian stable has the original of these commands, so each is compared
+        with the named version from another source.""")
+    out += table(("Program", "Version, with its cases", "Package", "Source, and why"), [
+        (f"`{name}`", versions(directory), cell(sorted(row[2] for row in tallies[directory])),
+         kept["absent"].get(name, "")) for name, directory in absent])
     out += ["", "## Cases that differ by system", ""]
     out += para("""These cases have expected output of their own on macOS, FreeBSD, Linux, or x86-64, in
         `userland/COMMAND/suite/hosts/`. A new version of that system can change it, whatever the
@@ -241,12 +381,13 @@ def document(names, tallies, own, systems, options, kept):
         (f"`{directory}`", SYSTEMS[system], count, version, origin)
         for directory in directories for system, count, version, origin in systems[directory]])
     out += ["", "## Cases that the original did not give", ""]
-    out += para("""The row in `ORACLE` for each of these cases names the original, and says what it
-        printed instead or why it could not run the case. Their expected output was written by
-        hand.""")
+    out += para("""The row in `ORACLE` for each of these cases names the original, or `none`, and says
+        what the original printed instead or why it could not run the case. Their expected output
+        was written by hand.""")
     out += table(("Program", "Original that the record names", "Its other cases", "Our own cases"), [
-        (f"`{directory}`", cell(f"{project} {version}" for project, version, _ in own[directory]),
-         sum(tallies[directory].values()), ticked(kept["own"][directory]))
+        (f"`{directory}`", cell("none" if row == NONE else f"{row[0]} {row[1]}" for row in own[directory]),
+         sum(tallies[directory].values()),
+         ticked(case for cases in own[directory].values() for case in cases))
         for directory in directories if own[directory]])
     out += ["", "## Programs with no original, or no record of one", ""]
     for name, project in kept["program"].items():
@@ -256,10 +397,10 @@ def document(names, tallies, own, systems, options, kept):
             out += para(f"`{name}` is Wonderland's own and stands in for no program. {seen}.")
     out += para("No original gave the expected output of a case of the programs below, so they "
                 "claim no version. Their cases were written by hand.")
-    out += table(("Program", "Project", "Cases", "Note"), [
-        (f"`{name}`", f"[{project}]({projects[project]})",
+    out += table(("Program", "Project", debian, "Cases", "Note"), [
+        (f"`{name}`", f"[{project}]({projects[project]})", goals[name][1] if goals[name] else "no package",
          len(json.loads((USERLAND / directory / "suite/manifest.json").read_text())["cases"]),
-         kept["note"].get(name, ""))
+         kept["note"].get(name) or kept["absent"].get(name, ""))
         for name, directory in unrecorded for project in [project_of(name, own[directory], kept)]])
     lists = defaultdict(list)
     for name, directory in names:
@@ -279,7 +420,8 @@ def document(names, tallies, own, systems, options, kept):
         sorted(lists.items(), key=lambda item: order[item[0][0]])])
     out += ["", "## Shared suites and batteries", ""]
     out += para("""The commands' shared libraries and the shell batteries have records of their own,
-        which the tables above leave out. A battery's row counts commands, not cases.""")
+        which the tables above leave out. The goal is the same for them. A battery's row counts
+        commands, not cases.""")
     shared = [*sorted(USERLAND.glob("crates/*/suite/golden/ORACLE")),
               *sorted(USERLAND.glob("batteries/*/golden/ORACLE"))]
     out += table(("Records", "Versions, with the rows from each"), [
@@ -301,7 +443,12 @@ def document(names, tallies, own, systems, options, kept):
             "  our own manual;",
             "- `own_cases`: how many recorded cases the original did not give;",
             "- `systems`: each system with expected output of its own, the number of those cases, and",
-            "  in parentheses the version of the system or package that they came from.", ""]
+            "  in parentheses the version of the system or package that they came from;",
+            "- `stable_version` and `stable_package`: Debian stable's version of the original, which is",
+            "  the goal, and the package that has it, or `none`;",
+            "- `standing`: `same` for a command whose recorded cases all came from Debian stable's",
+            "  version, `other` for one with cases from another, `no package` for one that no package in",
+            "  Debian stable has, `not compared` for one with no record, and `own` for `psh`.", ""]
     out += para("""A program measured against several packages has a list in each of `project`,
         `version`, `package`, `cases`, and `announced`, separated by a semicolon and a space, in
         one order: the package with the most cases first. `systems` is a list of the same form, in
@@ -324,18 +471,28 @@ def merge(tally):
 
 
 def main():
-    if len(sys.argv) > 1:
+    if sys.argv[1:] not in ([], ["stable"]):
         sys.exit(__doc__)
     kept = hand_kept()
     names = installed_names()
+    if sys.argv[1:]:
+        read_stable(names, kept)
+    release, stable = stable_packages()
     tallies, own = {}, {}
     for _, directory in names:
         tallies[directory], own[directory] = command_records(directory, kept)
     systems = {directory: system_cases(directory, kept) for directory in tallies}
     if missing := [name for name, directory in names if not tallies[directory]
-                   and not own[directory] and name not in kept["program"]]:
+                   and own[directory].keys() <= {NONE} and name not in kept["program"]]:
         sys.exit(f"{HAND.name}: add a program line for {', '.join(missing)}")
     options = option_lists(names, tallies, kept)
+    goals, standings = {}, {}
+    for name, directory in names:
+        seen = [*(row for row, _ in tallies[directory].most_common()), *own[directory]]
+        if name in kept["program"]:
+            seen.append((kept["program"][name], "none", "none none"))
+        goals[name] = in_stable(name, seen, kept, stable)
+        standings[name] = standing(name, tallies[directory], goals[name], kept, stable)
     lines = ["\t".join(COLUMNS)]
     for name, directory in names:
         rows = [(*row, str(count), kept["project"][row[0]])
@@ -346,10 +503,12 @@ def main():
         differ = "; ".join(f"{system} {count} ({version})"
                            for system, count, version, _ in systems[directory])
         lines.append("\t".join([name, *("; ".join(column) for column in zip(*rows)), options[name],
-                                str(sum(own[directory].values())), differ or "none"]))
+                                str(sum(map(len, own[directory].values()))), differ or "none",
+                                *(goals[name] or NONE)[1:], standings[name]]))
     (ROOT / "docs/compatibility.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (ROOT / "docs/compatibility.md").write_text(
-        document(names, tallies, own, systems, options, kept), encoding="utf-8")
+        document(names, tallies, own, systems, options, goals, standings, release, stable, kept),
+        encoding="utf-8")
 
 
 if __name__ == "__main__":
