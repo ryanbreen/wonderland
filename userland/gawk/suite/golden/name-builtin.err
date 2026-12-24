@@ -1,0 +1,1 @@
+{prog}: fatal: cannot use gawk builtin `length' as variable name

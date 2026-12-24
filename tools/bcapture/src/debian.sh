@@ -85,11 +85,12 @@ for word do
     fi
     set -- "$@" "$word"
 done
-# Match btest's regular input file for commands that inspect its size, and
+# Match btest's regular input file for commands that inspect its size (wc, and
+# grep for -T), and
 # for ed, which treats a regular file as a script: it names the script line
 # in explained errors and stops at the first error.
 case $0 in
-/usr/bin/wc | /usr/bin/ed | /bin/ed)
+/usr/bin/wc | /usr/bin/grep | /usr/bin/egrep | /usr/bin/fgrep | /usr/bin/ed | /bin/ed)
     cat > /tmp/input || exit 125
     exec < /tmp/input
     ;;

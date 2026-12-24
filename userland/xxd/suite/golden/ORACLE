@@ -1,12 +1,38 @@
-reverse	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-plain	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-include	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-groups	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-scan	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-raw-argument	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-raw-name	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-raw-input	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-partial-group	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-reverse-junk	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-double-space	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
-default-width	breenix-p2c-oracle xxd	xxd 2022-01-14 by Juergen Weigert et al.
+reverse	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+include	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+groups	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+scan	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+raw-argument	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+raw-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+raw-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+partial-group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+reverse-junk	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+double-space	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+default-width	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+little-rows	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+little-odd-group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+autoskip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+autoskip-two-rows	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+decimal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+ebcdic	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+color	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+color-ebcdic	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+color-short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+color-little	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+color-bits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+loose-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+too-many-columns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+negative-columns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+mixed-kinds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+bits-include	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+upper-include	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+letter-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+seek-from-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+seek-too-far	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+reverse-bits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+reverse-loose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+reverse-back	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+seek-after-blanks	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+seek-back-after-blanks	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2
+reverse-plain-seek	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xxd	xxd 2:9.1.1230-2+deb13u2

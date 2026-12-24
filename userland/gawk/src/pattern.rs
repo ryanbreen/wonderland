@@ -1,11 +1,37 @@
 //! Regular expressions, and matches in text that may be taken as bytes.
-use super::{syntax, units, Res};
+use super::{cli::Config, parser, syntax, units, ByteSlice, Res};
 use bu_regex::{Captures, Options, Regex};
 use std::{borrow::Cow, ops::Range};
 
 /// A regular expression, whose failures are messages.
 pub(super) struct Pattern(Regex);
 impl Pattern {
+    /// Build S, which a program or its data holds. The error shows it.
+    pub(super) fn build(
+        s: &[u8],
+        cfg: &Config,
+        icase: bool,
+        warn: impl Fn(&str),
+    ) -> Result<Self, String> {
+        let options = Options {
+            word_edges: if cfg.bytes {
+                bu_regex::WordEdges::GawkBytes
+            } else {
+                bu_regex::WordEdges::Sed
+            },
+            latin1_icase: true,
+            icase,
+            ..Default::default()
+        };
+        let mut pattern = parser::regex_pattern(s, cfg, warn);
+        if cfg.bytes {
+            pattern = syntax(&pattern).into_bytes();
+        }
+        Self::new(&pattern, options).map_err(|e| {
+            let shown = parser::shown(s, cfg.posix);
+            format!("{}: /{}/", e.regcomp(&pattern), shown.diagnostic())
+        })
+    }
     pub(super) fn new(pattern: &[u8], options: Options) -> Result<Self, bu_regex::Error> {
         Regex::new_bytes(pattern, options).map(Self)
     }

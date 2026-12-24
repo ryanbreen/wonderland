@@ -1,0 +1,9 @@
+next: 3600
+nextjobs:
+  - user: other
+    cmd: "each hour"
+    flags: 0x02
+    flagnames: HR_STAR
+    delay: 0
+    next: 3600
+    nextstring: Thu Jan  1 01:00:00 1970

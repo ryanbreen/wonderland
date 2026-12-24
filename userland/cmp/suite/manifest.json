@@ -189,6 +189,12 @@
         "LC_ALL": "C"
       }
     },
+    {"id": "no-operand", "argv": ["-l"], "source": "gnu"},
+    {"id": "extra-operand", "argv": ["a", "b", "1", "2", "3"], "source": "gnu"},
+    {"id": "bad-skip", "argv": ["a", "b", "x"], "source": "gnu"},
+    {"id": "same-folder", "argv": [".", "."], "source": "gnu"},
+    {"id": "same-closed", "argv": ["closed", "closed"], "fixture": "same-closed", "source": "manual"},
+    {"id": "same-closed-quiet", "argv": ["-s", "closed", "closed"], "fixture": "same-closed", "source": "manual"},
     {"id": "same", "argv": ["-l", "left", "left"], "fixture": "pair", "source": "gnu"},
     {"id": "same-skip", "argv": ["-i1:2", "left", "left"], "fixture": "pair", "source": "gnu"},
     {"id": "directory", "argv": ["-s", "a", "a/f"], "fixture": "tree", "source": "gnu"},

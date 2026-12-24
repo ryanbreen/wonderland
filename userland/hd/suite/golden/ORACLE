@@ -1,5 +1,5 @@
-alias	breenix-p2c-oracle hd	hd from util-linux 2.38.1
-repeat	breenix-p2c-oracle hd	hd from util-linux 2.38.1
-raw-argument	breenix-p2c-oracle hd	hd from util-linux 2.38.1
-raw-name	breenix-p2c-oracle hd	hd from util-linux 2.38.1
-raw-input	breenix-p2c-oracle hd	hd from util-linux 2.38.1
+alias	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hd	bsdextrautils 2.41.5-0+deb13u1
+repeat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hd	bsdextrautils 2.41.5-0+deb13u1
+raw-argument	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hd	bsdextrautils 2.41.5-0+deb13u1
+raw-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hd	bsdextrautils 2.41.5-0+deb13u1
+raw-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hd	bsdextrautils 2.41.5-0+deb13u1

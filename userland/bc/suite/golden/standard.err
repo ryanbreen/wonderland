@@ -1,0 +1,18 @@
+(standard_in) 1: Error: End of line required
+(standard_in) 3: Error: newline not allowed
+(standard_in) 8: Error: return expression requires parenthesis
+(standard_in) 13: Error: else clause in if statement
+(standard_in) 15: Error: comparison in expression
+(standard_in) 15: Error: comparison in subscript
+(standard_in) 16: Error: comparison in argument
+(standard_in) 17: Error: multiple letter name - ab
+(standard_in) 18: Error: multiple letter name - cd
+(standard_in) 18: Error: && operator
+(standard_in) 20: Error: ! operator
+(standard_in) 20: Error: Last variable
+(standard_in) 21: Error: Missing expression in for statement
+(standard_in) 21: Error: Missing expression in for statement
+(standard_in) 21: Error: Missing expression in for statement
+(standard_in) 22: Error: Continue statement
+(standard_in) 22: Continue outside a for
+(standard_in) 23: Error: print statement

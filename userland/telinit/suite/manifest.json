@@ -8,7 +8,7 @@
       "argv": [
         "7"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "extra",
@@ -16,14 +16,35 @@
         "q",
         "q"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "reload",
       "argv": [
         "q"
       ],
-      "source": "manual"
+      "source": "gnu"
+    },
+    {
+      "id": "maintenance",
+      "argv": [
+        "S"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-level",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "delay",
+      "argv": [
+        "-t",
+        "5",
+        "3"
+      ],
+      "source": "gnu"
     }
   ]
 }

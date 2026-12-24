@@ -1,0 +1,6 @@
+diff -ruP -xlink -Lold -Lnew old new
+--- old
++++ new
+@@ -0,0 +1,2 @@
++1
++2

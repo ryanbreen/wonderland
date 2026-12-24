@@ -216,9 +216,16 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                 } else {
                     None
                 };
-                let (&c, rest) = input.split_first().ok_or("format directive ends in ‘%’")?;
+                let (&c, rest) = input
+                    .split_first()
+                    .ok_or("error: % at end of format string")?;
                 input = rest;
                 let code = c as char;
+                if "{[(".contains(code) {
+                    return Err(format!(
+                        "error: the format directive `%{code}' is reserved for future use"
+                    ));
+                }
                 let time = if "ABCT".contains(code) {
                     let (&t, rest) = input.split_first().ok_or("missing time directive")?;
                     input = rest;

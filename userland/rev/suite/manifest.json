@@ -17,6 +17,10 @@
     },
     {"id": "raw-argument", "argv": [{"hex": "78ff2de9"}], "source": "gnu"},
     {"id": "raw-name", "argv": [{"hex": "642f78ff2de9"}], "source": "gnu"},
-    {"id": "raw-input", "argv": [], "source": "gnu"}
+    {"id": "raw-input", "argv": [], "source": "gnu"},
+    {"id": "zero", "argv": ["-0"], "source": "gnu"},
+    {"id": "dash", "argv": ["-"], "source": "gnu"},
+    {"id": "stops", "argv": ["bad", "good"], "fixture": "stops", "source": "gnu"},
+    {"id": "directory", "argv": ["d"], "fixture": "directory", "source": "gnu"}
   ]
 }

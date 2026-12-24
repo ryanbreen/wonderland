@@ -1,0 +1,10 @@
+1;break;2
+continue
+return
+return 5;6
+define f(){break}
+f()
+define void g(x){return(x)}
+define f(a){auto a;5}
+define f(){auto a,a;5}
+define f(a,a){5}

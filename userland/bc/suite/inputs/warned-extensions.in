@@ -1,0 +1,6 @@
+define ab(cd){return cd}
+ab(5)
+if(1<2)5 else 6
+1<2
+for(;;)break
+halt

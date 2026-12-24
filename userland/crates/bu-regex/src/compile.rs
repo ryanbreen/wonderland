@@ -108,11 +108,11 @@ fn ere_braces_require_a_complete_interval() {
             Ok(Some(1..1 + pattern.len()))
         );
     }
-    for pattern in ["a{2,1}", "a{32768}"] {
-        assert!(matches!(
-            parse(pattern.as_bytes(), Options::default(), false),
-            Err(Error::Bounds)
-        ));
+    for (pattern, error) in [("a{2,1}", Error::Bounds), ("a{32768}", Error::Limit)] {
+        assert_eq!(
+            parse(pattern.as_bytes(), Options::default(), false).err(),
+            Some(error)
+        );
     }
 }
 
@@ -326,7 +326,7 @@ impl Parser<'_> {
             while let Some(d) = s.peek().filter(|d| d.is_ascii_digit()) {
                 let n = v.unwrap_or(0) * 10 + (d - b'0') as u32;
                 if n > DUP_MAX {
-                    return Err(Error::Bounds);
+                    return Err(Error::Limit);
                 }
                 v = Some(n);
                 s.i += 1;

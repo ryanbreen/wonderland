@@ -1,0 +1,11 @@
+(standard_in) 1: (Warning) multiple letter name - cd
+(standard_in) 1: (Warning) End of line required
+(standard_in) 1: (Warning) multiple letter name - ab
+(standard_in) 1: (Warning) multiple letter name - cd
+(standard_in) 1: (Warning) return expression requires parenthesis
+(standard_in) 2: (Warning) multiple letter name - ab
+(standard_in) 3: (Warning) else clause in if statement
+(standard_in) 5: (Warning) comparison in expression
+(standard_in) 5: (Warning) Missing expression in for statement
+(standard_in) 5: (Warning) Missing expression in for statement
+(standard_in) 5: (Warning) Missing expression in for statement

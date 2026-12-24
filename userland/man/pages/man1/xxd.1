@@ -4,24 +4,52 @@ xxd \- write a hex dump or reconstruct bytes from one
 .SH SYNOPSIS
 .B xxd [OPTION]... [INPUT [OUTPUT]]
 .SH DESCRIPTION
-Display addresses, grouped hexadecimal digits and text. Omit paths to work
-between standard streams.
+Display addresses, grouped hexadecimal digits, and text. Omit paths to work
+between standard streams. OUTPUT is written over in place with
+.BR \-r ,
+so a dump can patch a file.
+.PP
+A flag counts by its first letter alone, so -ps and -plain are both -p. Give
+each flag an argument of its own. Numbers are decimal, octal after 0, or
+hexadecimal after 0x. Blanks and a sign may come first, and text without digits
+counts as 0.
 .SH OPTIONS
 .TP
 .B \-r, \-p, \-P
 Reverse a dump, writing at its addresses. Combine -r with -p to read plain
-hex. -P also selects plain format.
+hex, or with -b to read bits. -P also selects plain format. Output that cannot
+seek, such as a pipe or FIFO, must have its addresses in order.
 .TP
 .B \-s OFFSET, \-l N, \-o OFFSET
-Set the starting position, limit input length or adjust displayed
-addresses.
+Set the starting position, limit input length, or adjust displayed
+addresses. A negative position counts from the end, and one after a plus sign
+from where standard input is. -s 0 goes back to the start of standard input that is
+a file. A pipe or FIFO is read up to the position. With -r, -s moves the addresses, and with -r -p it is where the output
+starts.
+.TP
+.B \-a
+Show a run of rows of zeros as its first row and an asterisk. The last row of
+the input is always shown. A second -a turns this off.
+.TP
+.B \-d, \-E
+Show addresses in decimal, or the text as EBCDIC.
+.TP
+.B \-R WHEN
+Color each byte by its kind: always, never, or auto, which is the default and
+colors a terminal unless NO_COLOR is set.
 .TP
 .B \-c N, \-g N, \-e, \-b, \-u
-Choose bytes per row or per group, show little-endian groups, print bits
-or use uppercase hex.
+Choose bytes per row or per group, show little-endian groups, print bits,
+or use uppercase hex. A row holds at most 256 bytes, except with -p or -i. The
+size of a little-endian group is a power of 2.
 .TP
 .B \-i, \-n NAME, \-C
-Produce a C array, specify its identifier or capitalize the identifier.
+Produce a C array, specify its identifier, or capitalize the identifier. With
+-b the values are binary. -b, -e, -i, and -p do not combine otherwise.
+.SH EXIT STATUS
+1 for a mistake in the arguments, 2 for the input, 3 for the output, 4 for a
+position that the input cannot reach, 5 for an address that the output is
+already past, and 255 for a kind of dump that -r cannot read.
 .SH EXAMPLE
 .EX
 xxd -p -l 32 data

@@ -5,14 +5,12 @@ RUN apk add --no-cache sysklogd=1.5.1-r5 && cp "/$(apk info -L sysklogd | grep /
 # The current distribution retired the classic wtmp and lastlog readers.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS records
 RUN apt-get update && apt-get install -y --no-install-recommends util-linux login passwd bsdextrautils \
-    && apt-get download sysvinit-core && dpkg-deb -x sysvinit-core_*.deb /init-tools \
     && mkdir /records \
     && cp /usr/bin/faillog /usr/sbin/groupmems /records/ \
     && dpkg-query -W -f='${Package} ${Version}\n' passwd > /records/shadow-version \
     && cp /usr/bin/last /usr/bin/lastb /usr/bin/lastlog /usr/bin/mesg /usr/bin/utmpdump /records/ \
-    && cp /usr/bin/write /init-tools/sbin/runlevel /init-tools/sbin/init /init-tools/sbin/shutdown /init-tools/sbin/halt /init-tools/sbin/reboot /init-tools/sbin/poweroff /records/ \
-    && dpkg-query -W -f='${Package} ${Version}\n' util-linux login bsdextrautils > /records/versions \
-    && printf 'sysvinit-core %s\n' "$(dpkg-deb -f sysvinit-core_*.deb Version)" >> /records/versions
+    && cp /usr/bin/write /records/ \
+    && dpkg-query -W -f='${Package} ${Version}\n' util-linux login bsdextrautils > /records/versions
 
 FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
 COPY --from=records /records /opt/records
@@ -107,3 +105,19 @@ RUN apt-get update && cd /tmp && apt-get download iputils-ping \
     && test -x /opt/iputils/usr/bin/ping6 \
     && apt-get install -y --no-install-recommends libidn2-0 \
     && rm -rf /tmp/iputils-ping_*.deb /var/lib/apt/lists/*
+
+# patch, with ed for its ed scripts, xxd, the line-ending converters, and GNU which, which
+# Debian's alternatives then put before debianutils' which.
+RUN apt-get update && apt-get install -y --no-install-recommends patch xxd dos2unix gnu-which \
+    && test "$(readlink -f /usr/bin/which)" = /usr/bin/which.gnu \
+    && rm -rf /var/lib/apt/lists/*
+
+# sysvinit's init tools and cronie's crond and cronnext. Their packages conflict with
+# systemd's and with cron, so they are unpacked beside them.
+RUN apt-get update && cd /tmp && apt-get download sysvinit-core cronie \
+    && for package in sysvinit-core cronie; do \
+        dpkg-deb -x "$package"_*.deb "/opt/$package" \
+        && printf '%s %s\n' "$package" "$(dpkg-deb -f "$package"_*.deb Version)" > "/opt/$package/version" \
+        || exit 1; \
+    done \
+    && rm -rf /tmp/*.deb /var/lib/apt/lists/*

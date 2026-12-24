@@ -18,6 +18,35 @@
         "-V"
       ],
       "source": "manual"
+    },
+    {
+      "id": "missing-file",
+      "argv": [
+        "-F",
+        "absent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "not-root",
+      "argv": [
+        "example.test"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "file-not-root",
+      "argv": [
+        "-F",
+        "name"
+      ],
+      "fixture": "file-not-root",
+      "source": "gnu"
+    },
+    {
+      "id": "unset",
+      "argv": [],
+      "source": "gnu"
     }
   ]
 }

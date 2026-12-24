@@ -142,7 +142,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "nice" | "setsid" => &["true", "false", "tty"],
         "timeout" | "taskset" | "flock" | "xargs" => &["true", "false"],
         "time" => &["true", "false", "sleep"],
-        "chroot" => &["id", "touch"],
+        "chroot" => &["id", "pwd", "touch"],
         // choom runs a command that reads its own adjustment back.
         "choom" => &["cat"],
         // setarch runs a command that reads its own persona back.
