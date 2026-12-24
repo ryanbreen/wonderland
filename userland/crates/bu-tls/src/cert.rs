@@ -211,9 +211,9 @@ fn vouched(
             }),
             #[cfg(target_os = "macos")]
             // The system tells no path, and so no one to answer for a list.
-            Judge::System(Some(_)) => Err(3),
+            Judge::System(Some(_)) if !strict => Err(3),
             #[cfg(target_os = "macos")]
-            Judge::System(None) => {
+            Judge::System(lists) => {
                 let name = match crate::address(host) {
                     Some(ip) => ip.to_string(),
                     None => String::from_utf8_lossy(host).into_owned(),
@@ -227,7 +227,15 @@ fn vouched(
                     _ if now > leaf.end => 10,
                     code => code,
                 };
-                trusted.then(|| path::line(chain)).ok_or_else(trouble)
+                let revoked = |lists: &Revocations| {
+                    let mut all = chain.iter().filter_map(|raw| Certificate::parse(raw));
+                    all.any(|own| lists.has(&own))
+                };
+                match trusted {
+                    true if lists.is_some_and(revoked) => Err(23),
+                    true => Ok(path::line(chain)),
+                    false => Err(trouble()),
+                }
             }
             Judge::Anyone | Judge::Noted(..) => Ok(Vec::new()),
         };

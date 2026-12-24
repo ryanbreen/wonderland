@@ -6,6 +6,15 @@ pub enum Scheme {
     Http,
     Https,
     Ftp,
+    /// FTP over TLS. `Url` reads no name for it, so a caller that speaks it says
+    /// so itself.
+    Ftps,
+}
+impl Scheme {
+    /// Whether this is FTP, with TLS or without.
+    pub fn is_ftp(self) -> bool {
+        matches!(self, Self::Ftp | Self::Ftps)
+    }
 }
 
 #[derive(Clone, Hash)]
@@ -153,7 +162,7 @@ impl Url {
         if let Some(i) = authority.iter().rposition(|b| *b == b'@') {
             // RFC 9110 section 4.2.4: an HTTP login in a reference from the
             // network is an error, not an instruction.
-            if scheme != Scheme::Ftp && !trusted {
+            if !scheme.is_ftp() && !trusted {
                 return Err(invalid());
             }
             login = Some(authority[..i].to_vec());
@@ -200,7 +209,8 @@ impl Url {
             match scheme {
                 Scheme::Http => 80,
                 Scheme::Https => 443,
-                Scheme::Ftp => 21,
+                // Port 990 is for a server that begins with TLS.
+                Scheme::Ftp | Scheme::Ftps => 21,
             }
         } else {
             std::str::from_utf8(p)

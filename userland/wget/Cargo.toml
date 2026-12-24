@@ -18,6 +18,7 @@ bu-quote = { path = "../crates/bu-quote" }
 bu-ftp = { path = "../crates/bu-ftp" }
 bu-flate = { path = "../crates/bu-flate" }
 bu-hash = { path = "../crates/bu-hash" }
+bu-locale = { path = "../crates/bu-locale" }
 bu-pcre = { path = "../crates/bu-pcre" }
 bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }

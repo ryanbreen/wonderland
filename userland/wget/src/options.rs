@@ -1,6 +1,7 @@
 //! The command line, and the files with the same settings.
 use super::*;
 use bu_inet::Family;
+use bu_locale::charset::Charset;
 use line::{Protocol, Security};
 use std::cell::{RefCell, RefMut};
 
@@ -219,6 +220,8 @@ pub(super) struct Options {
     pub html: bool,
     pub base: Option<OsString>,
     pub quiet: bool,
+    /// -d: the text of requests and replies, and why links are left out.
+    pub debug: bool,
     /// -nv: a line for each file, and nothing more.
     pub terse: bool,
     pub background: bool,
@@ -272,6 +275,10 @@ pub(super) struct Options {
     pub scheme_directory: bool,
     pub cut: usize,
     pub names: names::Style,
+    /// Host names and text keep their bytes.
+    pub no_iri: bool,
+    /// --remote-encoding.
+    pub remote_letters: Option<Charset>,
     pub asked: names::Asked,
     pub accept: Vec<Vec<u8>>,
     pub reject: Vec<Vec<u8>>,
@@ -346,6 +353,7 @@ pub(super) struct Options {
     pub warc: warc::Settings,
     pub archive: Option<warc::Archive>,
     pub no_glob: bool,
+    pub cover: ftp::Cover,
     pub active: bool,
     pub keep_listing: bool,
     /// --no-retr-symlinks.
@@ -522,6 +530,10 @@ impl Options {
             b"DER" | b"ASN1" => Ok(true),
             _ => Err(wrong("value", ".")),
         };
+        let encoding = || match letters::named(raw) {
+            None if !raw.is_empty() => Err(wrong("encoding", ".")),
+            charset => Ok(charset),
+        };
         let given = |value: OsString| Some(value);
         match name {
             "accept" => list(raw, &mut self.accept),
@@ -585,6 +597,10 @@ impl Options {
             "ftppassword" => self.ftp_password = given(value),
             "ftpproxy" => self.proxies[2] = given(value),
             "ftpuser" => self.ftp_user = given(value),
+            "ftpscleardataconnection" => self.cover.clear_data = on()?,
+            "ftpsfallbacktoftp" => self.cover.fallback = on()?,
+            "ftpsimplicit" => self.cover.implicit = on()?,
+            "ftpsresumessl" => self.cover.anew = !on()?,
             "glob" => self.no_glob = !on()?,
             "header" => {
                 let (key, text) = split(raw, b':');
@@ -601,6 +617,9 @@ impl Options {
                 }
             }
             "hsts" => self.no_hsts = !on()?,
+            "iri" => self.no_iri = !on()?,
+            "localencoding" => self.names.letters = encoding()?,
+            "remoteencoding" => self.remote_letters = encoding()?,
             "hstsfile" => self.hsts_file = given(value),
             "htmlify" => self.no_index = !on()?,
             "httpkeepalive" => self.single_use = !on()?,
@@ -773,9 +792,9 @@ impl Options {
             "warcmaxsize" => self.warc.limit = bytes()?,
             "warctempdir" => self.warc.temporary = given(value),
             "xattr" => self.xattr = on()?,
-            // These change nothing here: a debug log, sources of random numbers,
-            // the encodings of names, what to keep of a Metalink download, and
-            // how to get an ftps:// URL, which ends as an unsupported scheme.
+            "debug" => self.debug = on()?,
+            // These change nothing here: sources of random numbers, the encodings
+            // of names, and what to keep of a Metalink download.
             _ => {}
         }
         Ok(())
@@ -858,7 +877,7 @@ impl Options {
     /// Those of the options are for a server that the user named, which `own`
     /// tells.
     pub fn login(&self, url: &Url, own: bool) -> Result<Option<auth::Login>> {
-        let (user, password) = if url.scheme == Scheme::Ftp {
+        let (user, password) = if url.scheme.is_ftp() {
             (&self.ftp_user, &self.ftp_password)
         } else {
             (&self.http_user, &self.http_password)
@@ -978,9 +997,23 @@ impl Options {
                 let whole = String::from_utf8_lossy(word);
                 let (index, off) = long(&String::from_utf8_lossy(name), &whole)?;
                 let (name, _, kind, setting) = TABLE[index];
-                let attached = word
+                let mut attached = word
                     .contains(&b'=')
                     .then(|| OsStr::from_bytes(value).to_owned());
+                let mut kind = kind;
+                if let (Fixed(way), "noclobber" | "noparent", true) =
+                    (kind, setting, attached.is_some())
+                {
+                    // `--parent=off` is another way to write --no-parent.
+                    kind = Flag;
+                    if way == "off" {
+                        attached = match &value.to_ascii_lowercase()[..] {
+                            b"on" | b"yes" | b"1" => Some("off".into()),
+                            b"off" | b"no" | b"0" => Some("on".into()),
+                            _ => attached,
+                        };
+                    }
+                }
                 if attached.is_some() && (off || matches!(kind, Fixed(_))) {
                     let no = if off { "no-" } else { "" };
                     return Err(usage(
@@ -1171,6 +1204,9 @@ impl Options {
                  will be disabled.\n"
             ));
             self.resume = false;
+        }
+        if self.no_iri {
+            self.names.letters = None;
         }
         Ok(())
     }

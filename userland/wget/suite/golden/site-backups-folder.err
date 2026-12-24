@@ -1,0 +1,7 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/digits
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 7 [text/plain]
+digits: Is a directory
+
+Cannot write to ‘digits’ (Is a directory).
