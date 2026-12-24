@@ -59,9 +59,12 @@ pub enum Class {
 }
 /// Whether C is a decimal digit of a script other than Latin.
 fn is_foreign_digit(c: char) -> bool {
+    if c.is_ascii() || !c.is_numeric() {
+        return false;
+    }
     let cp = c as u32;
     let next = ZEROS.partition_point(|&zero| zero <= cp);
-    !c.is_ascii() && c.is_numeric() && next > 0 && cp - ZEROS[next - 1] < 10
+    next > 0 && cp - ZEROS[next - 1] < 10
 }
 /// Whether C is a capital followed by a small letter in one character.
 fn is_title(c: char) -> bool {
