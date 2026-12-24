@@ -187,6 +187,8 @@ fn bytes(r: &mut impl Read, n: u64, max: usize) -> Result<Vec<u8>> {
 struct Input<R> {
     inner: R,
     pos: u64,
+    /// Where the last cpio header starts, behind the junk that was skipped.
+    header: u64,
     /// How far the stream was looked at to tell its format, for cpio's count of blocks.
     reach: u64,
 }
@@ -265,6 +267,7 @@ fn read_archive(
             },
         ),
         pos: 0,
+        header: 0,
         reach: 0,
     };
     let res = match opts.op {

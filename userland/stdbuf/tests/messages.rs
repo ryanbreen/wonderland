@@ -1,7 +1,8 @@
 //! Status 125 is also what a failed container gives, so these outputs of
 //! Debian 13's stdbuf are compared here and not in the suite.
 
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[test]
 fn wrong_modes_are_named() {
@@ -31,6 +32,32 @@ fn wrong_modes_are_named() {
         let text = String::from_utf8(output.stderr).unwrap();
         assert_eq!(text, message, "{args:?}");
     }
+}
+
+/// A pipe is no program, and nobody writes to this one.
+#[test]
+fn a_fifo_is_not_waited_for() {
+    let path = std::env::temp_dir().join(format!("stdbuf-fifo-{}", std::process::id()));
+    let mut make = Command::new("mkfifo");
+    let made = make.args(["-m", "755"]).arg(&path).status();
+    assert!(made.unwrap().success());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_stdbuf"))
+        .arg("-oL")
+        .arg(&path)
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let limit = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        match child.try_wait().unwrap() {
+            Some(status) => break Some(status),
+            None if Instant::now() > limit => break None,
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+    };
+    let _ = child.kill();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(status.and_then(|s| s.code()), Some(126));
 }
 
 /// A program that does not read the settings is refused, also behind a script.

@@ -237,6 +237,7 @@
         "safe"
       ]
     },
-    {"id": "test-joined", "argv": [], "source": "gnu"}
+    {"id": "test-joined", "argv": [], "source": "gnu"},
+    {"id": "test-length", "argv": [], "source": "gnu"}
   ]
 }

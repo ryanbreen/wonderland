@@ -33,6 +33,12 @@ pub(crate) fn failed(error: io::Error, what: impl FnOnce() -> String) -> io::Err
     said(error.kind(), text)
 }
 
+pub(crate) fn just_created(src: &Path, dst: &Path) -> io::Error {
+    let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
+    let text = format!("will not overwrite just-created {to} with {from}");
+    said(io::ErrorKind::AlreadyExists, text)
+}
+
 pub(crate) fn cannot(action: &str, path: &Path) -> impl FnOnce(io::Error) -> io::Error {
     let text = format!("cannot {action} {}", bu_quote::diagnostic(path));
     |error| failed(error, || text)

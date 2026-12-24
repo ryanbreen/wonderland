@@ -410,6 +410,13 @@ fn special(m: &fs::Metadata) -> bool {
     !m.is_file() && !m.is_dir() && !m.is_symlink()
 }
 
+/// Whether standard input is open, and nothing of it has been read. Only then
+/// is it equal to a file because it is that file.
+fn whole_input() -> bool {
+    use io::Seek;
+    bu_sys::stdin_file().is_ok_and(|mut f| f.stream_position().unwrap_or(0) == 0)
+}
+
 /// What a report calls a file of this type.
 fn kind(m: &fs::Metadata) -> &'static str {
     let t = m.file_type();
@@ -516,7 +523,8 @@ impl Job<'_> {
         if let (Some(ma), Some(mb)) = (&ma, &mb) {
             // A file is equal to itself, and only a format that shows what is
             // common needs to read it.
-            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
+            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino())
+                && ((a == b"-") == (b == b"-") || whole_input());
             // So is a device that has two names.
             let device = |m: &fs::Metadata| {
                 let t = m.file_type();

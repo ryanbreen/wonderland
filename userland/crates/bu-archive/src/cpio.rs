@@ -84,6 +84,7 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
         r.read_exact(&mut h[5..6]).map_err(short)?;
         junk += 1;
     };
+    r.header = r.pos - 6;
     if junk != 0 {
         let s = if junk == 1 { "" } else { "s" };
         eprintln!("cpio: warning: skipped {junk} byte{s} of junk");

@@ -1413,6 +1413,7 @@
     {"id": "skips-junk-binary", "argv": ["-it", "-H", "bin", "-I", "bin.cpio"], "source": "gnu", "fixture": "junk"},
     {"id": "skips-junk-extract", "argv": ["-iv", "-D", "dest", "-I", "new.cpio"], "source": "gnu", "fixture": "junk", "tree": ["dest"]},
     {"id": "junk-other-format", "argv": ["-it", "-H", "odc", "-I", "new.cpio"], "source": "gnu", "fixture": "junk"},
-    {"id": "junk-only", "argv": ["-it", "-I", "none.cpio"], "source": "gnu", "fixture": "junk"}
+    {"id": "junk-only", "argv": ["-it", "-I", "none.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "append-past-junk", "argv": ["-oAO", "a.cpio", "-H", "newc", "--reproducible", "-R", "0:0"], "source": "gnu", "fixture": "damaged-member", "tree": ["a.cpio"]}
   ]
 }

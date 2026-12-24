@@ -43,7 +43,8 @@ pub fn run_with_args(
     run(bracket, false, version, argv)
 }
 
-/// As a shell runs it, where a group can hold any expression, also a group.
+/// As a shell runs it, where a group can hold any expression, also a group, and
+/// -l gives no length.
 pub fn builtin(
     bracket: bool,
     version: &str,
@@ -215,6 +216,11 @@ fn operator(word: &[u8]) -> bool {
     word.len() == 2 && word[0] == b'-'
 }
 
+/// Whether there is such a unary operator.
+fn known(word: &[u8]) -> bool {
+    operator(word) && b"bcdefgGhkLnNOprsStuwxz".contains(&word[1])
+}
+
 fn evaluate(args: &[&[u8]], shell: bool) -> Condition {
     let Some(last) = args.last() else {
         return Ok(false);
@@ -313,10 +319,10 @@ impl<'a> Words<'a> {
     }
 
     /// The operator and what follows it. -l before a word is for its length,
-    /// which only the integer operators use.
+    /// which only the integer operators use. To a shell -l is a word like others.
     fn comparison(&mut self, left: &[u8]) -> Condition {
         let op = self.take()?;
-        let length = self.left.len() > 1 && self.eat(b"-l");
+        let length = !self.shell && self.left.len() > 1 && self.eat(b"-l");
         let right = self.take()?;
         if !length {
             pair(left, op, right)
@@ -368,7 +374,7 @@ impl<'a> Words<'a> {
                 self.take()?;
                 self.group(depth)?
             }
-            [b"-l", _, op, _, ..] if binary(op) => {
+            [b"-l", _, op, _, ..] if !self.shell && binary(op) => {
                 self.take()?;
                 let left = self.take()?;
                 if numeric(op) {
@@ -382,7 +388,8 @@ impl<'a> Words<'a> {
                 let left = self.take()?;
                 self.comparison(left)?
             }
-            [op, ..] if operator(op) => self.unary()?,
+            // To a shell a word that is no operator is text.
+            [op, ..] if operator(op) && !(self.shell && !known(op)) => self.unary()?,
             _ => !self.take()?.is_empty(),
         };
         Ok(invert ^ value)

@@ -313,13 +313,14 @@ impl Options {
         let mut input = Input {
             inner: io::BufReader::new(file),
             pos: 0,
+            header: 0,
             reach: 0,
         };
         let mut inode = 0;
         let end = loop {
-            let start = input.pos;
             let Some(e) = next(&mut input, &mut self.format).map_err(short)? else {
-                break start;
+                // Junk in front of the end marker stays. It can be a damaged member.
+                break input.header;
             };
             inode = inode.max(e.id.1 + 1);
             let align = self.format.unwrap_or(Format::Bin).align();

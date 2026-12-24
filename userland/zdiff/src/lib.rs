@@ -185,7 +185,6 @@ impl Kind {
     }
 }
 
-/// What the operands of the bzip2 and XZ Utils commands must be.
 /// The file name suffixes that zdiff and zcmp expand. A file with another name is
 /// for diff or cmp to read, which also knows folders, links, and its date.
 fn packed(file: &OsStr) -> bool {
@@ -194,6 +193,7 @@ fn packed(file: &OsStr) -> bool {
         .any(|suffix| file.as_bytes().ends_with(suffix.as_bytes()))
 }
 
+/// What the operands of the bzip2 and XZ Utils commands must be.
 trait Checks {
     fn check(self, file: &OsStr) -> Result<(), Refusal>;
     fn recognizes(self, file: &OsStr) -> Result<bool, Refusal>;
@@ -309,7 +309,7 @@ fn compare(
             return compare_operands(cmd, kind, operands);
         }
     }
-    cmd.arg("--");
+    cmd.args(links).arg("--");
     let (sent, status) = match files {
         [file] if file != "-" || kind != Kind::Helper(Family::Bzip2) => {
             let (compressed, plain) = kind.pair(file)?;
@@ -418,7 +418,6 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         }
     }
     let (status, reason) = match compare(cmd, name, kind, links, &files) {
-
         Ok(status) => return status.into(),
         Err(Refusal::Reported) => return 2.into(),
         Err(Refusal::Reason(reason)) => (2, reason),
