@@ -668,6 +668,9 @@ impl<S: Read + Write> Client<S> {
     pub fn get_ref(&self) -> &S {
         &self.stream
     }
+    pub fn get_mut(&mut self) -> &mut S {
+        &mut self.stream
+    }
     /// Whether nothing waits that a next request would take for its reply:
     /// no data, no part of a record, and no end. The stream must not block
     /// now, and what else came, such as a session ticket, is handled.

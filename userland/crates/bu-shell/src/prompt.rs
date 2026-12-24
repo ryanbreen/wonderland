@@ -8,7 +8,7 @@ use crate::{
 use bu_sys::shell as sys;
 use bu_time::{Timestamp, Zone};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     os::unix::ffi::{OsStrExt, OsStringExt},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -130,7 +130,7 @@ impl Shell {
                 b'j' => self.job_count().to_string().into(),
                 b'l' => {
                     let name = bu_sys::identity::session::terminal_name(0);
-                    let name = name.map(|name| base(name.as_bytes()).to_vec());
+                    let name = name.map(|name| base(OsStr::new(&name).as_bytes()).to_vec());
                     name.unwrap_or_else(|| b"tty".to_vec())
                 }
                 b's' => base(&self.name).to_vec(),

@@ -130,11 +130,9 @@ impl Shell {
             self.set_default("TERM", b"dumb");
         }
         if !self.variables.contains_key(&b"SHELL"[..]) {
-            let own = bu_sys::identity::session::account_by_uid(Path::new("/"), real);
-            let own = own.map(|account| account.shell);
-            let own = own.filter(|shell| !shell.as_os_str().is_empty());
-            let own = own.unwrap_or_else(|| "/bin/sh".into());
-            self.set_default("SHELL", own.as_os_str().as_bytes());
+            let own = bu_sys::accounts::user_by_id(real).map(|user| user.shell);
+            let own = own.filter(|shell| !shell.is_empty());
+            self.set_default("SHELL", own.as_deref().unwrap_or(b"/bin/sh"));
         }
         let computed = [
             ("BASHOPTS", Own::BashOptions),

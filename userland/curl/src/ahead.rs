@@ -7,21 +7,23 @@ use crate::connect::{Stream, Wire};
 use crate::report::Report;
 use crate::tls::{self, Early, Peer, Sessions, Side, Terms};
 use crate::trace;
+use crate::transfer::held;
 use bu_http::Pace;
 use bu_tls::{Client, Session, Version};
-use std::cell::{Cell, RefCell};
 use std::io::{ErrorKind, Read, Write};
-use std::{rc::Rc, sync::Arc, time::Instant};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// What a request and the stream that waits for it tell each other.
 pub(crate) struct Ahead {
     /// The request is not complete, so only a full load starts the handshake.
-    gathers: Cell<bool>,
+    gathers: AtomicBool,
     /// How many more bytes the handshake waits for at most.
-    room: Cell<usize>,
+    room: AtomicUsize,
     /// What -v shows of the request once it is out.
-    said: RefCell<Option<Said>>,
-    done: RefCell<Option<Done>>,
+    said: Mutex<Option<Said>>,
+    done: Mutex<Option<Done>>,
 }
 /// The header of a request, and the body if all of it goes ahead.
 struct Said {
@@ -39,47 +41,45 @@ struct Done {
 impl Ahead {
     /// Whether the handshake is still to come.
     pub(crate) fn waits(&self) -> bool {
-        self.gathers.get()
+        self.gathers.load(Relaxed)
     }
     /// Whether the handshake failed.
     pub(crate) fn failed(&self) -> bool {
-        self.done
-            .borrow()
-            .as_ref()
-            .is_some_and(|done| done.result.is_err())
+        let done = held(&self.done);
+        done.as_ref().is_some_and(|done| done.result.is_err())
     }
     /// The next flush or read starts the handshake.
     pub(crate) fn go(&self) {
-        self.gathers.set(false);
+        self.gathers.store(false, Relaxed);
     }
     /// Wait for no more of the body than its rate allows at once.
     pub(crate) fn limit(&self, pace: &mut Pace) {
         if let Some(count) = pace.ahead().filter(|_| self.waits()) {
-            self.room.set(self.room.get().min(count));
+            self.room.fetch_min(count, Relaxed);
         }
     }
     /// Show this header right after the bytes that go ahead.
     pub(crate) fn say(&self, header: Vec<u8>) {
-        *self.said.borrow_mut() = Some(Said { header, body: None });
+        *held(&self.said) = Some(Said { header, body: None });
     }
     /// The same for a body that goes ahead in whole.
     pub(crate) fn add(&self, body: &[u8]) {
-        if let Some(said) = &mut *self.said.borrow_mut() {
+        if let Some(said) = &mut *held(&self.said) {
             said.body = Some(body.to_vec());
         }
     }
     fn show(&self) {
-        let Some(said) = self.said.take() else {
+        let Some(said) = held(&self.said).take() else {
             return;
         };
         trace::asked(&said.header);
         if let Some(body) = said.body {
-            loaded(&body, true);
+            loaded(&body);
         }
     }
     /// Put what the handshake found where the user can ask for it.
     pub(crate) fn report(&self, info: &mut Report) -> Result<()> {
-        let Some(done) = self.done.take() else {
+        let Some(done) = held(&self.done).take() else {
             return Ok(());
         };
         info.verdicts.0 = done.verdict;
@@ -91,10 +91,9 @@ impl Ahead {
         Ok(())
     }
 }
-/// Show that the whole body of a request over HTTP/2 went out, or that
-/// the server wants no more of it, so that it is not `whole`.
-pub(crate) fn loaded(body: &[u8], whole: bool) {
-    if whole && !body.is_empty() {
+/// Show that the whole body of a request over HTTP/2 went out.
+pub(crate) fn loaded(body: &[u8]) {
+    if !body.is_empty() {
         trace::sent(body);
     }
     let count = body.len();
@@ -103,7 +102,7 @@ pub(crate) fn loaded(body: &[u8], whole: bool) {
 
 /// A connection whose handshake waits for the first request.
 struct Later {
-    ahead: Rc<Ahead>,
+    ahead: Arc<Ahead>,
     state: State,
 }
 enum State {
@@ -139,7 +138,7 @@ pub(crate) fn wait(
     peer: &Peer,
     session: Box<Session>,
     wire: Wire,
-) -> Result<(Wire, Rc<Ahead>)> {
+) -> Result<(Wire, Arc<Ahead>)> {
     let terms = Terms::read(opts, peer)?;
     let protocol = session.protocol().unwrap_or_default().to_vec();
     let name = String::from_utf8_lossy(&protocol);
@@ -154,11 +153,11 @@ pub(crate) fn wait(
     trace::info(&format!(
         "ALPN: deferred handshake for early data using '{name}'."
     ));
-    let ahead = Rc::new(Ahead {
-        gathers: Cell::new(true),
-        room: Cell::new(most.min(load)),
-        said: RefCell::default(),
-        done: RefCell::default(),
+    let ahead = Arc::new(Ahead {
+        gathers: AtomicBool::new(true),
+        room: AtomicUsize::new(most.min(load)),
+        said: Mutex::default(),
+        done: Mutex::default(),
     });
     let start = Start {
         opts: opts.copy(),
@@ -208,7 +207,7 @@ impl Later {
         let (early, wire) = (Some(early), start.wire);
         let client = tls::begin(opts, &peer, start.terms, session, early, wire, &mut info);
         let taken = client.as_ref().map_or(0, Client::early);
-        *ahead.done.borrow_mut() = Some(Done {
+        *held(&ahead.done) = Some(Done {
             result: client
                 .as_ref()
                 .map_err(|error| *error)
@@ -252,10 +251,10 @@ impl Write for Later {
         let State::Waits(start) = &mut self.state else {
             return self.open()?.write(buf);
         };
-        let room = self.ahead.room.get();
+        let room = self.ahead.room.load(Relaxed);
         let n = buf.len().min(room);
         start.data.extend(&buf[..n]);
-        self.ahead.room.set(room - n);
+        self.ahead.room.store(room - n, Relaxed);
         if n == room {
             self.start()?;
         }
@@ -272,6 +271,12 @@ impl Stream for Later {
     fn quiet(&mut self) -> bool {
         match &mut self.state {
             State::Open(client) => client.quiet(),
+            _ => false,
+        }
+    }
+    fn waits(&mut self) -> bool {
+        match &mut self.state {
+            State::Open(client) => client.waits(),
             _ => false,
         }
     }
