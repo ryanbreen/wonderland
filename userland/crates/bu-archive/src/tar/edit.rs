@@ -11,6 +11,11 @@ use std::{
 #[derive(Default)]
 pub(crate) struct Times(BTreeMap<Vec<u8>, (i64, i64)>);
 impl Times {
+    pub(crate) fn holds(&self, name: &[u8]) -> bool {
+        self.0.contains_key(name)
+    }
+
+
     pub(crate) fn older(&self, name: &[u8], file: &Metadata) -> bool {
         self.0
             .get(name)

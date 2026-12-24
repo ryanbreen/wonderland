@@ -1153,6 +1153,16 @@
     {"id": "top-dir-skip", "argv": ["-xf", "-", "-C", "d", "--skip-old-files"], "source": "gnu", "fixture": "top-dir", "tree": ["d"]},
     {"id": "top-dir-unlink", "argv": ["-xvUf", "-", "-C", "d"], "source": "gnu", "fixture": "top-dir", "tree": [{"path": "d", "mtime": true}]},
     {"id": "special-bits", "argv": ["--no-same-permissions", "-xf", "-", "-C", "dest"], "source": "gnu", "tree": ["dest"], "fixture": "special-bits"},
-    {"id": "special-bits-kept", "argv": ["-xpf", "-", "-C", "dest", "shared", "held"], "source": "gnu", "tree": ["dest"], "fixture": "special-bits"}
+    {"id": "special-bits-kept", "argv": ["-xpf", "-", "-C", "dest", "shared", "held"], "source": "gnu", "tree": ["dest"], "fixture": "special-bits"},
+    {"id": "options-variable", "argv": ["-tf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"TAR_OPTIONS": "-v --exclude='t'/\"b\"  --utc --exclude=\\141"}},
+    {"id": "options-variable-old", "argv": ["tf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"TAR_OPTIONS": "--exclude=b"}},
+    {"id": "options-variable-unknown", "argv": ["-tf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"TAR_OPTIONS": "--frob"}},
+    {"id": "options-variable-name", "argv": ["-tf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"TAR_OPTIONS": "-v s"}},
+    {"id": "options-variable-quote", "argv": ["-tf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"TAR_OPTIONS": "--exclude='b"}},
+    {"id": "tape-variable", "argv": ["t"], "source": "gnu", "fixture": "folder", "env": {"TAPE": "t.tar"}},
+    {"id": "tape-variable-file", "argv": ["-tf", "t.tar", "s/a"], "source": "gnu", "fixture": "folder", "env": {"TAPE": "missing"}},
+    {"id": "update-folder", "argv": ["-uvf", "t.tar", "s"], "source": "gnu", "fixture": "folder"},
+    {"id": "list-twice", "argv": ["-t", "--list", "--utc", "-f", "t.tar"], "source": "gnu", "fixture": "folder"},
+    {"id": "two-operations", "argv": ["-t", "-x", "-f", "t.tar"], "source": "gnu", "fixture": "folder"}
   ]
 }

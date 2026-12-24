@@ -28,7 +28,7 @@ pub(crate) struct Config {
     pub counter: Option<Vec<u8>>,
     command: Option<Vec<u8>>,
     limit: u64,
-    files: Vec<Vec<u8>>,
+    pub(crate) files: Vec<Vec<u8>>,
     body: RefCell<Option<Body>>,
     // Offset 0 can precede the member header, even inside a pax
     // extension. Check the decoded name and size before exposing the entry.
