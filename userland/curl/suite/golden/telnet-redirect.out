@@ -1,0 +1,7 @@
+GET / HTTP/1.1
+Host: {loopback}:29481
+User-Agent: t
+Accept: */*
+
+bye
+telnet telnet://{loopback}:29481/

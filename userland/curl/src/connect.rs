@@ -234,6 +234,25 @@ impl Connection {
             _ => Ok(both[0].ready),
         }
     }
+    /// Let reads take only what is there already, or wait again.
+    pub(crate) fn glance(&self, on: bool) {
+        self.glance.set(on);
+    }
+    /// Wait until the server sends something, or there is room to write if
+    /// that matters, or `other` has something. Tell the last two.
+    pub(crate) fn watch(&self, write: bool, other: Option<BorrowedFd>) -> io::Result<(bool, bool)> {
+        let time = self.remaining()?;
+        let fd = self.socket.fd();
+        let mut all = vec![Ready::new(fd, true, false), Ready::new(fd, false, write)];
+        all.extend(other.map(|other| Ready::new(other, true, false)));
+        match wait_ready(&mut all, time) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+            Err(_) => return Ok((false, false)),
+            Ok(_) => {}
+        }
+        let other = all.get(2).is_some_and(|other| other.ready);
+        Ok((write && all[1].ready, other))
+    }
     /// Set another time limit, and give the one so far.
     pub(crate) fn until(&self, deadline: Option<Instant>) -> Option<Instant> {
         self.deadline.replace(deadline)
@@ -1750,9 +1769,9 @@ fn upload(
     info: &mut Report,
 ) -> std::result::Result<bool, (Again, Error)> {
     let mut look = |input: &mut BufReader<Wire>| {
-        connection.glance.set(true);
+        connection.glance(true);
         let found = verdict(input, early);
-        connection.glance.set(false);
+        connection.glance(false);
         found
     };
     // The size of a record of TLS. With room for some, there is room for one.

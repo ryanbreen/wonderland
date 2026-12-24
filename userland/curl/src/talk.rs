@@ -86,7 +86,7 @@ impl Key {
 pub(crate) struct Talk {
     /// None only while TLS starts, and after that failed.
     wire: Option<Wire>,
-    connection: Connection,
+    pub(crate) connection: Connection,
     /// What came from the server, and how much of it is read.
     ahead: Vec<u8>,
     at: usize,
@@ -238,7 +238,15 @@ impl Talk {
         if !this.away {
             this.info.version = "0";
         }
-        this.info.method = if this.put { b"PUT" } else { b"GET" }.to_vec();
+        // None of these has a method, but %{method} names one.
+        this.info.method = match (this.opts.get("request"), this.body) {
+            (Some(own), _) => own,
+            _ if this.opts.has("head") => b"HEAD",
+            (None, Some(_)) if this.put => b"PUT",
+            (None, Some(_)) => b"POST",
+            _ => b"GET",
+        }
+        .to_vec();
         (this.info.remote, this.info.local) = self.connection.ends();
     }
     /// The server knows the user now, so the time limit for connecting ends,
@@ -302,6 +310,23 @@ impl Talk {
         this.pool.1.push(self);
         this.info.ended = true;
     }
+    /// The end of a transfer whose protocol serves no other one with the same
+    /// connection.
+    pub(crate) fn close(&self, this: &mut Try) {
+        trace::info(&format!("shutting down connection #{}", self.id));
+        this.info.ended = true;
+    }
+    /// The same for one with this result.
+    pub(crate) fn end(self, this: &mut Try, result: Result<()>) -> Result<()> {
+        match result {
+            Ok(()) => {
+                self.close(this);
+                meter::last();
+                this.sink.finish()
+            }
+            Err(error) => Err(self.fail(this, error)),
+        }
+    }
     /// End the connection after an error. One that took too long has a text
     /// with numbers, which comes later. Only a server that knows the user by
     /// now hears a farewell.
@@ -340,6 +365,14 @@ impl Talk {
         };
         self.ahead.truncate(have + *read.as_ref().unwrap_or(&0));
         read.map(|n| Some(n).filter(|n| *n > 0))
+    }
+    /// The same with what is there now. If that is nothing, the error is
+    /// WouldBlock.
+    pub(crate) fn there(&mut self) -> io::Result<Option<usize>> {
+        self.connection.glance(true);
+        let found = self.more();
+        self.connection.glance(false);
+        found
     }
     /// What came and is not read yet.
     pub(crate) fn waiting(&self) -> &[u8] {
@@ -477,6 +510,18 @@ impl Talk {
             }
             error
         })
+    }
+    /// Take all that comes until the server ends the connection.
+    pub(crate) fn rest(&mut self, this: &mut Try) -> Result<()> {
+        self.stream(this, &mut |bytes, out| {
+            trace::got(bytes);
+            out.extend(bytes);
+            None
+        })?;
+        // The words of the reference for that.
+        trace::info("abort upload");
+        trace::got(b"");
+        Ok(())
     }
     /// Take a body of this many bytes.
     pub(crate) fn body(&mut self, this: &mut Try, size: u64) -> Result<()> {

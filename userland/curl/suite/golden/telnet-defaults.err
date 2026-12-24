@@ -1,0 +1,23 @@
+*   Trying 127.0.0.1:29481...
+* Connected to 127.0.0.1 (127.0.0.1) port 29481
+* RCVD DO TERM TYPE
+* SENT WONT TERM TYPE
+* RCVD DO NAWS
+* SENT WILL NAWS
+* SENT IAC SB 
+* NAWS
+* Width: 0 ; Height: 0
+* RCVD DO XDISPLOC
+* SENT WONT XDISPLOC
+* RCVD DO NEW-ENVIRON
+* SENT WONT NEW-ENVIRON
+* RCVD DO TIMING MARK
+* SENT WONT TIMING MARK
+* SENT WILL BINARY
+* SENT DO BINARY
+* SENT WILL SUPPRESS GO AHEAD
+* SENT DO SUPPRESS GO AHEAD
+{ [74 bytes data]
+* Recv failure: Connection reset by peer
+* shutting down connection #0
+{prog}: (56) Recv failure: Connection reset by peer

@@ -1,16 +1,18 @@
-//! Transfers over HTTP, HTTPS, FTP, TFTP, and from files. Only a command-line
-//! URL selects credentials.
+//! Transfers over HTTP, WebSocket, FTP, TFTP, SMTP, IMAP, POP3, DICT, Gopher,
+//! and Telnet, and from files. Only a command-line URL selects credentials.
 #![forbid(unsafe_code)]
 mod address;
 mod ahead;
 mod config;
 mod connect;
 mod console;
+mod dict;
 mod door;
 mod file;
 mod form;
 mod ftp;
 mod glob;
+mod gopher;
 mod help;
 mod idn;
 mod imap;
@@ -30,6 +32,7 @@ mod smtp;
 mod store;
 mod table;
 mod talk;
+mod telnet;
 mod tls;
 mod trace;
 mod transfer;

@@ -2,9 +2,9 @@
 //! reply.
 use super::{
     address::{self, Parts},
-    connect, console,
+    connect, console, dict,
     door::{Door, Pass, Way, Ways},
-    file, ftp, imap, login, message,
+    file, ftp, gopher, imap, login, message,
     meter::{self, Board, Look},
     options::{Options, Output},
     output::{How, Sink, FULL},
@@ -14,6 +14,7 @@ use super::{
     request::{self, Ask},
     route, sign, smtp, split,
     store::{self, Strict},
+    telnet,
     tls::{self, Sessions},
     trace, ws, Error, Payload, Result, BAD,
 };
@@ -365,14 +366,19 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
     let opts = &job.plan.opts;
     let mut upload = None;
     if let Some(name) = &job.upload {
-        let Ok(bytes) = read(name) else {
+        // A conversation takes standard input as it comes, and every byte of a
+        // file as it is.
+        let talks = telnet::talks(opts, &job.url);
+        let live = talks && telnet::typed(name);
+        let bytes = if live { Ok(Vec::new()) } else { read(name) };
+        let Ok(bytes) = bytes else {
             let name = String::from_utf8_lossy(name);
             console::say(format!("curl: cannot open '{name}'\n").as_bytes());
             console::hint();
             return Err(UNREAD);
         };
         let typed = matches!(&name[..], b"-" | b".");
-        let bytes = if opts.has("crlf") {
+        let bytes = if opts.has("crlf") && !talks {
             lines(&bytes)
         } else {
             bytes
@@ -482,7 +488,7 @@ fn timed(error: Error, info: &Report) -> Error {
     // The first connection is not there before its TLS is.
     let secure = matches!(
         info.scheme,
-        Some("https" | "ftps" | "imaps" | "pop3s" | "smtps" | "wss")
+        Some("https" | "ftps" | "gophers" | "imaps" | "pop3s" | "smtps" | "wss")
     ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
     if connects && (info.connects == 0 || half) && info.asked == 0 {
@@ -667,6 +673,9 @@ impl Try<'_, '_> {
     /// Transfer with a protocol that is not HTTP.
     fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
         match name {
+            "dict" => dict::dict(self, url),
+            "gopher" | "gophers" => gopher::gopher(self, url, name),
+            "telnet" => telnet::telnet(self, url),
             "tftp" => ftp::tftp(self, url),
             "ftp" | "ftps" => ftp::ftp(self, url),
             "imap" | "imaps" => imap::imap(self, url, name),

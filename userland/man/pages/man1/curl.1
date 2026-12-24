@@ -7,8 +7,9 @@ curl \- transfer data to or from a URL
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
 schemes are http, https, ftp, ftps, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
-ws, wss, file, ipfs, and ipns. A URL without one uses HTTP, or FTP, IMAP, POP3, or SMTP when
-the first name of its host is ftp, imap, pop3, or smtp.
+ws, wss, dict, gopher, gophers, telnet, file, ipfs, and ipns. A URL without one uses
+HTTP, or DICT, FTP, IMAP, POP3, or SMTP when the first name of its host is dict, ftp, imap,
+pop3, or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
 words, [1-9] and [a-z] for each number and letter, [001-100] for numbers with
@@ -861,6 +862,49 @@ shows no header. Use
 .B \-D
 for it. %{size_download} counts the frames as they came, with their heads. A mistake in
 a frame ends with status 56.
+.SH DICTIONARIES, GOPHER, AND TELNET
+All that these servers send is the output, until they end the connection.
+.TP
+.B dict://HOST/d:WORD:DATABASE
+Look a word up in a database of a server on port 2628. The words define and lookup do the same as
+d. Without DATABASE, the first one that has the word answers.
+.TP
+.B dict://HOST/m:WORD:DATABASE:STRATEGY
+List the words that match, as in dict://HOST/m:curl::prefix. The words match and find do the same
+as m.
+.TP
+.B dict://HOST/COMMAND
+Send another command, with a colon for each space in it, as in /show:db.
+.TP
+.B gopher://HOST/T/PATH
+Get a document of a server on port 70. T is one character for the type of the document, such as 0
+for text and 1 for a menu, and the server does not see it. A search has its words after %09 or a question mark. The scheme gophers
+is the same with TLS from the start.
+.B \-D
+writes the line that goes out.
+.TP
+.B telnet://HOST:PORT
+Send standard input, or the file of
+.BR \-T ,
+to a server, which is on port 23 without PORT, and write what it says. The end of the input does
+not end the connection. Only the server or
+.B \-m
+does. A path means nothing.
+.TP
+.B \-t, \-\-telnet\-option NAME=VALUE
+Tell a telnet server something if it asks for it: TTYPE=NAME is the type of a terminal,
+XDISPLOC=NAME an X display, NEW_ENV=NAME,VALUE a variable, and WS=80x24 the size of a window.
+BINARY=0 refuses the exchange of bytes with eight bits. The option can repeat. The name of
+.B \-u
+is the variable USER, and nothing sends the password. An unknown name ends with status 48, and a
+wrong value with status 49. A value with a character that is not ASCII does not count, as in the
+original.
+.PP
+No proxy can read these protocols, so an HTTP proxy makes a tunnel for them.
+.B \-\-limit\-rate
+and
+.B \-\-speed\-limit
+do nothing for telnet, as in the original.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -1086,6 +1130,16 @@ reports success. A ping that arrives in parts gets an answer with all of its tex
 none of that goes to the output. Like the original, the command does not check
 Sec\-WebSocket\-Accept.
 .PP
+The command refuses the end of a line in a gopher URL, which has no place there. The original curl
+sends it, so a URL from somewhere else could give commands to a server of another protocol on
+your network. A telnet server that asks for a type of terminal or a display that no
+.B \-t
+names gets no answer, where the original curl crashes. A command right after a
+carriage return counts, and is not a part of the output.
+.PP
+The original has more protocols: ldap, ldaps, mqtt, rtmp, rtsp, scp, sftp, smb, and smbs. A URL
+with one of them ends with status 1.
+.PP
 HTTP/3, logins with Negotiate or Kerberos, alternative services, name
 servers of one's own choice, and DNS over HTTPS have no support. The options
 below say so and end with status 2, as the original curl
@@ -1110,7 +1164,7 @@ Change nothing.
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT
+.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
 Change nothing.
 .TP
 .B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
@@ -1119,7 +1173,8 @@ Change nothing.
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
-RFC 1350, RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2595, RFC 2831, RFC 3207, RFC 3492, RFC 3501, RFC 4217, RFC 4422, RFC
+RFC 854, RFC 855, RFC 856, RFC 858, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
+RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2595, RFC 2831, RFC 3207, RFC 3492, RFC 3501, RFC 4217, RFC 4266, RFC 4422, RFC
 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6455, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
 RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.

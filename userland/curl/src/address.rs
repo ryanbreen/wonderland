@@ -5,10 +5,13 @@ use bu_http::url::{Scheme, Url};
 
 /// What this curl transfers with, and the port of each. IPFS goes through a
 /// gateway over HTTP.
-pub(crate) const SCHEMES: [(&str, u16); 14] = [
+pub(crate) const SCHEMES: [(&str, u16); 18] = [
+    ("dict", 2628),
     ("file", 0),
     ("ftp", 21),
     ("ftps", 990),
+    ("gopher", 70),
+    ("gophers", 70),
     ("http", 80),
     ("https", 443),
     ("imap", 143),
@@ -17,6 +20,7 @@ pub(crate) const SCHEMES: [(&str, u16); 14] = [
     ("pop3s", 995),
     ("smtp", 25),
     ("smtps", 465),
+    ("telnet", 23),
     ("tftp", 69),
     ("ws", 80),
     ("wss", 443),

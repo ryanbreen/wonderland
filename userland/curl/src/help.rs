@@ -47,6 +47,7 @@ Requests
                  send the file of -T as a mail to an smtp URL
  --upload-flags LIST
                  mark the mail that -T adds to a mailbox at an imap URL
+ -t NAME=VALUE   tell a telnet server something, as in TTYPE=vt100
 Credentials and TLS
  -u USER:PASS    send credentials only to the original origin
  -n, --netrc     read the initial login from .netrc
@@ -82,7 +83,7 @@ Connections
  -g, -N          keep braces in the URL, or do not buffer output
 ";
 const VERSION: &str = "
-Protocols: file ftp ftps http https imap imaps ipfs ipns pop3 pop3s smtp smtps tftp ws wss
+Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns pop3 pop3s smtp smtps telnet tftp ws wss
 Features: brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");

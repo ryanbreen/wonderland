@@ -20,7 +20,7 @@ const MESSAGES: [&str; 2] = [
     "Subject: two\r\n\r\nA004 OK done\r\n* 1 FETCH ()\r\n.\r\n..\r\nLast.\r\n",
 ];
 
-fn has(id: &str, word: &str) -> bool {
+pub(super) fn has(id: &str, word: &str) -> bool {
     id.split('-').any(|own| own == word)
 }
 
