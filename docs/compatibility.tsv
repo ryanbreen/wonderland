@@ -143,7 +143,7 @@ filefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/li
 fincore	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 find	GNU Findutils; GNU Findutils	4.9.0; 4.10.0	findutils 4.9.0-4; findutils 4.10.0-3	58; 16	https://ftp.gnu.org/gnu/findutils/; https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	other
 findfs	util-linux	none	none	0	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	not compared
-findmnt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	60	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+findmnt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	59	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 flock	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 fmt	GNU Coreutils	9.7	coreutils 9.7-3	20	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 fold	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

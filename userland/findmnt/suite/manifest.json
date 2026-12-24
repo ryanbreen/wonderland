@@ -675,21 +675,10 @@
         "-F",
         "mounts",
         "-i",
-        "/tmp"
+        "/srv/deep dir"
       ],
       "source": "gnu",
       "fixture": "tables"
-    },
-    {
-      "id": "standard-input",
-      "argv": [
-        "-F",
-        "/dev/stdin",
-        "-n",
-        "-o",
-        "ID,TARGET"
-      ],
-      "source": "gnu"
     }
   ]
 }

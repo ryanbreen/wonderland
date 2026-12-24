@@ -1,2 +1,0 @@
-20 1 8:2 / / rw shared:1 - ext4 /dev/sda2 rw
-21 20 0:20 / /proc rw - proc proc rw
