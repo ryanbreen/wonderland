@@ -78,23 +78,23 @@ ORACLE rows by what they record, and fails when this text no longer matches them
 The suites' manifests hold 9,996 cases. bcapture records the 9,075 marked
 `"source":"gnu"`, and the 921 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 9,480 rows, for 572 commands.
+The ORACLE files hold 9,482 rows, for 572 commands.
 
-- 9,365 rows name a pinned reference program:
-  - 9,355 by a container image's SHA-256 ID (`sha256:...`);
+- 9,367 rows name a pinned reference program:
+  - 9,357 by a container image's SHA-256 ID (`sha256:...`);
   - 9 by a local image tag (`breenix-p2c-util`);
   - 1 by a Homebrew package.
 
-  332 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  334 of these rows carry a `manual:` note: bcapture did not record the case, and the
   note says why. The other 9,033 name the reference without a note.
 - 101 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 14 of 9,480 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
+- 14 of 9,482 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
   `zip`), name the reference `none`. They are Breenix-only cases with no reference
   golden, so their goldens are not a reference's output. 14 of 14 say why after
   `manual:`.
 
-552 of 9,996 cases have no ORACLE row (552 of the 921 marked `manual`).
+550 of 9,996 cases have no ORACLE row (550 of the 921 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

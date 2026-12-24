@@ -245,6 +245,8 @@ ftp-over-tls-control	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98
 ftp-over-tls-put	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 ftp-over-tls-alone	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 ftp-over-tls-older	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+ftp-over-tls-clear	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl -sS -k --ssl-reqd --ftp-ssl-ccc ftp://127.0.0.1:29437/a; the reference waits without end for a server that waits for it to end TLS first, so the case holds the file, which the server sends to a client that does	curl 8.14.1-2+deb13u7
+ftp-over-tls-clear-first	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl -sS -k --ssl-reqd --ftp-ssl-ccc-mode active ftp://127.0.0.1:29437/a; the reference ends TLS, writes its next command to the TLS that it ended, and gives up with status 55, "SSL_write() error: error:0A0000CF:SSL routines::protocol is shutdown", so the case holds the file	curl 8.14.1-2+deb13u7
 ftp-implicit-get	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 ftp-implicit-active	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 ftp-implicit-list	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
