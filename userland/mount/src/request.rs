@@ -265,7 +265,7 @@ impl Request<'_> {
         };
         #[cfg(target_os = "breenix")]
         if kinds[0] == "smb" && !manner.internal {
-            if [source, target, &self.opts.data]
+            if [source, target, self.opts.data.as_os_str()]
                 .iter()
                 .any(|s| s.to_str().is_none())
             {
