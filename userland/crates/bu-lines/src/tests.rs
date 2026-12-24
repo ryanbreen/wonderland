@@ -136,6 +136,207 @@ fn copies_that_an_earlier_build_preserved_come_back() {
     assert_eq!(e.buffer.bytes(), b"Breenix\n");
 }
 
+/// An editor with a file of its own in a new folder, which is there while the test runs.
+fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Editor, &std::path::Path)) {
+    let dir = std::env::temp_dir().join(format!("ex-{name}-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    fs::write(dir.join("doc"), text).unwrap();
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    let path = dir.join("doc");
+    e.open(path.as_os_str().as_bytes(), &mut io::sink())
+        .unwrap();
+    let test = std::panic::AssertUnwindSafe(|| test(&mut e, &dir));
+    let result = std::panic::catch_unwind(test);
+    fs::remove_dir_all(&dir).unwrap();
+    result.unwrap();
+}
+fn run(e: &mut Editor, line: impl AsRef<[u8]>) -> Result<()> {
+    e.command(line.as_ref(), &mut io::empty(), &mut io::sink())
+}
+
+#[test]
+fn copies_go_to_the_first_folder_of_a_list_that_takes_them() {
+    with_file("folders", b"old\n", |e, dir| {
+        for name in ["home", "home/swap", "a,b"] {
+            fs::create_dir(dir.join(name)).unwrap();
+        }
+        let count = |name: &str| fs::read_dir(dir.join(name)).unwrap().count();
+        let set = |e: &mut Editor, list: &str| {
+            let list = list.replace('@', dir.to_str().unwrap());
+            run(e, format!("set directory={list}")).unwrap();
+        };
+        run(e, "s/old/new/").unwrap();
+        let mut preserve = |list: &str| {
+            set(e, list);
+            e.preserve().unwrap();
+        };
+        // Vim's reference manual, options.txt. Two slashes at the end are of no matter here.
+        preserve("@/none,@/home/swap//,@/home");
+        assert_eq!((count("home/swap"), count("home")), (1, 1));
+        preserve("@/none,@/a\\\\,b,@/home");
+        assert_eq!((count("a,b"), count("home")), (1, 1));
+        // The dot is the folder of the file.
+        preserve(".,@/home");
+        assert_eq!((count(""), count("home")), (4, 1));
+        set(e, "@/home/swap//,.");
+        run(e, "recover").unwrap();
+        assert_eq!(e.buffer.bytes(), b"new\n");
+    });
+}
+
+#[test]
+fn a_file_that_another_program_changed_is_not_written_without_force() {
+    with_file("changed", b"old\n", |e, dir| {
+        let doc = dir.join("doc");
+        run(e, "s/old/mine/").unwrap();
+        fs::write(&doc, b"theirs, longer\n").unwrap();
+        assert_eq!(run(e, "w"), Err(files::CHANGED));
+        assert_eq!(run(e, "x"), Err(files::CHANGED));
+        assert_eq!(fs::read(&doc).unwrap(), b"theirs, longer\n");
+        run(e, "w!").unwrap();
+        run(e, "s/mine/again/|w").unwrap();
+        assert_eq!(fs::read(&doc).unwrap(), b"again\n");
+        // Nothing is lost where the file is gone.
+        run(e, "s/again/more/").unwrap();
+        fs::remove_file(&doc).unwrap();
+        run(e, "w").unwrap();
+        assert_eq!(fs::read(&doc).unwrap(), b"more\n");
+    });
+}
+
+#[test]
+fn ed_explains_the_last_error() {
+    let mut e = Editor::new(Options::default());
+    let mut out = Vec::new();
+    e.diagnose(ADDRESS, &mut out).unwrap();
+    e.command(b"h", &mut io::empty(), &mut out).unwrap();
+    assert_eq!(out, b"?\nInvalid address\n");
+}
+
+#[test]
+fn saveas_leaves_nothing_to_save_and_names_the_new_file() {
+    with_file("saveas", b"old\n", |e, dir| {
+        run(e, "s/old/new/").unwrap();
+        run(e, format!("saveas {}/copy", dir.display())).unwrap();
+        assert!(!e.buffer.modified());
+        run(e, "s/new/next/").unwrap();
+        assert_eq!(run(e, "q"), Err(MODIFIED));
+        run(e, "w").unwrap();
+        assert_eq!(fs::read(dir.join("copy")).unwrap(), b"next\n");
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"old\n");
+    });
+}
+
+#[test]
+fn only_write_sends_the_text_to_a_command() {
+    // Measured in Vim: the others write a file whose name starts with !. The text of doc is
+    // saved only when :saveas has made that file the current one.
+    let name = format!("!true-{}", std::process::id());
+    for (command, saved, made) in [
+        ("w", false, false),
+        ("saveas", true, true),
+        ("wq", false, true),
+        ("x", false, true),
+        ("update", false, true),
+        ("wnext", false, true),
+    ] {
+        with_file("pipe", b"old\n", |e, _| {
+            run(e, "s/old/new/").unwrap();
+            let _ = run(e, format!("{command} {name}"));
+            let left = fs::read(&name);
+            let _ = fs::remove_file(&name);
+            assert_eq!(left.ok(), made.then(|| b"new\n".to_vec()), "{command}");
+            assert_eq!(e.buffer.modified(), !saved, "{command}");
+            assert!(!e.quit, "{command}");
+            assert_eq!(run(e, "q").is_ok(), saved, "{command}");
+        });
+    }
+}
+
+#[test]
+fn ed_does_not_quit_after_it_sent_the_text_to_a_command() {
+    let mut e = Editor::new(Options::default());
+    e.buffer.load(b"one\ntwo\n", false);
+    run(&mut e, "1d").unwrap();
+    assert_eq!(run(&mut e, "wq !cat >/dev/null"), Err(MODIFIED));
+    assert!(!e.quit);
+    run(&mut e, "q").unwrap();
+    assert!(e.quit);
+}
+
+/// An editor whose substitutions ask, as on the screen.
+fn asking(text: &[u8], line: &str) -> Editor {
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    e.ask = true;
+    e.buffer.load(text, false);
+    run(&mut e, line).unwrap();
+    e
+}
+
+#[test]
+fn what_waits_for_answers_goes_with_the_question() {
+    // The search for the second match takes too much work, so that it is refused.
+    let text = [b"foo\n", &b"a".repeat(60)[..], b"bc\n"].concat();
+    let refused = asking(&text, r"%s/foo\|\(a\+\)\+b\1c/bar/c|1d");
+    let interrupted = asking(b"foo\nfoo\n", "%s/foo/bar/c|1d");
+    for (mut e, key) in [(refused, b'y'), (interrupted, 3)] {
+        assert!(e.has_more());
+        assert!(e.reply(key).is_err());
+        assert!(e.question().is_none() && !e.has_more());
+        // The answers to another substitution do not run it.
+        e.buffer.load(b"zip\nzip\n", false);
+        run(&mut e, "%s/zip/zap/c").unwrap();
+        assert_eq!(e.reply(b'a'), Ok(Some((2, 0))));
+        assert!(!e.has_more());
+        assert_eq!(e.buffer.bytes(), b"zap\nzap\n");
+    }
+}
+
+#[test]
+fn each_substitution_of_a_line_has_its_own_count() {
+    // Measured: Vim says how many matches %s took, without those of the next command.
+    let text = b"foo\nfoo\nx\nx\nx\nfoo\n";
+    let mut e = asking(text, "%s/foo/bar/c|%s/x/y/c");
+    assert_eq!(e.reply(b'a'), Ok(Some((6, 0))));
+    assert_eq!(e.take_note(), "3 substitutions on 3 lines");
+    e.go_on(&mut io::sink()).unwrap();
+    assert_eq!(e.reply(b'l'), Ok(Some((3, 0))));
+    assert_eq!(e.take_note(), "");
+    // Those of :g are counted together, and said once.
+    let mut e = asking(text, "g/foo/s/foo/bar/c|s/a/A/");
+    for _ in 0..2 {
+        assert!(e.reply(b'y').unwrap().is_some());
+        assert_eq!(e.take_note(), "");
+        e.go_on(&mut io::sink()).unwrap();
+    }
+    e.reply(b'y').unwrap();
+    e.go_on(&mut io::sink()).unwrap();
+    assert_eq!(e.take_note(), "6 substitutions on 6 lines");
+}
+
+#[test]
+fn a_unique_sort_keeps_lines_that_differ_in_their_bytes() {
+    with_file("sort", b"\xff\nB\n\xfe\nb\n\xff\n", |e, _| {
+        run(e, "sort iu").unwrap();
+        assert_eq!(e.buffer.bytes(), b"B\n\xfe\n\xff\n");
+    });
+}
+
+#[test]
+fn a_sort_takes_what_is_no_number_last() {
+    with_file("nan", b"nan\n2\n-inf\nnan\n1\n", |e, _| {
+        run(e, "sort f").unwrap();
+        assert_eq!(e.buffer.bytes(), b"-inf\n1\n2\nnan\nnan\n");
+    });
+}
+
 #[test]
 fn history_groups_global_edits_and_preserves_registers() {
     let mut e = Editor::new(Options::default());
@@ -154,7 +355,8 @@ fn history_groups_global_edits_and_preserves_registers() {
 
 #[test]
 fn empty_matches_advance_one_unit_including_malformed_bytes() {
-    // In ex. In ed they do not advance, and a global change is refused.
+    // In ex. In ed they do not advance, and a global change is refused. Vim 9.1 finds none
+    // at the end of a line that it has searched: :s/x*/-/g makes -a-b-c of abc.
     let mut e = Editor::new(Options {
         ex: true,
         script: true,
@@ -163,7 +365,7 @@ fn empty_matches_advance_one_unit_including_malformed_bytes() {
     let mut out = Vec::new();
     e.run(&mut &b"a\n\xc3\xa9\xff\n.\ns/x*/_/gp\nq!\n"[..], &mut out)
         .unwrap();
-    assert_eq!(out, b"_\xc3\xa9_\xff_\n");
+    assert_eq!(out, b"_\xc3\xa9_\xff\n");
 }
 
 #[test]
