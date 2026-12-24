@@ -1,5 +1,5 @@
 //! What stands for a character that a character set does not have.
-use bu_locale::charset::Charset;
+use bu_locale::charset::Encoder;
 use bu_nls::format::File;
 use std::sync::OnceLock;
 
@@ -25,7 +25,7 @@ pub enum Translit {
 impl Translit {
     /// Write what stands for the first characters of `text`, and return how
     /// many of them that is. Without a result, nothing can stand for them.
-    pub fn replace(&self, text: &[char], to: Charset, out: &mut Vec<u8>) -> Option<usize> {
+    pub fn replace(&self, text: &[char], to: &mut Encoder, out: &mut Vec<u8>) -> Option<usize> {
         let first = *text.first()?;
         let file = match self {
             Self::File(file) => file,
@@ -96,20 +96,14 @@ fn wide(file: &File, element: usize, at: u32) -> impl Iterator<Item = u32> + '_ 
 }
 
 /// Write characters if the set has all of them.
-fn encode(to: Charset, text: impl Iterator<Item = u32>, out: &mut Vec<u8>) -> bool {
-    let start = out.len();
-    for c in text {
-        let Some(c) = char::from_u32(c) else {
-            out.truncate(start);
-            return false;
-        };
-        let Some(bytes) = to.encode(c, &mut [0; 4]).map(<[u8]>::to_vec) else {
-            out.truncate(start);
-            return false;
-        };
-        out.extend(bytes);
+fn encode(to: &mut Encoder, mut text: impl Iterator<Item = u32>, out: &mut Vec<u8>) -> bool {
+    let (start, before) = (out.len(), to.clone());
+    let is_whole = text.all(|c| char::from_u32(c).is_some_and(|c| to.push(c, out)));
+    if !is_whole {
+        out.truncate(start);
+        *to = before;
     }
-    true
+    is_whole
 }
 
 type Table = Vec<(u32, &'static str)>;

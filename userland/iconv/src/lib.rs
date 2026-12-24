@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
-use bu_locale::charset::{self, Charset, Error};
+use bu_locale::charset::{self, Charset, Decoder, Encoder, Error};
 use bu_opt::{Arg, Spec};
 pub use locale::translit::transliterate;
+use locale::translit::Translit;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -49,105 +50,198 @@ fn bom(name: &str) -> bool {
         .any(|s| s.eq_ignore_ascii_case(name))
 }
 
+/// How the bytes of one file ended.
+#[derive(Debug)]
+enum End {
+    Whole,
+    /// Inside a character.
+    Short,
+    /// Bytes or characters were passed over, which //IGNORE reports here.
+    Skipped(u64),
+}
+
 struct Converter {
-    from: Charset,
-    to: Charset,
+    from: Decoder,
+    to: Encoder,
     detect: bool,
     mark: bool,
     discard: bool,
     ignore: bool,
-    translit: bool,
-    c_locale: bool,
+    /// What stands for a character that the set lacks, with //TRANSLIT.
+    translit: Option<Translit>,
     discarded: bool,
 }
 impl Converter {
     fn new(from: &str, to: &str) -> Option<Self> {
-        let mut output = to.split("//");
-        let name = output.next()?;
-        let mut cv = Self {
-            from: Charset::parse(from)?,
-            to: Charset::parse(name)?,
+        let (from, _) = split(from);
+        let (name, modes) = split(to);
+        let has = |mode: &str| {
+            let mut modes = modes.split([',', '/']);
+            modes.any(|m| m.eq_ignore_ascii_case(mode))
+        };
+        Some(Self {
+            from: Decoder::new(Charset::parse(from)?),
+            to: Encoder::new(Charset::parse(name)?),
             detect: bom(from),
             mark: bom(name),
             discard: false,
-            ignore: false,
-            translit: false,
-            c_locale: false,
+            ignore: has("IGNORE"),
+            translit: has("TRANSLIT").then(locale::replacements),
             discarded: false,
-        };
-        for mode in output.flat_map(|s| s.split(',')) {
-            cv.ignore |= mode.eq_ignore_ascii_case("IGNORE");
-            cv.translit |= mode.eq_ignore_ascii_case("TRANSLIT");
-        }
-        Some(cv)
+        })
     }
-    fn convert(&mut self, mut input: impl Read, out: &mut (impl Write + ?Sized)) -> io::Result<()> {
+
+    /// Convert one file. The state of the sets with shifts goes on from file
+    /// to file, as it does in the reference.
+    fn convert(&mut self, input: impl Read, out: &mut (impl Write + ?Sized)) -> io::Result<End> {
+        let mut text = Vec::new();
+        let result = self.run(input, out, &mut text);
+        if result.is_err() {
+            self.to.finish(&mut text);
+        }
+        out.write_all(&text)?;
+        result
+    }
+
+    fn run(
+        &mut self,
+        mut input: impl Read,
+        out: &mut (impl Write + ?Sized),
+        text: &mut Vec<u8>,
+    ) -> io::Result<End> {
         let mut buf = [0; 8192];
         let mut left = 0;
         let mut pos = 0u64;
-        let mut skipped = false;
-        let mut encoding = self.from;
+        let (mut skipped, mut replaced) = (false, false);
         loop {
             let count = input.read(&mut buf[left..])?;
             let end = left + count;
             let mut bytes = &buf[..end];
-            if pos == 0 && self.detect && bytes.len() >= encoding.unit_size() {
-                let width = encoding.unit_size();
+            if pos == 0 && self.detect && bytes.len() >= self.from.charset.unit_size() {
+                let width = self.from.charset.unit_size();
+                let starts = |set| Decoder::new(set).next(bytes) == Ok((Some('\u{feff}'), width));
                 let big = if width == 2 {
                     Charset::Utf16(true)
                 } else {
                     Charset::Utf32(true)
                 };
-                if big.decode(bytes) == Ok(('\u{feff}', width)) {
-                    encoding = big;
+                if starts(big) {
+                    self.from.charset = big;
                 }
-                if encoding.decode(bytes) == Ok(('\u{feff}', width)) {
+                if starts(self.from.charset) {
                     bytes = &bytes[width..];
                     pos += width as u64;
                 }
             }
             while !bytes.is_empty() {
-                let mut tmp = [0; 4];
-                let (width, encoded) = match encoding.decode(bytes) {
-                    Ok((c, len)) => {
-                        let value = self
-                            .to
-                            .encode(c, &mut tmp)
-                            .or_else(|| self.translit.then(|| transliterate(c, self.c_locale)));
-                        (len, value)
+                let mut width;
+                let before = self.from.clone();
+                let taken = match self.from.next(bytes) {
+                    Ok((Some(c), length)) => {
+                        width = length;
+                        if self.mark {
+                            self.to.push('\u{feff}', text);
+                            self.mark = false;
+                        }
+                        if self.to.push(c, text) || is_tag(c) {
+                            true
+                        } else if let Some(translit) = &self.translit {
+                            let rest = &bytes[length..];
+                            if count > 0 && rest.len() < AHEAD * 4 {
+                                self.from = before;
+                                break;
+                            }
+                            let chars = ahead(&self.from, c, rest);
+                            match translit.replace(&chars, &mut self.to, text) {
+                                Some(used) => {
+                                    replaced = true;
+                                    let mut more = used - 1;
+                                    while more > 0 {
+                                        let next = self.from.next(&bytes[width..]);
+                                        let (c, length) = next.unwrap_or_default();
+                                        width += length;
+                                        more -= usize::from(c.is_some() || length == 0);
+                                    }
+                                    true
+                                }
+                                None => false,
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                    Ok((None, length)) => {
+                        width = length;
+                        true
                     }
                     Err(Error::Short) if count > 0 => break,
-                    Err(Error::Short) => {
-                        return Err(io::Error::other(
-                            "incomplete character or shift sequence at end of buffer",
-                        ))
+                    Err(Error::Short) => return Ok(End::Short),
+                    Err(Error::Invalid(length)) => {
+                        width = length;
+                        false
                     }
-                    Err(Error::Invalid) => (encoding.unit_size(), None),
                 };
-                if let Some(encoded) = encoded {
-                    if self.mark {
-                        out.write_all(self.to.encode('\u{feff}', &mut [0; 4]).unwrap())?;
-                        self.mark = false;
-                    }
-                    out.write_all(encoded)?;
-                } else if self.discard {
-                    self.discarded = true;
-                } else {
-                    if !self.ignore {
+                if !taken {
+                    if self.discard {
+                        self.discarded = true;
+                    } else if self.ignore {
+                        skipped = true;
+                    } else {
                         return Err(illegal(pos));
                     }
-                    skipped = true;
                 }
                 bytes = &bytes[width..];
                 pos += width as u64;
             }
+            out.write_all(text)?;
+            text.clear();
             if count == 0 {
-                return if skipped { Err(illegal(pos)) } else { Ok(()) };
+                // The reference does not say where it passed over something if
+                // it replaced something too.
+                self.discarded |= skipped;
+                return Ok(match skipped && !replaced {
+                    true => End::Skipped(pos),
+                    false => End::Whole,
+                });
             }
             left = bytes.len();
             buf.copy_within(end - left..end, 0);
         }
     }
+}
+
+/// The most characters that one replacement stands for.
+const AHEAD: usize = 8;
+
+/// A character and those after it.
+fn ahead(from: &Decoder, first: char, mut rest: &[u8]) -> Vec<char> {
+    let mut from = from.clone();
+    let mut chars = vec![first];
+    while chars.len() < AHEAD {
+        let Ok((c, length)) = from.next(rest) else {
+            break;
+        };
+        chars.extend(c);
+        rest = &rest[length..];
+    }
+    chars
+}
+
+/// The tags of Unicode change nothing that is seen, so a set that lacks them
+/// loses nothing.
+fn is_tag(c: char) -> bool {
+    matches!(c, '\u{e0000}'..='\u{e007f}')
+}
+
+/// A name, and what follows two slashes. One slash at the end does nothing.
+fn split(code: &str) -> (&str, &str) {
+    let whole = || (code.strip_suffix('/').unwrap_or(code), "");
+    code.split_once("//").unwrap_or_else(whole)
+}
+fn finish(to: &mut Encoder, out: &mut (impl Write + ?Sized)) -> io::Result<()> {
+    let mut text = Vec::new();
+    to.finish(&mut text);
+    out.write_all(&text)
 }
 fn illegal(pos: u64) -> io::Error {
     io::Error::other(format!("illegal input sequence at position {pos}"))
@@ -202,7 +296,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if has("list") {
         return diag.finish(
             bu_diag::stdout(|out| {
-                for name in charset::names() {
+                for name in charset::names().chain(charset::aliases()) {
                     writeln!(out, "{name}//")?;
                 }
                 Ok(())
@@ -217,18 +311,27 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             .filter(|v| !v.is_empty())
             .map_or(default, |v| v.to_str().unwrap_or("\0"))
     };
-    let Some(mut cv) = Converter::new(code("from-code"), code("to-code")) else {
-        let (side, name) = if Charset::parse(code("from-code")).is_none() {
-            ("from", val("from-code"))
-        } else {
-            ("to", val("to-code"))
+    let (from, to) = (code("from-code"), code("to-code"));
+    let Some(mut cv) = Converter::new(from, to) else {
+        let quoted = |key| {
+            let name = val(key).unwrap_or_default().as_bytes();
+            [b"\x60", name, b"'"].concat()
         };
-        let _=io::stderr().write_all(&[b"iconv: conversion ".as_slice(),side.as_bytes(),b" \x60",name.unwrap_or_default().as_bytes(),b"' is not supported\nTry \x60iconv --help' or \x60iconv --usage' for more information.\n"].concat());
+        let known = |code| Charset::parse(split(code).0).is_some();
+        let what = match (known(from), known(to)) {
+            (false, false) => {
+                let (from, to) = (quoted("from-code"), quoted("to-code"));
+                [&b"conversions from "[..], &from, b" and to ", &to, b" are"].concat()
+            }
+            (false, true) => [&b"conversion from "[..], &quoted("from-code"), b" is"].concat(),
+            _ => [&b"conversion to "[..], &quoted("to-code"), b" is"].concat(),
+        };
+        let hint = "Try \x60iconv --help' or \x60iconv --usage' for more information.\n";
+        let text = [b"iconv: ", &what[..], b" not supported\n", hint.as_bytes()].concat();
+        let _ = io::stderr().write_all(&text);
         return ExitCode::FAILURE;
     };
     cv.discard = has("discard");
-    // The C and POSIX locales have the ASCII codeset.
-    cv.c_locale = matches!(Charset::parse(default), Some(Charset::Ascii));
     if p.operands.is_empty() {
         p.operands.push(OsStr::new("-"));
     }
@@ -250,9 +353,20 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     continue;
                 }
             };
-            cv.convert(input, out)?;
+            match cv.convert(input, out)? {
+                End::Whole => (),
+                End::Short => {
+                    failed = true;
+                    let text = "incomplete character or shift sequence at end of buffer";
+                    diag.error(text, 1);
+                }
+                End::Skipped(pos) => {
+                    finish(&mut cv.to, out)?;
+                    return Err(illegal(pos));
+                }
+            }
         }
-        Ok(())
+        finish(&mut cv.to, out)
     };
     let result = match val("output") {
         Some(path) => match output(path, &p.operands) {

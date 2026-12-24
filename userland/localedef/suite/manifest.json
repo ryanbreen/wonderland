@@ -12,6 +12,8 @@
     {"id": "copies", "argv": ["-f", "SMALL", "-i", "changed", "./out"], "source": "gnu", "fixture": "copies", "env": {"I18NPATH": "."}, "tree": [{"path": "out/LC_ADDRESS"}, {"path": "out/LC_COLLATE"}, {"path": "out/LC_CTYPE"}, {"path": "out/LC_IDENTIFICATION"}, {"path": "out/LC_MEASUREMENT"}, {"path": "out/LC_MESSAGES/SYS_LC_MESSAGES"}, {"path": "out/LC_MONETARY"}, {"path": "out/LC_NAME"}, {"path": "out/LC_NUMERIC"}, {"path": "out/LC_PAPER"}, {"path": "out/LC_TELEPHONE"}, {"path": "out/LC_TIME"}]},
     {"id": "copy-missing", "argv": ["-c", "-f", "SMALL", "-i", "lost", "./out"], "source": "gnu", "fixture": "copies", "env": {"I18NPATH": "."}},
     {"id": "stdin", "argv": ["-f", "./map", "-i", "-", "./out"], "source": "gnu", "fixture": "sources"},
-    {"id": "unknown", "argv": ["--bogus"], "source": "gnu"}
+    {"id": "unknown", "argv": ["--bogus"], "source": "gnu"},
+    {"id": "japanese", "argv": ["-c", "-f", "EUC-JP", "-i", "./source", "./out"], "source": "gnu", "fixture": "japanese", "tree": [{"path": "out/LC_MESSAGES/SYS_LC_MESSAGES"}]},
+    {"id": "map-without-name", "argv": ["-c", "-f", "./odd.map", "-i", "./source", "./out"], "source": "gnu", "fixture": "japanese", "tree": [{"path": "out/LC_CTYPE"}]}
   ]
 }

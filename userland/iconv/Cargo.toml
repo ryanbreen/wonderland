@@ -15,3 +15,6 @@ bu-sys = { path = "../crates/bu-sys" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bu-hash = { path = "../crates/bu-hash" }

@@ -35,8 +35,10 @@ diagnostic. The exit status still indicates lost data.
 Write to OUTPUT. An input file cannot also be the output.
 .TP
 .B \-l, \-\-list
-List canonical encoding names. The built\-in tables include ISO 8859,
-Windows code pages, and KOI8. Conversion uses no external modules.
+List canonical encoding names, and then the other names of the East Asian
+encodings. The built\-in tables include ISO 8859, Windows code pages, KOI8, and
+the encodings of Japan, China, Taiwan, Hong Kong, and Korea. Conversion uses no
+external modules.
 .TP
 .B \-s, \-\-silent
 Accepted for compatibility.
@@ -46,14 +48,49 @@ Identify inputs on standard error.
 .TP
 .B \-?, \-\-help, \-\-usage, \-V, \-\-version
 Show the option summary, synopsis, or release.
+.SH EAST ASIAN ENCODINGS
+Each character is that of the GNU C library, in both directions.
+.TP
+Shift_JIS, CP932, EUC\-JP, and ISO\-2022\-JP
+Japanese. In Shift_JIS the bytes of a backslash and a tilde are a yen sign and an
+overline. CP932, also called Windows\-31J, keeps the two, and adds characters of NEC
+and IBM. EUC\-JP has JIS X 0212 too.
+.TP
+GB2312, GBK, and GB18030
+Simplified Chinese. GB2312 is also called EUC\-CN, and GBK is also called CP936.
+GB18030 has every character of Unicode.
+.TP
+Big5, Big5\-HKSCS, and EUC\-TW
+Traditional Chinese. CP950 is a name of Big5. Big5\-HKSCS has the characters of
+Hong Kong, and four of its codes stand for two characters each.
+.TP
+EUC\-KR and CP949
+Korean. CP949, also called UHC, adds the other syllables of modern Hangul.
+.PP
+ISO\-2022\-JP and Big5\-HKSCS depend on what came before. The state goes on from
+one FILE to the next, and the output returns to ASCII at its end.
+.PP
+In four places this differs from the iconv of the GNU C library:
+.IP \(bu 2
+With \-c, bytes that are no character in CP932 count as lost data, as they do in
+the other encodings. There the exit status is zero.
+.IP \(bu
+With //TRANSLIT, a replacement in ISO\-2022\-JP has its escape sequence. There it can
+be missing, which makes other characters of the text after it.
+.IP \(bu
+With //TRANSLIT, the tag characters of Unicode are left out in ISO\-2022\-JP, as in
+the other encodings. There each is a question mark.
+.IP \(bu
+When the second character of a pair in Big5\-HKSCS cannot be written, the position in
+the message is that of the pair. There it is the one after it.
 .SH LIMITS
 Only the encodings that \-l lists are here: ASCII, UTF\-8, UTF\-16, UTF\-32,
 ISO 8859, Windows code pages 1250 to 1258, IBM code pages 437, 850, and 866,
-KOI8\-R, and KOI8\-U. The GNU C library converts some two hundred more. Any
-other name is refused as not supported. Missing are
+KOI8\-R, KOI8\-U, and those of the section above. The GNU C library converts nearly two
+hundred more. Any other name is refused as not supported. Missing are
 .IP \(bu 2
-every East Asian encoding, such as EUC\-JP, EUC\-KR, EUC\-CN, EUC\-TW,
-Shift_JIS, ISO\-2022\-JP, GB2312, GBK, GB18030, Big5, and Johab;
+Johab, EUC\-JP\-MS, EUC\-JISX0213, Shift_JISX0213, ISO\-2022\-KR, ISO\-2022\-CN, and the
+larger forms of ISO\-2022\-JP, such as ISO\-2022\-JP\-2;
 .IP \(bu
 UTF\-7 and UCS\-2;
 .IP \(bu

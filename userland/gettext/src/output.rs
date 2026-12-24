@@ -1,6 +1,6 @@
 //! The character set of the output, from "The OUTPUT_CHARSET variable" and
 //! "Charset conversion" in the GNU gettext manual.
-use bu_locale::charset::{Charset, Error};
+use bu_locale::charset::{Charset, Decoder, Encoder};
 use locale::translit::Translit;
 use std::cell::OnceCell;
 use std::env;
@@ -53,28 +53,27 @@ impl Output {
         }
         let mut chars = Vec::with_capacity(text.len());
         let mut rest = text;
+        let mut decoder = Decoder::new(from);
         while !rest.is_empty() {
-            let (c, length) = match from.decode(rest) {
-                Ok(found) => found,
-                Err(Error::Invalid | Error::Short) => return None,
-            };
-            chars.push(c);
+            let (c, length) = decoder.next(rest).ok()?;
+            chars.extend(c);
             rest = &rest[length..];
         }
         let mut out = Vec::with_capacity(text.len());
+        let mut encoder = Encoder::new(to);
         if self.mark {
-            out.extend(to.encode('\u{feff}', &mut [0; 4])?);
+            encoder.push('\u{feff}', &mut out);
         }
         let mut rest = &chars[..];
         while let Some((&c, tail)) = rest.split_first() {
-            if let Some(bytes) = to.encode(c, &mut [0; 4]) {
-                out.extend(bytes);
+            if encoder.push(c, &mut out) {
                 rest = tail;
             } else {
                 let translit = self.translit.get_or_init(locale::replacements);
-                rest = &rest[translit.replace(rest, to, &mut out)?..];
+                rest = &rest[translit.replace(rest, &mut encoder, &mut out)?..];
             }
         }
+        encoder.finish(&mut out);
         Some(out)
     }
 }

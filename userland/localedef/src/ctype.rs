@@ -564,11 +564,15 @@ impl Ctype {
         out.words([FIXED + self.classes.len() as u32]);
         self.write_digits(charmap, &mut out);
         self.write_translit(&mut out);
+        // Programs that change letters byte by byte need to know of a map that
+        // leads out of the first 128 bytes.
+        let is_low = |c| charmap.encode(c).map(|bytes| bytes[0] < 128);
         let leaves_ascii = |m: &Map| {
             let mut pairs = m.pairs.iter().filter(|_| m.defined);
-            pairs.any(|&(a, b)| a < 128 && b >= 128 && charmap.encode(b).is_some())
+            pairs.any(|&(a, b)| is_low(a) == Some(true) && is_low(b) == Some(false))
         };
-        out.words([u32::from(self.maps.iter().any(leaves_ascii))]);
+        let leaves = !charmap.is_ascii_compatible() || self.maps.iter().any(leaves_ascii);
+        out.words([u32::from(leaves)]);
         out.words([u32::from(nonascii)]);
         for class in 0..self.classes.len() {
             // A map of the bytes in the class comes before its table.
