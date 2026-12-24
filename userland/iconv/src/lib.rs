@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_locale::charset::{self, Charset, Error};
 use bu_opt::{Arg, Spec};
+pub use locale::translit::transliterate;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -10,7 +11,6 @@ use std::{
         unix::{ffi::OsStrExt, fs::MetadataExt},
     },
     process::ExitCode,
-    sync::OnceLock,
 };
 
 #[cfg(test)]
@@ -153,34 +153,6 @@ fn illegal(pos: u64) -> io::Error {
     io::Error::other(format!("illegal input sequence at position {pos}"))
 }
 
-type Table = Vec<(u32, &'static str)>;
-
-fn parse_table(text: &'static str) -> Table {
-    text.lines()
-        .filter(|row| !row.starts_with('#'))
-        .filter_map(|row| {
-            let (cp, value) = row.split_once('\t')?;
-            Some((u32::from_str_radix(cp, 16).ok()?, value))
-        })
-        .collect()
-}
-
-/// The approximation the reference writes for a character the target cannot
-/// represent. The C locale has its own table; other locales use C.UTF-8's.
-/// The tables are sorted by code point (see their headers for their source).
-pub fn transliterate(c: char, c_locale: bool) -> &'static [u8] {
-    static C_UTF8: OnceLock<Table> = OnceLock::new();
-    static C: OnceLock<Table> = OnceLock::new();
-    let table = if c_locale {
-        C.get_or_init(|| parse_table(include_str!("translit-c.tsv")))
-    } else {
-        C_UTF8.get_or_init(|| parse_table(include_str!("translit-c-utf8.tsv")))
-    };
-    table
-        .binary_search_by_key(&u32::from(c), |&(cp, _)| cp)
-        .map_or(b"?", |i| table[i].1.as_bytes())
-}
-
 fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<File> {
     // Check the opened file before truncating it. A redirected stdin can
     // refer to the same inode even when no input path was supplied.
@@ -214,7 +186,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let mut p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return locale::option_error("iconv", &e),
+        Err(e) => return locale::option_error("iconv", &e, 64),
     };
     let has = |key| p.options.iter().any(|o| o.name == key);
     let val = |key| p.options.iter().rfind(|o| o.name == key)?.value;
@@ -239,7 +211,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         );
     }
     let locale = locale::current_codeset();
-    let default = locale.to_str().unwrap_or("\0");
+    let default = &locale[..];
     let code = |key| {
         val(key)
             .filter(|v| !v.is_empty())

@@ -1,6 +1,16 @@
-defaults	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 locale	libc-bin 2.41-12+deb13u5
-charmap	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 locale	libc-bin 2.41-12+deb13u5
-numeric	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 locale	libc-bin 2.41-12+deb13u5
-categories	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 locale	libc-bin 2.41-12+deb13u5
-installed	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 locale	libc-bin 2.41-12+deb13u5
-unknown	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 locale	libc-bin 2.41-12+deb13u5
+defaults	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+charmap	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+numeric	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+categories	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+installed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale manual: locale -a; the image has fr_FR.utf8 installed for the catalogs of gettext, and a host may have none, so its line was left out	libc-bin 2.41-12+deb13u6
+unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+c-locale	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+day	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+fields	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+plain-fields	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+missing-path	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+settings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+stops	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6
+labels-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 locale	libc-bin 2.41-12+deb13u6

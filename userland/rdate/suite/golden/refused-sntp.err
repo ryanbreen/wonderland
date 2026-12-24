@@ -1,0 +1,2 @@
+{prog}: Unable to receive NTP packet from server: Connection refused
+{prog}: Unable to get a reasonable time estimate

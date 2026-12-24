@@ -93,7 +93,7 @@ impl Exec {
             }
             Err(e) => {
                 let reason = bu_diag::file_error(&e);
-                DIAG.error(format!("{}: {reason}", locale(&args[0])), 1);
+                diag().error(format!("{}: {reason}", locale(&args[0])), 1);
                 s.failed |= self.batch;
                 Ok(false)
             }
