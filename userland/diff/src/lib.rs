@@ -42,7 +42,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     ffi::OsString,
     fs,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
 };
 const HELP: &str = "Usage: diff [OPTION]... FILES
@@ -412,7 +412,6 @@ fn special(m: &fs::Metadata) -> bool {
 
 /// What a report calls a file of this type.
 fn kind(m: &fs::Metadata) -> &'static str {
-    use std::os::unix::fs::FileTypeExt;
     let t = m.file_type();
     if t.is_dir() {
         "a directory"
@@ -507,14 +506,21 @@ impl Job<'_> {
             self.has("ifdef") || self.p.options.iter().any(|o| o.name.ends_with("-format"));
         let link = |m: &Option<fs::Metadata>| m.as_ref().is_some_and(fs::Metadata::is_symlink);
         // Links are only said to differ, in every format.
-        let common_output = !(brief || link(&ma) && link(&mb))
-            && (matches!(self.format, Format::SideBySide(_)) || merged);
+        let columns =
+            matches!(self.format, Format::SideBySide(_)) && !self.has("suppress-common-lines");
+        let common_output = !(brief || link(&ma) && link(&mb)) && (columns || merged);
         let mut same = false;
         if let (Some(ma), Some(mb)) = (&ma, &mb) {
             // A file is equal to itself, and only a format that shows what is
             // common needs to read it.
             same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
-            if same && !common_output && !(da && merged) {
+            // So is a device that has two names.
+            let device = |m: &fs::Metadata| {
+                let t = m.file_type();
+                (t.is_char_device() || t.is_block_device()).then(|| (t.is_block_device(), m.rdev()))
+            };
+            let twin = !root && device(ma).is_some() && device(ma) == device(mb);
+            if (same || twin) && !common_output && !(da && merged) {
                 if !da && self.has("report-identical-files") {
                     emit(out, &[b"Files ", a, b" and ", b, b" are identical\n"])?;
                 }
@@ -741,8 +747,6 @@ impl Job<'_> {
                 bytes = self.paginate(&bytes, a, b)?;
             }
             // Two columns are announced even where they are empty.
-            let columns =
-                matches!(self.format, Format::SideBySide(_)) && !self.has("suppress-common-lines");
             if !root && !self.has("paginate") && (columns || !bytes.is_empty()) {
                 let mut labels = self
                     .p

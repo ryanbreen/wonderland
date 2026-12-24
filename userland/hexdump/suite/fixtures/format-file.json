@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "data", "hex": "610a001b7e207f09"}, {"kind": "file", "path": "form", "text": "# each byte three ways\n\n\"%04.4_ax  \" 8/1 \"%_c \"\n\" |\" 8/1 \"%_p\" \"|\\n\"\n8/1 \"%3_u \" \"\\n\"\n"}]}

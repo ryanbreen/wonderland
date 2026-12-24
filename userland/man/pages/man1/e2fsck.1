@@ -12,6 +12,8 @@ is given, or it was mounted too often or too long ago since its last check.
 A question is answered with
 .B y
 and Enter; every other line declines the repair.
+The answers are kept until the last one. If the image has been mounted by then, it is
+not changed, and the status is 4.
 .TP
 .B \-f
 Inspect even a clean filesystem
@@ -69,9 +71,10 @@ Damage with more than one possible repair is refused as a whole: the message is
 .BR "invalid or unsupported ext2 metadata" ,
 the status is 4, and nothing is written. That is a block claimed twice or
 outside the volume, a file that no directory names, an entry of an unused inode,
-an inode of no known type, a damaged directory, symbolic link, reserved inode,
-or group table, and a file that was deleted while it was open. The original
-repairs these, some of them by moving files to
+an inode of no known type or with a flag of a later format, a damaged directory,
+symbolic link, reserved inode, or group table, a superblock that names a journal,
+quotas, clusters, or anything else that its features leave out, and a file that
+was deleted while it was open. The original repairs these, some of them by moving files to
 .I lost+found
 or by copying blocks.
 .PP
@@ -83,7 +86,9 @@ names the inode, the status is 4, and nothing is written.
 The order of a directory's index is not checked, only its structure. A missing
 .I lost+found
 is created only while the root directory is not indexed, and the first group has
-room. What is left in an unused inode is not reported.
+room. An unused inode whose time of deletion is as small as the number of an
+inode is not reported. The original takes it for a rest of the list of files
+that were deleted while they were open.
 .PP
 The options
 .BR \-b ,

@@ -1,0 +1,2 @@
+{prog}: tab stop is too large ‘99999999999999999999’
+{prog}: tab size contains invalid character(s): ‘x’

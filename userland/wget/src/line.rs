@@ -3,19 +3,23 @@
 use super::*;
 use bu_http::{Request, Response};
 use bu_inet::Family;
+use bu_sys::socket;
 use bu_tls::{
-    pin, Authorities, Client, Fault, Identity, IdentityError, Reason, Settings, Trust, Version,
+    pin, Authorities, Client, Fault, Identity, IdentityError, Reason, Revocations, Session,
+    Settings, Trust, Version, Watch,
 };
 use priority::Refusal;
 use progress::Meter;
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     io::ErrorKind::{
-        ConnectionRefused, HostUnreachable, InvalidData, NetworkUnreachable, TimedOut, WouldBlock,
+        ConnectionRefused, HostUnreachable, InvalidData, NetworkUnreachable, TimedOut, Unsupported,
+        WouldBlock,
     },
     net::SocketAddr,
-    sync::mpsc,
+    os::fd::AsFd,
+    sync::{mpsc, Arc},
     thread,
 };
 use warc::Tape;
@@ -28,12 +32,16 @@ pub(super) struct Security {
     pub quiet: bool,
     pub authority: Option<OsString>,
     pub directory: Option<OsString>,
+    /// What those two give, once a connection needed it.
+    pub roots: OnceCell<Option<Authorities>>,
     /// The file with a certificate, and whether it is DER.
     pub certificate: (Option<OsString>, bool),
     pub key: (Option<OsString>, bool),
     pub protocol: Protocol,
     pub ciphers: Option<OsString>,
+    /// --crl-file, and what is in it.
     pub revoked: Option<OsString>,
+    pub lists: OnceCell<Revocations>,
     pub pin: Option<OsString>,
 }
 /// The versions of TLS that --secure-protocol leaves.
@@ -58,6 +66,19 @@ impl Protocol {
             _ => return None,
         })
     }
+}
+
+/// How a connection comes to speak TLS.
+#[derive(Default)]
+pub(super) struct Way<'a> {
+    /// It is one of FTP, where the log has other words around the reasons.
+    pub ftp: bool,
+    /// What to take up again.
+    pub session: Option<Session>,
+    pub watch: Option<Arc<dyn Watch>>,
+    /// What was wrong with the certificate of the last connection. A session that
+    /// goes on shows none, and the user hears of it again.
+    pub doubt: Option<&'a Cell<Option<Reason>>>,
 }
 
 /// Whether a key is one of those of --pinnedpubkey: hashes with semicolons
@@ -128,7 +149,11 @@ impl Security {
             let text = std::fs::read(name);
             let code = if text.is_ok() { 0 } else { -64 };
             match text.ok().and_then(|text| Authorities::issuers(&text)) {
-                Some(more) => roots.get_or_insert_default().join(more),
+                Some(more) => {
+                    let name = name.to_string_lossy();
+                    opt.say(format_args!("Loaded CA certificate '{name}'\n"));
+                    roots.get_or_insert_default().join(more)
+                }
                 None => {
                     let name = name.to_string_lossy();
                     opt.note(format_args!(
@@ -172,36 +197,53 @@ impl Security {
             IdentityError::Mismatch => "the private key belongs to another certificate".into(),
         })
     }
+    /// Read the authorities and --crl-file, before the first connection that
+    /// needs them.
+    pub fn ready(&self, opt: &Options) -> Result<()> {
+        self.roots.get_or_init(|| self.authorities(opt));
+        let Some(name) = self.revoked.as_ref().filter(|_| self.lists.get().is_none()) else {
+            return Ok(());
+        };
+        let shown = name.to_string_lossy();
+        let text = std::fs::read(name);
+        let code = if text.is_ok() { -34 } else { -64 };
+        let Some(lists) = text.ok().and_then(|text| Revocations::read(&text)) else {
+            opt.note(format_args!(
+                "ERROR: Failed to load CRL file '{shown}': ({code})\n\
+                 Disabling SSL due to encountered errors.\n"
+            ));
+            return Err(told(1));
+        };
+        opt.say(format_args!("Loaded CRL file '{shown}'\n"));
+        let _ = self.lists.set(lists);
+        Ok(())
+    }
     /// Speak TLS on a connection.
-    fn wrap(
+    pub fn wrap(
         &self,
         opt: &Options,
         tcp: TcpStream,
         host: &[u8],
+        way: Way,
     ) -> Result<(TcpStream, Client<TcpStream>)> {
-        let fail = |text: &dyn std::fmt::Display, code: u8| {
-            opt.note(format_args!("wget: {text}\n"));
-            opt.note(format_args!("Unable to establish SSL connection.\n"));
-            opt.say(format_args!("\n"));
+        let end = |text: String, code: u8| {
+            opt.note(format_args!("{text}\n"));
+            if !way.ftp {
+                opt.note(format_args!("Unable to establish SSL connection.\n"));
+                opt.say(format_args!("\n"));
+            }
             told(code)
         };
+        let fail = |text: &dyn std::fmt::Display, code| end(format!("wget: {text}"), code);
         let oldest = match self.protocol {
             Protocol::Any | Protocol::Secret => Version::Tls12,
             Protocol::Newest => Version::Tls13,
             Protocol::Never => return Err(fail(&"SSL is not supported, only TLS", 4)),
         };
-        if self.revoked.is_some() {
-            let text = "--crl-file is not supported for a connection with TLS";
-            return Err(fail(&text, 5));
-        }
+        self.ready(opt)?;
         let ciphers = self.ciphers.as_ref();
         let priority = ciphers.map(|text| priority::read(text.as_bytes()));
-        let refuse = |text: &str| {
-            opt.note(format_args!("GnuTLS: {text}\n"));
-            opt.note(format_args!("Unable to establish SSL connection.\n"));
-            opt.say(format_args!("\n"));
-            told(4)
-        };
+        let refuse = |text: &str| end(format!("GnuTLS: {text}"), 4);
         let priority = priority.transpose().map_err(|refusal| {
             refuse(match refusal {
                 Refusal::Strict => {
@@ -218,12 +260,11 @@ impl Security {
         };
         let identity = self.identity().map_err(|text| fail(&text, 5))?;
         let lax = self.insecure && self.quiet;
-        let roots = if lax { None } else { self.authorities(opt) };
         let doubt = Cell::new(None);
-        let trust = match &roots {
+        let trust = match self.roots.get() {
             _ if lax => Trust::Anyone,
-            Some(roots) => Trust::Only(roots),
-            None => Trust::System,
+            Some(Some(roots)) => Trust::Only(roots),
+            _ => Trust::System,
         };
         let settings = Settings {
             // The key of a certificate can be compared after a handshake, and
@@ -233,9 +274,12 @@ impl Security {
                 false => trust,
             },
             strict: true,
+            revoked: self.lists.get(),
             identity: identity.as_ref(),
             oldest,
             suites: secret.as_ref().map_or(&[], |own| &own.suites),
+            session: way.session.as_ref(),
+            watch: way.watch.as_ref(),
             ..Settings::default()
         };
         let settings = match &priority {
@@ -266,6 +310,12 @@ impl Security {
                 _ => fail(&reason(&error), 4),
             }
         })?;
+        if let Some(known) = way.doubt {
+            match client.resumed() {
+                true => doubt.set(known.get()),
+                false => known.set(doubt.get()),
+            }
+        }
         if let Some(doubt) = doubt.get() {
             self.warn(opt, host, doubt);
         }
@@ -279,6 +329,7 @@ impl Security {
         if doubt.get().is_some() && !self.insecure {
             return Err(told(5));
         }
+        client.keep();
         Ok((other, client))
     }
     /// Say what is wrong with a certificate.
@@ -296,6 +347,7 @@ impl Security {
                 "is not yet activated",
                 "The certificate has not yet been activated\n",
             ),
+            Reason::Path(23) => ("has been revoked", ""),
             _ => ("doesn't have a known issuer", ""),
         };
         opt.note(format_args!(
@@ -310,6 +362,8 @@ impl Security {
 #[derive(Default)]
 pub(super) struct Net {
     names: RefCell<HashMap<Vec<u8>, Vec<SocketAddr>>>,
+    /// What --bind-address stands for.
+    own: OnceCell<Vec<SocketAddr>>,
     kept: RefCell<Option<Line>>,
 }
 
@@ -336,6 +390,24 @@ fn pick(family: Family, found: Vec<SocketAddr>) -> Vec<SocketAddr> {
         Family::First4 => [four, six].concat(),
         Family::First6 => [six, four].concat(),
     }
+}
+/// Connect from the first of these addresses that is of the right kind, or
+/// from any when there are none.
+pub(super) fn connect(
+    from: &[SocketAddr],
+    to: SocketAddr,
+    limit: Option<Duration>,
+) -> Result<TcpStream> {
+    if from.is_empty() {
+        return bu_inet::connect(to, limit);
+    }
+    let same = from.iter().find(|own| own.is_ipv4() == to.is_ipv4());
+    let own = same
+        .ok_or_else(|| io::Error::new(Unsupported, "Address family not supported by protocol"))?;
+    let socket = socket::create(to, socket::Kind::Stream)?;
+    socket::set_local(socket.as_fd(), *own)?;
+    socket::set_remote(socket.as_fd(), to, limit)?;
+    Ok(socket.into())
 }
 /// The usual text for a lookup that failed. The text of each system's resolver
 /// differs.
@@ -408,6 +480,8 @@ impl Options {
                     self.say(format_args!("{}\n", shown.join(", ")));
                 }
                 if !self.no_names_kept {
+                    let all: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
+                    self.trace(format_args!("Caching {shown} => {}\n", all.join(" ")));
                     let mut names = self.net.names.borrow_mut();
                     names.insert(host.to_vec(), found.clone());
                 }
@@ -419,19 +493,31 @@ impl Options {
         }
         Ok(found)
     }
+    /// The addresses that --bind-address has connections come from. GNU wget goes
+    /// on without one that it cannot look up, and then shows the server another
+    /// address than the user chose.
+    pub fn origin(&self) -> Result<&[SocketAddr]> {
+        let (Some(name), None) = (&self.bind, self.net.own.get()) else {
+            return Ok(self.net.own.get().map_or(&[], Vec::as_slice));
+        };
+        let found = bu_inet::endpoints(name.as_bytes(), 0).unwrap_or_default();
+        let found = pick(self.family, found);
+        if name.is_empty() || found.is_empty() {
+            let name = bu_quote::locale(name);
+            self.note(format_args!(
+                "wget: unable to resolve bind address {name}\n"
+            ));
+            return Err(told(4));
+        }
+        Ok(self.net.own.get_or_init(|| found))
+    }
     /// Connect to the first address that answers.
     pub fn dial(&self, host: &[u8], port: u16) -> Result<(TcpStream, SocketAddr)> {
         let addresses = self.resolve(host, port)?;
         self.reach(host, &addresses)
     }
     pub fn reach(&self, host: &[u8], addresses: &[SocketAddr]) -> Result<(TcpStream, SocketAddr)> {
-        if let Some(address) = &self.bind {
-            let address = bu_quote::locale(address);
-            self.note(format_args!(
-                "wget: --bind-address={address} is not supported\n"
-            ));
-            return Err(told(1));
-        }
+        let from = self.origin()?;
         let start = |address: SocketAddr| {
             let port = address.port();
             if numeric(host) {
@@ -470,9 +556,10 @@ impl Options {
                 start(address);
                 let alone = waiting.is_empty() && rest.peek().is_none();
                 let other = send.clone();
-                let attempt = move || other.send((address, bu_inet::connect(address, limit)));
+                let own = from.to_vec();
+                let attempt = move || other.send((address, connect(&own, address, limit)));
                 if alone || thread::Builder::new().spawn(attempt).is_err() {
-                    match bu_inet::connect(address, limit) {
+                    match connect(from, address, limit) {
                         Ok(stream) => return done(stream, address),
                         Err(e) => fail(e),
                     }
@@ -512,7 +599,7 @@ impl Options {
         }
         let stuck = matches!(
             last,
-            Some(ConnectionRefused | NetworkUnreachable | HostUnreachable)
+            Some(ConnectionRefused | NetworkUnreachable | HostUnreachable | Unsupported)
         );
         Err(if stuck && !self.retry_refused {
             told(4)
@@ -531,6 +618,8 @@ impl Options {
             Scheme::Http => (0, "http_proxy"),
             Scheme::Https => (1, "https_proxy"),
             Scheme::Ftp => (2, "ftp_proxy"),
+            // No setting names this one, as in GNU wget.
+            Scheme::Ftps => (3, "ftps_proxy"),
         };
         let names = match &self.no_proxy {
             Some(names) => names.clone(),
@@ -556,7 +645,7 @@ impl Options {
         if self.direct || names.iter().any(near) {
             return Ok(None);
         }
-        let given = self.proxies[index].clone();
+        let given = self.proxies.get(index).cloned().flatten();
         let given = given.or_else(|| std::env::var_os(name));
         let Some(text) = given.filter(|text| !text.is_empty()) else {
             return Ok(None);
@@ -621,6 +710,9 @@ impl Line {
             ));
             return Ok(line);
         }
+        if secure {
+            opt.security.ready(opt)?;
+        }
         let (mut tcp, address) = opt.dial(&near.host, near.port)?;
         if let Some(proxy) = proxy.filter(|_| tunnel) {
             pass(&mut tcp, url, proxy, opt)?;
@@ -637,7 +729,7 @@ impl Line {
             let other = tcp.try_clone()?;
             return Ok(line(Box::new(tcp) as Box<dyn Stream>, other));
         }
-        let (other, client) = opt.security.wrap(opt, tcp, &url.host)?;
+        let (other, client) = opt.security.wrap(opt, tcp, &url.host, Way::default())?;
         Ok(line(Box::new(client), other))
     }
 }
@@ -739,8 +831,16 @@ impl Body<'_> {
         if !self.lasts || reply.length().is_some_and(|n| n > SPARE) {
             return;
         }
+        let size = reply.length();
         let mut rest = reply.body(&mut self).take(SPARE + 1);
-        if io::copy(&mut rest, &mut io::sink()).is_ok_and(|n| n <= SPARE) {
+        let mut text = Vec::new();
+        if rest.read_to_end(&mut text).is_ok_and(|n| n as u64 <= SPARE) {
+            if let Some(size) = size.filter(|size| *size > 0) {
+                let text = String::from_utf8_lossy(&text);
+                self.opt.trace(format_args!(
+                    "Skipping {size} bytes of body: [{text}] done.\n"
+                ));
+            }
             self.keep()
         }
     }
@@ -765,6 +865,19 @@ pub(super) fn send<'a>(
     body: Option<&[u8]>,
 ) -> Result<(Reply, Body<'a>)> {
     let mut line = Line::open(url, proxy, opt)?;
+    if opt.debug {
+        let mut text = Vec::new();
+        request.send(&mut text, body)?;
+        let size = body.map_or(0, <[u8]>::len);
+        let text = String::from_utf8_lossy(&text[..text.len() - size]);
+        opt.trace(format_args!(
+            "\n---request begin---\n{text}---request end---\n"
+        ));
+        if let Some(body) = body.filter(|body| !body.is_empty()) {
+            let body = String::from_utf8_lossy(body);
+            opt.trace(format_args!("[BODY data: {body}]\n"));
+        }
+    }
     let sent = request.send(line.input.get_mut(), body);
     if let Err(e) = sent {
         opt.note(format_args!(
@@ -808,6 +921,12 @@ pub(super) fn send<'a>(
     } else {
         Response::read_raw(&mut line.input, alone, &mut raw)
     };
+    if !raw.is_empty() {
+        let text = String::from_utf8_lossy(&raw);
+        opt.trace(format_args!(
+            "\n---response begin---\n{text}---response end---\n"
+        ));
+    }
     if opt.show && !raw.is_empty() {
         let text = String::from_utf8_lossy(&raw);
         let rows = text.split("\r\n").filter(|row| !row.is_empty());

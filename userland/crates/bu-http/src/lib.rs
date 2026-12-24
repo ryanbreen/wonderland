@@ -7,6 +7,7 @@ mod coding;
 pub mod cookies;
 pub mod date;
 pub mod h2;
+pub mod idn;
 mod pace;
 #[cfg(test)]
 mod tests;

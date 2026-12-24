@@ -122,7 +122,8 @@ fn key<'a>(line: &'a [u8], o: &Options) -> Line<'a> {
             out.push(c);
         }
     }
-    if o.space == Space::Exact && line.ends_with(b"\n") {
+    // A missing newline is less space at the end of the line.
+    if o.space == Space::Exact && !o.trim_end && line.ends_with(b"\n") {
         out.push(b'\n');
     }
     if o.ignore_case {

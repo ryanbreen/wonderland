@@ -590,6 +590,20 @@
     {"id": "assign-right", "argv": ["BEGIN { x = y = 1; if (x == 1 && y = 5) print x, y; z = x || y = 7; print y, z; print (x < y = 3), y; x ~ a[1] = 1; print a[1]; x && $1 += 2; print; x && y = 0 || z = 5; print y, z }"], "source": "gnu"},
     {"id": "assign-right-pretty", "argv": ["-o-", "BEGIN { x && y = 3; x == y = z = 3; if (x && y += 3) z = 1 }"], "source": "gnu"},
     {"id": "assign-right-sum", "argv": ["BEGIN { 1 + y = 3 }"], "source": "gnu"},
-    {"id": "assign-right-group", "argv": ["BEGIN { x && (y) = 3 }"], "source": "gnu"}
+    {"id": "assign-right-group", "argv": ["BEGIN { x && (y) = 3 }"], "source": "gnu"},
+    {"id": "case-twice", "argv": ["BEGIN {\nswitch (x) {\ncase 0.1: print 1\ncase 2: print 2\ncase .1: print 3\n}\n}"], "source": "gnu"},
+    {"id": "default-twice", "argv": ["BEGIN { switch (x) { default: case 1: default: print 3 } }"], "source": "gnu"},
+    {"id": "special-parameter", "argv": ["--traditional", "function f(ARGC) { return 1 }\nBEGIN { print f(1) }"], "source": "gnu"},
+    {"id": "added-parameter", "argv": ["--traditional", "function f(RT) { return RT }\nBEGIN { print f(1) }"], "source": "gnu"},
+    {"id": "output-format", "argv": ["BEGIN{OFMT=\"%.2f\"; x=3.14159; print x, x \"\", 17, 1e6, -x; print (x)}"], "source": "gnu"},
+    {"id": "subscript-pair", "argv": ["BEGIN{a[1,\"b\"]=7; k=1 SUBSEP \"b\"; print a[k], ((1,\"b\") in a), ((1,\"c\") in a), length(a); for(i in a){split(i,p,SUBSEP); print p[1], p[2]}; SUBSEP=\":\"; a[2,3]=1; print (\"2:3\" in a)}"], "source": "gnu"},
+    {"id": "exit-keeps-status", "argv": ["NR==2{exit 3} {print} END{print \"end\", NR; exit}"], "source": "gnu"},
+    {"id": "output-stays-open", "argv": ["{print > \"out\"} END{close(\"out\"); while((getline x < \"out\")>0) print \"<\" x \">\"}"], "source": "gnu"},
+    {"id": "operand-list", "argv": ["BEGIN{delete ARGV[1]; ARGV[ARGC++]=\"b\"} {print FILENAME, $0}", "missing", "a"], "fixture": "files", "source": "gnu"},
+    {"id": "answer-from-stdin", "argv": ["{getline x < \"-\"; print $0, x}", "a"], "fixture": "files", "source": "gnu"},
+    {"id": "case-large", "argv": ["BEGIN { x = 1700000001000000000; switch (x) { case 1700000000000000000: print 1; break; case 1700000001000000000: print 2; break; case -1700000001000000000: print 3; break; case 1e30: print 4; break; case \"1e+30\": print 5 } }"], "source": "gnu"},
+    {"id": "case-large-twice", "argv": ["BEGIN { switch (x) { case 9007199254740992: case 9007199254740993: print 1 } }"], "source": "gnu"},
+    {"id": "case-twice-bignum", "argv": ["-M", "BEGIN { switch (x) { case 9007199254740992: case 9007199254740993: case 1.5: case 1.50: print 1 } }"], "source": "gnu"},
+    {"id": "case-large-bignum", "argv": ["-M", "BEGIN { x = 1700000000000000001; switch (x) { case 1700000000000000000: print 1; break; case 1700000000000000001: print 2 } }"], "source": "gnu"}
   ]
 }

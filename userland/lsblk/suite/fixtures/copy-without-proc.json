@@ -1,0 +1,12 @@
+{"entries": [
+  {"path": "root", "kind": "directory"},
+  {"path": "root/sys", "kind": "directory"},
+  {"path": "root/sys/block", "kind": "directory"},
+  {"path": "root/sys/block/sdz", "kind": "directory"},
+  {"path": "root/sys/block/sdz/dev", "kind": "file", "mode": "644", "text": "8:400\n"},
+  {"path": "root/sys/block/sdz/size", "kind": "file", "mode": "644", "text": "100\n"},
+  {"path": "root/sys/block/sdz/ro", "kind": "file", "mode": "644", "text": "1\n"},
+  {"path": "root/sys/dev", "kind": "directory"},
+  {"path": "root/sys/dev/block", "kind": "directory"},
+  {"path": "root/sys/dev/block/8:400", "kind": "symlink", "target": "../../block/sdz"}
+]}

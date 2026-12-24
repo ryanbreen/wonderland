@@ -37,6 +37,7 @@
     {"id": "space-name", "argv": ["no such/file"], "source": "gnu"},
     {"id": "ends", "argv": ["-E", "f"], "source": "gnu", "fixture": "marks"},
     {"id": "tabs", "argv": ["-T", "f"], "source": "gnu", "fixture": "marks"},
-    {"id": "nonprinting", "argv": ["-v", "f"], "source": "gnu", "fixture": "marks"}
+    {"id": "nonprinting", "argv": ["-v", "f"], "source": "gnu", "fixture": "marks"},
+    {"id": "curly-name", "argv": ["a’b", "it’s", "’"], "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

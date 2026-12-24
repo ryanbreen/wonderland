@@ -391,6 +391,8 @@ fn run(p: Parsed) -> io::Result<u8> {
     // A merge copies MINE's unchanged lines as they are, CRs included; the
     // comparison, and the text it supplies, use the stripped lines.
     let mine = (strip && merge).then(|| files[0].clone());
+    // The other program strips the lines itself.
+    let whole = (strip && program.is_some()).then(|| files.clone());
     if strip {
         for data in &mut files {
             let mut used = 0;
@@ -427,7 +429,12 @@ fn run(p: Parsed) -> io::Result<u8> {
     });
     let find = |i: usize| -> io::Result<(usize, Edits)> {
         let edits = match &finder {
-            Some(finder) => finder.edits(&files, lines.each_ref().map(Vec::len), i, anchor)?,
+            Some(finder) => finder.edits(
+                whole.as_ref().unwrap_or(&files),
+                lines.each_ref().map(Vec::len),
+                i,
+                anchor,
+            )?,
             None => bu_diff::compare(&files[anchor], &files[i], &Default::default())
                 .edits()
                 .collect(),

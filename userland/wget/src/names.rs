@@ -1,6 +1,7 @@
 //! The local names of files: what a URL or a reply gives, without anything
 //! that --restrict-file-names keeps out.
 use super::*;
+use bu_locale::charset::Charset;
 use std::cell::RefCell;
 
 /// The longest name, which leaves room for a suffix such as `.1`.
@@ -24,6 +25,8 @@ enum Case {
 pub(super) struct Style {
     /// --default-page.
     pub page: Option<Vec<u8>>,
+    /// --local-encoding.
+    pub letters: Option<Charset>,
     system: System,
     case: Case,
     /// Control characters stay.
@@ -33,9 +36,11 @@ pub(super) struct Style {
 impl Style {
     /// Read a value of --restrict-file-names.
     pub fn read(&mut self, text: &[u8]) -> std::result::Result<(), ()> {
-        let page = self.page.take();
-        *self = Self::default();
-        self.page = page;
+        *self = Self {
+            page: self.page.take(),
+            letters: self.letters,
+            ..Self::default()
+        };
         for word in text.split(|b| *b == b',') {
             match word {
                 b"unix" => self.system = System::Unix,
@@ -52,8 +57,9 @@ impl Style {
     }
     /// A part of a name for a part of a URL that is decoded.
     fn escape(&self, part: &[u8]) -> Vec<u8> {
+        let part = letters::kept(part.to_vec(), self.letters);
         let mut out = Vec::with_capacity(part.len());
-        for &byte in part {
+        for byte in part {
             let quoted = match byte {
                 0 | b'/' => true,
                 _ if byte.is_ascii_control() => !self.control,
