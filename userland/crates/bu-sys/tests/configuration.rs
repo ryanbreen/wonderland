@@ -139,7 +139,7 @@ fn storage() {
     let file = std::fs::File::open("/dev/null").unwrap();
     bu_sys::sync_filesystem(file.as_fd()).unwrap();
     // syncfs(2) flushes one file system. sync(2) also waits for the
-    // writes of other programs on the host (#4132).
+    // writes of other programs on the host, which can take long.
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::AsRawFd;

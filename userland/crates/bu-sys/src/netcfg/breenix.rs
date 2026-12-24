@@ -1,4 +1,4 @@
-//! Breenix backend: the K16 ioctl(2) on a datagram socket. Breenix changes
+//! Breenix backend: ioctl(2) on a datagram socket. Breenix changes
 //! routes through the rtentry ioctl and has no rtnetlink.
 use libbreenix::{
     error::Error as OsError,

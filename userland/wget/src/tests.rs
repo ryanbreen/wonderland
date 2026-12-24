@@ -207,7 +207,7 @@ fn take_request(stream: &std::net::TcpStream) -> Result<Vec<u8>> {
     request.extend(body);
     Ok(request)
 }
-// --post-data sends a POST with the data (#4342). A 303 changes the method
+// --post-data sends a POST with the data. A 303 changes the method
 // to GET, as the wget manual describes.
 #[test]
 fn post_data_and_see_other() -> Result<()> {

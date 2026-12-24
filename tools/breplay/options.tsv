@@ -17,11 +17,10 @@ ifconfig	@iface @up @down @address-netmask	@iface @up @down @address-netmask -a 
 route	-n	-n @add @del -e -4 -6 -F -C
 arp	-a -n -d	-a,--display -n,--numeric -d:,--delete: -i:,--device: -e -s:,--set: -H:,--hw-type: -v,--verbose -f?,--file? -D,--use-device
 netstat	-tulpn -r -i -s	-tulpn -r,--route -i,--interfaces -s,--statistics -t,--tcp -u,--udp -l,--listening -p,--program -n,--numeric -a,--all -e,--extend -v,--verbose -c,--continuous -g,--groups -M,--masquerade -o,--timers -w,--raw -x,--unix -A:,--protocol: -W,--wide -4,--inet -6,--inet6 --numeric-hosts --numeric-ports --numeric-users
-# The board counts -a and -v. The dry-run modifier is also available as -n or --no-act.
 ifup	-a -v	-a,--all -v,--verbose
 ifdown	-a -v	-a,--all -v,--verbose
 # psh is measured by its language, so its daily names include traps, job control, and [[ ]].
-# Section 4.1 families, restricted to shared command implementations in core.tsv.
+# Families of names in core.tsv that share one implementation.
 # Each #alias row gives the command, family, local mode, witness case, and exact argv.
 # vdir's long case forces long output with -g. The defaults case lists two empty directories. Their totals
 # show -l, and the doubled backslash in a heading shows -b.
@@ -378,8 +377,7 @@ watchdog	-t -T -F	-t: -T -F,--foreground
 lslocks	-p -o	-p:,--pid: -o:,--output: -b,--bytes -i,--noinaccessible -n,--noheadings -r,--raw -u,--notruncate --output-all
 slabtop	-o -s	-o,--once -s:,--sort: -d:,--delay: --human -h,--help -V,--version
 fallocate	-l -d -p -o	-l:,--length: -d,--dig-holes -p,--punch-hole -o:,--offset: -n,--keep-size -z,--zero-range -c,--collapse-range -i,--insert-range
-# The last wave 1 commands. crond and klogd list our own manual's options, and the others the reference's.
-# crontab adds our -c. docs/portable/option-totals.tsv records the totals that moved from the board's.
+# crond and klogd list our own manual's options, and the others the reference's. crontab adds our -c.
 w	-h -s -f -i	-h,--no-header -u,--no-current -s,--short -t,--terminal -f,--from -o,--old-style -i,--ip-addr -p,--pids
 last,lastb	-n -F -x -w -a	-a,--hostlast -d,--dns -f:,--file: -F,--fulltimes -i,--ip -n:,--limit: @-NUM -p:,--present: -R,--nohostname -s:,--since: -t:,--until: -T,--tab-separated --time-format: -w,--fullnames -x,--system
 lastlog	-u -b -t	-b:,--before: -C,--clear -R:,--root: -S,--set -t:,--time: -u:,--user: -a
@@ -404,14 +402,13 @@ crond	-f -L	-f,--foreground -L:,--loglevel: -c:,--spool: --once
 crontab	-e -l -r -u	-u:,--user: -e,--edit -l,--list -r,--remove -i -n,--dry-run -c:,--spool:
 klogd	-c -n	-n,--no-detach -c:,--console: -f:,--file: --input: --state:
 inetd	-d	-d,--debug
-# The board counts listen, secure, and create. Standalone mode also has -L and -a.
+# tftpd also has -L and -a, for a server without inetd. This row leaves them out.
 tftpd	-l -s -c	-l,--listen -s,--secure -c,--create
 telnetd	-a -D -h	-a:,--authmode: -D?,--debug? -h,--no-hostinfo
 ftpd	-D -A -l	-D,--daemon -A,--anonymous-only -l,--logging
 sshd	-D -f -h -p -t	-D -e -f: -h: -p: -t -V
 ntpd	-q -g -n -c	-q,--quit -g,--panicgate -n,--nofork -c:,--configfile:
-# Keep every spelling in the daily usage row. The board caps daily credit at eight.
-# The 150 groups exclude Metalink, FTPS, and the EGD entropy source.
+# wget's groups leave out Metalink, FTPS, and the EGD entropy source.
 wget	-O -q -c -r -np -N -i --mirror --spider --no-check-certificate -S	-V,--version -h,--help -b,--background -e:,--execute: -o:,--output-file: -a:,--append-output: -d,--debug -q,--quiet -v,--verbose -nv,--no-verbose --report-speed: -i:,--input-file: --xattr -F,--force-html -B:,--base: --config: --rejected-log: --bind-address: --bind-dns-address: --dns-servers: -t:,--tries: -O:,--output-document: -nc,--no-clobber --backups: --no-netrc -c,--continue --start-pos: --progress: --show-progress -N,--timestamping --no-if-modified-since --no-use-server-timestamps -S,--server-response --spider -T:,--timeout: --dns-timeout: --connect-timeout: --read-timeout: --limit-rate: -w:,--wait: --waitretry: --random-wait --no-proxy -Q:,--quota: --no-dns-cache --restrict-file-names: -4,--inet4-only -6,--inet6-only --prefer-family: --retry-connrefused --user: --password: --ask-password --use-askpass: --no-iri --local-encoding: --remote-encoding: --unlink -nd,--no-directories -x,--force-directories -nH,--no-host-directories --protocol-directories --cut-dirs: -P:,--directory-prefix: --default-page: -E,--adjust-extension --http-user: --http-password: --no-http-keep-alive --no-cache --no-cookies --load-cookies: --save-cookies: --keep-session-cookies --ignore-length --header: --compression: --max-redirect: --proxy-user: --proxy-password: --referer: --save-headers -U:,--user-agent: --post-data: --post-file: --method: --body-data: --body-file: --content-disposition --content-on-error --trust-server-names --auth-no-challenge --retry-on-host-error --retry-on-http-error: --secure-protocol: --https-only --ciphers: --no-check-certificate --certificate: --certificate-type: --private-key: --private-key-type: --ca-certificate: --ca-directory: --crl-file: --pinnedpubkey: --random-file: --no-hsts --hsts-file: --warc-file: --warc-header: --warc-max-size: --warc-cdx --warc-dedup: --no-warc-compression --no-warc-digests --no-warc-keep-log --warc-tempdir: --ftp-user: --ftp-password: --no-remove-listing --no-glob --no-passive-ftp --preserve-permissions --retr-symlinks -r,--recursive -l:,--level: --delete-after -k,--convert-links --convert-file-only -K,--backup-converted --mirror,-m -p,--page-requisites --strict-comments -A:,--accept: -R:,--reject: --accept-regex: --reject-regex: --regex-type: -D:,--domains: --exclude-domains: --follow-ftp --follow-tags: --ignore-tags: --ignore-case -H,--span-hosts -L,--relative -I:,--include-directories: -X:,--exclude-directories: -np,--no-parent
 adjtimex	-q -o -f -t	-p,--print -t:,--tick: -f:,--frequency: -s:,--singleshot: -o:,--offset: -S:,--status: -R,--reset -m:,--maxerror: -e:,--esterror: -T:,--timeconstant: -c?,--compare? -a?,--adjust? --force-adjust -i:,--interval: -u,--utc -d,--directisa -n,--nointerrupt -l?,--log? -h:,--host: -w,--watch -r?,--review? -V,--verbose -v,--version --help -q,--quiet
 chrt	-f -r -o -p	-o,--other -f,--fifo -r,--rr -b,--batch -i,--idle -d,--deadline -e,--ext -T:,--sched-runtime: -P:,--sched-period: -D:,--sched-deadline: -G,--reclaim-grub -O,--deadline-overrun -U:,--clamp-min: -X:,--clamp-max: -R,--reset-on-fork -a,--all-tasks -m,--max -p,--pid -v,--verbose -h,--help -V,--version
@@ -541,7 +538,7 @@ expiry	-c -f	-c,--check -f,--force -R:,--root: -h,--help
 faillog	-a -u -r -m -l -t	-a,--all -l:,--lock-secs: -m:,--maximum: -r,--reset -t:,--time: -u:,--user: -R:,--root: -h,--help
 lslogins	-l -g -o -u -r -e -c --noheadings	-a,--acc-expiration --btmp-file: -c,--colon-separate -e,--export -f,--failed -G,--supp-groups -g:,--groups: -L,--last -l:,--logins: -n,--newline --noheadings --notruncate -o:,--output: --output-all -p,--pwd -r,--raw -s,--system-accs --time-format: -u,--user-accs --wtmp-file: --lastlog-file: --lastlog2-file: -y,--shell -Z,--context -z,--print0 -R:,--root: -h,--help -V,--version
 logoutd	-R	-R:,--root: -h,--help
-# Lane 16. chrt's real-time policies are refused without privilege, klogd refuses a level
+# chrt's real-time policies are refused without privilege, klogd refuses a level
 # outside 1 to 8, and ntpd's failures come from the file -c names, -q's single attempt,
 # -g letting a large first offset through to clock_settime, and -n keeping it attached.
 #witness	chrt	-f	fifo	-f	1	true
@@ -567,7 +564,7 @@ logoutd	-R	-R:,--root: -h,--help
 # The integration battery runner and its fixture server (userland/batteries).
 battery	-p --sh -n -r --check	-p:,--path: --sh: --fixtured: --reference-path: --reference-sh: -n:,--runs: -r:,--record: --step-limit: --check --coverage: --json -k,--keep --help --version
 fixtured	-l -c	-l:,--listen: -c,--check --help --version
-# Wave 2 (processes and accounting). --debug in the accounting readers prints the reference's
+# Processes and accounting. --debug in the accounting readers prints the reference's
 # internal tables and is not implemented.
 choom	-n -p	-n:,--adjust: -p:,--pid: -h,--help -V,--version
 pipesz	-g -s -f -n -v	-g,--get -s:,--set: -f:,--file: -n:,--fd: -i,--stdin -o,--stdout -e,--stderr -c,--check -q,--quiet -v,--verbose -h,--help -V,--version
@@ -577,7 +574,7 @@ ctrlaltdel	@hard @soft	@no-args @hard @soft -h,--help -V,--version
 dump-acct	-r -R -n	-r,--reverse -R,--raw -n:,--num: --byteswap --format: --ahz: --debug -h,--help --version
 lastcomm	-f --user --command --tty -p --pid	-f:,--file: --forwards --command: --user: --tty: --strict-match --print-controls -p,--show-paging --pid --ahz: --debug -h,--help -V,--version
 sa	-a -c -m -u -n -r -s -i -l	-a,--list-all-names -b,--sort-sys-user-div-calls -c,--percentages -d,--sort-avio -D,--sort-tio -f,--not-interactive -i,--dont-read-summary-files -j,--print-seconds -k,--sort-cpu-avmem -K,--sort-ksec -l,--separate-times -m,--user-summary --group-summary -n,--sort-num-calls -p,--show-paging -P,--show-paging-avg -r,--reverse-sort -s,--merge -t,--print-ratio -u,--print-users -v:,--threshold: --separate-forks --sort-real-time --ahz: --other-acct-file: --other-savacct-file: --other-usracct-file: --debug -h,--help -V,--version
-# Wave 4 (swap areas, subordinate IDs, the kernel profile, and SELinux contexts). mkswap's
+# Swap areas, subordinate IDs, the kernel profile, and SELinux contexts. mkswap's
 # -c reads a block device's pages; chcon and runcon run as on a kernel without SELinux.
 mkswap	-L -U -f -p -c -q	-c,--check -f,--force -p:,--pagesize: -L:,--label: -v:,--swapversion: -U:,--uuid: -e:,--endianness: -o:,--offset: -s:,--size: -F,--file -q,--quiet --verbose --lock? -h,--help -V,--version
 swaplabel	-L -U	-L:,--label: -U:,--uuid: -h,--help -V,--version
@@ -590,7 +587,7 @@ swapoff	-a -v -L -U	-a,--all -v,--verbose -h,--help -V,--version -L: -U:
 ping6	-c -i -w -W -s -q -n -I -t	-3 -4 -6 -a -A -b -B -c:,--count: -C -d -D -e: -f -F: -h,--help -H -i:,--interval: -I: -l: -L -m: -M: -n -N: -O -p: -q,--quiet -Q: -r -R -s:,--size: -S: -t: -T: -U -v -V,--version -w: -W:,--linger:
 chcon	-R -t -u -r -v -h --reference	-h,--no-dereference --dereference -u:,--user: -r:,--role: -t:,--type: -l:,--range: --reference: --no-preserve-root --preserve-root -R,--recursive -H -L -P -v,--verbose --help --version
 runcon	-t -c	-c,--compute -t:,--type: -u:,--user: -r:,--role: -l:,--range: --help --version
-# Wave 5 (execution domains, filesystem freezes, POSIX ACLs, memory blocks, and huge pages).
+# Execution domains, filesystem freezes, POSIX ACLs, memory blocks, and huge pages.
 # setarch also answers as linux32, linux64, uname26, i386, and x86_64.
 setarch	-R -v --list --show --uname-2.6 -L -3	-B,--32bit -F,--fdpic-funcptrs -I,--short-inode -L,--addr-compat-layout -R,--addr-no-randomize -S,--whole-seconds -T,--sticky-timeouts -X,--read-implies-exec -Z,--mmap-page-zero -3,--3gb --4gb --uname-2.6 -v,--verbose --list --show? -h,--help -V,--version
 fsfreeze	-f -u	-f,--freeze -u,--unfreeze -h,--help -V,--version
@@ -599,14 +596,14 @@ getfacl	-c -R -a -d -n -t	-a,--access -d,--default -c,--omit-header -e,--all-eff
 setfacl	-m -x -b -k -R -d -M --set	-m:,--modify: -M:,--modify-file: -x:,--remove: -X:,--remove-file: -b,--remove-all -k,--remove-default --set: --set-file: --mask -n,--no-mask -d,--default -R,--recursive -L,--logical -P,--physical --restore: --test -v,--version -h,--help
 chacl	-l -b -d -B -R -D	-b -d -R -D -B -l -r --help --version
 hugetop	-o -n -H -d	-d:,--delay: -n,--numa -o,--once -H,--human -h,--help -V,--version
-# Wave 6 (interface names, multicast groups, ARP probes, watchdogs, and wake alarms). wdctl
+# Interface names, multicast groups, ARP probes, watchdogs, and wake alarms. wdctl
 # never opens a watchdog, so it refuses -s and -p; no case suspends or powers off a machine.
 wdctl	-x -O -r -n -o -f	-f:,--flags: -F,--noflags -I,--noident -n,--noheadings -O,--oneline -o:,--output: -p:,--setpretimeout: -g:,--setpregovernor: -r,--raw -T,--notimeouts -s:,--settimeout: -x,--flags-only -h,--help -V,--version
 rtcwake	-m -s -t -d -n -u -l	-a,--auto -A:,--adjfile: --date: -d:,--device: -n,--dry-run -l,--local --list-modes -m:,--mode: -s:,--seconds: -t:,--time: -u,--utc -v,--verbose -h,--help -V,--version
 nameif	-c -s	-c: -s --help --version
 ipmaddr	@show @add @del	@show @add @del -V,--version -h,--help -s,-stats
 arping	-c -w -I -f -q -D	-f -q -b -D -U -A -V,--version -h --help -c: -w: -i: -I: -s:
-# Wave 7 (the bzip2 and XZ Utils helpers). The search, comparison, and pager commands pass
+# The bzip2 and XZ Utils helpers. The search, comparison, and pager commands pass
 # their options to grep, diff, cmp, or less. bzless, bzmore, lzmore, and xzmore take none.
 bzegrep,bzfgrep,bzgrep,lzegrep,lzfgrep,lzgrep,xzegrep,xzfgrep,xzgrep	-i -n -c -l -v -q	-E,--extended-regexp -F,--fixed-strings -G,--basic-regexp -P,--perl-regexp -e:,--regexp: -f:,--file: -i,--ignore-case,-y,--y --no-ignore-case -v,--invert-match -w,--word-regexp -x,--line-regexp -c,--count --color?,--colour? -L,--files-without-match -l,--files-with-matches -m:,--max-count: -o,--only-matching -q,--quiet,--silent -s,--no-messages -b,--byte-offset -H,--with-filename -h,--no-filename --label: -n,--line-number -T,--initial-tab -Z,--null -z,--null-data -A:,--after-context: -B:,--before-context: -C:,--context: --group-separator: --no-group-separator -a,--text --binary-files: -I,--I -D:,--devices: -d:,--directories: -r,--recursive -R,--dereference-recursive --include: --exclude: --exclude-dir: --exclude-from: --line-buffered -U,--binary
 bzcmp,lzcmp,xzcmp	-s -n -i -l	-c,--print-chars -b,--print-bytes -i:,--ignore-initial: -l,--verbose -n:,--bytes: -s,--quiet,--silent
@@ -616,7 +613,7 @@ lzless,xzless	@input	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U
 lzmadec,xzdec	-d -k -c -q	-d,--decompress,--uncompress -k,--keep -c,--stdout,--to-stdout -q,--quiet -Q,--no-warn -h,--help -V,--version
 lzmainfo	@input	@input --help --version
 bzip2recover	@file	@file --help --version
-# Wave 8 (manual-page tools).
+# Manual-page tools.
 apropos	-e -r -w -a -s -l -M	-d,--debug -v,--verbose -r,--regex -e,--exact -w,--wildcard -a,--and -l,--long -C:,--config-file: -L:,--locale: -m:,--systems: -M:,--manpath: -s:,--sections:,--section: --help --usage -V,--version
 whatis	-r -w -s -l -M	-d,--debug -v,--verbose -r,--regex -w,--wildcard -l,--long -C:,--config-file: -L:,--locale: -m:,--systems: -M:,--manpath: -s:,--sections:,--section: --help --usage -V,--version
 mandb	-c -f -p -q -s -t	-c,--create -C:,--config-file: -d,--debug -f:,--filename: -p,--no-purge -q,--quiet -s,--no-straycats -t,--test -u,--user-db --help --usage -V,--version
@@ -641,7 +638,7 @@ unicode_stop	@no-args	@no-args -h,--help -V,--version
 shar	-o -q -l -L -z -B -T -c -n -x	-p,--intermix-type -C:,--compactor: -z,--gzip -j,--bzip2 -g:,--level-of-compression:,--level-for-gzip: -M,--mixed-uuencode -B,--uuencode -T,--text-files -o:,--output-prefix: -l:,--whole-size-limit: -L:,--split-size-limit: -I:,--input-file-list: -S,--stdin-file-list -n:,--archive-name: -s:,--submitter: -a,--net-headers -c,--cut-mark -t,--translate --no-character-count -D,--no-md5-digest -F,--force-prefix -d:,--here-delimiter: -V,--vanilla-operation -P,--no-piping -x,--no-check-existing -X,--query-user -m,--no-timestamp -Q,--quiet-unshar -f,--basename --no-i18n --print-text-domain-dir -q,--quiet,--silent -h,--help -v,--version
 unshar	@input -d -c -E	@input -d:,--directory: -c,--overwrite -f,--force -E:,--split-at: -e,--exit-0 -D,--debug -h,--help -v,--version
 info	@input -f -n -o -w -k -O -d --subnodes	@input -a,--all -k:,--apropos: -d:,--directory: -f:,--file: -h,--help --index-search: -n:,--node: -o:,--output: --subnodes -w,--where,--location -O,--show-options,--usage --vi-keys --strict-node-location --version
-# Wave 12 (core scheduling, utilization clamps, memory and CPU hotplug, and login accounting).
+# Core scheduling, utilization clamps, memory and CPU hotplug, and login accounting.
 # --debug in ac prints the reference's internal state and is not implemented.
 coresched	-s -d -t -v	-s:,--source: -d:,--dest: -t:,--dest-type: -v,--verbose -h,--help -V,--version
 uclampset	-m -M -p -s	-m: -M: -a,--all-tasks -p:,--pid: -s,--system -R,--reset-on-fork -v,--verbose -h,--help -V,--version

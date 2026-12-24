@@ -1,4 +1,3 @@
-// Expected streams from bcapture, file-trees/golden/records.
 use std::process::Command;
 
 #[test]

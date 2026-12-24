@@ -1,4 +1,4 @@
-"""Exercise Breenix tar across volume changes on a byte-oriented filesystem."""
+"""Run with the path of our built tar. Exercise it across volume changes on a byte-oriented filesystem."""
 import json
 import os
 from pathlib import Path

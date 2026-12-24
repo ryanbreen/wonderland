@@ -213,7 +213,7 @@ fn add_rule(rules: &OwnedFd, parent_fd: i32, access: u64) -> io::Result<()> {
 /// getrlimit(2) says that RLIMIT_NPROC counts the threads of the real user ID,
 /// and that fork(2) fails with EAGAIN once they reach the limit. The count
 /// covers the host, so a fixed 16 left no room where other containers ran 28
-/// threads under the same ID (#4130). The container's /proc omits them, so
+/// threads under the same ID. The container's /proc omits them, so
 /// find the lowest limit that still permits a fork. Real user ID 0 is
 /// exempt and gets the bare 14.
 ///

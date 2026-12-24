@@ -104,7 +104,7 @@ fn main() {
     child.wait().unwrap();
 }
 
-#3890 follow-up, 2026-12-16
+Second probe, 2026-12-16
 bcapture --linux cap (no capabilities). The probe isolates its process
 group before measuring nice. UID 0 also includes other tasks. Group
 readings minus 16384 follow (nice + 20) / 5 with integer division.

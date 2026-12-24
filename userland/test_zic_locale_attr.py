@@ -1,4 +1,4 @@
-"""Read back the command suite outputs with the debug binaries."""
+"""Read back what zic, localedef, setfattr, and attr of the debug build wrote."""
 import json
 import os
 from pathlib import Path

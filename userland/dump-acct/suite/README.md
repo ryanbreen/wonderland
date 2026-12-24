@@ -2,7 +2,7 @@
 
 The daily options are `-r -R -n`. Full coverage adds `--byteswap --format
 --ahz -h --version`. See [acct(5)](https://man7.org/linux/man-pages/man5/acct.5.html)
-for the version 3 record. Breenix writes these records through K55.
+for the version 3 record. Breenix writes these records.
 
 The `acct` fixture holds hand-built version 3 records with the S, F, D,
 and X flags, a nonzero exit, terminals shown as `pts/N`, `[MAJOR,MINOR]`,

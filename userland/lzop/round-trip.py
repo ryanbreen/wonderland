@@ -22,7 +22,7 @@ LEVELS = ["-1", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9"]
 EXTRAS = [[], ["-F"], ["-CC"], ["--crc32"], ["-CC", "--crc32"], ["--filter=1"],
           ["--filter=4"], ["--filter=16", "--crc32"]]
 # The reference writes stored blocks under these options that it then refuses
-# (C8), so only our streams are tried with them.
+# (C8 in docs/lzop-format.md), so only our streams are tried with them.
 OURS = ["-CC", "--filter=1"]
 
 

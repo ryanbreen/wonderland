@@ -1,6 +1,6 @@
 //! Version 3 process accounting records, as acct(5) lays them out and as
-//! acct(2) writes them (Breenix K55): 64 bytes each, in the byte order the
-//! version byte names, with times in AHZ ticks packed as comp_t.
+//! acct(2) writes them: 64 bytes each, in the byte order the version byte
+//! names, with times in AHZ ticks packed as comp_t.
 #![forbid(unsafe_code)]
 use std::{
     ffi::OsStr,

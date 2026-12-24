@@ -744,7 +744,7 @@ mod tests {
     use super::*;
 
     // Every port operand is checked before any connection, in the
-    // reference's words (#4351).
+    // reference's words.
     #[test]
     fn port_operands_are_checked_first() {
         let words = |list: &[&str]| -> Vec<Vec<u8>> {

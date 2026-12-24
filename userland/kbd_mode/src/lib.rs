@@ -1,4 +1,4 @@
-//! kbd_mode(1). Mode values and authority per console contract §9.3.
+//! kbd_mode(1). The mode values are ioctl_kd(2)'s, and Breenix's console takes them.
 #![forbid(unsafe_code)]
 use bu_keyboard::*;
 use std::{

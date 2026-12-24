@@ -1,5 +1,5 @@
 //! Identify a listed set of file formats by their published layouts. Each rule
-//! names its specification. They are listed in Breenix's docs/file-formats.md. Other input
+//! names its specification. They are listed in docs/file-formats.md. Other input
 //! is text or `data`. Pattern files of the caller can take the place of the list.
 #![forbid(unsafe_code)]
 mod elf;

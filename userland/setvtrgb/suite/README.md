@@ -20,8 +20,7 @@ setvtrgb keeps those words.
 
 What the reference sends for a good file was observed by running it in the
 same image with PIO_CMAP answered by a stand-in console, a preloaded library
-that records each request and its record, as Breenix's
-docs/console/requests-capture.txt describes. The host tests in
+that records each request and its record. The host tests in
 `src/tests.rs` hold the 48-byte records it sent (red, green, and blue for
 each colour in turn) for decimal and hexadecimal files and for vga, how a
 decimal value keeps its low byte, and how the hexadecimal form reads its

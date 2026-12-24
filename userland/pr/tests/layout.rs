@@ -1,7 +1,6 @@
-// Expected streams from bcapture, report-generator/golden/records.
+// The expected output is the original's, from ../batteries/report-generator/golden/records.
 use std::process::Command;
 
-// Step 132
 #[test]
 fn double_space() {
     let got = Command::new(env!("CARGO_BIN_EXE_pr"))
@@ -17,7 +16,6 @@ fn double_space() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(),"    Mar 31\n\n    jan 31\n\n    Dec 31\n\n    Feb 28\n\n    OCT 31\n\n    may 31\n\n    Sep 30\n\n");
 }
 
-// Step 133
 #[test]
 fn separator_across() {
     let got = Command::new(env!("CARGO_BIN_EXE_pr"))
@@ -36,7 +34,6 @@ fn separator_across() {
     );
 }
 
-// Step 134
 #[test]
 fn join_columns() {
     let got = Command::new(env!("CARGO_BIN_EXE_pr"))
@@ -55,7 +52,7 @@ fn join_columns() {
     );
 }
 
-// Captured with bcapture from coreutils 9.7-3 in the report-generator image.
+// The expected output is that of coreutils 9.7.
 #[test]
 fn layout_tabs() {
     use std::io::Write;
@@ -79,7 +76,7 @@ fn layout_tabs() {
     assert_eq!(got.stdout, b"a   b\tc\n\thello\n");
 }
 
-// Captured with bcapture from coreutils 9.7-3 in the report-generator image.
+// The expected output is that of coreutils 9.7.
 #[test]
 fn layout_escapes() {
     use std::io::Write;
@@ -103,7 +100,7 @@ fn layout_escapes() {
     assert_eq!(got.stdout, b"a\tb\\001c\n");
 }
 
-// Captured with bcapture from coreutils 9.7-3 in the report-generator image.
+// The expected output is that of coreutils 9.7.
 #[test]
 fn layout_pages() {
     use std::io::Write;

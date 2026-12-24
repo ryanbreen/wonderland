@@ -2,7 +2,7 @@
   "format": 1,
   "program": "chvt",
   "binary": "chvt",
-  "provenance": "chvt(1), docs/console/contract.md sections 4 and 11. The console cases execute the staged command.",
+  "provenance": "chvt(1) and ioctl_vt(2). The console cases execute the staged command.",
   "cases": [
     {"id": "switch", "argv": ["{other}"], "source": "manual", "env": {"BTEST_ROOT": "1", "BTEST_VT": "switch"}},
     {"id": "bad-byte", "argv": [{"hex": "33ff"}], "source": "manual", "env": {"BTEST_ROOT": "1", "BTEST_VT": "unchanged"}},

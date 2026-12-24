@@ -2,14 +2,13 @@
 //! and the filesystem freeze of FIFREEZE and FITHAW, for fsfreeze.
 //!
 //! personality(2) on Linux is the C library's wrapper, whose declaration the
-//! rust-lang libc crate gives. Breenix takes the same call (Breenix PR #4413)
-//! under the system call numbers the libc crate gives for Linux:
-//! `SYS_personality` is 135 on x86_64 and 92 on aarch64. Other hosts have no
-//! such call and answer ENOSYS.
+//! rust-lang libc crate gives. Breenix takes the same call under the system
+//! call numbers the libc crate gives for Linux: `SYS_personality` is 135 on
+//! x86_64 and 92 on aarch64. Other hosts have no such call and answer ENOSYS.
 //!
 //! FIFREEZE and FITHAW are `_IOWR('X', 119, int)` and `_IOWR('X', 120, int)`,
 //! 0xc0045877 and 0xc0045878, the published ABI header's numbers, which
-//! fsfreeze(8) names and Breenix PR #4422 takes; the libc crate lacks them.
+//! fsfreeze(8) names and Breenix takes too; the libc crate lacks them.
 //! Both take the directory of a mounted filesystem and pass an int that the
 //! kernel ignores. Hosts other than Linux and Breenix answer ENOTTY, as Linux
 //! does for a file whose filesystem lacks the request.

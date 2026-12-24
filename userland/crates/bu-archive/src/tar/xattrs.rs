@@ -7,7 +7,7 @@ use std::fs::File;
 mod fd;
 pub(super) use fd::{get, set};
 
-// xattr(7) and Breenix K26. Lists include the NUL after each name.
+// xattr(7). Lists include the NUL after each name.
 const NAME_MAX: usize = 255;
 const SIZE_MAX: usize = 64 * 1024;
 // GNU tar 1.35 pax keyword and escapes, checked by the x-escaped capture.

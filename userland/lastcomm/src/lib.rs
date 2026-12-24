@@ -1,5 +1,5 @@
 //! lastcomm(1): list the commands in process accounting files (acct(5)
-//! version 3, as Breenix K55 writes them), last first.
+//! version 3), last first.
 #![forbid(unsafe_code)]
 use bu_acct::{Clock, Record, Terminals};
 use bu_opt::{Arg::*, Spec};

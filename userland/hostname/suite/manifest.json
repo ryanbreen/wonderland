@@ -100,6 +100,16 @@
       }
     },
     {
+      "id": "names",
+      "argv": [
+        "-A"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
       "id": "addresses-short",
       "argv": [
         "-Is"

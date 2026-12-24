@@ -3,8 +3,8 @@
 The commands use proc_pid_net(5), netdevice(7), arp(7), ioctl_list(2),
 netlink(7), and rtnetlink(7). Linux route changes use a new route socket
 for each request. ip and ss ask through the kernel module, which builds
-netlink requests and reads their answers. Breenix uses the K16 route ioctl.
-The private DHCP operations are specific to K33. All programs run with caller
+netlink requests and reads their answers. Breenix changes routes with an ioctl.
+The private DHCP operations are Breenix's own. All programs run with caller
 credentials.
 
 BU_NETCFG_ROOT selects offline replay. Its presence disables live control,

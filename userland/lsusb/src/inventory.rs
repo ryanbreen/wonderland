@@ -1,4 +1,4 @@
-//! K20 text records and port numbering from Breenix usb_inventory.rs.
+//! The text records of /proc/bus/usb/devices, as Breenix writes them.
 //! One controller with directly attached devices, no emulated hub record.
 use std::io::{self, Write};
 
@@ -13,7 +13,7 @@ pub(super) struct Device<'a> {
     interfaces: Vec<(u16, &'a [u8])>,
 }
 impl Device<'_> {
-    // K20 Spd values in Mb/s. Display names and rounding from the
+    // Spd values in Mb/s. Display names and rounding from the
     // usbutils 018 captures described in suite/README.md.
     pub fn speed_label(&self) -> Option<&'static str> {
         Some(match self.speed {

@@ -1,7 +1,6 @@
-// Expected streams from bcapture, bytes-tar/golden/records.
+// The expected output is the original's, from ../batteries/bytes-tar/golden/records.
 use std::process::Command;
 
-// Step 86
 #[test]
 fn trim_fixed_records() {
     let got = Command::new(env!("CARGO_BIN_EXE_dd"))

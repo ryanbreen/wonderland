@@ -1,4 +1,4 @@
-"""Check the bytes left by the G2 debug binaries on regular files."""
+"""Check the bytes that the disk commands of the debug build leave on regular files."""
 import os
 from pathlib import Path
 import struct

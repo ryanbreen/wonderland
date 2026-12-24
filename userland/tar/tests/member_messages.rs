@@ -1,4 +1,4 @@
-// Expected streams from bcapture, bytes-tar/golden/records.
+// The expected output is the original's, from ../batteries/bytes-tar/golden/records.
 use std::process::Command;
 
 #[test]

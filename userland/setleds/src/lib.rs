@@ -134,8 +134,8 @@ pub fn run(
     keyboard: &impl Keyboard,
     out: &mut impl Write,
 ) -> Result<(), Failure> {
-    // Lights alone need no flags. Breenix serves the lights (K56) but not
-    // KDGKBLED yet, so there -L works and the flags wait on that need.
+    // Lights alone need no flags. Breenix serves the lights but not
+    // KDGKBLED, so there only -L works.
     let lights_only = request.leds && !request.default && !request.flags;
     let flags = match keyboard.flags() {
         Ok(flags) => Some(flags),
