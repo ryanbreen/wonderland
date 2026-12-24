@@ -96,7 +96,7 @@ impl Drop for Control<'_> {
 struct Second(Cable, Connection, Option<Box<Session>>);
 /// The data connection, or the place where the server opens it.
 enum Data {
-    Open(Second),
+    Open(Box<Second>),
     Awaited(TcpListener),
 }
 impl Control<'_> {
@@ -322,7 +322,7 @@ impl Control<'_> {
     /// A data connection that waits for the server to agree.
     fn awaits(&self, (cable, data): (Cable, Connection)) -> Data {
         let session = self.recall(&data);
-        Data::Open(Second(cable, data, session))
+        Data::Open(Box::new(Second(cable, data, session)))
     }
     /// The session for TLS on a data connection. Without TLS, that is ready.
     fn recall(&self, data: &Connection) -> Option<Box<Session>> {
@@ -388,7 +388,7 @@ impl Control<'_> {
     /// The data connection, once the server agreed to the transfer.
     fn open(&self, data: Data) -> Result<Second> {
         match data {
-            Data::Open(data) => Ok(data),
+            Data::Open(data) => Ok(*data),
             Data::Awaited(listener) => {
                 trace::info("Ready to accept data connection from server");
                 let data = self.line.accept(&listener)?;

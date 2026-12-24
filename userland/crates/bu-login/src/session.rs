@@ -31,8 +31,8 @@ pub const SECURE_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 /// unreadable file, or a malformed value, keeps the secure default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoginDefs {
-    /// The file creation mask a session starts with (`UMASK`, octal; default 022).
-    pub umask: u32,
+    /// The file creation mask a session starts with (`UMASK`, octal), if the file gives one.
+    pub umask: Option<u32>,
     /// Whether login accepts uid 0 on a remote line, a pseudo-terminal
     /// (`ROOT_LOGIN yes`; default no). Root logs in on the local console and
     /// virtual terminals with its own password whatever this says.
@@ -43,7 +43,7 @@ pub struct LoginDefs {
 impl Default for LoginDefs {
     fn default() -> Self {
         Self {
-            umask: 0o022,
+            umask: None,
             root_login: false,
             fail_delay: 2,
         }
@@ -57,6 +57,8 @@ impl LoginDefs {
             if line.starts_with('#') {
                 continue;
             }
+            // A comment can follow the value.
+            let line = line.split_once(" #").map_or(line, |(line, _)| line);
             let mut words = line.split_whitespace();
             let (Some(key), Some(value), None) = (words.next(), words.next(), words.next()) else {
                 continue;
@@ -65,7 +67,7 @@ impl LoginDefs {
                 "UMASK" => {
                     if let Ok(mask) = u32::from_str_radix(value, 8) {
                         if mask <= 0o777 {
-                            defs.umask = mask;
+                            defs.umask = Some(mask);
                         }
                     }
                 }
@@ -84,6 +86,35 @@ impl LoginDefs {
         fs::read_to_string(root.join("etc/login.defs"))
             .map(|text| Self::parse(&text))
             .unwrap_or_default()
+    }
+    /// The umask of a session that starts anew.
+    pub fn new_umask(&self) -> u32 {
+        self.umask.unwrap_or(0o022)
+    }
+    /// The umask of a session for `account` that starts from one with the umask
+    /// `before`, as pam_umask(8) gives it in Debian. A umask= item in the comment
+    /// of the account comes first, then UMASK. For a user whose primary group has
+    /// the user's name, the group gets the bits of the owner.
+    pub fn session_umask(&self, root: &Path, account: &Account, before: u32) -> u32 {
+        let own = account.gecos.split(',').find_map(|item| {
+            let (key, value) = item.split_once('=')?;
+            let mask = u32::from_str_radix(value.trim_end(), 8).ok()?;
+            (key.eq_ignore_ascii_case("umask") && mask <= 0o777).then_some(mask)
+        });
+        if let Some(mask) = own {
+            return mask;
+        }
+        let mask = self.umask.unwrap_or(before);
+        let group = fs::read(root.join("etc/group")).unwrap_or_default();
+        let private = group
+            .split(|b| *b == b'\n')
+            .filter_map(parse::Group::parse)
+            .find(|g| g.gid == account.gid)
+            .is_some_and(|g| g.fields[0] == account.name.as_bytes());
+        if account.uid == 0 || !private {
+            return mask;
+        }
+        mask & !0o070 | mask >> 3 & 0o070
     }
     /// Wait the failure delay. The wait is fixed: it does not depend on why
     /// the authentication failed.
@@ -329,8 +360,8 @@ mod tests {
     fn login_defs_keep_secure_defaults() {
         assert_eq!(LoginDefs::parse(""), LoginDefs::default());
         let defs = LoginDefs::parse("# site\nUMASK 027\nROOT_LOGIN yes\nFAIL_DELAY 3\n");
-        assert_eq!((defs.umask, defs.root_login, defs.fail_delay), (0o027, true, 3));
-        let defs = LoginDefs::parse("UMASK 99\nROOT_LOGIN Yes\nFAIL_DELAY -1\nROOT_LOGIN yes extra\n");
+        assert_eq!((defs.umask, defs.root_login, defs.fail_delay), (Some(0o027), true, 3));
+        let defs = LoginDefs::parse("UMASK 99\nUMASK 1022\nROOT_LOGIN Yes\nFAIL_DELAY -1\nROOT_LOGIN yes extra\n");
         assert_eq!(defs, LoginDefs::default());
     }
 

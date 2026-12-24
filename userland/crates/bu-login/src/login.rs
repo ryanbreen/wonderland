@@ -322,7 +322,7 @@ impl Login<'_> {
             timeout: None,
             name: NAME,
             account,
-            umask: self.defs.umask,
+            umask: self.defs.new_umask(),
             limits: &[],
             enter_home: true,
             env,

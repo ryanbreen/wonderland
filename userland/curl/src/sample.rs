@@ -438,11 +438,12 @@ const WEB: &[Setting] = &[
         Some(_) => number(o, "max-redirs"),
     }),
     ("HTTP_VERSION", |o, _| {
-        let names = ["http1.0", "http1.1", "http2", "http2-prior-knowledge"];
-        match o.last(&names) {
+        match o.last(&crate::connect::VERSIONS) {
             Some("http1.0") => named("_HTTP_VERSION_1_0"),
             Some("http1.1") => named("_HTTP_VERSION_1_1"),
             Some("http2") => named("_HTTP_VERSION_2_0"),
+            Some("http3") => named("_HTTP_VERSION_3"),
+            Some("http3-only") => named("_HTTP_VERSION_3ONLY"),
             Some(_) => Long(5),
             None => Value::None,
         }

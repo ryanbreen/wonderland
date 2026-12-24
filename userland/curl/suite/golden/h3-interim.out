@@ -1,0 +1,14 @@
+HTTP/3 103 
+link: </a>
+
+HTTP/3 200 
+content-length: 110
+
+connection 1, request 1
+:method: GET
+:scheme: https
+:authority: {loopback}:29482
+:path: /interim
+accept: */*
+
+

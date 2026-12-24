@@ -8,7 +8,7 @@ use crate::origin::{self, Origin};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
 use crate::transfer::{duration, sending, transport, Shared, TIME};
-use crate::{meter, report::Report, tls, trace};
+use crate::{meter, quic, report::Report, tls, trace};
 use bu_http::url::{Scheme, Url};
 use bu_http::{h2, Pace, Response};
 use bu_inet::{socks, Family};
@@ -19,18 +19,24 @@ use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
-    net::{SocketAddr, TcpStream},
+    net::{SocketAddr, TcpStream, UdpSocket},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
     },
     rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
 pub(crate) enum Socket {
     Tcp(TcpStream),
     Unix(UnixStream),
+    /// For QUIC, which takes whole datagrams.
+    Udp(UdpSocket),
 }
 /// What -Y and -y ask for: at least this many bytes a second, or the transfer
 /// ends after this much time.
@@ -55,9 +61,14 @@ impl Floor {
         };
         (floor.least > 0 && !floor.time.is_zero()).then_some(floor)
     }
+    /// How long to wait before the next look.
+    fn rest(&self) -> Duration {
+        let rest = self.time.saturating_sub(self.since.elapsed());
+        rest.max(Duration::from_millis(1))
+    }
     /// Count some bytes, and end a transfer that was too slow for too long.
-    fn count(&mut self, bytes: usize) -> io::Result<()> {
-        self.bytes += bytes as u64;
+    fn count(&mut self, bytes: u64) -> io::Result<()> {
+        self.bytes += bytes;
         if self.since.elapsed() < self.time {
             return Ok(());
         }
@@ -93,24 +104,28 @@ impl Socket {
         match self {
             Self::Tcp(tcp) => tcp.set_nonblocking(on),
             Self::Unix(unix) => unix.set_nonblocking(on),
+            Self::Udp(udp) => udp.set_nonblocking(on),
         }
     }
     fn read(&self, b: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Tcp(tcp) => (&*tcp).read(b),
             Self::Unix(unix) => (&*unix).read(b),
+            Self::Udp(udp) => udp.recv(b),
         }
     }
     fn write(&self, b: &[u8]) -> io::Result<usize> {
         match self {
             Self::Tcp(tcp) => (&*tcp).write(b),
             Self::Unix(unix) => (&*unix).write(b),
+            Self::Udp(udp) => udp.send(b),
         }
     }
     fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Tcp(tcp) => tcp.as_fd(),
             Self::Unix(unix) => unix.as_fd(),
+            Self::Udp(udp) => udp.as_fd(),
         }
     }
     /// Wait until there is something to read, or room to write too. Tell
@@ -153,6 +168,8 @@ pub(crate) struct Connection {
     floor: Rc<Cell<Option<Floor>>>,
     /// A read takes only what is there already.
     glance: Rc<Cell<bool>>,
+    /// Set once another connection was faster than this new one.
+    rival: Rc<RefCell<Option<Arc<AtomicBool>>>>,
     /// What %{remote_ip} and %{local_ip} print.
     pub(crate) remote: End,
     pub(crate) local: End,
@@ -166,6 +183,7 @@ impl Connection {
             deadline: Rc::new(Cell::new(end)),
             floor: Rc::new(Cell::new(None)),
             glance: Rc::default(),
+            rival: Rc::default(),
             duplex: Rc::default(),
             remote,
             local,
@@ -176,7 +194,41 @@ impl Connection {
         let ends = (end(remote), end(stream.local_addr()));
         Self::new(Socket::Tcp(stream), limit, ends)
     }
+    pub(crate) fn udp(socket: UdpSocket, limit: Option<Instant>) -> Self {
+        let ends = (end(socket.peer_addr()), end(socket.local_addr()));
+        Self::new(Socket::Udp(socket), limit, ends)
+    }
+    /// Take a datagram, waiting for up to this long.
+    pub(crate) fn fetch(&self, b: &mut [u8], wait: Duration) -> io::Result<Option<usize>> {
+        let left = self.remaining()?;
+        let Socket::Udp(udp) = &*self.socket else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let floor = self.floor.get();
+        let limits = left.into_iter().chain(floor.map(|floor| floor.rest()));
+        quic::receive(udp, b, limits.fold(wait, Duration::min))
+    }
+    pub(crate) fn post(&self, datagram: &[u8]) -> io::Result<()> {
+        self.remaining()?;
+        let Socket::Udp(udp) = &*self.socket else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        quic::send(udp, datagram)
+    }
+    /// Count bytes of streams for the least speed. Datagrams go on while a
+    /// server does nothing.
+    pub(crate) fn tally(&self, bytes: u64) -> io::Result<()> {
+        if let Some(mut floor) = self.floor.get() {
+            floor.count(bytes)?;
+            self.floor.set(Some(floor));
+        }
+        Ok(())
+    }
     fn remaining(&self) -> io::Result<Option<Duration>> {
+        let rival = self.rival.borrow();
+        if rival.as_ref().is_some_and(|rival| rival.load(Relaxed)) {
+            return Err(io::Error::other(quic::Overtaken));
+        }
         self.deadline
             .get()
             .map(|end| {
@@ -190,6 +242,7 @@ impl Connection {
     pub(crate) fn peer(&self) -> io::Result<SocketAddr> {
         match &*self.socket {
             Socket::Tcp(tcp) => tcp.peer_addr(),
+            Socket::Udp(udp) => udp.peer_addr(),
             Socket::Unix(_) => Err(io::ErrorKind::Unsupported.into()),
         }
     }
@@ -197,6 +250,7 @@ impl Connection {
     pub(crate) fn own(&self) -> io::Result<SocketAddr> {
         match &*self.socket {
             Socket::Tcp(tcp) => tcp.local_addr(),
+            Socket::Udp(udp) => udp.local_addr(),
             Socket::Unix(_) => Err(io::ErrorKind::Unsupported.into()),
         }
     }
@@ -273,6 +327,7 @@ impl Connection {
     pub(crate) fn settle(&self, opts: &Options, deadline: Option<Instant>) {
         self.deadline.set(deadline);
         self.floor.set(Floor::read(opts));
+        *self.rival.borrow_mut() = None;
     }
     /// Read and write at once from now on, for HTTP/2.
     fn duplex(&self) -> io::Result<Rc<Cell<h2::Wait>>> {
@@ -299,8 +354,8 @@ impl Connection {
                 Ok(n) => n == 0,
                 Err(e) => e.kind() != WouldBlock,
             },
-            // Without peek, a request finds out.
-            Socket::Unix(_) => false,
+            // Without peek, a request finds out. QUIC looks for itself.
+            Socket::Unix(_) | Socket::Udp(_) => false,
         }
     }
     /// Another connection for the same transfer, as FTP needs for its data.
@@ -340,11 +395,10 @@ impl Read for Connection {
                 return Err(WouldBlock.into());
             }
             let floor = self.floor.get();
-            let next = floor.map(|floor| {
-                let rest = floor.time.saturating_sub(floor.since.elapsed());
-                rest.max(Duration::from_millis(1))
-            });
-            let time = left.into_iter().chain(next).min();
+            let next = floor.map(|floor| floor.rest());
+            const LOOK: Duration = Duration::from_millis(5);
+            let look = self.rival.borrow().as_ref().map(|_| LOOK);
+            let time = left.into_iter().chain(next).chain(look).min();
             let read = match &mut *self.duplex.borrow_mut() {
                 Some(duplex) => {
                     duplex.drain(&self.socket);
@@ -369,7 +423,12 @@ impl Read for Connection {
                     Socket::Unix(unix) => {
                         limited(unix.set_read_timeout(time)).and_then(|()| (&*unix).read(b))
                     }
+                    socket @ Socket::Udp(_) => socket.read(b),
                 }),
+            };
+            let read = match read {
+                Some(Err(e)) if look.is_some() && transport_late(&e) => None,
+                read => read,
             };
             let Some(mut floor) = floor else {
                 match read {
@@ -379,12 +438,10 @@ impl Read for Connection {
             };
             let got = match read {
                 Some(Ok(n)) => Some(n),
-                Some(Err(e)) if !matches!(e.kind(), WouldBlock | io::ErrorKind::TimedOut) => {
-                    return Err(e)
-                }
+                Some(Err(e)) if !transport_late(&e) => return Err(e),
                 _ => None,
             };
-            floor.count(got.unwrap_or(0))?;
+            floor.count(got.unwrap_or(0) as u64)?;
             self.floor.set(Some(floor));
             if let Some(n) = got {
                 return Ok(n);
@@ -415,6 +472,7 @@ impl Write for Connection {
             Socket::Unix(unix) => {
                 limited(unix.set_write_timeout(left)).and_then(|()| (&*unix).write(b))
             }
+            socket @ Socket::Udp(_) => socket.write(b),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -629,6 +687,17 @@ fn open(
     let addresses = resolve(opts, shared, (name, port), dns, Some(end))?;
     info.lookup += info.hop.elapsed();
     info.reached = true;
+    dial(opts, (name, port), &addresses, leads, end, info)
+}
+/// Connect to the first of these addresses that answers.
+fn dial(
+    opts: &Options,
+    (name, port): (&[u8], u16),
+    addresses: &[SocketAddr],
+    leads: bool,
+    end: Instant,
+    info: &mut Report,
+) -> Result<Connection> {
     // A server that speaks first would never hear of the connection of
     // --tcp-fastopen.
     let origin = Origin::read(opts, leads)?;
@@ -641,7 +710,9 @@ fn open(
     let from = origin.clone();
     let connect = move |address, limit| from.connect(address, limit);
     let pause = Duration::from_millis(pause);
-    let tcp = bu_inet::race_by(connect, &addresses, pause, Some(left));
+    let tcp = quic::against(info.rival.as_ref(), addresses, move |addresses| {
+        bu_inet::race_by(connect, addresses, pause, Some(left))
+    });
     let reached = tcp.as_ref().ok().map(|(_, address)| *address);
     let refused = match &tcp {
         Err(e) => super::reason(e),
@@ -695,6 +766,7 @@ fn open(
     info.connect += info.hop.elapsed();
     let mut connection = Connection::tcp(tcp, Ok(address), Some(end));
     connection.origin = origin.second();
+    *connection.rival.borrow_mut() = info.rival.clone();
     Ok(connection)
 }
 /// Have the system probe a connection that is silent for a minute, so that one whose
@@ -999,9 +1071,70 @@ pub(crate) struct Reached {
     pub(crate) bound: bool,
 }
 
+impl Reached {
+    /// A connection to the server itself.
+    fn straight(connection: Connection, name: Vec<u8>) -> Self {
+        Self {
+            wire: Box::new(connection.clone()),
+            connection,
+            name,
+            two: false,
+            bound: false,
+        }
+    }
+}
+
 /// How long a connection can take, until the server is ready for the transfer.
 pub(crate) fn patience(opts: &Options) -> Result<Duration> {
     Ok(duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300)))
+}
+/// When the time to connect is up.
+fn limit(opts: &Options, deadline: Option<Instant>) -> Result<Instant> {
+    let end = Instant::now().checked_add(patience(opts)?).ok_or(BAD)?;
+    Ok(deadline.map_or(end, |total| total.min(end)))
+}
+
+/// Which server a connection is for.
+struct Target {
+    host: Vec<u8>,
+    port: u16,
+    /// The name for messages, and the one for the error of a lookup.
+    typed: Vec<u8>,
+    wanted: Vec<u8>,
+}
+impl Target {
+    fn new(opts: &Options, url: &Url, path: &Path, info: &Report) -> Result<Self> {
+        let (host, port) = match &path.instead {
+            Some(instead) => instead.clone(),
+            None => route::direct(opts, url)?,
+        };
+        if (&host, port) != (&url.host, url.port) && path.instead.is_none() {
+            let name = String::from_utf8_lossy(&host);
+            if host != url.host {
+                trace::info(&format!("Connecting to hostname: {name}"));
+            }
+            if port != url.port {
+                trace::info(&format!("Connecting to port: {port}"));
+            }
+        }
+        // The name as the user wrote it, for messages.
+        let typed = crate::address::Parts::read(Some(opts), &info.effective).host;
+        let (host, typed, wanted) = if typed.eq_ignore_ascii_case(&host) {
+            (typed.clone(), typed.clone(), typed)
+        } else if bu_http::idn::ascii(&typed).as_ref() == Some(&host) {
+            (host, typed.clone(), typed)
+        } else if path.instead.is_none() {
+            (host.clone(), host, typed)
+        } else {
+            (host.clone(), host.clone(), host)
+        };
+        Ok(Self {
+            host,
+            port,
+            typed,
+            wanted,
+        })
+    }
 }
 
 /// Connect to a server, and give its name too. The headers of a proxy that
@@ -1019,57 +1152,21 @@ pub(crate) fn reach(
     headers: &mut Vec<u8>,
     info: &mut Report,
 ) -> Result<Reached> {
-    let timeout = patience(opts)?;
-    let end = Instant::now().checked_add(timeout).ok_or(BAD)?;
-    let end = deadline.map_or(end, |total| total.min(end));
+    let end = limit(opts, deadline)?;
     if let Some(connection) = local(opts, end, info) {
         info.reached = true;
         info.connects += usize::from(connection.is_ok());
-        return connection.map(|connection| Reached {
-            wire: Box::new(connection.clone()),
-            connection,
-            name: url.host.clone(),
-            two: false,
-            bound: false,
-        });
+        return connection.map(|own| Reached::straight(own, url.host.clone()));
     }
-    let (host, port) = match &path.instead {
-        Some(instead) => instead.clone(),
-        None => route::direct(opts, url)?,
-    };
-    if (&host, port) != (&url.host, url.port) && path.instead.is_none() {
-        let name = String::from_utf8_lossy(&host);
-        if host != url.host {
-            trace::info(&format!("Connecting to hostname: {name}"));
-        }
-        if port != url.port {
-            trace::info(&format!("Connecting to port: {port}"));
-        }
-    }
-    // The name as the user wrote it, for messages.
-    let typed = crate::address::Parts::read(Some(opts), &info.effective).host;
-    let (host, typed, wanted) = if typed.eq_ignore_ascii_case(&host) {
-        (typed.clone(), typed.clone(), typed)
-    } else if bu_http::idn::ascii(&typed).as_ref() == Some(&host) {
-        (host, typed.clone(), typed)
-    } else if path.instead.is_none() {
-        (host.clone(), host, typed)
-    } else {
-        (host.clone(), host.clone(), host)
-    };
-    let server = (&host[..], port);
+    let target = Target::new(opts, url, path, info)?;
+    let server = (&target.host[..], target.port);
     let Some(first) = path.proxies.first() else {
         let waits = ["ftp", "imap", "pop3", "smtp", "telnet"];
         let leads = !info.scheme.is_some_and(|name| waits.contains(&name));
-        let stream = open(opts, shared, server, leads, unknown(&wanted), end, info)?;
+        let dns = unknown(&target.wanted);
+        let stream = open(opts, shared, server, leads, dns, end, info)?;
         info.connects += 1;
-        return Ok(Reached {
-            wire: Box::new(stream.clone()),
-            connection: stream,
-            name: typed,
-            two: false,
-            bound: false,
-        });
+        return Ok(Reached::straight(stream, target.typed));
     };
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
@@ -1147,8 +1244,17 @@ pub(crate) fn reach(
     }
 }
 
-/// Which HTTP a request speaks. The last option that names one counts.
-#[derive(Clone, Copy, PartialEq)]
+/// The options about the version of HTTP, of which the last one counts.
+pub(crate) const VERSIONS: [&str; 6] = [
+    "http1.0",
+    "http1.1",
+    "http2",
+    "http2-prior-knowledge",
+    "http3",
+    "http3-only",
+];
+/// Which HTTP a request speaks.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Speech {
     /// HTTP/2 where TLS agrees on it.
     Auto,
@@ -1160,15 +1266,20 @@ pub(crate) enum Speech {
     Two,
     /// HTTP/2 from the first byte.
     OnlyTwo,
+    /// HTTP/3, or else the best that TLS agrees on.
+    Three,
+    OnlyThree,
     /// HTTP/1.1, which TLS does not hear about.
     Bare,
 }
 impl Speech {
     pub(crate) fn read(opts: &Options) -> Self {
-        match opts.last(&["http1.0", "http1.1", "http2", "http2-prior-knowledge"]) {
+        match opts.last(&VERSIONS) {
             None => Self::Auto,
             Some("http1.0" | "http1.1") => Self::One,
             Some("http2") => Self::Two,
+            Some("http3") => Self::Three,
+            Some("http3-only") => Self::OnlyThree,
             Some(_) => Self::OnlyTwo,
         }
     }
@@ -1179,7 +1290,7 @@ impl Speech {
             Self::Bare => &[],
             Self::One | Self::Old => &[b"http/1.1"],
             Self::OnlyTwo => &[b"h2"],
-            Self::Auto | Self::Two => &[b"h2", b"http/1.1"],
+            Self::Auto | Self::Two | Self::Three | Self::OnlyThree => &[b"h2", b"http/1.1"],
         }
     }
 }
@@ -1229,11 +1340,232 @@ impl Stream for Cable {
 }
 type Two = h2::Exchange<Wire>;
 
+/// What HTTP/2 and HTTP/3 do alike: one request after another, each with a
+/// stream of its own, and replies that look like those of HTTP/1.1.
+trait Streams: Read {
+    const NAME: &'static str;
+    /// The number of the stream of the request with this place in the row.
+    fn stream(count: u32) -> u32;
+    fn ask(&mut self, request: &[u8], secure: bool, body: bool) -> io::Result<()>;
+    fn send(&mut self, body: &[u8], pace: Pace) -> io::Result<()>;
+}
+impl Streams for Two {
+    const NAME: &'static str = "HTTP/2";
+    fn stream(count: u32) -> u32 {
+        2 * count - 1
+    }
+    fn ask(&mut self, request: &[u8], secure: bool, body: bool) -> io::Result<()> {
+        self.ask(request, secure, body)
+    }
+    fn send(&mut self, body: &[u8], pace: Pace) -> io::Result<()> {
+        self.send(body, pace)
+    }
+}
+impl Streams for quic::Three {
+    const NAME: &'static str = "HTTP/3";
+    fn stream(count: u32) -> u32 {
+        4 * (count - 1)
+    }
+    fn ask(&mut self, request: &[u8], _: bool, body: bool) -> io::Result<()> {
+        quic::Three::ask(self, request, body)
+    }
+    fn send(&mut self, body: &[u8], pace: Pace) -> io::Result<()> {
+        quic::Three::send(self, body, pace)
+    }
+}
+/// Send a request as a stream, and wait for its reply to begin.
+fn carry<T: Streams>(
+    input: &mut BufReader<T>,
+    request: &[u8],
+    load: Option<Load>,
+    ahead: Option<&Ahead>,
+    (secure, count): (bool, u32),
+    (rate, deadline): (Option<u64>, Option<Instant>),
+    info: &mut Report,
+) -> std::result::Result<(), (Again, Error)> {
+    let body = load.map(|load| load.bytes);
+    if trace::on() {
+        let id = T::stream(count);
+        stream(request, secure, &info.effective, T::NAME, id);
+    }
+    let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", T::NAME, 1);
+    info.asked += shown.len() as u64;
+    if let Some(ahead) = ahead {
+        ahead.say(shown.clone().into_bytes());
+        if body.is_none() {
+            ahead.go();
+        }
+    }
+    let streams = input.get_mut();
+    let mut sends = streams.ask(request, secure, body.is_some());
+    if ahead.is_none() {
+        trace::asked(shown.as_bytes());
+    }
+    if let Some(body) = body {
+        let mut pace = Pace::new(rate, deadline);
+        if let Some(ahead) = ahead {
+            ahead.limit(&mut pace);
+        }
+        sends = sends.and_then(|()| streams.send(body, pace));
+        match ahead.filter(|ahead| ahead.waits()) {
+            // The next read lets it go.
+            Some(ahead) => {
+                ahead.add(body);
+                ahead.go();
+            }
+            None if ahead.is_some_and(Ahead::failed) => {}
+            None if body.is_empty() => trace::info("Request completely sent off"),
+            None => ahead::loaded(body, sends.is_ok()),
+        }
+        meter::sent(body.len());
+        info.uploaded += body.len() as u64;
+    } else {
+        trace::info("Request completely sent off");
+    }
+    info.sent += info.hop.elapsed();
+    let begun = sends.and_then(|()| input.fill_buf().map(drop));
+    begun.map_err(unanswered)?;
+    info.first += info.hop.elapsed();
+    Ok(())
+}
+
 /// The protocol of a connection, and the bytes read ahead of their use.
 enum Talk {
     One(BufReader<Wire>),
     /// Its bytes look like those of HTTP/1.1.
     Two(Box<BufReader<Two>>),
+    Three(Box<BufReader<quic::Three>>),
+}
+/// A connection that is ready for a request.
+struct Begun {
+    talk: Talk,
+    connection: Connection,
+    name: Vec<u8>,
+    bound: bool,
+    ahead: Option<Rc<Ahead>>,
+}
+impl Begun {
+    /// Begin HTTP on a connection over TCP or a Unix socket.
+    fn new(
+        opts: &Options,
+        shared: &Shared,
+        url: &Url,
+        place: &Place,
+        speech: Speech,
+        reached: Reached,
+        info: &mut Report,
+    ) -> Result<Self> {
+        let Reached {
+            mut wire,
+            connection,
+            name,
+            two: proxied,
+            bound,
+        } = reached;
+        introduce(opts, connection.ends(), &mut wire)?;
+        let mut ahead = None;
+        let (wire, two): (Wire, bool) = if url.scheme == Scheme::Https {
+            let peer = tls::Peer {
+                side: tls::Side::Server,
+                inner: place.path.proxies.iter().any(|proxy| proxy.secure),
+                own: place.own,
+                server: (&url.host, url.port),
+                protocols: speech.protocols(opts),
+                sessions: &shared.sessions,
+                only: None,
+            };
+            let session = tls::recall(opts, &peer);
+            let fits = |session: &Box<_>| {
+                place.path.proxies.is_empty() && ahead::fits(opts, &peer, session)
+            };
+            match session {
+                Some(session) if fits(&session) => {
+                    let two = session.protocol() == Some(b"h2");
+                    let (wire, waits) = ahead::wait(opts, &peer, session, wire)?;
+                    ahead = Some(waits);
+                    (wire, two)
+                }
+                session => {
+                    let tls = tls::resume(opts, &peer, session, wire, info)?;
+                    info.secure += info.hop.elapsed();
+                    let two = tls.protocol() == Some(b"h2");
+                    (Box::new(tls), two)
+                }
+            }
+        } else {
+            let two = speech == Speech::OnlyTwo && place.path.reader().is_none();
+            (wire, two || proxied)
+        };
+        let talk = if two {
+            let until = connection.duplex().map_err(transport)?;
+            let two = h2::Exchange::new(wire, until);
+            Talk::Two(Box::new(BufReader::with_capacity(BUFFER, two)))
+        } else {
+            Talk::One(BufReader::with_capacity(BUFFER, wire))
+        };
+        Ok(Self {
+            talk,
+            connection,
+            name,
+            bound,
+            ahead,
+        })
+    }
+    /// Connect over QUIC, and over TCP too unless only HTTP/3 will do.
+    fn race(
+        opts: &Options,
+        shared: &Shared,
+        url: &Url,
+        place: &Place,
+        speech: Speech,
+        deadline: Option<Instant>,
+        info: &mut Report,
+    ) -> Result<Self> {
+        let end = limit(opts, deadline)?;
+        let target = Target::new(opts, url, &place.path, info)?;
+        let server = (&target.host[..], target.port);
+        let dns = unknown(&target.wanted);
+        let addresses = resolve(opts, shared, server, dns, Some(end))?;
+        info.lookup += info.hop.elapsed();
+        info.reached = true;
+        let goal = quic::Goal {
+            opts,
+            peer: tls::Peer {
+                side: tls::Side::Server,
+                inner: false,
+                own: place.own,
+                server: (&url.host, url.port),
+                protocols: &[bu_http3::NAME],
+                sessions: &shared.sessions,
+                only: None,
+            },
+            name: &target.typed,
+            port: target.port,
+            addresses: &addresses,
+            end,
+        };
+        let only = speech == Speech::OnlyThree;
+        let won = quic::race(&goal, only, info, |info| {
+            let connection = dial(opts, server, &addresses, true, end, info)?;
+            info.connects += 1;
+            let reached = Reached::straight(connection, target.typed.clone());
+            Self::new(opts, shared, url, place, speech, reached, info)
+        })?;
+        Ok(match won {
+            quic::Won::Tcp(begun) => begun,
+            quic::Won::Quic(won) => {
+                let (three, connection) = *won;
+                let input = BufReader::with_capacity(BUFFER, three);
+                Self {
+                    talk: Talk::Three(Box::new(input)),
+                    connection,
+                    name: target.typed,
+                    bound: false,
+                    ahead: None,
+                }
+            }
+        })
+    }
 }
 
 /// What a connection leads to. A request can use any connection for the same
@@ -1267,6 +1599,8 @@ const SHAPE: &[&str] = &[
     "http1.1",
     "http2",
     "http2-prior-knowledge",
+    "http3",
+    "http3-only",
     "insecure",
     "interface",
     "ipv4",
@@ -1430,70 +1764,46 @@ impl Line {
         let id = shared.connection();
         trace::connection(id);
         info.connection = Some(id);
-        let path = &place.path;
-        let reached = reach(opts, shared, url, path, speech, deadline, headers, info);
-        let Reached {
-            mut wire,
-            connection: kept,
-            name,
-            two: proxied,
-            bound,
-        } = reached?;
-        introduce(opts, kept.ends(), &mut wire)?;
         let secure = url.scheme == Scheme::Https;
-        let mut ahead = None;
-        let (wire, two): (Wire, bool) = if secure {
-            let peer = tls::Peer {
-                side: tls::Side::Server,
-                inner: place.path.proxies.iter().any(|proxy| proxy.secure),
-                own: place.own,
-                server: (&url.host, url.port),
-                protocols: speech.protocols(opts),
-                sessions: &shared.sessions,
-                only: None,
-            };
-            let session = tls::recall(opts, &peer);
-            let fits = |session: &Box<_>| {
-                place.path.proxies.is_empty() && ahead::fits(opts, &peer, session)
-            };
-            match session {
-                Some(session) if fits(&session) => {
-                    let two = session.protocol() == Some(b"h2");
-                    let (wire, waits) = ahead::wait(opts, &peer, session, wire)?;
-                    ahead = Some(waits);
-                    (wire, two)
-                }
-                session => {
-                    let tls = tls::resume(opts, &peer, session, wire, info)?;
-                    info.secure += info.hop.elapsed();
-                    let two = tls.protocol() == Some(b"h2");
-                    (Box::new(tls), two)
-                }
+        let begun = match quic::fits(opts, url, &place, speech)? {
+            quic::Fit::Try => Begun::race(opts, shared, url, &place, speech, deadline, info)?,
+            quic::Fit::No(why) => {
+                let path = &place.path;
+                let reached = reach(opts, shared, url, path, speech, deadline, headers, info);
+                let begun = reached
+                    .and_then(|own| Begun::new(opts, shared, url, &place, speech, own, info));
+                // As in the reference, the first thing that went wrong counts.
+                begun.map_err(|(code, text)| {
+                    if why.is_some() {
+                        trace::info(text);
+                        info.heard = true;
+                    }
+                    (code, why.unwrap_or(text))
+                })?
             }
-        } else {
-            let two = speech == Speech::OnlyTwo && place.path.reader().is_none();
-            (wire, two || proxied)
         };
+        let Begun {
+            talk,
+            connection,
+            name,
+            bound,
+            ahead,
+        } = begun;
         let shown = String::from_utf8_lossy(&name);
-        let (address, port) = &kept.remote;
+        let (address, port) = &connection.remote;
         let address = String::from_utf8_lossy(address);
         trace::info(&format!("Connected to {shown} ({address}) port {port}"));
-        trace::info(if two && (secure || proxied) {
-            "using HTTP/2"
-        } else {
-            "using HTTP/1.x"
+        // Without TLS, the user already knows.
+        let told = secure || place.path.reader().is_some();
+        trace::info(match &talk {
+            Talk::Three(_) => "using HTTP/3",
+            Talk::Two(_) if told => "using HTTP/2",
+            _ => "using HTTP/1.x",
         });
-        let talk = if two {
-            let until = kept.duplex().map_err(transport)?;
-            let two = h2::Exchange::new(wire, until);
-            Talk::Two(Box::new(BufReader::with_capacity(BUFFER, two)))
-        } else {
-            Talk::One(BufReader::with_capacity(BUFFER, wire))
-        };
         Ok(Self {
             place,
             talk,
-            connection: kept,
+            connection,
             secure,
             id,
             name,
@@ -1528,8 +1838,11 @@ impl Line {
         // The time limit of the last transfer means nothing here.
         self.connection.deadline.set(None);
         self.connection.floor.set(None);
-        let Talk::One(input) = &mut self.talk else {
-            return !self.connection.closed();
+        // Bytes that no one read belong to the last reply, not to the next one.
+        let input = match &mut self.talk {
+            Talk::One(input) => input,
+            Talk::Two(input) => return input.buffer().is_empty() && !self.connection.closed(),
+            Talk::Three(input) => return input.buffer().is_empty() && input.get_ref().alive(),
         };
         let socket = &self.connection.socket;
         let quiet = socket.set_nonblocking(true).is_ok() && input.get_mut().quiet();
@@ -1580,6 +1893,7 @@ impl Line {
         (info.told, info.stopped) = (0, None);
         info.ready += info.hop.elapsed();
         let first = headers.len();
+        let own = (self.secure, self.count);
         match &mut self.talk {
             Talk::One(input) => {
                 let stream = input.get_mut();
@@ -1683,48 +1997,12 @@ impl Line {
                 }
             }
             Talk::Two(input) => {
-                let two = input.get_mut();
-                let body = load.map(|load| load.bytes);
-                if trace::on() {
-                    stream(request, self.secure, &info.effective, 2 * self.count - 1);
-                }
-                let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", "HTTP/2", 1);
-                info.asked += shown.len() as u64;
-                if let Some(ahead) = ahead {
-                    ahead.say(shown.clone().into_bytes());
-                    if body.is_none() {
-                        ahead.go();
-                    }
-                }
-                let mut sends = two.ask(request, self.secure, body.is_some());
-                if ahead.is_none() {
-                    trace::asked(shown.as_bytes());
-                }
-                if let Some(body) = body {
-                    let mut pace = Pace::new(rate, deadline);
-                    if let Some(ahead) = ahead {
-                        ahead.limit(&mut pace);
-                    }
-                    sends = sends.and_then(|()| two.send(body, pace));
-                    match ahead.filter(|ahead| ahead.waits()) {
-                        // The next read lets it go.
-                        Some(ahead) => {
-                            ahead.add(body);
-                            ahead.go();
-                        }
-                        None if ahead.is_some_and(Ahead::failed) => {}
-                        None => ahead::loaded(body, sends.is_ok()),
-                    }
-                    meter::sent(body.len());
-                    info.uploaded += body.len() as u64;
-                } else {
-                    trace::info("Request completely sent off");
-                }
-                info.sent += info.hop.elapsed();
-                let begun = sends.and_then(|()| input.fill_buf().map(drop));
-                begun.map_err(unanswered)?;
-                info.first += info.hop.elapsed();
+                carry(input, request, load, ahead, own, (rate, deadline), info)?;
                 return Response::read_two(input, head, headers).map_err(no);
+            }
+            Talk::Three(input) => {
+                carry(input, request, load, None, own, (rate, deadline), info)?;
+                return Response::read_three(input, head, headers).map_err(no);
             }
         }
         for line in headers[first..].split_inclusive(|b| *b == b'\n') {
@@ -1758,6 +2036,27 @@ impl Line {
         let stream = input.get_mut();
         stream.write_all(bytes).and_then(|()| stream.flush())
     }
+    /// Show the end of a reply over HTTP/3, as the reference does.
+    pub(crate) fn over(&self) {
+        if matches!(self.talk, Talk::Three(_)) {
+            trace::got(b"");
+        }
+    }
+    /// The fields after a body over HTTP/2 and 3, once the reply is over.
+    pub(crate) fn trailer(&mut self) -> Vec<u8> {
+        match &mut self.talk {
+            Talk::One(_) => Vec::new(),
+            Talk::Two(input) => std::mem::take(&mut input.get_mut().trailer),
+            Talk::Three(input) => input.get_ref().trailer(),
+        }
+    }
+    /// The connection to answer the server on while its reply goes out slowly.
+    pub(crate) fn three(&self) -> Option<quic::Three> {
+        match &self.talk {
+            Talk::Three(input) => Some(input.get_ref().clone()),
+            _ => None,
+        }
+    }
     /// The bytes from here on are those of a body, which the trace shows.
     pub(crate) fn body(&mut self) {
         self.told = Some(0);
@@ -1785,6 +2084,10 @@ impl Line {
             // The end of a stream can come after the last of its bytes. Until
             // then, the server can still say that the reply failed.
             Talk::Two(input) => {
+                let over = input.fill_buf().map_err(failure)?.is_empty();
+                Ok(over && input.get_ref().idle())
+            }
+            Talk::Three(input) => {
                 let over = input.fill_buf().map_err(failure)?.is_empty();
                 Ok(over && input.get_ref().idle())
             }
@@ -1979,16 +2282,16 @@ fn transport_late(error: &io::Error) -> bool {
         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
     )
 }
-/// Tell what a request looks like as a stream of HTTP/2.
-fn stream(request: &[u8], secure: bool, url: &[u8], id: u32) {
+/// Tell what a request looks like as a stream of HTTP/2 or HTTP/3.
+fn stream(request: &[u8], secure: bool, url: &[u8], protocol: &str, id: u32) {
     let url = String::from_utf8_lossy(url);
-    trace::info(&format!("[HTTP/2] [{id}] OPENED stream for {url}"));
+    trace::info(&format!("[{protocol}] [{id}] OPENED stream for {url}"));
     for (name, value) in h2::fields(request, secure).into_iter().flatten() {
         let (name, value) = (
             String::from_utf8_lossy(&name),
             String::from_utf8_lossy(&value),
         );
-        trace::info(&format!("[HTTP/2] [{id}] [{name}: {value}]"));
+        trace::info(&format!("[{protocol}] [{id}] [{name}: {value}]"));
     }
 }
 
@@ -2006,6 +2309,7 @@ impl BufRead for Line {
         let waiting = match &mut self.talk {
             Talk::One(input) => input.fill_buf(),
             Talk::Two(input) => input.fill_buf(),
+            Talk::Three(input) => input.fill_buf(),
         }?;
         if let Some(told) = self.told.filter(|told| *told < waiting.len()) {
             trace::got(&waiting[told..]);
@@ -2018,6 +2322,7 @@ impl BufRead for Line {
         match &mut self.talk {
             Talk::One(input) => input.consume(n),
             Talk::Two(input) => input.consume(n),
+            Talk::Three(input) => input.consume(n),
         }
     }
 }
@@ -2069,21 +2374,42 @@ pub(crate) fn failure(error: io::Error) -> Error {
         };
         return message(code, fault.to_string());
     }
+    if let Some(error) = quic::failure(&error, true) {
+        return error;
+    }
     match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
         Some(slow) => message(28, slow.to_string()),
         None => transport(error),
     }
 }
-/// The error of an exchange over HTTP/2 without a reply. Only the server's own
-/// word tells that it did nothing with the request.
+/// The error of an exchange over HTTP/2 or 3 without a reply. Only the server's
+/// own word tells that it did nothing with the request.
 fn unanswered(error: io::Error) -> (Again, Error) {
     let fault = h2::Fault::of(&error);
     if matches!(fault, Some(h2::Fault::Refused(_))) {
         return (Again::Refused, failure(error));
     }
+    if let Some(own) = quic::failure(&error, false) {
+        // Over HTTP/3, the reference has no second try on a new connection.
+        let gone = bu_quic::Fault::of(&error).is_some();
+        let refused = matches!(
+            bu_http3::Fault::of(&error),
+            Some(bu_http3::Fault::Refused(_))
+        );
+        let again = if gone || refused {
+            Again::Silent
+        } else {
+            Again::No
+        };
+        return (again, own);
+    }
+    if error.kind() == io::ErrorKind::ConnectionRefused {
+        // Only a datagram meets a refusal this late: no one is there anymore.
+        return (Again::Silent, failure(error));
+    }
     let known = fault.is_some() || Fault::of(&error).is_some();
     let error = match failure(error) {
-        error if known || error == TIME => error,
+        error if known || error.0 == TIME.0 => error,
         _ => (16, "Error in the HTTP2 framing layer"),
     };
     (Again::No, error)

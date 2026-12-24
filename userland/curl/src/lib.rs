@@ -23,6 +23,7 @@ mod origin;
 mod output;
 mod plan;
 mod pop3;
+mod quic;
 mod report;
 mod request;
 mod route;

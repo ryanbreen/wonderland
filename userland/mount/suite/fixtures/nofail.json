@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "to"
+    },
+    {
+      "kind": "file",
+      "path": "fstab",
+      "text": "LABEL=absent to auto nofail 0 0\nLABEL=missing to auto defaults 0 0\n"
+    }
+  ]
+}

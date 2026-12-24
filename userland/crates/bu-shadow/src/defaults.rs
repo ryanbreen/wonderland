@@ -16,7 +16,7 @@ const SETTINGS: [(&str, Option<&str>, &str); 10] = [
     ("CREATE_MAIL_SPOOL", None, "no"),
     ("LOG_INIT", None, "yes"),
 ];
-const FILE: &str = "default/useradd";
+pub const FILE: &str = "default/useradd";
 
 /// Whether the options after -D change a default. Others do not go with it.
 pub fn changes(a: &Args) -> Result<bool> {

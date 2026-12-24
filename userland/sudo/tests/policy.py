@@ -440,7 +440,8 @@ def test_environment_shells_and_limits():
     assert plain("-E", "-u", "ub", "sh", "-c", "echo $X $HOME", env=caller)[1] == b"leak /home/ua\n"
     # -i is a login shell at home, which expands the $ words, and -s is the caller's shell in place.
     script = "echo $0 $HOME; pwd; umask"
-    assert plain("-i", "-u", "ub", "sh", "-c", script)[1] == b"-sh /home/ub\n/home/ub\n0022\n"
+    # As in Debian, UMASK of login.defs is the umask, and a group of the user's own gets the owner's bits.
+    assert plain("-i", "-u", "ub", "sh", "-c", script)[1] == b"-sh /home/ub\n/home/ub\n0007\n"
     assert plain("-i", "-u", "ub", input=b"echo $0\n")[1] == b"-sh\n"
     assert plain("-s", "-u", "ub", input=b"pwd; id -u\n", env={"SHELL": "/bin/sh"})[1] == b"/\n2002\n"
     words = ["a b", "$(id)", ";id", "", "l\nm", "'\"\\"]
@@ -448,7 +449,13 @@ def test_environment_shells_and_limits():
     for shell in ("-i", "-s"):
         assert plain(shell, "-u", "ub", "printf", "<%s>", *words)[1] == want
     status, out, err = plain("-u", "ub", "sh", "-c", "umask; ls /proc/self/fd | wc -l", pass_fds=(0, 1, 2), umask=0o077)
-    assert out.split()[0] == b"0077" and int(out.split()[1]) == 4, out
+    assert out.split()[0] == b"0007" and int(out.split()[1]) == 4, out
+    # Any umask setting keeps UMASK of login.defs away, also one that leaves the caller's as it is.
+    for own, mask in (("!umask", b"0077\n"), ("umask=0777", b"0077\n"), ("umask=0022", b"0077\n"),
+                      ("umask=0022, umask_override", b"0022\n")):
+        policy(f"Defaults {own}\nua ALL=(ub) NOPASSWD: ALL\n")
+        assert plain("-u", "ub", "sh", "-c", "umask", umask=0o077)[1] == mask, own
+    policy("ua ALL=(ub) NOPASSWD: ALL\n")
     out = Terminal(SUDO, "-u", "ub", "sh", "-c", "ulimit -f", uid=2001, limit=512 * 8).end(0)
     assert out.split()[-1] in (b"8", b"4"), out
     assert plain("-u", "ub", "sh", "-c", "exit 7")[0] == 7

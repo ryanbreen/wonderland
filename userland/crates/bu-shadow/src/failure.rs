@@ -28,8 +28,8 @@ pub(crate) enum Kind {
     Member,
     /// The databases changed, and some files of the account did not.
     Files,
-    /// Another program has the account files.
-    Busy,
+    /// Another program has the lock of this database.
+    Busy(&'static str),
     /// The input ended before an answer.
     Ended,
     /// The status that the manual of the one command concerned gives.
@@ -41,6 +41,7 @@ impl Kind {
             kind: self,
             text: text.into(),
             whole: false,
+            then: None,
         }
     }
     /// The status of a command that stopped with this kind of failure.
@@ -54,12 +55,15 @@ impl Kind {
             // The manuals of these have no other status for a failure.
             ("lslogins" | "newgrp" | "newusers" | "sg", _) => 1,
             ("pwck" | "grpck", Option | Combination) => 1,
+            ("pwck" | "grpck", Busy(_)) => 4,
             // The files have an entry that is wrong.
             ("pwck" | "grpck", _) => 2,
             ("adduser", Option | Combination) => 51,
             ("chage", Value) => 2,
             ("passwd", Option | Value) => 6,
-            ("passwd", Busy) => 5,
+            ("passwd", Busy(_)) => 5,
+            ("groupadd" | "groupdel" | "groupmod", Busy(_)) => 10,
+            ("useradd" | "userdel" | "usermod", Busy("group" | "gshadow")) => 10,
             ("chage" | "chfn" | "chsh" | "passwd", Missing) => 1,
             ("gpasswd", Missing) => 3,
             ("useradd", Login) => 19,
@@ -71,7 +75,7 @@ impl Kind {
             (_, Exists) => 9,
             (_, Member) => 10,
             (_, Files) => 12,
-            (_, Other | Busy | Ended) => 1,
+            (_, Other | Busy(_) | Ended) => 1,
         }
     }
 }
@@ -82,6 +86,8 @@ pub(crate) struct Failure {
     text: String,
     /// The text is a complete report, which adduser(8) gives without its name.
     whole: bool,
+    /// A second line of the report.
+    then: Option<String>,
 }
 impl Failure {
     /// adduser(8)'s own text, such as "fatal: The user `ann' does not exist."
@@ -102,6 +108,9 @@ impl Failure {
             eprintln!("{self}");
         } else if !self.text.is_empty() {
             eprintln!("{tool}: {self}");
+        }
+        if let Some(line) = &self.then {
+            eprintln!("{tool}: {line}");
         }
     }
 }
@@ -124,7 +133,10 @@ impl From<bu_accounts::journal::Unopened> for Failure {
     fn from(why: bu_accounts::journal::Unopened) -> Self {
         use bu_accounts::journal::Unopened;
         match why {
-            Unopened::Busy => Kind::Busy.with("password file busy"),
+            Unopened::Busy { database, path, why } => Failure {
+                then: Some(format!("cannot lock {}; try again later.", path.display())),
+                ..Kind::Busy(database).with(why)
+            },
             Unopened::Failed(why) => why.into(),
         }
     }

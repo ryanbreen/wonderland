@@ -21,7 +21,12 @@ In a file name after
 #1 is what the first pattern stands for now, #2 the second, and so on.
 .PP
 HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses
-HTTP/1.1. A connection serves the next URL or redirect too if it leads to the
+HTTP/1.1. HTTP/3 takes
+.BR \-\-http3 ,
+.BR \-\-http3\-only ,
+or a server that
+.B \-\-alt\-svc
+knows. A connection serves the next URL or redirect too if it leads to the
 same server or proxy. If the server closes such a connection before it answers,
 the request goes out once more on a new one.
 .SH CONFIGURATION
@@ -90,6 +95,21 @@ Try the next address when one has not answered for N milliseconds (default
 Speak only HTTP/1.1, ask for HTTP/2 even without TLS, or speak HTTP/2 from the
 first byte. The last of these counts. A server that does not take HTTP/2
 answers the second in HTTP/1.1.
+.TP
+.B \-\-http3, \-\-http3\-only
+Speak HTTP/3 with a server at an https URL, over QUIC and UDP. The first starts a
+connection over TCP too when the one over QUIC is not there after a quarter of the time of
+.B \-\-happy\-eyeballs\-timeout\-ms
+or fails, and the first of the two that is ready carries the request, as HTTP/3, HTTP/2, or HTTP/1.1. The
+second tries nothing else, and ends with status 3 for an http URL or a proxy, where the first goes on
+without HTTP/3. These two and the options for the other versions replace each other, and the last one counts.
+QUIC has TLS 1.3 only, so
+.B \-\-tls\-max
+with an older version leaves no HTTP/3, and
+.B \-\-ciphers
+does not count. With
+.BR \-\-no\-alpn ,
+both use HTTP/1.1 over TCP for an https URL, as in the original.
 .TP
 .B \-0, \-\-http1.0, \-\-http0.9
 Speak HTTP/1.0, or take a reply that has no header at all.
@@ -290,8 +310,11 @@ front with no address takes an earlier entry for the same host or * back.
 Follow the servers that say in an Alt\-Svc header where else they give the same replies
 (RFC 7838), and keep those places in FILE for later runs. An empty name keeps them for
 this run only. The next https request for that server then goes to the first place that
-speaks HTTP/2 or HTTP/1.1, as the options allow, with an Alt\-Used header that names it. The place needs a certificate
-for the server that the URL names. If the connection there fails, so does the transfer. A match of
+speaks HTTP/3, HTTP/2, or HTTP/1.1, as the options allow, with an Alt\-Used header that names it. The place needs a certificate
+for the server that the URL names. If the connection there fails, so does the transfer, and a place for
+HTTP/3 fails with status 3 when a proxy is in use, as in the original. A new Alt\-Svc header replaces
+all that the server said before. The original keeps what it said over another version of HTTP, even
+when the server takes it back. A match of
 .B \-\-connect\-to
 comes first, HTTP/1.0 uses no such place, and an open HTTP/2 connection to the server itself goes on.
 .TP
@@ -732,7 +755,7 @@ certificates. Sessions end with the run of curl.
 Send the start of a request along with the first message of TLS, which saves a
 round trip. This takes a session of TLS 1.3 from an earlier transfer with this
 option, a server that allows it, and an agreement on HTTP by ALPN, and it is not for
-connections through a proxy. The request and its body go ahead, up to 16384 bytes
+HTTP/3 or for connections through a proxy. The request and its body go ahead, up to 16384 bytes
 over HTTP/2, 65536 over HTTP/1.1, or what the server allows. If the server refuses them, they go out again after the
 handshake.
 .sp
@@ -1220,8 +1243,8 @@ sense, 22 for HTTP failure with
 35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
-for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
-proxy.
+for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2,
+95 for HTTP/3, 96 for QUIC over a Unix socket, and 97 for a SOCKS proxy.
 .SH LIMITS
 Compressed data that end too early give status 18, though the body has the length
 that the server named. The original curl reports success, and what is missing
@@ -1241,8 +1264,23 @@ A server can reset an HTTP/2 stream without an error before its reply ends. When
 names no length, it may be cut off, and the transfer fails with status 92, where
 the original curl reports success.
 .PP
+An HTTP/3 connection has the same limits, and it starts anew each time: no TLS session is taken up
+again, and nothing goes out before the handshake is over. When the server ends the connection, the
+status is 56, or 7 before the first request, and when it ends only the stream of a reply, 95, or 18
+in the middle of the body. The messages are those of the original, and
+.B \-v
+adds the reason and the number that the server gave. Fields that follow the body go where
+.B \-i
+and
+.B \-D
+put those of a header, as over the other versions. The original writes them into the body over
+HTTP/3, so a file has more in it than the server's. A path that carries no datagrams of 1200 bytes
+has no QUIC. Breenix has no UDP over IPv6, so an IPv6 address does not work there over HTTP/3, and
+the message says that. A server that asks for a Retry with a token of more than 944 bytes gets no
+answer to it.
+.PP
 A server can close an open connection just as the next request goes out. If
-that ends an HTTP/1.1 connection without a word, the request goes out once more over
+that ends an HTTP/1.1 or HTTP/3 connection without a word, the request goes out once more over
 a new one, whatever its method is. The server can then see a POST twice if it
 did act on the first. An HTTP/2 request goes out again, up to five times, only when the
 server says that it did not take it. No option turns this off. A run of curl with one
@@ -1323,18 +1361,17 @@ the original writes a program that transfers nothing.
 For
 .BR \-\-alt\-svc ,
 the command follows each place that a header names, and the original stops after the first one that
-has a parameter. The word clear removes the places of a server, which it does not in the original. A place for HTTP/3
-stays in the file, but no request goes there. A host or a port that cannot be one does not count, and
+has a parameter. The word clear removes the places of a server, which it does not in the original. A host or a port that cannot be one does not count, and
 the time that a cache has held a reply counts against its places. With
 .BR \-k ,
 the places that a server names go into the file too, although nobody checked who it is. When the option comes twice, the last
 file counts, as in the original.
 .PP
-HTTP/3 and logins with Negotiate or Kerberos have no support. The options
+Logins with Negotiate or Kerberos have no support. The options
 below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-http3, \-\-http3\-only, \-\-negotiate
+.B \-\-negotiate
 Unsupported.
 .TP
 .B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions
@@ -1372,7 +1409,7 @@ RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 
 RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
 RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4266, RFC 4422, RFC
 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6455, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628, RFC 7838,
-RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
+RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

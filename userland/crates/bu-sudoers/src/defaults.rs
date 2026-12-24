@@ -413,6 +413,9 @@ pub struct Defaults {
     pub set_home: bool,
     /// Bits to add to the caller's umask, or with the override its value.
     pub umask: Option<u32>,
+    /// Whether a setting gave `umask`, `!umask` too, so that the session's does
+    /// not replace it.
+    pub umask_set: bool,
     pub umask_override: bool,
     pub listpw: Listing,
     pub verifypw: Listing,
@@ -556,6 +559,7 @@ impl Default for Defaults {
             always_set_home: false,
             set_home: false,
             umask: Some(0o022),
+            umask_set: false,
             umask_override: false,
             listpw: Listing::Any,
             verifypw: Listing::All,
@@ -969,13 +973,14 @@ impl Defaults {
                     _ => return None,
                 }
             }
-            "umask" if none => self.umask = None,
+            "umask" if none => (self.umask, self.umask_set) = (None, true),
             "umask" => {
                 let octal = u32::from_str_radix(text?, 8).ok();
                 let octal =
                     octal.filter(|n| *n <= 0o777 && !text.is_some_and(|t| t.starts_with('+')))?;
                 // As in the original, 0777 says the same as !umask.
                 self.umask = Some(octal).filter(|mask| *mask != 0o777);
+                self.umask_set = true;
             }
             "verifypw" => self.verifypw = listing(Listing::All)?,
             _ => {

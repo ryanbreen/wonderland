@@ -1,0 +1,2 @@
+-kernel.breenix_unknown = 1
+kernel.breenix_other = 2

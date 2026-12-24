@@ -6,6 +6,7 @@ pub mod auth;
 mod coding;
 pub mod cookies;
 pub mod date;
+pub mod fields;
 pub mod h2;
 pub mod idn;
 mod pace;
@@ -122,6 +123,7 @@ enum Form {
     /// The change to HTTP/2 that an Upgrade asked for is a reply too.
     Switch,
     Two,
+    Three,
 }
 fn line(input: &mut impl BufRead, budget: &mut u64) -> io::Result<Vec<u8>> {
     let mut row = Vec::new();
@@ -238,6 +240,18 @@ impl Response {
             Ok(())
         })
     }
+    /// Like read_two, for a reply over HTTP/3.
+    pub fn read_three(
+        input: &mut impl BufRead,
+        head: bool,
+        headers: &mut Vec<u8>,
+    ) -> io::Result<Self> {
+        Self::parse(input, head, Form::Three, |row| {
+            headers.extend_from_slice(row);
+            headers.extend_from_slice(b"\r\n");
+            Ok(())
+        })
+    }
     fn parse(
         input: &mut impl BufRead,
         head: bool,
@@ -248,10 +262,12 @@ impl Response {
         loop {
             let first = line(input, &mut budget)?;
             let (name, rest) = url::split(&first, b' ');
+            let old = matches!(form, Form::One | Form::Switch);
             let version = match name {
+                b"HTTP/3" if form == Form::Three => "3",
                 b"HTTP/2" if form == Form::Two => "2",
-                b"HTTP/1.1" if form != Form::Two => "1.1",
-                b"HTTP/1.0" if form != Form::Two => "1",
+                b"HTTP/1.1" if old => "1.1",
+                b"HTTP/1.0" if old => "1",
                 _ => return Err(bad()),
             };
             if rest.len() < 3 || rest.get(3).is_some_and(|b| *b != 32) {
