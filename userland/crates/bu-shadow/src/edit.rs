@@ -662,13 +662,11 @@ impl Files {
         if let Some(home) = &new.home {
             made.create_parents(root, &home.path)?;
             match fs::symlink_metadata(ac::home_path(root, &home.path)?) {
-                Ok(m) if m.is_dir() => warning(
-                    "useradd",
-                    &[
-                        b"home already exists, skipping skeleton: ",
-                        home.path.as_os_str().as_bytes(),
-                    ],
-                ),
+                Ok(m) if m.is_dir() => {
+                    let home = home.path.as_os_str().as_bytes();
+                    warning("useradd", &[b"warning: the home directory ", home, b" already exists."]);
+                    warning("useradd", &[b"Not copying any file from skel directory into it."]);
+                }
                 Ok(_) => return Err("unsafe home".into()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
@@ -767,7 +765,10 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
         number(&db.groups[group_index(db, c.value("GROUP", b"100"))?][2])?
     } else {
         if index(&db.groups, user).is_some() {
-            return Err(Kind::Exists.with("group exists"));
+            return Err(Kind::Exists.with(format!(
+                "group {} exists - if you want to add this user to that group, use -g.",
+                shown(user)
+            )));
         }
         let gid = if !system
             && free(&db.groups, uid)
@@ -1123,7 +1124,7 @@ pub(super) fn user(
         if a.has("move-home") && path(v) != path(&home) {
             let dest = ac::home_path(root, path(v))?;
             if dest.try_exists().map_err(ioerr)? || fs::symlink_metadata(&dest).is_ok() {
-                return Err("destination exists".into());
+                return Err(Kind::Files.with(format!("directory {} exists", shown(v))));
             }
             match ac::own_home(root, path(&home), uid)? {
                 Some(_) if uid == 0 => return Err("unsafe home".into()),

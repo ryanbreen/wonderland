@@ -455,10 +455,15 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(format!("cannot check processes: {}", bu_sys::errno::reason(&e))),
         };
-        let ids = status
-            .split(|&b| b == b'\n')
-            .find_map(|l| l.strip_prefix(b"Uid:"))
-            .ok_or("process status has no user IDs")?;
+        let field = |name: &[u8]| {
+            let mut lines = status.split(|&b| b == b'\n');
+            lines.find_map(|l| l.strip_prefix(name))
+        };
+        // One that has ended, and whose parent has not asked how, runs no more.
+        if field(b"State:").is_some_and(|state| state.trim_ascii().starts_with(b"Z")) {
+            continue;
+        }
+        let ids = field(b"Uid:").ok_or("process status has no user IDs")?;
         if ids
             .split(u8::is_ascii_whitespace)
             .filter_map(parse::id)

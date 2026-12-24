@@ -47,7 +47,7 @@ pub fn no_hook(_: &'static str) -> io::Result<()> {
 }
 
 fn failure(e: io::Error) -> String {
-    e.to_string()
+    bu_sys::errno::reason(&e)
 }
 
 /// Each is a link to the PID file of the writer that holds it.
@@ -184,8 +184,13 @@ fn pending(root: &Path, dir: &Path, hook: Hook) -> Result<Vec<Table>> {
 /// Why `open` does not have all of the locks.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unopened {
-    /// Another program has one of them.
-    Busy,
+    /// Another program has the lock of a database.
+    Busy {
+        /// The name of the database under etc.
+        database: &'static str,
+        path: PathBuf,
+        why: String,
+    },
     Failed(String),
 }
 impl From<String> for Unopened {
@@ -211,15 +216,59 @@ pub fn open(root: &Path, hook: Hook) -> std::result::Result<PathBuf, Unopened> {
         hook,
     )?;
     for name in LOCKS {
-        fs::hard_link(&marker, etc.join(name)).map_err(|e| {
-            if e.kind() == io::ErrorKind::AlreadyExists {
-                Unopened::Busy
-            } else {
-                Unopened::Failed(format!("cannot acquire {name}: {}", bu_sys::errno::reason(&e)))
-            }
-        })?;
+        take(&marker, &etc, name)?;
     }
     Ok(dir)
+}
+
+/// Link the PID file to the name of a lock. The programs of shadow and an
+/// administrator's own can have it. A lock whose process is gone is replaced.
+fn take(marker: &Path, etc: &Path, name: &'static str) -> std::result::Result<(), Unopened> {
+    let path = etc.join(name);
+    let mut linked = fs::hard_link(marker, &path);
+    if linked.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::AlreadyExists) {
+        let database = name.trim_end_matches(".lock");
+        held(&path).map_err(|why| Unopened::Busy {
+            database,
+            path: etc.join(database),
+            why,
+        })?;
+        linked = fs::remove_file(&path).and_then(|()| fs::hard_link(marker, &path));
+    }
+    linked.map_err(|e| {
+        Unopened::Failed(format!("cannot acquire {name}: {}", bu_sys::errno::reason(&e)))
+    })
+}
+
+/// Fails unless the lock is that of a process that is gone. A file that names
+/// no process may be anyone's, so it stays.
+fn held(path: &Path) -> Result<()> {
+    let shown = path.display();
+    if !fs::symlink_metadata(path).map_err(failure)?.is_file() {
+        return Err(format!("lock {shown} is not a file"));
+    }
+    let mut text = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(32).read_to_end(&mut text))
+        .map_err(failure)?;
+    if text.is_empty() {
+        return Err(format!("existing lock file {shown} without a PID"));
+    }
+    let digits = std::str::from_utf8(&text).ok().filter(|t| t.bytes().all(|b| b.is_ascii_digit()));
+    match digits.and_then(|t| t.parse::<i32>().ok()).filter(|pid| *pid > 0) {
+        None => Err(format!(
+            "existing lock file {shown} with an invalid PID '{}'",
+            text.escape_ascii()
+        )),
+        // A number that this process has now was another's when the lock was made.
+        Some(pid) if pid as u32 == std::process::id() || gone(pid) => Ok(()),
+        Some(pid) => Err(format!("lock {shown} already used by PID {pid}")),
+    }
+}
+
+/// Whether kill(2) finds no such process.
+fn gone(pid: i32) -> bool {
+    bu_sys::process::kill(pid, 0).is_err_and(|e| e.raw_os_error() == Some(bu_sys::errno::ESRCH))
 }
 
 fn create(path: &Path, bytes: &[u8], hook: Hook) -> Result<()> {
