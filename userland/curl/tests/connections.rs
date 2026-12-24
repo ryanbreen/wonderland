@@ -109,7 +109,9 @@ fn upload(name: &str, body: &[u8], url: &str) -> Output {
     let path = std::env::temp_dir().join(format!("curl-{name}-{}", std::process::id()));
     std::fs::write(&path, body).unwrap();
     let data = format!("@{}", path.display());
-    let done = curl(&["--http2-prior-knowledge", "--data-binary", &data, url]);
+    // Linux can take one more part after five seconds, and then five more pass.
+    let own = ["-m", "30", "--http2-prior-knowledge"];
+    let done = curl(&[&own[..], &["--data-binary", &data, url]].concat());
     std::fs::remove_file(&path).unwrap();
     done
 }

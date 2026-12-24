@@ -1049,7 +1049,8 @@ fn a_silent_name_server_takes_no_more_time_than_there_is() {
     let proxy = format!("127.0.0.1:{port}");
     let start = Instant::now();
     let args = ["-m", "1", "--doh-url", &names, "--socks5", &proxy];
-    let out = dir.curl(&[&args[..], &["http://a.test/"]].concat());
+    // A system without a file of authorities would not ask at all.
+    let out = dir.curl(&[&args[..], &["--doh-insecure", "http://a.test/"]].concat());
     assert_eq!(out.status.code(), Some(28), "{out:?}");
     assert!(start.elapsed() < Duration::from_secs(6));
 }
