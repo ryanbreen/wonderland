@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 mod address;
 mod ahead;
+mod body;
 mod config;
 mod connect;
 mod console;
@@ -65,7 +66,7 @@ use bu_diag::file_error as reason;
 
 /// What a request sends, and its media type. An upload has none.
 struct Payload {
-    bytes: Vec<u8>,
+    bytes: body::Body,
     kind: Option<Vec<u8>>,
     /// Whether its length is known when the request starts. If not, it goes
     /// out in chunks.

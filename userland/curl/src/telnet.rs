@@ -72,21 +72,21 @@ struct Input {
     queue: Vec<u8>,
 }
 impl Input {
-    fn open(this: &Try) -> Self {
+    fn open(this: &Try) -> Result<Self> {
         let named = this.job.upload.as_ref().filter(|_| this.put);
         match this.body {
-            Some(body) if named.is_some_and(|name| !typed(name)) => Self {
+            Some(body) if named.is_some_and(|name| !typed(name)) => Ok(Self {
                 live: None,
-                queue: body.bytes.clone(),
-            },
-            _ => Self {
+                queue: body.bytes.whole()?.into_owned(),
+            }),
+            _ => Ok(Self {
                 live: io::stdin()
                     .as_fd()
                     .try_clone_to_owned()
                     .ok()
                     .map(File::from),
                 queue: Vec::new(),
-            },
+            }),
         }
     }
     /// Take what is there.
@@ -124,7 +124,7 @@ fn doubled(bytes: &[u8]) -> Vec<u8> {
 fn converse(this: &mut Try, talk: &mut Talk, session: &mut Session) -> Result<()> {
     let opts = this.opts;
     let head = opts.has("head");
-    let mut input = Input::open(this);
+    let mut input = Input::open(this)?;
     let written = Cell::new(0);
     let mut quiet = false;
     loop {

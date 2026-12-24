@@ -5651,6 +5651,23 @@
       }
     },
     {
+      "id": "site-upload-device",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-T",
+        "/dev/null",
+        "-w",
+        "%{http_code} %{size_upload}\\n",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "refused-tftp",
       "argv": [
         "--no-progress-meter",

@@ -1,10 +1,11 @@
 //! file:// URLs, which read and write files of this computer.
 use super::{
     address::{self, Parts},
+    body::Cursor,
     login, meter,
     output::{How, BEYOND},
     split, trace,
-    transfer::{duration, Counted, Try, UNREAD},
+    transfer::{duration, sending, Counted, Try, UNREAD},
     Result, BAD,
 };
 use bu_http::{date, Paced};
@@ -51,12 +52,12 @@ pub(crate) fn fetch(this: &mut Try, parts: &Parts) -> Result<()> {
 }
 
 fn put(this: &mut Try, name: &OsStr) -> Result<()> {
-    let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
     let offset = match this.sink.how {
         How::Resume(offset) => offset,
         _ => 0,
     };
-    let bytes = bytes.get(offset as usize..).unwrap_or_default();
+    let body = this.body.map(|body| body.bytes.after(offset));
+    let mut body = Cursor::new(body.unwrap_or_else(|| Vec::new().into()));
     let mut how = File::options();
     let more = offset > 0;
     let mode = this
@@ -74,11 +75,16 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         ));
     };
     this.begin();
-    meter::upload(Some(bytes.len() as u64));
+    meter::upload(Some(body.left()));
     this.info.reached = true;
-    file.write_all(bytes).map_err(|_| UNSENT)?;
-    meter::sent(bytes.len());
-    this.info.uploaded = bytes.len() as u64;
+    while !body.over() {
+        let bytes = body.next().map_err(sending)?;
+        file.write_all(bytes).map_err(|_| UNSENT)?;
+        let count = bytes.len();
+        meter::sent(count);
+        this.info.uploaded += count as u64;
+        body.consume(count);
+    }
     Ok(())
 }
 

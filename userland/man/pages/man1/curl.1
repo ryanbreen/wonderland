@@ -179,7 +179,9 @@ Append the data to the query instead of sending a body.
 .B \-T, \-\-upload-file FILE
 Send FILE, or standard input for a dash, with PUT, STOR, or a TFTP write.
 A URL that ends in a slash gets the name of the file.
-The name can be a pattern, as in {one,two}. A dot sends standard input too.
+The name can be a pattern, as in {one,two}. A dot sends standard input too. The length of a
+file goes ahead of it, and one that gets shorter on the way ends the transfer with status 26. Standard input,
+a pipe, and a device have no length, and the command reads all of them before it sends anything.
 .TP
 .B \-\-crlf
 End each line of an upload with a carriage return and a line feed. This counts for the data of
@@ -911,7 +913,7 @@ smtp://user;AUTH=PLAIN@host.
 Start the login in the first command instead of waiting for the server to ask.
 .TP
 .B \-\-service\-name NAME
-Ask for the login to this service in DIGEST\-MD5 (default smtp, imap, or pop).
+Ask for the login to this service in DIGEST\-MD5 (default smtp, imap, pop, or ldap).
 .TP
 .B \-\-sasl\-authzid NAME
 Act as another user, which PLAIN can ask for.

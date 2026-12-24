@@ -81,7 +81,7 @@ impl Session {
         }
         let topic = topic(url)?;
         if let Some(message) = message {
-            let bytes = packet(PUBLISH, &[&topic, &message.bytes])?;
+            let bytes = packet(PUBLISH, &[&topic, &message.bytes.whole()?])?;
             self.send(this, talk, &bytes)?;
             return self.send(this, talk, &[DISCONNECT, 0]);
         }

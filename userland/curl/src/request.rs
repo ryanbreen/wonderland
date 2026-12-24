@@ -7,6 +7,7 @@ use bu_http::{
     url::{Scheme, Url},
 };
 use std::{
+    borrow::Cow,
     ffi::OsStr,
     os::unix::ffi::OsStrExt,
     time::{Duration, SystemTime},
@@ -390,7 +391,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
             own(&mut buf, b"Content-Type", kind)?;
         }
         let changes = ask.upgrade || ask.socket.is_some();
-        let large = body.asks || body.bytes.len() > LARGE;
+        let large = body.asks || body.bytes.len() > LARGE as u64;
         if ask.asks && large && !old && !changes && !ask.framed {
             own(&mut buf, b"Expect", b"100-continue")?;
         }
@@ -402,6 +403,14 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         return Err((100, "HTTP request too large"));
     }
     Ok((buf, chunked))
+}
+
+/// The bytes of a body, for a login that can cover them. No other needs them.
+pub(crate) fn hashed<'a>(opts: &Options, body: Option<&'a Payload>) -> Result<Cow<'a, [u8]>> {
+    const WAYS: [&str; 4] = ["digest", "anyauth", "proxy-digest", "proxy-anyauth"];
+    let needs = |body: &&Payload| !body.bytes.lies() || WAYS.iter().any(|way| opts.has(way));
+    body.filter(needs)
+        .map_or(Ok(Default::default()), |body| body.bytes.whole())
 }
 
 /// Whether a header asks the server to agree to the body first.
