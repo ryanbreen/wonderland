@@ -1024,6 +1024,79 @@ fn a_converted_page_has_the_time_of_its_original() {
 }
 
 #[test]
+fn an_original_replaces_no_other_file() {
+    let site = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/page>p</a><a href=/page.orig>o</a>"),
+        "GET /page" => html("<a href=/gone>"),
+        "GET /page.orig" => html("theirs").replace("html", "plain"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}", site.origin);
+    let dir = format!("-P{}", site.origin);
+    // The second run replaces the original that the first one kept.
+    for _ in 0..2 {
+        assert_eq!(wget(&["-qrEkK", &url]), 8);
+        assert_eq!(site.read("page.orig"), "theirs");
+        assert_eq!(site.read("page.html.orig"), "<a href=/gone>");
+        assert_eq!(std::fs::read_dir(site.dir()).unwrap().count(), 5);
+    }
+    // Neither does that of a page that is new here.
+    std::fs::remove_dir_all(site.dir()).unwrap();
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("page.orig"), "mine").unwrap();
+    let page = format!("{url}/page");
+    assert_eq!(wget(&["-qEkK", "-nc", &dir, &page]), 0);
+    assert_eq!(wget(&["-qkK", &dir, &page]), 0);
+    assert_eq!(site.read("page.orig"), "mine");
+    assert_eq!(site.read("page.orig.1"), "<a href=/gone>");
+    assert_eq!(site.read("page.html.orig"), "<a href=/gone>");
+}
+
+#[test]
+fn another_login_gets_its_own_file() {
+    let site = Site::new(|_, fields| match fields.split_once("Basic ") {
+        Some((_, login)) => html(&login[..4]),
+        None => status("401 No", "WWW-Authenticate: Basic realm=r\r\n"),
+    });
+    let url = |user: &str| format!("http://{user}@{}/p", site.origin);
+    // The last one has its file already.
+    let args = ["-qr", &url("a:p"), &url("b:q"), &url("b:q")];
+    assert_eq!(wget(&args), 0);
+    assert_eq!(site.read("p"), "Yjpx");
+    let pages = site.lines().iter().filter(|line| *line == "GET /p").count();
+    assert_eq!(pages, 4);
+}
+
+#[test]
+fn a_converted_link_stays_in_its_attribute_and_style() {
+    let site = Site::new(|line, _| match line {
+        "GET /p.html" => html(
+            "<div style=\"background:url(b%281%29);filter:url(#f)\">\
+             <div style='background:url(/x&#39;on=a&#40;1&#41;//)'>\
+             <img srcset='b%281%29 1x, q%27 2x'><img src=\"q%27\">\
+             <style>i{background:url(%3Ca)}</style><link rel=stylesheet href=s.css>",
+        ),
+        "GET /s.css" => html("i{filter:url(#f)} b{background:url(q%27)}").replace("html", "css"),
+        "GET /b%281%29" | "GET /q%27" | "GET /%3Ca" => html("").replace("html", "plain"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/p.html", site.origin);
+    assert_eq!(wget(&["-qpkH", &url]), 8);
+    let page = format!(
+        "<div style=\"background:url(b%281%29);filter:url(#f)\">\
+         <div style='background:url(http://{}/x%27on=a%281%29//)'>\
+         <img srcset='b(1) 1x, q&#39; 2x'><img src=\"q'\">\
+         <style>i{{background:url(%3Ca)}}</style><link rel=stylesheet href=\"s.css\">",
+        site.origin
+    );
+    assert_eq!(site.read("p.html"), page);
+    assert_eq!(
+        site.read("s.css"),
+        "i{filter:url(#f)} b{background:url(q%27)}"
+    );
+}
+
+#[test]
 fn a_page_read_for_links_replaces_no_file() {
     let site = Site::pages(&[("/", "<a href=x.pdf>"), ("/x.pdf", "pdf")]);
     std::fs::create_dir(site.dir()).unwrap();

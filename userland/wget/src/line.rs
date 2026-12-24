@@ -893,7 +893,12 @@ impl Body<'_> {
     }
     /// Read a body that no one wants for the sake of the connection, unless
     /// it is long.
-    pub fn skip(mut self, reply: Response) {
+    pub fn skip(self, reply: Response) {
+        self.pass(reply, false)
+    }
+    /// The same. `stays` says that the next request has to go over the same
+    /// connection, so that a long body is read too.
+    pub fn pass(mut self, reply: Response, stays: bool) {
         const SPARE: u64 = 64 * 1024;
         if reply.status == 204 {
             self.tape = None;
@@ -901,14 +906,20 @@ impl Body<'_> {
         if self.tape.is_some() {
             return self.archive(reply);
         }
-        if !self.lasts || reply.length().is_some_and(|n| n > SPARE) {
+        let size = reply.length();
+        if !self.lasts || size.is_some_and(|n| n > SPARE) && !stays {
             return;
         }
-        let size = reply.length();
-        let mut rest = reply.body(&mut self).take(SPARE + 1);
+        let mut rest = reply.body(&mut self);
         let mut text = Vec::new();
-        if rest.read_to_end(&mut text).is_ok_and(|n| n as u64 <= SPARE) {
-            if let Some(size) = size.filter(|size| *size > 0) {
+        let start = (&mut rest).take(SPARE + 1).read_to_end(&mut text);
+        let long = text.len() as u64 > SPARE;
+        let whole = match long {
+            true => stays && io::copy(&mut rest, &mut io::sink()).is_ok(),
+            false => start.is_ok(),
+        };
+        if whole {
+            if let Some(size) = size.filter(|size| *size > 0 && !long) {
                 let text = String::from_utf8_lossy(&text);
                 self.opt.trace(format_args!(
                     "Skipping {size} bytes of body: [{text}] done.\n"

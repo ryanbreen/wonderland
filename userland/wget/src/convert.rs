@@ -1,6 +1,7 @@
 //! Make saved pages usable without the network (-k): a link to a saved file
 //! becomes a relative path, and any other a whole URL.
 use super::*;
+use bu_http::auth::Login;
 use letters::Letters;
 use links::{Links, Mark};
 use std::{
@@ -16,6 +17,8 @@ pub(super) struct Place {
     pub name: OsString,
     /// The name ends with what -E added.
     pub added: bool,
+    /// This run replaced a page of an earlier one, whose original goes too.
+    pub older: bool,
 }
 impl Place {
     /// The directory of the file, without following a symbolic link in it.
@@ -39,7 +42,7 @@ impl Place {
         Ok(())
     }
     /// The way here from a file in `from`, quoted for a URL.
-    fn from(&self, from: &[OsString], css: bool, opt: &Options) -> Vec<u8> {
+    fn from(&self, from: &[OsString], opt: &Options) -> Vec<u8> {
         let shared = from.iter().zip(&self.dirs).take_while(|(a, b)| a == b);
         let shared = shared.count();
         let mut out = b"../".repeat(from.len() - shared);
@@ -53,8 +56,6 @@ impl Place {
                     // changed the name.
                     b'?' if !opt.adjust => out.push(b),
                     b'%' | b'#' | b';' | b'?' | b'\\' => quote(&mut out, b),
-                    // These would end a url() of CSS.
-                    b'(' | b')' | b'\'' if css => quote(&mut out, b),
                     _ if b.is_ascii_graphic() => out.push(b),
                     _ => quote(&mut out, b),
                 }
@@ -92,8 +93,9 @@ impl Page {
 #[derive(Default)]
 pub(super) struct Saved {
     files: HashMap<Vec<u8>, Rc<Place>>,
-    /// The URLs whose files are of this run, and not of an earlier one.
-    fresh: HashSet<Vec<u8>>,
+    /// The URLs whose files are of this run, and not of an earlier one, with the
+    /// login that they came for.
+    fresh: HashMap<Vec<u8>, Option<Login>>,
     pages: Table<Page>,
     sheets: Table<Page>,
 }
@@ -108,15 +110,19 @@ impl Saved {
         &mut self,
         opt: &Options,
         (asked, last): (&Url, &Url),
-        place: Place,
+        mut place: Place,
         css: Option<(bool, Letters)>,
     ) {
+        let name = opt.path(&place.dirs, &place.name);
+        // What an earlier start of this run saved is no page of an earlier run.
+        if let Some(page) = self.pages.get(&name).or_else(|| self.sheets.get(&name)) {
+            place.older = page.place.older;
+        }
         let place = Rc::new(place);
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
         }
         if let Some((css, letters)) = css {
-            let name = opt.path(&place.dirs, &place.name);
             let page = Page {
                 url: last.clone(),
                 place,
@@ -131,15 +137,21 @@ impl Saved {
         }
     }
 
-    /// Remember that the files of these URLs came whole.
-    pub fn came(&mut self, urls: [&Url; 2]) {
-        self.fresh.extend(urls.map(key));
+    /// Remember that the file of a URL came whole.
+    pub fn came(&mut self, url: &Url, login: Option<Login>) {
+        self.fresh.insert(key(url), login);
     }
-    /// The file that an earlier URL of the run left for this one. A page comes with
-    /// its own URL and its links.
-    pub fn earlier(&self, url: &Url, opt: &Options) -> Option<(Name, Option<(Url, Links)>)> {
+    /// The file that an earlier URL of the run left for this one. Another login can
+    /// get another file. A page comes with its own URL and its links.
+    pub fn earlier(
+        &self,
+        url: &Url,
+        login: &Option<Login>,
+        opt: &Options,
+    ) -> Option<(Name, Option<(Url, Links)>)> {
         let key = key(url);
-        let place = self.files.get(&key).filter(|_| self.fresh.contains(&key))?;
+        let fresh = self.fresh.get(&key) == Some(login);
+        let place = self.files.get(&key).filter(|_| fresh)?;
         let mut now = Place::clone(place);
         now.settle(opt).ok()?;
         let name = opt.placed(&now.dirs, &now.name);
@@ -180,14 +192,24 @@ impl Saved {
         let pages = self.pages.iter().map(|(_, page)| (page, false));
         let sheets = self.sheets.iter().map(|(_, page)| (page, true));
         let mut count = 0;
+        let files = self.files.values();
+        let files = files.map(|place| opt.path(&place.dirs, &place.name));
+        let mut taken = files.collect();
         for (page, css) in pages.chain(sheets) {
-            self.rewrite(page, css, opt)?;
+            self.rewrite(page, css, &mut taken, opt)?;
             count += 1;
         }
         Ok(count)
     }
 
-    fn rewrite(&self, page: &Page, css: bool, opt: &Options) -> Result<()> {
+    /// Convert a page. `taken` has the files and the originals of this run.
+    fn rewrite(
+        &self,
+        page: &Page,
+        css: bool,
+        taken: &mut HashSet<Vec<u8>>,
+        opt: &Options,
+    ) -> Result<()> {
         let name = opt.shown(&page.place.dirs, &page.place.name);
         opt.say(format_args!("Converting links in {name}... "));
         let parent = page.place.parent(opt)?;
@@ -205,8 +227,14 @@ impl Saved {
         }
         opt.say(format_args!("{all}.\n{near}-{far}\n"));
         let mut file = if opt.backup {
-            let name = target::spare(&page.place.name, page.place.added);
+            let place = &page.place;
+            let (old, free) = target::originals(&parent, &place.name, place.added);
+            let path = |name: &OsString| opt.path(&place.dirs, name);
+            // Only the original of the page that was here makes room.
+            let old = old.filter(|name| place.older && !taken.contains(&path(name)));
+            let name = old.unwrap_or(free);
             own.publish(&entry(&parent, &name), true)?;
+            taken.insert(path(&name));
             own.create_new(0o666)?
         } else {
             own.remove(false)?;
@@ -231,7 +259,7 @@ impl Saved {
         let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
         let marked = links.found.iter().zip(&links.marks);
         for (link, mark) in marked {
-            let made = self.link(base, link, &page.place.dirs, mark.css, opt);
+            let made = self.link(base, link, &page.place.dirs, mark.tag.is_empty(), opt);
             if let Some((mut new, local)) = made {
                 if let Some(wait) = mark.wait {
                     new = [format!("{wait}; URL=").as_bytes(), &new].concat();
@@ -250,10 +278,9 @@ impl Saved {
         let mut at = 0;
         for (mark, new) in changes {
             out.extend(&text[at..mark.start]);
-            let quote = mark.start.checked_sub(1).map(|at| text[at]);
             let new = match mark.css {
                 true => new,
-                false => escape(&new, mark.quoted && quote == Some(b'\'')),
+                false => escape(&new, mark.single),
             };
             if mark.quoted || mark.css {
                 out.extend(new);
@@ -267,12 +294,13 @@ impl Saved {
     }
 
     /// What a link becomes, and whether that is a file here. None leaves it.
+    /// `style` says that it stands in a url() or a string of CSS.
     fn link(
         &self,
         base: &Url,
         link: &[u8],
         dirs: &[OsString],
-        css: bool,
+        style: bool,
         opt: &Options,
     ) -> Option<(Vec<u8>, bool)> {
         let url = web::resolve(base, link, opt).ok()?;
@@ -286,13 +314,12 @@ impl Saved {
                 let end = link.iter().rposition(|b| *b == b'/').map_or(0, |at| at + 1);
                 let own = Place {
                     dirs: Vec::new(),
-                    name: place.name.clone(),
-                    added: place.added,
+                    ..Place::clone(place)
                 };
-                let name = own.from(&[], css, opt);
+                let name = own.from(&[], opt);
                 [&link[..end], &name[..]].concat()
             }
-            Some(place) => place.from(dirs, css, opt),
+            Some(place) => place.from(dirs, opt),
             None if link.windows(3).any(|w| w == b"://") => return None,
             None => {
                 // A port that goes without saying is left out.
@@ -300,12 +327,29 @@ impl Saved {
                 [start.as_bytes(), &url.target].concat()
             }
         };
+        if style {
+            new = contained(&new);
+        }
         new.extend(fragment);
         Some((new, place.is_some()))
     }
 }
 
-/// Text for the inside of a quoted attribute.
+/// A URL without what would end a url() or a string of CSS, or the style element
+/// around them.
+fn contained(url: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(url.len());
+    for &b in url {
+        match b {
+            b'(' | b')' | b'\'' | b'"' | b'<' | b'>' => quote(&mut out, b),
+            _ => out.push(b),
+        }
+    }
+    out
+}
+
+/// Text for the inside of a quoted attribute. `single` says that its quotes are
+/// apostrophes.
 fn escape(text: &[u8], single: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for &b in text {

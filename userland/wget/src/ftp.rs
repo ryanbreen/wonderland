@@ -1030,6 +1030,9 @@ impl<'a> Visit<'_, 'a> {
                 opt.say(format_args!("No matches on pattern {shown}.\n"));
                 return Ok(());
             }
+            if !spider::fits(opt, name) {
+                return Ok(());
+            }
             // A list can leave a file out that the server has.
             let mut target = Target::new(self.job, url, suffix(opt))?;
             return self.file(url, url, &mut target, None);
@@ -1184,6 +1187,7 @@ impl<'a> Visit<'_, 'a> {
                 dirs: target.dirs.clone(),
                 name: target.name.clone(),
                 added: target.added,
+                older: false,
             };
             self.job.saved.add(self.job.opt, (url, url), place, None);
         }

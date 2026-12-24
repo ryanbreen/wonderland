@@ -244,6 +244,11 @@ impl<'a> Job<'a> {
             self.accounts.len() - 1
         })
     }
+    /// The login that a request for a URL can use.
+    fn login(&mut self, url: &Url) -> Option<auth::Login> {
+        let at = self.account(url);
+        self.accounts[at].auth.login(url).cloned()
+    }
     /// Take the login that the user gave for a server. `own` says that the user
     /// named the server, and not a list from the network.
     fn welcome(&mut self, url: &Url, own: bool) -> Result<()> {
@@ -368,8 +373,9 @@ impl<'a> Job<'a> {
             return ftp::linked(self, url);
         }
         let reads = walk.reads(opt, depth);
-        let shares = self.shares;
-        if let Some((name, page)) = self.saved.earlier(url, opt).filter(|_| shares) {
+        let login = self.login(url);
+        let earlier = self.saved.earlier(url, &login, opt);
+        if let Some((name, page)) = earlier.filter(|_| self.shares) {
             opt.trace(format_args!(
                 "Already downloaded \"{}\", reusing it from \"{name}\".\n",
                 show(url)

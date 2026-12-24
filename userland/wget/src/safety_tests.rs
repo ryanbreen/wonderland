@@ -435,6 +435,10 @@ fn a_file_that_the_listing_leaves_out_comes_all_the_same() {
     let url = format!("ftp://{origin}/f");
     assert_eq!(wget(&["-q", "-r", "-nH", "-T4", &dir, &url]), 0);
     assert_eq!(place.read("f"), "file");
+    // One that -R leaves out stays as it is.
+    place.put("f", "mine");
+    assert_eq!(wget(&["-q", "-r", "-nH", "-T4", "-Rf", &dir, &url]), 0);
+    assert_eq!(place.read("f"), "mine");
 }
 
 #[test]
@@ -797,11 +801,14 @@ fn guarded() -> (String, Arc<Mutex<Vec<(usize, String, u8)>>>) {
                         1 => String::from_utf8(auth::base64(&challenge)).unwrap(),
                         _ => String::new(),
                     };
+                    // The answer has to follow a long challenge on its connection.
+                    let body = "no".repeat(if kind == 1 { 40_000 } else { 1 });
                     let reply = match known {
                         true => "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nin".into(),
                         false => format!(
                             "HTTP/1.1 401 No\r\nWWW-Authenticate: Basic realm=r\r\n\
-                             WWW-Authenticate: NTLM {token}\r\nContent-Length: 2\r\n\r\nno"
+                             WWW-Authenticate: NTLM {token}\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
                         ),
                     };
                     stream.write_all(reply.as_bytes()).unwrap();

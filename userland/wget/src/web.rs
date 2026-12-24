@@ -262,7 +262,7 @@ fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<
         if let Some(token) = token {
             // The connection stands for the login from now on.
             account.auth.forget();
-            input.skip(reply.head);
+            input.pass(reply.head, true);
             let token = String::from_utf8_lossy(&token).into_owned();
             let field = format!("NTLM {token}");
             opt.note(format_args!(
@@ -546,6 +546,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                     .clone()
                     .unwrap_or_else(|| self.target.name.clone()),
                 added: self.target.added,
+                older: self.target.older,
             };
             if place.name != "-" {
                 let urls = (&self.first, &self.url);
@@ -1084,7 +1085,10 @@ impl<'a> Fetch<'_, '_, 'a> {
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
         if self.job.shares {
-            self.job.saved.came([&self.first, &self.url]);
+            for url in [&self.first, &self.url] {
+                let login = self.job.login(url);
+                self.job.saved.came(url, login);
+            }
         }
         if partial && self.links.is_none() {
             return self.reread(kind).map(|()| Step::Done);

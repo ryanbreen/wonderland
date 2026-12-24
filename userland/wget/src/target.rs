@@ -41,18 +41,32 @@ pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> 
         name: Path::new(name),
     }
 }
-/// The name that -K gives a file. What -E added goes, so that page.html comes from
-/// page.orig.
-pub(super) fn spare(name: &OsStr, added: bool) -> OsString {
+/// The name of the original that -K kept of a file, if there is one, and the name
+/// for another. What -E added goes, so that page.html comes from page.orig. If
+/// something else has that name, page.html.orig is next, and then numbers follow,
+/// so the last one there is the original.
+pub(super) fn originals(
+    parent: &Option<File>,
+    name: &OsStr,
+    added: bool,
+) -> (Option<OsString>, OsString) {
+    let there = |name: &OsString| entry(parent, name).status().is_ok();
+    let named = |name: &[u8]| OsString::from_vec([name, b".orig"].concat());
     let name = name.as_bytes();
     let cut = [&b".html"[..], b".css"].map(|end| name.strip_suffix(end));
-    let name = cut
-        .into_iter()
-        .flatten()
-        .next()
-        .filter(|_| added)
-        .unwrap_or(name);
-    OsString::from_vec([name, b".orig"].concat())
+    let short = cut.into_iter().flatten().next().filter(|_| added);
+    let short = short.map(named);
+    let mut last = short.clone().filter(there);
+    let mut free = named(name);
+    for index in 1.. {
+        if !there(&free) {
+            break;
+        }
+        last = Some(free);
+        free = numbered(&named(name), index);
+    }
+    let free = short.filter(|_| last.is_none()).unwrap_or(free);
+    (last, free)
 }
 /// Whether the name is that of a directory or of a link to one.
 fn folder(parent: &Option<File>, name: &OsStr) -> bool {
@@ -258,6 +272,8 @@ pub(super) struct Target {
     pub nested: bool,
     /// The name ends with what -E added.
     pub added: bool,
+    /// What this run wrote replaced the file of an earlier one.
+    pub older: bool,
 }
 impl Options {
     /// Whether a download that finds its name taken replaces that file.
@@ -533,9 +549,9 @@ impl Target {
     }
     /// The file as it came, if -k -K changed it.
     pub fn original(&self, opt: &Options) -> Option<File> {
-        let name = spare(&self.name, self.added);
-        let file = || entry(&self.parent, &name).open_read_nofollow().ok();
-        opt.backup.then(file)?
+        let name = || originals(&self.parent, &self.name, self.added).0;
+        let name = opt.backup.then(name)??;
+        entry(&self.parent, &name).open_read_nofollow().ok()
     }
     /// The size to compare with the server's.
     pub fn size(&self, opt: &Options) -> Option<u64> {
@@ -734,6 +750,11 @@ impl Target {
     }
     fn prepare(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         if !self.single {
+            if !self.written {
+                let old = self.file.as_ref().map(|file| job.kept.has(file));
+                let replaces = !append && job.opt.backups == 0;
+                self.older = replaces && old.transpose()? == Some(false);
+            }
             self.make(job, url, append)?;
         }
         let first = !std::mem::replace(&mut self.written, true);

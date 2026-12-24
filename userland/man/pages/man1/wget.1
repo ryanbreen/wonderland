@@ -499,6 +499,12 @@ then compares with the server's. A suffix that
 .B \-E
 added goes from this name, so the original of page.html is page.orig if the URL ends
 in page. GNU wget does this with .html, and drops the dot after .css.
+An original replaces only that of a page of this name that this run replaced too. If
+another file has the name, such as a page.orig that is the user's or comes from the
+server, the original gets the next free one of page.html.orig, page.html.orig.1, and
+so on, and the last of them counts for
+.BR \-N .
+GNU wget writes over that file.
 .TP
 .BI "\-A, \-\-accept=" LIST ", \-R, \-\-reject=" LIST
 Save only, or do not save, files that fit LIST. An entry is the end of a file
@@ -509,7 +515,9 @@ downloads image.png?v=1 and then removes it, as GNU wget does. The number that t
 two files of one name apart is no part of it, where GNU wget removes the second. An HTML page that
 does not fit is read for its links and not saved. A redirect to FTP can bring a file
 that does not fit, and it goes again. GNU wget writes it over a file of that name
-that is here already, and then removes that.
+that is here already, and then removes that. A file that an FTP URL of
+.B \-r
+names has to fit too, and GNU wget saves it in any case.
 .TP
 .BI "\-I, \-\-include\-directories=" LIST ", \-X, \-\-exclude\-directories=" LIST
 Follow links only into, or not into, these directories and those below them.
@@ -875,7 +883,9 @@ run does not touch a page that an earlier run converted and that is still
 current. The first base of a page counts, as in browsers, and not the last one, and a
 URL in quotes in a refresh has no quotes. A link in the text of a script does not
 count, and a converted link has %XX for each byte that a URL cannot have, and keeps
-its fragment in a style sheet. A run that finds a file current or complete still follows the links
+its fragment in a style sheet. In CSS it also has %XX for quotes, parentheses, and
+angle brackets, and a fragment alone stays as it is, as it is one of the document that
+has the style. A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
 place as index.html there. With
 .B \-O

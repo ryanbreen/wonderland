@@ -67,6 +67,8 @@ pub(super) struct Mark {
     pub end: usize,
     /// A new value here needs no quotes of its own.
     pub quoted: bool,
+    /// It is in an attribute between apostrophes, which can hold more than it.
+    pub single: bool,
     /// In a style sheet itself, which has no HTML references.
     pub css: bool,
     /// The page needs it to be shown: an image, a style sheet, or the like.
@@ -87,7 +89,7 @@ struct Tag {
     needed: bool,
     /// The http-equiv or the name of a meta, and its content with the place.
     kind: Vec<u8>,
-    content: Option<(Vec<u8>, usize, bool)>,
+    content: Option<(Vec<u8>, Mark)>,
 }
 
 #[derive(Default)]
@@ -97,6 +99,8 @@ pub(super) struct Links {
     tail: Vec<u8>,
     place: Place,
     tag: Tag,
+    /// The attribute has apostrophes around it.
+    single: bool,
     /// The encoding of the document.
     pub letters: Letters,
     /// Comments end as SGML has it, with --strict-comments.
@@ -340,6 +344,7 @@ impl Links {
         let end = end.unwrap_or(rest.len());
         let start = page.len() - rest.len();
         if quote.is_some() || end > 0 {
+            self.single = quote == Some(b'\'');
             self.value(&page[..n], &rest[..end], start, quote.is_some());
         }
         Some(start + end + usize::from(quote.is_some() && end < rest.len()))
@@ -370,7 +375,8 @@ impl Links {
                 self.tag.kind = value.trim_ascii().to_ascii_lowercase();
             }
             b"meta" if same(name, "content") => {
-                self.tag.content = Some((value.to_vec(), at, quoted));
+                let mark = self.mark(value, at, quoted, "meta", false);
+                self.tag.content = Some((value.to_vec(), mark));
             }
             b"link" if same(name, "rel") => {
                 let mut words = value.split(u8::is_ascii_whitespace);
@@ -398,6 +404,7 @@ impl Links {
             start: at,
             end: at + value.len(),
             quoted,
+            single: self.single,
             css: false,
             inline,
             tag,
@@ -434,7 +441,7 @@ impl Links {
                 mark.inline = true;
             }
         }
-        let Some((content, at, quoted)) = tag.content else {
+        let Some((content, mark)) = tag.content else {
             return;
         };
         if tag.kind == b"robots" {
@@ -465,7 +472,7 @@ impl Links {
             }
             let mark = Mark {
                 wait: Some(wait),
-                ..self.mark(&content, at, quoted, "meta", false)
+                ..mark
             };
             self.reference(value.trim_ascii(), mark);
         }
@@ -591,7 +598,9 @@ impl Links {
         } else {
             self.text(value)
         };
-        if !raw.is_empty() || !mark.css {
+        // In CSS a fragment alone is one of the document that has the style, and an
+        // empty URL is none.
+        if !mark.tag.is_empty() || !raw.is_empty() && !raw.starts_with(b"#") {
             self.found.push(raw.into());
             self.marks.push(mark);
         }
