@@ -5,6 +5,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use bu_regex::Regex;
 use std::{
+    collections::BTreeSet,
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
     ops::Range,
@@ -27,7 +28,11 @@ Sort keywords and display each in its original context. Read - for stdin.
   -F, --flag-truncation=STR  mark missing context with STR (default /)
   -R, --right-side-refs      put references after the context
   -O, --format=roff          generate roff macro calls
+  -T, --format=tex           generate TeX macro calls
   -M, --macro-name=NAME      call NAME instead of xx
+  -b, --break-file=FILE      end keywords at the characters in FILE
+  -i, --ignore-file=FILE     leave out the keywords listed in FILE
+  -o, --only-file=FILE       keep only the keywords listed in FILE
   -t, --typeset-mode         use a default width of 100
       --help                 show this guide
       --version              show the release
@@ -44,18 +49,28 @@ const OPTIONS: &[Spec] = &[
     Spec::new("flag-truncation", Some('F'), Arg::Required),
     Spec::new("right-side-refs", Some('R'), Arg::Flag),
     Spec::short_only("roff", 'O'),
+    Spec::short_only("tex", 'T'),
+    Spec::new("break-file", Some('b'), Arg::Required),
+    Spec::new("ignore-file", Some('i'), Arg::Required),
+    Spec::new("only-file", Some('o'), Arg::Required),
     Spec::new("format", None, Arg::Required),
     Spec::new("macro-name", Some('M'), Arg::Required),
     Spec::new("typeset-mode", Some('t'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
+#[derive(Clone, Copy, PartialEq)]
+enum Format {
+    Text,
+    Roff,
+    Tex,
+}
 struct Style<'a> {
     auto: bool,
     references: bool,
     right: bool,
     traditional: bool,
-    roff: bool,
+    format: Format,
     fold: bool,
     width: usize,
     gap: usize,
@@ -83,7 +98,6 @@ fn decode(bytes: &[u8], regexp: bool) -> Vec<u8> {
                 b'v' => 11,
                 b'a' => 7,
                 b'(' | b')' | b'|' if regexp && !bracket => code,
-                b'\\' if !regexp => code,
                 _ => {
                     result.push(c);
                     code
@@ -111,14 +125,18 @@ fn decode(bytes: &[u8], regexp: bool) -> Vec<u8> {
     result
 }
 
-fn compile(pattern: &[u8]) -> Result<Regex, ExitCode> {
-    Regex::new_bytes(pattern, Default::default()).map_err(|e| DIAG.error(e.to_string(), 1))
+fn compile(pattern: &[u8], icase: bool) -> Result<Regex, ExitCode> {
+    let options = bu_regex::Options {
+        icase,
+        ..Default::default()
+    };
+    Regex::new_bytes(pattern, options).map_err(|e| DIAG.error(e.to_string(), 1))
 }
-fn next_match(re: &Regex, text: &[u8], mut start: usize) -> Result<Option<Range<usize>>, ExitCode> {
+fn next_match(re: &Regex, text: &[u8], mut start: usize) -> io::Result<Option<Range<usize>>> {
     while start < text.len() {
         let Some(hit) = re
             .find_at_bytes(text, start)
-            .map_err(|e| DIAG.error(e.to_string(), 1))?
+            .map_err(|e| io::Error::other(e.to_string()))?
         else {
             break;
         };
@@ -133,6 +151,73 @@ fn next_match(re: &Regex, text: &[u8], mut start: usize) -> Result<Option<Range<
     Ok(None)
 }
 
+/// What makes a keyword.
+enum Words {
+    Matches(Regex),
+    /// Every run of bytes that are not marked.
+    Between([bool; 256]),
+}
+impl Words {
+    fn next(&self, text: &[u8], start: usize) -> io::Result<Option<Range<usize>>> {
+        let breaks = match self {
+            Self::Matches(re) => return next_match(re, text, start),
+            Self::Between(breaks) => breaks,
+        };
+        let part = |b: &u8| !breaks[usize::from(*b)];
+        let Some(from) = text[start..].iter().position(part) else {
+            return Ok(None);
+        };
+        let from = start + from;
+        let end = text[from..].iter().position(|b| !part(b));
+        Ok(Some(from..end.map_or(text.len(), |n| from + n)))
+    }
+}
+
+/// The whole of a file, or the exit status after a message.
+fn contents(file: &OsStr) -> Result<Vec<u8>, ExitCode> {
+    let mut bytes = Vec::new();
+    bu_io::input(file)
+        .and_then(|mut f| f.read_to_end(&mut bytes))
+        .map_err(|e| {
+            DIAG.error(
+                format_args!("{}: {}", bu_diag::input_name(file), bu_diag::file_error(&e)),
+                1,
+            )
+        })?;
+    Ok(bytes)
+}
+
+/// The words of an ignore file or an only file, which has one on each line.
+struct List {
+    words: BTreeSet<Vec<u8>>,
+    fold: bool,
+}
+impl List {
+    /// A list without words is no list.
+    fn read(file: Option<&OsStr>, fold: bool) -> Result<Option<Self>, ExitCode> {
+        let Some(file) = file else {
+            return Ok(None);
+        };
+        let mut bytes = contents(file)?;
+        if fold {
+            bytes.make_ascii_uppercase();
+        }
+        let words = bytes.split(|&b| b == b'\n');
+        let words: BTreeSet<_> = words
+            .filter(|w| !w.is_empty())
+            .map(<[u8]>::to_vec)
+            .collect();
+        Ok((!words.is_empty()).then_some(Self { words, fold }))
+    }
+    fn holds(&self, word: &[u8]) -> bool {
+        if self.fold {
+            self.words.contains(&word.to_ascii_uppercase())
+        } else {
+            self.words.contains(word)
+        }
+    }
+}
+
 struct Entry<'a> {
     sentence: &'a [u8],
     keyword: Range<usize>,
@@ -144,42 +229,53 @@ impl Entry<'_> {
     }
 }
 impl Style<'_> {
+    /// The first field of the line that begins at `from`, under -r.
+    fn reference<'a>(&self, bytes: &'a [u8], from: usize) -> &'a [u8] {
+        let line = &bytes[from..];
+        let end = line.iter().position(u8::is_ascii_whitespace);
+        &line[..if self.references {
+            end.unwrap_or(line.len())
+        } else {
+            0
+        }]
+    }
     fn index<'a>(
         &self,
         file: &OsStr,
         bytes: &'a [u8],
         separator: Option<&Regex>,
-        words: &Regex,
+        words: &Words,
         index: &mut Vec<Entry<'a>>,
-    ) -> Result<(), ExitCode> {
+    ) -> io::Result<()> {
         let mut start = 0;
+        // The line of the last keyword, where it begins, and its reference.
         let mut line = 1;
-        let mut counted = 0;
+        let mut from = 0;
+        let mut reference = self.reference(bytes, 0);
         while start < bytes.len() {
             let end = match separator {
                 Some(re) => next_match(re, bytes, start)?.map_or(bytes.len(), |m| m.end),
                 None => bytes.len(),
             };
             let mut sentence = &bytes[start..end];
-            let mut reference = &[][..];
-            if self.references {
-                let first = sentence
-                    .iter()
-                    .position(u8::is_ascii_whitespace)
-                    .unwrap_or(sentence.len());
-                reference = &sentence[..first];
-                sentence = sentence[first..].trim_ascii_start();
+            if self.references && (start == 0 || bytes[start - 1] == b'\n') {
+                sentence = sentence[self.reference(sentence, 0).len()..].trim_ascii_start();
             }
             let offset = end - sentence.len();
             let mut pos = 0;
-            while let Some(keyword) = next_match(words, sentence, pos)? {
+            while let Some(keyword) = words.next(sentence, pos)? {
+                let target = offset + keyword.start;
+                while let Some(n) = bytes[from..target].iter().position(|&b| b == b'\n') {
+                    line += 1;
+                    from += n + 1;
+                    reference = self.reference(bytes, from);
+                }
+                // The references of later lines are context, not keywords.
+                if target < from + reference.len() {
+                    pos = (from + reference.len()).min(end) - offset;
+                    continue;
+                }
                 let id = if self.auto {
-                    let target = offset + keyword.start;
-                    line += bytes[counted..target]
-                        .iter()
-                        .filter(|&&b| b == b'\n')
-                        .count();
-                    counted = target;
                     let mut id = if file == "-" {
                         Vec::new()
                     } else {
@@ -191,6 +287,10 @@ impl Style<'_> {
                     reference.to_vec()
                 };
                 pos = keyword.end;
+                let keyword = keyword.start..pos.min(sentence.trim_ascii_end().len());
+                if keyword.is_empty() {
+                    continue;
+                }
                 index.push(Entry {
                     sentence,
                     keyword,
@@ -203,39 +303,67 @@ impl Style<'_> {
     }
 }
 
-// Fit complete words against either edge, keeping the keyword even when
-// wider than its half of the page. The unused part can cross to the other side.
-fn prefix(text: &[u8], limit: usize, min: usize) -> (&[u8], &[u8]) {
-    let end = if text.len() <= limit {
-        text.len()
-    } else {
-        text[..=limit]
-            .iter()
-            .rposition(u8::is_ascii_whitespace)
-            .unwrap_or(0)
-            .max(min.min(text.len()))
-    };
-    (text[..end].trim_ascii_end(), text[end..].trim_ascii_start())
+/// A context is cut between keywords, or beside any character outside of one.
+struct Cutter<'a> {
+    words: &'a Words,
+    text: &'a [u8],
+    /// The first keyword that begins at or after a place looked at before.
+    near: Option<Range<usize>>,
+    from: usize,
 }
-fn suffix(text: &[u8], limit: usize) -> (&[u8], &[u8]) {
-    let start = if text.len() <= limit {
-        0
-    } else {
-        let from = text.len() - limit - 1;
-        text[from..]
-            .iter()
-            .position(u8::is_ascii_whitespace)
-            .map_or(text.len(), |n| from + n + 1)
-    };
-    (
-        text[start..].trim_ascii_start(),
-        text[..start].trim_ascii_end(),
-    )
+impl Cutter<'_> {
+    /// The end of what stands at `at`: the rest of a keyword, or a character.
+    fn step(&mut self, at: usize) -> io::Result<usize> {
+        let known = self.from <= at && self.near.as_ref().is_none_or(|word| at <= word.start);
+        if !known || self.from == usize::MAX {
+            self.near = self.words.next(self.text, at)?;
+            self.from = at;
+        }
+        if let Some(word) = self.near.as_ref().filter(|word| word.start == at) {
+            return Ok(word.end);
+        }
+        let unit = self.text[at..].units().next();
+        Ok(at + unit.map_or(1, |unit| unit.width()))
+    }
+    /// The last cut that leaves at most `limit` bytes after `start`.
+    fn last(&mut self, start: usize, mut end: usize, limit: usize) -> io::Result<usize> {
+        while end < self.text.len() {
+            let next = self.step(end)?;
+            if next > start + limit {
+                break;
+            }
+            end = next;
+        }
+        Ok(end)
+    }
+    /// The first cut from `start` that leaves at most `limit` bytes before `end`.
+    fn first(&mut self, mut start: usize, end: usize, limit: usize) -> io::Result<usize> {
+        while start + limit < end {
+            start = self.step(start)?;
+        }
+        Ok(start.min(end))
+    }
+    /// The range without the blanks around it.
+    fn trim(&self, range: Range<usize>) -> Range<usize> {
+        let text = &self.text[range.clone()];
+        let start = range.start + (text.len() - text.trim_ascii_start().len());
+        start..start.max(range.start + text.trim_ascii_end().len())
+    }
 }
-fn emit(out: &mut impl Write, text: &[u8], roff: bool) -> io::Result<()> {
+fn emit(out: &mut impl Write, text: &[u8], format: Format) -> io::Result<()> {
     for &c in text {
-        if roff && c == b'"' {
-            out.write_all(b"\"")?
+        match (format, c) {
+            (Format::Roff, b'"') => out.write_all(b"\"")?,
+            (Format::Tex, b'$' | b'%' | b'&' | b'#' | b'_') => out.write_all(b"\\")?,
+            (Format::Tex, b'{' | b'}') => {
+                out.write_all(&[b'$', b'\\', c, b'$'])?;
+                continue;
+            }
+            (Format::Tex, b'\\') => {
+                out.write_all(b"\\backslash{}")?;
+                continue;
+            }
+            _ => {}
         }
         out.write_all(&[if c.is_ascii_whitespace() || c == 11 {
             b' '
@@ -247,12 +375,23 @@ fn emit(out: &mut impl Write, text: &[u8], roff: bool) -> io::Result<()> {
 }
 
 impl Style<'_> {
-    fn write(&self, index: &[Entry<'_>], out: &mut impl Write) -> io::Result<()> {
+    fn write(
+        &self,
+        index: &[Entry<'_>],
+        words: &Words,
+        longest: usize,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         let refs = self.references || self.auto;
         let margin = if refs && !self.right {
             index
                 .iter()
-                .map(|e| e.reference.len())
+                .map(|e| {
+                    // Room for the number of the next line, as GNU leaves it.
+                    let line = e.reference.rsplit(|&b| b == b':').next();
+                    let wider = self.auto && line.is_some_and(|n| n.iter().all(|&b| b == b'9'));
+                    e.reference.len() + usize::from(wider)
+                })
                 .max()
                 .unwrap_or_default()
                 + self.gap
@@ -260,53 +399,79 @@ impl Style<'_> {
             0
         };
         let half = self.width.saturating_sub(margin) / 2;
-        let middle = margin + half;
-        let gap = if refs { 0 } else { self.gap };
+        let gap = if refs || self.right { 0 } else { self.gap };
         let right = half.saturating_sub(2 * self.flag.len() + usize::from(self.traditional));
-        let left = right.saturating_sub(if self.traditional { 0 } else { self.gap });
-        // The lookback includes room for the longest keyword crossing the edge.
-        let longest = index.iter().map(|e| e.key().len()).max().unwrap_or(0);
-        let lookback = (half + longest).saturating_sub(1);
+        // Only the right side leaves room for the marks in traditional output.
+        let left = if self.traditional { half } else { right }.saturating_sub(self.gap);
         for e in index {
-            let (before, prior) = suffix(e.sentence[..e.keyword.start].trim_ascii(), left);
-            let (after, later) = prefix(
-                e.sentence[e.keyword.start..].trim_ascii_end(),
-                right,
-                e.key().len(),
-            );
-            let (tail, later) = prefix(later, left.saturating_sub(before.len() + self.gap + 1), 0);
-            let (head, prior) = suffix(
-                prior,
-                right
-                    .saturating_sub(after.len() + self.gap)
-                    .min(lookback.saturating_sub(e.keyword.start - prior.len())),
-            );
-            let missing = |text: &[u8]| {
-                if text.is_empty() {
-                    &[][..]
-                } else {
-                    self.flag.as_slice()
-                }
+            // Nothing before `first` is looked at.
+            let text = e.sentence;
+            let whole = text.trim_ascii_end().len().max(e.keyword.start);
+            let mut cutter = Cutter {
+                words,
+                text: &text[..whole],
+                near: None,
+                from: usize::MAX,
             };
-            let start = missing(prior);
-            let end = missing(later);
+            let first = match e.keyword.start.checked_sub(half + longest) {
+                Some(far) if far > 0 => cutter.step(far)?,
+                _ => 0,
+            };
+            let edge = text[..e.keyword.start].trim_ascii_end().len();
+            let start = cutter.first(first, edge, left)?;
+            let before = cutter.trim(start..edge);
+            // GNU counts the blanks between a side that shows nothing and the
+            // keyword as less than nothing, so the rest of the row moves.
+            let blanks = if before.is_empty() {
+                e.keyword.start - edge
+            } else {
+                0
+            };
+            let end = cutter.last(e.keyword.start, e.keyword.end, right)?;
+            let after = cutter.trim(e.keyword.start..end);
+            let after = e.keyword.start..after.end.max(e.keyword.start);
+            let room = (left + blanks).saturating_sub(before.len() + self.gap + 1);
+            let rest = cutter.trim(end..whole).start;
+            let tail = rest..cutter.last(rest, rest, room)?;
+            let room = right.saturating_sub(after.len() + self.gap);
+            let edge = text[..start].trim_ascii_end().len();
+            let head = cutter.first(first, edge, room)?..edge;
+            let missing = [head.start, whole - tail.end.max(end)];
+            let [tail, before, after, head] =
+                [cutter.trim(tail), before, after, cutter.trim(head)].map(|range| &text[range]);
+            let [start, end] = missing.map(|n| if n == 0 { &[][..] } else { &self.flag[..] });
+            if self.format == Format::Tex {
+                out.write_all(b"\\")?;
+                out.write_all(self.name)?;
+                out.write_all(b" ")?;
+                // TeX sets the marks of what is missing, if it wants any.
+                let (key, after) = after.split_at(e.key().len().min(after.len()));
+                let fields = [tail, before, key, after, head];
+                for field in fields.into_iter().chain(refs.then_some(&e.reference[..])) {
+                    out.write_all(b"{")?;
+                    emit(out, field, Format::Tex)?;
+                    out.write_all(b"}")?;
+                }
+                writeln!(out)?;
+                continue;
+            }
             let mut fields = [tail, before, after, head].map(<[u8]>::to_vec);
             let front = if head.is_empty() { 1 } else { 3 };
             let back = if tail.is_empty() { 2 } else { 0 };
             fields[front].splice(0..0, start.iter().copied());
             fields[back].extend_from_slice(end);
-            if self.roff {
+            if self.format == Format::Roff {
                 out.write_all(b".")?;
                 out.write_all(self.name)?;
                 for field in fields.iter().chain(refs.then_some(&e.reference)) {
                     out.write_all(b" \"")?;
-                    emit(out, field, true)?;
+                    emit(out, field, Format::Roff)?;
                     out.write_all(b"\"")?;
                 }
             } else {
                 let mut pos = 0;
                 if refs && !self.right {
-                    emit(out, &e.reference, false)?;
+                    emit(out, &e.reference, Format::Text)?;
                     pos = e.reference.len();
                     if self.auto {
                         out.write_all(b":")?;
@@ -317,20 +482,22 @@ impl Style<'_> {
                 let mut field = |column: usize, value: &[u8]| -> io::Result<()> {
                     if !value.is_empty() {
                         bu_io::pad(out, b' ', column.saturating_sub(pos))?;
-                        emit(out, value, false)?;
+                        emit(out, value, Format::Text)?;
                         pos = pos.max(column) + value.len();
                     }
                     Ok(())
                 };
-                field(margin + gap, &tail)?;
-                field(
-                    (middle + gap).saturating_sub(self.gap + before.len()),
-                    &before,
-                )?;
-                field(middle + gap, &after)?;
-                field((margin + half * 2 + gap).saturating_sub(head.len()), &head)?;
+                let start = margin + gap;
+                field(start, &tail)?;
+                let side = (half + blanks).saturating_sub(self.gap);
+                let edge = start + side.max(tail.len() + before.len());
+                field(edge - before.len(), &before)?;
+                let key = edge + self.gap;
+                field(key, &after)?;
+                let end = key + half.max(after.len() + head.len());
+                field(end - head.len(), &head)?;
                 if refs && self.right {
-                    field(self.width + self.gap, &e.reference)?
+                    field(end + self.gap, &e.reference)?
                 }
             }
             writeln!(out)?;
@@ -353,7 +520,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
         references: false,
         right: false,
         traditional: false,
-        roff: false,
+        format: Format::Text,
         fold: false,
         width: 72,
         gap: 3,
@@ -362,6 +529,10 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
     };
     let mut word = None;
     let mut sep = None;
+    let mut format = None;
+    let mut breaks = None;
+    let mut ignored = None;
+    let mut only = None;
     let mut width = None;
     for opt in &p.options {
         let val = opt.value.unwrap_or_default().as_bytes();
@@ -371,14 +542,22 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
             "auto-reference" => style.auto = true,
             "references" => style.references = true,
             "right-side-refs" => style.right = true,
-            "traditional" => {
-                style.traditional = true;
-                style.roff = true;
-                style.right = true
+            "traditional" => style.traditional = true,
+            "roff" => format = Some(Format::Roff),
+            "tex" => format = Some(Format::Tex),
+            "format" => {
+                let value = opt.value.unwrap_or_default();
+                let word = bu_choice::choose("--format", value, &[&["roff"], &["tex"]])
+                    .map_err(|e| DIAG.usage(e, 1))?;
+                format = Some(if word == "tex" {
+                    Format::Tex
+                } else {
+                    Format::Roff
+                })
             }
-            "roff" => style.roff = true,
-            "format" if val == b"roff" => style.roff = true,
-            "format" => return Err(DIAG.error("unsupported output format", 1)),
+            "break-file" => breaks = opt.value,
+            "ignore-file" => ignored = opt.value,
+            "only-file" => only = opt.value,
             "macro-name" => style.name = val,
             "ignore-case" => style.fold = true,
             "typeset-mode" => style.width = 100,
@@ -386,11 +565,20 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
             "word-regexp" => word = Some(val),
             "sentence-regexp" => sep = Some(val),
             "gap-size" | "width" => {
-                let n = std::str::from_utf8(val)
-                    .ok()
-                    .and_then(|s| s.parse::<u32>().ok())
-                    .ok_or_else(|| DIAG.error("invalid field width", 1))?
-                    as usize;
+                let text = std::str::from_utf8(val).unwrap_or_default();
+                let (digits, radix) = match text.strip_prefix("0x") {
+                    Some(digits) => (digits, 16),
+                    None if text.starts_with('0') => (text, 8),
+                    None => (text, 10),
+                };
+                let n = match u32::from_str_radix(digits, radix) {
+                    Ok(n) if n != 0 => n as usize,
+                    _ => {
+                        let what = if opt.name == "width" { "line" } else { "gap" };
+                        let shown = bu_quote::locale(opt.value.unwrap_or_default());
+                        return Err(DIAG.error(format!("invalid {what} width: {shown}"), 1));
+                    }
+                };
                 if opt.name == "width" {
                     width = Some(n)
                 } else {
@@ -403,22 +591,40 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
     if let Some(w) = width {
         style.width = w
     }
-    let words = match word {
-        Some(w) if !w.is_empty() => compile(&decode(w, true))?,
-        _ if style.traditional => compile(b"[^ \t\n]+")?,
-        _ => compile(b"[[:alpha:]]+")?,
+    style.format = match format {
+        Some(format) => format,
+        None if style.traditional => Format::Roff,
+        None => Format::Text,
+    };
+    // The files are read even when -W makes the first one useless.
+    let breaks = breaks.map(contents).transpose()?;
+    let ignored = List::read(ignored, style.fold)?;
+    let only = List::read(only, style.fold)?;
+    let words = match (word, breaks) {
+        (Some(w), _) if !w.is_empty() => Words::Matches(compile(&decode(w, true), style.fold)?),
+        (_, Some(bytes)) => {
+            let mut set = [false; 256];
+            let always: &[u8] = if style.traditional { b" \t\n" } else { b"" };
+            for &b in bytes.iter().chain(always) {
+                set[usize::from(b)] = true;
+            }
+            Words::Between(set)
+        }
+        _ if style.traditional => Words::Matches(compile(b"[^ \t\n]+", false)?),
+        _ => Words::Matches(compile(b"[[:alpha:]]+", false)?),
     };
     let separator = match sep {
         Some(b"") => None,
-        Some(re) => Some(compile(&decode(re, true))?),
-        None if style.references || style.traditional => Some(compile(b"\n")?),
-        None => Some(compile(b"[.:?!][\"')]*(\n|\t|  )[ \t\n]*")?),
+        Some(re) => Some(compile(&decode(re, true), style.fold)?),
+        None if style.references || style.traditional => Some(compile(b"\n", false)?),
+        None => Some(compile(b"[.?!][]\"')}]*(\n|\t|  )[ \t\n]*", false)?),
     };
     if p.operands.is_empty() {
         p.operands.push(OsStr::new("-"))
     }
     if style.traditional && p.operands.len() > 2 {
-        return Err(DIAG.usage("too many operands", 1));
+        let extra = bu_quote::locale(p.operands[2]);
+        return Err(DIAG.usage(format!("extra operand {extra}"), 1));
     }
     let output = if style.traditional && p.operands.len() == 2 {
         p.operands.pop()
@@ -427,21 +633,20 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
     };
     let mut data = Vec::new();
     for &file in &p.operands {
-        let mut bytes = Vec::new();
-        bu_io::input(file)
-            .and_then(|mut f| f.read_to_end(&mut bytes))
-            .map_err(|e| {
-                DIAG.error(
-                    format_args!("{}: {}", bu_diag::input_name(file), bu_diag::file_error(&e)),
-                    1,
-                )
-            })?;
-        data.push(bytes);
+        data.push(contents(file)?);
     }
     let mut index = Vec::new();
     for (&file, bytes) in p.operands.iter().zip(&data) {
-        style.index(file, bytes, separator.as_ref(), &words, &mut index)?;
+        style
+            .index(file, bytes, separator.as_ref(), &words, &mut index)
+            .map_err(|e| DIAG.error(e, 1))?;
     }
+    // A keyword may cross the edge of the context that is looked at.
+    let longest = index.iter().map(|e| e.key().len()).max().unwrap_or(0);
+    index.retain(|e| {
+        !ignored.as_ref().is_some_and(|list| list.holds(e.key()))
+            && only.as_ref().is_none_or(|list| list.holds(e.key()))
+    });
     index.sort_by(|a, b| {
         if style.fold {
             a.key()
@@ -455,9 +660,9 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
     let result = if let Some(path) = output.filter(|f| *f != "-") {
         let file =
             std::fs::File::create(path).map_err(|e| DIAG.operand(path, bu_diag::file_error(&e)))?;
-        bu_io::buffered(file, |out| style.write(&index, out))
+        bu_io::buffered(file, |out| style.write(&index, &words, longest, out))
     } else {
-        bu_diag::stdout(|out| style.write(&index, out))
+        bu_diag::stdout(|out| style.write(&index, &words, longest, out))
     };
     Ok(DIAG.finish(result, 0))
 }

@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 mod math;
 mod parser;
+mod stack;
 use bu_diag::Diagnostics;
 use bu_num::Number as N;
 use bu_opt::{Arg, Spec};
 use parser::{Expr, Function, Step, Stmt};
+use stack::Stack;
 use std::{
     cell::RefCell,
     collections::HashMap,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io::{self, BufRead, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
@@ -79,6 +81,7 @@ struct Machine {
     warn: bool,
     halt: bool,
     failed: bool,
+    stack: Stack,
     lexer: parser::Lexer,
 }
 impl Machine {
@@ -203,6 +206,9 @@ impl Machine {
         })
     }
     fn eval(&mut self, e: &Expr) -> Result<N> {
+        if self.stack.full() {
+            return Err("Function calls nest too deeply".into());
+        }
         match e {
             Expr::Literal(s) => {
                 // Diagnostics name the offset in the program's code.
@@ -659,7 +665,7 @@ Number of vars  = 32767\n"
         if lexer.tokens.iter().any(|s| s == "quit") {
             return Ok(true);
         }
-        let (notes, body) = parser::parse(&lexer, end, &mut self.voids);
+        let (notes, body) = parser::parse(&lexer, end, &mut self.voids, self.stack);
         let wrong: Vec<_> = notes
             .iter()
             .map(|note| self.strict || !note.extension)
@@ -677,6 +683,10 @@ Number of vars  = 32767\n"
                 Self::report(path, note.row, &format!("(Warning) {message}"));
             }
         }
+        // Nothing after statements that nest too deeply is read.
+        let Some(body) = body else {
+            return Ok(true);
+        };
         if stop {
             // An error elsewhere on the line leaves a definition as it is. One
             // before its body keeps the body that the function had, and one in
@@ -743,7 +753,7 @@ fn escaped(s: &str) -> String {
     }
     out
 }
-fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
+fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
     let d = Diagnostics("bc");
     let mut args: Vec<std::ffi::OsString> = std::env::var_os("BC_ENV_ARGS")
         .unwrap_or_default()
@@ -752,7 +762,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
         .filter(|s| !s.is_empty())
         .map(|s| OsStr::from_bytes(s).to_owned())
         .collect();
-    args.extend(argv.skip(1));
+    args.extend(argv.iter().skip(1).cloned());
     let table = [
         ("help", 'h'),
         ("version", 'v'),
@@ -785,6 +795,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
                 std::str::from_utf8(&bytes[..n]).ok()?.parse().ok()
             })
             .unwrap_or(70),
+        stack,
         ..Default::default()
     };
     let mut interactive = bu_sys::isatty_fd(0);
@@ -840,5 +851,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
         return Diagnostics("bc").error(e, 1);
     }
-    run(argv).unwrap_or_else(|e| Diagnostics("bc").error(e, 1))
+    let argv: Vec<_> = argv.collect();
+    stack::with(stack::LARGE, |stack| run(&argv, stack))
+        .unwrap_or_else(|e| Diagnostics("bc").error(e, 1))
 }
