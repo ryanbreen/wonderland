@@ -68,6 +68,15 @@ fn snapshot(root: &Path) -> Result<Db> {
     Ok(db)
 }
 
+/// Whether the accounts of the running system are in files at all.
+fn has_account_files() -> Result<()> {
+    if cfg!(target_os = "macos") {
+        let why = "the accounts of macOS are not in /etc/passwd, so this command cannot read or change them";
+        return Err(format!("{why}; use dscl(1) or sysadminctl(8)").into());
+    }
+    Ok(())
+}
+
 pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     let (real, effective) = bu_sys::user_ids();
     let offline = a.has("root") || a.has("prefix");
@@ -85,6 +94,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     if matches!(tool, "newgrp" | "sg") && !offline {
         groups::require_listed(a)?;
     }
+    if !offline {
+        has_account_files()?;
+    }
     if tool == "sg" {
         return groups::forward(a);
     }
@@ -96,6 +108,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     }
     let root = root_path(tool, a)?;
     let live = is_live(&root)?;
+    if live {
+        has_account_files()?;
+    }
     trusted(&root)?;
     if live && effective != 0 {
         return Err("root required".into());

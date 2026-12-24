@@ -7,8 +7,8 @@ use super::{
     options::Options,
     terminal, Context,
 };
-use bu_accounts::parse::{Group, Passwd};
 use bu_sys::{
+    accounts::{self, Table, User},
     shell::{self, Fork},
     signal::{sigaction, Sigaction, Signal, SignalSet, SIGCHLD},
 };
@@ -89,50 +89,14 @@ fn report(log: &mut Log, id: i32, status: ExitStatus) -> bool {
     true
 }
 
-/// The record of a user by name or number.
-struct User {
-    name: String,
-    uid: u32,
-    gid: u32,
-    home: OsString,
-    shell: OsString,
-    groups: Vec<u32>,
-}
-fn table(file: &str) -> Vec<u8> {
-    bu_inet::config(file).unwrap_or_default()
-}
 fn id_number(text: &[u8]) -> Option<u32> {
     std::str::from_utf8(text).ok()?.parse().ok()
 }
+/// The record of a user by name or number.
 fn user(name: &[u8]) -> Result<User> {
-    let (accounts, groups) = (table("/etc/passwd"), table("/etc/group"));
-    let entry = accounts
-        .split(|&b| b == b'\n')
-        .filter_map(Passwd::parse)
-        .find(|p| p.fields[0] == name || Some(p.uid) == id_number(name))
-        .ok_or_else(|| fail(format!("unknown user \"{}\"", show(name))))?;
-    let member = |g: &Group| {
-        g.fields[3]
-            .split(|&b| b == b',')
-            .any(|m| m == entry.fields[0])
-    };
-    let mut list = vec![entry.gid];
-    list.extend(
-        groups
-            .split(|&b| b == b'\n')
-            .filter_map(Group::parse)
-            .filter(|g| g.gid != entry.gid && member(g))
-            .map(|g| g.gid),
-    );
-    let text = |n: usize| OsStr::from_bytes(entry.fields[n]).to_owned();
-    Ok(User {
-        name: show(entry.fields[0]).into_owned(),
-        uid: entry.uid,
-        gid: entry.gid,
-        home: text(5),
-        shell: text(6),
-        groups: list,
-    })
+    accounts::user(name)
+        .or_else(|| accounts::user_by_id(id_number(name)?))
+        .ok_or_else(|| fail(format!("unknown user \"{}\"", show(name))))
 }
 pub(super) fn user_id(name: &[u8]) -> Result<u32> {
     match id_number(name) {
@@ -144,11 +108,8 @@ pub(super) fn group_id(name: &[u8]) -> Result<u32> {
     if let Some(id) = id_number(name) {
         return Ok(id);
     }
-    table("/etc/group")
-        .split(|&b| b == b'\n')
-        .filter_map(Group::parse)
-        .find(|g| g.fields[0] == name)
-        .map(|g| g.gid)
+    Table::Groups
+        .id_of(name)
         .ok_or_else(|| fail(format!("unknown group \"{}\"", show(name))))
 }
 
@@ -178,15 +139,15 @@ pub(super) fn take_identity(o: &Options) -> Result<Vec<(OsString, OsString)>> {
     }
     let mut variables = Vec::new();
     if let Some(user) = become_user {
-        bu_sys::accounts::session::take_identity(&user.name, user.uid, user.gid, &user.groups)
+        accounts::session::take_identity(&show(&user.name), user.uid, user.gid, &user.group_ids())
             .map_err(fail)?;
         for (name, value) in [
-            ("USER", OsString::from(&user.name)),
-            ("LOGNAME", OsString::from(&user.name)),
+            ("USER", user.name.clone()),
+            ("LOGNAME", user.name),
             ("HOME", user.home),
             ("SHELL", user.shell),
         ] {
-            variables.push((name.into(), value));
+            variables.push((name.into(), OsString::from_vec(value)));
         }
     } else if let Some(uid) = uid {
         bu_sys::process::setuid(uid)

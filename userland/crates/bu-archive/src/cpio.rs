@@ -20,12 +20,36 @@ fn archive_device() {
     let expected = (bu_sys::device::major(raw), bu_sys::device::minor(raw));
     assert_eq!(parts(raw), expected);
     assert_eq!(dev(expected.0, expected.1), raw);
+    // Numbers that Linux has and macOS does not.
+    for pair in [(259, 3), (1, 0xfffff), (200, 1)] {
+        assert_eq!(parts(dev(pair.0, pair.1)), pair);
+    }
 }
 
-#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+#[cfg(target_os = "freebsd")]
 pub use bu_sys::device::encode as dev;
-#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+#[cfg(target_os = "freebsd")]
 pub fn parts(dev: u64) -> (u64, u64) {
+    (bu_sys::device::major(dev), bu_sys::device::minor(dev))
+}
+
+/// Marks a number of another system that is too large for a dev_t of macOS,
+/// which has 32 bits. It can be listed, and no device can be made with it.
+#[cfg(target_os = "macos")]
+const FOREIGN: u64 = 1 << 62;
+#[cfg(target_os = "macos")]
+pub fn dev(major: u64, minor: u64) -> u64 {
+    use bu_sys::device::{encode, MAX_MAJOR, MAX_MINOR};
+    if major <= MAX_MAJOR && minor <= MAX_MINOR {
+        return encode(major, minor);
+    }
+    FOREIGN | (major & 0x3fff_ffff) << 32 | minor & 0xffff_ffff
+}
+#[cfg(target_os = "macos")]
+pub fn parts(dev: u64) -> (u64, u64) {
+    if dev >> 62 == 1 {
+        return (dev >> 32 & 0x3fff_ffff, dev & 0xffff_ffff);
+    }
     (bu_sys::device::major(dev), bu_sys::device::minor(dev))
 }
 

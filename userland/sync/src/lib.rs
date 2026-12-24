@@ -72,14 +72,18 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 .custom_flags(O_NONBLOCK)
                 .open(path)
         };
-        let result = match open(true).or_else(|first| open(false).map_err(|_| first)) {
+        // A disk of macOS flushes its cache only for a descriptor that can write.
+        let disk = cfg!(target_os = "macos")
+            && std::fs::metadata(path).is_ok_and(|meta| {
+                use std::os::unix::fs::FileTypeExt;
+                meta.file_type().is_block_device() || meta.file_type().is_char_device()
+            });
+        let result = match open(!disk).or_else(|first| open(disk).map_err(|_| first)) {
             Ok(file) => (if filesystem {
                 // On a system without syncfs(2) this is sync(2), as in GNU.
                 bu_sys::sync_filesystem(file.as_fd())
-            } else if data {
-                file.sync_data()
             } else {
-                file.sync_all()
+                bu_sys::sync_file(&file, data)
             })
             .map_err(|e| ("error syncing", e)),
             Err(e) => Err(("error opening", e)),

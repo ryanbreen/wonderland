@@ -4,6 +4,7 @@
 //! others, and writable by one group with the sticky bit, so that a member of the
 //! group can add a file but cannot replace another's. A table there belongs to
 //! root or to the account it is named after. No component comes from a user's HOME.
+use bu_sys::accounts;
 use std::{
     ffi::OsStr,
     fs::{self, OpenOptions},
@@ -19,10 +20,13 @@ pub const LIMIT: u64 = 1024 * 1024;
 pub fn denied() -> io::Error {
     io::ErrorKind::PermissionDenied.into()
 }
+fn unsafe_path(path: &Path, wanted: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, format!("{}: not {wanted}", path.display()))
+}
 pub fn directory(path: &Path, owner: u32) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_dir() || meta.uid() != owner || meta.mode() & 0o077 != 0 {
-        return Err(denied());
+        return Err(unsafe_path(path, "a folder of yours with mode 0700"));
     }
     Ok(())
 }
@@ -35,25 +39,22 @@ pub fn installed() -> io::Result<Option<u32>> {
         || meta.mode() & 0o007 != 0
         || shared && meta.mode() & 0o1000 == 0
     {
-        return Err(denied());
+        return Err(refused("not a folder of root's with mode 0700 or 1730"));
     }
     Ok(shared.then_some(meta.gid()))
 }
-pub fn account(wanted: Option<&OsStr>, uid: u32) -> io::Result<(PathBuf, u32)> {
-    account_of(wanted, uid)?.ok_or_else(denied)
-}
-/// The table and the ID of an account, or `None` when /etc/passwd has no such account.
-pub fn account_of(wanted: Option<&OsStr>, uid: u32) -> io::Result<Option<(PathBuf, u32)>> {
-    use bu_sys::identity::parse::Passwd;
-    for line in fs::read("/etc/passwd")?.split(|&b| b == b'\n') {
-        if let Some(p) = Passwd::parse(line) {
-            let name = OsStr::from_bytes(p.fields[0]);
-            if wanted.map_or(p.uid == uid, |n| n == name) {
-                return Ok(Some((Path::new(ROOT).join(name), p.uid)));
-            }
-        }
+/// The table and the ID of an account, by name or else by `uid`, or `None` when
+/// the system has no such account. A name that would lead out of the folder has
+/// no table.
+pub fn account(wanted: Option<&OsStr>, uid: u32) -> Option<(PathBuf, u32)> {
+    let user = match wanted {
+        Some(name) => accounts::user(name.as_bytes()),
+        None => accounts::user_by_id(uid),
+    }?;
+    if matches!(&user.name[..], b"." | b"..") || user.name.contains(&b'/') {
+        return None;
     }
-    Ok(None)
+    Some((Path::new(ROOT).join(OsStr::from_bytes(&user.name)), user.uid))
 }
 /// Why a file is not used, in the reference's words.
 #[derive(Debug)]
@@ -122,7 +123,7 @@ pub fn read(path: &Path, owner: u32) -> io::Result<Vec<u8>> {
         .open(path)?;
     let m = f.metadata()?;
     if !m.is_file() || m.uid() != owner || m.nlink() != 1 || m.mode() & 0o177 != 0 {
-        return Err(denied());
+        return Err(unsafe_path(path, "a file of its owner's with mode 0600 and one link"));
     }
     bounded(f)
 }

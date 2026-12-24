@@ -144,18 +144,28 @@ fn user(name: Option<CString>, uid: u32) -> Option<Account> {
         },
         // SAFETY: lookup calls this only after success, while buf, which holds
         // the terminated strings, is still live. Std has no account lookup.
-        |p| unsafe {
-            Account {
-                name: field(p.name),
-                uid: p.uid,
-                gid: p.gid,
-                gecos: field(p.gecos),
-                home: field(p.home),
-                shell: field(p.shell).into(),
-                groups: Vec::new(),
-            }
-        },
+        |p| unsafe { account(p) },
     )
+}
+/// Copy one account record.
+///
+/// # Safety
+/// `entry` must come from a successful getpwnam_r(3), getpwuid_r(3), or
+/// getpwent(3), with the storage behind its pointers still unchanged.
+unsafe fn account(entry: &Passwd) -> Account {
+    // SAFETY: the caller vouches for the record, whose strings are null or
+    // terminated.
+    unsafe {
+        Account {
+            name: field(entry.name),
+            uid: entry.uid,
+            gid: entry.gid,
+            gecos: field(entry.gecos),
+            home: field(entry.home),
+            shell: field(entry.shell).into(),
+            groups: Vec::new(),
+        }
+    }
 }
 
 pub fn owner_name(uid: u32) -> Option<OsString> {
@@ -184,6 +194,110 @@ pub fn group_id(name: &[u8]) -> Option<u32> {
         |g| g.gid,
     )
 }
+
+/// Whole group records and whole tables, which only macOS's lookup needs: the
+/// other systems read the two files (accounts/database.rs).
+#[cfg(target_os = "macos")]
+mod tables {
+    use super::*;
+    use crate::accounts::database::{Group as Entry, User};
+
+    /// Copy one group record.
+    ///
+    /// # Safety
+    /// `group` must come from a successful getgrnam_r(3), getgrgid_r(3), or
+    /// getgrent(3), with the storage behind its pointers still unchanged.
+    unsafe fn entry(group: &Group) -> Entry {
+        let mut members = Vec::new();
+        let mut next = group.members;
+        // SAFETY: the caller vouches for the record. Its member list is null,
+        // or an array of terminated strings that a null pointer ends, so each
+        // step stays inside the array. macOS 27.3 puts the array anywhere in
+        // the buffer, so it is not aligned.
+        unsafe {
+            while !next.is_null() {
+                let member = next.read_unaligned();
+                if member.is_null() {
+                    break;
+                }
+                members.push(field(member).into_vec());
+                next = next.add(1);
+            }
+            Entry { name: field(group.name).into_vec(), gid: group.gid, members }
+        }
+    }
+    pub fn group(name: &[u8]) -> Option<Entry> {
+        let name = CString::new(name).ok()?;
+        lookup(
+            // SAFETY: the call reads the terminated name and writes only to the
+            // entry, the result slot, and buf.len() bytes of buf, which are
+            // exclusive borrows. Std has no account lookup.
+            |group, buf, result| unsafe { getgrnam_r(name.as_ptr(), group, buf.as_mut_ptr(), buf.len(), result) },
+            // SAFETY: lookup calls this only after success, while buf, which
+            // holds the record's strings and list, is still live.
+            |group| unsafe { entry(group) },
+        )
+    }
+    pub fn group_by_id(gid: u32) -> Option<Entry> {
+        lookup(
+            // SAFETY: the call writes only to the entry, the result slot, and
+            // buf.len() bytes of buf, which are exclusive borrows. Std has no
+            // account lookup.
+            |group, buf, result| unsafe { getgrgid_r(gid, group, buf.as_mut_ptr(), buf.len(), result) },
+            // SAFETY: lookup calls this only after success, while buf, which
+            // holds the record's strings and list, is still live.
+            |group| unsafe { entry(group) },
+        )
+    }
+
+    // getpwent(3) and getgrent(3) keep one position and one record for the
+    // whole process, so one listing runs at a time.
+    static LISTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    extern "C" {
+        fn setpwent();
+        fn getpwent() -> *const Passwd;
+        fn endpwent();
+        // int on macOS and void elsewhere (getgrent(3)).
+        fn setgrent() -> i32;
+        fn getgrent() -> *const Group;
+        fn endgrent();
+    }
+    pub fn all_users() -> Vec<User> {
+        let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
+        let mut users = Vec::new();
+        // SAFETY: LISTING keeps every other listing of this crate out until
+        // endpwent, so each record stays unchanged until the next getpwent,
+        // after it has been copied. Std has no account lookup.
+        unsafe {
+            setpwent();
+            while let Some(entry) = getpwent().as_ref() {
+                users.push(account(entry).into());
+            }
+            endpwent();
+        }
+        once(users, |user: &User| &user.name)
+    }
+    /// The directory service lists the accounts of the two files a second time.
+    fn once<T>(entries: Vec<T>, name: impl Fn(&T) -> &Vec<u8>) -> Vec<T> {
+        let mut seen = std::collections::HashSet::new();
+        entries.into_iter().filter(|entry| seen.insert(name(entry).clone())).collect()
+    }
+    pub fn all_groups() -> Vec<Entry> {
+        let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
+        let mut groups = Vec::new();
+        // SAFETY: as in all_users, for getgrent and endgrent.
+        unsafe {
+            setgrent();
+            while let Some(group) = getgrent().as_ref() {
+                groups.push(entry(group));
+            }
+            endgrent();
+        }
+        once(groups, |group: &Entry| &group.name)
+    }
+}
+#[cfg(target_os = "macos")]
+pub(crate) use tables::{all_groups, all_users, group, group_by_id};
 
 impl Account {
     pub fn group_list(&self) -> io::Result<Vec<u32>> {

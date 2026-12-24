@@ -1,7 +1,7 @@
 //! The child drops credentials before dispatch. Only standard descriptors
 //! survive exec, so no other listening socket reaches the service.
 use super::*;
-use bu_sys::process;
+use bu_sys::{accounts, process};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
@@ -26,53 +26,20 @@ pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
             OsStr::from_bytes(name)
         ))
     };
-    #[cfg(not(target_os = "breenix"))]
-    let (uid, gid, groups) = {
-        use bu_sys::identity::*;
-        let account = user_by_name(user)
-            .or_else(|| user_by_uid(number(user)?))
-            .ok_or_else(missing)?;
-        let gid = match group {
-            Some(g) => group_id(g)
-                .or_else(|| {
-                    let id = number(g)?;
-                    group_name(id).map(|_| id)
-                })
-                .ok_or_else(|| missing_group(g))?,
-            None => account.gid,
-        };
-        let groups = account.group_list()?;
-        #[cfg(target_os = "macos")]
-        let groups = limit_credential_groups(groups)?;
-        (account.uid, gid, groups)
+    let account = accounts::user(user)
+        .or_else(|| accounts::user_by_id(number(user)?))
+        .ok_or_else(missing)?;
+    let uid = account.uid;
+    let gid = match group {
+        Some(g) => accounts::group(g)
+            .or_else(|| accounts::group_by_id(number(g)?))
+            .ok_or_else(|| missing_group(g))?
+            .gid,
+        None => account.gid,
     };
-    #[cfg(target_os = "breenix")]
-    let (uid, gid, groups) = {
-        use libbreenix::accounts::{
-            lookup,
-            parse::{Group, Passwd},
-        };
-        let passwd = bu_inet::config("/etc/passwd")?;
-        let groups = bu_inet::config("/etc/group")?;
-        let text = |b| std::str::from_utf8(b).map_err(|_| missing());
-        let entry = passwd
-            .split(|&b| b == 10)
-            .filter_map(Passwd::parse)
-            .find(|p| p.fields[0] == user || Some(p.uid) == number(user))
-            .ok_or_else(missing)?;
-        let account =
-            lookup(text(&passwd)?, text(&groups)?, text(entry.fields[0])?).ok_or_else(missing)?;
-        let gid = match group {
-            Some(g) => groups
-                .split(|&b| b == 10)
-                .filter_map(Group::parse)
-                .find(|p| p.fields[0] == g || Some(p.gid) == number(g))
-                .map(|g| g.gid)
-                .ok_or_else(|| missing_group(g))?,
-            None => account.gid,
-        };
-        (account.uid, gid, account.groups)
-    };
+    let groups = account.group_ids();
+    #[cfg(target_os = "macos")]
+    let groups = bu_sys::identity::limit_credential_groups(groups)?;
     if uid == u32::MAX || gid == u32::MAX {
         return Err(bad("invalid service identity"));
     }
@@ -89,8 +56,8 @@ fn identity(spec: &OsStr) -> io::Result<()> {
             Err(io::ErrorKind::PermissionDenied.into())
         };
     }
-    process::setgroups(&groups)?;
     process::setgid(gid)?;
+    process::setgroups(&groups)?;
     process::setuid(uid)
 }
 

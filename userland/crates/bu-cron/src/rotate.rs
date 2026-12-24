@@ -1,6 +1,7 @@
 //! Log rotation as logrotate(8) does it: numbered or dated archives, scripts, and the
 //! version 2 state file.
 use super::{Timestamp, Zone};
+use bu_sys::accounts::Table;
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
@@ -81,24 +82,10 @@ impl Reporter {
         Err(Failed)
     }
 }
-/// The ID of a name in /etc/passwd or /etc/group, or of a number that is in there.
-fn account(file: &[u8], name: &[u8]) -> Option<u32> {
-    let data = fs::read(OsStr::from_bytes(file)).ok()?;
-    let entry = |line: &[u8]| {
-        let mut fields = line.split(|b| *b == b':');
-        let found = fields.next()?.to_vec();
-        let id = std::str::from_utf8(fields.nth(1)?)
-            .ok()?
-            .parse::<u32>()
-            .ok()?;
-        Some((found, id))
-    };
-    let entries: Vec<_> = data.split(|b| *b == b'\n').filter_map(entry).collect();
-    if let Some((_, id)) = entries.iter().find(|(n, _)| n == name) {
-        return Some(*id);
-    }
-    let number = std::str::from_utf8(name).ok()?.parse::<u32>().ok()?;
-    entries.iter().map(|e| e.1).find(|id| *id == number)
+/// The ID of an account or a group, by its name or by a number that one has.
+fn account(table: Table, name: &[u8]) -> Option<u32> {
+    let number = || std::str::from_utf8(name).ok()?.parse::<u32>().ok();
+    table.id_of(name).or_else(|| number().filter(|id| table.name_of(*id).is_some()))
 }
 fn safe() -> OpenOptions {
     let mut o = OpenOptions::new();

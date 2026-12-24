@@ -9,7 +9,7 @@ use super::{
     launch::{self, Env, Limits, Session, Start},
     log, parse, renew, root,
     session::{self, LoginDefs, Secret, Status},
-    value,
+    value, UNSUPPORTED,
 };
 use bu_accounts::{parse::PasswordAge, Account};
 use bu_opt::{Arg, Parsed, Spec};
@@ -112,6 +112,10 @@ fn main(name: &'static str, version: &str, argv: impl Iterator<Item = OsString>)
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
+    if cfg!(target_os = "macos") {
+        complain(name, &[UNSUPPORTED.as_bytes()]);
+        return ExitCode::FAILURE;
+    }
     let caller = Caller::new(name);
     caller.run(&parsed).unwrap_or_else(|status| status).into()
 }

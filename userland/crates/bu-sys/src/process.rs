@@ -120,6 +120,12 @@ pub fn setresgid(real: u32, effective: u32, saved: u32) -> Result<()> {
     Ok(())
 }
 
+/// Take the groups of an account, which are `groups`.
+#[cfg(target_os = "breenix")]
+pub fn take_account_groups(_name: &[u8], _gid: u32, groups: &[u32]) -> Result<()> {
+    setgroups(groups)
+}
+
 #[cfg(target_os = "breenix")]
 pub use crate::Usage;
 #[cfg(target_os = "breenix")]

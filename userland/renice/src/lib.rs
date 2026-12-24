@@ -1,19 +1,8 @@
 //! renice(1), getpriority(2).
 #![forbid(unsafe_code)]
 use bu_sys::process::{getpriority, setpriority, Scope};
-use std::{ffi::OsStr, io::Write, process::ExitCode};
-fn user_id(s: &OsStr) -> Option<u32> {
-    std::fs::read("/etc/passwd")
-        .ok()?
-        .split(|&b| b == b'\n')
-        .find_map(|row| {
-            let mut f = row.split(|&b| b == b':');
-            if f.next()? != s.as_encoded_bytes() {
-                return None;
-            }
-            std::str::from_utf8(f.nth(1)?).ok()?.parse().ok()
-        })
-}
+use bu_sys::accounts::Table;
+use std::{io::Write, process::ExitCode};
 // Other hosts weight CPU time by nice.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 const CPU_TIME: &str = "";
@@ -76,9 +65,10 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                 let id = arg
                     .to_str()
                     .and_then(|v| v.parse::<u32>().ok())
+                    .filter(|&id| id <= i32::MAX as u32)
                     .or_else(|| {
                         if matches!(scope, Scope::User) {
-                            user_id(&arg)
+                            Table::Users.id_of(arg.as_encoded_bytes())
                         } else {
                             None
                         }
@@ -88,7 +78,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                     Scope::Group => "process group ID",
                     Scope::User => "user ID",
                 };
-                let Some(id) = id.filter(|&id| id <= i32::MAX as u32) else {
+                let Some(id) = id else {
                     let what = match scope {
                         Scope::User => "unknown user ".into(),
                         _ => format!("bad {kind} value: "),

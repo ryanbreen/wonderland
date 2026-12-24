@@ -320,6 +320,31 @@ fn lookup_with_dns(
     }
     Ok(status)
 }
+/// The accounts or the groups of macOS, which keeps few of them in the file, as
+/// the file would have them: those that the keys ask for, or all.
+fn directory(db: &str, keys: &[&[u8]]) -> Vec<u8> {
+    use bu_sys::accounts::{self, Group, User};
+    let user = |user: User| {
+        let ids = format!(":*:{}:{}:", user.uid, user.gid);
+        [&user.name, ids.as_bytes(), &user.gecos, b":", &user.home, b":", &user.shell, b"\n"].concat()
+    };
+    let group = |group: Group| {
+        let id = format!(":*:{}:", group.gid);
+        [&group.name[..], id.as_bytes(), &group.members.join(&b','), b"\n"].concat()
+    };
+    let one = |key: &&[u8]| match (db, number(key)) {
+        ("passwd", None) => accounts::user(key).map(user),
+        ("passwd", Some(id)) => accounts::user_by_id(id).map(user),
+        (_, None) => accounts::group(key).map(group),
+        (_, Some(id)) => accounts::group_by_id(id).map(group),
+    };
+    match db {
+        _ if !keys.is_empty() => keys.iter().filter_map(one).collect::<Vec<_>>().concat(),
+        "passwd" => accounts::users().into_iter().map(user).collect::<Vec<_>>().concat(),
+        _ => accounts::groups().into_iter().map(group).collect::<Vec<_>>().concat(),
+    }
+}
+
 fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Result<u8> {
     let opts = bu_opt::getopt_native(
         &[
@@ -384,12 +409,12 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
         eprintln!("Enumeration not supported on ethers");
         return Ok(3);
     }
-    let data = if service.is_none_or(|s| s == b"files") {
-        std::fs::read(etc.join(db)).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
     let keys: Vec<_> = keys.iter().map(|s| s.as_bytes()).collect();
+    let data = match service {
+        None if cfg!(target_os = "macos") && matches!(db, "passwd" | "group") => directory(db, &keys),
+        None | Some(b"files") => std::fs::read(etc.join(db)).unwrap_or_default(),
+        Some(_) => Vec::new(),
+    };
     if db == "hosts" && !keys.is_empty() && service.is_none_or(|s| s == b"dns") {
         let resolver = bu_dns::Resolver::load(53);
         lookup_with_dns(db, &data, &keys, out, &resolver.servers)

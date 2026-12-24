@@ -28,6 +28,13 @@ pub fn real_uid() -> u32 {
     imp::real_uid()
 }
 
+/// The caller's supplementary groups in the kernel's order. On macOS the
+/// first is the effective group.
+#[cfg(target_os = "macos")]
+pub(crate) fn ordered_groups() -> Vec<u32> {
+    imp::groups()
+}
+
 /// The caller's supplementary groups, sorted, without repeats.
 pub fn groups() -> Vec<u32> {
     let mut list = imp::groups();

@@ -30,12 +30,24 @@ pub const BYTEORDER: u8 = 0x80;
 /// The flag letters, in the order the readers print them.
 const LETTERS: [(u8, u8); 5] = [(ASU, b'S'), (AFORK, b'F'), (ACOMPAT, b'C'), (ACORE, b'D'), (AXSIG, b'X')];
 
+/// The size of a record that macOS writes, which acct(5) there lays out: struct
+/// acct of sys/acct.h.
+pub const APPLE_RECORD: usize = 40;
+
+/// Whether a record is one of macOS's. Those have no version, and hold the
+/// second byte of the command's name in its place. Only macOS reads them, as
+/// the reference takes every file for its own system's.
+pub fn is_apple(record: &[u8]) -> bool {
+    cfg!(target_os = "macos") && record.get(1).is_some_and(|b| b & !BYTEORDER != 3)
+}
+
 /// One record, its comp_t fields expanded.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Record {
     pub flag: u8,
     pub version: u8,
-    pub tty: u16,
+    /// The terminal's major and minor numbers, both 0 for none.
+    pub tty: (u32, u32),
     pub exitcode: u32,
     pub uid: u32,
     pub gid: u32,
@@ -60,6 +72,19 @@ pub struct Record {
 /// comp_t: a 13-bit mantissa and a 3-bit base-8 exponent.
 pub fn comp_t(c: u16) -> u64 {
     u64::from(c & 0x1fff) << (u32::from(c >> 13) * 3)
+}
+
+/// The comp_t nearest to a number.
+fn packed(mut value: u64) -> u16 {
+    let mut exponent = 0;
+    while value > 0x1fff {
+        if exponent == 7 {
+            return u16::MAX;
+        }
+        value = (value + 4) >> 3;
+        exponent += 1;
+    }
+    exponent << 13 | value as u16
 }
 
 impl Record {
@@ -87,10 +112,11 @@ impl Record {
         };
         let comm = &raw[48..64];
         let end = comm.iter().position(|&b| b == 0).unwrap_or(comm.len());
+        let tty = u32::from(u16_at(2));
         Record {
             flag: raw[0],
             version: raw[1] & !BYTEORDER,
-            tty: u16_at(2),
+            tty: (tty >> 8, tty & 0xff),
             exitcode: u32_at(4),
             uid: u32_at(8),
             gid: u32_at(12),
@@ -109,6 +135,37 @@ impl Record {
             comm: comm[..end].to_vec(),
             raw: *raw,
         }
+    }
+
+    /// Decode a record of macOS, as the version 3 record that says the same. It
+    /// counts 64 ticks a second, and has no process IDs, exit status, or faults.
+    pub fn from_apple(a: &[u8; APPLE_RECORD]) -> Record {
+        let u16_at = |at: usize| u16::from_ne_bytes([a[at], a[at + 1]]);
+        let u32_at = |at: usize| u32::from_ne_bytes([a[at], a[at + 1], a[at + 2], a[at + 3]]);
+        let ticks = |at: usize| (comp_t(u16_at(at)) as f64 * AHZ / 64.0).round() as u64;
+        let end = a[..10].iter().position(|&b| b == 0).unwrap_or(10);
+        // dev_t is -1 for a process without a terminal.
+        let tty = match u32_at(32) {
+            u32::MAX => (0, 0),
+            tty => (tty >> 24, tty & 0xff_ffff),
+        };
+        let mut raw = [0; RECORD];
+        raw[0] = a[36];
+        raw[1] = 3 | if cfg!(target_endian = "big") { BYTEORDER } else { 0 };
+        if tty.0 < 0x100 && tty.1 < 0x100 {
+            raw[2..4].copy_from_slice(&((tty.0 << 8 | tty.1) as u16).to_ne_bytes());
+        }
+        raw[8..12].copy_from_slice(&u32_at(20).to_ne_bytes());
+        raw[12..16].copy_from_slice(&u32_at(24).to_ne_bytes());
+        raw[24..28].copy_from_slice(&u32_at(16).to_ne_bytes());
+        raw[28..32].copy_from_slice(&(ticks(14) as f32).to_ne_bytes());
+        for (at, value) in [(32, ticks(10)), (34, ticks(12)), (36, u16_at(28).into()), (38, comp_t(u16_at(30)))] {
+            raw[at..at + 2].copy_from_slice(&packed(value).to_ne_bytes());
+        }
+        raw[48..48 + end].copy_from_slice(&a[..end]);
+        let record = Self::parse(&raw);
+        // The numbers that version 3 has less room for are kept whole.
+        Self { tty, utime: ticks(10), stime: ticks(12), mem: u16_at(28).into(), io: comp_t(u16_at(30)), ..record }
     }
 
     /// The five flag columns, `SFCDX`, a space for each flag not set.
@@ -169,6 +226,10 @@ impl Record {
 /// Whole records from `data`; a trailing partial record is dropped and
 /// reported by the second value.
 pub fn records(data: &[u8]) -> (Vec<Record>, bool) {
+    if is_apple(data) {
+        let (chunks, rest) = data.as_chunks();
+        return (chunks.iter().map(Record::from_apple).collect(), !rest.is_empty());
+    }
     let chunks = data.chunks_exact(RECORD);
     let partial = !chunks.remainder().is_empty();
     let records = chunks
@@ -210,7 +271,7 @@ pub fn pad(bytes: &[u8], width: usize) -> Vec<u8> {
     out
 }
 
-/// Names terminals from the 16-bit ac_tty: `__` for none, `pts/N` for the
+/// Names terminals from ac_tty: `__` for none, `pts/N` for the
 /// pseudo-terminal majors, a /dev name when one has that number, and
 /// `[major,minor]` otherwise.
 pub struct Terminals {
@@ -233,11 +294,11 @@ impl Terminals {
         Self { devices: Some(Vec::new()) }
     }
 
-    pub fn name(&mut self, tty: u16) -> Vec<u8> {
-        if tty == 0 {
+    pub fn name(&mut self, tty: (u32, u32)) -> Vec<u8> {
+        if tty == (0, 0) {
             return b"__".to_vec();
         }
-        let (major, minor) = (u64::from(tty >> 8), u64::from(tty & 0xff));
+        let (major, minor) = (u64::from(tty.0), u64::from(tty.1));
         if (136..144).contains(&major) {
             return format!("pts/{}", (major - 136) * 256 + minor).into_bytes();
         }

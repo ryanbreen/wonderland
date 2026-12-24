@@ -11,6 +11,12 @@ pub fn chroot(path: &CStr) -> io::Result<()> {
 }
 
 pub fn setgroups(groups: &[u32]) -> io::Result<()> {
+    // The effective group of macOS is the first of the supplementary groups, so
+    // it goes in front of the list. Without it, this call would change it.
+    #[cfg(target_os = "macos")]
+    let own = crate::effective_gid();
+    #[cfg(target_os = "macos")]
+    let groups: &[u32] = &[&[own], &*groups.iter().copied().filter(|&id| id != own).collect::<Vec<_>>()].concat();
     extern "C" {
         // setgroups(2) uses size_t on Linux and int on the other hosts.
         #[cfg(target_os = "linux")]
@@ -28,6 +34,19 @@ pub fn setgroups(groups: &[u32]) -> io::Result<()> {
     // SAFETY: setgroups(2) only reads count IDs, the length of the live
     // slice. Std has only an unstable equivalent.
     checked(unsafe { setgroups(count, groups.as_ptr()) })
+}
+
+/// Take the groups of an account, which are `groups`. macOS looks them up by
+/// name and `gid`, because its kernel holds only 16 of them and has to know
+/// whose they are to find the others.
+pub fn take_account_groups(name: &[u8], gid: u32, groups: &[u32]) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    return apple::initgroups(name, gid).map(|()| debug_assert!(groups.contains(&gid)));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (name, gid);
+        setgroups(groups)
+    }
 }
 
 pub fn setuid(id: u32) -> io::Result<()> {
@@ -66,10 +85,80 @@ pub fn setresgid(real: u32, effective: u32, saved: u32) -> io::Result<()> {
     checked(unsafe { setresgid(real, effective, saved) })
 }
 #[cfg(target_os = "macos")]
-pub fn setresuid(_: u32, _: u32, _: u32) -> io::Result<()> {
-    super::unsupported()
-}
+pub use apple::{setresgid, setresuid};
+
+/// macOS has no call that sets the three IDs at once. Its setuid(2),
+/// seteuid(2), and setreuid(2), and the same three for groups, reach every
+/// combination that a command here asks for.
 #[cfg(target_os = "macos")]
-pub fn setresgid(_: u32, _: u32, _: u32) -> io::Result<()> {
-    super::unsupported()
+mod apple {
+    use super::checked;
+    use std::{ffi::CString, io};
+
+    extern "C" {
+        fn setuid(id: u32) -> i32;
+        fn setgid(id: u32) -> i32;
+        fn seteuid(id: u32) -> i32;
+        fn setegid(id: u32) -> i32;
+        fn setreuid(real: u32, effective: u32) -> i32;
+        fn setregid(real: u32, effective: u32) -> i32;
+        #[link_name = "initgroups"]
+        fn init_groups(name: *const i8, group: i32) -> i32;
+    }
+
+    struct Calls {
+        group: bool,
+        all: unsafe extern "C" fn(u32) -> i32,
+        effective: unsafe extern "C" fn(u32) -> i32,
+        both: unsafe extern "C" fn(u32, u32) -> i32,
+    }
+
+    impl Calls {
+        fn read(&self) -> io::Result<[u32; 3]> {
+            crate::privilege::ids(self.group)
+        }
+        fn set(&self, wanted: [u32; 3]) -> io::Result<()> {
+            let now = self.read()?;
+            let [real, effective, saved] = wanted;
+            if now == wanted {
+                return Ok(());
+            }
+            // SAFETY: the six calls take their IDs by value. Std cannot change
+            // the IDs of the running process.
+            unsafe {
+                if (now[0], now[2]) == (real, saved) {
+                    checked((self.effective)(effective))?;
+                } else if real == effective && effective == saved {
+                    checked((self.all)(real))?;
+                } else if effective == saved {
+                    checked((self.both)(real, effective))?;
+                } else if self.group || saved == 0 || effective == real {
+                    // The saved ID follows the effective one, which then moves.
+                    checked((self.both)(real, saved))?;
+                    checked((self.effective)(effective))?;
+                } else {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+            }
+            if self.read()? != wanted {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            Ok(())
+        }
+    }
+
+    pub fn setresuid(real: u32, effective: u32, saved: u32) -> io::Result<()> {
+        Calls { group: false, all: setuid, effective: seteuid, both: setreuid }.set([real, effective, saved])
+    }
+    pub fn setresgid(real: u32, effective: u32, saved: u32) -> io::Result<()> {
+        Calls { group: true, all: setgid, effective: setegid, both: setregid }.set([real, effective, saved])
+    }
+    /// Take every group of an account. The kernel holds 16, and asks the
+    /// directory service about the others.
+    pub fn initgroups(name: &[u8], group: u32) -> io::Result<()> {
+        let name = CString::new(name)?;
+        // SAFETY: initgroups(3) reads the terminated name, which outlives the
+        // call. The ID keeps its bits, as gid_t does in that signature.
+        checked(unsafe { init_groups(name.as_ptr().cast(), group as i32) })
+    }
 }
