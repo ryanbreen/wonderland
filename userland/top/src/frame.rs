@@ -1,5 +1,5 @@
 use super::{
-    fields::{Process, Row},
+    fields::{Process, Row, Shared},
     window, Options, Window,
 };
 use bu_proc::Proc;
@@ -206,8 +206,10 @@ impl History {
             } else {
                 continue;
             };
-            let process = Rc::new(Process::read(p, pid, &mut users));
+            let shared = Rc::new(Shared::read(p, pid));
             for stat in stats {
+                let tid = o.threads.then_some(stat.pid);
+                let process = Rc::new(Process::read(p, &shared, tid, &mut users));
                 let ticks = (stat.field(14).unwrap_or(0) + stat.field(15).unwrap_or(0)) as u64;
                 let key = (stat.pid, stat.field(22).unwrap_or(0));
                 // top(1) Irix mode: one busy CPU is 100%, even on SMP.
@@ -223,7 +225,7 @@ impl History {
                 let age = (uptime * 100.0 - key.1 as f64).max(0.);
                 rows.push(Row {
                     stat,
-                    process: process.clone(),
+                    process,
                     faults: [minor.saturating_sub(min), major.saturating_sub(maj)],
                     age,
                     ticks,

@@ -119,7 +119,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             }
             Err(e) => return Err(e),
         };
-        let ids = |key: &[u8]| {
+        let ids = |status: &bu_proc::Fields, key: &[u8]| {
             let mut nums = std::str::from_utf8(status.get(key)?)
                 .ok()?
                 .split_whitespace();
@@ -128,9 +128,9 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 nums.next()?.parse::<u32>().ok()?,
             ))
         };
-        let (Some((ruid, uid)), Some((rgid, gid))) = (ids(b"Uid"), ids(b"Gid")) else {
+        if ids(&status, b"Uid").is_none() || ids(&status, b"Gid").is_none() {
             continue;
-        };
+        }
         let pid = stat.pid;
         let process_name = stat.comm.clone();
         // Linux keeps the resident set of proc_pid_stat(5) in batches for each
@@ -139,7 +139,6 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             .get(b"VmRSS".as_slice())
             .and_then(|v| details::decimal(v))
             .and_then(|kb| i64::try_from(kb).ok());
-        statuses.insert(pid, status);
         let cmdline = proc.cmdline(pid).unwrap_or_default().join(&b' ');
         let mut tids = if opt.threads {
             match proc.tasks(pid) {
@@ -198,6 +197,15 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             if task && index == usize::from(opt.mixed) {
                 stat.comm.clone_from(&process_name);
             }
+            // Threads can have IDs of their own.
+            let own = task
+                .then(|| proc.thread(pid, tid).status(pid).ok())
+                .flatten();
+            let own = own.filter(|own| ids(own, b"Uid").is_some() && ids(own, b"Gid").is_some());
+            let own = own.unwrap_or_else(|| status.clone());
+            let (ruid, uid) = ids(&own, b"Uid").unwrap_or_default();
+            let (rgid, gid) = ids(&own, b"Gid").unwrap_or_default();
+            statuses.insert((pid, task.then_some(tid)), own);
             // PID filters refer to the thread group, even on a task row.
             stat.pid = pid;
             let f = |n| stat.field(n).unwrap_or_default() as i64;
@@ -298,19 +306,19 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
     let mut details = BTreeMap::new();
     for row in &mut rows {
         let pid = row.stat.pid;
-        row.details = details
+        let tid = row.task.then_some(row.tid);
+        let own = tid.map(|tid| proc.thread(pid, tid));
+        let shared = details
             .entry(pid)
-            .or_insert_with(|| {
-                Rc::new(Details::read(
-                    proc,
-                    pid,
-                    opt,
-                    &statuses[&pid],
-                    &users,
-                    &groups,
-                ))
-            })
-            .clone();
+            .or_insert_with(|| Details::shared(proc, pid, opt));
+        row.details = Rc::new(shared.clone().own(
+            own.as_ref().unwrap_or(proc),
+            pid,
+            opt,
+            &statuses[&(pid, tid)],
+            &users,
+            &groups,
+        ));
     }
     if !opt.quick.is_empty() {
         return Ok(rows);

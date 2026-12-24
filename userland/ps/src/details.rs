@@ -1,8 +1,8 @@
-//! Optional process-wide files. Read each requested file once per PID,
+//! Optional files of a process and its threads. Read what threads share once per PID,
 //! even for thread listings. An unreadable value is distinct from zero.
 use super::{BTreeMap, Options, Proc};
 use bu_proc::{Fields, Names};
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Details {
     pub numbers: BTreeMap<&'static str, i128>,
     pub text: BTreeMap<&'static str, Vec<u8>>,
@@ -82,7 +82,44 @@ fn control_groups(groups: &[Vec<u8>], text: &mut BTreeMap<&'static str, Vec<u8>>
 }
 
 impl Details {
-    pub fn read(
+    /// What all threads of a process share, to be read once for them.
+    pub fn shared(proc: &Proc, pid: u32, opt: &Options) -> Self {
+        let mut d = Self::default();
+        // proc_pid_environ(5), proc_pid_exe(5).
+        if opt.environment || opt.needs(&["environ"]) {
+            if let Ok(mut data) = proc.read(format!("{pid}/environ")) {
+                if data.last() == Some(&0) {
+                    data.pop();
+                }
+                for byte in &mut data {
+                    if *byte == 0 {
+                        *byte = b' '
+                    }
+                }
+                d.text.insert("environ", data);
+            }
+        }
+        if opt.needs(&["exe"]) {
+            if let Ok(path) = proc.read_link(format!("{pid}/exe")) {
+                d.text
+                    .insert("exe", path.into_os_string().into_encoded_bytes());
+            }
+        }
+        for (key, file) in [("oom", "oom_score"), ("oomadj", "oom_score_adj")] {
+            if opt.needs(&[key]) {
+                if let Some(n) = proc.integer(pid, file) {
+                    d.numbers.insert(key, n);
+                }
+            }
+        }
+        if opt.needs(&["size", "uss", "pss", "share"]) {
+            d.memory(proc, pid);
+        }
+        d
+    }
+    /// Add what `proc` has of its own for a process, or for one of its threads.
+    pub fn own(
+        mut self,
         proc: &Proc,
         pid: u32,
         opt: &Options,
@@ -90,7 +127,7 @@ impl Details {
         users: &Names,
         groups: &Names,
     ) -> Self {
-        let mut d = Self::default();
+        let d = &mut self;
         // proc_pid_status(5): real, effective, saved, filesystem.
         for (field, ids, map) in [
             ("Uid", [("suid", "suser"), ("fuid", "fuser")], users),
@@ -133,6 +170,7 @@ impl Details {
         }
         for (key, field) in [
             ("pending", "ShdPnd"),
+            ("own pending", "SigPnd"),
             ("blocked", "SigBlk"),
             ("caught", "SigCgt"),
             ("ignored", "SigIgn"),
@@ -145,26 +183,7 @@ impl Details {
                 d.numbers.insert(key, n.into());
             }
         }
-        // proc_pid_environ(5), proc_pid_exe(5), proc_pid_fd(5).
-        if opt.environment || opt.needs(&["environ"]) {
-            if let Ok(mut data) = proc.read(format!("{pid}/environ")) {
-                if data.last() == Some(&0) {
-                    data.pop();
-                }
-                for byte in &mut data {
-                    if *byte == 0 {
-                        *byte = b' '
-                    }
-                }
-                d.text.insert("environ", data);
-            }
-        }
-        if opt.needs(&["exe"]) {
-            if let Ok(path) = proc.read_link(format!("{pid}/exe")) {
-                d.text
-                    .insert("exe", path.into_os_string().into_encoded_bytes());
-            }
-        }
+        // proc_pid_fd(5).
         if opt.needs(&["fds"]) {
             if let Ok(entries) = proc.entries(format!("{pid}/fd")) {
                 let count = entries
@@ -194,13 +213,6 @@ impl Details {
                             d.numbers.insert(key, n.into());
                         }
                     }
-                }
-            }
-        }
-        for (key, file) in [("oom", "oom_score"), ("oomadj", "oom_score_adj")] {
-            if opt.needs(&[key]) {
-                if let Some(n) = proc.integer(pid, file) {
-                    d.numbers.insert(key, n);
                 }
             }
         }
@@ -242,10 +254,7 @@ impl Details {
                 control_groups(&groups, &mut d.text);
             }
         }
-        if opt.needs(&["size", "uss", "pss", "share"]) {
-            d.memory(proc, pid);
-        }
-        d
+        self
     }
     // proc_pid_maps(5) ranges are bytes. proc_pid_smaps(5) counters are KiB.
     fn memory(&mut self, proc: &Proc, pid: u32) {

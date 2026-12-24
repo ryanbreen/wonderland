@@ -494,19 +494,14 @@ impl Column {
             return vec![b'-'];
         }
         if let Some(signal) = self.signal() {
-            let mask = if r.task {
-                r.stat
-                    .field(match signal {
-                        "pending" => 31,
-                        "blocked" => 32,
-                        "ignored" => 33,
-                        _ => 34,
-                    })
-                    .map(|n| n as u64)
-            } else {
-                r.details.numbers.get(signal).map(|&n| n as u64)
+            let signal = match signal {
+                "pending" if r.task => "own pending",
+                signal => signal,
             };
-            let Some(bits) = mask else { return vec![b'-'] };
+            let Some(&bits) = r.details.numbers.get(signal) else {
+                return vec![b'-'];
+            };
+            let bits = bits as u64;
             if !opt.signames {
                 if self.width == 9 {
                     let high = if bits > u32::MAX.into() { "+" } else { "" };

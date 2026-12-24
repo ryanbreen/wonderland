@@ -263,7 +263,7 @@ impl Options {
             1 => ("Capabilities", Vec::new()),
             7 => (
                 "Control groups",
-                proc.and_then(|r| p.control_groups(r.pid).ok())
+                proc.and_then(|r| r.own(p).control_groups(r.pid).ok())
                     .unwrap_or_default(),
             ),
             _ => (
@@ -271,7 +271,7 @@ impl Options {
                 proc.map(|r| {
                     ["cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"]
                         .into_iter()
-                        .filter_map(|name| Some((name, p.namespace(r.pid, name)?)))
+                        .filter_map(|name| Some((name, r.own(p).namespace(r.pid, name)?)))
                         .map(|(name, id)| format!("{name}:[{id}]").into_bytes())
                         .collect()
                 })
