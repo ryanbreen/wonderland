@@ -7,6 +7,7 @@ mod candidates;
 mod capture;
 mod compile;
 mod dfa;
+mod needles;
 mod prefix;
 mod scanner;
 mod separator;
@@ -334,7 +335,7 @@ impl Regex {
                 return Ok(Some(vec![Some(span)]));
             }
             from = span.start;
-            if let Some(groups) = self.ask(|scanner, p| scanner.captures(p, text, span)) {
+            if let Some(groups) = self.ask(|scanner, p| scanner.captures(p, text, span, gnu)) {
                 return Ok(Some(groups));
             }
         }

@@ -65,11 +65,153 @@ struct Run<'a, W> {
     printed: bool,
 }
 
+/// Whether BLOCK has a NUL, and whether it has a byte outside ASCII.
+fn survey(block: &[u8]) -> (bool, bool) {
+    let (mut null, mut high) = (0, 0);
+    // Go over a part twice while it is at hand.
+    for part in block.chunks(4096) {
+        null = part.iter().fold(null, |any, &b| any | u8::from(b == 0));
+        high = part.iter().fold(high, |any, &b| any | b);
+    }
+    (null != 0, high >= 0x80)
+}
+
+/// Whether TEXT is UTF-8. Most of it is likely to be ASCII.
+fn valid(mut text: &[u8]) -> bool {
+    const PART: usize = 64;
+    while !text.is_empty() {
+        let high = |part: &[u8]| part.iter().fold(0, |any, &b| any | b) >= 0x80;
+        let plain = text.chunks_exact(PART).position(high);
+        text = &text[plain.map_or(text.len() - text.len() % PART, |n| n * PART)..];
+        let part = &text[..text.len().min(PART)];
+        let n = match std::str::from_utf8(part) {
+            Ok(_) => part.len(),
+            // The part can end inside a character. The next one starts with it.
+            Err(e) if e.error_len().is_none() && part.len() < text.len() => e.valid_up_to(),
+            Err(_) => return false,
+        };
+        text = &text[n..];
+    }
+    true
+}
+
+#[test]
+fn a_block_is_valid_as_a_string_is() {
+    for at in 0..200 {
+        for piece in [
+            "é".as_bytes(),
+            "€€".as_bytes(),
+            "😀".as_bytes(),
+            b"\xff",
+            b"\xe2\x82",
+            b"\xc3",
+        ] {
+            let mut text = vec![b'a'; at];
+            text.extend_from_slice(piece);
+            for tail in 0..70 {
+                assert_eq!(
+                    valid(&text),
+                    std::str::from_utf8(&text).is_ok(),
+                    "{at} {tail}"
+                );
+                text.push(b'b');
+            }
+        }
+    }
+}
+
+/// Print each match in BLOCK, which ends at LF, on a line of its own. NUMBER is
+/// the number of lines before. With CHECK, text that is not UTF-8 is left out.
+/// The result is the number of lines with a match.
+fn scan_matches(
+    re: &bu_regex::Union,
+    block: &[u8],
+    check: bool,
+    number: &mut usize,
+    printer: &mut Output<impl Write>,
+) -> io::Result<usize> {
+    let mut count = 0;
+    let mut pos = 0;
+    let mut counted = 0;
+    while let Some(range) = re.candidate(block, pos).map_err(io::Error::other)? {
+        pos = range.end + 1;
+        let line = &block[range.clone()];
+        let mut from = 0;
+        let mut hit = false;
+        while let Some(span) = re.find_at_bytes(line, from).map_err(io::Error::other)? {
+            if !hit && printer.opts.number {
+                *number += newlines(&block[counted..range.start]) + 1;
+                counted = pos;
+            }
+            hit = true;
+            // An empty match selects its line, but has nothing to print.
+            if span.is_empty() {
+                match search::advance(line, span.end) {
+                    Some(next) => from = next,
+                    None => break,
+                }
+                continue;
+            }
+            from = span.end;
+            if check && !valid(&line[span.clone()]) {
+                printer.suppressed = true;
+                break;
+            }
+            printer.line(*number, &line[span])?;
+            printer.out.write_all(b"\n")?;
+        }
+        count += usize::from(hit);
+    }
+    if printer.opts.number {
+        *number += newlines(&block[counted..]);
+    }
+    Ok(count)
+}
+
+/// Where the last COUNT lines of TEXT start, which is empty or ends at LF.
+fn step_back(text: &[u8], count: usize) -> usize {
+    let mut start = text.len();
+    for _ in 0..count {
+        if start == 0 {
+            break;
+        }
+        let line = &text[..start - 1];
+        start = line.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    }
+    start
+}
+
+fn newlines(part: &[u8]) -> usize {
+    // A sum of 255 at most in each byte lets many be added at a time.
+    let short = |part: &[u8]| {
+        part.iter()
+            .fold(0u8, |n, &b| n.wrapping_add(u8::from(b == b'\n')))
+    };
+    part.chunks(255).map(|part| usize::from(short(part))).sum()
+}
+
+/// Write whole LINES. With CHECK, leave out those that are not UTF-8.
+fn write_lines(lines: &[u8], check: bool, printer: &mut Output<impl Write>) -> io::Result<()> {
+    if !check || valid(lines) {
+        return printer.out.write_all(lines);
+    }
+    for line in lines.split_inclusive(|&b| b == b'\n') {
+        if valid(line) {
+            printer.out.write_all(line)?;
+        } else {
+            printer.suppressed = true;
+        }
+    }
+    Ok(())
+}
+
 /// Scan BLOCK, which ends at LF. A match selects its line, and inverted output
 /// can copy the whole gap between two. NUMBER is the number of lines before.
+/// With CHECK, lines that are not UTF-8 are left out.
 fn scan_lines(
     re: &bu_regex::Union,
     block: &[u8],
+    check: bool,
     number: &mut usize,
     printer: &mut Output<impl Write>,
 ) -> io::Result<usize> {
@@ -77,26 +219,39 @@ fn scan_lines(
     let plain = !o.number && !printer.show;
     let mut count = 0;
     let mut pos = 0;
-    let lines = |part: &[u8]| part.iter().filter(|&&b| b == b'\n').count();
+    // Lines side by side are written together.
+    let mut ready = 0..0;
     while pos < block.len() {
         let hit = re.line(block, pos).map_err(io::Error::other)?;
         let (start, end) = hit.map_or((block.len(), block.len()), |r| (r.start, r.end + 1));
         let selected = if o.invert { pos..start } else { start..end };
         if o.number && !o.invert {
-            *number += lines(&block[pos..start]);
+            *number += newlines(&block[pos..start]);
         }
         if !selected.is_empty() {
             if o.quiet || o.list.is_some() {
                 return Ok(1);
             }
             if o.count {
-                count += if o.invert { lines(&block[selected]) } else { 1 };
+                count += if o.invert {
+                    newlines(&block[selected])
+                } else {
+                    1
+                };
             } else if plain {
-                printer.out.write_all(&block[selected])?;
+                if selected.start != ready.end {
+                    write_lines(&block[std::mem::take(&mut ready)], check, printer)?;
+                    ready.start = selected.start;
+                }
+                ready.end = selected.end;
                 count += 1;
             } else {
                 for line in block[selected].split_inclusive(|&b| b == b'\n') {
                     *number += 1;
+                    if check && !valid(line) {
+                        printer.suppressed = true;
+                        continue;
+                    }
                     printer.line(*number, line)?;
                 }
                 count += 1;
@@ -107,6 +262,7 @@ fn scan_lines(
         }
         pos = end;
     }
+    write_lines(&block[ready], check, printer)?;
     Ok(count)
 }
 
@@ -272,7 +428,7 @@ impl<W: Write> Run<'_, W> {
             && !o.byte
             && !o.tab
             && !o.context
-            && !o.only
+            && !(o.only && o.invert)
             && !o.color
             && !o.flush
             && o.max.is_none()
@@ -281,7 +437,15 @@ impl<W: Write> Run<'_, W> {
         } else {
             None
         };
+        // Other output takes the lines one at a time, but only those near a
+        // match. NEAR is how many bytes of the buffer are left to take so.
+        let skip = self
+            .search
+            .lines()
+            .filter(|_| lines.is_none() && o.delim == b'\n' && !o.invert);
+        let mut near = 0;
         let mut fresh = false;
+        let mut ascii = false;
         'records: while count < limit || trailing > 0 {
             let mut bytes = Vec::new();
             let mut len = 0;
@@ -300,32 +464,56 @@ impl<W: Write> Run<'_, W> {
                 if inspected == 0 {
                     inspected = buf.len();
                     fresh = true;
-                    if detect && !binary && buf.contains(&0) {
-                        binary = true;
-                        if o.binary == Binary::Skip {
+                    if detect && !binary {
+                        let (null, high) = survey(buf);
+                        ascii = !high;
+                        binary = null;
+                        if binary && o.binary == Binary::Skip {
                             break 'records;
                         }
                     }
                 }
-                // Leave a partial record for the original assembler. A
-                // malformed block also needs its per-line binary handling.
+                // Leave a partial record for the original assembler.
                 if fresh && len == 0 && !binary {
                     fresh = false;
                     if let Some(re) = lines {
                         if let Some(last) = buf.iter().rposition(|&b| b == b'\n') {
                             let block = &buf[..=last];
-                            if !detect || std::str::from_utf8(block).is_ok() {
-                                let hits = scan_lines(re, block, &mut number, &mut printer)?;
-                                self.matched |= hits != 0;
-                                count += hits;
-                                if hits != 0 && (o.quiet || o.list.is_some()) {
-                                    break 'records;
-                                }
-                                input.consume(last + 1);
-                                inspected -= last + 1;
-                                continue 'records;
+                            let scan = if o.only && ordinary {
+                                scan_matches
+                            } else {
+                                scan_lines
+                            };
+                            let check = detect && !ascii;
+                            let hits = scan(re, block, check, &mut number, &mut printer)?;
+                            self.matched |= hits != 0;
+                            count += hits;
+                            if hits != 0 && (o.quiet || o.list.is_some()) {
+                                break 'records;
                             }
+                            input.consume(last + 1);
+                            inspected -= last + 1;
+                            continue 'records;
                         }
+                    }
+                }
+                if let Some(re) = skip.filter(|_| near == 0 && trailing == 0) {
+                    let last = buf.iter().rposition(|&b| b == b'\n');
+                    if let Some(last) = last.filter(|_| len == 0 && !binary) {
+                        let block = &buf[..=last];
+                        let line = re.line(block, 0).map_err(io::Error::other)?;
+                        let (start, end) =
+                            line.map_or((block.len(), block.len()), |r| (r.start, r.end + 1));
+                        let start = step_back(&block[..start], o.before);
+                        if start > 0 {
+                            number += newlines(&block[..start]);
+                            offset += start as u64;
+                            input.consume(start);
+                            inspected -= start;
+                            near = end - start;
+                            continue;
+                        }
+                        near = end;
                     }
                 }
                 // A sparse extent can contain millions of identical empty records.
@@ -347,6 +535,7 @@ impl<W: Write> Run<'_, W> {
                     break;
                 }
             }
+            near = near.saturating_sub(len);
             number += 1;
             let mut row = Row {
                 bytes,

@@ -365,13 +365,23 @@ fn slot(id: u16, unit: Unit) -> (usize, u32) {
     ((number as usize ^ usize::from(id) << 4) % OTHERS, number)
 }
 
+/// What some attempts to match say.
+enum Place {
+    Found(Option<Range<usize>>),
+    /// No match starts before here.
+    Unsure(usize),
+}
+
 /// Buffers for finding groups.
 #[derive(Default)]
 struct Walk {
     /// The ASCII characters that each instruction consumes.
     takes: Vec<u128>,
+    leads: Vec<Lead>,
     visited: Vec<u64>,
+    /// Instructions, and the places in the text where they are run.
     trail: Vec<(u32, u32)>,
+    starts: Vec<u32>,
     choices: Vec<(u32, u32, u32)>,
 }
 
@@ -394,6 +404,8 @@ pub(super) struct Scanner {
     any: Option<Automaton>,
     lines: Option<Automaton>,
     longest: Option<Automaton>,
+    /// The latest search made attempts, and there was no match.
+    barren: bool,
     walk: Walk,
 }
 
@@ -408,6 +420,7 @@ impl Scanner {
             any: None,
             lines: None,
             longest: None,
+            barren: false,
             walk: Walk::default(),
         })
     }
@@ -446,12 +459,17 @@ impl Scanner {
             let id = entry & !FLAGS;
             if entry & NOTED != 0 {
                 let state = &a.states[usize::from(id)];
-                if state.accept() {
-                    end = Some(pos);
-                }
                 if state.last() {
-                    return Some((end, pos));
+                    return Some((if state.accept() { Some(pos) } else { end }, pos));
                 }
+            }
+            // Many texts leave a state for itself.
+            let (row, stay) = (&a.rows[usize::from(id)], entry & !EARLY);
+            while text.get(pos).is_some_and(|&b| row[usize::from(b)] == stay) {
+                pos += 1;
+            }
+            if entry & NOTED != 0 && a.states[usize::from(id)].accept() {
+                end = Some(pos);
             }
             if pos == text.len() {
                 if a.states[usize::from(id)].accept_end {
@@ -476,11 +494,31 @@ impl Scanner {
         text: &[u8],
         from: usize,
     ) -> Option<Option<Range<usize>>> {
-        let a = ready(&mut self.longest, p, Starts::One);
-        match a.and_then(|a| Self::leftmost(a, p, text, from)) {
-            Some(found) => Some(found),
+        let mut from = from;
+        let mut a = ready(&mut self.longest, p, Starts::One);
+        // Attempts that fail are likely to go on failing. One pass tells
+        // whether any will not. After a text that had no match, it goes first.
+        if let Some(a) = a.as_deref_mut().filter(|_| !self.barren) {
+            match Self::leftmost(a, p, text, from, 2) {
+                Some(Place::Found(found)) => return Some(found),
+                Some(Place::Unsure(pos)) => {
+                    self.barren = true;
+                    from = pos;
+                }
+                None => {}
+            }
+        }
+        if self.barren {
+            let any = ready(&mut self.any, p, Starts::Every);
+            if let Some(None) = any.and_then(|any| any.end(p, text, from)) {
+                return Some(None);
+            }
+            self.barren = false;
+        }
+        match a.and_then(|a| Self::leftmost(a, p, text, from, usize::MAX)) {
+            Some(Place::Found(found)) => Some(found),
             // Another search costs less than the attempts did.
-            None => match self.is_match(p, text, from)? {
+            _ => match self.is_match(p, text, from)? {
                 true => None,
                 false => Some(None),
             },
@@ -491,27 +529,29 @@ impl Scanner {
         p: &Prog,
         text: &[u8],
         from: usize,
-    ) -> Option<Option<Range<usize>>> {
+        mut attempts: usize,
+    ) -> Option<Place> {
+        let found = |span| Some(Place::Found(span));
         let mut pos = from;
         let mut work = 0;
         let mut class = 0;
         if from == 0 {
             if let (Some(end), _) = Self::longest(a, p, text, 0, a.first)? {
-                return Some(Some(0..end));
+                return found(Some(0..end));
             }
             match text.units().next() {
                 Some(c) => {
                     pos = c.width();
                     class = a.class(p, c);
                 }
-                None => return Some(None),
+                None => return found(None),
             }
         } else if a.words {
             class = a.class_before(p, text, from);
         }
         if !a.words && a.states[usize::from(a.later[0] & !FLAGS)].last() {
             let empty = a.states[usize::from(a.later[0] & !FLAGS)].accept();
-            return Some(empty.then_some(pos..pos));
+            return found(empty.then_some(pos..pos));
         }
         loop {
             let mut id = a.later[class] & !FLAGS;
@@ -540,10 +580,10 @@ impl Scanner {
             }
             let (end, reached) = Self::longest(a, p, text, pos, a.later[class])?;
             if let Some(end) = end {
-                return Some(Some(pos..end));
+                return found(Some(pos..end));
             }
             if pos == text.len() {
-                return Some(None);
+                return found(None);
             }
             work += reached - pos;
             // The distance bounds what another search would cost.
@@ -553,111 +593,219 @@ impl Scanner {
             let unit = text[pos..].units().next()?;
             class = a.class(p, unit);
             pos += unit.width();
+            attempts -= 1;
+            if attempts == 0 {
+                return Some(Place::Unsure(pos));
+            }
         }
     }
 
-    /// The groups of the match at SPAN. None if there is more than one way
-    /// to match it, which takes a comparison.
+    /// The groups of the match at SPAN. With FIRST, they are those of the first
+    /// way to match it, where the first target of each branch goes first.
+    /// Without, the answer is None if there is more than one way, which takes a
+    /// comparison.
     pub(super) fn captures(
         &mut self,
         p: &Prog,
         text: &[u8],
         span: Range<usize>,
+        first: bool,
     ) -> Option<Captures> {
-        let count = p.insts.len();
-        let bits = (span.len() + 1) * count;
-        if bits > 1 << 16 {
-            return None;
-        }
         let walk = &mut self.walk;
         if walk.takes.is_empty() {
-            let mask = |&inst: &Inst| {
-                (0..128u8)
-                    .filter(|&b| p.takes(inst, Unit::Scalar(char::from(b))))
-                    .fold(0u128, |mask, b| mask | 1 << b)
-            };
-            walk.takes = p.insts.iter().map(mask).collect();
+            walk.takes = p.insts.iter().map(|&inst| ascii(p, inst)).collect();
+            walk.leads = leads(p, &walk.takes);
         }
-        walk.visited.clear();
-        walk.visited.resize(bits / 64 + 1, 0);
-        walk.trail.clear();
-        walk.choices.clear();
-        walk.choices.push((0, 0, 0));
+        walk.find(p, text, span, first)?;
+        let mut caps = vec![None; p.nsub + 1];
+        walk.starts.clear();
+        walk.starts.resize(p.nsub + 1, 0);
+        for &(pc, pos) in &walk.trail {
+            match p.insts[pc as usize] {
+                Inst::Clear(a, b) => caps[a as usize..b as usize].fill(None),
+                Inst::Save(k) if k % 2 == 0 => walk.starts[k as usize / 2] = pos,
+                Inst::Save(k) => {
+                    let start = walk.starts[k as usize / 2];
+                    caps[k as usize / 2] = Some(start as usize..pos as usize);
+                }
+                _ => {}
+            }
+        }
+        Some(caps)
+    }
+}
+
+/// The ASCII characters that INST consumes.
+fn ascii(p: &Prog, inst: Inst) -> u128 {
+    (0..128u8)
+        .filter(|&b| p.takes(inst, Unit::Scalar(char::from(b))))
+        .fold(0, |mask, b| mask | 1 << b)
+}
+
+/// What can come next at an instruction. A bit too many costs time alone.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Lead {
+    ascii: u128,
+    /// Characters outside ASCII.
+    other: bool,
+    /// The end of the match.
+    end: bool,
+}
+
+fn leads(p: &Prog, takes: &[u128]) -> Vec<Lead> {
+    let mut all = vec![Lead::default(); p.insts.len()];
+    // Only a loop has to be gone through again.
+    loop {
+        let mut settled = true;
+        for (pc, &inst) in p.insts.iter().enumerate().rev() {
+            let lead = match inst {
+                Inst::Split(a, b) => {
+                    let (a, b) = (all[a as usize], all[b as usize]);
+                    Lead {
+                        ascii: a.ascii | b.ascii,
+                        other: a.other | b.other,
+                        end: a.end | b.end,
+                    }
+                }
+                Inst::Jmp(a) => all[a as usize],
+                Inst::Clear(..) | Inst::Save(_) | Inst::Assert(_) => all[pc + 1],
+                Inst::Match => Lead {
+                    end: true,
+                    ..Default::default()
+                },
+                _ => Lead {
+                    ascii: takes[pc],
+                    other: !matches!(inst, Inst::Rune(Unit::Scalar(c)) if c.is_ascii() && !p.icase),
+                    end: false,
+                },
+            };
+            settled &= all[pc] == lead;
+            all[pc] = lead;
+        }
+        if settled {
+            return all;
+        }
+    }
+}
+
+impl Walk {
+    /// Whether the code at PC can go on with NEXT, or with the end.
+    #[inline]
+    fn can(&self, pc: u32, next: Option<u8>) -> bool {
+        let lead = &self.leads[pc as usize];
+        match next {
+            Some(b) if b < 128 => lead.ascii >> b & 1 != 0,
+            Some(_) => lead.other,
+            None => lead.end,
+        }
+    }
+
+    /// Leave a way to match SPAN in the trail: all of it, or with FIRST only
+    /// what it does to groups.
+    fn find(&mut self, p: &Prog, text: &[u8], span: Range<usize>, first: bool) -> Option<()> {
+        let count = p.insts.len();
+        let end = u32::try_from(span.end).ok()?;
+        self.trail.clear();
+        self.choices.clear();
+        self.choices.push((0, span.start as u32, 0));
+        // Until there is a choice, no place can be come to again but by a loop
+        // that takes nothing, and that has a choice to leave it.
+        let mut marks = false;
         let mut found: Option<Vec<(u32, u32)>> = None;
         let mut again = Vec::new();
-        while let Some((mut pc, mut at, depth)) = walk.choices.pop() {
-            walk.trail.truncate(depth as usize);
+        while let Some((mut pc, mut at, depth)) = self.choices.pop() {
+            self.trail.truncate(depth as usize);
             loop {
-                let bit = at as usize * count + pc as usize;
-                if walk.visited[bit / 64] >> (bit % 64) & 1 != 0 {
-                    again.push((pc, at));
-                    break;
+                let next = (at < end).then(|| text[at as usize]);
+                let inst = p.insts[pc as usize];
+                if !marks {
+                    if let Inst::Split(a, b) = inst {
+                        marks = self.can(a, next) && self.can(b, next);
+                    }
+                    if marks {
+                        let bits = (span.len() + 1) * count;
+                        if bits > 1 << 23 {
+                            return None;
+                        }
+                        self.visited.clear();
+                        self.visited.resize(bits / 64 + 1, 0);
+                    }
                 }
-                walk.visited[bit / 64] |= 1 << (bit % 64);
-                walk.trail.push((pc, at));
-                let pos = span.start + at as usize;
-                match p.insts[pc as usize] {
-                    Inst::Match => {
-                        if pos == span.end {
-                            if found.is_some() {
-                                return None;
-                            }
-                            found = Some(walk.trail.clone());
+                if marks {
+                    let bit = (at as usize - span.start) * count + pc as usize;
+                    if self.visited[bit / 64] >> (bit % 64) & 1 != 0 {
+                        if !first {
+                            again.push((pc, at));
                         }
                         break;
                     }
-                    Inst::Split(a, b) => {
-                        walk.choices.push((b, at, walk.trail.len() as u32));
-                        pc = a;
+                    self.visited[bit / 64] |= 1 << (bit % 64);
+                }
+                if !first {
+                    self.trail.push((pc, at));
+                }
+                match inst {
+                    Inst::Match => {
+                        if at == end {
+                            if first {
+                                return Some(());
+                            }
+                            if found.is_some() {
+                                return None;
+                            }
+                            found = Some(self.trail.clone());
+                        }
+                        break;
                     }
+                    Inst::Split(a, b) => match (self.can(a, next), self.can(b, next)) {
+                        (true, true) => {
+                            self.choices.push((b, at, self.trail.len() as u32));
+                            pc = a;
+                        }
+                        (true, false) => pc = a,
+                        (false, true) => pc = b,
+                        (false, false) => break,
+                    },
                     Inst::Jmp(a) => pc = a,
-                    Inst::Clear(..) | Inst::Save(_) => pc += 1,
+                    Inst::Clear(..) | Inst::Save(_) => {
+                        if first {
+                            self.trail.push((pc, at));
+                        }
+                        pc += 1;
+                    }
                     Inst::Assert(a) => {
-                        let cx = Context::at(text, pos, p.word_edges);
+                        let cx = Context::at(text, at as usize, p.word_edges);
                         if !cx.holds(a, p.newline, (true, true)) {
                             break;
                         }
                         pc += 1;
                     }
                     inst => {
-                        if pos == span.end {
-                            break;
-                        }
-                        let b = text[pos];
-                        if b < 128 {
-                            if walk.takes[pc as usize] >> b & 1 == 0 {
-                                break;
+                        match next {
+                            Some(b) if b < 128 => {
+                                if self.takes[pc as usize] >> b & 1 == 0 {
+                                    break;
+                                }
+                                at += 1;
                             }
-                            at += 1;
-                        } else {
-                            let unit = text[pos..].units().next()?;
-                            if !p.takes(inst, unit) {
-                                break;
+                            Some(_) => {
+                                let unit = text[at as usize..].units().next()?;
+                                if !p.takes(inst, unit) {
+                                    break;
+                                }
+                                at += unit.width() as u32;
                             }
-                            at += unit.width() as u32;
+                            None => break,
                         }
                         pc += 1;
                     }
                 }
             }
         }
-        let path = found?;
+        self.trail = found?;
         // Another way into a place on the path is another match.
-        if again.iter().any(|place| path.contains(place)) {
-            return None;
-        }
-        let mut caps = vec![None; p.nsub + 1];
-        let mut starts = vec![0; p.nsub + 1];
-        for (pc, at) in path {
-            let pos = span.start + at as usize;
-            match p.insts[pc as usize] {
-                Inst::Clear(a, b) => caps[a as usize..b as usize].fill(None),
-                Inst::Save(k) if k % 2 == 0 => starts[k as usize / 2] = pos,
-                Inst::Save(k) => caps[k as usize / 2] = Some(starts[k as usize / 2]..pos),
-                _ => {}
-            }
-        }
-        Some(caps)
+        let joined = again.iter().any(|place| self.trail.contains(place));
+        (!joined).then_some(())
     }
 }
 
@@ -689,6 +837,10 @@ fn a_scanner_agrees_with_the_regular_expression() {
         "(a+)(b+)$",
         "(^a|b)c",
         "(a|b)*c",
+        "(.*)b(.*)",
+        "((a?)|(b))*(ab|c)?",
+        "((a|b)*|c)+",
+        "(a*)+(b|ab)*",
         " +$",
         "(a?)(ab)?",
         "()a",
@@ -744,10 +896,13 @@ fn a_scanner_agrees_with_the_regular_expression() {
                     if let Some(span) = expected {
                         let expected =
                             capture::search(p, &text, from, false, (true, true)).unwrap();
-                        if let Some(caps) = scanner.captures(p, &text, span) {
+                        if let Some(caps) = scanner.captures(p, &text, span.clone(), false) {
                             assert_eq!(Some(caps), expected, "{pattern} {text:?} {from}");
                             settled[2] += 1;
                         }
+                        let expected = capture::search(p, &text, from, true, (true, true)).unwrap();
+                        let caps = scanner.captures(p, &text, span, true);
+                        assert_eq!(caps, expected, "{pattern} {text:?} {from}");
                     }
                     match text[from..].units().next() {
                         Some(c) => from += c.width(),
@@ -813,6 +968,9 @@ fn a_scan_of_lines_finds_the_first_that_matches() {
                 let piece = ["a", "b", "c", "é", "\n", " ", "\n", "a"][bits as usize & 7];
                 text.extend_from_slice(piece.as_bytes());
                 bits >>= 3;
+            }
+            if x >> 62 == 3 {
+                text.insert(text.len() / 2, 0xc3);
             }
             let mut from = 0;
             while from < text.len() {
