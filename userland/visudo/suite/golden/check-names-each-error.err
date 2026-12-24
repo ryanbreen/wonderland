@@ -1,4 +1,4 @@
-{prog}: policy:3:10: "timestamp_timeout" needs a number of minutes
+policy:3:10: "timestamp_timeout" needs a number of minutes
 policy:7:8: syntax error
 ua ALL ALL
        ^~~
@@ -8,11 +8,11 @@ ua ALL=ls
 policy:9:14: syntax error
 ua ALL=(root ALL
              ^~~
-{prog}: policy:10:8: the tag or digest INTERCEPT is not supported
-{prog}: policy:11:17: '=' in a command needs a backslash
-{prog}: policy:12:8: the tag or digest sha224 is not supported
-{prog}: policy:13:16: regular expressions are not supported
-{prog}: policy:14:1: netgroups are not supported
+policy:10:8: the tag or digest INTERCEPT is not supported
+policy:11:17: '=' in a command needs a backslash
+policy:12:8: the tag or digest sha224 is not supported
+policy:13:16: regular expressions are not supported
+policy:14:1: netgroups are not supported
 policy:15:14: unexpected line break in string
 "open ALL=ALL
              ^

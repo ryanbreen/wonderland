@@ -122,8 +122,12 @@ pub fn shown(name: &[u8], terminal: bool) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
+/// In the C locale, a curly quotation mark in a name is an escape too: marks()
+/// would take it for one of the message's own.
 fn nonprinting(unit: Unit) -> bool {
-    !unit.scalar().is_some_and(|c| Class::Print.matches(c))
+    !unit.scalar().is_some_and(|c| {
+        Class::Print.matches(c) && !(matches!(c, '\u{2018}' | '\u{2019}') && plain_marks())
+    })
 }
 
 fn escape(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -163,25 +167,17 @@ fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
     if apostrophe
         && !ansi
         && !text.units().any(nonprinting)
-        && !text
-            .iter()
-            .any(|b| b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b))
+        && !text.iter().enumerate().any(|(i, b)| {
+            // The two that start a comment or a home do so without quotes.
+            b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b) && (i > 0 || !b"#~".contains(b))
+        })
     {
         return [b"\"".as_slice(), text, b"\""].concat();
     }
     // Alternate single-quoted text and ANSI-C strings. Adjacent nonprinting
     // units share one dollar-quoted span, even across malformed sequences.
-    // GNU keeps an empty quoted prefix before a leading escape and
-    // before ordinary text with an apostrophe and a trailing escape.
+    // GNU keeps an empty quoted prefix before a leading escape.
     let mut out = vec![b'\''];
-    if ansi
-        && apostrophe
-        && !text.starts_with(b"'")
-        && !text.units().next().is_some_and(nonprinting)
-        && text.units().next_back().is_some_and(nonprinting)
-    {
-        out.extend_from_slice(b"''");
-    }
     let mut escaping = false;
     for (i, unit) in text.unit_indices() {
         let bytes = &text[i..i + unit.width()];
@@ -262,7 +258,7 @@ fn shell_nonprinting_boundaries() {
         (Shell, b"it's\xff", b"'it'\\''s\xff'"),
         (ShellAlways, b"it's\xff", b"'it'\\''s\xff'"),
         (ShellEscape, b"\xffb", br"''$'\377''b'"),
-        (ShellEscape, b"it's\xff", br"'''it'\''s'$'\377'"),
+        (ShellEscape, b"it's\xff", br"'it'\''s'$'\377'"),
         (ShellEscape, b"a\xff'b", br"'a'$'\377'\''b'"),
     ] {
         assert_eq!(style.quote_bytes(name), expected, "{style:?} {name:?}");

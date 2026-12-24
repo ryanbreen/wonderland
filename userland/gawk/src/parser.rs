@@ -2,7 +2,7 @@
 //! Infix binding powers follow the GNU Awk User's Guide, section 6.5.
 use super::{
     cli::{Config, Lint},
-    modules, raw, ByteSlice, ByteString, Unit,
+    modules, raw, value, ByteSlice, ByteString, Unit,
 };
 use std::{
     cell::RefCell,
@@ -960,6 +960,32 @@ impl<'a> Parser<'a> {
         let line = self.lines_at.partition_point(|&start| start <= at);
         Spot { line, at }
     }
+    /// The text of a constant that a case can name. Two cases are the same if
+    /// their texts are, and a number has at most six digits then.
+    fn constant(&self, e: &Expr) -> Option<Vec<u8>> {
+        let (sign, digits) = match e {
+            Expr::Str(s) => return Some(s.clone()),
+            Expr::Num(s) => (1., s),
+            Expr::Unary(op, e) => match (op.as_str(), &**e) {
+                ("-", Expr::Num(s)) => (-1., s),
+                ("+", Expr::Num(s)) => (1., s),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let n = sign * digits.parse::<f64>().ok()?;
+        if self.cfg.big || value::whole(n).is_some() {
+            let digits = digits.strip_suffix('.').unwrap_or(digits);
+            return Some(match value::whole(n) {
+                Some(n) => n.to_string().into_bytes(),
+                None if sign < 0. => format!("-{digits}").into_bytes(),
+                None => digits.as_bytes().to_vec(),
+            });
+        }
+        let mut text = Vec::new();
+        value::float(&mut text, n, b'g', 6);
+        Some(text)
+    }
     fn condition(&mut self) -> Parsed<Expr> {
         self.need("(")?;
         let e = self.expr()?;
@@ -1108,13 +1134,24 @@ impl<'a> Parser<'a> {
                 self.need("{")?;
                 self.separators();
                 let mut arms = Vec::new();
+                let (first, mut seen, mut twice) = (self.rest, HashSet::new(), None);
                 while !self.eat("}") {
                     let label = if self.eat("default") {
+                        if !seen.insert(None) {
+                            twice.get_or_insert("`default' detected in switch body".into());
+                        }
                         None
                     } else {
                         self.note("case")?;
                         self.need("case")?;
-                        Some(self.expr()?)
+                        let label = self.expr()?;
+                        if let Some(value) = self.constant(&label) {
+                            if !seen.insert(Some(value.clone())) {
+                                let value = value.as_slice().diagnostic();
+                                twice.get_or_insert(format!("case values in switch body: {value}"));
+                            }
+                        }
+                        Some(label)
                     };
                     self.need(":")?;
                     self.separators();
@@ -1129,6 +1166,11 @@ impl<'a> Parser<'a> {
                         arm.push(Stmt::Close(self.at()));
                     }
                     arms.push((label, arm));
+                }
+                if let Some(what) = twice {
+                    // The place is that of the first case.
+                    self.rest = first;
+                    return Err(format!("error: duplicate {what}"));
                 }
                 return Ok(Stmt::Switch(x, arms));
             }
