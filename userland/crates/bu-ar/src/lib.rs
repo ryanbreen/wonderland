@@ -250,7 +250,9 @@ pub fn touch_index(path: &Path, actual: bool) -> std::result::Result<(), Vec<u8>
     let stamp = || -> Result<()> {
         indexable(path)?;
         let read = |e| Error::file(path, e);
-        let mut file = File::open(path).map_err(read)?;
+        // What is checked is what is written, even if the name changes hands.
+        let file = OpenOptions::new().read(true).write(true).open(path);
+        let mut file = file.map_err(read)?;
         let mut header = [0; 68];
         let mut length = 0;
         while length < header.len() {
@@ -278,7 +280,6 @@ pub fn touch_index(path: &Path, actual: bool) -> std::result::Result<(), Vec<u8>
         } else {
             0
         };
-        let mut file = OpenOptions::new().write(true).open(path).map_err(read)?;
         file.seek(io::SeekFrom::Start(24)).map_err(read)?;
         write!(file, "{time:<12}").map_err(read)
     };
