@@ -50,3 +50,6 @@ charset-from-latin1	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 charset-c-ctype	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gettext	gettext-base 0.23.1-2
 charset-locale	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gettext	gettext-base 0.23.1-2
 charset-locale-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gettext	gettext-base 0.23.1-2
+charset-japanese	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gettext	gettext-base 0.23.1-2
+charset-japanese-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gettext	gettext-base 0.23.1-2
+charset-japanese-lacking	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gettext	gettext-base 0.23.1-2
