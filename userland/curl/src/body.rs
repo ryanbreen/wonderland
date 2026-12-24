@@ -201,7 +201,7 @@ fn files() {
         (body.after(70_000), &bytes[70_000..]),
     ] {
         let mut cursor = Cursor::new(body);
-        let mut out = Vec::new();
+        let mut out: Vec<u8> = Vec::new();
         while !cursor.over() {
             let piece = cursor.next().unwrap();
             let count = piece.len().min(40_000);
