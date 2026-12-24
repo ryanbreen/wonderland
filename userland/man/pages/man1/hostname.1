@@ -30,14 +30,15 @@ List aliases for the node name.
 Print the addresses obtained by looking up the name.
 .TP
 .B \-I, \-\-all\-ip\-addresses
-Request addresses from configured interfaces without a name lookup,
-excluding loopback interfaces and IPv6 link-local addresses.
-Currently unavailable (see LIMITS).
+Print the addresses of the configured interfaces without a name lookup,
+with a space after each one. Loopback interfaces and IPv6 link-local
+addresses are left out.
 .TP
 .B \-A, \-\-all\-fqdns
-Request a reverse lookup for each configured interface address.
-Skip addresses with no name. Different addresses may yield the same name.
-Currently unavailable (see LIMITS).
+Look up the name of each address that \-I prints, in /etc/hosts and then with
+one question to each configured DNS server, and print the names, with a space
+after each one. Addresses with no name are left out. Different addresses may
+give the same name, which is then printed for each.
 .TP
 .B \-F FILE, \-\-file=FILE
 Set the name from the first nonempty line after removing # comments.
@@ -57,9 +58,8 @@ Print usage.
 .SH LIMITS
 A new name may contain up to 64 bytes. Each dot-separated label must
 start and end with an ASCII letter or digit. Interior hyphens are allowed.
-Breenix does not yet expose the list of interface addresses.
-When \-I or \-A is the selected query, hostname reports this limitation
-on standard error and exits with status 1. The addresses returned by
-\-i can differ from the addresses assigned to interfaces.
+On Breenix, \-I lists IPv4 addresses only. The addresses returned by
+\-i can differ from the addresses assigned to interfaces. \-A waits up to
+5 seconds for each DNS server.
 .SH SEE ALSO
 uname(1), hosts(5)

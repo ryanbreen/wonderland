@@ -12,6 +12,7 @@ use std::{
     io::{self, BufRead, BufReader, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
+    time::Duration,
 };
 
 const HELP: &str = "Usage: hostname [OPTION]... [NAME]
@@ -27,9 +28,7 @@ Print the current node name, or change it as root.
   -V, --version       Print the release
   -h, --help          Show usage
   -I, --all-ip-addresses  List configured addresses without resolving names
-
-Unavailable:
-  -A, --all-fqdns         List names found by reverse lookup of interface addresses
+  -A, --all-fqdns         List the names that reverse lookups of those addresses give
 ";
 const OPTIONS: &[Spec] = &[
     Spec::new("short", Some('s'), Arg::Flag),
@@ -166,6 +165,12 @@ fn execute(
             .iter()
             .flat_map(|address| format!("{address} ").into_bytes())
             .collect(),
+        // An address without a name is left out.
+        "all-fqdns" => interface_addresses()?
+            .into_iter()
+            .filter_map(|address| bu_dns::name_of(address, Duration::from_secs(5)))
+            .flat_map(|name| [name, b" ".to_vec()].concat())
+            .collect(),
         _ => lookup::query(node, field)?,
     };
     // hostname 3.25 prints nothing, not an empty line, for a name with no
@@ -207,11 +212,6 @@ pub fn run_with_args(
             "verbose" => verbose = true,
             other => field = other,
         }
-    }
-    // In bcapture --linux with hostname 3.25, -Is selects short, and
-    // --all-fqdns -V prints the version. Check only the final query.
-    if field == "all-fqdns" {
-        return diag.error("-A needs network interface enumeration (K16)", 1);
     }
     let operand = parsed.operands.first().copied();
     if parsed.operands.len() > 1

@@ -104,7 +104,7 @@
       "argv": [
         "-A"
       ],
-      "source": "manual",
+      "source": "gnu",
       "env": {
         "BTEST_ROOT": "1"
       }

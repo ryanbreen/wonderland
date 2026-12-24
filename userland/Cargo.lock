@@ -3779,6 +3779,7 @@ name = "hostname"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-opt",
  "bu-sys",
  "libbreenix",
