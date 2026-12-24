@@ -15,6 +15,7 @@ mod volume;
 use super::header::{date, missing};
 use super::layout::*;
 use super::*;
+use crate::crc::inode_sum;
 use std::io::ErrorKind;
 use volume::{End, Volume};
 
@@ -287,6 +288,17 @@ const RESTRICT: usize = SPARSE
     | METADATA_SUMS
     | ORPHANS;
 
+/// Refuse a superblock with a feature that this check does not know.
+fn understood(sb: &[u8]) -> Result<()> {
+    let unknown = missing([COMPAT, INCOMPAT, RESTRICT], sb).join(", ");
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorKind::Unsupported,
+        format!("the filesystem has features that this check does not know: {unknown}"),
+    ))
+}
 /// Check a volume. `time` stands for now, and `tell` hears what is found and
 /// gives the answers.
 pub fn check(
@@ -305,13 +317,7 @@ pub fn check(
         Some(fault) => Error::new(ErrorKind::InvalidData, fault.0),
         None => e,
     })?;
-    let unknown = missing([COMPAT, INCOMPAT, RESTRICT], &disk.sb).join(", ");
-    if !unknown.is_empty() {
-        return Err(Error::new(
-            ErrorKind::Unsupported,
-            format!("the filesystem has features that this check does not know: {unknown}"),
-        ));
-    }
+    understood(&disk.sb)?;
     let mut volume = Volume::new(f, disk, mode, time, Box::new(tell))?;
     let mut end = volume.whole(force);
     let mut halted = end.as_ref().err().and_then(Halt::of);
@@ -518,6 +524,12 @@ impl<'a> Volume<'a> {
         let mut settle = |fixed| settled = Some(fixed && settled.unwrap_or(true));
         for g in 0..self.count() {
             let group = self.group(g);
+            if group.expected != Some(group.sum) {
+                if let Some(how) = self.misled(g)? {
+                    let text = format!("Group descriptor {g} is damaged, and {how}.");
+                    self.give_up(Problem::new(text).line().relocate())?;
+                }
+            }
             let Some(expected) = group.expected else {
                 if group.flags & (INODES_UNUSED | BLOCKS_UNUSED) != 0 {
                     let text =
@@ -531,14 +543,6 @@ impl<'a> Volume<'a> {
                 continue;
             };
             if expected != group.sum {
-                if self.misled(g)? {
-                    let text = format!(
-                        "Group descriptor {g} is damaged, and names other bitmaps or inodes than its copy."
-                    );
-                    self.leave(Problem::new(text).line().relocate())?;
-                    self.forget();
-                    return Err(Error::other(Halt::Stopped));
-                }
                 let fix = match answer {
                     Some(fix) => fix,
                     None => {
@@ -585,37 +589,69 @@ impl<'a> Volume<'a> {
         }
         Ok(settled)
     }
-    /// Whether the descriptor of a group leads to other places than its first
-    /// copy, which has the checksum that it should.
-    fn misled(&mut self, g: usize) -> Result<bool> {
+    /// What shows that the descriptor of a group, which has no checksum or a wrong
+    /// one, leads to the wrong places. Its copies tell, or else the checksums of
+    /// the inodes that lie there.
+    fn misled(&mut self, g: usize) -> Result<Option<&'static str>> {
+        if self.looks() {
+            return Ok(None);
+        }
         let each = self.disk.size / self.disk.desc;
-        let copy = (1..self.count()).find_map(|at| {
-            let copies = self.disk.copies(at);
-            let (first, count) = copies.descriptors?;
-            let copy = if copies.single {
-                at / each == g / each
-            } else {
-                g / each < count
-            };
-            copy.then(|| {
-                if copies.single {
-                    first
-                } else {
-                    first + g / each
-                }
-            })
-        });
-        let Some(at) = copy.filter(|&at| at < self.disk.blocks) else {
-            return Ok(false);
+        let (i, leader) = (g / each, g - g % each);
+        let single = self.disk.copies(leader).single;
+        let groups = if single {
+            leader + 1..(leader + each).min(self.count())
+        } else {
+            1..self.count()
         };
-        let block = self.block(at)?;
-        let bytes = &block[g % each * self.disk.desc..][..self.disk.desc];
-        let copy = self.disk.described(g, bytes);
+        let places = |group: &Group| (group.block_map, group.inode_map, group.table);
         let group = self.group(g);
-        Ok(!self.looks()
-            && copy.expected == Some(copy.sum)
-            && (copy.block_map, copy.inode_map, copy.table)
-                != (group.block_map, group.inode_map, group.table))
+        let mut other = false;
+        for at in groups {
+            let copies = self.disk.copies(at);
+            let first = copies.descriptors.filter(|_| copies.single == single);
+            let Some((first, _)) = first else {
+                continue;
+            };
+            let Ok(block) = self.block(if single { first } else { first + i }) else {
+                continue;
+            };
+            let bytes = &block[g % each * self.disk.desc..][..self.disk.desc];
+            let copy = self.disk.described(g, bytes);
+            // A copy can be damaged as well, or never have been written.
+            let sound = match copy.expected {
+                Some(sum) => sum == copy.sum,
+                None => {
+                    let ones = [copy.block_map, copy.inode_map];
+                    ones.iter().all(|&at| self.disk.places(g, at, 1))
+                        && self.disk.places(g, copy.table, self.disk.table)
+                }
+            };
+            if sound && places(&copy) == places(&group) {
+                return Ok(None);
+            }
+            other |= sound;
+        }
+        if other {
+            return Ok(Some("names other bitmaps or inodes than its copy"));
+        }
+        if !self.disk.has_sums() || !self.disk.places(g, group.table, self.disk.table) {
+            return Ok(None);
+        }
+        let table = self.run(group.table, self.disk.table)?;
+        let inodes = table.chunks_exact(self.disk.inode_bytes());
+        // The root is always there.
+        let mut used = usize::from(g == 0);
+        for (i, inode) in inodes.take(self.disk.ipg).enumerate() {
+            if inode.iter().all(|&b| b == 0) {
+                continue;
+            }
+            if inode_sum(self.disk.seed, g * self.disk.ipg + i + 1, inode) == stored_sum(inode) {
+                return Ok(None);
+            }
+            used += 1;
+        }
+        Ok((used > 0).then_some("no inode lies where it says"))
     }
     /// A time that is still to come was set by a clock that was wrong.
     fn times(&mut self) -> Result<()> {
@@ -698,6 +734,7 @@ impl<'a> Volume<'a> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::admin::files::Use;
     use crate::{Format, Medium};
 
     const TIME: usize = 1700000000;
@@ -733,24 +770,7 @@ pub(super) mod tests {
     /// A volume of 4 MiB with one file of two blocks, /file, inode 12. Gives
     /// the place of the inode and that of the type in the directory entry.
     pub(in crate::admin) fn volume(name: &str) -> (File, usize, usize) {
-        let path = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
-        let mut f = std::fs::OpenOptions::new()
-            .create_new(true)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .unwrap();
-        std::fs::remove_file(path).unwrap();
-        f.set_len(4 << 20).unwrap();
-        let options = Format {
-            blocks: 4096,
-            count: Some(128),
-            uuid: bu_uuid::Uuid([1; 16]),
-            time: TIME,
-            ..Format::default()
-        };
-        let plan = options.plan().unwrap();
-        plan.write(&mut f, Medium::Fresh).unwrap();
+        let mut f = image(name, Format::default());
         let sb = read(&mut f, 1024, 1024).unwrap();
         let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
         let root = long(&read(&mut f, table + word(&sb, 88) + 40, 4).unwrap(), 0) * 1024;
@@ -774,6 +794,29 @@ pub(super) mod tests {
         assert!(repair(&mut f).unwrap().repaired);
         assert!(!repair(&mut f).unwrap().repaired);
         (f, node, root + 44 + 7)
+    }
+
+    /// A new volume of 4 MiB.
+    fn image(name: &str, options: Format) -> File {
+        let path = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
+        let mut f = std::fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        f.set_len(4 << 20).unwrap();
+        let options = Format {
+            blocks: 4096,
+            count: Some(128),
+            uuid: bu_uuid::Uuid([1; 16]),
+            time: TIME,
+            ..options
+        };
+        let plan = options.plan().unwrap();
+        plan.write(&mut f, Medium::Fresh).unwrap();
+        f
     }
 
     #[test]
@@ -836,5 +879,60 @@ pub(super) mod tests {
         assert!(repair(&mut f).unwrap().modified);
         assert_eq!(read(&mut f, node + 4, 4).unwrap(), [0; 4]);
         assert!(!repair(&mut f).unwrap().repaired);
+    }
+
+    #[test]
+    fn a_file_whose_links_were_lost_keeps_its_data() {
+        let (mut f, node, _) = volume("links");
+        write(&mut f, node + 26, &[0; 2]).unwrap();
+        // Whoever only looks changes nothing, whatever the answers are.
+        let before = read(&mut f, 0, 4 << 20).unwrap();
+        let report = check(&mut f, true, Mode::Read, TIME, |_, _| Ok(true)).unwrap();
+        assert!(report.errors);
+        assert!(read(&mut f, 0, 4 << 20).unwrap() == before);
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(read(&mut f, node + 26, 2).unwrap(), [1, 0]);
+        assert_eq!(read(&mut f, 3000 * 1024, 2000).unwrap(), [b'x'; 2000]);
+        assert!(!repair(&mut f).unwrap().repaired);
+    }
+
+    #[test]
+    fn a_block_given_up_stays_after_the_numbers_begin_again() {
+        const AT: usize = 4000 * 1024;
+        let options = Format {
+            compat: JOURNAL,
+            journal: Some(1024),
+            ..Format::default()
+        };
+        let mut f = image("wrap", options);
+        assert!(!repair(&mut f).unwrap().repaired);
+        let disk = Disk::open(&mut f, How::default()).unwrap();
+        let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
+        let inode = read(&mut f, table + 7 * 128, 128).unwrap();
+        let runs = disk.map(&mut f, 8, &inode).unwrap();
+        let runs = runs.iter().filter(|run| matches!(run.place, Use::Data(_)));
+        let places: Vec<usize> = runs
+            .flat_map(|run| run.block..run.block + run.count)
+            .collect();
+        // Words of the journal, which begin with their highest byte.
+        let put = |f: &mut File, block, at, words: &[u32]| {
+            let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
+            write(f, places[block] * 1024 + at, &bytes).unwrap();
+        };
+        let magic = 0xc03b_3998;
+        for (kind, left) in [(5, b'n'), (9, b'l')] {
+            write(&mut f, 1024 + 96, &[2 | 4]).unwrap();
+            write(&mut f, AT, &[b'n'; 1024]).unwrap();
+            // The last number has an older copy of the block, and zero, which comes
+            // next, gives the block up, or is no such list.
+            put(&mut f, 0, 24, &[u32::MAX, 1]);
+            put(&mut f, 1, 0, &[magic, 1, u32::MAX, 4000, 8 | 2]);
+            put(&mut f, 2, 0, &[0x6c6c_6c6c; 256]);
+            put(&mut f, 3, 0, &[magic, 2, u32::MAX, 0]);
+            put(&mut f, 4, 0, &[magic, kind, 0, 20, 4000]);
+            put(&mut f, 5, 0, &[magic, 2, 0, 0]);
+            let _ = repair(&mut f);
+            assert_eq!(read(&mut f, AT, 1024).unwrap(), [left; 1024]);
+        }
     }
 }

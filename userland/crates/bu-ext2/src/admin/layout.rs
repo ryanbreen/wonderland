@@ -172,7 +172,12 @@ pub(super) struct Copies {
 
 impl Disk {
     pub(super) fn open(f: &mut File, how: How) -> Result<Self> {
-        let sb = read(f, 1024, 1024)?;
+        let mut disk = Self::of(read(f, 1024, 1024)?, how)?;
+        disk.held = held(f, disk.size, disk.blocks)?;
+        Ok(disk)
+    }
+    /// What a superblock says, before anything is known of the device.
+    pub(super) fn of(sb: Vec<u8>, how: How) -> Result<Self> {
         if word(&sb, 56) != 0xef53 {
             return Err(MAGIC.into());
         }
@@ -214,7 +219,6 @@ impl Disk {
             sb,
         };
         disk.measure(journal)?;
-        disk.held = held(f, disk.size, disk.blocks)?;
         Ok(disk)
     }
     /// Work out the size of everything, and refuse what cannot be true.

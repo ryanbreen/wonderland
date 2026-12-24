@@ -183,7 +183,7 @@ impl Volume<'_> {
             let copies = self.disk.copies(g);
             let (first, count) = copies.descriptors.unwrap_or_default();
             let span = self.disk.span(g);
-            let mut twice = Vec::new();
+            let mut twice = None;
             for (at, count) in [
                 (
                     copies.superblock.unwrap_or(span.start),
@@ -197,9 +197,11 @@ impl Volume<'_> {
                 if at + count > self.disk.blocks {
                     return Err(CORRUPT.into());
                 }
-                self.blocks.claim(at, count, |b| twice.push(b));
+                self.blocks.claim(at, count, |run| {
+                    twice.get_or_insert(run.start);
+                });
             }
-            if let Some(b) = twice.first() {
+            if let Some(b) = twice {
                 let text = format!(
                     "Group {g}'s bitmaps or inodes lie at block {b}, which the filesystem needs for something else."
                 );
@@ -277,11 +279,9 @@ impl Volume<'_> {
             return self.bad_blocks(inode);
         }
         if n == 2 && (mode(inode) >> 12 != 4 || word(inode, 26) == 0) {
-            self.hide(
-                Problem::new("Root inode is not a directory.")
-                    .clear()
-                    .stop(),
-            )?;
+            // It is the first sign that the inodes of its group lie elsewhere.
+            let problem = Problem::new("Root inode is not a directory.");
+            self.give_up(problem.clear().stop())?;
             return Ok(word(inode, 26) != 0);
         }
         if n < first && n != 2 && !(n == 7 && self.disk.compat() & RESIZE != 0) {
@@ -294,7 +294,7 @@ impl Volume<'_> {
                     return Ok(true);
                 } else if n != 7 {
                     return Err(Error::other(format!(
-                        "inode {n} is kept for a purpose of its own, and has blocks; nothing was changed"
+                        "inode {n} is kept for a purpose of its own, and has blocks; the check ends here"
                     )));
                 }
             }
@@ -304,6 +304,11 @@ impl Volume<'_> {
         }
         if word(inode, 26) == 0 && n >= first {
             if mode(inode) != 0 && long(inode, 20) == 0 {
+                if self.is_named(n)? {
+                    // Only the count of links is wrong, and that is set right with
+                    // the others.
+                    return Ok(true);
+                }
                 let text = format!("Deleted inode {n} has zero dtime.");
                 if self.ask(Problem::new(text))? {
                     put32(inode, 20, self.time);
@@ -362,6 +367,16 @@ impl Volume<'_> {
         }
         Ok(true)
     }
+    /// Whether an inode without links or a time of deletion is a file all the
+    /// same: its bitmap says that it is in use, and a directory names it, or one
+    /// that could cannot be read.
+    fn is_named(&mut self, n: usize) -> Result<bool> {
+        if !self.marked(n)? {
+            return Ok(false);
+        }
+        let named = self.names()?;
+        Ok(named[n] != 0 || named[0] != 0)
+    }
     /// The first inode holds the blocks that are damaged on the device.
     fn bad_blocks(&mut self, inode: &[u8]) -> Result<bool> {
         if mode(inode) != 0 || word(inode, 26) != 0 || has_extents(inode) {
@@ -373,12 +388,14 @@ impl Volume<'_> {
             return Ok(false);
         }
         for run in self.disk.map(self.f, 1, inode)? {
-            let mut twice = Vec::new();
-            self.blocks.claim(run.block, run.count, |b| twice.push(b));
+            let mut twice = None;
+            self.blocks.claim(run.block, run.count, |run| {
+                twice.get_or_insert(run.start);
+            });
             if matches!(run.place, super::super::files::Use::Data(_)) {
                 self.census.bad += run.count;
             }
-            if let Some(b) = twice.first() {
+            if let Some(b) = twice {
                 let text = format!("Block {b} is damaged, and the filesystem needs it.");
                 self.hide(Problem::new(text).line().relocate())?;
             }
@@ -696,19 +713,22 @@ impl Volume<'_> {
         if self.disk.incompat() & FILETYPE == 0 {
             return Ok(!matches!(kind, 3..=6));
         }
-        if self.named.is_none() {
-            let named = self.names()?;
-            self.named = Some(named);
-        }
-        let said = self.named.as_ref().map_or(0, |named| named[n]);
+        let said = self.names()?[n];
         Ok(match kind {
             3..=6 => said == 1 << kind,
             7 => said & !(1 << 7 | 1) == 0,
             _ => said & 1 << 7 == 0,
         })
     }
-    /// Which types the entries of all directories give each inode.
-    fn names(&mut self) -> Result<Vec<u8>> {
+    /// Which types the entries of all directories give each inode. That of inode 0
+    /// says whether a directory could not be read.
+    fn names(&mut self) -> Result<&[u8]> {
+        if self.named.is_none() {
+            self.named = Some(self.read_names()?);
+        }
+        Ok(self.named.as_deref().unwrap_or_default())
+    }
+    fn read_names(&mut self) -> Result<Vec<u8>> {
         let mut named = vec![0; self.inodes() + 1];
         let bytes = self.disk.inode_bytes();
         for g in 0..self.count() {
@@ -725,6 +745,7 @@ impl Volume<'_> {
                 let mut entries = Vec::new();
                 // What cannot be read names nothing.
                 let Ok(runs) = self.disk.map(self.f, n, inode) else {
+                    named[0] = 1;
                     continue;
                 };
                 for run in runs {
@@ -733,10 +754,12 @@ impl Volume<'_> {
                     }
                     for b in run.block..run.block + run.count {
                         let block = self.block(b)?;
-                        let _ = self.disk.listed(&block, false, &mut entries);
+                        if self.disk.listed(&block, false, &mut entries).is_err() {
+                            named[0] = 1;
+                        }
                     }
                 }
-                for entry in entries {
+                for entry in entries.iter().filter(|entry| entry.inode != 0) {
                     if let Some(kinds) = named.get_mut(entry.inode) {
                         *kinds |= 1 << (entry.kind & 7);
                     }
@@ -795,8 +818,8 @@ impl Volume<'_> {
     /// Note blocks that an inode uses, unless they cannot be its own.
     fn claim(&mut self, block: usize, count: usize) {
         let twice = &mut self.twice;
-        self.blocks.claim(block, count, |b| {
-            twice.insert(b);
+        self.blocks.claim(block, count, |run| {
+            twice.claim(run.start, run.len(), |_| {})
         });
     }
     fn exists(&self, block: usize, count: usize) -> bool {
@@ -851,7 +874,7 @@ impl Volume<'_> {
             return Ok(());
         }
         // A block of pointers that something else uses too could lead back here.
-        if self.twice.contains(&block) && !(n == 7 && depth == 1) {
+        if self.twice.has(block) && !(n == 7 && depth == 1) {
             walk.broken = true;
             self.tally.hidden = true;
             return Ok(());
@@ -876,12 +899,29 @@ impl Volume<'_> {
                 node: n,
                 index,
                 block: 0,
+                count: 1,
             }));
-            self.pages.extend((0..count).map(|i| Page {
-                node: n,
-                index: first + i,
-                block: block + i,
-            }));
+            let alone = if first == 0 { 1 } else { count };
+            for (at, count) in [(0, alone), (alone, count - alone)] {
+                let (index, block) = (first + at, block + at);
+                match self.pages.last_mut() {
+                    _ if count == 0 => {}
+                    Some(last)
+                        if last.node == n
+                            && last.index > 0
+                            && last.index + last.count == index
+                            && last.block + last.count == block =>
+                    {
+                        last.count += count;
+                    }
+                    _ => self.pages.push(Page {
+                        node: n,
+                        index,
+                        block,
+                        count,
+                    }),
+                }
+            }
         }
     }
     fn extent_blocks(&mut self, n: usize, inode: &[u8], walk: &mut Walk) -> Result<()> {
@@ -983,7 +1023,11 @@ impl Volume<'_> {
             Some(format!(
                 "Inode {n} has zero length extent\n\t(invalid logical block {first}, physical block {block})"
             ))
-        } else if !self.exists(block, count) || first + count > 0xffff_ffff {
+        } else if !self.exists(block, count)
+            || first + count > 0xffff_ffff
+            // A file with more blocks than there are leads to some again and again.
+            || walk.count + count > self.disk.blocks
+        {
             Some(format!(
                 "Inode {n} has an invalid extent\n\t(logical block {first}, invalid physical block {block}, len {count})"
             ))
@@ -1111,22 +1155,24 @@ impl Volume<'_> {
     }
     /// List the inodes that use blocks which something else uses too.
     fn claimed_twice(&mut self) -> Result<()> {
-        if self.twice.is_empty() {
+        let blocks = self.twice.len();
+        if blocks == 0 {
             return Ok(());
         }
         self.multiply_claimed()?;
-        let blocks = self.twice.len();
-        let text = format!("{blocks} block(s) are claimed by more than one inode.");
-        // A repair of one could damage the other.
-        self.hide(Problem::new(text).line().clone_blocks().stop())?;
         let own = (0..self.count()).any(|g| {
             let mut ranges = self.own(g).into_iter();
-            ranges.any(|range| self.twice.range(range).next().is_some())
+            ranges.any(|range| !self.twice.within(range).is_empty())
         });
         if own && !self.looks() {
             // A group that names the wrong place would have a file overwritten.
-            self.say("The filesystem itself needs some of them, so nothing is changed.")?;
             self.forget();
+        }
+        let text = format!("{blocks} block(s) are claimed by more than one inode.");
+        // A repair of one could damage the other.
+        self.hide(Problem::new(text).line().clone_blocks().stop())?;
+        if own && !self.looks() {
+            self.say("The filesystem itself needs some of them, so nothing is changed.")?;
         }
         Ok(())
     }
@@ -1143,31 +1189,29 @@ impl Volume<'_> {
                     continue;
                 }
                 let inode = self.inode(n)?;
-                let mut own: Vec<usize> = Vec::new();
                 let at = attribute_block(&inode);
-                if self.twice.contains(&at) {
-                    own.push(at);
-                }
-                for run in self.disk.map(self.f, n, &inode).unwrap_or_default() {
-                    let shared = self.twice.range(run.block..run.block + run.count);
-                    own.extend(shared);
+                let runs = self.disk.map(self.f, n, &inode).unwrap_or_default();
+                let used = runs.iter().map(|run| run.block..run.block + run.count);
+                let mut own: Vec<std::ops::Range<usize>> = Vec::new();
+                for range in std::iter::once(at..at + 1).chain(used) {
+                    for shared in self.twice.within(range) {
+                        match own.last_mut() {
+                            Some(last) if last.end == shared.start => last.end = shared.end,
+                            _ => own.push(shared),
+                        }
+                    }
                 }
                 if own.is_empty() {
                     continue;
                 }
                 let mut text = format!("Multiply-claimed block(s) in inode {n}:");
-                let mut i = 0;
-                while i < own.len() {
-                    let start = i;
-                    while i + 1 < own.len() && own[i + 1] == own[i] + 1 {
-                        i += 1;
-                    }
-                    text += &match i - start {
-                        0 => format!(" {}", own[i]),
-                        1 => format!(" {} {}", own[start], own[i]),
-                        _ => format!(" {}--{}", own[start], own[i]),
+                for run in own {
+                    let last = run.end - 1;
+                    text += &match run.len() {
+                        1 => format!(" {last}"),
+                        2 => format!(" {} {last}", run.start),
+                        _ => format!(" {}--{last}", run.start),
                     };
-                    i += 1;
                 }
                 self.say(&text)?;
             }

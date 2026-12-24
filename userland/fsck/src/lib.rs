@@ -168,14 +168,18 @@ fn checked(kind: &OsStr) -> bool {
         b"minix" | b"ext2" | b"ext3" | b"ext4" | b"vfat" | b"fat"
     )
 }
-/// What the checker of MINIX, which is built in, calls these options.
-fn minix(words: &[OsString]) -> Vec<OsString> {
-    let mut own = Vec::new();
+/// What the checker of MINIX, which is built in, calls these options. It has none
+/// that says to change nothing, so there is no answer when that is asked for with
+/// its opposite.
+fn minix(words: &[OsString]) -> Option<Vec<OsString>> {
+    let (mut own, mut read, mut repair) = (Vec::new(), false, false);
     for word in words {
         match word.as_bytes() {
             [b'-', letters @ ..] if letters.iter().all(|c| b"afnpy".contains(c)) => {
+                read |= letters.contains(&b'n');
                 if letters.iter().any(|c| b"apy".contains(c)) {
                     own.push("-a".into());
+                    repair = true;
                 }
                 if letters.contains(&b'f') {
                     own.push("-f".into());
@@ -184,16 +188,9 @@ fn minix(words: &[OsString]) -> Vec<OsString> {
             _ => own.push(word.clone()),
         }
     }
-    own
+    (!read || !repair).then_some(own)
 }
 fn run(asked: Asked, out: &mut impl Write) -> io::Result<u8> {
-    let letter = |c| {
-        let has = |w: &OsString| w.as_bytes().starts_with(b"-") && w.as_bytes().contains(&c);
-        asked.words.iter().any(has)
-    };
-    if letter(b'n') && (letter(b'y') || letter(b'a') || letter(b'p')) {
-        return Ok(16);
-    }
     let types = asked.types.as_deref();
     let all = asked.all || asked.images.is_empty();
     if all && !asked.images.is_empty() {
@@ -318,8 +315,11 @@ fn run(asked: Asked, out: &mut impl Write) -> io::Result<u8> {
         let end = path.as_bytes().starts_with(b"-").then(|| "--".into());
         let last = end.into_iter().chain([path]);
         if kind == "minix" {
-            let args = std::iter::once(tool).chain(minix(&words)).chain(last);
-            status |= fsck_minix::execute(args);
+            let Some(words) = minix(&words) else {
+                status |= 16;
+                continue;
+            };
+            status |= fsck_minix::execute(std::iter::once(tool).chain(words).chain(last));
         } else {
             status |= Command::new(tool)
                 .args(words)
@@ -351,4 +351,12 @@ fn the_words_of_the_checker_are_told_from_our_own() {
     // A file has no need of a slash.
     assert_eq!(read("-fy disk"), got("-fy", "disk"));
     assert_eq!(read("-C disk").1, "disk");
+}
+#[test]
+fn only_the_built_in_checker_has_its_options_read() {
+    let read = |line: &str| minix(&line.split(' ').map(OsString::from).collect::<Vec<_>>());
+    assert_eq!(read("-fy"), Some(vec!["-a".into(), "-f".into()]));
+    assert_eq!(read("-n -l"), Some(vec!["-l".into()]));
+    assert_eq!(read("--variant=standard").unwrap().len(), 1);
+    assert!(read("-n -y").is_none() && read("-fna").is_none());
 }

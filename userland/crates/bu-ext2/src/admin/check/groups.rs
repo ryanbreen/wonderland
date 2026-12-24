@@ -201,9 +201,13 @@ impl Volume<'_> {
         };
         for g in groups {
             let group = self.group(g);
-            own.push(group.block_map..group.block_map + 1);
-            own.push(group.inode_map..group.inode_map + 1);
-            own.push(group.table..group.table + self.disk.table);
+            for (first, count) in [
+                (group.block_map, 1),
+                (group.inode_map, 1),
+                (group.table, self.disk.table),
+            ] {
+                own.push(first..first.saturating_add(count));
+            }
         }
         own
     }
@@ -243,15 +247,13 @@ impl Volume<'_> {
         put32(&mut self.disk.sb, 16, free);
         Ok(())
     }
-    /// Take an inode that a repair removed out of the bitmap and the counts. A
-    /// bitmap that is damaged is compared as a whole later.
-    pub fn free_now(&mut self, n: usize) -> Result<()> {
-        if self.free_inode(n, false)? {
-            let free = long(&self.disk.sb, 16) + 1;
-            put32(&mut self.disk.sb, 16, free);
-        }
-        Ok(())
+    /// Whether the bitmap says that an inode is in use.
+    pub fn marked(&mut self, n: usize) -> Result<bool> {
+        let map = self.stored((n - 1) / self.disk.ipg, Of::Inodes)?.map;
+        Ok(bit(&map, (n - 1) % self.disk.ipg))
     }
+    /// Take an inode that a repair removed out of the bitmap and the counts,
+    /// unless the bitmap is damaged.
     pub fn free_inode(&mut self, n: usize, directory: bool) -> Result<bool> {
         let (g, i) = ((n - 1) / self.disk.ipg, (n - 1) % self.disk.ipg);
         let mut stored = self.stored(g, Of::Inodes)?;

@@ -7,6 +7,7 @@ use super::super::*;
 use super::maps::{HOLLOW, KIND, USED};
 use super::volume::{Folder, Volume};
 use super::{Halt, Problem};
+use std::collections::BTreeSet;
 
 /// A directory with more links than this says that it has one.
 const MOST_LINKS: usize = 65000;
@@ -86,7 +87,7 @@ impl Volume<'_> {
     }
     /// Give a directory that cannot be reached from the root a name.
     fn connect_folder(&mut self, i: usize) -> Result<()> {
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         let mut at = i;
         while !self.reached[at] {
             self.reached[at] = true;
@@ -160,7 +161,24 @@ impl Volume<'_> {
             },
         };
         let kind = self.nodes.state(n) & KIND;
-        if !self.add_entry(lost, format!("#{n}").as_bytes(), n, kind)? {
+        // The original gives a second file the same name when one is taken.
+        if self.given.is_none() {
+            let mut names = BTreeSet::new();
+            self.scan(lost, |entry| {
+                names.insert(entry.name.clone());
+                None::<()>
+            });
+            self.given = Some(names);
+        }
+        let given = self.given.get_or_insert_default();
+        let mut name = format!("#{n}").into_bytes();
+        for i in 0.. {
+            if given.insert(name.clone()) {
+                break;
+            }
+            name = format!("#{n}~{i}").into_bytes();
+        }
+        if !self.add_entry(lost, &name, n, kind, None)? {
             self.leave(
                 Problem::new("There is no room in /lost+found.")
                     .line()
@@ -182,8 +200,16 @@ impl Volume<'_> {
         }
         Ok(blocks)
     }
-    /// Add an entry to a directory, which can grow by a block for it.
-    fn add_entry(&mut self, dir: usize, name: &[u8], n: usize, kind: u8) -> Result<bool> {
+    /// Add an entry to a directory, which can grow by a block for it, but not by
+    /// one that is promised to something else.
+    fn add_entry(
+        &mut self,
+        dir: usize,
+        name: &[u8],
+        n: usize,
+        kind: u8,
+        promised: Option<usize>,
+    ) -> Result<bool> {
         let mut inode = self.inode(dir)?;
         let flags = long(&inode, 32);
         if flags & 0x1000 != 0 {
@@ -234,24 +260,47 @@ impl Volume<'_> {
         if tail > 0 {
             put32(&mut b, end + 4, 0xde00_000c);
         }
-        let Some(at) = self.grow(dir)? else {
+        let Some(at) = self.grow(dir, promised)? else {
             return Ok(false);
         };
         self.stage_page(at, b, seed);
         Ok(true)
     }
+    /// Take a name out of a directory.
+    fn unname(&mut self, dir: usize, name: &[u8]) -> Result<()> {
+        let inode = self.inode(dir)?;
+        let seed = self.seed(dir, &inode);
+        for at in self.data_blocks(&inode, dir)? {
+            let mut b = self.block(at)?;
+            let mut i = 0;
+            while let Some((n, length, len)) = super::folders::entry(&b, i) {
+                if n != 0 && b[i + 8..i + 8 + len] == *name {
+                    put32(&mut b, i, 0);
+                    self.stage_page(at, b, seed);
+                    return Ok(());
+                }
+                i += length;
+            }
+        }
+        Ok(())
+    }
     /// Give a directory one more block, if that needs no new block of its map.
-    fn grow(&mut self, dir: usize) -> Result<Option<usize>> {
+    fn grow(&mut self, dir: usize, promised: Option<usize>) -> Result<Option<usize>> {
         let mut inode = self.inode(dir)?;
-        let count = self.data_blocks(&inode, dir)?.len();
+        // Behind a hole, the number of blocks is not the place of the next one.
+        let Some(blocks) = self.blocks_of(dir, &inode) else {
+            return Ok(None);
+        };
+        let count = blocks.len();
         let group = (dir - 1) / self.disk.ipg;
+        let free = self.blocks.free(group, self.disk.blocks, promised);
         let mut map = None;
         if has_extents(&inode) {
             let entries = word(&inode, 42);
             if word(&inode, 46) != 0 {
                 return Ok(None);
             }
-            let Some(at) = self.blocks.free(group, self.disk.blocks) else {
+            let Some(at) = free else {
                 return Ok(None);
             };
             let last = 40 + 12 * entries;
@@ -275,10 +324,10 @@ impl Volume<'_> {
             }
             map = Some(at);
         } else if count < 12 {
-            map = self.blocks.free(group, self.disk.blocks);
+            map = free;
             put32(&mut inode, 40 + 4 * count, map.unwrap_or(0));
         } else if count - 12 < self.disk.size / 4 && long(&inode, 88) != 0 {
-            map = self.blocks.free(group, self.disk.blocks);
+            map = free;
             let mut list = self.block(long(&inode, 88))?;
             put32(&mut list, 4 * (count - 12), map.unwrap_or(0));
             self.stage(long(&inode, 88), list);
@@ -295,6 +344,23 @@ impl Volume<'_> {
     }
     /// Make the directory /lost+found, which files without a name go to.
     fn make_lost_found(&mut self) -> Result<Option<usize>> {
+        if let Some(n) = self.scan(2, |e| (e.name == b"lost+found").then_some(e.inode)) {
+            if let Some(n) = n {
+                if self.nodes.state(n) & KIND == 2 {
+                    // It has another name as well.
+                    self.lost = Some(n);
+                    return Ok(self.lost);
+                }
+                let text = format!("/lost+found is not a directory (ino={n})");
+                let problem = Problem::new(text).line().verb("Unlink", "UNLINKED");
+                if !self.ask(problem.stop())? {
+                    return Ok(None);
+                }
+                // It gets another name below, like all that has none.
+                self.unname(2, b"lost+found")?;
+                self.nodes.unlink(n);
+            }
+        }
         if !self.ask(Problem::new("/lost+found not found.").create())? {
             return Ok(None);
         }
@@ -305,7 +371,7 @@ impl Volume<'_> {
         let bytes = self.disk.inode_bytes();
         let free = (self.first_inode()..=self.inodes())
             .find(|&n| self.nodes.state(n) & USED == 0 && self.orphan_file() != Some(n));
-        let block = self.blocks.free(0, self.disk.blocks);
+        let block = self.blocks.free(0, self.disk.blocks, None);
         let (Some(n), Some(at)) = (free, block) else {
             self.leave(room)?;
             return Ok(None);
@@ -315,7 +381,7 @@ impl Volume<'_> {
         } else {
             0
         };
-        if !self.add_entry(2, b"lost+found", n, 2)? {
+        if !self.add_entry(2, b"lost+found", n, 2, Some(at))? {
             self.leave(room)?;
             return Ok(None);
         }
@@ -366,6 +432,8 @@ impl Volume<'_> {
 
     pub fn links_pass(&mut self) -> Result<()> {
         self.pass(4)?;
+        // Repeated names may have changed since.
+        self.given = None;
         let special = self.orphan_file();
         for g in 0..self.count() {
             for i in 0..self.nodes.known(g) {
@@ -384,7 +452,7 @@ impl Volume<'_> {
                                 put32(inode, 20, time);
                             })?;
                             self.nodes.set(n, 0);
-                            self.free_now(n)?;
+                            self.free_inode(n, false)?;
                             continue;
                         }
                     }

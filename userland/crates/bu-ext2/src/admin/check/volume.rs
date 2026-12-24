@@ -3,7 +3,7 @@
 use super::super::files::is_directory;
 use super::super::layout::*;
 use super::super::*;
-use super::maps::{Blocks, Inodes};
+use super::maps::{Blocks, Inodes, USED};
 use super::{Census, Event, Halt, Mode, Problem, Tell};
 use crate::crc::{crc32c, inode_sum};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,11 +14,12 @@ pub(super) struct Folder {
     pub above: usize,
     pub parent: usize,
 }
-/// A block of a directory.
+/// Blocks of a directory that follow each other. The first one stands alone.
 pub(super) struct Page {
     pub node: usize,
     pub index: usize,
     pub block: usize,
+    pub count: usize,
 }
 /// A block of attributes, which inodes with the same ones share.
 pub(super) struct Shared {
@@ -62,7 +63,7 @@ pub(super) struct Volume<'a> {
 
     pub blocks: Blocks,
     /// The blocks that more than one thing uses.
-    pub twice: BTreeSet<usize>,
+    pub twice: Blocks,
     pub nodes: Inodes,
     /// In the order of their inodes.
     pub folders: Vec<Folder>,
@@ -76,6 +77,8 @@ pub(super) struct Volume<'a> {
     pub again: BTreeSet<usize>,
     /// The directory /lost+found.
     pub lost: Option<usize>,
+    /// The names in it, once something goes there.
+    pub given: Option<BTreeSet<Vec<u8>>>,
     /// Which of `folders` the root leads to, or a question was asked about.
     pub reached: Vec<bool>,
     /// A file is longer than the first ext2 allows.
@@ -99,7 +102,7 @@ impl<'a> Volume<'a> {
             .to_vec();
         Ok(Self {
             blocks: Blocks::new(disk.first, disk.per, disk.count),
-            twice: BTreeSet::new(),
+            twice: Blocks::new(disk.first, disk.per, disk.count),
             nodes: Inodes::new(disk.ipg, disk.count),
             folders: Vec::new(),
             pages: Vec::new(),
@@ -108,6 +111,7 @@ impl<'a> Volume<'a> {
             unsure: BTreeSet::new(),
             again: BTreeSet::new(),
             lost: None,
+            given: None,
             reached: Vec::new(),
             large: false,
             fragmented: 0,
@@ -141,14 +145,19 @@ impl<'a> Volume<'a> {
     pub fn forget(&mut self) {
         self.disk.staged.clear();
         self.changed.clear();
+        let done = self.disk.incompat() & NEEDS_RECOVERY == 0;
         self.disk.sb = self.was.clone();
+        if done {
+            let incompat = self.disk.incompat() & !NEEDS_RECOVERY;
+            put32(&mut self.disk.sb, 96, incompat);
+        }
         (self.tally.modified, self.tally.repaired) = (false, false);
     }
     /// Forget what was found, to check again from the start.
     pub fn restart(&mut self) {
         let disk = &self.disk;
         self.blocks = Blocks::new(disk.first, disk.per, disk.count);
-        self.twice.clear();
+        self.twice = Blocks::new(disk.first, disk.per, disk.count);
         self.nodes = Inodes::new(disk.ipg, disk.count);
         self.folders.clear();
         self.pages.clear();
@@ -157,6 +166,7 @@ impl<'a> Volume<'a> {
         self.unsure.clear();
         self.again.clear();
         self.lost = None;
+        self.given = None;
         self.reached.clear();
         self.large = false;
         self.fragmented = 0;
@@ -255,7 +265,10 @@ impl<'a> Volume<'a> {
     /// Say what is wrong, and ask whether to repair it.
     pub fn ask(&mut self, problem: Problem) -> Result<bool> {
         let stops = self.mode == Mode::Preen && problem.stops;
-        let yes = (self.tell)(&self.label, Event::Problem(&problem))? && !stops && !problem.left;
+        let yes = (self.tell)(&self.label, Event::Problem(&problem))?
+            && !stops
+            && !problem.left
+            && !self.looks();
         if yes {
             self.tally.modified |= problem.counts;
             self.tally.repaired |= problem.counts;
@@ -279,8 +292,18 @@ impl<'a> Volume<'a> {
         self.tally.hidden = true;
         self.leave(problem)
     }
+    /// The same for what shows that the inodes are not where they were looked for.
+    /// What was to be repaired by then could be the data of a file.
+    pub fn give_up(&mut self, problem: Problem) -> Result<()> {
+        if self.looks() {
+            return self.hide(problem);
+        }
+        self.forget();
+        self.hide(problem)?;
+        Err(Error::other(Halt::Stopped))
+    }
     pub fn note(&mut self, text: &str) -> Result<bool> {
-        let made = (self.tell)(&self.label, Event::Note(text))?;
+        let made = (self.tell)(&self.label, Event::Note(text))? && !self.looks();
         self.tally.modified |= made;
         Ok(made)
     }
@@ -327,19 +350,13 @@ impl<'a> Volume<'a> {
         if self.looks() || end == End::Skipped && !moved && self.disk.sb == self.was {
             return Ok(());
         }
-        // The questions wait for answers, and the image can be mounted meanwhile.
-        if let Some(how) = bu_probe::image_in_use(self.f)? {
-            let text = format!("The image {}, and is not changed", how.text());
-            return Err(Error::other(text));
-        }
+        self.is_ours()?;
         let state = word(&self.disk.sb, 58);
         let edits = std::mem::take(&mut self.disk.staged);
         let changed = std::mem::take(&mut self.changed);
         self.written += edits.len() * self.disk.size / 1024 + 1;
         if moved {
-            put(&mut self.disk.sb, 58, state & !1 | 2);
-            self.write_superblock()?;
-            self.f.sync_all()?;
+            self.write_marked()?;
         }
         // Blocks that follow each other are written at once.
         let mut run: (usize, Vec<u8>) = (0, Vec::new());
@@ -383,6 +400,26 @@ impl<'a> Volume<'a> {
         }
         self.stamp();
         self.write_superblock()?;
+        self.f.sync_all()
+    }
+    /// Before anything is written: the questions wait for answers, and the image
+    /// can be mounted meanwhile.
+    pub fn is_ours(&self) -> Result<()> {
+        match bu_probe::image_in_use(self.f)? {
+            None => Ok(()),
+            Some(how) => Err(Error::other(format!(
+                "The image {}, and is not changed",
+                how.text()
+            ))),
+        }
+    }
+    /// Write the superblock with a mark that has the next check run, in case this
+    /// one does not come to its end.
+    pub fn write_marked(&mut self) -> Result<()> {
+        let state = word(&self.disk.sb, 58);
+        put(&mut self.disk.sb, 58, state & !1 | 2);
+        self.write_superblock()?;
+        put(&mut self.disk.sb, 58, state);
         self.f.sync_all()
     }
     /// Note in the superblock when it was written, and how much was.
@@ -443,7 +480,7 @@ impl<'a> Volume<'a> {
         })
     }
     /// The first entry of a directory that is what is sought.
-    fn scan<T>(
+    pub fn scan<T>(
         &mut self,
         n: usize,
         mut sought: impl FnMut(&super::super::files::Entry) -> Option<T>,
@@ -452,7 +489,8 @@ impl<'a> Volume<'a> {
             return None;
         }
         let inode = self.inode(n).ok()?;
-        if !is_directory(&inode) || word(&inode, 26) == 0 {
+        let used = word(&inode, 26) != 0 || self.nodes.state(n) & USED != 0;
+        if !is_directory(&inode) || !used {
             return None;
         }
         let runs = self.disk.map(self.f, n, &inode).ok()?;
@@ -492,7 +530,7 @@ impl<'a> Volume<'a> {
 /// The descriptors of all groups. Those that follow each other are read at once.
 fn descriptors(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
     let each = disk.size / disk.desc;
-    let mut table = Vec::with_capacity(disk.count * disk.desc);
+    let mut table = Vec::new();
     let mut g = 0;
     while g < disk.count {
         let at = disk.descriptor_offset(g);

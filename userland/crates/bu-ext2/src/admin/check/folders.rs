@@ -4,9 +4,10 @@ use super::super::layout::*;
 use super::super::*;
 use super::inodes::kind;
 use super::maps::{KIND, ODD, USED};
-use super::volume::{Page, Volume};
+use super::volume::Volume;
 use super::{visible, Halt, Problem};
 use crate::crc::crc32c;
+use std::ops::Range;
 
 /// The end of a block of entries that has a checksum: an entry of no inode.
 const TAIL: usize = 12;
@@ -67,7 +68,10 @@ impl Volume<'_> {
         let mut pages = std::mem::take(&mut self.pages);
         pages.sort_unstable_by_key(|page| (page.index != 0, page.block));
         for page in &pages {
-            self.page(page)?;
+            for i in 0..page.count {
+                let block = page.block + if page.block == 0 { 0 } else { i };
+                self.page(page.node, page.index + i, block)?;
+            }
         }
         if self.tally.hidden && !self.looks() {
             return Ok(());
@@ -143,16 +147,21 @@ impl Volume<'_> {
     }
     /// The blocks of a directory, if they follow each other without a hole.
     pub fn blocks_of(&mut self, n: usize, inode: &[u8]) -> Option<Vec<usize>> {
-        let mut blocks = Vec::new();
+        let runs = self.runs_of(n, inode)?;
+        Some(runs.into_iter().flatten().collect())
+    }
+    fn runs_of(&mut self, n: usize, inode: &[u8]) -> Option<Vec<Range<usize>>> {
+        let (mut runs, mut next) = (Vec::new(), 0);
         for run in self.disk.map(self.f, n, inode).ok()? {
             if let super::super::files::Use::Data(first) = run.place {
-                if first != blocks.len() {
+                if first != next {
                     return None;
                 }
-                blocks.extend(run.block..run.block + run.count);
+                next += run.count;
+                runs.push(run.block..run.block + run.count);
             }
         }
-        Some(blocks)
+        Some(runs)
     }
     fn index_flaw(&mut self, n: usize, seed: u32, blocks: &[usize]) -> Result<Option<String>> {
         let size = self.disk.size;
@@ -239,12 +248,8 @@ impl Volume<'_> {
         let size = self.disk.size;
         let inode = self.inode(n)?;
         let seed = self.seed(n, &inode);
-        for (i, at) in self
-            .blocks_of(n, &inode)
-            .unwrap_or_default()
-            .into_iter()
-            .enumerate()
-        {
+        let runs = self.runs_of(n, &inode).unwrap_or_default();
+        for (i, at) in runs.into_iter().flatten().enumerate() {
             let mut b = self.block(at)?;
             if i == 0 && word(&b, 4) == 12 && word(&b, 16) == size - 12 {
                 put(&mut b, 16, size - 12 - TAIL);
@@ -285,9 +290,8 @@ impl Volume<'_> {
     fn is_indexed(&self, inode: &[u8]) -> bool {
         long(inode, 32) & 0x1000 != 0 && self.disk.compat() & INDEXES != 0
     }
-    fn page(&mut self, page: &Page) -> Result<()> {
-        let (n, index) = (page.node, page.index);
-        if page.block == 0 {
+    fn page(&mut self, n: usize, index: usize, block: usize) -> Result<()> {
+        if block == 0 {
             let text = format!("Directory inode {n} has an unallocated block #{index}.");
             let problem = Problem::new(text).verb("Allocate", "ALLOCATED").stop();
             return if index == 0 {
@@ -297,7 +301,7 @@ impl Volume<'_> {
             };
         }
         let inode = self.inode(n)?;
-        let mut b = self.block(page.block)?;
+        let mut b = self.block(block)?;
         let seed = self.seed(n, &inode);
         let mut sound = true;
         let mut end = b.len();
@@ -371,7 +375,7 @@ impl Volume<'_> {
             self.unsure.insert(n);
         }
         if changed {
-            self.stage_page(page.block, b, seed);
+            self.stage_page(block, b, seed);
         }
         Ok(())
     }
@@ -384,7 +388,11 @@ impl Volume<'_> {
         let mut changed = false;
         if own && n != dir {
             let text = format!("Invalid inode number for '.' in directory inode {dir}.");
-            if self.ask(Problem::new(text).line().stop())? {
+            let problem = Problem::new(text).line().stop();
+            if dir == 2 {
+                // Another directory lies where the root should.
+                self.give_up(problem)?;
+            } else if self.ask(problem)? {
                 put32(b, at, dir);
                 n = dir;
                 changed = true;

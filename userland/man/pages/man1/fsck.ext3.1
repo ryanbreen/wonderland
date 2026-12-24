@@ -60,10 +60,17 @@ places yet. Before anything else they are copied there, except with
 .BR \-n ,
 which says so and checks the volume as it is. Transactions are copied up to the last
 one that was written whole. The checksums of the journal are checked where it has
-them. A block that fails its own is not copied. A damaged transaction ends the
-replay, the errors are said, and a full check follows, or with
+them. A block of data that fails its own is not copied. A transaction whose list of
+blocks, or of blocks given up, is damaged ends the replay before it. After damage the
+errors are said, and a full check follows, or with
 .B \-p
 the check stops with status 4.
+.PP
+When a damaged journal may give up a block that a file has now, copying the older
+contents there could destroy the file. Then nothing is copied, the journal stays, and
+the check ends with status 4. The original copies the block. The journal is also left
+when it asks for a feature that this check does not know, with status 8, and when the
+image has been mounted since the check began.
 .SH REPAIRS
 These are found and repaired:
 .IP \(bu 2
@@ -85,8 +92,13 @@ a damaged index of a directory: the index is taken away, and the names stay
 .IP \(bu 2
 files and directories that no directory names, which go to
 .I lost+found
-with their number as the name, and a missing
-.I lost+found
+with # and their number as the name, a missing
+.IR lost+found ,
+and one that is no directory. When a file there has the name already, ~ and a number
+follow. The original makes a second entry with the same name.
+.IP \(bu 2
+a file with a count of links of zero that a directory names and the map of inodes has
+in use: it gets its count back, where the original deletes it
 .IP \(bu 2
 wrong counts of links, wrong maps of blocks and inodes, and wrong totals and
 checksums of a group or of the volume
@@ -152,8 +164,14 @@ the data.
 a damaged or missing root directory, journal, resize inode, or orphan file, none of
 which is made again, and bitmaps and inode tables in impossible places
 .PP
-A damaged superblock is refused, and so is a group table that leads to other places
-than its copy. Neither is read from the copy. The option for that,
+A damaged root directory, a group table that misleads, and blocks of the file system
+itself that a file claims too make every other repair a guess. The check ends there,
+and only the mark that asks for a full check is written.
+.PP
+A damaged superblock is refused. So is a group table that leads to other places than
+its copies, or, when no copy is sound, to a table without one sound inode. That is
+looked at when the checksum of a group is wrong, and always when the volume has no
+checksums. Neither table is read from a copy. The option for that,
 .BR \-b ,
 is missing, and so are
 .BR \-B ,

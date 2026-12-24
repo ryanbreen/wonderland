@@ -1,14 +1,22 @@
 //! What the journal of ext3 and ext4 holds is written to its place before
 //! anything else is looked at, by "Journal (jbd2)" in the kernel.org ext4
-//! documentation. Only whole transactions count. A block that is damaged, or
-//! listed by one that is, stays in the journal, and the volume is checked then.
+//! documentation. Only whole transactions count. A block of data that is damaged
+//! stays in the journal, and the replay ends before a transaction that does not
+//! say for sure what it holds. The volume is checked then.
 use super::super::files::{mode, Use};
 use super::super::layout::*;
 use super::super::*;
 use super::volume::Volume;
-use super::{Event, Halt, Problem};
+use super::{understood, Event, Halt, Problem};
 use crate::crc::{crc32_be, crc32c};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// mke2fs(8): a journal has no more blocks than this.
+const MOST: usize = 10_240_000;
+
+/// The most bytes of a damaged log that are held in memory to see what it would
+/// do.
+const HELD: usize = 1 << 30;
 
 const MAGIC: usize = 0xc03b_3998;
 const DESCRIPTOR: usize = 1;
@@ -48,7 +56,9 @@ enum Damage {
 struct Copy {
     /// Its place in the log.
     at: usize,
-    sequence: usize,
+    /// How many transactions came before, because their numbers begin again at
+    /// zero.
+    turn: usize,
     escaped: bool,
 }
 struct Log {
@@ -137,6 +147,18 @@ struct Found {
     damage: Option<Damage>,
     /// Where copies belong that are not what was logged.
     spoiled: Vec<usize>,
+    /// Later transactions may have given blocks up, and it is not known which.
+    unsure: bool,
+}
+/// The transactions after the place where the replay ends.
+#[derive(Default)]
+struct Rest {
+    /// There are some.
+    there: bool,
+    /// The blocks that they gave up.
+    revoked: Vec<usize>,
+    /// Some of these blocks cannot be read.
+    unread: bool,
 }
 
 impl Volume<'_> {
@@ -159,7 +181,7 @@ impl Volume<'_> {
         let mut places = Vec::new();
         for run in self.disk.map(self.f, n, &inode).ok()? {
             if let Use::Data(first) = run.place {
-                if first != places.len() || run.unwritten {
+                if first != places.len() || run.unwritten || first + run.count > MOST {
                     return None;
                 }
                 places.extend(run.block..run.block + run.count);
@@ -167,8 +189,8 @@ impl Volume<'_> {
         }
         // mke2fs(8): a journal has at least 1024 blocks. The upper half of its size
         // is looked at with the other inodes.
-        (places.len() >= 1024 && long(&inode, 4) == places.len() * self.disk.size)
-            .then_some((inode, places))
+        let size = places.len() * self.disk.size;
+        (places.len() >= 1024 && long(&inode, 4) == size & 0xffff_ffff).then_some((inode, places))
     }
     /// Check the journal, and write what it holds to its place. The answer says
     /// whether the volume needs a check for it.
@@ -275,8 +297,7 @@ impl Volume<'_> {
             }
             log.end = log.places.len();
             let sequence = sequence.wrapping_add(log.places.len()) & 0xffff_ffff;
-            self.empty(&mut log, sequence.max(1))?;
-            self.recovered(false)?;
+            self.recovered(&mut log, sequence.max(1), false, true)?;
             return Ok(true);
         }
         self.keep_places(&inode)?;
@@ -293,8 +314,7 @@ impl Volume<'_> {
         if start == 0 && !needed {
             if (failed && high(&log.head, 32) != 0 || users) && !self.looks() {
                 let sequence = high(&log.head, 24);
-                self.empty(&mut log, sequence)?;
-                self.recovered(true)?;
+                self.recovered(&mut log, sequence, true, users)?;
             }
             return Ok(users);
         }
@@ -325,6 +345,11 @@ impl Volume<'_> {
         }
         (self.tell)(&self.label, Event::Named("recovering journal"))?;
         let found = self.read_log(&log, start)?;
+        if found.unsure && self.reused(&log, &found.copies)? {
+            let text = "The journal is damaged, and may give up a block that a file has now.";
+            self.leave(Problem::new(text).line().run())?;
+            return Err(Error::other(Halt::Stopped));
+        }
         for target in &found.spoiled {
             let text = format!("JBD2: Invalid checksum recovering data block {target} in log");
             self.say(&text)?;
@@ -351,8 +376,8 @@ impl Volume<'_> {
         let next = (found.next + rest) & 0xffff_ffff;
         self.replay(&log, &found.copies)?;
         // Nor must a transaction that was cut short, which has the next number.
-        self.empty(&mut log, ((next + 1) & 0xffff_ffff).max(1))?;
-        self.recovered(failed)?;
+        let next = ((next + 1) & 0xffff_ffff).max(1);
+        self.recovered(&mut log, next, failed, forced || !sound || empty)?;
         if !quiet && (!sound || empty) {
             // This has the check say why it runs.
             let state = word(&self.disk.sb, 58) & !1;
@@ -382,6 +407,7 @@ impl Volume<'_> {
             next: high(&log.head, 24),
             damage: None,
             spoiled: Vec::new(),
+            unsure: false,
         };
         if start == 0 {
             return Ok(found);
@@ -395,7 +421,9 @@ impl Volume<'_> {
         let mut spoiled = Vec::new();
         let mut damage = None;
         let mut state = u32::MAX;
-        let mut ended = false;
+        let mut turn = 0;
+        // Why the replay ends, when more comes after that.
+        let mut end = Damage::Sense;
         let (mut at, mut left) = (start, log.end - log.first);
         while left > 0 {
             let block = self.disk.block(self.f, log.places[at])?;
@@ -405,12 +433,16 @@ impl Volume<'_> {
             let mut used = 1;
             match high(&block, 4) {
                 DESCRIPTOR => {
-                    // One that is damaged still says how far the next block is.
-                    let listed = log.tail_fits(&block);
-                    if !listed {
-                        damage.get_or_insert(Damage::Sum);
+                    // Without what one lists, what later ones build on is missing.
+                    if !log.tail_fits(&block) {
+                        end = Damage::Sum;
+                        break;
                     }
-                    let Some(tags) = log.tags(&block) else {
+                    let outside =
+                        |target: usize| target >= self.disk.blocks || (target + 1) * size <= 1024;
+                    let tags = log.tags(&block);
+                    let Some(tags) = tags.filter(|tags| !tags.iter().any(|tag| outside(tag.0)))
+                    else {
                         break;
                     };
                     used += tags.len();
@@ -423,26 +455,22 @@ impl Volume<'_> {
                     let seed = crc32c(log.seed, &(found.next as u32).to_be_bytes());
                     for (i, (target, flags, sum)) in tags.into_iter().enumerate() {
                         let at = log.after(at, 1 + i);
-                        let mut good = listed;
+                        let mut good = true;
                         if log.sums != 0 || whole {
                             let data = self.disk.block(self.f, log.places[at])?;
                             let mask = if log.sums == 3 { u32::MAX } else { 0xffff };
                             if log.sums != 0 && (crc32c(seed, &data) & mask) as usize != sum {
                                 damage.get_or_insert(Damage::Sum);
                                 good = false;
-                                spoiled.push((target, found.next));
+                                spoiled.push((target, turn));
                             }
                             if whole {
                                 state = crc32_be(state, &data);
                             }
                         }
-                        if target >= self.disk.blocks || target * size + size <= 1024 {
-                            damage.get_or_insert(Damage::Sense);
-                            good = false;
-                        }
                         let copy = Copy {
                             at,
-                            sequence: found.next,
+                            turn,
                             escaped: flags & ESCAPED != 0,
                         };
                         if good {
@@ -452,12 +480,13 @@ impl Volume<'_> {
                 }
                 REVOKE => {
                     if !log.tail_fits(&block) {
-                        damage.get_or_insert(Damage::Sum);
+                        end = Damage::Sum;
+                        break;
                     }
                     let (list, sound) = log.revoked(&block);
                     withdrawn.extend(list);
                     if !sound {
-                        damage.get_or_insert(Damage::Sense);
+                        break;
                     }
                 }
                 COMMIT => {
@@ -468,19 +497,19 @@ impl Volume<'_> {
                     };
                     if broken {
                         found.damage = Some(Damage::Commit(found.next));
-                        ended = true;
                         break;
                     }
                     if let Some(damage) = damage.take() {
                         found.damage.get_or_insert(damage);
                     }
                     for target in withdrawn.drain(..) {
-                        revoked.insert(target, found.next);
+                        revoked.insert(target, turn);
                     }
                     for (target, copy) in copies.drain(..) {
                         found.copies.insert(target, copy);
                     }
                     state = u32::MAX;
+                    turn += 1;
                     found.next = found.next.wrapping_add(1) & 0xffff_ffff;
                 }
                 _ => break,
@@ -491,32 +520,33 @@ impl Volume<'_> {
         // A transaction without its end was never finished, whatever else is wrong
         // with it. The end of this one or of a later one shows that the log goes on
         // past a block that could not be read.
-        if !ended {
-            if let Some(later) = self.goes_on(log, at, left, found.next)? {
-                found.damage.get_or_insert(Damage::Sense);
-                revoked.extend(later.into_iter().map(|target| (target, found.next)));
-            }
+        let cut = matches!(found.damage, Some(Damage::Commit(_)));
+        let rest = self.goes_on(log, at, left, found.next, cut)?;
+        if rest.there {
+            found.damage.get_or_insert(end);
+            // Blocks that later transactions gave up can be those of files by now.
+            let later = withdrawn.into_iter().chain(rest.revoked);
+            revoked.extend(later.map(|target| (target, turn)));
+            found.unsure = !cut || rest.unread;
         }
-        let kept =
-            |target: &usize, sequence| revoked.get(target).is_none_or(|&last| sequence > last);
-        found
-            .copies
-            .retain(|target, copy| kept(target, copy.sequence));
-        spoiled.retain(|(target, sequence)| *sequence < found.next && kept(target, *sequence));
+        let kept = |target: &usize, turn| revoked.get(target).is_none_or(|&last| turn > last);
+        found.copies.retain(|target, copy| kept(target, copy.turn));
+        spoiled.retain(|(target, at)| *at < turn && kept(target, *at));
         found.spoiled = spoiled.into_iter().map(|(target, _)| target).collect();
         Ok(found)
     }
     /// Whether the rest of the log holds the end of a transaction that is not
-    /// older than this one. The answer has the blocks that those revoke.
+    /// older than this one, or younger than one whose end is damaged.
     fn goes_on(
         &mut self,
         log: &Log,
         at: usize,
         left: usize,
         next: usize,
-    ) -> Result<Option<Vec<usize>>> {
+        cut: bool,
+    ) -> Result<Rest> {
         let size = self.disk.size;
-        let (mut done, mut goes_on, mut revoked) = (0, false, Vec::new());
+        let (mut done, mut rest) = (0, Rest::default());
         while done < left {
             let first = log.after(at, done);
             let most = (left - done).min(log.end - first).min((1 << 20) / size);
@@ -531,22 +561,104 @@ impl Volume<'_> {
                     continue;
                 }
                 match high(block, 4) {
-                    COMMIT => goes_on = true,
-                    REVOKE => revoked.extend(log.revoked(block).0),
+                    COMMIT => rest.there |= ahead > 0 || !cut,
+                    REVOKE => {
+                        let (list, sound) = log.revoked(block);
+                        rest.revoked.extend(list);
+                        rest.unread |= !sound || !log.tail_fits(block);
+                    }
                     _ => {}
                 }
             }
             done += count;
         }
-        Ok(goes_on.then_some(revoked))
+        Ok(rest)
+    }
+    /// A block as it was logged.
+    fn logged(&mut self, log: &Log, copy: &Copy) -> Result<Vec<u8>> {
+        let mut data = self.disk.block(self.f, log.places[copy.at])?;
+        if copy.escaped {
+            put_high(&mut data, 0, MAGIC);
+        }
+        Ok(data)
+    }
+    /// Whether one of the copies belongs where a file has its data, once they are
+    /// in their places. A block that was given up can go to a file, and so can one
+    /// that a file has logged. What the groups keep for themselves is never given
+    /// up. Nor can that be told of a log that is too large.
+    fn reused(&mut self, log: &Log, copies: &BTreeMap<usize, Copy>) -> Result<bool> {
+        if copies.len() * self.disk.size > HELD {
+            return Ok(true);
+        }
+        let mut loose = BTreeSet::new();
+        for (&target, copy) in copies {
+            let g = target.saturating_sub(self.disk.first) / self.disk.per;
+            if !self.own(g).iter().any(|range| range.contains(&target)) {
+                loose.insert(target);
+            }
+            let data = self.logged(log, copy)?;
+            self.stage(target, data);
+        }
+        let found = self.has_data_in(&loose);
+        self.disk.staged.clear();
+        found
+    }
+    fn has_data_in(&mut self, blocks: &BTreeSet<usize>) -> Result<bool> {
+        if blocks.is_empty() {
+            return Ok(false);
+        }
+        let bytes = self.disk.inode_bytes();
+        for g in 0..self.count() {
+            // The log can have a newer descriptor, too.
+            let at = self.disk.descriptor_offset(g);
+            let block = self.block(at / self.disk.size)?;
+            let descriptor = &block[at % self.disk.size..][..self.disk.desc];
+            let group = self.disk.described(g, descriptor);
+            if group.says(INODES_UNUSED) {
+                continue;
+            }
+            let used = if group.expected == Some(group.sum) {
+                self.disk.ipg.saturating_sub(group.unused)
+            } else {
+                self.disk.ipg
+            };
+            let table = self.run(group.table, self.disk.table)?;
+            for (i, inode) in table.chunks_exact(bytes).take(used).enumerate() {
+                if word(inode, 26) == 0 || !matches!(mode(inode) >> 12, 8 | 10) {
+                    continue;
+                }
+                // Of a damaged file, nothing can be told.
+                let Ok(runs) = self.disk.map(self.f, g * self.disk.ipg + i + 1, inode) else {
+                    return Ok(true);
+                };
+                let mut runs = runs.iter().filter(|run| matches!(run.place, Use::Data(_)));
+                if runs.any(|run| {
+                    let range = run.block..run.block + run.count;
+                    blocks.range(range).next().is_some()
+                }) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
     fn replay(&mut self, log: &Log, copies: &BTreeMap<usize, Copy>) -> Result<()> {
         let size = self.disk.size;
-        for (&target, copy) in copies {
-            let mut data = self.disk.block(self.f, log.places[copy.at])?;
-            if copy.escaped {
-                put_high(&mut data, 0, MAGIC);
+        if let Some(copy) = copies.get(&(1024 / size)) {
+            // A feature can be so new that only the journal has it.
+            let sb = self.logged(log, copy)?[1024 % size..][..1024].to_vec();
+            let any = How {
+                any: true,
+                ..How::default()
+            };
+            understood(&sb)?;
+            if Disk::of(sb, any)?.size != size {
+                return Err(CORRUPT.into());
             }
+        }
+        self.is_ours()?;
+        for (&target, copy) in copies {
+            let data = self.logged(log, copy)?;
             write(self.f, target * size, &data)?;
         }
         self.written += copies.len() * size / 1024;
@@ -554,6 +666,7 @@ impl Volume<'_> {
     }
     /// Mark the journal as empty, once all it held is in its place.
     fn empty(&mut self, log: &mut Log, next: usize) -> Result<()> {
+        self.is_ours()?;
         put_high(&mut log.head, 24, next);
         put_high(&mut log.head, 28, 0);
         put_high(&mut log.head, 32, 0);
@@ -570,8 +683,10 @@ impl Volume<'_> {
         self.written += self.disk.size / 1024;
         self.f.sync_all()
     }
-    /// Read the volume again after the replay, and note that it is done.
-    fn recovered(&mut self, failed: bool) -> Result<()> {
+    /// Read the volume again after the replay, empty the journal, and note that it
+    /// is done. Once the journal is empty, nothing but the superblock tells that
+    /// something was `lost` with it, so that comes first.
+    fn recovered(&mut self, log: &mut Log, next: usize, failed: bool, lost: bool) -> Result<()> {
         let kept = self.disk.sb[0x10c..0x150].to_vec();
         self.reload()?;
         let sb = &mut self.disk.sb;
@@ -579,13 +694,21 @@ impl Volume<'_> {
             sb[0xfd] = 1;
             sb[0x10c..0x150].copy_from_slice(&kept);
         }
-        let incompat = long(sb, 96) & !NEEDS_RECOVERY;
-        put32(sb, 96, incompat);
         if failed {
             let state = word(sb, 58) | 2;
             put(sb, 58, state);
         }
+        if lost || failed {
+            self.is_ours()?;
+            self.write_marked()?;
+        }
+        self.empty(log, next)?;
+        let incompat = self.disk.incompat() & !NEEDS_RECOVERY;
+        put32(&mut self.disk.sb, 96, incompat);
         self.stamp();
+        if lost {
+            return self.write_marked();
+        }
         self.write_superblock()?;
         self.f.sync_all()
     }

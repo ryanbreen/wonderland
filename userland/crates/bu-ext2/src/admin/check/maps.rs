@@ -54,8 +54,8 @@ impl Blocks {
             groups: (0..count).map(|_| Set::Runs(Vec::new())).collect(),
         }
     }
-    /// Add blocks, and give `twice` those that were there before.
-    pub fn claim(&mut self, block: usize, count: usize, mut twice: impl FnMut(usize)) {
+    /// Add blocks, and give `twice` the runs of those that were there before.
+    pub fn claim(&mut self, block: usize, count: usize, mut twice: impl FnMut(Range<usize>)) {
         let (mut at, end) = (block - self.first, block - self.first + count);
         while at < end {
             let g = at / self.per;
@@ -71,7 +71,10 @@ impl Blocks {
                 let high = runs.partition_point(|r| r.0 as usize <= b);
                 let mut whole = (a as u32, b as u32);
                 for run in &runs[low..high] {
-                    (a.max(run.0 as usize)..b.min(run.1 as usize)).for_each(|i| twice(first + i));
+                    let both = a.max(run.0 as usize)..b.min(run.1 as usize);
+                    if !both.is_empty() {
+                        twice(first + both.start..first + both.end);
+                    }
                     whole = (whole.0.min(run.0), whole.1.max(run.1));
                 }
                 runs.splice(low..high, [whole]);
@@ -85,8 +88,9 @@ impl Blocks {
             } else if let Set::Bits(bits) = set {
                 let mut i = seek(bits, a, b, true);
                 while i < b {
-                    twice(first + i);
-                    i = seek(bits, i + 1, b, true);
+                    let end = seek(bits, i, b, false);
+                    twice(first + i..first + end);
+                    i = seek(bits, end, b, true);
                 }
                 fill(bits, a..b);
             }
@@ -103,6 +107,45 @@ impl Blocks {
             Set::Bits(bits) => bits[i / 8] >> (i % 8) & 1 != 0,
         }
     }
+    /// How many blocks there are.
+    pub fn len(&self) -> usize {
+        let count = |set: &Set| match set {
+            Set::Runs(runs) => runs.iter().map(|r| (r.1 - r.0) as usize).sum(),
+            Set::Bits(bits) => bits.iter().map(|b| b.count_ones() as usize).sum::<usize>(),
+        };
+        self.groups.iter().map(count).sum()
+    }
+    /// The runs of a range that are there, in order.
+    pub fn within(&self, range: Range<usize>) -> Vec<Range<usize>> {
+        let last = self.first + self.groups.len() * self.per;
+        let (mut at, end) = (range.start.max(self.first), range.end.min(last));
+        let mut found: Vec<Range<usize>> = Vec::new();
+        while at < end {
+            let g = (at - self.first) / self.per;
+            let base = self.first + g * self.per;
+            let (a, b) = (at - base, end.min(base + self.per) - base);
+            let mut add = |a: usize, b: usize| match found.last_mut() {
+                Some(run) if run.end == base + a => run.end = base + b,
+                _ => found.push(base + a..base + b),
+            };
+            match &self.groups[g] {
+                Set::Runs(runs) => runs[runs.partition_point(|r| r.1 as usize <= a)..]
+                    .iter()
+                    .take_while(|r| (r.0 as usize) < b)
+                    .for_each(|r| add(a.max(r.0 as usize), b.min(r.1 as usize))),
+                Set::Bits(bits) => {
+                    let mut i = seek(bits, a, b, true);
+                    while i < b {
+                        let end = seek(bits, i, b, false);
+                        add(i, end);
+                        i = seek(bits, end, b, true);
+                    }
+                }
+            }
+            at = base + b;
+        }
+        found
+    }
     /// The bitmap of a group, of as many bytes as asked.
     pub fn map(&self, g: usize, bytes: usize) -> Vec<u8> {
         let mut map = vec![0; bytes];
@@ -114,14 +157,18 @@ impl Blocks {
         }
         map
     }
-    /// The first block that nothing uses, from a group on.
-    pub fn free(&self, from: usize, blocks: usize) -> Option<usize> {
+    /// The first block that nothing uses, from a group on, but for one that is
+    /// promised to something else.
+    pub fn free(&self, from: usize, blocks: usize, promised: Option<usize>) -> Option<usize> {
         let count = self.groups.len();
         (0..count).map(|i| (from + i) % count).find_map(|g| {
             let base = self.first + g * self.per;
             let end = self.per.min(blocks - base);
             let map = self.map(g, self.per.div_ceil(8));
-            let at = seek(&map, 0, end, false);
+            let mut at = seek(&map, 0, end, false);
+            if promised == Some(base + at) {
+                at = seek(&map, at + 1, end, false);
+            }
             (at < end).then_some(base + at)
         })
     }
@@ -238,19 +285,24 @@ fn claimed_blocks_are_told_from_free_ones() {
     let mut blocks = Blocks::new(1, 1000, 3);
     let mut twice = Vec::new();
     for (block, count) in [(1, 10), (20, 5), (11, 9), (995, 10), (24, 3)] {
-        blocks.claim(block, count, |b| twice.push(b));
+        blocks.claim(block, count, |run| twice.push(run));
     }
-    assert_eq!(twice, [24]);
+    assert_eq!(twice, [24..25]);
     assert!(blocks.has(26) && !blocks.has(27) && blocks.has(1004) && !blocks.has(1005));
-    assert_eq!(blocks.free(0, 2500), Some(27));
+    assert_eq!(blocks.free(0, 2500, None), Some(27));
+    assert_eq!(blocks.free(0, 2500, Some(27)), Some(28));
+    assert_eq!(blocks.len(), 36);
+    assert_eq!(blocks.within(5..2000), [5..27, 995..1005]);
     // Single blocks turn the group into a bitmap.
     (100..700)
         .step_by(2)
-        .for_each(|b| blocks.claim(b, 1, |b| twice.push(b)));
-    blocks.claim(100, 2, |b| twice.push(b));
-    assert_eq!(twice, [24, 100]);
+        .for_each(|b| blocks.claim(b, 1, |run| twice.push(run)));
+    blocks.claim(100, 2, |run| twice.push(run));
+    assert_eq!(twice, [24..25, 100..101]);
+    assert_eq!(blocks.within(26..105), [26..27, 100..103, 104..105]);
+    assert_eq!(blocks.len(), 337);
     assert!(blocks.has(101) && blocks.has(698) && !blocks.has(699) && blocks.has(995));
-    assert_eq!(blocks.free(1, 2500), Some(1005));
+    assert_eq!(blocks.free(1, 2500, None), Some(1005));
 }
 #[test]
 fn many_links_are_counted() {
