@@ -1,0 +1,3 @@
+# The files of a suite are exact bytes, so git must leave their line ends alone,
+# whatever core.autocrlf says.
+userland/*/suite/** -text

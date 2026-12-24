@@ -91,6 +91,68 @@ pub fn replace(program: &str, id: &str, out: Vec<u8>) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
+/// Replace what changes in the output and the messages of a timed curl or wget
+/// case: times, speeds, the port of this side, and the random boundary of a
+/// form inside a form.
+pub fn transfer(text: &[u8]) -> Vec<u8> {
+    // What stands before such a number, and after it.
+    const FIELDS: [(&[u8], &[u8]); 7] = [
+        (b" after ", b" ms"),
+        (b" after ", b" milliseconds"),
+        (b"\"local_port\":", b","),
+        (b"\"speed_download\":", b","),
+        (b"\"speed_upload\":", b","),
+        (b" from 127.0.0.1 port ", b" "),
+        (b" (127.0.0.1) from 127.0.0.1 port ", b" "),
+    ];
+    const DASHES: &[u8] = &[b'-'; 24];
+    let number = |c: &u8| c.is_ascii_digit() || *c == b'.';
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let (before, rest) = (&text[..at], &text[at..]);
+        let count = rest.iter().take_while(|c| number(c)).count();
+        let starts = count > 0 && !before.last().is_some_and(number);
+        let field = FIELDS
+            .iter()
+            .any(|(lead, tail)| before.ends_with(lead) && rest[count..].starts_with(tail));
+        let line = before.rsplit(|b| *b == b'\n').next().unwrap_or_default();
+        // "time_total":0.001 and the like.
+        let key = line.rsplit(|b| matches!(b, b',' | b'{')).next();
+        let time = key.is_some_and(|key| key.starts_with(b"\"time_") && key.ends_with(b"\":"));
+        // The clock of --trace-time, as in 01:02:03.456789.
+        let clock = rest.get(..15).filter(|_| line.is_empty());
+        let clock = clock.is_some_and(|clock| {
+            let mut parts = clock.iter().zip(b"00:00:00.000000");
+            parts.all(|(c, form)| {
+                if *form == b'0' {
+                    c.is_ascii_digit()
+                } else {
+                    c == form
+                }
+            })
+        });
+        let word = rest
+            .iter()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .count();
+        if clock {
+            out.extend(b"{time}:{time}:{time}");
+            at += 15;
+        } else if starts && (field || time) {
+            out.extend(b"{time}");
+            at += count;
+        } else if word == 22 && before.ends_with(DASHES) {
+            out.extend(b"{random:22}");
+            at += word;
+        } else {
+            out.push(text[at]);
+            at += 1;
+        }
+    }
+    out
+}
+
 fn digits(text: &[u8]) -> Vec<std::ops::Range<usize>> {
     let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
     for (at, _) in text.iter().enumerate().filter(|(_, b)| b.is_ascii_digit()) {
@@ -104,7 +166,32 @@ fn digits(text: &[u8]) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::replace;
+    use super::{replace, transfer};
+
+    #[test]
+    fn transfers_lose_only_what_changes() {
+        for (raw, golden) in [
+            (
+                "curl: (7) Failed to connect to 127.0.0.1 port 80 after 12 ms: x\n",
+                "curl: (7) Failed to connect to 127.0.0.1 port 80 after {time} ms: x\n",
+            ),
+            (
+                "{\"a\":1,\"time_total\":0.0012,\"local_port\":51234,\"size\":3}",
+                "{\"a\":1,\"time_total\":{time},\"local_port\":{time},\"size\":3}",
+            ),
+            (
+                "01:02:03.456789 * Trying 127.0.0.1:80...\n10: ab\n",
+                "{time}:{time}:{time} * Trying 127.0.0.1:80...\n10: ab\n",
+            ),
+            (
+                "------------------------abcdefghijklmnopqrst12\n",
+                "------------------------{random:22}\n",
+            ),
+        ] {
+            let out = String::from_utf8(transfer(raw.as_bytes())).unwrap();
+            assert_eq!(out, golden);
+        }
+    }
 
     #[test]
     fn raw_captures_become_the_committed_goldens() {

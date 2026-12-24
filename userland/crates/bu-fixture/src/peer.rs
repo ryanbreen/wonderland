@@ -18,6 +18,8 @@ use std::{
 const TIME: Duration = Duration::from_secs(4);
 /// A port with no listener, for refused-connection cases.
 const CLOSED: u16 = 49380;
+/// The FTP server of curl's and wget's cases, with its data port after it.
+const FILES: u16 = 49435;
 /// The DNS server of dig's option cases.
 const NAMES: u16 = 49461;
 fn check(ok: bool) -> io::Result<()> {
@@ -130,9 +132,15 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
             | "certificate" | "certificate-key" | "certificate-der" | "family" | "family-other",
         ) => 49433,
         ("wget", "tls-older" | "certificate-older" | "tls-too-old") => 49434,
+        // The first word of these names the server.
+        ("curl", id) if id.starts_with("site-") => 49416,
+        ("wget", id) if id.starts_with("site-") => 49417,
+        ("curl" | "wget", id) if id.starts_with("web-") => 49433,
+        ("curl" | "wget", id) if id.starts_with("ftp-") => FILES,
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 49405,
         // start() binds no socket for CLOSED, so these cases see a refusal.
+        ("curl", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         _ => return None,
     })
@@ -153,6 +161,25 @@ impl Peer {
             return Ok(p);
         };
         let addr = (Ipv4Addr::LOCALHOST, port);
+        if port == FILES {
+            let listener = TcpListener::bind(addr)?;
+            let data = TcpListener::bind((Ipv4Addr::LOCALHOST, port + 1))?;
+            p.listener = Some(listener.try_clone()?);
+            p.worker = Some(thread::spawn(move || {
+                let shared = crate::ftp::Shared::new(crate::ftp::files(), data);
+                use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
+                loop {
+                    match crate::ftp::session(listener.accept()?.0, &shared) {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(()),
+                        // A client that has what it needs can leave at any time.
+                        Err(e) if [BrokenPipe, ConnectionReset, NotConnected].contains(&e.kind()) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+            }));
+            return Ok(p);
+        }
         if port == NAMES {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);

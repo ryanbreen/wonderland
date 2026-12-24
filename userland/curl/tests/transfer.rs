@@ -28,6 +28,8 @@ fn peer(args: &[&str], response: &[u8]) -> (Output, String) {
             Err(e) => panic!("{e}"),
         }
     };
+    // On macOS the socket starts out as the listener is.
+    socket.set_nonblocking(false).unwrap();
     let mut request = Vec::new();
     while !request.ends_with(b"\r\n\r\n") {
         let mut byte = [0];
@@ -113,12 +115,13 @@ fn empty_header_and_suppressed_default() {
 }
 
 #[test]
-fn reject_unexpanded_globs() {
-    for pattern in ["f[1-2]", "{a,b}"] {
+fn each_name_of_a_pattern_is_asked_for() {
+    for (pattern, transfers) in [("f[1-3]", 3), ("{a,b}", 2), ("{a,b}[1-2]", 4)] {
         let out = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .args(["-s", "-w", "%{exitcode}\n"])
             .arg(format!("http://{}:1/{pattern}", Ipv4Addr::LOCALHOST))
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(3));
+        assert_eq!(out.stdout, "7\n".repeat(transfers).into_bytes());
     }
 }

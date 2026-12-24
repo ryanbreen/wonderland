@@ -1,86 +1,46 @@
-//! ftp:// (RFC 959, with EPSV from RFC 2428 and SIZE and MDTM from RFC 3659)
-//! and tftp:// (RFC 1350). The command sequence follows the reference's:
-//! log in, PWD, one CWD for each directory of the path, then EPSV (or PASV),
-//! TYPE, and the transfer.
-use super::*;
-use crate::{
+//! ftp:// (RFC 959, with EPSV and EPRT from RFC 2428 and SIZE and MDTM from
+//! RFC 3659) and tftp:// (RFC 1350). The command sequence follows the
+//! reference's: log in, PWD, one CWD for each directory of the path, then EPSV
+//! (or PASV), TYPE, and the transfer.
+use super::{
     connect::{self, Connection},
-    transfer::{destination, sending, transport, Report, TIME, URL},
+    login, message, meter,
+    options::Options,
+    output::{How, FULL},
+    report::Report,
+    route, split, trace,
+    transfer::{duration, held, sending, transport, Counted, Try, LARGE},
+    Error, Result, BAD,
 };
-use bu_http::url::decode;
-use std::{fs::File, io::BufReader, time::Duration};
+use bu_http::url::{decode, Url};
+use std::{
+    cell::Cell,
+    io::{self, BufReader, Read, Write},
+    net::{IpAddr, SocketAddr, TcpListener},
+    sync::Mutex,
+};
 
 const WEIRD: Error = (8, "Weird server reply");
 const MISSING: Error = (78, "The file does not exist");
 const CWD: Error = (9, "Server denied you to change to the given directory");
-
-/// The output file, opened when the first byte arrives, as an error reply
-/// leaves no file behind.
-pub(crate) struct Lazy<'a> {
-    opts: &'a Options<'a>,
-    path: Option<&'a OsStr>,
-    offset: u64,
-    out: Option<Box<dyn Write>>,
-    failed: Option<Error>,
-    pub(crate) count: u64,
-}
-impl<'a> Lazy<'a> {
-    pub(crate) fn new(opts: &'a Options<'a>, path: Option<&'a OsStr>, offset: u64) -> Self {
-        Self {
-            opts,
-            path,
-            offset,
-            out: None,
-            failed: None,
-            count: 0,
-        }
-    }
-    fn open(&mut self) -> io::Result<&mut Box<dyn Write>> {
-        if self.out.is_none() {
-            match destination(self.opts, self.path, self.offset) {
-                Ok(out) => self.out = Some(out),
-                Err(e) => {
-                    self.failed = Some(e);
-                    return Err(io::Error::other("cannot open the output"));
-                }
-            }
-        }
-        Ok(self.out.as_mut().unwrap())
-    }
-    /// Open an empty output if nothing arrived, and flush it.
-    pub(crate) fn finish(&mut self) -> Result<()> {
-        let failed = self.open().and_then(|out| out.flush()).err();
-        match (self.failed.take(), failed) {
-            (Some(e), _) => Err(e),
-            (None, Some(_)) => Err(WRITE),
-            (None, None) => Ok(()),
-        }
-    }
-    /// The error behind a failed write, if the output caused it.
-    fn cause(&mut self, other: Error) -> Error {
-        self.failed.take().unwrap_or(other)
-    }
-}
-impl Write for Lazy<'_> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let n = self.open()?.write(buf)?;
-        self.count += n as u64;
-        Ok(n)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        match &mut self.out {
-            Some(out) => out.flush(),
-            None => Ok(()),
-        }
-    }
-}
+const URL: Error = (3, "URL rejected: Malformed input to a URL function");
 
 struct Control<'a> {
     input: BufReader<Connection>,
-    dump: &'a mut Option<Box<dyn Write>>,
-    verbose: bool,
+    dump: &'a Mutex<Option<Box<dyn Write + Send>>>,
     /// The code of the last reply, for %{http_code}.
     code: u16,
+    /// The name of the server in the URL.
+    host: String,
+    /// The directory of the session, once it is there.
+    dir: String,
+    /// Whether only a part of a file came, which ends the session.
+    cut: bool,
+}
+/// The data connection, or the place where the server opens it.
+enum Data {
+    Open(Connection),
+    Awaited(TcpListener),
 }
 impl Control<'_> {
     fn reply(&mut self) -> Result<Vec<u8>> {
@@ -93,13 +53,11 @@ impl Control<'_> {
             }
         })?;
         for line in lines.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-            if let Some(file) = self.dump {
-                file.write_all(&[line, b"\r\n"].concat())
-                    .map_err(|_| WRITE)?
+            let line = [line, b"\r\n"].concat();
+            if let Some(file) = &mut *held(self.dump) {
+                file.write_all(&line).map_err(|_| FULL)?;
             }
-            if self.verbose {
-                let _ = io::stderr().write_all(&[b"< ", line, b"\n"].concat());
-            }
+            trace::answered(&line);
         }
         self.code = std::str::from_utf8(&last[..3])
             .ok()
@@ -110,9 +68,6 @@ impl Control<'_> {
     fn send(&mut self, verb: &[u8], arg: Option<&[u8]>) -> Result<Vec<u8>> {
         let mut line = verb.to_vec();
         if let Some(arg) = arg {
-            if arg.iter().any(|b| matches!(b, 0 | 10 | 13)) {
-                return Err(URL);
-            }
             line.push(b' ');
             // RFC 959 section 4.1.3: IAC in a pathname is doubled (RFC 854).
             for &b in arg {
@@ -122,33 +77,99 @@ impl Control<'_> {
                 }
             }
         }
-        if self.verbose {
-            let _ = io::stderr().write_all(&[b"> ", &line[..], b"\n"].concat());
+        if line.iter().any(|b| matches!(b, 0 | 10 | 13)) {
+            return Err(URL);
         }
         line.extend(b"\r\n");
+        trace::asked(&line);
         let stream = self.input.get_mut();
-        stream
-            .write_all(&line)
-            .and_then(|()| stream.flush())
-            .map_err(|e| {
-                if transport(e) == TIME {
-                    TIME
-                } else {
-                    (55, "Failed sending data")
-                }
-            })?;
+        let sent = stream.write_all(&line).and_then(|()| stream.flush());
+        sent.map_err(sending)?;
+        if matches!(verb, b"EPSV" | b"PASV") {
+            trace::info("Connect data stream passively");
+        }
         self.reply()
     }
-    /// Open the data connection, which has the same deadline as this one.
-    fn data(&mut self, timeout: Option<Duration>) -> Result<Connection> {
+    /// The transfer is over, and what follows is about the session again.
+    fn remember(&self) {
+        trace::info(&format!("Remembering we are in dir \"{}\"", self.dir));
+    }
+    /// Agree on a data connection, which has the same deadline as this one.
+    fn data(&mut self, opts: &Options) -> Result<Data> {
+        let place = match opts.last(&["ftp-port", "ftp-pasv"]) {
+            Some("ftp-port") => opts.get("ftp-port"),
+            _ => None,
+        };
+        if let Some(place) = place {
+            return self.wait(opts, place).map(Data::Awaited);
+        }
         let mut peer = self.input.get_ref().peer().map_err(transport)?;
-        let mut line = self.send(b"EPSV", None)?;
-        if line[0] == b'5' && peer.is_ipv4() {
+        let mut line = Vec::new();
+        if !(opts.lacks("epsv") && peer.is_ipv4()) {
+            line = self.send(b"EPSV", None)?;
+        }
+        let ip = peer.ip();
+        if !line.starts_with(b"2") && peer.is_ipv4() {
             line = self.send(b"PASV", None)?;
+            if let Some(named) = named(&line) {
+                trace::info(&format!(
+                    "Skip {named} for data connection, reuse {ip} instead"
+                ));
+            }
         }
         let port = bu_ftp::passive_port(&line).map_err(|_| (13, "Weird server reply to PASV"))?;
         peer.set_port(port);
-        self.input.get_ref().beside(peer, timeout)
+        let host = &self.host;
+        trace::info(&format!("Connecting to {host} ({ip}) port {port}"));
+        let timeout = duration(opts.get("connect-timeout"))?;
+        let data = self.input.get_ref().beside(peer, timeout)?;
+        trace::info(&format!("Connected 2nd connection to {ip} port {port}"));
+        Ok(Data::Open(data))
+    }
+    /// Tell the server where to connect, for -P.
+    fn wait(&mut self, opts: &Options, place: &[u8]) -> Result<TcpListener> {
+        const REFUSED: Error = (30, "Failed to do PORT");
+        trace::info("Connect data stream actively");
+        let own = self.input.get_ref().own().map_err(transport)?.ip();
+        let ip = match std::str::from_utf8(place).ok() {
+            Some("-" | "") | None => own,
+            Some(text) => text.parse().unwrap_or(own),
+        };
+        let listener = TcpListener::bind(SocketAddr::new(ip, 0)).map_err(|_| REFUSED)?;
+        let port = listener.local_addr().map_err(|_| REFUSED)?.port();
+        let (kind, digits) = match ip {
+            IpAddr::V4(ip) => (1, Some(ip.octets())),
+            IpAddr::V6(_) => (2, None),
+        };
+        if !(opts.lacks("eprt") && digits.is_some()) {
+            let text = format!("|{kind}|{ip}|{port}|");
+            if self.send(b"EPRT", Some(text.as_bytes()))?[0] == b'2' {
+                return Ok(listener);
+            }
+        }
+        let Some([a, b, c, d]) = digits else {
+            return Err(REFUSED);
+        };
+        let text = format!("{a},{b},{c},{d},{},{}", port >> 8, port & 255);
+        match self.send(b"PORT", Some(text.as_bytes()))?[0] {
+            b'2' => Ok(listener),
+            _ => Err(REFUSED),
+        }
+    }
+    /// The data connection, once the server agreed to the transfer.
+    fn open(&self, data: Data) -> Result<Connection> {
+        match data {
+            Data::Open(connection) => Ok(connection),
+            Data::Awaited(listener) => {
+                trace::info("Ready to accept data connection from server");
+                let data = self.input.get_ref().accept(&listener)?;
+                let (ip, port) = data.ends().0;
+                let ip = String::from_utf8_lossy(&ip);
+                trace::info("Connection accepted from server");
+                trace::info(&format!("Connected 2nd connection to {ip} port {port}"));
+                Ok(data)
+            }
+        }
     }
     fn binary(&mut self, on: bool) -> Result<()> {
         match self.send(b"TYPE", Some(if on { b"I" } else { b"A" }))?[0] {
@@ -156,28 +177,48 @@ impl Control<'_> {
             _ => Err((17, "Couldn't set the transfer type")),
         }
     }
+    /// Send the commands of -Q that go to this point of the session: "-" is
+    /// after the transfer, and "+" right before it.
+    fn quote(&mut self, opts: &Options, point: Option<u8>) -> Result<()> {
+        for command in opts.all("quote") {
+            let (own, rest) = match command.split_first() {
+                Some((sign @ (b'-' | b'+'), rest)) => (Some(*sign), rest),
+                _ => (None, command),
+            };
+            if own != point {
+                continue;
+            }
+            // A star lets the command fail.
+            let (free, rest) = match rest.strip_prefix(b"*") {
+                Some(rest) => (true, rest),
+                None => (false, rest),
+            };
+            let reply = self.send(rest, None)?;
+            if reply[0] >= b'4' && !free {
+                let text = match point {
+                    Some(b'-') => {
+                        let rest = String::from_utf8_lossy(rest);
+                        format!("QUOT string not accepted: {rest}")
+                    }
+                    _ => format!("QUOT command failed with {}", self.code),
+                };
+                return Err(message(21, text));
+            }
+        }
+        Ok(())
+    }
 }
 
-/// The login: -u, then the URL's own, then anonymous.
-fn login(opts: &Options, url: &Url) -> Result<(Vec<u8>, Vec<u8>)> {
-    if let Some(user) = opts.get("user") {
-        let (u, p) = split(user, b':');
-        let pass = if user.contains(&b':') {
-            p.to_vec()
-        } else {
-            password().map_err(|_| (2, "cannot read password from terminal"))?
-        };
-        return Ok((u.to_vec(), pass));
-    }
-    if let Some(login) = &url.login {
-        let (u, p) = split(login, b':');
-        return Ok((decode(u), decode(p)));
-    }
-    Ok((b"anonymous".to_vec(), b"ftp@example.com".to_vec()))
+/// The address in a reply to PASV.
+fn named(line: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(line).ok()?;
+    let numbers = text.split_once('(')?.1.split(',').take(4);
+    Some(numbers.collect::<Vec<_>>().join("."))
 }
 
-/// "A-B" or "A-": the first byte and how many bytes, if limited.
-fn range(opts: &Options) -> Result<(u64, Option<u64>)> {
+/// "A-B", "A-", or "-B" of a file with this size: the first byte and how many
+/// bytes, if limited.
+fn range(opts: &Options, size: Option<u64>) -> Result<(u64, Option<u64>)> {
     let Some(spec) = opts.get("range") else {
         return Ok((0, None));
     };
@@ -189,6 +230,11 @@ fn range(opts: &Options) -> Result<(u64, Option<u64>)> {
             .and_then(|s| s.parse::<u64>().ok())
             .ok_or(BAD)
     };
+    if a.is_empty() {
+        let count = number(b)?;
+        let size = size.ok_or((31, "Couldn't use REST"))?;
+        return Ok((size.saturating_sub(count), Some(count.min(size))));
+    }
     let start = number(a)?;
     if b.is_empty() {
         return Ok((start, None));
@@ -218,187 +264,446 @@ fn mdtm(line: &[u8]) -> Option<String> {
     zone.format(t, "%a, %d %b %Y %H:%M:%S GMT").ok()
 }
 
-pub(crate) struct Job<'a> {
-    pub(crate) url: &'a Url,
-    pub(crate) path: Option<&'a OsStr>,
-    pub(crate) offset: u64,
-    pub(crate) upload: Option<&'a [u8]>,
-    pub(crate) rate: Option<u64>,
-    pub(crate) deadline: Option<std::time::Instant>,
-}
-
-pub(crate) fn ftp(
-    opts: &Options,
-    job: &Job,
-    dump: &mut Option<Box<dyn Write>>,
-    info: &mut Report,
-) -> Result<()> {
-    let path = route::Path::default();
-    let (end, connects) = (job.deadline, &mut info.connects);
-    let connection = connect::reach(opts, job.url, &path, end, &mut Vec::new(), connects)?;
-    connection.settle(job.deadline);
-    info.remote.clone_from(&connection.remote);
-    let timeout = super::transfer::duration(opts.get("connect-timeout"))?;
+pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
+    let opts = this.opts;
+    if opts.has("ssl-reqd") || opts.has("ftp-ssl-control") {
+        return Err((64, "Requested SSL level failed"));
+    }
+    route::path(opts, url)?;
+    let id = this.shared.connection();
+    trace::connection(id);
+    this.info.connection = Some(id);
+    let reached = connect::reach(
+        opts,
+        this.shared,
+        url,
+        &route::Path::default(),
+        this.deadline,
+        &mut Vec::new(),
+        this.info,
+    );
+    let (connection, host) = reached?;
+    this.info.reached = true;
+    connection.settle(opts, this.deadline);
+    (this.info.remote, this.info.local) = connection.ends();
+    let shown = String::from_utf8_lossy(&host).into_owned();
+    let (address, port) = &this.info.remote;
+    let address = String::from_utf8_lossy(address);
+    trace::info(&format!("Connected to {shown} ({address}) port {port}"));
+    let plan = this.job.plan.clone();
     let mut control = Control {
         input: BufReader::new(connection),
-        dump,
-        verbose: opts.has("verbose"),
+        dump: &plan.dump,
         code: 0,
+        host: shown.clone(),
+        dir: String::new(),
+        cut: false,
     };
-    let result = session(opts, job, &mut control, timeout, info);
-    info.status = control.code;
+    let result = session(this, url, &mut control);
+    this.info.status = control.code;
+    // Whether the session could go on, as after an error about a file.
+    let mut lasts = !control.cut;
+    if let Err((code, text)) = &result {
+        let about_file = matches!(code, 19 | 25 | 36 | 78);
+        lasts = about_file || matches!(code, 9 | 21) && !text.starts_with("QUOT command");
+        this.info.ended = lasts || *code == 21;
+        if this.info.ended {
+            trace::info(text);
+        }
+        if about_file {
+            control.remember();
+        }
+        if !this.info.ended {
+            return result;
+        }
+    }
+    // The server learns that the session is over.
+    let _ = control.input.get_mut().write_all(b"QUIT\r\n");
+    trace::info(&if lasts {
+        format!("Connection #{id} to host {shown} left intact")
+    } else {
+        format!("shutting down connection #{id}")
+    });
     result
 }
 
-fn session(
-    opts: &Options,
-    job: &Job,
-    c: &mut Control,
-    timeout: Option<Duration>,
-    info: &mut Report,
-) -> Result<()> {
+/// Log in, and give the directory of the user to %{ftp_entry_path}.
+fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Result<()> {
     if c.reply()?[0] != b'2' {
         return Err(WEIRD);
     }
-    let denied = (67, "Access denied");
-    let (user, pass) = login(opts, job.url)?;
-    match c.send(b"USER", Some(&user))?[0] {
-        b'2' => {}
-        b'3' if c.send(b"PASS", Some(&pass))?[0] == b'2' => {}
-        _ => return Err(denied),
+    let login = login::find(opts, url)?;
+    let login = login.unwrap_or_else(|| (b"anonymous".to_vec(), b"ftp@example.com".to_vec()));
+    let mut reply = c.send(b"USER", Some(&login.0))?;
+    if reply[0] >= b'4' {
+        if let Some(other) = opts.get("ftp-alternative-to-user") {
+            reply = c.send(other, None)?;
+        }
     }
-    c.send(b"PWD", None)?;
-    let path = job.url.path().strip_prefix(b"/").unwrap_or_default();
-    let parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
-    let (file, dirs) = parts.split_last().unwrap();
-    for (i, dir) in dirs.iter().enumerate() {
-        let name = match dir {
-            [] if i == 0 => b"/".to_vec(),
-            [] => continue,
-            _ => decode(dir),
+    if reply.starts_with(b"331") {
+        reply = c.send(b"PASS", Some(&login.1))?;
+    }
+    if reply.starts_with(b"332") {
+        let Some(account) = opts.get("ftp-account") else {
+            return Err((67, "ACCT requested but none available"));
         };
-        if c.send(b"CWD", Some(&name))?[0] != b'2' {
+        reply = c.send(b"ACCT", Some(account))?;
+        if reply[0] != b'2' {
+            return Err((11, "ACCT rejected by server"));
+        }
+    }
+    if reply[0] != b'2' {
+        let code = c.code;
+        return Err(message(67, format!("Access denied: {code}")));
+    }
+    let place = c.send(b"PWD", None)?;
+    if place.starts_with(b"257 ") {
+        let quoted = split(&place, b'"').1;
+        let end = quoted.iter().rposition(|b| *b == b'"');
+        info.entry = end.map(|end| quoted[..end].to_vec());
+        if let Some(entry) = &info.entry {
+            let entry = String::from_utf8_lossy(entry);
+            trace::info(&format!("Entry path is '{entry}'"));
+        }
+    }
+    Ok(())
+}
+/// The path of a URL without a ";type=X" at its end, and that letter.
+fn kind(url: &Url) -> (Vec<u8>, Option<u8>) {
+    let path = url.path().strip_prefix(b"/").unwrap_or_default();
+    match path {
+        [path @ .., b';', b't', b'y', b'p', b'e', b'=', kind @ (b'a' | b'i' | b'd')] => {
+            (decode(path), Some(*kind))
+        }
+        _ => (decode(path), None),
+    }
+}
+/// The directories of a path to go to, and the name of the file there.
+fn route(opts: &Options, path: &[u8]) -> (Vec<Vec<u8>>, Vec<u8>) {
+    let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
+    let file = parts.pop().unwrap_or_default();
+    let mut names = Vec::new();
+    for (at, dir) in parts.iter().enumerate() {
+        match dir {
+            [] if at == 0 => names.push(b"/".to_vec()),
+            [] => {}
+            _ => names.push(dir.to_vec()),
+        }
+    }
+    let file = file.to_vec();
+    match opts.get("ftp-method") {
+        Some(b"nocwd") => {
+            names.push(file);
+            return (Vec::new(), joined(&names));
+        }
+        Some(b"singlecwd") if !names.is_empty() => names = vec![joined(&names)],
+        _ => {}
+    }
+    (names, file)
+}
+fn walk(opts: &Options, names: &[Vec<u8>], c: &mut Control) -> Result<()> {
+    for name in names {
+        if c.send(b"CWD", Some(name))?[0] == b'2' {
+            continue;
+        }
+        let makes = opts.has("ftp-create-dirs") && name != b"/";
+        if !makes {
+            return Err(CWD);
+        }
+        c.send(b"MKD", Some(name))?;
+        if c.send(b"CWD", Some(name))?[0] != b'2' {
             return Err(CWD);
         }
     }
-    let file = decode(file);
-    if let Some(bytes) = job.upload {
-        let mut data = c.data(timeout)?;
-        c.binary(true)?;
-        let upload = (25, "Failed FTP upload");
-        if c.send(b"STOR", Some(&file))?[0] != b'1' {
-            return Err(upload);
+    if !names.is_empty() {
+        c.dir = String::from_utf8_lossy(&joined(names)).into_owned();
+        if !c.dir.ends_with('/') {
+            c.dir.push('/');
         }
-        bu_http::Paced::new(&mut data, job.rate, job.deadline)
-            .write_all(bytes)
-            .map_err(sending)?;
-        drop(data);
-        if c.reply()?[0] != b'2' {
-            return Err(upload);
-        }
-        return Lazy::new(opts, job.path, 0).finish();
     }
-    if opts.has("head") {
-        if file.is_empty() {
-            return Ok(());
-        }
-        let mut headers = Vec::new();
-        let modified = c.send(b"MDTM", Some(&file))?;
-        if modified.starts_with(b"213 ") {
-            if let Some(date) = mdtm(&modified) {
-                headers.extend(format!("Last-Modified: {date}\r\n").bytes());
-            }
-        }
-        c.binary(true)?;
-        let size = c.send(b"SIZE", Some(&file))?;
-        if size.starts_with(b"213 ") {
-            headers.extend(b"Content-Length: ");
-            headers.extend(&size[4..]);
-            headers.extend(b"\r\n");
-        } else if size.starts_with(b"550") {
-            return Err(MISSING);
-        }
-        c.send(b"REST", Some(b"0"))?;
-        let mut out = Lazy::new(opts, job.path, 0);
-        out.write_all(&headers).map_err(|_| out.cause(WRITE))?;
-        return out.finish();
+    Ok(())
+}
+/// Names as one path, where the first can be the root.
+fn joined(names: &[Vec<u8>]) -> Vec<u8> {
+    let text = names.join(&b'/');
+    match text.strip_prefix(b"//") {
+        Some(rest) => [b"/", rest].concat(),
+        None => text,
     }
-    if file.is_empty() || opts.has("list-only") {
-        let mut data = c.data(timeout)?;
-        c.binary(false)?;
-        let verb = opts.get("request").unwrap_or(if opts.has("list-only") {
-            b"NLST"
-        } else {
-            b"LIST"
-        });
-        if c.send(verb, None)?[0] != b'1' {
-            return Err((19, "The FTP server refused the listing"));
-        }
-        // A listing comes in ASCII mode; each CR LF arrives as LF.
-        let mut out = Lazy::new(opts, job.path, 0);
-        let copied = bu_ftp::ascii(&mut data, &mut out, false);
-        drop(data);
-        info.size = out.count;
-        copied.map_err(|e| out.cause(transport(e)))?;
-        if c.reply()?[0] != b'2' {
-            return Err((18, "partial file"));
-        }
-        return out.finish();
+}
+
+fn session(this: &mut Try, url: &Url, c: &mut Control) -> Result<()> {
+    let opts = this.opts;
+    enter(opts, url, c, this.info)?;
+    let (path, kind) = kind(url);
+    let (dirs, file) = route(opts, &path);
+    if dirs.is_empty() {
+        trace::info("Request has same path as previous transfer");
     }
-    if opts.has("remote-time") {
-        let line = c.send(b"MDTM", Some(&file))?;
-        let date = Some(&line).filter(|l| l.starts_with(b"213 "));
-        info.modified = date
-            .and_then(|line| mdtm(line))
-            .and_then(|date| bu_http::date::parse(date.as_bytes()));
+    c.quote(opts, None)?;
+    walk(opts, &dirs, c)?;
+    let ascii = match kind {
+        Some(kind) => kind == b'a',
+        None => opts.has("use-ascii"),
+    };
+    let names = opts.has("list-only") || kind == Some(b'd');
+    let offset = match this.sink.how {
+        How::Resume(offset) => offset,
+        _ => 0,
+    };
+    let done = if this.put {
+        upload(this, &file, offset, ascii, c)
+    } else if opts.has("head") {
+        header(this, &file, c)
+    } else if file.is_empty() || file.ends_with(b"/") || names {
+        listing(this, &file, names, c)
+    } else {
+        download(this, &file, offset, ascii, c)
+    };
+    done?;
+    c.quote(opts, Some(b'-'))
+}
+
+fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control) -> Result<()> {
+    let failed = |c: &Control| message(25, format!("Failed FTP upload: {}", c.code));
+    let opts = this.opts;
+    let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
+    let mut bytes = bytes.get(offset as usize..).unwrap_or_default();
+    let mut lines = Vec::new();
+    if ascii {
+        bu_ftp::ascii(bytes, &mut lines, true).map_err(transport)?;
+        bytes = &lines;
     }
-    let mut data = c.data(timeout)?;
+    pret(opts, c, b"STOR", Some(file))?;
+    let data = c.data(opts)?;
+    this.info.connects += 1;
+    c.binary(!ascii)?;
+    c.quote(opts, Some(b'+'))?;
+    let verb: &[u8] = if opts.has("append") || offset > 0 {
+        b"APPE"
+    } else {
+        b"STOR"
+    };
+    if c.send(verb, Some(file))?[0] != b'1' {
+        return Err(failed(c));
+    }
+    let mut data = c.open(data)?;
+    meter::upload(Some(bytes.len() as u64));
+    let mut paced = bu_http::Paced::new(&mut data, opts.size("limit-rate"), this.deadline);
+    for piece in bytes.chunks(1 << 16) {
+        paced.write_all(piece).map_err(sending)?;
+        trace::sent(piece);
+        meter::sent(piece.len());
+        this.info.uploaded += piece.len() as u64;
+    }
+    drop(data);
+    let count = bytes.len();
+    trace::info(&format!("upload completely sent off: {count} bytes"));
+    c.remember();
+    if c.reply()?[0] != b'2' {
+        return Err(failed(c));
+    }
+    this.sink.finish()
+}
+/// Tell a distributed server what comes next, for --ftp-pret.
+fn pret(opts: &Options, c: &mut Control, verb: &[u8], file: Option<&[u8]>) -> Result<()> {
+    if !opts.has("ftp-pret") {
+        return Ok(());
+    }
+    let text = match file {
+        Some(file) => [verb, b" ", file].concat(),
+        None => verb.to_vec(),
+    };
+    match c.send(b"PRET", Some(&text))?[0] {
+        b'2' => Ok(()),
+        _ => Err((84, "PRET command not accepted")),
+    }
+}
+
+fn header(this: &mut Try, file: &[u8], c: &mut Control) -> Result<()> {
+    let opts = this.opts;
+    if file.is_empty() {
+        return Ok(());
+    }
+    let mut headers = Vec::new();
+    let modified = c.send(b"MDTM", Some(file))?;
+    if modified.starts_with(b"213 ") {
+        if let Some(date) = mdtm(&modified) {
+            headers.extend(format!("Last-Modified: {date}\r\n").bytes());
+        }
+    }
     c.binary(true)?;
-    let reply = c.send(b"SIZE", Some(&file))?;
-    if reply.starts_with(b"550") {
+    c.quote(opts, Some(b'+'))?;
+    let size = c.send(b"SIZE", Some(file))?;
+    if size.starts_with(b"213 ") {
+        headers.extend(b"Content-Length: ");
+        headers.extend(&size[4..]);
+        headers.extend(b"\r\n");
+    } else if size.starts_with(b"550") {
         return Err(MISSING);
     }
-    let size = reply
-        .strip_prefix(b"213 ")
-        .and_then(|s| std::str::from_utf8(s).ok()?.parse::<u64>().ok());
-    if job.offset > 0 {
-        if size == Some(job.offset) {
+    if c.send(b"REST", Some(b"0"))?[0] == b'3' {
+        headers.extend(b"Accept-ranges: bytes\r\n");
+    }
+    c.remember();
+    this.put(&headers)?;
+    this.sink.finish()
+}
+
+fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<()> {
+    let opts = this.opts;
+    let verb = if names { b"NLST" } else { b"LIST" };
+    let verb = opts.get("request").unwrap_or(verb);
+    let place = Some(file).filter(|_| opts.get("ftp-method") == Some(b"nocwd"));
+    let place = place.map(|place| place.strip_suffix(b"/").unwrap_or(place));
+    let place = place.filter(|place| !place.is_empty());
+    pret(opts, c, verb, place)?;
+    let data = c.data(opts)?;
+    this.info.connects += 1;
+    c.binary(false)?;
+    c.quote(opts, Some(b'+'))?;
+    if c.send(verb, place)?[0] != b'1' {
+        return Err(message(19, format!("RETR response: {}", c.code)));
+    }
+    let data = c.open(data)?;
+    trace::info("Maxdownload = -1");
+    // A listing comes in ASCII mode; each CR LF arrives as LF.
+    let input = Shown { data };
+    let written = Cell::new(0);
+    let copied = bu_ftp::ascii(input, Counted::new(&mut *this.sink, opts, &written), false);
+    this.info.size = this.sink.count;
+    copied.map_err(|e| this.sink.cause(transport(e)))?;
+    whole(c);
+    if c.reply()?[0] != b'2' {
+        return Err((18, "partial file"));
+    }
+    this.sink.finish()
+}
+/// The end of the data came.
+fn whole(c: &Control) {
+    trace::info("abort upload");
+    trace::got(b"");
+    c.remember();
+}
+/// Tells the trace and the meter about what arrives.
+struct Shown {
+    data: Connection,
+}
+impl Read for Shown {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.data.read(buf)?;
+        if n > 0 {
+            trace::got(&buf[..n]);
+            meter::got(n);
+        }
+        Ok(n)
+    }
+}
+
+fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control) -> Result<()> {
+    let opts = this.opts;
+    let since = this.job.plan.since;
+    if opts.has("remote-time") || since.is_some() {
+        let line = c.send(b"MDTM", Some(file))?;
+        let date = Some(&line).filter(|l| l.starts_with(b"213 "));
+        this.info.modified = date
+            .and_then(|line| mdtm(line))
+            .and_then(|date| bu_http::date::parse(date.as_bytes()));
+        if since.is_some_and(|since| since.excludes(200, this.info.modified)) {
             return Ok(());
         }
-        if c.send(b"REST", Some(job.offset.to_string().as_bytes()))?[0] != b'3' {
-            return Err((36, "Couldn't resume download"));
+    }
+    pret(opts, c, b"RETR", Some(file))?;
+    let data = c.data(opts)?;
+    this.info.connects += 1;
+    c.binary(!ascii)?;
+    c.quote(opts, Some(b'+'))?;
+    let size = if ascii {
+        // The size of a text depends on how its lines end.
+        None
+    } else {
+        let reply = c.send(b"SIZE", Some(file))?;
+        if reply.starts_with(b"550") {
+            return Err(MISSING);
+        }
+        let size = reply.strip_prefix(b"213 ");
+        size.and_then(|s| std::str::from_utf8(s).ok()?.parse::<u64>().ok())
+    };
+    if let Some((most, size)) = opts.size("max-filesize").zip(size) {
+        if size > most {
+            return Err(LARGE);
         }
     }
-    let (start, limit) = range(opts)?;
-    if start > 0 && c.send(b"REST", Some(start.to_string().as_bytes()))?[0] != b'3' {
-        return Err((31, "Couldn't use REST"));
+    if offset > 0 {
+        if let Some(size) = size.filter(|size| *size <= offset) {
+            if size < offset {
+                let text = format!("Offset ({offset}) was beyond file size ({size})");
+                return Err(message(36, text));
+            }
+            this.sink.same()?;
+            trace::info("File already completely downloaded");
+            c.remember();
+            return Ok(());
+        }
     }
-    let reply = c.send(b"RETR", Some(&file))?;
+    let (start, limit) = match offset {
+        0 => range(opts, size)?,
+        _ => (offset, None),
+    };
+    if let Some(size) = size.filter(|size| start > *size) {
+        let text = format!("Offset ({start}) was beyond file size ({size})");
+        return Err(message(36, text));
+    }
+    if start > 0 {
+        trace::info(&format!("Instructs server to resume from offset {start}"));
+        if c.send(b"REST", Some(start.to_string().as_bytes()))?[0] != b'3' {
+            return Err((31, "Couldn't use REST"));
+        }
+    }
+    let reply = c.send(b"RETR", Some(file))?;
     if reply[0] != b'1' {
         return Err(if reply.starts_with(b"550") {
             MISSING
         } else {
-            (19, "The FTP server refused the download")
+            message(19, format!("RETR response: {}", c.code))
         });
     }
-    let mut out = Lazy::new(opts, job.path, job.offset);
-    let mut paced = bu_http::Paced::new(&mut out, job.rate, job.deadline);
+    let data = c.open(data)?;
+    let left = size.map(|size| size.saturating_sub(start));
+    this.info.expected = left.map(|left| limit.map_or(left, |limit| left.min(limit)));
+    let number = |n: Option<u64>| n.map_or("-1".into(), |n| n.to_string());
+    trace::info(&format!("Maxdownload = {}", number(limit)));
+    let expected = number(this.info.expected);
+    trace::info(&format!("Getting file with size: {expected}"));
+    meter::expect(this.info.expected);
+    let mut input = Shown { data };
+    let written = Cell::new(0);
+    let counted = Counted::new(&mut *this.sink, opts, &written);
+    let mut paced = bu_http::Paced::new(counted, opts.size("limit-rate"), this.deadline);
     let copied = match limit {
-        Some(n) => io::copy(&mut (&mut data).take(n), &mut paced),
-        None => io::copy(&mut data, &mut paced),
+        Some(n) => io::copy(&mut (&mut input).take(n), &mut paced),
+        None if ascii => bu_ftp::ascii(&mut input, &mut paced, false),
+        None => io::copy(&mut input, &mut paced),
     };
-    drop(data);
-    info.size = out.count;
-    copied.map_err(|e| out.cause(transport(e)))?;
-    let done = c.reply()?;
-    let cut = limit.is_some_and(|n| out.count == n);
-    if done[0] != b'2' && !(cut && done[0] == b'4') {
+    drop(input);
+    let count = this.sink.count;
+    this.info.size = count;
+    copied.map_err(|e| this.sink.cause(transport(e)))?;
+    if limit == Some(count) {
+        // The server may still be sending, so the session ends here.
+        c.remember();
+        c.send(b"ABOR", None)?;
+        trace::info("partial download completed, closing connection");
+        c.cut = true;
+        return this.sink.finish();
+    }
+    whole(c);
+    // A range can reach beyond the end of the file.
+    let short = this.info.expected.is_some_and(|all| all != count);
+    if c.reply()?[0] != b'2' || short {
         return Err((18, "partial file"));
     }
-    if limit.is_none() && size.is_some_and(|s| s != out.count + job.offset) {
-        return Err((18, "partial file"));
-    }
-    out.finish()
+    this.sink.finish()
 }
 
 /// curl's TFTP errors, by the error code of RFC 1350's ERROR packet.
@@ -416,53 +721,38 @@ fn tftp_error(e: io::Error) -> Error {
         Some(6) => (73, "Remote file already exists"),
         Some(7) => (74, "TFTP: No such user"),
         Some(_) => (71, "TFTP: Illegal operation"),
-        None if transport(e) == TIME => TIME,
-        None => WEIRD,
+        None => match transport(e) {
+            error @ (28 | 63, _) => error,
+            _ => WEIRD,
+        },
     }
 }
 
-pub(crate) fn tftp(opts: &Options, job: &Job, info: &mut Report) -> Result<()> {
+pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
+    let opts = this.opts;
+    route::path(opts, url)?;
     if opts.has("head") {
         return Err(WEIRD);
     }
-    let name = decode(job.url.path().strip_prefix(b"/").unwrap_or_default());
-    let (host, port) = route::direct(opts, job.url)?;
-    let addresses = connect::resolve(opts, (&host, port), connect::DNS)?;
-    let ip = addresses.first().map(|a| a.ip().to_string());
-    info.remote = ip.unwrap_or_default().into();
-    if let Some(bytes) = job.upload {
-        bu_tftp::put(&addresses, &name, true, bytes).map_err(tftp_error)?;
-        return Lazy::new(opts, job.path, 0).finish();
+    let name = decode(url.path().strip_prefix(b"/").unwrap_or_default());
+    let (host, port) = route::direct(opts, url)?;
+    let unknown = connect::unknown(&host);
+    let addresses = connect::resolve(opts, this.shared, (&host, port), unknown)?;
+    this.info.reached = true;
+    if let Some(address) = addresses.first() {
+        this.info.remote = (address.ip().to_string().into(), address.port());
     }
-    let mut out = Lazy::new(opts, job.path, 0);
-    let result = bu_tftp::get(&addresses, &name, true, &mut out);
-    info.size = out.count;
-    result.map_err(|e| out.cause(tftp_error(e)))?;
-    out.finish()
-}
-
-/// The upload named by -T: a file, or standard input for "-". The first two
-/// lines of the reference's complaint appear even with -s.
-pub(crate) fn upload(opts: &Options) -> Result<Option<Payload>> {
-    let Some(name) = opts.get("upload-file") else {
-        return Ok(None);
-    };
-    let mut bytes = Vec::new();
-    let read = if name == b"-" {
-        io::stdin().read_to_end(&mut bytes)
-    } else {
-        File::open(OsStr::from_bytes(name)).and_then(|mut f| f.read_to_end(&mut bytes))
-    };
-    if read.is_err() {
-        let _ = io::stderr().write_all(
-            &[
-                b"curl: cannot open '",
-                name,
-                b"'\ncurl: try 'curl --help' or 'curl --manual' for more information\n",
-            ]
-            .concat(),
-        );
-        return Err((26, "Failed to open/read local data from file/application"));
+    let binary = !opts.has("use-ascii");
+    if this.put {
+        let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
+        bu_tftp::put(&addresses, &name, binary, bytes, this.deadline).map_err(tftp_error)?;
+        this.info.uploaded = bytes.len() as u64;
+        return this.sink.finish();
     }
-    Ok(Some(Payload { bytes, kind: None }))
+    let written = Cell::new(0);
+    let counted = Counted::new(&mut *this.sink, opts, &written);
+    let result = bu_tftp::get(&addresses, &name, binary, counted, this.deadline);
+    this.info.size = this.sink.count;
+    result.map_err(|e| this.sink.cause(tftp_error(e)))?;
+    this.sink.finish()
 }
