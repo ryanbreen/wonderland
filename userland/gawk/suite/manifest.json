@@ -594,6 +594,12 @@
     {"id": "case-twice", "argv": ["BEGIN {\nswitch (x) {\ncase 0.1: print 1\ncase 2: print 2\ncase .1: print 3\n}\n}"], "source": "gnu"},
     {"id": "default-twice", "argv": ["BEGIN { switch (x) { default: case 1: default: print 3 } }"], "source": "gnu"},
     {"id": "special-parameter", "argv": ["--traditional", "function f(ARGC) { return 1 }\nBEGIN { print f(1) }"], "source": "gnu"},
-    {"id": "added-parameter", "argv": ["--traditional", "function f(RT) { return RT }\nBEGIN { print f(1) }"], "source": "gnu"}
+    {"id": "added-parameter", "argv": ["--traditional", "function f(RT) { return RT }\nBEGIN { print f(1) }"], "source": "gnu"},
+    {"id": "output-format", "argv": ["BEGIN{OFMT=\"%.2f\"; x=3.14159; print x, x \"\", 17, 1e6, -x; print (x)}"], "source": "gnu"},
+    {"id": "subscript-pair", "argv": ["BEGIN{a[1,\"b\"]=7; k=1 SUBSEP \"b\"; print a[k], ((1,\"b\") in a), ((1,\"c\") in a), length(a); for(i in a){split(i,p,SUBSEP); print p[1], p[2]}; SUBSEP=\":\"; a[2,3]=1; print (\"2:3\" in a)}"], "source": "gnu"},
+    {"id": "exit-keeps-status", "argv": ["NR==2{exit 3} {print} END{print \"end\", NR; exit}"], "source": "gnu"},
+    {"id": "output-stays-open", "argv": ["{print > \"out\"} END{close(\"out\"); while((getline x < \"out\")>0) print \"<\" x \">\"}"], "source": "gnu"},
+    {"id": "operand-list", "argv": ["BEGIN{delete ARGV[1]; ARGV[ARGC++]=\"b\"} {print FILENAME, $0}", "missing", "a"], "fixture": "files", "source": "gnu"},
+    {"id": "answer-from-stdin", "argv": ["{getline x < \"-\"; print $0, x}", "a"], "fixture": "files", "source": "gnu"}
   ]
 }

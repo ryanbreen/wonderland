@@ -1,0 +1,5 @@
+{"entries": [
+  {"path": "empty", "kind": "file", "text": ""},
+  {"path": "byte", "kind": "file", "text": "x"},
+  {"path": "block", "kind": "file", "text": "0123456789abcdef", "repeat": 65536}
+]}
