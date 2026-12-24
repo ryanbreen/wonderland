@@ -14273,6 +14273,101 @@
       }
     },
     {
+      "id": "web-two-failure-kept",
+      "argv": [
+        "-s",
+        "-k",
+        "--http2",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393433332f637574"
+        },
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393433332f62"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-two-size-kept",
+      "argv": [
+        "-s",
+        "-k",
+        "--http2",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "--max-filesize",
+        "9",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393433332f61"
+        },
+        "--next",
+        "-s",
+        "-k",
+        "--http2",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393433332f62"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-two-parallel",
+      "argv": [
+        "-Z",
+        "-sS",
+        "-k",
+        "--http2",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%output{a}%{http_version} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393433332f61"
+        },
+        "--next",
+        "-sS",
+        "-k",
+        "--http2",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%output{b}%{http_version} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393433332f62"
+        },
+        "--next",
+        "-sS",
+        "-k",
+        "--http2",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%output{c}%{http_version} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393433332f63"
+        }
+      ],
+      "tree": [
+        "a",
+        "b",
+        "c"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "http3-service-proxy",
       "argv": [
         "-sS",
@@ -14365,6 +14460,101 @@
         "-w",
         "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n%{size_download}\\n",
         "https://127.0.0.1:29482/paced"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-failure-kept",
+      "argv": [
+        "-s",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393438322f7265736574"
+        },
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393438322f62"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-size-kept",
+      "argv": [
+        "-s",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "--max-filesize",
+        "9",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393438322f61"
+        },
+        "--next",
+        "-s",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393438322f62"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-parallel",
+      "argv": [
+        "-Z",
+        "-sS",
+        "-k",
+        "--http3-only",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%output{a}%{http_version} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393438322f61"
+        },
+        "--next",
+        "-sS",
+        "-k",
+        "--http3-only",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%output{b}%{http_version} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393438322f62"
+        },
+        "--next",
+        "-sS",
+        "-k",
+        "--http3-only",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%output{c}%{http_version} %{http_code} %{exitcode}\n",
+        {
+          "hex": "68747470733a2f2f3132372e302e302e313a32393438322f63"
+        }
+      ],
+      "tree": [
+        "a",
+        "b",
+        "c"
       ],
       "source": "gnu",
       "env": {
