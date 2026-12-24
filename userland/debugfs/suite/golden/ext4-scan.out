@@ -1,0 +1,11 @@
+# Inode 20 is damaged, and the scan goes on behind it. The original stops
+# there without an answer.
+debugfs: icheck 45 50 400
+Block	Inode number
+45	12
+50	21
+400	<block not found>
+debugfs: ncheck 12 21
+Inode	Pathname
+12	//ahead
+21	//numbers

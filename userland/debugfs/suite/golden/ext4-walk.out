@@ -1,0 +1,392 @@
+debugfs: stats
+Filesystem volume name:   <none>
+Last mounted on:          <not available>
+Filesystem UUID:          11111111-2222-3333-4444-555555555555
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      ext_attr dir_index filetype extent 64bit flex_bg metadata_csum_seed inline_data sparse_super large_file huge_file dir_nlink extra_isize metadata_csum
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Continue
+Filesystem OS type:       Linux
+Inode count:              96
+Block count:              24576
+Reserved block count:     1228
+Overhead clusters:        35
+Free blocks:              24509
+Free inodes:              72
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Group descriptor size:    64
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         32
+Inode blocks per group:   8
+Flex block group size:    16
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Thu Dec 24 15:43:17 2026
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Thu Dec 24 15:43:17 2026
+Check interval:           0 (<none>)
+Lifetime writes:          63 kB
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Default directory hash:   half_md4
+Directory Hash Seed:      99999999-8888-7777-6666-555555555555
+Checksum type:            crc32c
+Checksum:                 0xd04ce2f5
+Checksum seed:            0x643dbf5b
+Directories:              5
+ Group  0: block bitmap at 3, inode bitmap at 6, inode table at 9
+           8128 free blocks, 8 free inodes, 5 used directories, 8 unused inodes
+           [Checksum 0x9217]
+ Group  1: block bitmap at 4, inode bitmap at 7, inode table at 17
+           8190 free blocks, 32 free inodes, 0 used directories, 32 unused inodes
+           [Inode not init, Checksum 0x6928]
+ Group  2: block bitmap at 5, inode bitmap at 8, inode table at 25
+           8191 free blocks, 32 free inodes, 0 used directories, 32 unused inodes
+           [Inode not init, Checksum 0x2b24]
+debugfs: ls
+ 2  (12) .    2  (12) ..    11  (20) lost+found    12  (16) ahead   
+ 13  (12) chr    14  (12) dir    17  (12) long    18  (12) many   
+ 19  (16) small    20  (16) middle    21  (16) numbers    22  (16) parts   
+ 23  (12) pipe    24  (828) short   
+debugfs: ls -l
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 .
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 ..
+     11   40700 (2)      0      0   11264 14-Nov-2023 22:13 lost+found
+     12  100644 (1)      0      0    5000  2-Jan-2020 03:04 ahead
+     13   20644 (3)      0      0       0  2-Jan-2020 03:04 chr
+     14   40755 (2)      0      0      60  2-Jan-2020 03:04 dir
+     17  120777 (7)      0      0      70  2-Jan-2020 03:04 long
+     18   40755 (2)      0      0    3072  2-Jan-2020 03:04 many
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 small
+     20  100644 (1)   1000  70000     101  7-Feb-2096 09:32 middle
+     21  104750 (1)      0      0    1492  2-Jan-2020 03:04 numbers
+     22  100644 (1)      0      0   12296  2-Jan-2020 03:04 parts
+     23   10644 (5)      0      0       0  2-Jan-2020 03:04 pipe
+     24  120777 (7)      0      0       5  2-Jan-2020 03:04 short
+
+debugfs: ls -lc dir
+     14   40755 (0)      0      0      60  2-Jan-2020 03:04 .
+      2   40755 (0)      0      0    1024 14-Nov-2023 22:13 ..
+     15   40755 (2)      0      0      60  2-Jan-2020 03:04 deep
+
+debugfs: ls -p dir/deep
+/15/040755/0/0/.//
+/14/040755/0/0/..//
+/16/100644/0/0/file/5/
+
+debugfs: ls -c many
+ 18  (12) .    2  (1012) ..    19  (32) a-file-with-a-name-118   
+ 19  (32) a-file-with-a-name-108    19  (32) a-file-with-a-name-104   
+ 19  (32) a-file-with-a-name-102    19  (32) a-file-with-a-name-130   
+ 19  (32) a-file-with-a-name-147    19  (32) a-file-with-a-name-115   
+ 19  (32) a-file-with-a-name-137    19  (32) a-file-with-a-name-107   
+ 19  (32) a-file-with-a-name-149    19  (32) a-file-with-a-name-125   
+ 19  (32) a-file-with-a-name-116    19  (32) a-file-with-a-name-136   
+ 19  (32) a-file-with-a-name-101    19  (32) a-file-with-a-name-124   
+ 19  (32) a-file-with-a-name-121    19  (32) a-file-with-a-name-103   
+ 19  (32) a-file-with-a-name-123    19  (32) a-file-with-a-name-142   
+ 19  (32) a-file-with-a-name-132    19  (32) a-file-with-a-name-143   
+ 19  (32) a-file-with-a-name-111    19  (32) a-file-with-a-name-129   
+ 19  (32) a-file-with-a-name-139    19  (32) a-file-with-a-name-106   
+ 19  (212) a-file-with-a-name-110    0  (dirblock checksum: 0x6dbbb5a6)   
+ 19  (32) a-file-with-a-name-127    19  (32) a-file-with-a-name-145   
+ 19  (32) a-file-with-a-name-134    19  (32) a-file-with-a-name-150   
+ 19  (32) a-file-with-a-name-148    19  (32) a-file-with-a-name-114   
+ 19  (32) a-file-with-a-name-133    19  (32) a-file-with-a-name-120   
+ 19  (32) a-file-with-a-name-105    19  (32) a-file-with-a-name-135   
+ 19  (32) a-file-with-a-name-109    19  (32) a-file-with-a-name-119   
+ 19  (32) a-file-with-a-name-112    19  (32) a-file-with-a-name-117   
+ 19  (32) a-file-with-a-name-126    19  (32) a-file-with-a-name-138   
+ 19  (32) a-file-with-a-name-113    19  (32) a-file-with-a-name-144   
+ 19  (32) a-file-with-a-name-128    19  (32) a-file-with-a-name-122   
+ 19  (32) a-file-with-a-name-100    19  (32) a-file-with-a-name-146   
+ 19  (32) a-file-with-a-name-131    19  (32) a-file-with-a-name-141   
+ 19  (244) a-file-with-a-name-140    0  (dirblock checksum: 0x3c8e3800)   
+debugfs: ls -l many
+     18   40755 (2)      0      0    3072  2-Jan-2020 03:04 .
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 ..
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-118
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-108
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-104
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-102
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-130
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-147
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-115
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-137
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-107
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-149
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-125
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-116
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-136
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-101
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-124
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-121
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-103
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-123
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-142
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-132
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-143
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-111
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-129
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-139
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-106
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-110
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-127
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-145
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-134
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-150
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-148
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-114
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-133
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-120
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-105
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-135
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-109
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-119
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-112
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-117
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-126
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-138
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-113
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-144
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-128
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-122
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-100
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-146
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-131
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-141
+     19  100644 (1)      0      0       6  2-Jan-2020 03:04 a-file-with-a-name-140
+
+debugfs: stat <2>
+Inode: 2   Type: directory    Mode:  0755   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 1024
+File ACL: 0
+Links: 5   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ atime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ mtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x9a6a4615
+EXTENTS:
+(0):33
+debugfs: stat ahead
+Inode: 12   Type: regular    Mode:  0644   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 5000
+File ACL: 0
+Links: 1   Blockcount: 16
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0xb6bb198b
+EXTENTS:
+(0-1):45-46, (4-9[u]):58-63
+debugfs: stat chr
+Inode: 13   Type: character special    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 0
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x203d4575
+Device major/minor number: 05:01 (hex 05:01)
+debugfs: stat dir
+Inode: 14   Type: directory    Mode:  0755   Flags: 0x10000000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 60
+File ACL: 0
+Links: 3   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Extended attributes:
+  system.data (0)
+Inode checksum: 0xa4ba0057
+Size of inline data: 60
+debugfs: stat long
+Inode: 17   Type: symlink    Mode:  0777   Flags: 0x10000000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 70
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Extended attributes:
+  system.data (10)
+Inode checksum: 0x12ba8259
+Fast link dest: "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+debugfs: stat many
+Inode: 18   Type: directory    Mode:  0755   Flags: 0x81000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 3072
+File ACL: 0
+Links: 2   Blockcount: 6
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x8684086c
+EXTENTS:
+(0-1):47-48, (2):64
+debugfs: stat middle
+Inode: 20   Type: regular    Mode:  0644   Flags: 0x10000000
+Generation: 0    Version: 0x00000000:00000000
+User:  1000   Group: 70000   Project:     0   Size: 101
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0xed318525:00000000 -- Tue Feb  7 09:32:21 2096
+ mtime: 0xed318525:00000000 -- Tue Feb  7 09:32:21 2096
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Extended attributes:
+  system.data (41)
+Inode checksum: 0xa7a6907c
+Size of inline data: 101
+debugfs: stat numbers
+Inode: 21   Type: regular    Mode:  04750   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 1492
+File ACL: 51
+Links: 1   Blockcount: 6
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Extended attributes:
+  user.two (3) = 00 ff 10 
+  user.long (300)
+Inode checksum: 0x6bc8a2f9
+EXTENTS:
+(0-1):49-50
+debugfs: stat parts
+Inode: 22   Type: regular    Mode:  0644   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 12296
+File ACL: 0
+Links: 1   Blockcount: 12
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x7b45f227
+EXTENTS:
+(ETB0):57, (0):52, (3):53, (6):54, (9):55, (12):56
+debugfs: stat pipe
+Inode: 23   Type: FIFO    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 0
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0xf3b88153
+BLOCKS:
+
+debugfs: stat short
+Inode: 24   Type: symlink    Mode:  0777   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 5
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x520748d6
+Fast link dest: "small"
+debugfs: stat small
+Inode: 19   Type: regular    Mode:  0644   Flags: 0x10000000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 6
+File ACL: 0
+Links: 52   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Extended attributes:
+  system.data (0)
+  user.one (5) = "value"
+Inode checksum: 0x3aab5570
+Size of inline data: 60
+debugfs: stat <8>
+Inode: 8   Type: bad type    Mode:  0000   Flags: 0x0
+Generation: 0    Version: 0x00000000
+User:     0   Group:     0   Size: 0
+File ACL: 0
+Links: 0   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ctime: 0x00000000 -- Thu Jan  1 00:00:00 1970
+atime: 0x00000000 -- Thu Jan  1 00:00:00 1970
+mtime: 0x00000000 -- Thu Jan  1 00:00:00 1970
+Size of extra inode fields: 0
+Inode checksum: 0x00004a9f
+BLOCKS:
+
+debugfs: cd dir/deep
+debugfs: pwd
+[pwd]   INODE:     15  PATH: /dir/deep
+[root]  INODE:      2  PATH: /
+debugfs: stat file
+Inode: 16   Type: regular    Mode:  0644   Flags: 0x10000000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 5
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Extended attributes:
+  system.data (0)
+Inode checksum: 0x6c5e060c
+Size of inline data: 60
+debugfs: ls ../../many/none
+debugfs: stat ../none
