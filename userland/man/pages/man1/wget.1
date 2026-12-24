@@ -868,6 +868,11 @@ and
 .B \-\-keep\-badhash
 change nothing in Debian's build of GNU wget either.
 .PP
+A server that asks for the certificate of
+.B \-\-certificate
+sees it before its own is checked, as with GNU wget. One that is refused then gets
+no request.
+.PP
 The log is that of GNU wget 1.25.0, with these differences. With
 .B \-d
 it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
@@ -883,7 +888,8 @@ run does not touch a page that an earlier run converted and that is still
 current. The first base of a page counts, as in browsers, and not the last one, and a
 URL in quotes in a refresh has no quotes. A link in the text of a script does not
 count, and a converted link has %XX for each byte that a URL cannot have, and keeps
-its fragment in a style sheet. In CSS it also has %XX for quotes, parentheses, and
+its fragment in a style sheet. An apostrophe in it is escaped in an attribute between
+apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and
 angle brackets, and a fragment alone stays as it is, as it is one of the document that
 has the style. A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
