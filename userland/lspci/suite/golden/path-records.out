@@ -1,0 +1,8 @@
+Slot:	00:01.0/01:00.0/02:00.0
+Class:	VGA compatible controller
+Vendor:	Second "Quoted" Vendor [short]
+Device:	Graphics Part
+SVendor:	First Vendor
+SDevice:	Special Graphics Board
+ProgIf:	00
+

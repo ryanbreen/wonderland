@@ -1,3 +1,18 @@
+warning: logrotate in debug mode does nothing except printing debug messages!  Consider using verbose mode (-v) instead if this is not what you want.
+
 reading config file config
-considering log events
-log needs rotating
+compress_prog is now /bin/xz
+compress_ext was changed to .xz
+olddir is now .
+
+Handling 2 logs
+
+rotating pattern: "none" weekly empty log files are not rotated, only log files >= 10 bytes are rotated, old logs mailed to someone, (4 rotations), old logs are removed
+considering log none
+  log none does not exist -- skipping
+Creating new state
+
+rotating pattern: "empty*" monthly olddir is ., empty log files are rotated, (unlimited rotations), old logs are removed after 30 days
+considering log empty*
+  log empty* does not exist -- skipping
+Creating new state

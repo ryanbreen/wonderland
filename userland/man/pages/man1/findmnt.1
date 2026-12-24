@@ -2,60 +2,188 @@
 .SH NAME
 findmnt \- query the mount tree
 .SH SYNOPSIS
-.B findmnt [OPTIONS] [SOURCE | TARGET]
+.B findmnt
+[OPTIONS] [SOURCE | TARGET]
+.br
+.B findmnt
+[OPTIONS] SOURCE TARGET
 .SH DESCRIPTION
 Display the mount tree or selected records.
-Read /proc/self/mountinfo, falling back to /proc/mounts if absent.
-The fallback lacks mount IDs and propagation details. The target search
-uses the deepest enclosing mount point. Prefix the column list with +
-to append columns to the defaults.
-Input tables are limited to 1 MiB and 16384 records.
-Output tables allow 32 columns and 8 MiB of buffered cells.
-.SH OPTIONS
+.PP
+An operand is a source, such as a device or LABEL=home, or a mount point. With
+two, both must match. A search shows a list, and everything else a tree when the
+columns include TARGET and the table has the numbers of the mounts.
+.PP
+Read /proc/self/mountinfo, falling back to /proc/mounts if absent. The fallback
+lacks mount IDs and propagation details.
+.SH WHERE TO LOOK
 .TP
-.B \-t, \-\-types LIST
-Include types, or exclude with a leading no
+.B \-k, \-\-kernel[=mountinfo]
+Read kernel mount records, which is the default.
 .TP
-.B \-T, \-\-target PATH
-Find the filesystem containing PATH
+.B \-m, \-\-mtab
+Read the same records, and show a list.
 .TP
-.B \-M, \-\-mountpoint DIR
-Match a mount point exactly
-.TP
-.B \-S, \-\-source NAME
-Match the mount source
-.TP
-.B \-F, \-\-tab\-file FILE
-Read a mount table from FILE
+.B \-N, \-\-task ID
+Read the mounts that process ID sees.
 .TP
 .B \-s, \-\-fstab
-Read the filesystem configuration
+Read the filesystem configuration, /etc/fstab.
 .TP
-.B \-k, \-\-kernel
-Read kernel mount records
+.B \-F, \-\-tab\-file FILE
+Read a table from FILE, laid out like /proc/self/mountinfo or like fstab. Given
+more than once, read each one. FILE may be a pipe, such as /dev/stdin. With
+.BR \-s ,
+FILE is laid out like fstab.
+.SH WHICH ONES
 .TP
-.B \-o, \-\-output LIST
-Choose TARGET,SOURCE,FSTYPE,OPTIONS,ID,PARENT,MAJ:MIN,FSROOT,PROPAGATION,VFS-OPTIONS,FS-OPTIONS.
-On macOS and FreeBSD the kernel table gives only SOURCE, TARGET, and FSTYPE, so
-the other columns, FSROOT included, are empty there.
+.B \-t, \-\-types LIST
+Include types, or exclude with a leading no.
 .TP
-.B \-l, \-\-list
-Omit tree branches
+.B \-O, \-\-options LIST
+Include mounts that have all the options in LIST. An option without its value
+matches any value. One with no in front must be absent, so that nosuid means
+without suid. Write +nosuid for the option nosuid itself.
 .TP
-.B \-a, \-\-ascii
-Draw branches in ASCII
+.B \-S, \-\-source NAME
+Match the mount source: a device, a device number such as 8:2, a name, or
+LABEL=, UUID=, PARTLABEL=, or PARTUUID= and a value.
 .TP
-.B \-n, \-\-noheadings
-Omit the heading row
+.B \-T, \-\-target PATH
+Find the filesystem containing PATH, with those that it covers there. In a table laid out like fstab, PATH must
+be the mount point.
 .TP
-.B \-r, \-\-raw
-Escape field separators
+.B \-M, \-\-mountpoint DIR
+Match a mount point exactly.
+.TP
+.B \-\-id NUMBER
+Match the number of the mount.
+.TP
+.B \-\-real
+Leave out the filesystems that keep nothing on a device or a server, such as
+proc, tmpfs, and overlay.
+.TP
+.B \-\-pseudo
+Show only those.
+.TP
+.B \-\-shadowed
+Show only mounts that another one on the same directory covers.
+.TP
+.B \-U, \-\-uniq
+Show only the last mount on each directory.
+.TP
+.B \-i, \-\-invert
+Show the mounts that do not match.
+.TP
+.B \-A, \-\-all
+Leave out no filesystem with
+.B \-D
+or
+.BR \-I .
+.TP
+.B \-d, \-\-direction forward|backward
+Look from the first record or from the last one.
 .TP
 .B \-f, \-\-first\-only
-Stop at the first match
+Stop at the first match.
+.TP
+.B \-R, \-\-submounts
+Show everything mounted below the matches as well.
+.TP
+.B \-C, \-\-nocanonicalize
+Do not resolve links in the paths to look for.
+.SH WHAT TO SHOW
+.TP
+.B \-o, \-\-output LIST
+Choose the columns. Prefix the list with + to append columns to the
+defaults.
+.TP
+.B \-\-output\-all
+Show every column.
+.TP
+.B \-H, \-\-list\-columns
+List the columns, and what each one shows.
+.TP
+.B \-D, \-\-df
+Show the columns of
+.BR df (1),
+without the filesystems that hold no files of their own.
+.TP
+.B \-I, \-\-dfi
+Show the columns of
+.B df \-i
+likewise.
+.TP
+.B \-b, \-\-bytes
+Show sizes in bytes.
+.TP
+.B \-c, \-\-canonicalize
+Resolve links in the paths shown.
+.TP
+.B \-e, \-\-evaluate
+Show the device for a source such as LABEL=home, or nothing if there is none.
+.TP
+.B \-v, \-\-nofsroot
+Leave out the directory in brackets that follows the source of a bind mount.
+.TP
+.B \-u, \-\-notruncate
+Never cut a line at the width of the terminal, which this version does not do in
+any case.
+.SH HOW TO SHOW IT
+.TP
+.B \-\-tree
+Draw a tree, also for a search and with
+.BR \-l .
+.TP
+.B \-l, \-\-list
+Omit tree branches.
+.TP
+.B \-a, \-\-ascii
+Draw branches in ASCII, as in every locale that is not UTF\-8.
+.TP
+.B \-J, \-\-json
+Print JSON.
+.TP
+.B \-P, \-\-pairs
+Print NAME="value" pairs.
+.TP
+.B \-r, \-\-raw
+Escape field separators.
+.TP
+.B \-y, \-\-shell
+Use column names that a shell can take for variables, such as MAJ_MIN.
+.TP
+.B \-n, \-\-noheadings
+Omit the heading row.
 .TP
 .B \-h, \-\-help
-Show this guide
+Show this guide.
 .TP
 .B \-V, \-\-version
-Show the version
+Show the version.
+.SH EXIT STATUS
+0 when something was found or a tree has nothing to show, and 1 when a search or
+a list found nothing or an error occurred.
+.SH LIMITS
+.B \-\-verify
+(check fstab),
+.B \-\-poll
+(wait for changes),
+.B \-\-filter
+(an expression),
+.BR \-\-vfs\-all ,
+and
+.B \-\-kernel=listmount
+of other versions are not supported, nor are the columns ACTION, FREQ,
+OLD\-OPTIONS, OLD\-TARGET, OPT\-FIELDS, SOURCES, TID, and UNIQ\-ID.
+.PP
+.B \-m
+does not add the options that only mount helpers know, from /run/mount/utab.
+.PP
+Labels and UUIDs come from the links in /dev/disk, or from the device itself
+when the caller may read it.
+.PP
+Input tables are limited to 1 MiB and 16384 records.
+.PP
+On macOS and FreeBSD the kernel table gives only SOURCE, TARGET, and FSTYPE, so
+the options and numbers are empty there, and a list takes the place of the tree.

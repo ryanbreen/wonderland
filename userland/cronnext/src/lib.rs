@@ -124,15 +124,14 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         if value("i").is_some_and(|s| !listed(s)) || value("e").is_some_and(listed) {
             continue;
         }
-        for job in bu_cron::parse(&bu_cron::spool::bounded(std::fs::File::open(&path)?)?)? {
-            let mut command = job.command.as_slice();
-            if system {
-                command = command
-                    .splitn(2, u8::is_ascii_whitespace)
-                    .nth(1)
-                    .unwrap_or_default()
-                    .trim_ascii_start();
-            }
+        let data = bu_cron::spool::bounded(std::fs::File::open(&path)?)?;
+        let jobs = if system {
+            bu_cron::parse_system(&data)?
+        } else {
+            bu_cron::parse(&data)?
+        };
+        for job in jobs {
+            let command = job.command.as_slice();
             if let Some(pattern) = value("j").filter(|s| !s.is_empty()) {
                 if !command
                     .windows(pattern.len())

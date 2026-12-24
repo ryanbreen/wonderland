@@ -91,6 +91,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         io::stderr().write_all(&line)?;
         Ok(8)
     };
+    if repair != Repair::Never && bu_probe::in_use(Path::new(path)).is_ok_and(|how| how.is_some()) {
+        out.write_all(path.as_bytes())?;
+        writeln!(out, " is mounted.\t check aborted.")?;
+        return Ok(0);
+    }
     let mut f = match bu_probe::image(Path::new(path), repair != Repair::Never) {
         Ok(f) => f,
         Err(e) if e.raw_os_error().is_some() => {

@@ -1,0 +1,14 @@
+Slot:	02:00.0
+Class:	VGA compatible controller [0300]
+Vendor:	Second "Quoted" Vendor [short] [2222]
+Device:	Graphics Part [0011]
+SVendor:	First Vendor [1111]
+SDevice:	Special Graphics Board [7777]
+ProgIf:	00
+
+Slot:	02:00.1
+Class:	Odd thing [ff00]
+Vendor:	Second "Quoted" Vendor [short] [2222]
+Device:	Device [0012]
+ProgIf:	00
+

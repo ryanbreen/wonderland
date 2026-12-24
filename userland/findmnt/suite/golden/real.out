@@ -1,0 +1,5 @@
+TARGET            SOURCE          FSTYPE OPTIONS
+/                 /dev/sda2       ext4   rw,relatime,errors=remount-ro
+├─/mnt/nfs        server:/x       nfs4   rw,vers=4.2
+└─/srv            /dev/sda3       ext4   rw,data=ordered
+  └─/srv/deep dir /dev/sda3[/sub] ext4   ro

@@ -17,6 +17,7 @@ Use \-r BLOCKS or \-m PERCENT to reserve up to half the volume.
 \-u UID and \-g GID select the numeric IDs allowed to use that space.
 \-e accepts continue, remount\-ro, or panic as the error policy.
 .SH LIMITS
-Only unmounted regular images should be modified. Settings are written
+The image may be a file or a block device. Changes to one that is mounted or in
+use are refused, where the reference makes them. Settings are written
 to the backup superblocks and then to the primary. Keep a separate copy
 before editing. Journal and feature conversion are unavailable.

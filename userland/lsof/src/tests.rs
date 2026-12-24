@@ -5,7 +5,10 @@ use fixture::Fixture;
 use std::os::unix::ffi::OsStrExt;
 fn check(p: &bu_proc::Proc, args: &[&[u8]]) -> (u8, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (vec![], vec![]);
-    let status = run(p, args, &mut out, &mut err).unwrap();
+    let status = run(p, args, &mut out, &mut err).unwrap_or_else(|e| {
+        err.extend(e.to_string().bytes());
+        1
+    });
     (status, out, err)
 }
 #[test]
@@ -15,7 +18,7 @@ fn descriptors_and_selection() {
     assert_eq!(s, 0);
     for field in [
         b"3u".as_slice(),
-        b"socket:[96]",
+        b"can't identify protocol",
         b"/a b/c\xff",
         b"tree/sub/file",
     ] {
@@ -146,7 +149,8 @@ fn unreadable_subtree_keeps_siblings() {
         &mut err,
     );
     std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(result.unwrap(), 0);
+    // Each entry is a name of its own, and nothing has the directories open.
+    assert_eq!(result.unwrap(), 1);
     assert_eq!(out, b"27\n");
     assert!(err.windows(7).any(|w| w == b"private"));
 }
@@ -252,4 +256,133 @@ fn and_requires_every_list() {
         &[b"-t", b"-a", b"-p27", missing.as_os_str().as_bytes()],
     );
     assert_eq!((status, out), (1, vec![]));
+}
+
+/// The rows without the heading, with one space between their columns.
+fn rows(p: &bu_proc::Proc, args: &[&[u8]]) -> Vec<String> {
+    let out = String::from_utf8_lossy(&check(p, args).1).into_owned();
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    out.lines().skip(1).map(words).collect()
+}
+
+#[test]
+fn what_is_wrong_with_the_options() {
+    // The first line that the reference prints for each.
+    let f = Fixture::new("wrong");
+    for (args, want) in [
+        (
+            &[b"-c".as_slice(), b"averyveryverylongname"][..],
+            "\"-c averyveryverylongname\" length (21) > what system provides (15)",
+        ),
+        (&[b"-c/[/"], "regexp error: /[/: Invalid regular expression"),
+        (&[b"-d5-3"], "-d FD range's low >= its high: 5-3"),
+        (&[b"-d3,^4"], "exclude in an include -d list: ^4"),
+        (&[b"-dfoo"], "invalid fd type given in -d option"),
+        (&[b"-s", b"TCP"], "unknown -s protocol: \"TCP\""),
+        (&[b"-sTCP:NOSUCH"], "unknown TCP state name: NOSUCH"),
+        (&[b"-sUDP:Idle"], "no UDP state names available: UDP:Idle"),
+        (&[b"-g", b"x"], "illegal process group ID: x"),
+        (&[b"-p", b"x"], "illegal process ID: x"),
+        (&[b"-p1,^1"], "PID 1 has been included and excluded."),
+        (&[b"-iFOO"], "unknown protocol name (FOO) in: -i FOO"),
+        (&[b"-i@nosuch"], "unknown host name (nosuch) in: -i @nosuch"),
+        (
+            &[b"-iudp:nosuch"],
+            "unknown service nosuch for udp in: -i udp:nosuch",
+        ),
+        (&[b"-tF"], "-F and -t are mutually exclusive"),
+        (&[b"-x"], "-x must accompany +d or +D"),
+        (&[b"-K", b"x"], "-K not followed by i (but by x)"),
+        (&[b"-L", b"1"], "no number may follow -L"),
+        (&[b"+c", b"20"], "+c 20 > what system provides (15)"),
+    ] {
+        let (status, out, err) = check(&f.0, args);
+        assert_eq!((status, out), (1, vec![]));
+        assert_eq!(String::from_utf8(err).unwrap(), want);
+    }
+}
+
+#[test]
+fn commands_descriptors_and_groups() {
+    let f = Fixture::new("process");
+    for (args, found) in [
+        (&[b"-a".as_slice(), b"-cwork", b"-d3"][..], true),
+        (&[b"-a", b"-cork", b"-d3"], false),
+        (&[b"-a", b"-c/^W.*r$/i", b"-dfd"], true),
+        (&[b"-a", b"-cwork", b"-d", b"4,txt"], false),
+        (&[b"-a", b"-g27", b"-d2-4"], true),
+        (&[b"-a", b"-g28", b"-d2-4"], false),
+        (&[b"-a", b"-p27", b"-d^2-10,mem"], false),
+        (&[b"-c^work"], false),
+        (&[b"-U", b"-a", b"-p27"], false),
+    ] {
+        let out = check(&f.0, &[args, &[b"-t"]].concat()).1;
+        assert_eq!(
+            out == b"27\n",
+            found,
+            "{:?}",
+            String::from_utf8_lossy(args[0])
+        );
+    }
+    // A name of its own for the group and parent columns, and a UID in 8 places.
+    let out = check(&f.0, &[b"-aRglp27", b"-d3"]).1;
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.starts_with("COMMAND PID PPID PGID     USER FD   TYPE "),
+        "{out}"
+    );
+    assert!(
+        out.contains("\nworker   27    1   27       13 3u   REG "),
+        "{out}"
+    );
+}
+
+#[test]
+fn states_and_ipv6() {
+    let f = socket_fixture::sockets("states");
+    let net = f.0.procfs().join("net");
+    let one = "00000000000000000000000001000000";
+    let zero = "0".repeat(32);
+    std::fs::write(
+        net.join("tcp6"),
+        format!(
+            "sl local_address remote_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n\
+            0: {one}:0016 {zero}:0000 0A 0:0 0:0 0 13 0 98\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        net.join("udp6"),
+        format!("0: {one}:14E9 {zero}:0000 07 3:4 0:0 0 13 0 97\n"),
+    )
+    .unwrap();
+    std::fs::write(net.join("unix"), b"").unwrap();
+    assert_eq!(
+        rows(&f.0, &[b"-nP", b"-i6", b"-Tqs"]),
+        [
+            "worker 27 runner 6u IPv6 97 0t0 UDP [::1]:5353 (QR=4 QS=3)",
+            "worker 27 runner 7u IPv6 98 0t0 TCP [::1]:22 (LISTEN QR=0 QS=0)"
+        ]
+    );
+    let listen = [b"-nP".as_slice(), b"-iTCP", b"-sTCP:LISTEN"];
+    assert_eq!(rows(&f.0, &listen).len(), 2);
+    assert_eq!(rows(&f.0, &[b"-i", b"-sTCP:^listen"]).len(), 2);
+    assert_eq!(rows(&f.0, &[b"-i@[::1]:22"]).len(), 1);
+}
+
+#[test]
+fn field_output() {
+    let f = Fixture::new("fields");
+    let file = f.1.join("tree/sub/file");
+    let inode = std::os::unix::fs::MetadataExt::ino(&file.metadata().unwrap());
+    let name = file.display();
+    let out = |letters: &[u8]| {
+        let out = check(&f.0, &[b"-ap27", b"-d3", letters]).1;
+        String::from_utf8(out).unwrap()
+    };
+    assert_eq!(
+        out(b"-FpgRcuLfaltsoikn"),
+        format!("p27\ng27\nR1\ncworker\nu13\nLrunner\nf3\nau\nl \ntREG\ns4\no0t1\ni{inode}\nk1\nn{name}\n")
+    );
+    assert_eq!(out(b"-Fn0"), format!("p27\0\nn{name}\0\n"));
 }

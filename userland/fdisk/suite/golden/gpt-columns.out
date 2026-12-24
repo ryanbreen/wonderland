@@ -1,0 +1,10 @@
+Disk disk: 64 KiB, 65536 bytes, 128 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: gpt
+Disk identifier: 12345678-1234-1234-1234-123456789ABC
+
+Device Type             Type-UUID                            Attrs Name   UUID
+disk1  EFI System       C12A7328-F81F-11D2-BA4B-00A0C93EC93B       boot x 11111111-2222-3333-4444-555555555555
+disk2  Linux filesystem 0FC63DAF-8483-4772-8E79-3D69D8477DE4              11111111-2222-3333-4444-555555555556

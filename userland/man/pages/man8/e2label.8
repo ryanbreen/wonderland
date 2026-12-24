@@ -6,6 +6,8 @@ e2label \- read or replace an ext2 volume name
 .SH DESCRIPTION
 Without NAME, write the name and a newline. An empty NAME clears the
 label. Only the first 16 bytes fit in the superblock. Longer names
-produce a warning. Use an unmounted regular image for changes.
+produce a warning. The image may be a file or a
+block device. Changing one that is mounted or in use is refused, where the
+reference does it.
 .SH SEE ALSO
 tune2fs(8)

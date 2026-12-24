@@ -1,0 +1,8 @@
+warning: config:1 unknown option 'frobnicate' -- ignoring line
+error: config:4 bad rotation count 'many'
+error: found error in "a.log", skipping
+warning: config:7 unknown option 'Create' -- ignoring line
+error: config:10 duplicate log entry for b.log
+error: config:14 invalid mode '0999'
+error: found error in "c.log", skipping
+error: stat of gone failed: No such file or directory

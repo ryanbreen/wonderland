@@ -1,0 +1,21 @@
+00:00.0 Host bridge: First Vendor Host Part
+	Flags: fast devsel
+
+00:02.0 Ethernet controller: Virtual Vendor Virtual Network (rev 01)
+	DeviceName: Onboard LAN
+	Subsystem: Virtual Vendor Device 0041
+	Physical Slot: 3
+	Flags: bus master, fast devsel, latency 0, IRQ 77, NUMA node 1, IOMMU group 14
+	Memory at 280000000 (64-bit, non-prefetchable) [size=64K]
+	Memory at 50000100 (32-bit, non-prefetchable) [size=64]
+	I/O ports at c000 [size=32]
+	Expansion ROM at fb000000 [disabled] [size=512K]
+	Capabilities: [40] MSI-X: Enable+ Count=3 Masked-
+	Kernel driver in use: virtio-net
+
+00:03.0 Non-Volatile memory controller: Device 3333:0010 (prog-if 02 [NVM Express])
+	Flags: fast devsel, IRQ 9, NUMA node 0
+	Memory at fd000000 (32-bit, non-prefetchable) [disabled] [size=1536]
+	Expansion ROM at 000c0000 [virtual] [disabled] [size=128K]
+	Kernel driver in use: nvme
+

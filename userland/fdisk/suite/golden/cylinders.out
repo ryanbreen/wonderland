@@ -1,0 +1,10 @@
+Disk disk: 4 MiB, 4194304 bytes, 8192 sectors
+Geometry: 255 heads, 63 sectors/track, 0 cylinders
+Units: cylinders of 16065 * 512 = 8225280 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: dos
+Disk identifier: 0x12345678
+
+Device Boot Start End Cylinders Size Id Type
+disk1  *        1   1         1   1M 83 Linux
