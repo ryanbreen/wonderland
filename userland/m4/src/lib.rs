@@ -131,6 +131,11 @@ fn arity(op: &str) -> (usize, usize) {
 /// Read a whole number as the C library does, keeping its low 32 bits. The
 /// rest of the input follows it.
 fn leading_int(s: &[u8]) -> (i32, &[u8]) {
+    let (value, rest) = leading_long(s);
+    (value as i32, rest)
+}
+/// The number at the start, or the nearest one that fits, and what follows it.
+fn leading_long(s: &[u8]) -> (i64, &[u8]) {
     let (sign, digits) = match s.first() {
         Some(b'-') => (-1, &s[1..]),
         Some(b'+') => (1, &s[1..]),
@@ -144,7 +149,7 @@ fn leading_int(s: &[u8]) -> (i32, &[u8]) {
         n.saturating_mul(10)
             .saturating_add(sign * i64::from(d - b'0'))
     });
-    (value as i32, &digits[count..])
+    (value, &digits[count..])
 }
 fn arg(a: &[Bytes], idx: usize) -> &[u8] {
     a.get(idx).map(Vec::as_slice).unwrap_or_default()

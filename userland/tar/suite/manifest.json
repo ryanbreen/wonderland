@@ -1147,6 +1147,7 @@
     {"id": "short-value", "argv": ["-f"], "source": "gnu"},
     {"id": "old-value", "argv": ["cf"], "source": "gnu"},
     {"id": "no-operation", "argv": [], "source": "gnu"},
-    {"id": "strip-bad", "argv": ["-xf", "-", "--strip-components=x"], "source": "gnu"}
+    {"id": "strip-bad", "argv": ["-xf", "-", "--strip-components=x"], "source": "gnu"},
+    {"id": "strip-dot", "argv": ["-xvPf", "-", "--strip-components=1"], "source": "gnu", "tree": ["file", "twin", "s"]}
   ]
 }

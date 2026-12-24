@@ -326,6 +326,19 @@ impl Options {
             let align = self.format.unwrap_or(Format::Bin).align();
             skip(&mut input, e.stored + pad(e.stored, align)).map_err(short)?;
         };
+        // New members go where the end marker is. Another archive after it, as in a
+        // Linux initramfs, would be lost, so only padding may follow.
+        let mut rest = [0; 16384];
+        loop {
+            let n = input.read(&mut rest)?;
+            if n == 0 {
+                break;
+            }
+            if rest[..n].iter().any(|&b| b != 0) {
+                let text = b": Cannot append: more data follows the end of the archive\n";
+                return Err(report(&[b"cpio: ", &reporting::named(&self.archive), text]));
+            }
+        }
         self.cpio.resume = Some((end, inode));
         Ok(())
     }

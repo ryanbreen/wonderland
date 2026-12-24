@@ -51,7 +51,8 @@ old text.
 .TP
 .B \-D NAME, \-\-ifdef=NAME
 Keep both versions of each change between preprocessor lines. A compiler sees
-the new text when NAME is defined.
+the new text when NAME is defined. A patch that deletes a file cannot do so
+here, because the old lines stay. It is reported, and the exit status is 1.
 .TP
 .B \-Z, \-T
 Set the time of each patched file from its header, which \-Z reads as UTC and
@@ -76,7 +77,8 @@ Decide whether a patch that does not fit exactly causes a backup. It does,
 unless POSIXLY_CORRECT is set.
 .TP
 .B \-\-posix
-Accepted. The rules here already follow the standard.
+Keep a file that a patch would delete, empty, unless \-E is given. The other
+rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
 .SS Output
 .TP
 .B \-o FILE, \-r FILE, \-E
