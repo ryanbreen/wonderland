@@ -1408,6 +1408,13 @@
         "--help"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "locked-directory", "argv": ["-id", "-D", "o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "locked-directory"},
+    {"id": "newer-verbose", "argv": ["-iv"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "newer-verbose", "tree": ["s"]},
+    {"id": "pass-dot-names", "argv": ["-pv", "o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "pass-dot-names"},
+    {"id": "rename-batch", "argv": ["-i", "--rename-batch-file=names"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "rename-batch", "tree": ["s", "r"]},
+    {"id": "wrong-checksum", "argv": ["-i"], "source": "manual", "env": {"LC_ALL": "C"}, "tree": ["s"]},
+    {"id": "devices", "argv": ["-itvn"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "verify-names", "argv": ["-iv", "--only-verify-crc"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

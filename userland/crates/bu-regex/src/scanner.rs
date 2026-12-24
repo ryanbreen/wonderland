@@ -1,9 +1,9 @@
-//! Repeated searches of short records. Transitions on ASCII bytes come from
-//! one table lookup, and a search starts only where a match can. A scanner
-//! that cannot settle a question says so, and the search that can settle
-//! every question answers instead.
+//! Repeated searches of short records. Transitions on ASCII bytes, or on all
+//! where each is a character, come from one table lookup, and a search starts
+//! only where a match can. A scanner that cannot settle a question says so,
+//! and the search that can settle every question answers instead.
 use super::{Assert, Captures, Context, Inst, Prog};
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 /// Entries of a transition table: the number of the next state, with this
@@ -64,7 +64,7 @@ struct Automaton {
     starts: Starts,
     /// Some assertion asks for the kind of a character.
     words: bool,
-    /// By ASCII byte. The entries of the other bytes stay unknown.
+    /// By the byte that is a character. The entries of others stay unknown.
     rows: Vec<[u16; 256]>,
     states: Vec<Arc<State>>,
     ids: HashMap<Arc<State>, u16>,
@@ -126,7 +126,7 @@ impl Automaton {
     }
     /// The kind of the character before POS, which is not the start.
     fn class_before(&self, p: &Prog, text: &[u8], pos: usize) -> usize {
-        match text[..pos].units().next_back() {
+        match p.charset.units(&text[..pos]).next_back() {
             Some(unit) if self.words => self.class(p, unit),
             _ => 0,
         }
@@ -235,14 +235,20 @@ impl Automaton {
             self.intern(next)? | if early { EARLY } else { 0 }
         };
         match unit {
-            Unit::Scalar(c) if c.is_ascii() => {
-                self.rows[usize::from(id)][c as usize] = entry;
+            Unit::Scalar(_) | Unit::Invalid(_)
+                if unit.scalar().is_some_and(|c| c.is_ascii()) || p.charset == Charset::Bytes =>
+            {
+                let b = match unit {
+                    Unit::Scalar(c) => c as usize,
+                    Unit::Invalid(b) => usize::from(b),
+                };
+                self.rows[usize::from(id)][b] = entry;
                 let nothing = match self.starts {
                     Starts::One => DEAD | NOTED,
                     _ => self.later[0],
                 };
                 if !self.words && id == self.later[0] & !FLAGS && entry == nothing {
-                    self.begins[c as usize] = 0;
+                    self.begins[b] = 0;
                 }
             }
             _ => {
@@ -257,14 +263,15 @@ impl Automaton {
     #[inline]
     fn next(&mut self, p: &Prog, id: u16, text: &[u8], pos: usize) -> Option<(u16, usize)> {
         let b = text[pos];
-        if b < 128 {
-            let entry = self.rows[usize::from(id)][usize::from(b)];
-            if entry != UNKNOWN {
-                return Some((entry, 1));
-            }
-            return Some((self.step(p, id, Unit::Scalar(char::from(b)))?, 1));
+        // Those of characters of more bytes are never known.
+        let entry = self.rows[usize::from(id)][usize::from(b)];
+        if entry != UNKNOWN {
+            return Some((entry, 1));
         }
-        let unit = text[pos..].units().next()?;
+        let unit = p.charset.units(&text[pos..]).next()?;
+        if b < 128 || p.charset == Charset::Bytes {
+            return Some((self.step(p, id, unit)?, 1));
+        }
         let (slot, number) = slot(id, unit);
         let (state, entry, last) = self.others[slot];
         if state == id && last == number {
@@ -541,7 +548,7 @@ impl Scanner {
             if let (Some(end), _) = Self::longest(a, p, text, 0, a.first)? {
                 return found(Some(0..end));
             }
-            match text.units().next() {
+            match p.charset.units(text).next() {
                 Some(c) => {
                     pos = c.width();
                     class = a.class(p, c);
@@ -571,7 +578,7 @@ impl Scanner {
                     break;
                 }
                 if a.words {
-                    class = a.class(p, text[pos..].units().next()?);
+                    class = a.class(p, p.charset.units(&text[pos..]).next()?);
                     id = a.later[class] & !FLAGS;
                     if a.states[usize::from(id)].accept() {
                         pos += width;
@@ -592,7 +599,7 @@ impl Scanner {
             if work > 8 * (pos - from) + 256 {
                 return None;
             }
-            let unit = text[pos..].units().next()?;
+            let unit = p.charset.units(&text[pos..]).next()?;
             class = a.class(p, unit);
             pos += unit.width();
             attempts -= 1;
@@ -805,7 +812,7 @@ impl Walk {
                         pc += 1;
                     }
                     Inst::Assert(a) => {
-                        let cx = Context::at(text, at as usize, p.word_edges);
+                        let cx = Context::at(text, at as usize, p);
                         if !cx.holds(a, p.newline, (true, true)) {
                             break;
                         }
@@ -820,7 +827,7 @@ impl Walk {
                                 at += 1;
                             }
                             Some(_) => {
-                                let unit = text[at as usize..].units().next()?;
+                                let unit = p.charset.units(&text[at as usize..]).next()?;
                                 if !p.takes(inst, unit) {
                                     break;
                                 }
@@ -885,8 +892,14 @@ fn a_scanner_agrees_with_the_regular_expression() {
         r"\y(a|b)",
         r"(a|c)*\>.",
     ] {
-        for policy in [WordEdges::GawkBytes, WordEdges::Sed, WordEdges::Grep] {
+        for (charset, policy) in [
+            (Charset::Utf8, WordEdges::Ascii),
+            (Charset::Utf8, WordEdges::Sed),
+            (Charset::Utf8, WordEdges::Grep),
+            (Charset::Bytes, WordEdges::Grep),
+        ] {
             let options = super::Options {
+                charset,
                 word_edges: policy,
                 ..Default::default()
             };
@@ -935,10 +948,10 @@ fn a_scanner_agrees_with_the_regular_expression() {
                         let caps = scanner.captures(p, &text, span, true);
                         assert_eq!(caps, expected, "{pattern} {text:?} {from}");
                     }
-                    match text[from..].units().next() {
-                        Some(c) => from += c.width(),
-                        None => break,
+                    if from == text.len() {
+                        break;
                     }
+                    from += charset.first(&text[from..]);
                 }
             }
         }

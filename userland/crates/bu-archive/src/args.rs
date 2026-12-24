@@ -80,7 +80,12 @@ fn fmt(value: &[u8]) -> Result<Format> {
         b"posix" | b"pax" => Pax,
         b"ustar" => Ustar,
         b"v7" => V7,
-        _ => return Err(bad("unsupported archive format")),
+        _ => {
+            let name = String::from_utf8_lossy(value);
+            return Err(tar::metadata::usage(&format!(
+                "{name}: Invalid archive format"
+            )));
+        }
     })
 }
 fn help(tar: bool, out: &mut bu_diag::Reports) {
@@ -225,7 +230,9 @@ impl Options {
 
     fn operation(&mut self, op: u8) -> Result<()> {
         if self.op != 0 && self.op != op {
-            return Err(bad("conflicting archive operations"));
+            return Err(tar::metadata::usage(
+                "You may not specify more than one '-Acdtrux', '--delete' or  '--test-label' option",
+            ));
         } else {
             self.op = op
         }
@@ -272,8 +279,12 @@ impl Options {
             Box::new(io::stdin().lock())
         } else {
             Box::new(std::fs::File::open(path(file)).map_err(|err| {
+                let action = match err.kind() {
+                    _ if exclude => "",
+                    io::ErrorKind::PermissionDenied => "Cannot open: ",
+                    _ => "Cannot stat: ",
+                };
                 let err = bu_diag::file_error(&err);
-                let action = if exclude { "" } else { "Cannot stat: " };
                 io::Error::other(format!(
                     "{}: {action}{err}\ntar: Error is not recoverable: exiting now",
                     String::from_utf8_lossy(file)
@@ -334,7 +345,7 @@ impl Options {
         Rc::make_mut(&mut self.dir).push(path(name));
         if self.unusable.is_none() {
             let found = std::fs::metadata(&*self.dir).and_then(|m| match m.is_dir() {
-                true => Ok(()),
+                true => std::fs::File::open(&*self.dir).map(drop),
                 false => Err(io::ErrorKind::NotADirectory.into()),
             });
             if let Err(err) = found {

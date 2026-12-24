@@ -1,6 +1,7 @@
 //! The rejected hunks of patch(1), rewritten for a reject file. Every form
 //! carries the hunk's own lines, in the direction patch was applying them.
 use super::*;
+use crate::render::MISSING;
 
 /// The layout of a rewritten hunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -19,6 +19,10 @@ pub(crate) struct Backup {
 }
 
 impl Backup {
+    pub(super) fn on(&self) -> bool {
+        self.method != Method::Off
+    }
+
     pub fn suffix(&mut self, value: Vec<u8>) -> Result<()> {
         if value.contains(&b'/') || value.is_empty() {
             return Err(bad("invalid backup suffix"));
@@ -42,7 +46,7 @@ impl Backup {
         Ok(())
     }
 
-    pub fn archive(&self, name: &Path) -> Result<()> {
+    pub fn archive(&self, o: &Options, name: &Path) -> Result<()> {
         if self.method == Method::Off {
             return Ok(());
         }
@@ -59,11 +63,13 @@ impl Backup {
         let leaf = name
             .file_name()
             .ok_or_else(|| bad("missing archive name"))?;
-        self.save(&File::open(parent)?, &CString::new(leaf.as_bytes())?)?;
+        let leaf = CString::new(leaf.as_bytes())?;
+        self.save(o, &File::open(parent)?, &leaf, name.as_os_str().as_bytes())?;
         Ok(())
     }
 
-    pub(super) fn save(&self, dir: &File, leaf: &CStr) -> Result<bool> {
+    /// Rename the file `leaf` of `dir`, which messages call `whole`.
+    pub(super) fn save(&self, o: &Options, dir: &File, leaf: &CStr, whole: &[u8]) -> Result<bool> {
         if self.method == Method::Off {
             return Ok(false);
         }
@@ -98,7 +104,19 @@ impl Backup {
             }
             name.extend_from_slice(suffix);
         }
-        incremental::rename(dir, leaf, dir, &CString::new(name)?)?;
+        let above = &whole[..whole.len() - leaf.to_bytes().len()];
+        let shown = [above, &name].concat();
+        let shown = bu_quote::locale(OsStr::from_bytes(&shown));
+        if let Err(err) = incremental::rename(dir, leaf, dir, &CString::new(name)?) {
+            let why = bu_diag::file_error(&err);
+            refused(true, whole, &format!("Cannot rename to {shown}: {why}"));
+            let reason = format!("Was unable to backup this file: {why}");
+            return Err(refused(true, whole, &reason));
+        }
+        if o.verbose {
+            let whole = bu_quote::locale(OsStr::from_bytes(whole));
+            writeln!(o.messages(), "Renaming {whole} to {shown}")?;
+        }
         Ok(true)
     }
 }

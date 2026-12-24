@@ -54,9 +54,106 @@ pub(super) fn unquote(name: &mut Vec<u8>) {
     name.truncate(written);
 }
 
+/// How letters change in a replacement (GNU tar manual, Modifying File and Member
+/// Names). `Next` changes the first byte of the next piece, and leaves the rest of it.
+#[derive(Clone, Copy, PartialEq)]
+enum Case {
+    Keep,
+    All { upper: bool },
+    Next { upper: bool },
+}
+enum Piece {
+    Text(Vec<u8>),
+    Group(usize),
+    Case(Case),
+}
+/// The case in force, and the one that returns after a `Next`.
+struct Cases {
+    now: Case,
+    then: Case,
+}
+impl Cases {
+    fn set(&mut self, case: Case) {
+        self.then = match case {
+            Case::Next { .. } => self.now,
+            _ => Case::Keep,
+        };
+        self.now = case;
+    }
+    fn push(&mut self, out: &mut Vec<u8>, piece: &[u8]) {
+        let start = out.len();
+        out.extend_from_slice(piece);
+        let piece = &mut out[start..];
+        let (part, upper) = match self.now {
+            Case::Next { upper } if !piece.is_empty() => {
+                self.now = std::mem::replace(&mut self.then, Case::Keep);
+                (&mut piece[..1], upper)
+            }
+            Case::All { upper } => (piece, upper),
+            _ => return,
+        };
+        if upper {
+            part.make_ascii_uppercase()
+        } else {
+            part.make_ascii_lowercase()
+        }
+    }
+}
+
+fn wrong(text: impl std::fmt::Display) -> io::Error {
+    tar::metadata::usage(&format!("Invalid transform {text}"))
+}
+
+/// Split a replacement at its escapes, whose groups must exist among `groups`.
+fn pieces(text: &[u8], groups: usize) -> Result<Vec<Piece>> {
+    let mut out = vec![];
+    let mut plain = vec![];
+    let mut it = text.iter().copied();
+    while let Some(c) = it.next() {
+        let piece = match c {
+            b'&' => Piece::Group(0),
+            b'\\' => match it.next().ok_or_else(|| wrong("expression"))? {
+                d @ b'0'..=b'9' => {
+                    let group = usize::from(d - b'0');
+                    if group > groups {
+                        return Err(wrong("replacement: back reference out of range"));
+                    }
+                    Piece::Group(group)
+                }
+                b'U' => Piece::Case(Case::All { upper: true }),
+                b'L' => Piece::Case(Case::All { upper: false }),
+                b'E' => Piece::Case(Case::Keep),
+                b'u' => Piece::Case(Case::Next { upper: true }),
+                b'l' => Piece::Case(Case::Next { upper: false }),
+                c @ (b'&' | b'\\') => Piece::Text(vec![c]),
+                c => {
+                    let mut escape = vec![b'\\', c];
+                    // The reference reads no octal here, and keeps an escape it does not know.
+                    if c != b'?' {
+                        unquote(&mut escape);
+                    }
+                    Piece::Text(escape)
+                }
+            },
+            _ => {
+                plain.push(c);
+                continue;
+            }
+        };
+        if !plain.is_empty() {
+            out.push(Piece::Text(std::mem::take(&mut plain)));
+        }
+        out.push(piece);
+    }
+    if !plain.is_empty() {
+        out.push(Piece::Text(plain));
+    }
+    Ok(out)
+}
+
 pub struct Transform {
     re: Regex,
-    replace: Vec<u8>,
+    replace: Vec<Piece>,
     scope: [bool; 3],
     global: bool,
     start: usize,
@@ -69,9 +166,7 @@ fn part(input: &mut &[u8], sep: u8) -> Result<Vec<u8>> {
             return Ok(out);
         }
         if b == b'\\' {
-            let (&c, tail) = input
-                .split_first()
-                .ok_or_else(|| bad("unfinished escape"))?;
+            let (&c, tail) = input.split_first().ok_or_else(|| wrong("expression"))?;
             *input = tail;
             if c != sep {
                 out.push(b)
@@ -81,13 +176,13 @@ fn part(input: &mut &[u8], sep: u8) -> Result<Vec<u8>> {
             out.push(b)
         }
     }
-    Err(bad("unterminated substitution"))
+    Err(wrong("expression"))
 }
-fn scope(flags: &mut [bool; 3], c: u8) -> Result<()> {
+fn scope(flags: &mut [bool; 3], c: u8, what: &str) -> Result<()> {
     let i = b"rsh"
         .iter()
         .position(|&k| k == c.to_ascii_lowercase())
-        .ok_or_else(|| bad("invalid transform flag"))?;
+        .ok_or_else(|| tar::metadata::usage(&format!("Unknown {what}: {}", char::from(c))))?;
     flags[i] = c.is_ascii_lowercase();
     Ok(())
 }
@@ -100,13 +195,13 @@ impl Transform {
                 let mut p = rest.splitn(2, |&c| c == b';');
                 defaults = [false; 3];
                 for &c in p.next().unwrap_or_default() {
-                    scope(&mut defaults, c)?
+                    scope(&mut defaults, c, "transform flag")?
                 }
                 s = p.next().unwrap_or_default();
                 continue;
             }
             if s.len() < 2 || s[0] != b's' {
-                return Err(bad("expected substitution"));
+                return Err(wrong("expression"));
             }
             let sep = s[1];
             s = &s[2..];
@@ -130,10 +225,12 @@ impl Transform {
                     b'0'..=b'9' => {
                         start = start.saturating_mul(10).saturating_add((c - b'0') as usize)
                     }
-                    _ => scope(&mut flags, c)?,
+                    _ => scope(&mut flags, c, "flag in transform expression")?,
                 }
             }
-            let re = Regex::new_bytes(&pattern, opts).map_err(io::Error::other)?;
+            let re = Regex::new_bytes(&pattern, opts)
+                .map_err(|e| wrong(format_args!("expression: {}", e.regcomp(&pattern))))?;
+            let replace = pieces(&replace, re.group_count())?;
             out.push(Self {
                 re,
                 replace,
@@ -148,6 +245,11 @@ impl Transform {
         let (mut from, mut copied, mut n) = (0, 0, 0);
         let mut out = vec![];
         let mut last_end = None;
+        // A case that one match leaves in force holds for the next one too.
+        let mut cases = Cases {
+            now: Case::Keep,
+            then: Case::Keep,
+        };
         while from <= b.len() {
             let Some(groups) = self
                 .re
@@ -169,28 +271,15 @@ impl Transform {
             n += 1;
             if n >= self.start {
                 out.extend_from_slice(&b[copied..m.start]);
-                let mut it = self.replace.iter().copied();
-                while let Some(c) = it.next() {
-                    let idx = match c {
-                        b'&' => Some(0),
-                        b'\\' => match it.next().ok_or_else(|| bad("unfinished replacement"))? {
-                            d @ b'0'..=b'9' => Some((d - b'0') as usize),
-                            v => {
-                                out.push(v);
-                                None
+                for piece in &self.replace {
+                    match piece {
+                        Piece::Text(text) => cases.push(&mut out, text),
+                        Piece::Group(i) => {
+                            if let Some(range) = groups.get(*i).and_then(Option::as_ref) {
+                                cases.push(&mut out, &b[range.clone()])
                             }
-                        },
-                        _ => {
-                            out.push(c);
-                            None
                         }
-                    };
-                    if let Some(i) = idx {
-                        if let Some(range) =
-                            groups.get(i).ok_or_else(|| bad("invalid backreference"))?
-                        {
-                            out.extend_from_slice(&b[range.clone()])
-                        }
+                        Piece::Case(case) => cases.set(*case),
                     }
                     if out.len() > PATH_LIMIT {
                         return Err(bad("transformed name too long"));

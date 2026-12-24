@@ -15,7 +15,7 @@ pub(crate) fn number(s: &mut &[u8]) -> Result<Option<usize>> {
         n = n
             .checked_mul(10)
             .and_then(|v| v.checked_add((b - b'0') as usize))
-            .ok_or(ADDRESS)?;
+            .ok_or("Number out of range")?;
         *s = &s[1..];
     }
     Ok(found.then_some(n))
@@ -23,20 +23,18 @@ pub(crate) fn number(s: &mut &[u8]) -> Result<Option<usize>> {
 // Consume a complete bracket expression after its opening '['.
 // A leading ']' is literal and a POSIX class has its own closing ']'.
 fn bracket(s: &mut &[u8]) -> Result<()> {
+    const OPEN: &str = "Unbalanced brackets ([])";
     for prefix in [b'^', b']'] {
         if s.first() == Some(&prefix) {
             take(s)?;
         }
     }
     loop {
-        match take(s)? {
+        match take(s).map_err(|_| OPEN)? {
             b']' => return Ok(()),
             b'[' if matches!(s.first(), Some(b':' | b'.' | b'=')) => {
                 let kind = take(s)?;
-                let end = s
-                    .windows(2)
-                    .position(|w| w == [kind, b']'])
-                    .ok_or("Invalid bracket expression")?;
+                let end = s.windows(2).position(|w| w == [kind, b']']).ok_or(OPEN)?;
                 *s = &s[end + 2..];
             }
             _ => {}
@@ -246,10 +244,14 @@ impl Editor {
             Options {
                 extended: self.options.extended,
                 icase: fold,
+                charset: self.options.charset,
                 ..Options::default()
             },
         )
-        .map_err(|_| "Invalid regular expression")
+        .map_err(|e| match self.options.ex {
+            true => "Invalid regular expression",
+            false => e.regcomp(p),
+        })
     }
 
     pub(crate) fn compile_pattern(&mut self, pattern: &[u8], icase: Option<bool>) -> Result<Regex> {
@@ -274,6 +276,10 @@ impl Editor {
             }
             Some(b'\'') => {
                 take(s)?;
+                let key = s.first().copied().unwrap_or_default();
+                if !self.options.ex && !key.is_ascii_lowercase() {
+                    return Err("Invalid mark character");
+                }
                 let id = self.buffer.marks.get(&take(s)?).ok_or(ADDRESS)?;
                 self.buffer.position(*id).ok_or(ADDRESS)?
             }
@@ -319,7 +325,10 @@ impl Editor {
                 Some(b'0'..=b'9') => true,
                 _ => break,
             };
-            *s = s.trim_ascii_start();
+            // In ed a sign with a blank after it is one line, and a number after that adds to it.
+            if self.options.ex {
+                *s = s.trim_ascii_start();
+            }
             let count = number(s)?.unwrap_or(1);
             n = if add {
                 n.checked_add(count)
@@ -335,13 +344,15 @@ impl Editor {
     }
     pub(crate) fn addresses(&mut self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
         let len = self.buffer.len();
-        if let Some(rest) = s.strip_prefix(b"%") {
+        let ex = self.options.ex;
+        if let Some(rest) = s.strip_prefix(b"%").filter(|_| ex) {
             *s = rest;
             return Ok(Some((1, len)));
         }
         let mut last = self.address(s)?;
         let mut first = last;
-        while matches!(s.first(), Some(b',' | b';')) {
+        // In ed % is another spelling of a comma.
+        while matches!(s.first(), Some(b',' | b';')) || !ex && s.first() == Some(&b'%') {
             let semi = take(s)? == b';';
             let start = last.unwrap_or(if semi || self.options.ex {
                 self.buffer.dot

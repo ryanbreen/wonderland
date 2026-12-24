@@ -1,3 +1,4 @@
+use bu_bytes::Charset;
 use bu_regex::{Error, Options, Regex};
 
 #[test]
@@ -58,4 +59,38 @@ fn indexed_dot_star_stays_within_each_valid_run() {
     text.extend_from_slice(b"end\nend\n");
     assert_eq!(re.find_bytes(&text), Ok(Some(start..text.len())));
     assert_eq!(re.find_bytes(b"a\xffb\na\xffb\n"), Ok(None));
+}
+
+// As grep in the C locale: a byte outside ASCII is a character in no class.
+#[test]
+fn each_byte_is_a_character_in_the_c_locale() {
+    let find = |pattern: &[u8], text: &[u8], icase| {
+        let options = Options {
+            charset: Charset::Bytes,
+            icase,
+            ..Options::default()
+        };
+        let re = Regex::new_bytes(pattern, options).unwrap();
+        re.find_bytes(text).unwrap()
+    };
+    let text = "aéb".as_bytes();
+    for (pattern, expected) in [
+        (&b"a.b"[..], None),
+        (b"a..b", Some(0..4)),
+        (b".$", Some(3..4)),
+        (b"\\xa9", None),
+        (b"\xa9", Some(2..3)),
+        (b"[\x80-\xff]+", Some(1..3)),
+        (b"[^a-z]", Some(1..2)),
+        (b"[[:alpha:]]{2}|[[:print:]]\xc3", Some(0..2)),
+        (b"\\W+", Some(1..3)),
+        (b"a\\b", Some(0..1)),
+        (b"\\<b", Some(3..4)),
+        (b"(.)\\1", None),
+    ] {
+        assert_eq!(find(pattern, text, false), expected, "{pattern:?}");
+    }
+    assert_eq!(find(b"\xe9", b"\xc9", true), None);
+    assert_eq!(find("é".as_bytes(), "É".as_bytes(), true), None);
+    assert_eq!(find(b"AB", b"\xffab", true), Some(1..3));
 }

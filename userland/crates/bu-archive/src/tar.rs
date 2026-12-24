@@ -334,7 +334,7 @@ fn scan(
                 o.marker(start / 512, "End of File")?;
                 // GNU tar 1.35, eof capture. EOF at a member boundary
                 // differs from a short header, payload, or extension.
-                if start == 0 || o.op != b't' && !o.blocking.ignore_zeros {
+                if start == 0 {
                     return Err(e);
                 }
                 return Ok(None);

@@ -20,6 +20,17 @@ values in fixed, exponential or general notation.
 .B Escapes
 Use \et for tab, \exHH for a byte, \euHHHH for a Unicode value and \ec to
 stop.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first one that is not empty sets what a character is. In
+.B C
+and
+.BR POSIX ,
+and without any of them, each byte is one, and those outside ASCII are printed by
+%q and in messages as octal escapes, and by \euHHHH as the escape.
+Otherwise text is UTF-8, also under a name that the original does not find
+installed and reads as C.
 .SH LIMITS
 Output goes to the standard stream. Shell variable assignment with -v is
 not provided.

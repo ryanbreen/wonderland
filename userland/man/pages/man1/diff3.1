@@ -10,6 +10,8 @@ the affected lines in all three files. A number after the separator
 identifies the file that differs from the other two.
 Merge mode marks unresolved changes by default. Other selection
 modes produce an ed script unless combined with merge mode.
+An ed script cannot say that a file ends without a newline, so a message
+says it for each comparison and file with a change there.
 Exit status is 1 for marked conflicts and 2 for trouble.
 .SH OPTIONS
 .TP
@@ -23,7 +25,9 @@ Apply their changes, preferring them on conflict.
 Include the base text in marked conflicts.
 .TP
 .B \-E, \-\-show\-overlap
-Mark conflicts with just the two alternatives.
+Mark conflicts with just the two alternatives. A script doubles a dot that
+starts an inserted line, and takes one away again. The original's does that for
+too many lines here, which can take the dot of a line that was not inserted.
 .TP
 .B \-3, \-\-easy\-only
 Apply only nonoverlapping changes.
@@ -31,8 +35,18 @@ Apply only nonoverlapping changes.
 .B \-x, \-\-overlap\-only
 Apply only conflicting changes.
 .TP
+.B \-X
+The same as \-x.
+.TP
+.B \-i
+Append the commands that write the file and quit to an ed script. It cannot be
+used with \-m.
+.TP
+.B \-\-strip\-trailing\-cr
+Remove a carriage return before each newline.
+.TP
 .B \-L, \-\-label NAME
-Set a marker label in operand order.
+Set a marker label in operand order, with \-m, \-A, or \-E.
 .TP
 .B \-T, \-\-initial\-tab
 Indent report lines with a tab.

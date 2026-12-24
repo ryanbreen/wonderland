@@ -1,4 +1,5 @@
 use super::{leading_int, leading_long, Bytes};
+use bu_bytes::Charset;
 use bu_regex::{Options, Regex};
 
 pub fn translit(input: &[u8], from: &[u8], to: &[u8]) -> Bytes {
@@ -27,12 +28,24 @@ pub fn translit(input: &[u8], from: &[u8], to: &[u8]) -> Bytes {
     input.iter().filter_map(|&n| table[n as usize]).collect()
 }
 
-// Empty matches advance by one character or one invalid byte.
+/// Compile a pattern in the characters of the locale. Its ^ and $ hold at each
+/// line, and its period does not match a line break.
+pub fn compile(pat: &[u8]) -> Result<Regex, bu_regex::Error> {
+    Regex::new_bytes(
+        &bu_regex::emacs(pat),
+        Options {
+            extended: false,
+            charset: Charset::of_locale(),
+            newline: true,
+            newline_in_sets: true,
+            ..Options::default()
+        },
+    )
+}
+
+/// How far an empty match advances: one character.
 pub fn step(bytes: &[u8]) -> usize {
-    let head = &bytes[..bytes.len().min(4)];
-    let valid = std::str::from_utf8(head)
-        .unwrap_or_else(|e| std::str::from_utf8(&head[..e.valid_up_to()]).unwrap());
-    valid.chars().next().map_or(1, char::len_utf8)
+    Charset::of_locale().first(bytes)
 }
 
 pub fn regex(
@@ -42,14 +55,7 @@ pub fn regex(
     replacement: Option<&[u8]>,
     notes: &mut Vec<String>,
 ) -> Result<Bytes, String> {
-    let re = Regex::new_bytes(
-        &bu_regex::emacs(pat),
-        Options {
-            extended: false,
-            ..Options::default()
-        },
-    )
-    .map_err(|e| match e {
+    let re = compile(pat).map_err(|e| match e {
         bu_regex::Error::Parenthesis => {
             let count = |text: &[u8]| pat.windows(2).filter(|w| *w == text).count();
             if count(br"\)") > count(br"\(") {

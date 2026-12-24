@@ -7,6 +7,8 @@ xargs \- run a command with batches of input arguments
 Append words from standard input to COMMAND, which defaults to echo.
 Ordinary input recognizes quotes and backslashes. For path names with
 arbitrary bytes, pair -0 with find -print0.
+An empty word, such as '' or a lone quotation mark, counts for nothing when the
+input ends right after it.
 .SH OPTIONS
 .TP
 .B \-0, \-d BYTE, \-a FILE, \-E WORD

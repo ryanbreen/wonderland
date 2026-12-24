@@ -200,7 +200,7 @@ pub fn run(
                         patterns.get(sub.pattern)?,
                         &mut space.text,
                         &mut scratch,
-                        config.posix,
+                        config,
                         trace,
                     )? {
                         success = true;

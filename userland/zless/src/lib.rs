@@ -102,6 +102,9 @@ fn page(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> io::
     }
     drop(stream);
     let status = child.wait()?;
+    if bu_expand::unread(status) {
+        bu_expand::end_unread();
+    }
     Ok(if failed {
         1
     } else {

@@ -1,0 +1,8 @@
+diff --git a/a b/b
+similarity index 100%
+rename from a
+rename to b
+diff --git a/b b/a
+similarity index 100%
+rename from b
+rename to a

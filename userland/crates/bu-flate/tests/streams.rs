@@ -2,7 +2,7 @@ use bu_flate::{decode, encode, Format, Work};
 use std::io::{BufReader, Cursor};
 
 #[test]
-fn truncated_member_emits_only_completed_windows() {
+fn a_cut_member_gives_out_all_that_came() {
     let stream = include_bytes!("../../../gunzip/suite/inputs/dynamic.in");
     let plain = include_bytes!("../../../gunzip/suite/golden/dynamic.out");
     // Remove the gzip trailer and the last byte of the final block.
@@ -10,7 +10,7 @@ fn truncated_member_emits_only_completed_windows() {
     let mut out = Vec::new();
     let error = decode(&mut input, &mut out, Format::Gzip, &mut Work::default()).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
-    assert_eq!(out, &plain[..65536]);
+    assert_eq!(out, plain);
 }
 
 #[test]

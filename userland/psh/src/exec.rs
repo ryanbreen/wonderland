@@ -8,7 +8,7 @@ use crate::{
     parser::{Parser, SyntaxError},
     quote,
     script::Script,
-    shell::{Flow, Frame, Opt, Shell, Unwind, Variable},
+    shell::{write_all, Flow, Frame, Opt, Shell, Unwind, Variable},
     traps::Session,
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
@@ -333,7 +333,10 @@ impl Shell {
                 self.substitutions += 1;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
-                self.finish_child(|shell| shell.list(list, true));
+                self.finish_child(|shell| match list.only_reads() {
+                    Some(redirects) => shell.copy_file(redirects),
+                    None => shell.list(list, true),
+                });
             }
             Fork::Parent(pid) => pid,
         };
@@ -355,6 +358,20 @@ impl Shell {
         }
         text.retain(|&b| b != 0);
         Ok(text)
+    }
+
+    /// The substitution `$(<file)`, which is the text of the file.
+    fn copy_file(&mut self, redirects: &[Redirect]) -> Flow {
+        // The name of the file can hold `$?`.
+        let opened = self.redirect(redirects)?;
+        self.status = FAILURE.into();
+        if opened {
+            match copy_input() {
+                Ok(()) => self.status = 0,
+                Err(error) => self.error_about(b"command substitution", &file_error(&error)),
+            }
+        }
+        Ok(())
     }
 
     pub fn command(&mut self, command: &Command, tail: bool) -> Flow {
@@ -884,8 +901,24 @@ fn read_nothing() {
     }
 }
 
-/// Whether text has a NUL before its first newline.
+/// Write the standard input to the standard output.
+fn copy_input() -> std::io::Result<()> {
+    let mut block = vec![0; 1 << 16];
+    loop {
+        match sys::read(0, &mut block) {
+            Ok(0) => return Ok(()),
+            Ok(count) => write_all(1, &block[..count])?,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Whether text is a program, or has a NUL before its first newline.
 pub fn is_binary(text: &[u8]) -> bool {
+    if text.starts_with(b"\x7fELF") {
+        return true;
+    }
     let first = text.iter().position(|&b| b == b'\n' || b == 0);
     first.is_some_and(|i| text[i] == 0)
 }

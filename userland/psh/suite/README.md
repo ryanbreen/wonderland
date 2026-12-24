@@ -104,7 +104,8 @@ leave out or avoid.
 - In `[[`, the reference names an operator or a newline in another way after
   `syntax error near`, and writes one more line when the input ends.
 - The built-in `printf` follows the shells, and the command `printf` follows
-  GNU. Only the built-in pads `%b` and `%q`, ignores a flag that has no use,
+  GNU. Only the built-in pads `%b` and `%q`, quotes with backslashes for `%q`,
+  writes `\c` in the format as it is, ignores a flag that has no use,
   and takes a quote alone as 0. Neither takes an empty operand as a number,
   since POSIX wants a diagnostic for it. The reference takes it as 0.
 - `local` without a name has no output. The reference lists the names with

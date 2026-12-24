@@ -4,6 +4,7 @@ mod options;
 mod output;
 mod search;
 
+use bu_bytes::Charset;
 use bu_diag::{file_error, write_error, Diagnostics, TROUBLE};
 use bu_walk::{Disk, Event, FileSystem, Follow, Node};
 pub use options::TABLE as OPTIONS;
@@ -14,8 +15,8 @@ use std::{
     cell::Cell,
     collections::VecDeque,
     ffi::OsStr,
-    fs,
-    io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
+    fs::{self, File},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -63,6 +64,26 @@ struct Run<'a, W> {
     matched: bool,
     failed: bool,
     printed: bool,
+}
+
+/// The size of a block. A NUL makes a file binary from the block that holds
+/// it, so this decides which lines come before the message about that.
+const BLOCK: usize = 96 * 1024;
+
+/// A file whose reads end at multiples of BLOCK, also after the shorter ones
+/// of a pipe. ROOM is how much is left before the next one.
+struct Blocks {
+    file: File,
+    room: usize,
+}
+
+impl Read for Blocks {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let size = buf.len().min(self.room);
+        let n = self.file.read(&mut buf[..size])?;
+        self.room = if n == self.room { BLOCK } else { self.room - n };
+        Ok(n)
+    }
 }
 
 /// Whether BLOCK has a NUL, and whether it has a byte outside ASCII.
@@ -146,7 +167,7 @@ fn scan_matches(
             hit = true;
             // An empty match selects its line, but has nothing to print.
             if span.is_empty() {
-                match search::advance(line, span.end) {
+                match search::advance(printer.opts.charset, line, span.end) {
                     Some(next) => from = next,
                     None => break,
                 }
@@ -403,7 +424,11 @@ impl<W: Write> Run<'_, W> {
         } else {
             0
         };
-        let mut input = BufReader::with_capacity(128 * 1024, f);
+        let blocks = Blocks {
+            file: f,
+            room: BLOCK,
+        };
+        let mut input = BufReader::with_capacity(BLOCK, blocks);
         let mut resume = None;
         let mut printer = Output {
             out: self.out,
@@ -419,6 +444,7 @@ impl<W: Write> Run<'_, W> {
         let mut history = VecDeque::new();
         let (mut number, mut offset, mut count, mut trailing) = (0, 0, 0, 0);
         let mut binary = false;
+        let matched = self.matched;
         let ordinary = !o.quiet && o.list.is_none() && !o.count;
         let limit = o.max.unwrap_or(usize::MAX);
         let mut read_error = None;
@@ -475,6 +501,9 @@ impl<W: Write> Run<'_, W> {
                         ascii = !high;
                         binary = null;
                         if binary && o.binary == Binary::Skip {
+                            // What was found before the NUL does not count.
+                            self.matched = matched;
+                            count = 0;
                             break 'records;
                         }
                     }
@@ -490,7 +519,7 @@ impl<W: Write> Run<'_, W> {
                             } else {
                                 scan_lines
                             };
-                            let check = detect && !ascii;
+                            let check = detect && !ascii && o.charset == Charset::Utf8;
                             let hits = scan(re, block, check, &mut number, &mut printer)?;
                             self.matched |= hits != 0;
                             count += hits;
@@ -592,7 +621,7 @@ impl<W: Write> Run<'_, W> {
             }
         }
         if let (Some(start), Some(end)) = (start, resume) {
-            input.seek(SeekFrom::Start(start + end))?;
+            input.get_mut().file.seek(SeekFrom::Start(start + end))?;
         }
         if printer.suppressed && o.binary == Binary::Detect {
             printer.out.flush()?;
@@ -639,13 +668,16 @@ pub fn run_with_args(
             };
             let _ = write!(err, "grep: {reason} argument ");
             let _ = err.write_all(&bu_quote::Style::Locale.quote_bytes(value.as_bytes()));
-            let _ = writeln!(
-                err,
+            let valid = bu_quote::marks(
                 " for ‘--directories’
 Valid arguments are:
   - ‘read’
   - ‘recurse’
-  - ‘skip’
+  - ‘skip’",
+            );
+            let _ = writeln!(
+                err,
+                "{valid}
 Usage: grep [OPTION]... PATTERNS [FILE]...
 Try 'grep --help' for more information."
             );

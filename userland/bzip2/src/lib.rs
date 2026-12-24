@@ -363,10 +363,7 @@ impl Options {
         }
         let (guard, out) = match bu_sys::ScratchFile::create(temp) {
             Ok(pair) => pair,
-            Err(e) => {
-                self.message(&[target, b": ", file_error(&e).as_bytes()]);
-                return Status::FileError;
-            }
+            Err(e) => return self.create_error(target, e),
         };
         let status = self.file_stream(name, Some(target), &input, &out);
         if status != Status::Success {
@@ -431,8 +428,12 @@ impl Options {
     }
 
     fn open_error(&self, name: &[u8], e: io::Error) -> Status {
+        let what: &[u8] = match self.mode {
+            Mode::Test => b"Can't open input ",
+            _ => b"Can't open input file ",
+        };
         self.message(&[
-            b"Can't open input file ",
+            what,
             name,
             b": ",
             file_error(&e).as_bytes(),
@@ -521,6 +522,7 @@ impl Options {
                     }
                     _ => {
                         self.message(&[b"Bad flag \x60", bytes, b"'"]);
+                        eprint!("Usage: {} {HELP}", self.name);
                         return 1;
                     }
                 }
@@ -595,10 +597,11 @@ fn preserve(path: &Path, out: &File, meta: &Metadata) -> io::Result<()> {
     let current = out.metadata()?;
     if (current.uid(), current.gid()) != (meta.uid(), meta.gid()) {
         // Ownership is best effort. A readable input may belong to another user.
-        // Restore the mode afterwards because chown can clear set-ID bits.
         let _ = fchown(out, Some(meta.uid()), Some(meta.gid()));
     }
-    out.set_permissions(meta.permissions())?;
+    // The set-ID bits belong to the program that the input was.
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(meta.mode() & 0o1777);
+    out.set_permissions(mode)?;
     out.set_times(
         fs::FileTimes::new()
             .set_accessed(meta.accessed()?)
@@ -655,6 +658,7 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let mut opts = Options {
         name,
         version,

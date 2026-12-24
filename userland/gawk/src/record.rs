@@ -118,6 +118,7 @@ impl Splitter {
             }
             Self::Content(re) => {
                 let mut matches = Matches::new(re, s, bytes, 0);
+                matches.fresh = true;
                 while let Some(m) = matches.next()? {
                     out.push(m);
                 }
@@ -286,7 +287,7 @@ impl Record {
         }
         Ok(match self.spans.get(i - 1) {
             Some(span) => Value::slice(&self.text, span.clone(), true),
-            None => Value::Unset,
+            None => Value::Blank,
         })
     }
     /// The fields as values that can be replaced. OFS is what will separate
@@ -308,7 +309,7 @@ impl Record {
     pub(super) fn extend(&mut self, count: usize, how: &Splitter) -> Res<()> {
         self.find_all(how)?;
         self.convert();
-        self.values.resize(count, Value::Unset);
+        self.values.resize(count, Value::Blank);
         Ok(())
     }
     pub(super) fn is_stale(&self) -> bool {
@@ -316,7 +317,7 @@ impl Record {
     }
     /// The parts of a text that is to be built.
     pub(super) fn parts(&self) -> (&[Value], &Value) {
-        (&self.values, self.stale.as_ref().unwrap_or(&Value::Unset))
+        (&self.values, self.stale.as_ref().unwrap_or(&Value::Blank))
     }
     pub(super) fn rebuilt(&mut self, text: &mut Vec<u8>) {
         self.replace(text);
