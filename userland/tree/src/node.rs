@@ -65,6 +65,8 @@ pub struct Node {
     pub target: Option<Target>,
     /// The contents where they were read ahead.
     pub ready: Option<Contents>,
+    /// A list names something below it, which it may also do for a link.
+    holds: bool,
     rules: Option<Rc<Rules>>,
 }
 
@@ -74,7 +76,7 @@ impl Node {
     }
     /// Counted, and sorted, as a directory: links to one are too.
     pub fn directory(&self) -> bool {
-        self.is(DIRECTORY) || self.leads_to_directory()
+        self.is(DIRECTORY) || self.holds || self.leads_to_directory()
     }
     fn leads_to_directory(&self) -> bool {
         let meta = self.target.as_ref().and_then(|t| t.meta.as_ref());
@@ -169,10 +171,14 @@ impl<'a> Reader<'a> {
 
     /// What is below an entry other than the root.
     pub fn open(&mut self, node: &mut Node, depth: usize) -> Contents {
+        let o = self.options;
         if let Some(ready) = node.ready.take() {
+            // Links in a list are followed only on request, too.
+            if node.target.is_some() && !o.follow {
+                return Contents::Closed;
+            }
             return self.within(ready, depth);
         }
-        let o = self.options;
         let link = !node.is(DIRECTORY);
         if o.level == Some(depth) || link && !(o.follow && node.leads_to_directory()) {
             return Contents::Closed;
@@ -391,26 +397,16 @@ fn version(a: &[u8], b: &[u8]) -> Ordering {
     long.cmp(&short).then_with(|| a.cmp(b))
 }
 
-/// An entry of a list. What has something below it is a directory.
-fn entry(o: &Options, text: &[u8], directory: bool) -> Node {
-    let mut node = Node {
-        name: text.to_vec(),
-        ..Node::default()
-    };
-    if directory {
-        node.meta.mode = DIRECTORY;
-        node.ready = Some(Contents::Entries(Vec::new()));
-    } else if o.file_links {
-        if let Some(at) = text.windows(4).position(|w| w == b" -> ") {
-            node.meta.mode = LINK;
-            node.name.truncate(at);
-            node.target = Some(Target {
-                text: text[at + 4..].to_vec(),
-                meta: None,
-            });
+/// A line of a list without the target that --fflinks finds after the first arrow.
+fn link<'t>(o: &Options, line: &'t [u8]) -> (&'t [u8], Option<Target>) {
+    let arrow = line.windows(4).position(|w| w == b" -> ");
+    match arrow.filter(|_| o.file_links) {
+        Some(at) => {
+            let text = line[at + 4..].to_vec();
+            (&line[..at], Some(Target { text, meta: None }))
         }
+        None => (line, None),
     }
-    node
 }
 
 /// One directory of a list of paths, while the list is read.
@@ -420,31 +416,48 @@ struct Names {
     known: HashMap<Vec<u8>, usize>,
 }
 impl Names {
+    /// What an entry is, its last line says.
     fn add(&mut self, o: &Options, line: &[u8]) {
+        // The target can have slashes of its own.
+        let (path, target) = link(o, line);
         let mut names = self;
-        let mut parts = line
+        let mut parts = path
             .split(|&b| b == b'/')
             .filter(|p| !p.is_empty())
             .peekable();
         while let Some(part) = parts.next() {
             let at = *names.known.entry(part.to_vec()).or_insert(names.list.len());
             if at == names.list.len() {
-                names.list.push((entry(o, part, false), None));
-            }
-            if parts.peek().is_none() && !line.ends_with(b"/") {
-                return;
+                let name = part.to_vec();
+                names.list.push((
+                    Node {
+                        name,
+                        ..Node::default()
+                    },
+                    None,
+                ));
             }
             let (node, below) = &mut names.list[at];
-            names = below.get_or_insert_with(|| {
-                *node = entry(o, part, true);
-                Self::default()
-            });
+            if parts.peek().is_none() {
+                if target.is_some() {
+                    node.meta.mode = LINK;
+                    node.target = target;
+                    return;
+                }
+                if !path.ends_with(b"/") {
+                    return;
+                }
+            }
+            node.meta.mode = DIRECTORY;
+            names = below.get_or_insert_default();
         }
     }
 
     fn nodes(self) -> Vec<Node> {
         let node = |(mut node, below): (Node, Option<Self>)| {
-            node.ready = below.map(|b| Contents::Entries(b.nodes()));
+            node.holds = below.as_ref().is_some_and(|b| !b.list.is_empty());
+            let open = below.filter(|_| node.directory());
+            node.ready = open.map(|b| Contents::Entries(b.nodes()));
             node
         };
         self.list.into_iter().map(node).collect()
@@ -469,15 +482,25 @@ fn tabs<'t>(o: &Options, lines: impl Iterator<Item = &'t [u8]>, top: &mut Vec<No
         for _ in 0..depth {
             let Some(node) = list.last_mut() else { return };
             if !matches!(node.ready, Some(Contents::Entries(_))) {
-                let name = std::mem::take(&mut node.name);
-                *node = entry(o, &name, true);
+                node.meta.mode = DIRECTORY;
+                node.holds = true;
+                node.ready = Some(Contents::Entries(Vec::new()));
             }
             let Some(Contents::Entries(below)) = &mut node.ready else {
                 return;
             };
             list = below;
         }
-        list.push(entry(o, name, false));
+        let (name, target) = link(o, name);
+        let mut node = Node {
+            name: name.to_vec(),
+            target,
+            ..Node::default()
+        };
+        if node.target.is_some() {
+            node.meta.mode = LINK;
+        }
+        list.push(node);
         last = depth;
     }
 }

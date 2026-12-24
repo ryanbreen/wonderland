@@ -530,6 +530,27 @@
       ],
       "source": "gnu",
       "fixture": "project"
+    },
+    {
+      "id": "from-list-links",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "links"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "from-list-followed",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "-l",
+        "links"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
     }
   ]
 }

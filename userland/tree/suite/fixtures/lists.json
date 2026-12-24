@@ -11,6 +11,12 @@
       "kind": "file",
       "text": "a\n\tb\n\t\tc\n\td\ne\n",
       "mtime": 1577934245
+    },
+    {
+      "path": "links",
+      "kind": "file",
+      "text": "a/b\nd/up -> ../a/b\nd/top -> /etc/x\ne\n",
+      "mtime": 1577934245
     }
   ]
 }

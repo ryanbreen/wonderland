@@ -62,7 +62,8 @@ impl<'a> Tree<'a> {
         self.start(out)?;
         for (at, root) in roots.iter().enumerate() {
             let (node, contents) = self.reader.root(root)?;
-            let read = !matches!(&contents, Contents::Entries(list) if list.is_empty());
+            let read = self.options.listed()
+                || !matches!(&contents, Contents::Entries(list) if list.is_empty());
             if node.meta.mode == 0 {
                 // Nothing by that name.
             } else if node.directory() || node.ready.is_some() || self.options.listed() {

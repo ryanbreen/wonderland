@@ -13,6 +13,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     io::{self, IsTerminal, Write},
+    os::{fd::AsFd, unix::fs::MetadataExt},
     path::Path,
     process::ExitCode,
 };
@@ -65,6 +66,35 @@ impl Options {
     }
 }
 
+/// The file of -o, with what it holds still there.
+fn create(name: &Path) -> io::Result<fs::File> {
+    let mut how = fs::OpenOptions::new();
+    how.write(true).create(true).truncate(false).open(name)
+}
+
+/// Whether the output is also a file that is still to be read.
+fn is_input(output: &fs::File, input: &Path) -> bool {
+    let input = if input == Path::new(".") {
+        bu_sys::stdin().and_then(|stdin| {
+            let fd = stdin.as_fd().try_clone_to_owned()?;
+            fs::File::from(fd).metadata()
+        })
+    } else {
+        fs::metadata(input)
+    };
+    let (Ok(input), Ok(output)) = (input, output.metadata()) else {
+        return false;
+    };
+    output.is_file() && (input.dev(), input.ino()) == (output.dev(), output.ino())
+}
+
+fn empty(output: &fs::File) -> io::Result<()> {
+    if output.metadata()?.is_file() {
+        output.set_len(0)?;
+    }
+    Ok(())
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("tree");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -91,8 +121,19 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let tty = options.output.is_none() && io::stdout().is_terminal();
     let mut tree = draw::Tree::new(&options, tty);
     let result = match &options.output {
-        Some(name) => match fs::File::create(name) {
+        Some(name) => match create(name) {
             Ok(file) => {
+                let mut read = options.git_files.clone();
+                read.extend(options.intro.iter().chain(&options.outro).cloned());
+                if options.listed() {
+                    read.extend(roots.iter().map(|root| root.to_path_buf()));
+                }
+                if let Some(input) = read.iter().find(|input| is_input(&file, input)) {
+                    return diag.operand(input, "input file is output file");
+                }
+                if let Err(e) = empty(&file) {
+                    return diag.operand(name, bu_diag::file_error(&e));
+                }
                 let mut out = io::BufWriter::new(file);
                 tree.list(&mut out, &roots).and_then(|()| out.flush())
             }

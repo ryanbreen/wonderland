@@ -38,7 +38,9 @@ read first, so the others override it.
 Leave out empty directories, and do not open one with more than N entries.
 .TP
 .B \-\-noreport, \-o FILE
-Leave out the counts, and write to FILE.
+Leave out the counts, and write to FILE. When FILE is also a list to read, such as
+that of \-\-fromfile, it is left alone and the status is 1. Other versions empty it
+before they read it.
 .SH WHAT IS SHOWN
 .TP
 .B \-f
@@ -114,7 +116,9 @@ the tree they describe. A period stands for standard input, and a slash at the
 end of a path makes it a directory.
 .TP
 .B \-\-fflinks
-Take "name \-> target" in such a file as a link.
+Take "path \-> target" in such a file as a link. When other lines name something
+below the link, that shows with
+.BR \-l .
 .TP
 .B \-\-opt\-toggle
 Let an option without a value turn itself off when it is repeated.
@@ -129,7 +133,8 @@ HTML has a style sheet of its own, with the usual class names. Its links encode
 every special character, so that no name can end the attribute it stands in.
 JSON and XML stay well formed when a root cannot be read. In .gitignore files
 the last line that matches decides, as in git, also where an outer file has an
-exception. Names in JSON that are not UTF\-8 are printed as they are.
+exception. Names in JSON and XML that are not UTF\-8 are printed as they are, as
+other versions do, so a strict reader refuses such a listing.
 .PP
 \-\-matchdirs works at every depth.
 .SH EXAMPLE
