@@ -72,8 +72,8 @@ fn users(p: &Proc) -> (String, &'static str) {
     if p.procfs() != Path::new("/proc") {
         return ("0".into(), "s");
     }
-    match bu_utmp::current(None) {
-        Ok(records) => match records.iter().filter(|r| r.active()).count() {
+    match bu_utmp::logins() {
+        Ok(logins) => match logins.records.len() {
             1 => ("1".into(), ""),
             n => (n.to_string(), "s"),
         },

@@ -10,11 +10,32 @@ use std::{
     process::ExitCode,
 };
 
+fn ticks(r: &Stat) -> Option<u64> {
+    u64::try_from(r.field(14)?.checked_add(r.field(15)?)?).ok()
+}
+fn command(proc: &Proc, r: &Stat) -> Vec<u8> {
+    let args = proc.cmdline(r.pid).unwrap_or_default().join(&b' ');
+    if args.is_empty() {
+        [b"[".as_slice(), &r.comm, b"]"].concat()
+    } else {
+        args
+    }
+}
+/// The same three values for a session of logind: Debian 13's w shows the process that
+/// registered the session, on the terminal or not, and no row once it has ended.
+fn registered(proc: &Proc, rows: &[Stat], login: &db::Record) -> Option<(u64, u64, Vec<u8>)> {
+    let leader = proc.stat(u32::try_from(login.pid).ok().filter(|&pid| pid > 0)?).ok()?;
+    let total = rows
+        .iter()
+        .filter(|r| r.tty != 0 && bu_proc::terminal(r.tty).as_bytes() == login.line)
+        .filter_map(ticks)
+        .fold(0, u64::saturating_add);
+    Some((total, ticks(&leader)?, command(proc, &leader)))
+}
 /// USER_HZ ticks on the tty, ticks of the current process, and its argv.
 pub fn activity(proc: &Proc, rows: &[Stat], line: &[u8]) -> Option<(u64, u64, Vec<u8>)> {
     let mut total = 0u64;
     let mut current = None;
-    let ticks = |r: &Stat| u64::try_from(r.field(14)?.checked_add(r.field(15)?)?).ok();
     for r in rows
         .iter()
         .filter(|r| r.tty != 0 && bu_proc::terminal(r.tty).as_bytes() == line)
@@ -29,18 +50,15 @@ pub fn activity(proc: &Proc, rows: &[Stat], line: &[u8]) -> Option<(u64, u64, Ve
         }
     }
     let (_, r) = current?;
-    let mut args = proc.cmdline(r.pid).unwrap_or_default().join(&b' ');
-    if args.is_empty() {
-        args = [b"[".as_slice(), &r.comm, b"]"].concat();
-    }
-    Some((total, ticks(r)?, args))
+    Some((total, ticks(r)?, command(proc, r)))
 }
 fn elapsed(ticks: u64) -> String {
     let s = ticks / 100;
     if s < 60 {
         format!("{}.{:02}s", s, ticks % 100)
     } else if s < 3600 {
-        format!("{}:{:02}", s / 60, s % 60)
+        // The space stands where the other forms have their unit.
+        format!("{}:{:02} ", s / 60, s % 60)
     } else if s < 86400 {
         format!("{}:{:02}m", s / 3600, s / 60 % 60)
     } else {
@@ -73,8 +91,8 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
     let has = |key| p.options.iter().any(|o| o.name == key);
     let from = p.options.iter().filter(|o| o.name == "from").count() % 2 == 0;
     let short = has("short");
-    let records = db::current(None)?;
-    let sessions: Vec<_> = records.iter().filter(|r| r.active()).collect();
+    let logins = db::logins()?;
+    let sessions: Vec<_> = logins.records.iter().collect();
     let proc = Proc::new("/");
     let mut out = io::stdout().lock();
     let now = db::now();
@@ -133,6 +151,14 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
         proc.select(|s| s.tty != 0)?
     };
     for r in sessions {
+        let job = if logins.registered {
+            let Some(job) = registered(&proc, &rows, r) else {
+                continue;
+            };
+            Some(job)
+        } else {
+            activity(&proc, &rows, &r.line)
+        };
         let mut line = Vec::new();
         column(&mut line, &r.user[..r.user.len().min(8)], 8);
         line.push(b' ');
@@ -162,9 +188,9 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
         let idle = r
             .tty()
             .map(|m| elapsed((now.saturating_sub(m.atime()).max(0) as u64).saturating_mul(100)))
-            .unwrap_or_else(|| "?".into());
+            .unwrap_or_else(|| if r.line.is_empty() { "" } else { "?" }.into());
         write!(line, "{idle:>width$}", width = if short { 6 } else { 7 })?;
-        let (job, cpu, what) = match activity(&proc, &rows, &r.line) {
+        let (job, cpu, what) = match job {
             Some((all, fg, argv)) => (
                 elapsed(all),
                 if fg == 0 { "?".into() } else { elapsed(fg) },
