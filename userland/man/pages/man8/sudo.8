@@ -164,6 +164,9 @@ Work in root's login shell.
 .TP
 .B sudo sh \-c 'du \-s /home/* | sort \-n > /root/usage'
 Let root's shell, not the caller's, open the output file.
+.SH HOSTS
+On macOS sudo refuses at the start with status 1. Passwords and sessions belong to
+Apple's own login system there. Use Apple's sudo(8).
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH SEE ALSO

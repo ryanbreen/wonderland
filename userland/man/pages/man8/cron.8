@@ -84,6 +84,13 @@ A line that the reference accepts but never runs as written makes its table wron
 a day of the week over 7, a question mark, a tilde, an empty list item, and a missing
 command. A range that runs backward, and a step after a single number, match nothing in
 both.
+.SH HOSTS
+On macOS the daemon runs as root beside Apple's own. It does not read Apple's tables in
+/usr/lib/cron/tabs. macOS lets nobody make /etc/crontab, so put system tables into
+/etc/cron.d. The folder /var/spool/cron/crontabs of the personal tables does not exist
+there at first: root makes it with mode 0700. Only Linux tells one start of the system
+from another, so elsewhere the @reboot entries run each time the daemon starts.
+Messages go to syslog(3), and log(1) shows them.
 .SH SECURITY
 This command has had no outside audit.
 .SH SEE ALSO

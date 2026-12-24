@@ -63,6 +63,14 @@ impl Cell {
     }
 }
 
+/// A device's major and minor numbers.
+fn device(dev: u64) -> (u64, u64) {
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    return (bu_sys::device::major(dev), bu_sys::device::minor(dev));
+    #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+    ((dev >> 8) & 0xfff, (dev & 255) | ((dev >> 12) & 0xffffff00))
+}
+
 impl Listing<'_> {
     /// What starts a terminal's link to a file, with every symbolic link in
     /// the path followed. None without --hyperlink.
@@ -190,7 +198,7 @@ impl Listing<'_> {
         }
         fields
     }
-    fn fields(&self, e: &Entry) -> Vec<(OsString, bool)> {
+    fn fields(&self, e: &Entry, minors: usize) -> Vec<(OsString, bool)> {
         let o = self.o;
         let Some(m) = &e.meta else {
             return self.unknown(e.mode);
@@ -236,12 +244,8 @@ impl Listing<'_> {
         }
         if o.format == Format::Long {
             let size = if m.file_type().is_char_device() || m.file_type().is_block_device() {
-                let dev = m.rdev();
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                let (major, minor) = (bu_sys::device::major(dev), bu_sys::device::minor(dev));
-                #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
-                let (major, minor) = ((dev >> 8) & 0xfff, (dev & 255) | ((dev >> 12) & 0xffffff00));
-                format!("{major}, {minor}")
+                let (major, minor) = device(m.rdev());
+                format!("{major}, {minor:>minors$}")
             } else {
                 o.size.format(m.len().into())
             };
@@ -300,7 +304,11 @@ impl Listing<'_> {
             out.write_all(total.as_bytes())?;
             out.write_all(self.end())?;
         }
-        let rows: Vec<_> = entries.iter().map(|e| self.fields(e)).collect();
+        // The minor numbers of all devices end in one column, and so do the major ones.
+        let metas = entries.iter().filter_map(|e| e.meta.as_ref());
+        let devices = metas.filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device());
+        let minors = devices.map(|m| device(m.rdev()).1.to_string().len()).max().unwrap_or(0);
+        let rows: Vec<_> = entries.iter().map(|e| self.fields(e, minors)).collect();
         let mut widths = vec![0; rows.first().map_or(0, Vec::len)];
         for fields in &rows {
             for ((value, _), w) in fields.iter().zip(&mut widths) {

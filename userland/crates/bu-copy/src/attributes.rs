@@ -418,6 +418,14 @@ impl Engine {
         let names = match whole(|buffer| native::list(src, link, buffer)) {
             Ok(names) => names,
             Err(e) if unsupported(&e) => return Ok(()),
+            // listxattr(2) of macOS: a FIFO, a socket, or a device has none.
+            Err(e)
+                if cfg!(target_os = "macos")
+                    && e.kind() == io::ErrorKind::PermissionDenied
+                    && !(m.is_file() || m.is_dir() || link) =>
+            {
+                return Ok(())
+            }
             Err(e) => {
                 problem(b"", e, format!("listing attributes of {from}"));
                 Vec::new()

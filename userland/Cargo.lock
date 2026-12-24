@@ -1565,6 +1565,7 @@ dependencies = [
 name = "bu-syslog"
 version = "0.1.0"
 dependencies = [
+ "bu-sys",
  "bu-time",
 ]
 
@@ -1612,6 +1613,7 @@ name = "bu-tzif"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3542,6 +3544,7 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3907,7 +3910,6 @@ dependencies = [
  "bu-sys",
  "bu-syslog",
  "bu-time",
- "libbreenix",
 ]
 
 [[package]]
@@ -4152,6 +4154,7 @@ name = "lastlog"
 version = "0.1.1"
 dependencies = [
  "bu-opt",
+ "bu-sys",
  "bu-utmp",
 ]
 
@@ -6146,7 +6149,6 @@ dependencies = [
 name = "socat"
 version = "0.1.1"
 dependencies = [
- "bu-accounts",
  "bu-diag",
  "bu-inet",
  "bu-sys",

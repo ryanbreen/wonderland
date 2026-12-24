@@ -577,6 +577,15 @@ impl LastLogin {
             _ => Layout::native().word(),
         }
     }
+    /// The record that the system keeps for an account outside the file.
+    pub fn native(uid: u32) -> Self {
+        #[cfg(target_os = "macos")]
+        if let Some((seconds, line, host)) = bu_sys::utmpx::last_login(uid) {
+            return Self { seconds, line, host };
+        }
+        let _ = uid;
+        Self::default()
+    }
     pub fn load(file: &mut File, uid: u32) -> io::Result<Self> {
         let len = file.metadata()?.len();
         let w = Self::width(len);

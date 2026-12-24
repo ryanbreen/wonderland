@@ -423,8 +423,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
         rights.give_up()?;
         PathBuf::new()
     } else {
-        let found = spool::account_of(user, uid)?;
-        let Some((path, account)) = found else {
+        let Some((path, account)) = spool::account(user, uid) else {
             return Err(match user {
                 Some(user) => bad(&format!(" user `{}' unknown", user.display())),
                 None => bad("your UID isn't in the passwd file"),

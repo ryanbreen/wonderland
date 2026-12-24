@@ -202,6 +202,9 @@ Control-T on a terminal, does the same.
 .B SIGINT
 Print the statistics, and end by the signal. If the caller had this signal
 ignored, it stays ignored.
+.SH HOSTS
+On macOS conv=fsync, conv=fdatasync, oflag=sync, and oflag=dsync also flush the cache of
+a disk device.
 .SH EXIT STATUS
 0 if everything was copied, also when
 .B conv=noerror

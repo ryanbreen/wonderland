@@ -117,3 +117,12 @@ fn usage_errors_name_the_reference_condition() {
         );
     }
 }
+
+/// macOS keeps the accounts of people out of /etc/passwd. The spool may be
+/// missing, closed, or empty here, and all three come after the account.
+#[test]
+fn the_caller_has_an_account() {
+    let output = Command::new(env!("CARGO_BIN_EXE_crontab")).arg("-l").output().unwrap();
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(!text.contains("passwd file"), "{text}");
+}

@@ -207,6 +207,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             println!()
         }
     }
+    // macOS and FreeBSD answer only for the process that asks.
+    if all && pid != 0 && !queries {
+        fail("the limits of another process cannot be read on this system")
+    }
     if !p.operands.is_empty() {
         bu_run::exec(NAME, bu_run::command(NAME, &p.operands))
     }

@@ -94,6 +94,7 @@ arrays of RAID controllers in firmware, and squashfs, minix, or swap areas in
 big\-endian byte order. A disc with both ISO 9660 and UDF is shown as iso9660.
 Of the checksums of btrfs only CRC\-32C is verified.
 \-H (\-\-hint) is missing. Every run reads the devices, because results are never
-cached. Listing devices needs /proc and /sys, which macOS does not have.
+cached. On macOS and FreeBSD only image files
+are read. A disk device, and a list of all devices, are refused.
 .SH SEE ALSO
 findfs(1), lsblk(1), wipefs(1)

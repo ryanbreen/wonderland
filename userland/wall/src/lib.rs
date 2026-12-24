@@ -120,39 +120,12 @@ fn render(body: &[u8], quiet: bool, root: bool) -> Vec<u8> {
 }
 
 fn group(text: &OsStr) -> Option<u32> {
-    use bu_sys::identity::parse::id;
-    if let Some(gid) = id(text.as_bytes()) {
-        return Some(gid);
-    }
-    #[cfg(not(target_os = "breenix"))]
-    return bu_sys::identity::group_id(text.as_bytes());
-    #[cfg(target_os = "breenix")]
-    {
-        let data = std::fs::read("/etc/group").ok()?;
-        data.split(|&c| c == b'\n')
-            .filter_map(bu_sys::identity::parse::Group::parse)
-            .find(|g| g.fields[0] == text.as_bytes())
-            .map(|g| g.gid)
-    }
+    let name = text.as_bytes();
+    bu_sys::identity::parse::id(name).or_else(|| bu_sys::accounts::Table::Groups.id_of(name))
 }
 
-#[cfg(not(target_os = "breenix"))]
 fn member(user: &[u8], gid: u32) -> bool {
-    bu_sys::identity::user_by_name(user)
-        .is_some_and(|a| a.gid == gid || a.group_list().is_ok_and(|groups| groups.contains(&gid)))
-}
-#[cfg(target_os = "breenix")]
-fn member(user: &[u8], gid: u32) -> bool {
-    use bu_sys::identity::parse::{Group, Passwd};
-    std::fs::read("/etc/passwd").is_ok_and(|data| {
-        data.split(|&c| c == b'\n')
-            .filter_map(Passwd::parse)
-            .any(|p| p.fields[0] == user && p.gid == gid)
-    }) || std::fs::read("/etc/group").is_ok_and(|data| {
-        data.split(|&c| c == b'\n')
-            .filter_map(Group::parse)
-            .any(|g| g.gid == gid && g.fields[3].split(|&c| c == b',').any(|s| s == user))
-    })
+    bu_sys::accounts::user(user).is_some_and(|user| user.group_ids().contains(&gid))
 }
 
 fn writable(file: &impl AsFd, remaining: Duration) -> io::Result<bool> {
