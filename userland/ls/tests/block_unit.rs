@@ -3,7 +3,7 @@
 //! for `-sk` and 8 for `-s --block-size=512` on that case's file.
 use std::{fs, io::Write, os::unix::fs::MetadataExt, path::Path, process::Command};
 
-fn blocks(dir: &Path, options: &[&str]) -> u64 {
+fn blocks(dir: &Path, options: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_ls"))
         .args(options)
         .arg("big")
@@ -13,8 +13,7 @@ fn blocks(dir: &Path, options: &[&str]) -> u64 {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
-    let count = text.strip_suffix(" big\n").unwrap();
-    count.parse().unwrap()
+    text.strip_suffix(" big\n").unwrap().into()
 }
 
 #[test]
@@ -29,8 +28,11 @@ fn k_counts_kibibytes() {
     let counts = [
         blocks(&dir, &["-sk"]),
         blocks(&dir, &["-s", "--block-size=512"]),
+        // Another option for the unit goes before -k in any order.
+        blocks(&dir, &["-s", "--block-size=512", "-k"]),
     ];
     fs::remove_dir_all(&dir).unwrap();
     assert!(sectors > 1);
-    assert_eq!(counts, [sectors.div_ceil(2), sectors]);
+    let expected = [sectors.div_ceil(2), sectors, sectors];
+    assert_eq!(counts, expected.map(|count| count.to_string()));
 }

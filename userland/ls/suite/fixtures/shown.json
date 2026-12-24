@@ -1,0 +1,18 @@
+{"entries": [
+  {"path": "n", "kind": "directory"},
+  {"path": "n/a directory", "kind": "directory"},
+  {"path": "n/a=", "kind": "file"},
+  {"path": "n/b*", "kind": "file"},
+  {"path": "n/my file.tar.gz", "kind": "file"},
+  {"path": "n/x.c", "kind": "file"},
+  {"path": "n/run.c", "kind": "file", "mode": "0755"},
+  {"path": "n/open", "kind": "directory", "mode": "0777"},
+  {"path": "n/.hidden", "kind": "file"},
+  {"path": "n/.back~", "kind": "file"},
+  {"path": "n/gone", "kind": "symlink", "target": "missing"},
+  {"path": "n/lead", "kind": "symlink", "target": "my file.tar.gz"},
+  {"path": "m", "kind": "directory"},
+  {"path": "m/tab\there", "kind": "directory"},
+  {"path": "m/tab\there/in", "kind": "file"},
+  {"path": "m/z", "kind": "file"}
+]}
