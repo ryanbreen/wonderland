@@ -1,11 +1,11 @@
 //! The connection of a request: the addresses of a name, TLS, a proxy, and a
 //! server that takes another request after the reply.
 use super::*;
-use bu_http::{Request, Response};
+use bu_http::{auth::Login, Request, Response};
 use bu_inet::Family;
 use bu_sys::socket;
 use bu_tls::{
-    pin, Authorities, Client, Fault, Identity, IdentityError, Reason, Revocations, Session,
+    pin, Authorities, Client, Doubts, Fault, Identity, IdentityError, Revocations, Session,
     Settings, Trust, Version, Watch,
 };
 use priority::Refusal;
@@ -78,7 +78,7 @@ pub(super) struct Way<'a> {
     pub watch: Option<Arc<dyn Watch>>,
     /// What was wrong with the certificate of the last connection. A session that
     /// goes on shows none, and the user hears of it again.
-    pub doubt: Option<&'a Cell<Option<Reason>>>,
+    pub doubt: Option<&'a Cell<Doubts>>,
 }
 
 /// Whether a key is one of those of --pinnedpubkey: hashes with semicolons
@@ -230,7 +230,6 @@ impl Security {
             opt.note(format_args!("{text}\n"));
             if !way.ftp {
                 opt.note(format_args!("Unable to establish SSL connection.\n"));
-                opt.say(format_args!("\n"));
             }
             told(code)
         };
@@ -260,20 +259,16 @@ impl Security {
         };
         let identity = self.identity().map_err(|text| fail(&text, 5))?;
         let lax = self.insecure && self.quiet;
-        let doubt = Cell::new(None);
+        let doubt = Cell::new(Doubts::default());
         let trust = match self.roots.get() {
             _ if lax => Trust::Anyone,
             Some(Some(roots)) => Trust::Only(roots),
             _ => Trust::System,
         };
         let settings = Settings {
-            // The key of a certificate can be compared after a handshake, and
-            // this program sends no request before both were checked.
-            trust: match self.insecure || self.pin.is_some() {
-                true => Trust::Noted(&trust, &doubt),
-                false => trust,
-            },
-            strict: true,
+            // No request goes out before the doubts and the key of the
+            // certificate were looked at, below.
+            trust: Trust::Noted(&trust, &doubt),
             revoked: self.lists.get(),
             identity: identity.as_ref(),
             oldest,
@@ -298,14 +293,26 @@ impl Security {
         let other = tcp.try_clone()?;
         let client = Client::connect(tcp, host, &settings).map_err(|error| {
             match Fault::of(&error) {
-                Some(Fault::Untrusted(doubt)) => {
-                    self.warn(opt, host, doubt);
+                Some(Fault::Untrusted(_)) => {
+                    let (path, rest) = (Some(20), Doubts::default());
+                    self.warn(opt, host, Doubts { path, ..rest });
                     told(5)
                 }
                 // What --ciphers demands, in the words of GNU wget.
                 Some(Fault::Outside) => refuse("An algorithm that is not enabled was negotiated."),
                 Some(Fault::Extended) => {
                     refuse("One of the involved algorithms has insufficient security level.")
+                }
+                Some(Fault::Alert(code)) => {
+                    let name = alert(code);
+                    opt.note(format_args!(
+                        "GnuTLS: A TLS fatal alert has been received.\n"
+                    ));
+                    refuse(&format!("received alert [{code}]: {name}"))
+                }
+                Some(Fault::Foreign) => refuse("An unexpected TLS packet was received."),
+                _ if error.kind() == io::ErrorKind::UnexpectedEof => {
+                    refuse("The TLS connection was non-properly terminated.")
                 }
                 _ => fail(&reason(&error), 4),
             }
@@ -316,9 +323,7 @@ impl Security {
                 false => known.set(doubt.get()),
             }
         }
-        if let Some(doubt) = doubt.get() {
-            self.warn(opt, host, doubt);
-        }
+        self.warn(opt, host, doubt.get());
         let pinned = self.pin.as_ref();
         if pinned.is_some_and(|pin| !known(opt, pin.as_bytes(), &client.public_key())) {
             opt.note(format_args!(
@@ -326,34 +331,80 @@ impl Security {
             ));
             return Err(told(5));
         }
-        if doubt.get().is_some() && !self.insecure {
+        if doubt.get().any() && !self.insecure {
             return Err(told(5));
         }
         client.keep();
         Ok((other, client))
     }
-    /// Say what is wrong with a certificate.
-    fn warn(&self, opt: &Options, host: &[u8], doubt: Reason) {
+    /// Say all that is wrong with a certificate.
+    fn warn(&self, opt: &Options, host: &[u8], doubts: Doubts) {
         let host = bu_quote::locale(OsStr::from_bytes(host));
         let level = if self.insecure { "WARNING" } else { "ERROR" };
-        let (state, end) = match doubt {
-            Reason::Name => {
-                return opt.note(format_args!(
-                    "The certificate's owner does not match hostname {host}\n"
-                ));
+        let say = |text| opt.note(format_args!("{level}: The certificate of {host} {text}.\n"));
+        if doubts.path.or(doubts.date).is_some() {
+            say("is not trusted");
+        }
+        match doubts.path {
+            Some(23) => say("has been revoked"),
+            Some(_) => say("doesn't have a known issuer"),
+            None => {}
+        }
+        match doubts.date {
+            Some(9) => {
+                say("is not yet activated");
+                opt.note(format_args!("The certificate has not yet been activated\n"));
             }
-            Reason::Path(10) => ("has expired", "The certificate has expired\n"),
-            Reason::Path(9) => (
-                "is not yet activated",
-                "The certificate has not yet been activated\n",
-            ),
-            Reason::Path(23) => ("has been revoked", ""),
-            _ => ("doesn't have a known issuer", ""),
-        };
-        opt.note(format_args!(
-            "{level}: The certificate of {host} is not trusted.\n\
-             {level}: The certificate of {host} {state}.\n{end}"
-        ));
+            Some(_) => {
+                say("has expired");
+                opt.note(format_args!("The certificate has expired\n"));
+            }
+            None => {}
+        }
+        if doubts.name {
+            opt.note(format_args!(
+                "The certificate's owner does not match hostname {host}\n"
+            ));
+        }
+    }
+}
+
+/// An alert of TLS (RFC 8446 section 6) in the words of GNU wget.
+fn alert(code: u8) -> &'static str {
+    match code {
+        0 => "Close notify",
+        10 => "Unexpected message",
+        20 => "Bad record MAC",
+        21 => "Decryption failed",
+        22 => "Record overflow",
+        30 => "Decompression failed",
+        40 => "Handshake failed",
+        41 => "No certificate (SSL 3.0)",
+        42 => "Certificate is bad",
+        43 => "Certificate is not supported",
+        44 => "Certificate was revoked",
+        45 => "Certificate is expired",
+        46 => "Unknown certificate",
+        47 => "Illegal parameter",
+        48 => "CA is unknown",
+        49 => "Access was denied",
+        50 => "Decode error",
+        51 => "Decrypt error",
+        60 => "Export restriction",
+        70 => "Error in protocol version",
+        71 => "Insufficient security",
+        80 => "Internal error",
+        86 => "Inappropriate fallback",
+        90 => "User canceled",
+        100 => "No renegotiation is allowed",
+        109 => "An extension was expected but was not seen",
+        110 => "An unsupported extension was sent",
+        111 => "Could not retrieve the specified certificate",
+        112 => "The server name sent was not recognized",
+        115 => "The SRP/PSK username is missing or not known",
+        116 => "Certificate is required",
+        120 => "No supported application protocol could be negotiated",
+        _ => "(unknown)",
     }
 }
 
@@ -670,10 +721,29 @@ pub(super) struct Line {
     secure: bool,
     /// None for a tunnel through a proxy.
     address: Option<SocketAddr>,
+    /// Who logged the connection in with NTLM, and at which server.
+    owner: Option<(Login, Vec<u8>, u16)>,
     input: BufReader<Box<dyn Stream>>,
     tcp: TcpStream,
 }
+/// Who sends a request, and what it does with its connection.
+pub(super) struct User<'a> {
+    /// The login for the server.
+    pub login: Option<&'a Login>,
+    /// The request is one of those that log the connection in.
+    pub joins: bool,
+    /// Another request has to follow on the same connection.
+    pub stays: bool,
+}
 impl Line {
+    /// Whether requests of this user can go to this server here. A connection
+    /// that is logged in serves no one else, and not another server behind the
+    /// same proxy.
+    fn serves(&self, url: &Url, user: &User) -> bool {
+        self.owner.as_ref().is_none_or(|(login, host, port)| {
+            user.login == Some(login) && *host == url.host && *port == url.port
+        })
+    }
     /// Whether the connection can take another request, as far as this side
     /// can tell.
     fn fit(&mut self) -> bool {
@@ -681,14 +751,16 @@ impl Line {
         self.tcp.set_nonblocking(false).is_ok() && quiet
     }
     /// The connection for a URL: the last one, or a new one.
-    fn open(url: &Url, proxy: Option<&Url>, opt: &Options) -> Result<Self> {
+    fn open(url: &Url, proxy: Option<&Url>, opt: &Options, user: &User) -> Result<Self> {
         let secure = url.scheme == Scheme::Https;
         let tunnel = secure && proxy.is_some();
         let near = proxy.unwrap_or(url);
         // What a kept connection has to lead to.
         let end = if tunnel { url } else { near };
         let kept = opt.net.kept.take();
-        let mut kept = kept.filter(|line| line.port == end.port && line.secure == secure);
+        let mut kept = kept.filter(|line| {
+            line.port == end.port && line.secure == secure && line.serves(url, user)
+        });
         if kept
             .as_mut()
             .is_some_and(|line| line.host != end.host || !line.fit())
@@ -722,6 +794,7 @@ impl Line {
             port: end.port,
             secure,
             address: (!tunnel).then_some(address),
+            owner: None,
             input: BufReader::new(stream),
             tcp,
         };
@@ -804,7 +877,7 @@ impl Body<'_> {
     /// Read a body that only the archive wants.
     fn archive(mut self, reply: Response) {
         let whole = reply.length();
-        let mut meter = Meter::new(self.opt, "", 0, whole);
+        let mut meter = Meter::new(self.opt, &Name(OsString::new()), 0, whole);
         let result = web::copy(&mut reply.body(&mut self), &mut io::sink(), &mut meter);
         meter.finish();
         self.record(result.is_err());
@@ -820,7 +893,12 @@ impl Body<'_> {
     }
     /// Read a body that no one wants for the sake of the connection, unless
     /// it is long.
-    pub fn skip(mut self, reply: Response) {
+    pub fn skip(self, reply: Response) {
+        self.pass(reply, false)
+    }
+    /// The same. `stays` says that the next request has to go over the same
+    /// connection, so that a long body is read too.
+    pub fn pass(mut self, reply: Response, stays: bool) {
         const SPARE: u64 = 64 * 1024;
         if reply.status == 204 {
             self.tape = None;
@@ -828,14 +906,20 @@ impl Body<'_> {
         if self.tape.is_some() {
             return self.archive(reply);
         }
-        if !self.lasts || reply.length().is_some_and(|n| n > SPARE) {
+        let size = reply.length();
+        if !self.lasts || size.is_some_and(|n| n > SPARE) && !stays {
             return;
         }
-        let size = reply.length();
-        let mut rest = reply.body(&mut self).take(SPARE + 1);
+        let mut rest = reply.body(&mut self);
         let mut text = Vec::new();
-        if rest.read_to_end(&mut text).is_ok_and(|n| n as u64 <= SPARE) {
-            if let Some(size) = size.filter(|size| *size > 0) {
+        let start = (&mut rest).take(SPARE + 1).read_to_end(&mut text);
+        let long = text.len() as u64 > SPARE;
+        let whole = match long {
+            true => stays && io::copy(&mut rest, &mut io::sink()).is_ok(),
+            false => start.is_ok(),
+        };
+        if whole {
+            if let Some(size) = size.filter(|size| *size > 0 && !long) {
                 let text = String::from_utf8_lossy(&text);
                 self.opt.trace(format_args!(
                     "Skipping {size} bytes of body: [{text}] done.\n"
@@ -860,11 +944,15 @@ pub(super) fn send<'a>(
     url: &Url,
     proxy: Option<&Url>,
     opt: &'a Options,
+    user: &User,
     alone: bool,
     request: &Request,
     body: Option<&[u8]>,
 ) -> Result<(Reply, Body<'a>)> {
-    let mut line = Line::open(url, proxy, opt)?;
+    let mut line = Line::open(url, proxy, opt, user)?;
+    if let Some(login) = user.login.filter(|_| user.joins) {
+        line.owner = Some((login.clone(), url.host.clone(), url.port));
+    }
     if opt.debug {
         let mut text = Vec::new();
         request.send(&mut text, body)?;
@@ -955,7 +1043,7 @@ pub(super) fn send<'a>(
             return Err(retry(4));
         }
     };
-    if opt.ignore_length && !alone {
+    if opt.ignore_length && !alone && !user.stays {
         reply.ignore_length();
     }
     if !opt.show || raw.is_empty() {
@@ -966,7 +1054,7 @@ pub(super) fn send<'a>(
     let end = raw.len().saturating_sub(4);
     let last = raw[..end].windows(4).rposition(|row| row == b"\r\n\r\n");
     let raw = raw.split_off(last.map_or(0, |at| at + 4));
-    let lasts = reply.lasts() && !opt.once();
+    let lasts = reply.lasts() && (user.stays || !opt.once());
     let mut tape = None;
     if let (Some(archive), Some(request)) = (&opt.archive, written) {
         let mut all = opt.warc.digest();

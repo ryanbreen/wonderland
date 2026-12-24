@@ -1,0 +1,7 @@
+Authentication selected: NTLM
+Authentication selected: NTLM TlRMTVNTUAACAAAAAAAAADgAAAABAgAAASNFZ4mrze8AAAAAAAAAAAwADAA4AAAAAAAAAAAAAAACAAQATABCAAAAAAA=
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29433/ntlm1 [574/574] -> "/dev/null" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29433/ntlm1/2 [130/130] -> "/dev/null" [1]
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 2 files, 704 in {time}s ({rate})

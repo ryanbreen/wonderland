@@ -99,8 +99,9 @@ fn one(raw: &[u8], short: bool, strict: bool) -> Option<Certificate<'_>> {
 
 /// Whether a chain, whose first certificate is that of the server, leads to one
 /// of the anchors, and the certificates on the way. The number tells what is
-/// wrong. `strict` is that of the settings, and `signs` tells whether the server
-/// has to sign with its key.
+/// wrong. `strict` is what `Trust::Noted` says, which looks at the dates of the
+/// server's certificate on its own, and `signs` tells whether the server has to
+/// sign with its key.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn judge(
     chain: &[Vec<u8>],
@@ -113,7 +114,10 @@ pub(super) fn judge(
 ) -> Result<Vec<Vec<u8>>, u8> {
     let certificates = parsed(chain.get(1..).unwrap_or_default(), short, strict);
     let leaf = chain.first().and_then(|raw| one(raw, short, strict));
-    let leaf = leaf.ok_or(20)?;
+    let mut leaf = leaf.ok_or(20)?;
+    if strict {
+        (leaf.start, leaf.end) = (i64::MIN, i64::MAX);
+    }
     let roots = parsed(anchors, short, strict);
     if strict && signs && leaf.usage & SIGNER == 0 {
         return Err(26);

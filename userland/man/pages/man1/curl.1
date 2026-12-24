@@ -1024,8 +1024,10 @@ and
 do nothing for telnet, as in the original.
 .SH HOSTS
 A host in a URL can have letters that are not ASCII, in UTF\-8 whatever the locale is, and DNS gets
-the name in its ASCII form (RFC 3492). The case of the letters does not count, but nothing composes
-them, so an accented letter has to be one character. Escapes such as %41 stand for their characters. An
+the name in its ASCII form (RFC 3492), after the changes that UTS 46 has for Unicode 17. The case of the
+letters does not count, and a letter with a mark of its own is the same as one accented letter. A name
+with a character that no name can have is refused, and so is one where a character that joins letters
+has none to join. The original leaves such a character out, and takes one that stands for a slash. Escapes such as %41 stand for their characters. An
 IPv4 address can have fewer than four numbers, which can be octal or hexadecimal, so 127.1 and
 0x7f000001 are 127.0.0.1. The request, a proxy, and
 .B \-w
