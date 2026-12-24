@@ -28,6 +28,11 @@ impl Gcm {
         Self { aes, powers }
     }
 
+    /// Encrypt one block, as QUIC does to hide a header.
+    pub fn block(&self, block: &mut [u8; 16]) {
+        self.aes.encrypt_block(block);
+    }
+
     /// Encrypt or decrypt, which are the same.
     pub fn xor(&self, nonce: &[u8; 12], data: &mut [u8]) {
         // The first block of the stream is for the tag.

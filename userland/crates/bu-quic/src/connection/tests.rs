@@ -1,0 +1,527 @@
+//! Both sides of connections, over a network that exists only here, with a
+//! clock that the tests move.
+use super::*;
+use crate::server::{first, reset, First, Greeting};
+use bu_tls::fixture::{self, Site};
+use bu_tls::quic::{Client, Side};
+use bu_tls::{Authorities, Settings, Trust};
+
+const MS: Duration = Duration::from_millis(1);
+
+/// What happens to datagrams, in thousandths of them.
+#[derive(Clone, Copy, Default)]
+struct Weather {
+    lost: u64,
+    twice: u64,
+    late: u64,
+    broken: u64,
+    /// The largest datagram that arrives.
+    most: usize,
+}
+struct Peer<'a> {
+    connection: Connection,
+    tls: Box<dyn Side + 'a>,
+    error: Option<io::Error>,
+}
+impl Peer<'_> {
+    fn take(&mut self, now: Instant, data: &mut [u8]) {
+        self.connection.receive(now, data);
+        while let Some((level, data)) = self.connection.crypto() {
+            match self.tls.read(level, &data) {
+                Ok(events) => {
+                    for event in events {
+                        self.connection.apply(now, event);
+                    }
+                }
+                Err(error) => {
+                    self.connection.refuse(bu_tls::quic::code(&error));
+                    self.error = Some(error);
+                    return;
+                }
+            }
+        }
+    }
+}
+struct Net<'a> {
+    now: Instant,
+    client: Peer<'a>,
+    server: Option<Peer<'a>>,
+    greeting: Greeting,
+    weather: Weather,
+    seed: u64,
+    /// The time it takes to get to the other side, and what a datagram adds.
+    way: Duration,
+    slow: Duration,
+    /// When the line of each direction is free again.
+    free: [Instant; 2],
+    /// What is on its way to the server and to the client.
+    flying: Vec<(Instant, u64, bool, Vec<u8>)>,
+    count: u64,
+}
+fn site() -> Site<'static> {
+    let mut site = Site::default();
+    site.protocols = &[b"h3"];
+    site
+}
+impl<'a> Net<'a> {
+    fn new(
+        roots: &'a Authorities,
+        host: &'static str,
+        greeting: Greeting,
+        weather: Weather,
+        seed: u64,
+    ) -> Self {
+        let now = Instant::now();
+        let mut connection = Connection::start(now).unwrap();
+        let settings = Settings {
+            trust: Trust::Only(roots),
+            protocols: &[b"h3"],
+            ..Settings::default()
+        };
+        let parameters = connection.parameters();
+        let (tls, events) = Client::start(host.as_bytes(), settings, &parameters).unwrap();
+        for event in events {
+            connection.apply(now, event);
+        }
+        let tls = Box::new(tls);
+        Self {
+            now,
+            client: Peer {
+                connection,
+                tls,
+                error: None,
+            },
+            server: None,
+            greeting,
+            weather,
+            seed,
+            way: 20 * MS,
+            slow: Duration::from_micros(10),
+            free: [now; 2],
+            flying: Vec::new(),
+            count: 0,
+        }
+    }
+    fn chance(&mut self, of: u64) -> bool {
+        self.seed = self
+            .seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (self.seed >> 33) % 1000 < of
+    }
+    fn post(&mut self, to_server: bool, data: &[u8]) {
+        let free = &mut self.free[usize::from(to_server)];
+        *free = (*free).max(self.now) + self.slow;
+        let mut time = *free + self.way;
+        if data.len() > self.weather.most.max(1200) || self.chance(self.weather.lost) {
+            return;
+        }
+        if self.chance(self.weather.late) {
+            time += self.way / 2;
+        }
+        let mut data = data.to_vec();
+        if self.chance(self.weather.broken) {
+            let at = self.seed as usize % data.len();
+            data[at] ^= 0x20;
+        }
+        let times = 1 + u64::from(self.chance(self.weather.twice));
+        for _ in 0..times {
+            self.count += 1;
+            self.flying
+                .push((time, self.count, to_server, data.clone()));
+        }
+    }
+    /// Let everything that is due happen, and move the clock to what is next.
+    fn step(&mut self) {
+        let mut out = Vec::new();
+        for to_server in [true, false] {
+            loop {
+                let side = if to_server {
+                    Some(&mut self.client)
+                } else {
+                    self.server.as_mut()
+                };
+                let Some(side) = side else {
+                    break;
+                };
+                side.connection.tick(self.now);
+                if !side.connection.send(self.now, &mut out) {
+                    break;
+                }
+                let data = out.clone();
+                self.post(to_server, &data);
+            }
+        }
+        let next = self.flying.iter().map(|f| f.0).min();
+        let sides = [Some(&self.client), self.server.as_ref()];
+        let wakes = sides
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.connection.wake());
+        let time = wakes.chain(next).min().unwrap_or(self.now + 100 * MS);
+        self.now = time.max(self.now + Duration::from_micros(1));
+        let now = self.now;
+        let (mut here, rest): (Vec<_>, _) = std::mem::take(&mut self.flying)
+            .into_iter()
+            .partition(|f| f.0 <= now);
+        self.flying = rest;
+        here.sort();
+        for (_, _, to_server, mut data) in here {
+            if !to_server {
+                self.client.take(now, &mut data);
+            } else if let Some(server) = &mut self.server {
+                server.take(now, &mut data);
+            } else {
+                match first(now, &data, self.greeting).unwrap() {
+                    First::Reply(reply) => self.post(false, &reply),
+                    First::Accept(connection) => {
+                        let tls = fixture::quic::Server::new(&site(), connection.parameters());
+                        let mut peer = Peer {
+                            connection: *connection,
+                            tls: Box::new(tls),
+                            error: None,
+                        };
+                        peer.take(now, &mut data);
+                        self.server = Some(peer);
+                    }
+                    First::Nothing => {}
+                }
+            }
+        }
+    }
+    fn server(&mut self) -> &mut Connection {
+        &mut self.server.as_mut().unwrap().connection
+    }
+    fn until(&mut self, limit: Duration, done: impl Fn(&mut Self) -> bool) -> bool {
+        let end = self.now + limit;
+        while !done(self) {
+            if self.now > end || self.client.connection.fault().is_some() {
+                return false;
+            }
+            self.step();
+        }
+        true
+    }
+    fn meet(&mut self) {
+        let met = self.until(Duration::from_secs(60), |net| {
+            let server = net.server.as_ref();
+            net.client.connection.confirmed && server.is_some_and(|s| s.connection.complete)
+        });
+        assert!(met, "{:?}", self.client.connection.fault());
+    }
+}
+fn roots() -> Authorities {
+    let raw = fixture::identity();
+    Authorities::read(&raw).unwrap()
+}
+fn text(count: usize) -> Vec<u8> {
+    (0..count).map(|i| (i * 31 % 251) as u8).collect()
+}
+
+/// Send a request and a reply of these sizes, and return how long that took.
+fn talk(net: &mut Net, up: usize, down: usize) -> Duration {
+    let start = net.now;
+    let (up, down) = (text(up), text(down));
+    let id = net.client.connection.open_stream(true).unwrap();
+    let (mut sent, mut replied) = (0, 0);
+    let (mut asked, mut answer) = (Vec::new(), Vec::new());
+    let mut end = false;
+    while !end {
+        let pour = |side: &mut Connection, data: &[u8], sent: &mut usize| {
+            let count = side.room(id).min(data.len() - *sent);
+            side.write(id, &data[*sent..*sent + count]);
+            *sent += count;
+            if *sent == data.len() && count > 0 {
+                side.finish(id);
+            }
+        };
+        pour(&mut net.client.connection, &up, &mut sent);
+        if net.server.is_some() {
+            while net.server().accept().is_some() {}
+            net.server().read(id, &mut asked);
+            if asked.len() == up.len() {
+                pour(net.server(), &down, &mut replied);
+            }
+        }
+        loop {
+            match net.client.connection.read(id, &mut answer) {
+                Read::Data => {}
+                Read::Wait => break,
+                Read::End => {
+                    end = true;
+                    break;
+                }
+                Read::Reset(code) => panic!("{code}"),
+            }
+        }
+        assert_eq!(net.client.connection.fault(), None);
+        assert!(net.now - start < Duration::from_secs(600));
+        net.step();
+    }
+    assert!(asked == up && answer == down);
+    net.now - start
+}
+
+#[test]
+fn over_a_good_network() {
+    let roots = roots();
+    for greeting in [Greeting::Accept, Greeting::Retry] {
+        let mut net = Net::new(&roots, "localhost", greeting, Weather::default(), 1);
+        net.meet();
+        // Less than what one round trip for each window would take.
+        let time = talk(&mut net, 500_000, 4_000_000);
+        assert!(time < Duration::from_secs(1), "{time:?}");
+        // The keys change on both sides without anyone noticing.
+        let before = net.client.connection.turn;
+        net.client.connection.change_keys();
+        talk(&mut net, 100_000, 1000);
+        assert!(net.client.connection.turn != before);
+        assert!(net.server().turn != before);
+        net.until(Duration::from_secs(1), |_| false);
+        net.server().change_keys();
+        talk(&mut net, 1000, 100_000);
+        assert_eq!(net.client.connection.turn, before);
+        // Nothing of the streams stays.
+        net.until(Duration::from_secs(1), |_| false);
+        assert!(net.client.connection.streams.is_empty());
+        assert!(net.server().streams.is_empty());
+        assert_eq!(net.client.connection.flying, 0);
+        net.client.connection.close(7, true);
+        net.until(Duration::from_secs(1), |net| net.server().fault().is_some());
+        let want = Fault::Closed {
+            code: 7,
+            application: true,
+        };
+        assert_eq!(net.server().fault(), Some(want));
+    }
+}
+
+/// Everything arrives over a network that loses, repeats, delays, and damages
+/// datagrams.
+#[test]
+fn over_a_bad_network() {
+    let roots = roots();
+    for seed in 0..12 {
+        let weather = Weather {
+            lost: seed % 4 * 60,
+            twice: 30,
+            late: 50,
+            broken: 20,
+            most: 1452,
+        };
+        let greeting = [Greeting::Accept, Greeting::Retry][seed as usize % 2];
+        let mut net = Net::new(&roots, "localhost", greeting, weather, seed);
+        net.meet();
+        net.client.connection.change_keys();
+        talk(&mut net, 100_000, 200_000);
+        net.server().change_keys();
+        talk(&mut net, 100, 100_000);
+    }
+}
+
+/// Larger datagrams are in use where the path has room for them.
+#[test]
+fn the_size_of_the_path() {
+    let roots = roots();
+    for (most, want) in [(1300, 1200), (1452, 1452), (9000, 8952), (65535, 16336)] {
+        let weather = Weather {
+            most,
+            ..Weather::default()
+        };
+        let mut net = Net::new(&roots, "localhost", Greeting::Accept, weather, 1);
+        net.meet();
+        talk(&mut net, 1_000_000, 10);
+        assert_eq!(net.client.connection.path.size, want);
+        // The path gets smaller without a word.
+        net.weather.most = 1200;
+        talk(&mut net, 200_000, 10);
+        assert_eq!(net.client.connection.path.size, 1200);
+    }
+}
+
+#[test]
+fn endings() {
+    let roots = roots();
+    let mut net = Net::new(
+        &roots,
+        "localhost",
+        Greeting::Versions,
+        Weather::default(),
+        1,
+    );
+    net.until(Duration::from_secs(5), |_| false);
+    assert_eq!(net.client.connection.fault(), Some(Fault::Versions));
+
+    // The server forgets the connection.
+    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    net.meet();
+    let now = net.now;
+    let mut other = reset().unwrap();
+    *other.last_mut().unwrap() ^= 1;
+    net.client.take(now, &mut other);
+    assert_eq!(net.client.connection.fault(), None);
+    net.client.take(now, &mut reset().unwrap());
+    assert_eq!(net.client.connection.fault(), Some(Fault::Reset));
+
+    // The network is gone.
+    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    net.meet();
+    // A quiet connection stays.
+    assert!(!net.until(Duration::from_secs(200), |_| false));
+    assert_eq!(net.client.connection.fault(), None);
+    net.weather.lost = 1000;
+    net.until(Duration::from_secs(100), |_| false);
+    assert_eq!(net.client.connection.fault(), Some(Fault::Idle));
+
+    // Without trust, the server learns why.
+    let mut net = Net::new(&roots, "other", Greeting::Accept, Weather::default(), 1);
+    net.until(Duration::from_secs(5), |_| false);
+    assert!(net.client.error.is_some());
+    net.client.connection.over = None;
+    net.until(Duration::from_secs(1), |_| false);
+    let want = Fault::Closed {
+        code: 0x100 + 42,
+        application: false,
+    };
+    assert_eq!(net.server().fault(), Some(want));
+}
+
+#[test]
+fn streams_that_end_early() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    net.meet();
+    let second = Duration::from_secs(1);
+    let id = net.client.connection.open_stream(true).unwrap();
+    net.client.connection.write(id, &text(5000));
+    net.until(second, |_| false);
+    // The server refuses the rest, and sends its answer all the same.
+    net.server().stop_stream(id, 9);
+    net.server().write(id, b"no");
+    net.server().finish(id);
+    net.until(second, |_| false);
+    assert_eq!(net.client.connection.refused(id), Some(9));
+    let mut out = Vec::new();
+    assert_eq!(net.client.connection.read(id, &mut out), Read::Data);
+    assert_eq!(net.client.connection.read(id, &mut out), Read::End);
+    assert_eq!(out, b"no");
+    net.until(second, |_| false);
+    assert!(net.server().streams.is_empty());
+    assert!(net.client.connection.streams.is_empty());
+    // A reset takes the place of what is missing, and its bytes count.
+    let id = net.client.connection.open_stream(true).unwrap();
+    net.client.connection.write(id, &text(5000));
+    net.until(second, |_| false);
+    net.client.connection.reset_stream(id, 5);
+    net.until(second, |_| false);
+    assert_eq!(net.server().read(id, &mut out), Read::Reset(5));
+    let server = net.server();
+    assert_eq!((server.arrived, server.read), (10_000, 10_000));
+}
+
+/// A side ends the connection when the other one breaks a rule.
+#[test]
+fn broken_rules() {
+    let roots = roots();
+    let big = {
+        let mut frame = vec![0x0c, 3];
+        crate::put(&mut frame, WINDOW);
+        [frame, vec![1]].concat()
+    };
+    for (frames, code) in [
+        (&b""[..], code::PROTOCOL),
+        (b"\x02\x40\xff\x00\x00\x00", code::PROTOCOL), // never sent
+        (b"\x08\x01a", code::STREAM_LIMIT),            // it goes both ways
+        (b"\x08\x02a", code::STREAM_STATE),            // the client's own
+        (b"\x08\x00a", code::STREAM_STATE),            // no one opened it
+        (b"\x0a\x41\x93\x00", code::STREAM_LIMIT),     // the stream after 100
+        (b"\x11\x03\x05", code::STREAM_STATE),
+        (b"\x05\x03\x05", code::STREAM_STATE),
+        (&big, code::FLOW_CONTROL),
+        (
+            b"\x04\x03\x00\xc0\x00\x00\x00\x01\x00\x00\x00",
+            code::FLOW_CONTROL,
+        ),
+        (b"\x0b\x03\x01a\x0e\x03\x05\x01a", code::FINAL_SIZE),
+        (b"\x06\x80\x05\x00\x00\x01a", code::CRYPTO_BUFFER),
+        (b"\x19\x00", code::PROTOCOL), // it has no connection ID
+        (
+            b"\x18\x01\x00\x01a0123456789abcdef\x18\x02\x00\x01b0123456789abcdef",
+            code::ID_LIMIT,
+        ),
+        (
+            b"\x18\x01\x00\x01a0123456789abcdef\x18\x01\x00\x01b0123456789abcdef",
+            code::PROTOCOL,
+        ),
+        (b"\x1f", code::FRAME_ENCODING),
+    ] {
+        let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+        net.meet();
+        let now = net.now;
+        let client = &mut net.client.connection;
+        let result = client.frames(now, Level::Application, 1000, frames);
+        match result {
+            Err(Fault::Broken(got, _)) => assert_eq!(got, code, "{frames:x?}"),
+            other => panic!("{frames:x?} {other:?}"),
+        }
+    }
+    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    let now = net.now;
+    let client = &mut net.client.connection;
+    // Frames that need the application's keys, in an Initial packet.
+    assert!(client.frames(now, Level::Initial, 0, b"\x10\x05").is_err());
+    // A connection ID can take the place of the first one.
+    net.meet();
+    let client = &mut net.client.connection;
+    let frame = b"\x18\x01\x01\x01a0123456789abcdef";
+    client.frames(now, Level::Application, 1000, frame).unwrap();
+    assert_eq!(client.theirs.list[0].1, b"a");
+    assert!(client.controls.contains(&Control::Retire(0)));
+}
+
+/// The token of a Retry can fill a datagram, and then this side has no room for
+/// what it has to say.
+#[test]
+fn long_tokens() {
+    let roots = roots();
+    for (size, good) in [(100, true), (944, true), (945, false), (1160, false)] {
+        let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+        let (now, client) = (net.now, &mut net.client.connection);
+        let mut out = Vec::new();
+        client.send(now, &mut out);
+        let mut retry = [&b"\xf0\0\0\0\x01\0\x08a server"[..], &vec![b'a'; size]].concat();
+        retry.extend(bu_tls::quic::retry_tag(&client.first, &retry));
+        client.receive(now, &mut retry);
+        assert_eq!(client.retry.is_some(), good, "{size}");
+        client.frames(now, Level::Initial, 0, b"\x01").unwrap();
+        while client.send(now, &mut out) {
+            assert!(out.len() <= SMALLEST);
+        }
+    }
+}
+
+/// Datagrams of an attacker neither stop a connection nor crash it.
+#[test]
+fn hostile_datagrams() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 9);
+    let now = net.now;
+    let mut hello = Vec::new();
+    net.client.connection.send(now, &mut hello);
+    for round in 0..3000 {
+        let mut data = hello.clone();
+        let count = 1 + net.seed as usize % 5;
+        for _ in 0..count {
+            net.chance(0);
+            let at = (net.seed >> 40) as usize % if round % 2 == 0 { 40 } else { data.len() };
+            data[at] = (net.seed >> 33) as u8;
+        }
+        data.truncate(1 + (net.seed >> 20) as usize % data.len());
+        net.client.take(now, &mut data);
+        if let First::Accept(mut server) = first(now, &data, Greeting::Accept).unwrap() {
+            server.receive(now, &mut data);
+        }
+    }
+    net.meet();
+    assert!(talk(&mut net, 10, 10) < Duration::from_secs(1));
+}
