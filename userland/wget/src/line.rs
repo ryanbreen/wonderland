@@ -5,7 +5,7 @@ use bu_http::{Request, Response};
 use bu_inet::Family;
 use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Settings, Trust, Version};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     io::ErrorKind::{
         ConnectionRefused, HostUnreachable, InvalidData, NetworkUnreachable, TimedOut, WouldBlock,
@@ -136,14 +136,12 @@ impl Security {
                 IdentityError::Mismatch => "the private key belongs to another certificate".into(),
             })
     }
-    /// Speak TLS on a connection. `again` opens another one for a server that
-    /// is taken without proof.
+    /// Speak TLS on a connection.
     fn wrap(
         &self,
         opt: &Options,
         tcp: TcpStream,
         host: &[u8],
-        again: impl FnOnce() -> Result<TcpStream>,
     ) -> Result<(TcpStream, Client<TcpStream>)> {
         let fail = |text: &dyn std::fmt::Display, code: u8| {
             opt.note(format_args!("wget: {text}\n"));
@@ -169,32 +167,32 @@ impl Security {
         let identity = self.identity().map_err(|text| fail(&text, 5))?;
         let lax = self.insecure && self.quiet;
         let roots = if lax { None } else { self.authorities(opt) };
-        let mut settings = Settings {
-            trust: match &roots {
-                _ if lax => Trust::Anyone,
-                Some(roots) => Trust::Only(roots),
-                None => Trust::System,
+        let doubt = Cell::new(None);
+        let trust = match &roots {
+            _ if lax => Trust::Anyone,
+            Some(roots) => Trust::Only(roots),
+            None => Trust::System,
+        };
+        let settings = Settings {
+            trust: match self.insecure {
+                true => Trust::Noted(&trust, &doubt),
+                false => trust,
             },
             identity: identity.as_ref(),
             oldest,
             ..Settings::default()
         };
         let other = tcp.try_clone()?;
-        let error = match Client::connect(tcp, host, &settings) {
-            Ok(client) => return Ok((other, client)),
-            Err(error) => error,
-        };
-        let Some(Fault::Untrusted(text)) = Fault::of(&error) else {
-            return Err(fail(&reason(&error), 4));
-        };
-        self.warn(opt, host, text);
-        if !self.insecure {
-            return Err(told(5));
+        let client = Client::connect(tcp, host, &settings).map_err(|error| {
+            let Some(Fault::Untrusted(text)) = Fault::of(&error) else {
+                return fail(&reason(&error), 4);
+            };
+            self.warn(opt, host, text);
+            told(5)
+        })?;
+        if let Some(text) = doubt.get() {
+            self.warn(opt, host, text);
         }
-        settings.trust = Trust::Anyone;
-        let tcp = again()?;
-        let other = tcp.try_clone()?;
-        let client = Client::connect(tcp, host, &settings).map_err(|e| fail(&reason(&e), 4))?;
         Ok((other, client))
     }
     /// Say what is wrong with a certificate.
@@ -485,14 +483,10 @@ impl Line {
             ));
             return Ok(line);
         }
-        let open = || -> Result<_> {
-            let (mut tcp, address) = opt.dial(&near.host, near.port)?;
-            if let Some(proxy) = proxy.filter(|_| tunnel) {
-                pass(&mut tcp, url, proxy, opt)?;
-            }
-            Ok((tcp, address))
-        };
-        let (tcp, address) = open()?;
+        let (mut tcp, address) = opt.dial(&near.host, near.port)?;
+        if let Some(proxy) = proxy.filter(|_| tunnel) {
+            pass(&mut tcp, url, proxy, opt)?;
+        }
         let line = |stream, tcp| Self {
             host: end.host.clone(),
             port: end.port,
@@ -505,18 +499,7 @@ impl Line {
             let other = tcp.try_clone()?;
             return Ok(line(Box::new(tcp) as Box<dyn Stream>, other));
         }
-        let again = || {
-            if tunnel {
-                return Ok(open()?.0);
-            }
-            // The same address has just answered.
-            let (limit, read) = opt.limits();
-            let tcp = bu_inet::connect(address, limit)?;
-            tcp.set_read_timeout(read)?;
-            tcp.set_write_timeout(read)?;
-            Ok(tcp)
-        };
-        let (other, client) = opt.security.wrap(opt, tcp, &url.host, again)?;
+        let (other, client) = opt.security.wrap(opt, tcp, &url.host)?;
         Ok(line(Box::new(client), other))
     }
 }
@@ -647,6 +630,11 @@ pub(super) fn send<'a>(
     }
     let mut reply = match reply {
         Ok(reply) => reply,
+        Err(e) if e.kind() == InvalidData && !raw.is_empty() => {
+            // Another try would bring the same.
+            opt.note(format_args!("Malformed header.\n"));
+            return Err(told(7));
+        }
         Err(e) if e.kind() == InvalidData => {
             opt.say(format_args!("-1\n"));
             opt.brief(format_args!("{}:\n", show(url)));

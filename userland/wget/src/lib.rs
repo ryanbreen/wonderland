@@ -17,6 +17,7 @@ mod progress;
 #[cfg(test)]
 mod site_tests;
 mod spider;
+mod table;
 mod target;
 #[cfg(test)]
 mod tests;
@@ -411,7 +412,7 @@ impl<'a> Job<'a> {
         let start = base.and_then(|base| web::address(&base, opt).ok());
         let mut found: Vec<Vec<u8>> = Vec::new();
         if html {
-            let mut links = links::Links::default();
+            let mut links = links::Links::page(opt.strict_comments);
             let _ = links.write_all(&text);
             links.finish();
             let own = links.base.as_deref().map(|own| match &start {

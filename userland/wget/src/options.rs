@@ -240,7 +240,7 @@ pub(super) struct Options {
     pub quota: u64,
     pub user: Option<OsString>,
     pub password: Option<OsString>,
-    pub ask_password: bool,
+
     pub http_user: Option<OsString>,
     pub http_password: Option<OsString>,
     pub ftp_user: Option<OsString>,
@@ -524,7 +524,9 @@ impl Options {
             "addhostdir" => self.no_host = !on()?,
             "adjustextension" => self.adjust = on()?,
             "appendoutput" => self.log_name = Some((value, true)),
-            "askpassword" => self.ask_password = on()?,
+            "askpassword" | "useaskpass" => {
+                return Err("This program does not ask for passwords.".into());
+            }
             "authnochallenge" => self.eager = on()?,
             "background" => self.background = on()?,
             "backupconverted" => self.backup = on()?,
@@ -749,6 +751,7 @@ impl Options {
             }
             "wait" => self.wait = Some(time()?),
             "waitretry" => self.retry_wait = Some(time()?),
+            "warcfile" => return Err("This program writes no WARC files.".into()),
             "xattr" => self.xattr = on()?,
             // These change nothing here: a debug log, sources of random numbers,
             // the encodings of names, and FTP over TLS.
@@ -756,10 +759,12 @@ impl Options {
         }
         Ok(())
     }
-    /// Read a file of settings. The error is what to print.
+    /// Read a file of settings. The error is what to print about all of it, or
+    /// None for a file that cannot be read.
     fn read_settings(&mut self, name: &OsStr) -> std::result::Result<(), Option<String>> {
         let text = std::fs::read(name).map_err(|_| None)?;
         let place = name.to_string_lossy();
+        let mut wrong = String::new();
         for (index, line) in text.split(|b| *b == b'\n').enumerate() {
             let at = index + 1;
             let line = line.trim_ascii();
@@ -767,23 +772,26 @@ impl Options {
                 continue;
             }
             let Some((name, value)) = assignment(line) else {
-                return Err(Some(format!(
-                    "wget: Syntax error in {place} at line {at}.\n"
-                )));
+                wrong += &format!("wget: Syntax error in {place} at line {at}.\n");
+                continue;
             };
             let shown = String::from_utf8_lossy(name);
             let Some(setting) = setting(name) else {
                 let name = bu_quote::locale(&*shown);
-                return Err(Some(format!(
-                    "wget: Unknown command {name} in {place} at line {at}.\n"
-                )));
+                wrong += &format!("wget: Unknown command {name} in {place} at line {at}.\n");
+                continue;
             };
             let value = OsStr::from_bytes(value).to_owned();
-            self.set(setting, value).map_err(|error| {
-                format!("wget: {shown}: {error}\nwget: Error in {place} at line {at}.\n")
-            })?;
+            if let Err(error) = self.set(setting, value) {
+                let place = format!("wget: Error in {place} at line {at}.\n");
+                wrong += &format!("wget: {shown}: {error}\n{place}");
+            }
         }
-        Ok(())
+        if wrong.is_empty() {
+            Ok(())
+        } else {
+            Err(Some(wrong))
+        }
     }
     /// The files that hold for every run: that of the system, and that of the
     /// user or of --config.
@@ -795,10 +803,8 @@ impl Options {
         if let Some(name) = config {
             return self.read_settings(name).map_err(|text| {
                 let name = name.to_string_lossy();
-                Stop(
-                    text.unwrap_or(format!("Exiting due to error in {name}\n")),
-                    2,
-                )
+                let text = text.unwrap_or_default();
+                Stop(format!("{text}Exiting due to error in {name}\n"), 2)
             });
         }
         let name = match std::env::var_os("WGETRC").filter(|name| !name.is_empty()) {

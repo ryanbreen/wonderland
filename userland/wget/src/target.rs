@@ -206,6 +206,9 @@ impl Options {
     }
     /// The same for a file that -O does not take.
     pub fn placed(&self, dirs: &[OsString], name: &OsStr) -> String {
+        String::from_utf8_lossy(&self.path(dirs, name)).into_owned()
+    }
+    pub fn path(&self, dirs: &[OsString], name: &OsStr) -> Vec<u8> {
         let mut path = Vec::new();
         if let Some(prefix) = &self.prefix {
             let mut prefix = prefix.as_bytes();
@@ -223,7 +226,7 @@ impl Options {
             }
             path.extend(part.as_bytes());
         }
-        String::from_utf8_lossy(&path).into_owned()
+        path
     }
 }
 impl Target {
@@ -328,6 +331,8 @@ impl Target {
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+                // The link goes, and not what it leads to.
+                Err(_) if opt.unlink && self.linked() => break,
                 Err(e) if shares && e.kind() == io::ErrorKind::IsADirectory => {
                     let name = std::mem::replace(&mut self.name, "index.html".into());
                     self.parent = Some(entry(&self.parent, &name).open_component(false)?);
@@ -393,6 +398,11 @@ impl Target {
         if self.ready {
             let _ = self.locate(job, url);
         }
+    }
+    /// Whether the name is that of a symbolic link.
+    fn linked(&self) -> bool {
+        let about = entry(&self.parent, &self.name).status();
+        self.ready && about.is_ok_and(|about| about.is_symlink())
     }
     /// Whether there is a file of this name.
     pub fn exists(&self) -> bool {
@@ -529,7 +539,7 @@ impl Target {
         if self.file.is_none() {
             self.locate(job, url)?;
         }
-        if opt.unlink && self.file.take().is_some() {
+        if opt.unlink && (self.file.take().is_some() || self.linked()) {
             entry(&self.parent, &self.name).remove(false)?;
         }
         if self.file.is_some() {

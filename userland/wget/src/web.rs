@@ -231,9 +231,9 @@ pub(super) enum Kind {
     Other,
 }
 impl Kind {
-    fn links(self, reply: Option<&Response>) -> Option<Links> {
+    fn links(self, opt: &Options, reply: Option<&Response>) -> Option<Links> {
         let mut links = match self {
-            Self::Html => Links::default(),
+            Self::Html => Links::page(opt.strict_comments),
             Self::Css => Links::css(),
             Self::Other => return None,
         };
@@ -472,7 +472,8 @@ impl<'a> Fetch<'_, '_, 'a> {
                     .unwrap_or_else(|| self.target.name.clone()),
             };
             if place.name != "-" {
-                self.job.saved.add(&self.first, &self.url, place, css);
+                let urls = (&self.first, &self.url);
+                self.job.saved.add(self.opt, urls, place, css);
             }
         }
     }
@@ -882,7 +883,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let mut tee = Tee {
             links: kind
                 .filter(|_| reads && !partial)
-                .and_then(|kind| kind.links(Some(&reply))),
+                .and_then(|kind| kind.links(opt, Some(&reply))),
             text: (self.want.rules && !partial).then(Vec::new),
         };
         let first = self.first.clone();
@@ -936,6 +937,10 @@ impl<'a> Fetch<'_, '_, 'a> {
                     _ => format!("Read error at byte {at}{end} ({}).", reason(&error)),
                 };
                 opt.say(format_args!("{} ({speed}) - {what} ", clock()));
+                if error.kind() == io::ErrorKind::InvalidData && !packed {
+                    opt.say(format_args!("Giving up.\n\n"));
+                    return Err(told(7));
+                }
                 return Err(retry(4));
             }
         };
@@ -1045,7 +1050,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         let mut file = self.target.original(opt).unwrap_or(file);
         let mut scan = |kind: Kind| -> Result<Option<Links>> {
-            let Some(mut links) = kind.links(None) else {
+            let Some(mut links) = kind.links(opt, None) else {
                 return Ok(None);
             };
             file.rewind()?;

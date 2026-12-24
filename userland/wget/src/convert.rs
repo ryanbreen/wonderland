@@ -3,6 +3,7 @@
 use super::*;
 use links::{Links, Mark};
 use std::{collections::HashMap, rc::Rc};
+use table::Table;
 
 /// A saved file, by its directories below the -P directory and its name.
 #[derive(Clone, PartialEq)]
@@ -66,13 +67,13 @@ fn quote(out: &mut Vec<u8>, byte: u8) {
 struct Page {
     url: Url,
     place: Rc<Place>,
-    css: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Saved {
     files: HashMap<Vec<u8>, Rc<Place>>,
-    pages: Vec<Page>,
+    pages: Table<Page>,
+    sheets: Table<Page>,
 }
 fn key(url: &Url) -> Vec<u8> {
     let port = url.port.to_be_bytes();
@@ -81,19 +82,29 @@ fn key(url: &Url) -> Vec<u8> {
 impl Saved {
     /// Note a file for the URLs that lead to it. `css` tells the kind of a
     /// page that needs converting.
-    pub fn add(&mut self, asked: &Url, last: &Url, place: Place, css: Option<bool>) {
+    pub fn add(
+        &mut self,
+        opt: &Options,
+        (asked, last): (&Url, &Url),
+        place: Place,
+        css: Option<bool>,
+    ) {
         let place = Rc::new(place);
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
         }
         if let Some(css) = css {
-            // A page that arrives again replaces the earlier copy.
-            self.pages.retain(|page| page.place != place);
-            self.pages.push(Page {
+            let name = opt.path(&place.dirs, &place.name);
+            let page = Page {
                 url: last.clone(),
                 place,
-                css,
-            });
+            };
+            // A page that arrives again replaces the earlier copy.
+            if css {
+                self.sheets.insert(name, page);
+            } else {
+                self.pages.insert(name, page);
+            }
         }
     }
 
@@ -111,19 +122,24 @@ impl Saved {
         }
         for (old, new) in settled {
             let places = self.files.values_mut();
-            for place in places.chain(self.pages.iter_mut().map(|page| &mut page.place)) {
+            let pages = self.pages.values_mut().chain(self.sheets.values_mut());
+            for place in places.chain(pages.map(|page| &mut page.place)) {
                 if *place == old {
                     *place = new.clone();
                 }
             }
         }
-        for page in &self.pages {
-            self.rewrite(page, opt)?;
+        let pages = self.pages.iter().map(|(_, page)| (page, false));
+        let sheets = self.sheets.iter().map(|(_, page)| (page, true));
+        let mut count = 0;
+        for (page, css) in pages.chain(sheets) {
+            self.rewrite(page, css, opt)?;
+            count += 1;
         }
-        Ok(self.pages.len())
+        Ok(count)
     }
 
-    fn rewrite(&self, page: &Page, opt: &Options) -> Result<()> {
+    fn rewrite(&self, page: &Page, css: bool, opt: &Options) -> Result<()> {
         let name = opt.shown(&page.place.dirs, &page.place.name);
         opt.say(format_args!("Converting links in {name}... "));
         let parent = page.place.parent(opt)?;
@@ -131,10 +147,10 @@ impl Saved {
         let mut text = Vec::new();
         let mut old = own.open_read_nofollow()?;
         old.read_to_end(&mut text)?;
-        let mut links = if page.css {
+        let mut links = if css {
             Links::css()
         } else {
-            Links::default()
+            Links::page(opt.strict_comments)
         };
         links.write_all(&text)?;
         links.finish();

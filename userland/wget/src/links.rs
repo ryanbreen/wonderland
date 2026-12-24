@@ -94,6 +94,8 @@ pub(super) struct Links {
     tag: Tag,
     /// The document is in ISO 8859-1.
     pub latin: bool,
+    /// Comments end as SGML has it, with --strict-comments.
+    strict: bool,
     /// A meta asks robots to follow nothing.
     pub closed: bool,
     /// The first base href in the document.
@@ -107,12 +109,35 @@ pub(super) struct Links {
 fn same(name: &[u8], word: &str) -> bool {
     name.eq_ignore_ascii_case(word.as_bytes())
 }
+/// The length of a declaration, in which each `--` starts or ends a comment,
+/// and a `>` outside of these ends the declaration.
+fn declaration(text: &[u8]) -> Option<usize> {
+    let mut comment = false;
+    let mut at = 2;
+    loop {
+        match text.get(at)? {
+            b'-' if text.get(at + 1)? == &b'-' => {
+                comment = !comment;
+                at += 2;
+            }
+            b'>' if !comment => return Some(at + 1),
+            _ => at += 1,
+        }
+    }
+}
 fn position(text: &[u8], word: &[u8]) -> Option<usize> {
     text.windows(word.len())
         .position(|part| part.eq_ignore_ascii_case(word))
 }
 
 impl Links {
+    /// Scan a page. Comments end as SGML has it if `strict` is set.
+    pub fn page(strict: bool) -> Self {
+        Self {
+            strict,
+            ..Self::default()
+        }
+    }
     /// Scan a style sheet.
     pub fn css() -> Self {
         Self {
@@ -216,6 +241,10 @@ impl Links {
 
     /// Note what a `<` starts, and return the bytes it takes.
     fn markup(&mut self, page: &[u8], last: bool) -> Option<usize> {
+        if self.strict && page.starts_with(b"<!") {
+            // One that never ends is no comment.
+            return declaration(page).or(last.then_some(1));
+        }
         // `<!-->` and `<!--->` are whole comments.
         for empty in [b"<!-->".as_slice(), b"<!--->"] {
             if page.starts_with(empty) {
@@ -654,6 +683,31 @@ fn numeric_references() {
         let page = format!("<a href=\"{value}\"><a href='&#35;top'>");
         let links = read(Links::default(), page.as_bytes(), 1);
         assert_eq!(texts(&links), [url], "{value}");
+    }
+}
+
+#[test]
+fn strict_comments_end_in_pairs() {
+    for (page, expected) in [
+        (
+            "<!-- a -- > <a href=1> <!-- b --><a href=2><!-- <a href=3> --><a href=4>",
+            &["1", "2", "4"] as &[&str],
+        ),
+        (
+            "<!-- a -- b -- > <a href=1> --> <a href=2><!-- c -- d --><a href=3>",
+            &["2", "3"],
+        ),
+        (
+            "<!DOCTYPE html -- <a href=0> -- ><a href=1><!--><a href=2>--><a href=3>",
+            &["1", "3"],
+        ),
+        ("<!---- c --><a href=1><!------><a href=2>", &["2"]),
+        ("<!-- a - > <a href=1>", &["1"]),
+    ] {
+        for size in [1, page.len()] {
+            let links = read(Links::page(true), page.as_bytes(), size);
+            assert_eq!(texts(&links), expected, "{page}");
+        }
     }
 }
 

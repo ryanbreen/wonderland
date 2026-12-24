@@ -1,6 +1,7 @@
 use super::cert::Judge;
 use super::hello::*;
 use super::*;
+use std::cell::Cell;
 use std::io::ErrorKind::WouldBlock;
 
 /// Certificate authorities that the user names.
@@ -33,6 +34,9 @@ pub enum Trust<'a> {
     /// No one needs to. The server still proves that it has the key of the
     /// certificate it shows.
     Anyone,
+    /// These, for a client that goes on without their word. The reason why no
+    /// one vouches for the server goes here.
+    Noted(&'a Trust<'a>, &'a Cell<Option<&'static str>>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -100,7 +104,11 @@ impl<S: Read + Write> Client<S> {
         // macOS answers for itself, and elsewhere files name the authorities.
         #[cfg(not(target_os = "macos"))]
         let system;
-        let judge = match settings.trust {
+        let (trust, doubt) = match settings.trust {
+            Trust::Noted(trust, cell) => (*trust, Some(cell)),
+            trust => (trust, None),
+        };
+        let judge = match trust {
             #[cfg(target_os = "macos")]
             Trust::System => Judge::System,
             #[cfg(not(target_os = "macos"))]
@@ -109,7 +117,11 @@ impl<S: Read + Write> Client<S> {
                 Judge::Roots(&system)
             }
             Trust::Only(named) => Judge::Roots(&named.0),
-            Trust::Anyone => Judge::Anyone,
+            Trust::Anyone | Trust::Noted(..) => Judge::Anyone,
+        };
+        let judge = match doubt {
+            Some(cell) => Judge::Noted(&judge, cell),
+            None => judge,
         };
         let secrets = Secrets::new()?;
         let offer = Offer {

@@ -1,0 +1,126 @@
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 291 [text/html]
+Remote file exists and could contain links to other resources -- retrieving.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 291 [text/html]
+Saving to: ‘site/index.html.tmp.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘site/index.html.tmp.tmp’ saved [291/291]
+
+Loading robots.txt; please ignore errors.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/robots.txt
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 404 Not Found
+{time}-{time}-{time} {time}:{time}:{time} ERROR 404: Not Found.
+
+Removing site/index.html.tmp.tmp.
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/style.css
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 35 [text/css]
+Remote file exists and could contain links to other resources -- retrieving.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/style.css
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 35 [text/css]
+Saving to: ‘site/style.css.tmp.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘site/style.css.tmp.tmp’ saved [35/35]
+
+Removing site/style.css.tmp.tmp.
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/pic.png
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 4 [image/png]
+Remote file exists but does not contain any link -- not retrieving.
+
+Removing site/pic.png.tmp.
+unlink: No such file or directory
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/page?n=1&m=2
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 22 [text/html]
+Remote file exists and could contain links to other resources -- retrieving.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/page?n=1&m=2
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 22 [text/html]
+Saving to: ‘site/page?n=1&m=2.tmp.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘site/page?n=1&m=2.tmp.tmp’ saved [22/22]
+
+Removing site/page?n=1&m=2.tmp.tmp.
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/sub/deep.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 58 [text/html]
+Remote file exists and could contain links to other resources -- retrieving.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/sub/deep.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 58 [text/html]
+Saving to: ‘site/sub/deep.html.tmp.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘site/sub/deep.html.tmp.tmp’ saved [58/58]
+
+Removing site/sub/deep.html.tmp.tmp.
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/notes.txt
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 6 [text/plain]
+Remote file exists but does not contain any link -- not retrieving.
+
+Removing site/notes.txt.tmp.
+unlink: No such file or directory
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/other/top.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 4 [text/html]
+Remote file exists and could contain links to other resources -- retrieving.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/other/top.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 4 [text/html]
+Saving to: ‘other/top.html.tmp.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘other/top.html.tmp.tmp’ saved [4/4]
+
+Removing other/top.html.tmp.tmp.
+
+Found no broken links.
+
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 5 files, 410 in {time}s ({rate})

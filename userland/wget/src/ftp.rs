@@ -824,7 +824,7 @@ impl<'a> Visit<'_, 'a> {
                 dirs: target.dirs.clone(),
                 name: target.name.clone(),
             };
-            self.job.saved.add(url, url, place, None);
+            self.job.saved.add(self.job.opt, (url, url), place, None);
         }
     }
     fn transfer(

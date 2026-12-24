@@ -1,0 +1,4 @@
+{prog}: unrecognized option '--bind-dns-address=127.0.0.1'
+Usage: wget [OPTION]... [URL]...
+
+Try `wget --help' for more options.

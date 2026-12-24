@@ -140,7 +140,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 49405,
         // start() binds no socket for CLOSED, so these cases see a refusal.
-        ("curl", id) if id.starts_with("refused-") => CLOSED,
+        ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         _ => return None,
     })

@@ -1,77 +1,11 @@
 //! The hosts that asked for TLS in every request (RFC 6797), and the file that
 //! remembers them, `~/.wget-hsts`.
-use super::*;
+use super::{table::Table, *};
 use std::{cell::RefCell, os::unix::fs::PermissionsExt};
 
 const HEAD: &str = "# HSTS 1.0 Known Hosts database for GNU Wget.\n\
                     # Edit at your own risk.\n\
                     # <hostname>\t<port>\t<incl. subdomains>\t<created>\t<max-age>\n";
-
-/// The hosts, in the order in which the original writes them to the file. Many
-/// files with hosts in many orders show it as that of a hash table with linear
-/// probing.
-struct Hosts {
-    slots: Vec<Option<(Vec<u8>, Host)>>,
-    count: usize,
-}
-impl Default for Hosts {
-    fn default() -> Self {
-        Self::sized(13)
-    }
-}
-impl Hosts {
-    fn sized(size: usize) -> Self {
-        Self {
-            slots: (0..size).map(|_| None).collect(),
-            count: 0,
-        }
-    }
-    /// Where a host is, or where there is room for it.
-    fn slot(&self, name: &[u8]) -> usize {
-        let hash = |sum: u32, b: &u8| sum.wrapping_mul(31).wrapping_add((*b).into());
-        let mut at = name.iter().fold(0, hash) as usize % self.slots.len();
-        while matches!(&self.slots[at], Some((own, _)) if own != name) {
-            at = (at + 1) % self.slots.len();
-        }
-        at
-    }
-    fn get(&self, name: &[u8]) -> Option<&Host> {
-        self.slots[self.slot(name)].as_ref().map(|(_, host)| host)
-    }
-    fn insert(&mut self, name: Vec<u8>, host: Host) {
-        let mut at = self.slot(&name);
-        if self.slots[at].is_none() {
-            let size = self.slots.len();
-            if (self.count + 1) * 4 > size * 3 {
-                let size = match size {
-                    13 => 29,
-                    29 => 59,
-                    59 => 149,
-                    149 => 347,
-                    347 => 787,
-                    787 => 1777,
-                    size => size * 2 + 1,
-                };
-                self.rebuild(size, |_, _| true);
-                at = self.slot(&name);
-            }
-            self.count += 1;
-        }
-        self.slots[at] = Some((name, host));
-    }
-    /// Keep the hosts that `keep` wants, in a table of this size.
-    fn rebuild(&mut self, size: usize, keep: impl Fn(&[u8], &Host) -> bool) {
-        for (name, host) in std::mem::replace(self, Self::sized(size))
-            .slots
-            .into_iter()
-            .flatten()
-        {
-            if keep(&name, &host) {
-                self.insert(name, host);
-            }
-        }
-    }
-}
 
 #[derive(Clone)]
 struct Host {
@@ -83,7 +17,7 @@ struct Host {
 }
 #[derive(Default)]
 struct Known {
-    hosts: Hosts,
+    hosts: Table<Host>,
     changed: bool,
     /// No store, for --no-hsts or a file that cannot be used.
     off: bool,
@@ -95,8 +29,8 @@ pub(super) struct Store(RefCell<Known>);
 fn numeric(host: &[u8]) -> bool {
     host.contains(&b':') || bu_inet::parse_ip(host).is_some()
 }
-fn read(text: &[u8]) -> Hosts {
-    let mut hosts = Hosts::default();
+fn read(text: &[u8]) -> Table<Host> {
+    let mut hosts = Table::default();
     for line in text.split(|b| *b == b'\n') {
         let Ok(line) = std::str::from_utf8(line) else {
             continue;
@@ -218,7 +152,7 @@ impl Options {
         };
         known.changed = true;
         if age == 0 {
-            let size = known.hosts.slots.len();
+            let size = known.hosts.size();
             known.hosts.rebuild(size, |name, _| name != url.host);
             return;
         }
@@ -245,11 +179,11 @@ impl Options {
             .map(|text| read(&text))
             .unwrap_or_default();
         let now = now();
-        for (host, about) in known.hosts.slots.iter().flatten() {
-            hosts.insert(host.clone(), about.clone());
+        for (host, about) in known.hosts.iter() {
+            hosts.insert(host.to_vec(), about.clone());
         }
         let mut text = HEAD.as_bytes().to_vec();
-        for (host, about) in hosts.slots.iter().flatten() {
+        for (host, about) in hosts.iter() {
             if current(about, now) {
                 text.extend(host);
                 let Host {
@@ -269,7 +203,7 @@ impl Options {
 #[test]
 fn order_of_the_file() {
     let order = |names: &str| {
-        let mut hosts = Hosts::default();
+        let mut hosts = Table::default();
         for name in names.split(' ') {
             let host = Host {
                 port: 0,
@@ -279,7 +213,7 @@ fn order_of_the_file() {
             };
             hosts.insert(name.into(), host);
         }
-        let names = hosts.slots.into_iter().flatten().map(|(name, _)| name);
+        let names = hosts.iter().map(|(name, _)| name.to_vec());
         String::from_utf8(names.collect::<Vec<_>>().join(&b' ')).unwrap()
     };
     // The orders that the original gives.
