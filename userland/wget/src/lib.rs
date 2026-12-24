@@ -5,22 +5,33 @@ use bu_http::{
     cookies::{Dialect, Jar},
     url,
 };
+mod ask;
 mod convert;
 mod ftp;
+mod hsts;
 mod line;
 mod links;
+mod log;
+mod names;
 mod options;
+mod priority;
+mod progress;
+#[cfg(test)]
+mod safety_tests;
 #[cfg(test)]
 mod site_tests;
 mod spider;
+mod table;
+mod target;
 #[cfg(test)]
 mod tests;
+mod warc;
 mod web;
 use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
-use line::{connect, limits};
 use options::Options;
 use std::{
+    collections::HashMap,
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, Read, Result, Seek, SeekFrom, Write},
@@ -31,11 +42,12 @@ use std::{
     },
     path::Path,
     process::ExitCode,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use target::{entry, Target};
 use url::{split, Scheme, Url};
 
-/// One decimal below ten units, as GNU's quota message has it.
+/// A size with one decimal below ten units.
 fn human(bytes: u64) -> String {
     let mut scaled = bytes as f64;
     let mut unit = 0;
@@ -48,30 +60,13 @@ fn human(bytes: u64) -> String {
     format!("{scaled:.digits$}{suffix}")
 }
 
-fn parse_time(s: &str) -> Option<SystemTime> {
-    let t = Zone::utc()
-        .parse(s, Timestamp::new(0, 0).ok()?)
-        .ok()?
-        .seconds();
-    UNIX_EPOCH.checked_add(Duration::from_secs(t.try_into().ok()?))
-}
 fn http_date(bytes: &[u8]) -> Option<SystemTime> {
-    let s = std::str::from_utf8(bytes).ok()?;
-    if s.len() != 29 || !s.ends_with(" GMT") {
-        return None;
-    }
-    parse_time(s.get(5..25)?)
+    let seconds = bu_http::date::parse(bytes)?;
+    UNIX_EPOCH.checked_add(Duration::from_secs(seconds.try_into().ok()?))
 }
 fn format_date(t: SystemTime) -> Option<String> {
-    let sec = t
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_secs()
-        .try_into()
-        .ok()?;
-    Zone::utc()
-        .format(Timestamp::new(sec, 0).ok()?, "%a, %d %b %Y %H:%M:%S GMT")
-        .ok()
+    let seconds = t.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Some(bu_http::date::format(seconds.try_into().ok()?))
 }
 fn range(value: &[u8], offset: u64) -> Result<u64> {
     let invalid = || io::Error::other("unexpected Content-Range");
@@ -96,415 +91,56 @@ fn range(value: &[u8], offset: u64) -> Result<u64> {
     Ok(end - offset + 1)
 }
 
-/// The -P directory, made if it is missing.
-fn root(opt: &Options) -> Result<Option<File>> {
-    let Some(prefix) = opt.prefix.as_ref().filter(|_| opt.output.is_none()) else {
-        return Ok(None);
-    };
-    std::fs::create_dir_all(prefix)?;
-    File::open(prefix).map(Some)
-}
-
-fn changed() -> io::Error {
-    io::Error::other("the file changed between two tries")
-}
-/// How much went to an output that takes nothing back, and a sum of it, which
-/// tells whether a server sends the same bytes again.
-struct Taken {
-    size: u64,
-    sum: u64,
-}
-impl Default for Taken {
-    /// The 64-bit FNV-1a hash (RFC 9923).
-    fn default() -> Self {
-        Self {
-            size: 0,
-            sum: 0xcbf2_9ce4_8422_2325,
-        }
-    }
-}
-impl Taken {
-    fn add(&mut self, data: &[u8]) {
-        self.size += data.len() as u64;
-        self.sum = data.iter().fold(self.sum, |sum, byte| {
-            (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
-        });
-    }
-}
-/// Write what such an output does not have yet.
-struct Onward<'a> {
-    out: Box<dyn Write + 'a>,
-    taken: &'a mut Taken,
-    /// What the server sent again so far, while it is not all of that.
-    again: Option<Taken>,
-}
-impl Write for Onward<'_> {
-    fn write(&mut self, data: &[u8]) -> Result<usize> {
-        if let Some(again) = &mut self.again {
-            let left = self.taken.size - again.size;
-            let n = left.min(data.len() as u64) as usize;
-            again.add(&data[..n]);
-            if again.size == self.taken.size {
-                if again.sum != self.taken.sum {
-                    return Err(changed());
-                }
-                self.again = None;
-            }
-            return Ok(n);
-        }
-        let n = self.out.write(data)?;
-        self.taken.add(&data[..n]);
-        Ok(n)
-    }
-    fn flush(&mut self) -> Result<()> {
-        // The file is shorter now.
-        if self.again.is_some() {
-            return Err(changed());
-        }
-        self.out.flush()
-    }
-}
-
-#[derive(Default)]
-struct Target {
-    parent: Option<File>,
-    /// The names of the directories below the -P directory.
-    dirs: Vec<OsString>,
-    name: OsString,
-    file: Option<File>,
-    offset: u64,
-    modified: Option<SystemTime>,
-    /// This run wrote to the file.
-    written: bool,
-    /// The output is standard output, a pipe, or a character device. It takes
-    /// nothing back, so another try sends it only the rest.
-    onward: bool,
-    taken: Taken,
-    /// The ETag and Last-Modified fields, or what FTP has in their place, and the
-    /// size of the file that `taken` is a part of.
-    version: [Option<Vec<u8>>; 3],
-    /// The file holds a page named like a directory.
-    nested: bool,
-    /// -A or -R leaves the file out, so it is only read for its links. A local
-    /// file of that name is not this run's, and says nothing about it.
-    unwanted: bool,
-}
-fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
-    Entry {
-        parent: parent.as_ref(),
-        name: Path::new(name),
-    }
-}
-/// Whether a download that finds its name taken replaces that file. Others
-/// take the next free number.
-fn replaces(opt: &Options) -> bool {
-    opt.resume || opt.timestamp || opt.walks() && opt.tree()
-}
-impl Target {
-    /// Open the local file for a URL. In a recursive HTTP download a page
-    /// `/p` and pages below `/p/` need one name for a file and a directory.
-    /// The page is then kept as `p/index.html`, whichever comes first. If
-    /// this walk already filled that name, the later page takes the next free
-    /// `index.html.1`, as a plain download does beside an existing file. It
-    /// cannot tell whose an existing numbered file is, so it leaves that alone.
-    fn new(opt: &Options, url: &Url, walk: &mut spider::Walk, unwanted: bool) -> Result<Self> {
-        let mut target = Self {
-            unwanted,
-            ..Self::default()
-        };
-        if opt.spider || opt.output.is_some() {
-            return Ok(target);
-        }
-        target.parent = root(opt)?;
-        if opt.tree() {
-            for (index, part) in url.folders().enumerate() {
-                let part = part?;
-                // The first one is the host.
-                if index == 0 && opt.no_host || (1..=opt.cut).contains(&index) {
-                    continue;
-                }
-                target.enter(opt, url, walk, OsStr::from_bytes(&part))?;
-            }
-        }
-        target.name = if opt.mirror && url.scheme == Scheme::Ftp && url.path().ends_with(b"/") {
-            ".listing".into()
-        } else {
-            OsStr::from_bytes(&url.filename()?).to_owned()
-        };
-        if opt.adjust && !target.exists() {
-            // An earlier run learned the type of the file.
-            for suffix in [".html", ".css"] {
-                let mut name = target.name.clone();
-                name.push(suffix);
-                if entry(&target.parent, &name).status().is_ok() {
-                    target.name = name;
-                    break;
-                }
-            }
-        }
-        target.locate(opt, url, walk)?;
-        Ok(target)
-    }
-    /// Go into a directory, making it if needed.
-    fn enter(
-        &mut self,
-        opt: &Options,
-        url: &Url,
-        walk: &mut spider::Walk,
-        name: &OsStr,
-    ) -> Result<()> {
-        let dir = entry(&self.parent, name);
-        if let Err(e) = dir.create_directory(0o777) {
-            if e.kind() != io::ErrorKind::AlreadyExists {
-                return Err(e);
-            }
-        }
-        let mut opened = dir.open_component(false);
-        if opt.walks()
-            && url.scheme != Scheme::Ftp
-            && opened
-                .as_ref()
-                .is_err_and(|e| e.kind() == io::ErrorKind::NotADirectory)
-        {
-            walk.make_room(&self.parent, name)?;
-            opened = dir.open_component(false);
-        }
-        self.parent = Some(opened?);
-        self.dirs.push(name.to_owned());
-        Ok(())
-    }
-    /// Find the file that the download continues, compares, or replaces.
-    fn locate(&mut self, opt: &Options, url: &Url, walk: &spider::Walk) -> Result<()> {
-        let shares = opt.walks() && opt.tree() && url.scheme != Scheme::Ftp;
-        while replaces(opt) && !self.unwanted {
-            match entry(&self.parent, &self.name).open_write_nofollow() {
-                Ok(f) => {
-                    let meta = f.metadata()?;
-                    if !meta.is_file() || meta.nlink() != 1 {
-                        return Err(io::Error::other("unsafe output file"));
-                    }
-                    if !shares || !walk.holds(&f, self.nested)? {
-                        self.file = Some(f);
-                        break;
-                    }
-                    let stem = self.name.clone();
-                    for index in 1u64.. {
-                        self.name = stem.clone();
-                        self.name.push(format!(".{index}"));
-                        match entry(&self.parent, &self.name).status() {
-                            Ok(_) => {}
-                            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
-                            Err(e) => return Err(e),
-                        }
-                    }
-                    self.nested = true;
-                    break;
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => break,
-                Err(e) if shares && e.kind() == io::ErrorKind::IsADirectory => {
-                    let name = std::mem::replace(&mut self.name, "index.html".into());
-                    self.parent = Some(entry(&self.parent, &name).open_component(false)?);
-                    self.dirs.push(name);
-                    self.nested = true;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        if let Some(f) = &self.file {
-            if opt.resume {
-                self.offset = f.metadata()?.len()
-            }
-            if opt.timestamp {
-                self.modified = Some(f.metadata()?.modified()?)
-            }
-        }
-        Ok(())
-    }
-    /// Take the name that a reply gives the file.
-    fn rename(
-        &mut self,
-        opt: &Options,
-        url: &Url,
-        walk: &spider::Walk,
-        name: OsString,
-    ) -> Result<()> {
-        if opt.spider || opt.output.is_some() || name == self.name {
-            return Ok(());
-        }
-        self.name = name;
-        self.file = None;
-        self.modified = None;
-        self.offset = 0;
-        self.locate(opt, url, walk)
-    }
-    fn exists(&self) -> bool {
-        entry(&self.parent, &self.name).status().is_ok()
-    }
-    /// The size to compare with the server's: that of the file as it came,
-    /// if -k -K changed it.
-    fn size(&self, opt: &Options) -> Option<u64> {
-        let mut name = self.name.clone();
-        name.push(".orig");
-        let original = entry(&self.parent, &name).open_read_nofollow();
-        match original.ok().filter(|_| opt.backup) {
-            Some(file) => Some(file.metadata().ok()?.len()),
-            None => Some(self.file.as_ref()?.metadata().ok()?.len()),
-        }
-    }
-    /// Get ready for another try after a transfer that failed.
-    fn again(&mut self, opt: &Options, output: &mut Option<File>, start: u64) -> Result<()> {
-        if self.written {
-            self.modified = None;
-        }
-        if self.onward {
-            self.offset = self.taken.size;
-            return Ok(());
-        }
-        if let Some(file) = output {
-            // A block device has no length to continue from or to cut.
-            let regular = file.metadata()?.is_file();
-            if !(opt.resume && regular) {
-                if regular {
-                    file.set_len(start)?;
-                }
-                file.seek(SeekFrom::Start(start))?;
-                return Ok(());
-            }
-        }
-        if let Some(file) = output.as_ref().or(self.file.as_ref()) {
-            if opt.resume {
-                self.offset = file.metadata()?.len();
-            }
-        }
-        Ok(())
-    }
-    /// Check that a reply is about the file that the output has a part of.
-    fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2]) -> Result<()> {
-        if !self.onward {
-            return Ok(());
-        }
-        if size.is_some_and(|n| n < self.taken.size) {
-            return Err(changed());
-        }
-        let size = size.map(|n| n.to_string().into_bytes());
-        let version = [marks[0].map(Vec::from), marks[1].map(Vec::from), size];
-        if self.taken.size == 0 {
-            self.version = version;
-            return Ok(());
-        }
-        let mut pairs = self.version.iter().zip(&version);
-        if pairs.any(|(old, new)| old.is_some() && new.is_some() && old != new) {
-            return Err(changed());
-        }
-        Ok(())
-    }
-    fn writer<'a>(&'a mut self, job: &'a mut Job<'_>, append: bool) -> Result<Box<dyn Write + 'a>> {
-        if job.opt.spider {
-            return Ok(Box::new(io::sink()));
-        }
-        self.written = true;
-        if self.unwanted {
-            return Ok(Box::new(io::sink()));
-        }
-        if self.onward {
-            let again = !append && self.taken.size > 0;
-            return Ok(Box::new(Onward {
-                out: match &mut job.output {
-                    Some(file) => Box::new(file),
-                    None => Box::new(io::stdout().lock()),
-                },
-                taken: &mut self.taken,
-                again: again.then(Taken::default),
-            }));
-        }
-        let file = if let Some(ref mut output) = job.output {
-            output
-        } else {
-            if self.file.is_none() {
-                let mut index = 0u32;
-                loop {
-                    let mut name = self.name.clone();
-                    if index > 0 {
-                        name.push(format!(".{index}"))
-                    }
-                    match entry(&self.parent, &name).create_new(0o666) {
-                        Ok(f) => {
-                            job.made = Some(spider::identity(&f)?);
-                            self.file = Some(f);
-                            self.name = name;
-                            break;
-                        }
-                        Err(e)
-                            if e.kind() == io::ErrorKind::AlreadyExists
-                                && !replaces(job.opt)
-                                && index < 10000 =>
-                        {
-                            index += 1
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            self.file.as_mut().unwrap()
-        };
-        if append {
-            if file.seek(SeekFrom::End(0))? != self.offset {
-                return Err(io::Error::other("partial file changed during transfer"));
-            }
-        } else if job.opt.output.is_none() || self.offset != 0 {
-            file.set_len(0)?;
-            file.rewind()?;
-        }
-        Ok(Box::new(file))
-    }
-    fn timestamp(&self, time: Option<SystemTime>) -> Result<()> {
-        if let (Some(f), Some(t)) = (&self.file, time) {
-            f.set_modified(t)?
-        }
-        Ok(())
-    }
-}
-
-/// The server answered with an error status.
+/// An error that the log has already.
 #[derive(Debug)]
-struct Refused {
-    status: u16,
-    reason: String,
-    url: String,
+struct Told {
+    code: u8,
+    /// Another try could work.
+    again: bool,
 }
-impl std::fmt::Display for Refused {
+impl std::fmt::Display for Told {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "server returned HTTP {}", self.status)
+        write!(f, "failed with status {}", self.code)
     }
 }
-impl std::error::Error for Refused {}
-fn refused(error: &io::Error) -> Option<&Refused> {
+impl std::error::Error for Told {}
+fn told(code: u8) -> io::Error {
+    io::Error::other(Told { code, again: false })
+}
+fn retry(code: u8) -> io::Error {
+    io::Error::other(Told { code, again: true })
+}
+fn verdict(error: &io::Error) -> Option<&Told> {
     error.get_ref()?.downcast_ref()
 }
 
-/// The end of a transfer that worked.
-struct Done {
-    /// The URL after redirects.
-    url: Url,
-    /// The size of the file, and the size that the server announced.
-    size: u64,
-    total: Option<u64>,
-    /// For a page, whether it is a style sheet.
-    css: Option<bool>,
+/// A server with the login for it.
+struct Account {
+    auth: auth::Auth,
+    /// The user named the server, so it gets the user's own headers.
+    own: bool,
 }
 
 struct Job<'a> {
     opt: &'a Options,
     output: Option<File>,
     status: u8,
-    /// Bytes of file data received, for --quota.
+    /// Bytes of file data received, the files, and the time that they took.
     received: u64,
-    done: Option<Done>,
-    /// The device and inode of the file made for the current URL.
-    made: Option<(u64, u64)>,
+    files: u64,
+    spent: Duration,
     /// A file was asked for, so --wait applies to the next.
     begun: bool,
     saved: convert::Saved,
+    /// The files of the walk that goes on.
+    kept: target::Kept,
+    accounts: Vec<Account>,
+    /// The rules for robots of each server.
+    rules: HashMap<Vec<u8>, Vec<u8>>,
+    /// The URLs that --spider found to lead nowhere.
+    broken: Vec<String>,
+    /// The URL as the user gave it, before --use-askpass filled in a login.
+    typed: Option<Url>,
 }
 impl<'a> Job<'a> {
     fn new(opt: &'a Options) -> Self {
@@ -513,49 +149,63 @@ impl<'a> Job<'a> {
             output: None,
             status: 0,
             received: 0,
-            done: None,
-            made: None,
+            files: 0,
+            spent: Duration::ZERO,
             begun: false,
             saved: convert::Saved::default(),
+            kept: target::Kept::default(),
+            accounts: Vec::new(),
+            rules: HashMap::new(),
+            broken: Vec::new(),
+            typed: None,
         }
     }
     /// The quota stops -r and -i between files. The current file is completed,
     /// and URLs given as operands are still fetched.
-    fn spent(&self) -> bool {
+    fn over(&self) -> bool {
         self.opt.quota != 0 && self.received > self.opt.quota
     }
-    /// Whether -nc keeps the local file. A file that an earlier try for the
-    /// same URL made is not one to keep.
-    fn keeps(&self, target: &Target) -> bool {
-        let opt = self.opt;
-        if !opt.no_clobber || opt.spider || opt.output.is_some() {
-            return false;
-        }
-        let status = entry(&target.parent, &target.name).status();
-        status.is_ok_and(|s| self.made != Some((s.st_dev, s.st_ino)))
-    }
-    fn fail(&mut self, code: u8, error: io::Error) {
-        match refused(&error) {
-            Some(e) if self.opt.terse && self.opt.spider => {
-                let broken = "Remote file does not exist -- broken link!!!";
-                self.opt.say(format_args!("{}:\n{broken}", e.url))
+    /// Report an error that the log does not have yet, and keep its status.
+    fn fail(&mut self, error: &io::Error) {
+        use io::ErrorKind::*;
+        let code = match verdict(error) {
+            Some(told) => told.code,
+            None => {
+                self.opt
+                    .note(format_args!("wget: {}\n", bu_inet::reason(error)));
+                match error.kind() {
+                    _ if auth::is_denied(error) => 6,
+                    PermissionDenied | WriteZero | StorageFull | BrokenPipe => 3,
+                    _ => 4,
+                }
             }
-            Some(e) if self.opt.terse => self.opt.say(format_args!(
-                "{}:\n{} ERROR {}: {}.",
-                e.url,
-                clock(),
-                e.status,
-                e.reason
-            )),
-            _ => self.opt.say(format_args!("wget: {error}")),
-        }
+        };
         self.note(code)
     }
-    /// Keep the lowest nonzero status, as the fail paths do.
+    /// Keep the lowest nonzero status, except that 1 yields to every other.
     fn note(&mut self, code: u8) {
-        if self.status == 0 || code < self.status {
+        if self.status <= 1 || code > 1 && code < self.status {
             self.status = code
         }
+    }
+    /// Whether to try again after an error, and the pause before that.
+    /// `stuck` says that nothing can continue what arrived.
+    fn again(&self, error: &io::Error, tries: u64, stuck: bool) -> bool {
+        let opt = self.opt;
+        if !verdict(error).is_some_and(|told| told.again) {
+            if verdict(error).is_none() {
+                opt.note(format_args!("wget: {}\n", bu_inet::reason(error)));
+            }
+            return false;
+        }
+        if stuck || tries >= opt.attempts() {
+            opt.say(format_args!("Giving up.\n\n"));
+            return false;
+        }
+        opt.say(format_args!("Retrying.\n\n"));
+        let longest = opt.retry_wait.unwrap_or(Duration::from_secs(10));
+        std::thread::sleep(Duration::from_secs(tries).min(longest));
+        true
     }
     /// Wait between files, for -w, by 0.5 to 1.5 times that with --random-wait.
     fn pause(&mut self) {
@@ -570,242 +220,383 @@ impl<'a> Job<'a> {
         }
         std::thread::sleep(wait);
     }
-    fn fetch(&mut self, raw: &[u8]) {
-        let (root, login) = match Url::parse(raw).and_then(|mut url| {
-            let login = self.opt.login(&url)?;
-            if url.scheme != Scheme::Ftp {
-                url.login = None;
+
+    /// The account for a server, which is one of ~/.netrc unless the user
+    /// named the server.
+    fn account(&mut self, url: &Url) -> usize {
+        let known = self.accounts.iter().position(|own| own.auth.covers(url));
+        known.unwrap_or_else(|| {
+            let login = options::netrc(&url.host).filter(|_| !self.opt.no_netrc);
+            let auth = auth::Auth::new(url.clone(), login);
+            self.accounts.push(Account { auth, own: false });
+            self.accounts.len() - 1
+        })
+    }
+    /// Take the login that the user gave for a server. `own` says that the user
+    /// named the server, and not a list from the network.
+    fn welcome(&mut self, url: &Url, own: bool) -> Result<()> {
+        let known = self.accounts.iter().position(|own| own.auth.covers(url));
+        let mut own = own;
+        if let Some(at) = known {
+            let before = self.accounts[at].own;
+            if (before || !own) && url.login.is_none() {
+                return Ok(());
             }
-            Ok((url, login))
-        }) {
-            Ok(v) => v,
-            Err(e) => return self.fail(2, e),
-        };
-        let mut walk = spider::Walk::new(root, login);
-        if self.opt.eager {
-            if let Err(e) = walk.auth.start_basic() {
-                return self.fail(6, e);
-            }
+            own |= before;
+            self.accounts.remove(at);
         }
-        while let Some((url, depth)) = walk.next() {
-            if self.opt.walks() && self.spent() {
+        let mut origin = url.clone();
+        origin.login = None;
+        let mut auth = auth::Auth::new(origin, self.opt.login(url, own)?);
+        if self.opt.eager && own {
+            auth.start_basic()?;
+        }
+        self.accounts.push(Account { auth, own });
+        Ok(())
+    }
+    /// The same host over TLS gets what the user gave for it.
+    fn secure(&mut self, plain: &Url, url: &Url) {
+        let known = self.accounts.iter().find(|own| own.auth.covers(plain));
+        let next = self.accounts.iter().any(|own| own.auth.covers(url));
+        if known.is_some_and(|own| own.own) && !next {
+            let mut named = url.clone();
+            named.login.clone_from(&plain.login);
+            let _ = self.welcome(&named, true);
+        }
+    }
+
+    /// Take a login back out of a URL that --use-askpass put in. The original
+    /// has it in the first request alone. Another server gets nothing of it, and
+    /// neither does FTP on the same host, which would log in with it.
+    fn bare(&self, mut url: Url) -> Url {
+        let same = |typed: &&Url| {
+            typed.host == url.host && (url.scheme != Scheme::Ftp || typed.allows(&url, false))
+        };
+        if let Some(typed) = self.typed.as_ref().filter(same) {
+            url.login.clone_from(&typed.login);
+        }
+        url
+    }
+    /// Get what a URL of the user leads to. The error ends the run.
+    fn fetch(&mut self, raw: &[u8]) -> Result<()> {
+        let opt = self.opt;
+        let mut url = match web::address(raw, opt) {
+            Ok(url) => url,
+            Err(text) => {
+                let raw = masked(raw);
+                opt.note(format_args!("{raw}: {text}.\n"));
+                self.note(1);
+                return Ok(());
+            }
+        };
+        if let Some(program) = &opt.ask_program {
+            self.typed = Some(url.clone());
+            ask::login(program, &mut url)?;
+        }
+        self.open(url, true);
+        self.typed = None;
+        Ok(())
+    }
+    /// The same for a URL that can be read. `own` says that the user named its
+    /// server.
+    fn open(&mut self, url: Url, own: bool) {
+        let opt = self.opt;
+        opt.ask(Some(&url).filter(|_| own));
+        self.kept = target::Kept::default();
+        let proxied = url.scheme == Scheme::Ftp && opt.proxy(&url).is_ok_and(|p| p.is_some());
+        let result = if url.scheme == Scheme::Ftp && !proxied {
+            ftp::fetch(self, &url, own)
+        } else {
+            self.welcome(&url, own).and_then(|()| {
+                if opt.walks() {
+                    self.walk(url);
+                    return Ok(());
+                }
+                let got = web::get(self, &url, &web::Want::default())?;
+                self.tidy(&got.target, false);
+                Ok(())
+            })
+        };
+        if let Err(error) = result {
+            self.fail(&error)
+        }
+    }
+    fn walk(&mut self, root: Url) {
+        let mut walk = spider::Walk::new(root);
+        while let Some((url, page, depth)) = walk.next() {
+            if self.over() {
                 return;
             }
-            match web::welcome(&url, self.opt, &mut walk) {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(e) => {
-                    self.fail(4, e);
-                    continue;
-                }
-            }
-            // With -nc a local file stands in for the server's.
-            let unwanted = !self.opt.no_clobber && self.opt.skims(&url);
-            let mut target = match Target::new(self.opt, &url, &mut walk, unwanted) {
-                Ok(t) => t,
-                Err(e) => {
-                    self.fail(3, e);
-                    continue;
-                }
-            };
-            let result = self.one(&url, &mut target, &mut walk, depth);
-            if let Err(e) = result {
-                if let Some(message) = e.get_ref().filter(|d| d.is::<options::BodyFile>()) {
-                    self.opt.say(format_args!("{message}"));
-                    self.note(3);
-                    continue;
-                }
-                let last = refused(&e).is_some_and(|r| self.opt.retry_codes.contains(&r.status));
-                self.fail(
-                    match e.kind() {
-                        _ if auth::is_denied(&e) => 6,
-                        _ if last => 4,
-                        io::ErrorKind::PermissionDenied => 5,
-                        io::ErrorKind::NotFound => 8,
-                        io::ErrorKind::InvalidData => 7,
-                        io::ErrorKind::WriteZero
-                        | io::ErrorKind::StorageFull
-                        | io::ErrorKind::BrokenPipe => 3,
-                        _ => 4,
-                    },
-                    e,
-                )
+            if let Err(error) = self.step(&mut walk, &url, page.as_deref(), depth) {
+                self.fail(&error)
             }
         }
     }
-    /// Get one file, trying again as the options allow.
-    fn one(
+    /// Get one file of a walk, and queue its links.
+    fn step(
         &mut self,
-        url: &Url,
-        target: &mut Target,
         walk: &mut spider::Walk,
+        url: &Url,
+        page: Option<&Url>,
         depth: usize,
     ) -> Result<()> {
         let opt = self.opt;
-        self.made = None;
-        if self.keeps(target) {
-            return web::keep(self, url, target, walk, depth, None);
+        if url.scheme == Scheme::Ftp && opt.proxy(url)?.is_none() {
+            return ftp::linked(self, url);
         }
-        target.unwanted = opt.skims(url);
-        let mut start = 0;
-        target.onward = opt.output.as_deref() == Some(OsStr::new("-"));
-        if let Some(file) = &mut self.output {
-            let about = file.metadata()?;
-            target.onward = !about.is_file() && !about.file_type().is_block_device();
-            if opt.resume && about.is_file() {
-                target.offset = about.len()
-            }
-            if !target.onward {
-                start = file.stream_position()?;
-            }
-        }
-        self.pause();
-        if !opt.terse {
-            let raw = [&url.authority[..], &url.target].concat();
-            opt.say(format_args!("Retrieving {}", String::from_utf8_lossy(&raw)));
-        }
-        let mut tries = 0;
-        let result = loop {
-            tries += 1;
-            self.done = None;
-            let result = if url.scheme == Scheme::Ftp {
-                ftp::get(self, url, target, walk, depth)
-            } else {
-                web::get(self, url, target, walk, depth)
-            };
-            let Err(error) = result else {
-                break result;
-            };
-            // The rest of a body that was compressed, or of a list that the
-            // server makes for each request, cannot be asked for.
-            let list = url.scheme == Scheme::Ftp && url.path().ends_with(b"/");
-            let stuck = target.taken.size > 0 && (opt.decode || list);
-            if tries >= opt.attempts() || stuck || !passing(&error, opt) {
-                break Err(error);
-            }
-            opt.say(format_args!("wget: {error}; trying again"));
-            let longest = opt.retry_wait.unwrap_or(Duration::from_secs(10));
-            std::thread::sleep(Duration::from_secs(tries).min(longest));
-            target.again(opt, &mut self.output, start)?;
+        let want = web::Want {
+            referer: page,
+            walk: true,
+            reads: walk.reads(opt, depth),
+            ..web::Want::default()
         };
-        let result = match &target.file {
-            Some(file) => {
-                let page = target.written || result.is_ok();
-                result.and(walk.record(file, page, target.nested))
+        let got = web::get(self, url, &want)?;
+        let base = self.bare(got.url);
+        let links = got.links.filter(|links| opt.no_robots || !links.closed);
+        let result = match links {
+            Some(links) => {
+                let barred = &mut |url: &Url| self.barred(url);
+                walk.follow(&base, links, depth, opt, barred)
             }
-            None => result,
+            None => Ok(()),
         };
-        result.and_then(|()| self.finish(url, target, tries))
+        self.tidy(&got.target, false);
+        result
     }
-    /// Report a file that arrived.
-    fn finish(&mut self, url: &Url, target: &Target, tries: u64) -> Result<()> {
+    /// Whether the server's rules for robots bar a URL.
+    fn barred(&mut self, url: &Url) -> bool {
         let opt = self.opt;
-        let Some(done) = self.done.take() else {
-            return Ok(());
-        };
-        let place = convert::Place {
-            dirs: target.dirs.clone(),
-            name: opt.output.clone().unwrap_or_else(|| target.name.clone()),
-        };
-        if target.written && opt.terse {
-            let mut path = opt.prefix.clone().filter(|_| opt.output.is_none());
-            for part in place.dirs.iter().chain([&place.name]) {
-                match &mut path {
-                    Some(path) => {
-                        path.push("/");
-                        path.push(part);
-                    }
-                    None => path = Some(part.clone()),
+        let origin = [scheme(url).as_bytes(), place(url).as_bytes()].join(&b' ');
+        if !self.rules.contains_key(&origin) {
+            opt.say(format_args!("Loading robots.txt; please ignore errors.\n"));
+            let want = web::Want {
+                rules: true,
+                ..web::Want::default()
+            };
+            let mut at = url.clone();
+            at.target = b"/robots.txt".to_vec();
+            let mut text = Vec::new();
+            // RFC 9309 section 2.3.1.3: without a file there are no rules.
+            match web::get(self, &at, &want) {
+                Ok(got) => {
+                    self.tidy(&got.target, true);
+                    text = got.text.unwrap_or_default();
                 }
+                Err(error) if verdict(&error).is_none() => {
+                    opt.note(format_args!("wget: {}\n", bu_inet::reason(&error)));
+                }
+                Err(_) => {}
             }
-            let total = done.total.map(|n| format!("/{n}")).unwrap_or_default();
+            self.rules.insert(origin.clone(), text);
+        }
+        spider::blocked(&self.rules[&origin], url.path())
+    }
+    /// Remove a file that was only read for its links, or that --spider or
+    /// --delete-after does not keep.
+    fn tidy(&mut self, target: &Target, rules: bool) {
+        let opt = self.opt;
+        if opt.output.is_some() || !(opt.delete || opt.checks() && opt.walks() || target.spare) {
+            return;
+        }
+        let name = target.shown(opt);
+        if opt.delete || opt.checks() || rules {
+            opt.say(format_args!("Removing {name}.\n"));
+        } else if !opt.walks() || spider::fits(opt, target.name.as_bytes()) {
+            // The list has the plain name only.
+            return;
+        } else {
             opt.say(format_args!(
-                "{} URL:{} [{}{total}] -> \"{}\" [{tries}]",
-                clock(),
-                show(&done.url),
-                done.size,
-                path.unwrap_or_default().to_string_lossy()
+                "Removing {name} since it should be rejected.\n"
             ));
         }
-        let kept = !opt.walks() || spider::wants(opt, url);
-        if kept && opt.convert && place.name != "-" {
-            let css = done.css.filter(|_| target.written);
-            self.saved.add(url, &done.url, place, css);
+        if let Err(error) = target.remove() {
+            opt.note(format_args!("unlink: {}\n", bu_inet::reason(&error)));
         }
-        Ok(())
+        if !rules && opt.walks() {
+            opt.say(format_args!("\n"));
+        }
     }
-    fn list(&mut self, mut input: impl BufRead) -> Result<()> {
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            if input.by_ref().take(8194).read_until(10, &mut line)? == 0 {
-                return Ok(());
-            }
-            let url = line.trim_ascii();
-            if url.len() > 8192 || line.len() == 8194 && !line.ends_with(b"\n") {
-                return Err(io::Error::other("input URL exceeds 8192 bytes"));
-            }
-            if !url.is_empty() {
-                if self.spent() {
-                    self.status = 1;
-                    return Ok(());
+
+    /// Get the URLs of an input file, which can be a URL itself.
+    fn list(&mut self, name: &OsStr) {
+        let opt = self.opt;
+        let shown = name.to_string_lossy();
+        // The file with the text, which is another one for a list from a server.
+        let mut place = shown.to_string();
+        let mut html = opt.html;
+        let base = opt.base.as_ref();
+        let mut start = base.and_then(|base| web::address(base.as_bytes(), opt).ok());
+        let known = [&b"http://"[..], b"https://", b"ftp://"];
+        let remote = known.iter().any(|start| name.as_bytes().starts_with(start));
+        // A server that gives the list does not get to say who hears of a login.
+        let from = remote.then(|| web::address(name.as_bytes(), opt).ok());
+        let from = from.flatten();
+        let text = if name == "-" {
+            let mut text = Vec::new();
+            io::stdin().lock().read_to_end(&mut text).map(|_| text)
+        } else if remote {
+            let got = self.remote(name.as_bytes());
+            got.map_or(Ok(Vec::new()), |got| {
+                html |= got.html;
+                if opt.base.is_none() {
+                    start = Some(got.url.clone());
                 }
-                self.fetch(url)
+                place = got.target.planned(opt);
+                if opt.checks() && opt.output.is_some() {
+                    place += &got.target.suffix;
+                }
+                got.target.text(self)
+            })
+        } else {
+            std::fs::read(name)
+        };
+        let text = text.unwrap_or_else(|error| {
+            opt.note(format_args!("{place}: {}\n", bu_inet::reason(&error)));
+            Vec::new()
+        });
+        let mut found: Vec<Url> = Vec::new();
+        if html {
+            let mut links = links::Links::page(opt.strict_comments);
+            let _ = links.write_all(&text);
+            links.finish();
+            let own = links.base.as_deref().map(|own| match &start {
+                Some(start) => web::resolve(start, own).ok(),
+                None => web::address(own, opt).ok(),
+            });
+            let start = own.unwrap_or(start);
+            // A page can lead to more than files, so what is no URL is no error.
+            for link in &links.found {
+                match &start {
+                    Some(start) => found.extend(web::resolve(start, link).ok()),
+                    None => found.extend(web::address(link, opt).ok()),
+                }
+            }
+        } else {
+            let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
+            for line in lines.filter(|line| !line.is_empty()) {
+                let whole = start
+                    .as_ref()
+                    .and_then(|start| web::resolve(start, line).ok());
+                match whole.map_or_else(|| web::address(line, opt), Ok) {
+                    Ok(url) => found.push(url),
+                    Err(text) => {
+                        let url = masked(line);
+                        opt.note(format_args!("{place}: Invalid URL {url}: {text}\n"));
+                        self.note(1);
+                    }
+                }
             }
         }
+        if found.is_empty() {
+            opt.note(format_args!("No URLs found in {shown}.\n"));
+        }
+        for url in found {
+            if self.over() {
+                self.status = 1;
+                return;
+            }
+            let own = from.as_ref().is_none_or(|from| from.allows(&url, false));
+            self.open(url, own)
+        }
     }
+    /// Download a list of URLs. With -O it goes there too, as in the original.
+    fn remote(&mut self, name: &[u8]) -> Option<web::Got> {
+        let url = match web::address(name, self.opt) {
+            Ok(url) => url,
+            Err(text) => {
+                self.opt.note(format_args!("{}: {text}.\n", masked(name)));
+                self.note(1);
+                return None;
+            }
+        };
+        self.opt.ask(Some(&url));
+        let got = self.welcome(&url, true).and_then(|()| {
+            let want = web::Want {
+                list: true,
+                ..web::Want::default()
+            };
+            web::get(self, &url, &want)
+        });
+        got.map_err(|error| self.fail(&error)).ok()
+    }
+
     fn run(&mut self, urls: Vec<OsString>) -> Result<()> {
         let opt = self.opt;
-        if let Some(name) = &opt.output {
-            if opt.no_clobber && name != "-" && Path::new(name).exists() {
+        let begun = Instant::now();
+        if let Some(name) = opt.output.as_ref().filter(|name| *name != "-") {
+            if opt.no_clobber && Path::new(name).exists() {
                 let name = bu_quote::locale(name);
-                opt.say(format_args!("File {name} already there; not retrieving."));
+                opt.say(format_args!("File {name} already there; not retrieving.\n"));
                 self.status = 1;
                 return Ok(());
             }
-            if name != "-" && !opt.spider {
-                self.output = Some(
-                    OpenOptions::new()
-                        .create(true)
-                        .write(true)
-                        .truncate(!opt.resume)
-                        .open(name)?,
-                )
+            // Also with -c, which then has nothing to go on with. An older file
+            // can be a link to one that must not change.
+            if opt.unlink && !opt.checks() {
+                let _ = std::fs::remove_file(name);
             }
-            if opt.walks() && !opt.spider {
-                use std::os::fd::AsFd;
-                let metadata = match &self.output {
-                    Some(file) => file.metadata()?,
-                    None => File::from(io::stdout().as_fd().try_clone_to_owned()?).metadata()?,
-                };
-                if !metadata.is_file() {
-                    eprintln!("-k or -r can be used together with -O only if outputting to a regular file.");
+            // --spider writes nothing, so what is there stays.
+            let file = (!opt.checks()).then(|| {
+                OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(!opt.resume)
+                    .open(name)
+            });
+            match file.transpose() {
+                Ok(file) => self.output = file,
+                Err(e) => {
+                    let name = name.to_string_lossy();
+                    opt.note(format_args!("{name}: {}\n", bu_inet::reason(&e)));
                     self.status = 1;
                     return Ok(());
                 }
+            }
+        }
+        if opt.output.is_some() && (opt.walks() || opt.converts()) {
+            use std::os::fd::AsFd;
+            let metadata = match (&self.output, &opt.output) {
+                (Some(file), _) => Some(file.metadata()?),
+                (None, Some(name)) if name != "-" => std::fs::metadata(name).ok(),
+                _ => {
+                    let stdout = io::stdout().as_fd().try_clone_to_owned()?;
+                    Some(File::from(stdout).metadata()?)
+                }
+            };
+            if metadata.is_some_and(|about| !about.is_file()) {
+                eprintln!(
+                    "-k or -r can be used together with -O only if outputting to a regular file."
+                );
+                self.status = 1;
+                return Ok(());
             }
         }
         if let Some(name) = &opt.load_cookies {
             match std::fs::read(name) {
                 Ok(text) => opt.cookies.jar().load(&text, now()),
-                Err(e) => opt.say(format_args!(
-                    "Cannot open cookies file {}: {}",
+                Err(e) => opt.note(format_args!(
+                    "Cannot open cookies file {}: {}\n",
                     bu_quote::locale(name),
                     bu_inet::reason(&e)
                 )),
             }
         }
+        spider::begin_log(opt)?;
+        opt.open_hsts();
+        let many = urls.len() != 1 || opt.walks();
         for arg in urls {
-            self.fetch(arg.as_bytes())
+            self.fetch(arg.as_bytes())?
         }
         if let Some(name) = &opt.input {
-            if name == "-" {
-                self.list(io::stdin().lock())?
-            } else {
-                self.list(BufReader::new(File::open(name)?))?
-            }
+            self.list(name);
         }
-        if let Some(name) = &opt.save_cookies {
+        if opt.spider && opt.recursive {
+            self.report_broken();
+        }
+        if (many || opt.input.is_some()) && self.files > 0 {
+            self.total(begun.elapsed());
+        }
+        if let Some(name) = opt.save_cookies.as_ref().filter(|_| !opt.no_cookies) {
             let mut text = format!(
                 "# HTTP Cookie File\n# Generated by Wget on {}.\n# Edit at your own risk.\n\n",
                 clock()
@@ -814,31 +605,56 @@ impl<'a> Job<'a> {
             text.extend(opt.cookies.jar().lines(opt.keep_session, now()));
             std::fs::write(name, text)?;
         }
-        if opt.convert {
-            let start = std::time::Instant::now();
+        opt.save_hsts();
+        if opt.converts() {
+            let start = Instant::now();
             drop(self.output.take());
             let count = std::mem::take(&mut self.saved).convert(opt)?;
-            let time = start.elapsed().as_secs_f64();
+            let time = progress::lasted(start.elapsed());
+            let time = time.trim_end_matches('s');
             opt.say(format_args!(
-                "Converted links in {count} files in {time:.3} seconds."
+                "Converted links in {count} files in {time} seconds.\n"
             ));
         }
         Ok(())
     }
-}
-
-/// Whether the same request could work a moment later.
-fn passing(error: &io::Error, opt: &Options) -> bool {
-    use io::ErrorKind::*;
-    match refused(error) {
-        Some(e) => opt.retry_codes.contains(&e.status),
-        None => matches!(
-            error.kind(),
-            TimedOut | WouldBlock | UnexpectedEof | ConnectionReset | ConnectionAborted
-        ),
+    fn report_broken(&self) {
+        let opt = self.opt;
+        let count = self.broken.len();
+        match count {
+            0 => opt.note(format_args!("Found no broken links.\n\n")),
+            _ => {
+                let end = if count == 1 { "" } else { "s" };
+                let list = self.broken.join("\n");
+                opt.note(format_args!(
+                    "Found {count} broken link{end}.\n\n{list}\n\n"
+                ));
+            }
+        }
+    }
+    /// The closing lines of a run with more than one file.
+    fn total(&self, all: Duration) {
+        let opt = self.opt;
+        opt.note(format_args!(
+            "FINISHED --{}--\nTotal wall clock time: {}\n\
+             Downloaded: {} files, {} in {} ({})\n",
+            clock(),
+            progress::lasted(all),
+            self.files,
+            human(self.received),
+            progress::lasted(self.spent),
+            progress::speed(self.received, self.spent, opt.progress.bits),
+        ));
+        if self.over() {
+            opt.note(format_args!(
+                "Download quota of {} EXCEEDED!\n",
+                human(opt.quota)
+            ));
+        }
     }
 }
-/// The local time, as GNU's messages have it.
+
+/// The local time, as the log has it.
 fn clock() -> String {
     let zone = std::env::var("TZ").ok();
     let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
@@ -850,41 +666,141 @@ fn now() -> i64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
-fn show(url: &Url) -> String {
-    let scheme = match url.scheme {
+fn scheme(url: &Url) -> &'static str {
+    match url.scheme {
         Scheme::Http => "http",
         Scheme::Https => "https",
         Scheme::Ftp => "ftp",
+    }
+}
+/// The port that a URL of this kind leaves out.
+fn standard(scheme: Scheme) -> u16 {
+    match scheme {
+        Scheme::Http => 80,
+        Scheme::Https => 443,
+        Scheme::Ftp => 21,
+    }
+}
+/// The host, with a port unless it is the usual one.
+fn place(url: &Url) -> String {
+    let host = line::bracketed(&url.host);
+    if url.port == standard(url.scheme) {
+        host
+    } else {
+        format!("{host}:{}", url.port)
+    }
+}
+/// A URL as the messages have it, without its password.
+fn show(url: &Url) -> String {
+    let login = match &url.login {
+        Some(login) => {
+            let (user, _) = split(login, b':');
+            let secret = if login.contains(&b':') {
+                ":*password*"
+            } else {
+                ""
+            };
+            format!("{}{secret}@", String::from_utf8_lossy(user))
+        }
+        None => String::new(),
     };
-    let place = [&url.authority[..], &url.target].concat();
-    format!("{scheme}://{}", String::from_utf8_lossy(&place))
+    let target = String::from_utf8_lossy(&url.target);
+    format!("{}://{login}{}{target}", scheme(url), place(url))
+}
+
+/// A URL that cannot be read, without its password.
+fn masked(text: &[u8]) -> String {
+    let start = text.windows(3).position(|w| w == b"://");
+    let start = start.map_or(0, |at| at + 3);
+    let end = text[start..].iter().position(|b| b"/?#".contains(b));
+    let end = end.map_or(text.len(), |at| start + at);
+    let shown = String::from_utf8_lossy;
+    let Some(login) = text[start..end].iter().rposition(|b| *b == b'@') else {
+        return shown(text).into_owned();
+    };
+    let (user, secret) = split(&text[start..start + login], b':');
+    let mask = if secret.is_empty() { "" } else { ":*password*" };
+    let rest = &text[start + login..];
+    format!(
+        "{}{}{mask}{}",
+        shown(&text[..start]),
+        shown(user),
+        shown(rest)
+    )
+}
+
+/// Go on without the terminal, and say so.
+fn leave(opt: &Options) -> Result<bool> {
+    let pid = match bu_sys::shell::fork()? {
+        bu_sys::shell::Fork::Parent(pid) => pid,
+        bu_sys::shell::Fork::Child => {
+            let _ = bu_sys::process::setsid();
+            return Ok(false);
+        }
+    };
+    let mut text = format!("Continuing in background, pid {pid}.\n");
+    if let Some(name) = opt.chosen() {
+        text += &format!("Output will be written to {}.\n", bu_quote::locale(name));
+    }
+    io::stdout().lock().write_all(text.as_bytes())?;
+    Ok(true)
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let (mut opt, urls) = match Options::parse(argv.skip(1)) {
+    let argv: Vec<OsString> = argv.skip(1).collect();
+    let (mut opt, urls) = match Options::parse(argv.iter().cloned()) {
         Ok(v) => v,
-        Err(e) => {
-            eprintln!("wget: {e}");
-            return ExitCode::from(2);
+        Err(options::Stop(text, 0)) => {
+            let mut out = io::stdout().lock();
+            let done = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+            return ExitCode::from(if done.is_ok() { 0 } else { 3 });
+        }
+        Err(options::Stop(text, code)) => {
+            eprint!("{text}");
+            return ExitCode::from(code);
         }
     };
     if let Some(message) = opt.conflict() {
-        eprintln!("{message}");
+        eprint!("{message}");
         return ExitCode::FAILURE;
+    }
+    if opt.ask_password {
+        match ask::password(&opt) {
+            Some(password) => {
+                opt.password = Some(password);
+                (opt.http_password, opt.ftp_password) = (None, None)
+            }
+            None => return ExitCode::FAILURE,
+        }
     }
     if let Err(e) = opt.open_log() {
         eprintln!("wget: {e}");
-        return ExitCode::from(3);
+        return ExitCode::FAILURE;
+    }
+    if opt.background {
+        match leave(&opt) {
+            Ok(false) => {}
+            Ok(true) => return ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("wget: {}", bu_inet::reason(&e));
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    opt.settle();
+    for arg in &argv {
+        let word = [b"\"", arg.as_bytes(), b"\" "].concat();
+        opt.warc.arguments.extend(word);
+    }
+    if warc::begin(&mut opt).is_err() {
+        return ExitCode::FAILURE;
     }
     let mut job = Job::new(&opt);
     if let Err(e) = job.run(urls) {
-        job.fail(3, e)
+        job.fail(&e)
     }
-    if job.spent() {
-        opt.say(format_args!(
-            "Download quota of {} EXCEEDED!",
-            human(opt.quota)
-        ));
+    if opt.archive.as_ref().is_some_and(|own| !own.finish(&opt)) {
+        job.note(3)
     }
     ExitCode::from(job.status)
 }

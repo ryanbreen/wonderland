@@ -1,0 +1,13 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  https://127.0.0.1:49433/a
+Connecting to 127.0.0.1:49433... connected.
+WARNING: The certificate of ‘127.0.0.1’ is not trusted.
+WARNING: The certificate of ‘127.0.0.1’ doesn't have a known issuer.
+Skipping key with wrong size (3/32): ‘AAAA’
+HTTP request sent, awaiting response... 200 Reply
+Length: 144
+Saving to: ‘STDOUT’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - written to stdout [144/144]
+

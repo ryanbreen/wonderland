@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"path": ".wgetrc", "kind": "file", "text": "# Settings\nheader = X-Startup: yes\nUser-Agent = agent/1\n"},
+    {"path": ".netrc", "kind": "file", "text": "machine 127.0.0.1 login ann password secret\n"},
+    {"path": "other", "kind": "file", "text": "header = X-Other: yes\n"},
+    {"path": "broken", "kind": "file", "text": "tries = 2\nnonsense = on\nwait\n"}
+  ]
+}

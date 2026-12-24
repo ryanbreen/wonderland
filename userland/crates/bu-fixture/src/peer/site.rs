@@ -215,6 +215,8 @@ fn reply(request: &Request, port: u16) -> Reply {
             "Content-Disposition: attachment; filename=\"given.txt\"\r\n".into(),
             b"named\n".into(),
         ),
+        // A page that no field names as one.
+        "/untyped" => ("200 OK", String::new(), b"<a href=/files/x>x</a>\n".into()),
         "/dated" => {
             let since = request.field("if-modified-since").unwrap_or("none");
             let fields = "Last-Modified: Fri, 02 Jan 2026 03:04:05 GMT\r\n";

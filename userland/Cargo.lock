@@ -7003,13 +7003,18 @@ name = "wget"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-flate",
  "bu-ftp",
+ "bu-hash",
  "bu-http",
  "bu-inet",
+ "bu-pcre",
  "bu-quote",
+ "bu-regex",
  "bu-sys",
  "bu-time",
  "bu-tls",
+ "bu-uuid",
  "bu-walk",
  "libbreenix",
 ]

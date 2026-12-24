@@ -198,7 +198,9 @@ pub(super) fn frame(r: &mut impl Read) -> io::Result<([u8; 5], Vec<u8>)> {
     let mut header = [0; 5];
     r.read_exact(&mut header)?;
     let len = u16::from_be_bytes([header[3], header[4]]) as usize;
-    ensure(len <= 16640 && len > 0)?;
+    // A server without TLS can go silent after a greeting that this would
+    // take for the length of a record.
+    ensure(matches!(header[..2], [20..=24, 3]) && len <= 16640 && len > 0)?;
     let mut body = vec![0; len];
     r.read_exact(&mut body)?;
     Ok((header, body))
