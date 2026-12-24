@@ -10,7 +10,7 @@ mod source;
 mod store;
 mod table;
 
-use bu_locale::charset::Charset;
+use bu_locale::charset::{self, Charset};
 use bu_nls::format::{Category, CATEGORIES};
 use bu_opt::{Arg, Parsed, Spec};
 use charmap::{Charmap, Repertoire};
@@ -170,7 +170,7 @@ fn charmap(name: &[u8], report: &Report) -> Charmap {
         Err(e) => e,
     };
     let known = std::str::from_utf8(name).ok().and_then(Charset::parse);
-    if let Some(charset) = known {
+    if let Some(charset) = known.filter(|set| charset::fits_locale(set.name())) {
         return Charmap::builtin(charset);
     }
     report.error(

@@ -138,6 +138,7 @@
     {"id": "invalid-pair-dropped", "argv": ["-c", "-f", "BIG5", "-t", "UTF-8"], "source": "gnu"},
     {"id": "replaced-in-japanese", "argv": ["-f", "UTF-8", "-t", "EUC-JP//TRANSLIT"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "shifts-between-files", "argv": ["-f", "ISO-2022-JP", "-t", "UTF-8", "one", "two"], "source": "gnu", "fixture": "shifted"},
-    {"id": "unknown-pair", "argv": ["-f", "NO-SUCH-SET", "-t", "NOR-THIS"], "source": "gnu"}
+    {"id": "unknown-pair", "argv": ["-f", "NO-SUCH-SET", "-t", "NOR-THIS"], "source": "gnu"},
+    {"id": "roman-and-controls", "argv": ["-f", "UTF-8", "-t", "ISO-2022-JP"], "source": "gnu"}
   ]
 }

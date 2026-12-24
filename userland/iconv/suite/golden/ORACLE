@@ -40,3 +40,4 @@ invalid-pair-dropped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e
 replaced-in-japanese	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
 shifts-between-files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
 unknown-pair	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
+roman-and-controls	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6

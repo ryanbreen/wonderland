@@ -35,3 +35,4 @@ catalog-cut	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 charset-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ngettext	gettext-base 0.23.1-2
 charset-output-ascii	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ngettext	gettext-base 0.23.1-2
 charset-japanese	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ngettext	gettext-base 0.23.1-2
+charset-yen	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ngettext	gettext-base 0.23.1-2

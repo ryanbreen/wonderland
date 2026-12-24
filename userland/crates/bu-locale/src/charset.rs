@@ -29,6 +29,13 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     .chain(NAMES.iter().map(|names| names[0]))
 }
 
+/// Whether a set, by the first of its names, can be that of a locale. Programs take
+/// the bytes of ASCII for its characters there, wherever they find them.
+pub fn fits_locale(name: &str) -> bool {
+    let wide = ["ISO-2022", "UTF-16", "UTF-32"];
+    !wide.iter().any(|start| name.starts_with(start))
+}
+
 /// The other names of the East Asian sets.
 pub fn aliases() -> impl Iterator<Item = &'static str> {
     NAMES.iter().flat_map(|names| &names[1..]).copied()
@@ -382,9 +389,12 @@ impl Encoder {
             '\u{a5}' => (Shift::Roman, *b"\\\0\0\0", 1),
             '\u{203e}' => (Shift::Roman, *b"~\0\0\0", 1),
             _ => match set.encode(c) {
-                // Most of ASCII is the same in the Roman set.
+                // These are the same in the Roman set. The others that do not
+                // print and the space return to ASCII, as in the reference.
                 Some((bytes, 1))
-                    if self.shift == Shift::Roman && !matches!(c, '\n' | '\\' | '~') =>
+                    if self.shift == Shift::Roman
+                        && c.is_ascii_graphic()
+                        && !matches!(c, '\\' | '~') =>
                 {
                     (Shift::Roman, bytes, 1)
                 }
