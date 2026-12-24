@@ -64,6 +64,10 @@ fn an_mdoc_page_is_refused() {
     assert!(String::from_utf8(out.stdout)
         .unwrap()
         .contains("list files"));
+    // A missing page does not hide the failure, in either order.
+    for names in [["ls", "nope"], ["nope", "ls"]] {
+        assert_eq!(tree.man(&names).status.code(), Some(1), "{names:?}");
+    }
     // A page that only names another is judged by what it names.
     let out = tree.man(&["dir"]);
     assert_eq!(out.status.code(), Some(1));
@@ -84,4 +88,36 @@ fn a_page_shows_the_page_it_names() {
     assert_eq!(dir.stdout, ls.stdout);
     assert_eq!(dir.status.code(), Some(0));
     assert!(dir.stderr.is_empty());
+}
+
+#[test]
+fn a_page_without_text_is_a_failure() {
+    let tree = Tree::new(
+        "blank",
+        &[
+            ("man1/empty.1", ""),
+            ("man1/gone.1", ". so man1/missing.1\n"),
+            (
+                "man1/deep.1",
+                ".TH DEEP 1\n.SH NAME\ndeep\n.so man1/deep.1\n",
+            ),
+            ("man1/ls.1", MAN),
+        ],
+    );
+    for (page, reason) in [
+        ("empty", "this page has no text to show"),
+        ("gone", "this page has no text to show"),
+        ("deep", "too many nested .so requests"),
+    ] {
+        // The pages after it still appear.
+        let out = tree.man(&[page, "ls"]);
+        assert_eq!(out.status.code(), Some(1), "{page}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("list files"));
+        let err = String::from_utf8(out.stderr).unwrap();
+        let file = tree.0.join(format!("man1/{page}.1"));
+        assert!(
+            err.ends_with(&format!("man: {}: {reason}\n", file.display())),
+            "{err}"
+        );
+    }
 }

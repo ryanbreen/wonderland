@@ -44,8 +44,10 @@ man -k 'keyboard|console'
 man -f ed ex
 .EE
 .SH EXIT STATUS
-0 when each page was shown, 16 when no page or summary matched, and 1 for any other
-failure, including a page that man cannot format.
+0 when each page was shown, 16 when no page or summary matched, 2 when an
+expression for -k is not valid, and 1 for any other failure, including a page that
+man cannot format or that has no text. When one PAGE is missing and another cannot
+be formatted, the status is 1.
 .SH LIMITS
 Only terminal output is available. The device options -t, -H, -X, and -Z
 produce an error.
@@ -54,6 +56,11 @@ Pages that use the mdoc(7) macros, as most pages of macOS and FreeBSD do, are no
 supported. man names the page, prints none of it, and exits with status 1. The
 system's own man, such as /usr/bin/man, formats them.
 .PP
-Compressed pages are not read.
+Compressed pages are not read, except where a .so request names one.
+.PP
+A name in a .so request is looked up from the directory in MANPATH that holds the
+page, so it includes the section, as in man1/ls.1. When a page holds only a request
+whose file is missing, man says so and treats the page as missing. In any other page,
+it reports the request and shows the rest.
 .SH SEE ALSO
 apropos(1), manpath(1), nroff(1), whatis(1), mandb(8)

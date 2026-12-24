@@ -4,6 +4,7 @@
 mod pager;
 
 use bu_diag::{Diagnostics, FAILURE};
+use bu_man::{command, page};
 use bu_opt::{Arg, Spec};
 use std::{
     env,
@@ -52,10 +53,29 @@ fn is_mdoc(page: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
+/// The rest of a `.so` request. roff(7) also takes `'` for the dot, and blanks
+/// before and after the name.
+fn so_request(line: &[u8]) -> Option<&[u8]> {
+    let line = line.strip_prefix(b".").or(line.strip_prefix(b"'"))?;
+    let rest = line.trim_ascii_start().strip_prefix(b"so")?;
+    (rest.is_empty() || rest[0].is_ascii_whitespace()).then_some(rest)
+}
+
 /// Put the pages that `.so` names in place of it. A page that is another name
 /// for one, such as umask(1) for builtin(1), holds nothing else.
-fn include(root: &Path, file: &Path, page: Vec<u8>) -> io::Result<Vec<u8>> {
-    if !page.starts_with(b".so ") && !page.windows(5).any(|line| line == b"\n.so ") {
+fn include(root: &Path, file: &Path, page: Vec<u8>) -> Result<Vec<u8>, &'static str> {
+    let mut found = false;
+    let lines: Vec<_> = page
+        .split(|&b| b == b'\n')
+        .map(|line| match so_request(line) {
+            Some(rest) => {
+                found = true;
+                [b".so", rest].concat()
+            }
+            None => line.to_vec(),
+        })
+        .collect();
+    if !found {
         return Ok(page);
     }
     let expander = bu_man::soelim::Expander {
@@ -63,13 +83,51 @@ fn include(root: &Path, file: &Path, page: Vec<u8>) -> io::Result<Vec<u8>> {
         root: root.to_owned(),
     };
     let mut out = Vec::new();
-    match expander.expand(file.as_os_str(), &page, &mut out) {
+    match expander.expand(file.as_os_str(), &lines.join(&b'\n'), &mut out) {
         Ok(()) => Ok(out),
-        Err(bu_man::soelim::TooDeep) => Err(io::Error::other(format!(
-            "{}: too many nested .so requests",
-            file.display()
-        ))),
+        Err(bu_man::soelim::TooDeep) => Err("too many nested .so requests"),
     }
+}
+
+/// Whether a page that is only another name leads to a page. The reference
+/// passes over one that does not, as if it were missing.
+fn resolves(root: &Path, file: &Path, page: &[u8]) -> io::Result<bool> {
+    if page::alias(page).is_none() {
+        return Ok(true);
+    }
+    let Err(name) = page::resolve(file, root)? else {
+        return Ok(true);
+    };
+    let name = name.as_bytes();
+    let message = if name == file.as_os_str().as_bytes() {
+        [name, b" is self referencing"].concat()
+    } else {
+        [b"can't resolve ", name].concat()
+    };
+    command::report("man", &message);
+    Ok(false)
+}
+
+/// The text of a page, or why there is none to show.
+fn format(
+    root: &Path,
+    file: &Path,
+    page: Vec<u8>,
+    width: usize,
+    ascii: bool,
+) -> Result<Vec<u8>, &'static str> {
+    let page = include(root, file, page)?;
+    if is_mdoc(&page) {
+        return Err(
+            "this page uses the mdoc(7) macros, which Wonderland's man cannot \
+             format; the system's own man, such as /usr/bin/man, can",
+        );
+    }
+    let text = bu_roff::render(&page, width, ascii);
+    if text.trim_ascii().is_empty() {
+        return Err("this page has no text to show");
+    }
+    Ok(text)
 }
 
 // man(1) exit status and section search order for the numbered sections.
@@ -153,26 +211,19 @@ fn pages(roots: &[PathBuf], mut names: &[&OsStr], all: bool) -> io::Result<u8> {
                 let file = root.join(format!("man{s}")).join(file);
                 let page = match fs::read(&file) {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    other => include(root, &file, other?)?,
+                    other => other?,
                 };
-                found = true;
-                if is_mdoc(&page) {
-                    Diagnostics("man").plain_operand(
-                        &file,
-                        "this page uses the mdoc(7) macros, which Wonderland's man cannot \
-                         format; the system's own man, such as /usr/bin/man, can",
-                    );
-                    result = FAILURE;
-                    if all {
-                        continue;
-                    }
-                    break 'lookup;
+                if !resolves(root, &file, &page)? {
+                    continue;
                 }
-                let data = bu_roff::render(&page, width.into(), ascii);
-                if tty {
-                    pager::display(&data)?;
-                } else {
-                    io::stdout().write_all(&data)?;
+                found = true;
+                match format(root, &file, page, width.into(), ascii) {
+                    Err(reason) => {
+                        Diagnostics("man").plain_operand(&file, reason);
+                        result = FAILURE;
+                    }
+                    Ok(data) if tty => pager::display(&data)?,
+                    Ok(data) => io::stdout().write_all(&data)?,
                 }
                 if !all {
                     break 'lookup;
@@ -187,7 +238,11 @@ fn pages(roots: &[PathBuf], mut names: &[&OsStr], all: bool) -> io::Result<u8> {
                 write!(err, " in section {s}")?;
             }
             writeln!(err)?;
-            result = NO_MATCH;
+            // As in the reference, a page that could not be formatted counts
+            // for more than one that is missing.
+            if result != FAILURE {
+                result = NO_MATCH;
+            }
         }
     }
     Ok(result)
