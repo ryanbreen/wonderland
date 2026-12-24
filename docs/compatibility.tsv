@@ -89,7 +89,7 @@ date	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unk
 dc	GNU bc	1.07.1	dc 1.07.1-4+b1	39	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	dc 1.07.1-4+b1	same
 dd	GNU Coreutils	9.7	coreutils 9.7-3	62	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 deallocvt	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	4	none	2.7.1	kbd 2.7.1-2	same
-debugfs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	16	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+debugfs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	22	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 delgroup	adduser	3.152	adduser 3.152	4	https://tracker.debian.org/pkg/adduser	unknown	0	none	3.152	adduser 3.152	same
 delpart	util-linux	2.41.6	util-linux 2.41.6-1.fc43	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 deluser	adduser	3.152	adduser 3.152	10	https://tracker.debian.org/pkg/adduser	unknown	0	none	3.152	adduser 3.152	same
@@ -109,12 +109,12 @@ dosfslabel	dosfstools	4.2	dosfstools 4.2-1.2	10	https://github.com/dosfstools/do
 du	GNU Coreutils	9.7	coreutils 9.7-3	37	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 1 (unknown)	9.7	coreutils 9.7-3	same
 dump-acct	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	25	https://ftp.gnu.org/gnu/acct/	unknown	0	none	6.6.4	acct 6.6.4-8	same
 dump-utmp	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	16	https://ftp.gnu.org/gnu/acct/	6.6.4	0	none	6.6.4	acct 6.6.4-8	same
-dumpe2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	9	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+dumpe2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	16	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 dumpkeys	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	2	none	2.7.1	kbd 2.7.1-2	same
-e2freefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	6	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+e2freefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	9	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2fsck	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	17	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2image	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
-e2label	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	7	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+e2label	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	9	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2undo	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 echo	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ed	GNU ed	1.21.1	ed 1.21.1-1	38	https://ftp.gnu.org/gnu/ed/	unknown	1	none	1.21.1	ed 1.21.1-1	same
@@ -503,7 +503,7 @@ ts	moreutils	0.69	moreutils 0.69-1+b1	3	https://tracker.debian.org/pkg/moreutils
 tset	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	13	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 tsort	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tty	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-tune2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	10	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+tune2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	12	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 tzselect	GNU C Library	2.41	libc-bin 2.41-12+deb13u5	1	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 uclampset	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	12	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 ul	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same

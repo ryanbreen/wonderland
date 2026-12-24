@@ -1,0 +1,46 @@
+Filesystem volume name:   <none>
+Last mounted on:          <not available>
+Filesystem UUID:          11111111-2222-3333-4444-555555555555
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      journal_dev
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Continue
+Filesystem OS type:       Linux
+Inode count:              0
+Block count:              8192
+Reserved block count:     0
+Free blocks:              0
+Free inodes:              0
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         0
+Inode blocks per group:   0
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Tue Nov 14 22:13:20 2023
+Check interval:           0 (<none>)
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Default directory hash:   half_md4
+Directory Hash Seed:      99999999-8888-7777-6666-555555555555
+Journal features:         (none)
+Total journal size:       8M
+Total journal blocks:     8192
+Max transaction length:   8192
+Fast commit length:       0
+Journal first block:      3
+Journal sequence:         0x00000001
+Journal start:            0
+Journal number of users:  0

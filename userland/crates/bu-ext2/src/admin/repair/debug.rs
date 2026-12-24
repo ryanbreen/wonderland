@@ -281,13 +281,18 @@ impl Disk {
         for g in 0..self.count {
             let d = self.group(f, g)?;
             directories += d.directories;
+            let (one, many) = if self.restrict() & BIGALLOC != 0 {
+                ("free cluster", "free clusters")
+            } else {
+                ("free block", "free blocks")
+            };
             let mut line = format!(
                 " Group {g:2}: block bitmap at {}, inode bitmap at {}, inode table at {}\n{:11}{}, {}, {}",
                 d.block_map,
                 d.inode_map,
                 d.table,
                 "",
-                count(d.free_blocks, "free block", "free blocks"),
+                count(d.free_blocks, one, many),
                 count(d.free_inodes, "free inode", "free inodes"),
                 count(d.directories, "used directory", "used directories")
             );
@@ -704,7 +709,7 @@ impl Session {
         let n = d.resolve(f, self.cwd, path)?;
         let zone = zone();
         let mut column = 0;
-        d.load_inode(f, n)?;
+        let encrypted = is_encrypted(&d.load_inode(f, n)?) && !set.contains('r');
         let mut entries = Vec::new();
         let read = d.gather(f, n, set.contains('d'), &mut entries);
         for e in entries {
@@ -728,6 +733,11 @@ impl Session {
                 None
             };
             let shown = if node.is_some() { e.inode } else { 0 };
+            let title = if encrypted && !matches!(e.name.as_slice(), b"" | b"." | b"..") {
+                format!("<encrypted ({})>", e.name.len()).into_bytes()
+            } else {
+                displayed(&e.name).into()
+            };
             let blank = [0; 128];
             let b = node.as_deref().unwrap_or(&blank);
             let mode = mode(b);
@@ -757,7 +767,7 @@ impl Session {
                     gid(b),
                     length(b)
                 )?;
-                out.write_all(&displayed(&e.name))?;
+                out.write_all(&title)?;
                 writeln!(out)?;
             } else {
                 let mut prefix = format!("{open}{}{close} ", e.inode);
@@ -765,15 +775,14 @@ impl Session {
                     Some(sum) => prefix.push_str(&sum),
                     None => prefix.push_str(&format!("({}) ", e.length)),
                 }
-                let name = displayed(&e.name);
-                let width = prefix.len() + name.len() + 3;
+                let width = prefix.len() + title.len() + 3;
                 if column != 0 && column + width > 80 {
                     writeln!(out)?;
                     column = 0;
                 }
                 column += width;
                 out.write_all(prefix.as_bytes())?;
-                out.write_all(&name)?;
+                out.write_all(&title)?;
                 write!(out, "   ")?;
             }
         }
@@ -1161,6 +1170,10 @@ impl Session {
                     return Err(usage());
                 }
                 d.header(out)?;
+                let expected = superblock_sum(&d.sb);
+                if d.has_sums() && expected != long(&d.sb, 1020) {
+                    writeln!(out, "Expected Checksum:        0x{expected:08x}")?;
+                }
                 d.totals(f, set.is_empty(), out)?;
             }
             "show_inode_info" => {

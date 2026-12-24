@@ -1,6 +1,7 @@
 //! Classic ext2. Layout from the kernel.org ext2 documentation and
 //! Card, Ts'o, and Tweedie, Design and Implementation of the Second
-//! Extended Filesystem. Limit images to 4 GiB and 262144 inodes.
+//! Extended Filesystem. What is made or changed is limited to 4 GiB and 262144
+//! inodes. ext3 and ext4 are read only, by the kernel.org ext4 documentation.
 #![forbid(unsafe_code)]
 mod admin;
 mod crc;

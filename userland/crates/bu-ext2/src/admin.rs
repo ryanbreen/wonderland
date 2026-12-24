@@ -129,7 +129,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-l] [-L NAME] [-c MAX] [-C COUNT] [-m PERCENT | -r BLOCKS] [-i INTERVAL] [-e POLICY] [-u UID] [-g GID] [-M PATH] [-U UUID] [-T TIME] IMAGE\nList or update classic ext2 settings.",
+            "[-l] [-L NAME] [-c MAX] [-C COUNT] [-m PERCENT | -r BLOCKS] [-i INTERVAL] [-e POLICY] [-u UID] [-g GID] [-M PATH] [-U UUID] [-T TIME] IMAGE\nList the settings of ext2, ext3, or ext4, or change those of classic ext2.",
             "l", "LcCmrieugMUT",
         ),
         "dumpe2fs" => (

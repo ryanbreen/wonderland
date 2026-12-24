@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 const EXTENTS: usize = 0x8_0000;
 const HASHED: usize = 0x1000;
 const INLINE: usize = 0x1000_0000;
+const ENCRYPTED: usize = 0x800;
 const ATTRIBUTES: usize = 0xea02_0000;
 
 const EXTENT_HEADER: Fault = Fault("Corrupt extent header", 1);
@@ -66,6 +67,9 @@ pub(super) fn has_extents(inode: &[u8]) -> bool {
 }
 pub(super) fn is_inline(inode: &[u8]) -> bool {
     long(inode, 32) & INLINE != 0
+}
+pub(super) fn is_encrypted(inode: &[u8]) -> bool {
+    long(inode, 32) & ENCRYPTED != 0
 }
 /// Attributes that did not fit into the inode have a block of their own.
 pub(super) fn attribute_block(inode: &[u8]) -> usize {

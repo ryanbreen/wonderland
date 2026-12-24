@@ -145,7 +145,7 @@ impl Disk {
             if sb[0x175] != 1 {
                 return Err(SUM_TYPE.into());
             }
-            if crc32c(u32::MAX, &sb[..1020]) as usize != long(&sb, 1020) {
+            if superblock_sum(&sb) != long(&sb, 1020) {
                 return Err(SUM.into());
             }
         }
@@ -474,6 +474,10 @@ impl Disk {
             Err(INODE.into())
         }
     }
+}
+/// The checksum that a superblock should carry.
+pub(super) fn superblock_sum(sb: &[u8]) -> usize {
+    crc32c(u32::MAX, &sb[..1020]) as usize
 }
 /// The checksum that an inode carries. A small one has room for half of it.
 pub(super) fn inode_sum(inode: &[u8]) -> usize {

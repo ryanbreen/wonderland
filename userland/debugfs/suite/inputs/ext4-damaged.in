@@ -1,0 +1,13 @@
+# Wrong checksums: inode 20, a block of the directory many, a node of the
+# extents of parts, and the attributes of numbers.
+ls
+stat middle
+cat middle
+cd middle
+blocks many
+ls many
+stat many/a-file-with-a-name-100
+cat parts
+bmap parts 3
+blocks numbers
+stat numbers

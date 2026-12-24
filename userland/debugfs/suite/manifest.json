@@ -260,6 +260,114 @@
         "TZ": "UTC"
       },
       "source": "manual"
+    },
+    {
+      "id": "ext4-walk",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "ext4-find",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "ahead.out",
+        "parts.out",
+        "long.out"
+      ]
+    },
+    {
+      "id": "ext4-damaged",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-damaged",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "ext4-unchecked",
+      "argv": [
+        "-n",
+        "-R",
+        "ls -l many",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-damaged",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "ext4-older",
+      "argv": [
+        "-R",
+        "stats",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-older",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "ext4-wrong-checksum",
+      "argv": [
+        "-R",
+        "stats",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-wrong",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "ext4-refused",
+      "argv": [
+        "-w",
+        "-f",
+        "-",
+        "disk"
+      ],
+      "source": "manual",
+      "fixture": "ext4",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }
