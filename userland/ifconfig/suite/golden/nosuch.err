@@ -1,0 +1,3 @@
+SIOCSIFADDR: No such device
+nosuch: ERROR while getting interface flags: No such device
+SIOCSIFMTU: No such device

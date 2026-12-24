@@ -1,0 +1,15 @@
+Active Internet connections (w/o servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+tcp        1      0 localhost:ssh           localhost:40001         CLOSE_WAIT 
+tcp        5      0 localhost:ssh           localhost:40000         ESTABLISHED
+tcp        2      0 localhost:40000         localhost:ssh           ESTABLISHED
+tcp        0      0 localhost:40001         localhost:ssh           FIN_WAIT2  
+udp        0      0 localhost:40002         localhost:domain        ESTABLISHED
+Active UNIX domain sockets (w/o servers)
+Proto RefCnt Flags       Type       State         I-Node   Path
+unix  3      [ ]         DGRAM      CONNECTED     33116174 /tmp/datagram
+unix  3      [ ]         STREAM     CONNECTED     33116173 
+unix  3      [ ]         STREAM     CONNECTING    0        /tmp/stream
+unix  3      [ ]         STREAM     CONNECTED     33116177 
+unix  2      [ ]         DGRAM      CONNECTED     33116175 
+unix  3      [ ]         STREAM     CONNECTED     33116178 

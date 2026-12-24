@@ -1,0 +1,8 @@
+Active Internet connections (only servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name    
+tcp        0      0 a-host-whose-name:65000 0.0.0.0:*               LISTEN      15/a-server-with-a- 
+tcp        0      0 0.0.0.0:http-alt        0.0.0.0:*               LISTEN      15/a-server-with-a- 
+tcp        0      0 localhost:ssh           0.0.0.0:*               LISTEN      15/a-server-with-a- 
+tcp6       0      0 localhost6:https        [::]:*                  LISTEN      15/a-server-with-a- 
+udp        0      0 localhost:domain        0.0.0.0:*                           15/a-server-with-a- 
+udp6       0      0 localhost6:ntp          [::]:*                              15/a-server-with-a- 

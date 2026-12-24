@@ -1,0 +1,23 @@
+UdpLite6:
+    UdpLite6InDatagrams: 488
+    UdpLite6NoPorts: 489
+    UdpLite6InErrors: 490
+    UdpLite6OutDatagrams: 491
+    UdpLite6RcvbufErrors: 492
+    UdpLite6SndbufErrors: 493
+    UdpLite6InCsumErrors: 494
+    UdpLite6MemErrors: 495
+Odd6:
+    Odd6Aa: 5
+Tcp:
+    196 active connection openings
+    197 passive connection openings
+    198 failed connection attempts
+    199 connection resets received
+    18446744073709551611 connections established
+    201 segments received
+    202 segments sent out
+    203 segments retransmitted
+    204 bad segments received
+    205 resets sent
+    InCsumErrors: 206

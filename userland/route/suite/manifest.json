@@ -15,22 +15,6 @@
       }
     },
     {
-      "id": "gateway",
-      "argv": [
-        "add",
-        "default",
-        "gw",
-        {
-          "hex": "3139322e302e322e31"
-        }
-      ],
-      "source": "manual",
-      "fixture": "gateway",
-      "env": {
-        "BU_NETCFG_ROOT": "."
-      }
-    },
-    {
       "id": "kernel-gateway",
       "argv": [
         "-n",
@@ -55,6 +39,560 @@
       ],
       "source": "gnu",
       "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "list",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "list-numbers",
+      "argv": [
+        "-n",
+        "-v",
+        "-N"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sizes",
+      "argv": [
+        "-e",
+        "-F"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "all-columns",
+      "argv": [
+        "-nee"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "inet6",
+      "argv": [
+        "-6"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "inet6-numbers",
+      "argv": [
+        "--numeric",
+        "--inet6"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "families",
+      "argv": [
+        "-n",
+        "-A",
+        "inet6,inet"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cache",
+      "argv": [
+        "-C",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cache-columns",
+      "argv": [
+        "-Cee"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cache-both",
+      "argv": [
+        "-FCn",
+        "-46"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "unix",
+      "argv": [
+        "-A",
+        "unix"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-default",
+      "argv": [
+        "add",
+        "default",
+        "gw",
+        "127.5.0.2"
+      ],
+      "source": "gnu",
+      "fixture": "add-default",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-net",
+      "argv": [
+        "add",
+        "-net",
+        "127.6.0.0",
+        "netmask",
+        "255.255.0.0",
+        "gateway",
+        "127.5.0.2",
+        "metric",
+        "7",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "add-net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-host",
+      "argv": [
+        "add",
+        "-host",
+        "127.6.1.0",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "add-host",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-words",
+      "argv": [
+        "-v",
+        "add",
+        "-net",
+        "127.6.0.0/16",
+        "gw",
+        "127.5.0.2",
+        "mss",
+        "1400",
+        "window",
+        "1000",
+        "irtt",
+        "200",
+        "mod",
+        "dyn",
+        "reinstate",
+        "device",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "add-words",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-reject",
+      "argv": [
+        "add",
+        "-net",
+        "127.6.0.0/16",
+        "reject"
+      ],
+      "source": "gnu",
+      "fixture": "add-reject",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-zeros",
+      "argv": [
+        "add",
+        "-net",
+        "0.0.0.0",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "add-zeros",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-bits",
+      "argv": [
+        "add",
+        "-net",
+        "127.6.0.0",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "add-bits",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-again",
+      "argv": [
+        "add",
+        "default",
+        "gw",
+        "127.5.0.2"
+      ],
+      "source": "gnu",
+      "fixture": "add-again",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add-nosuch",
+      "argv": [
+        "add",
+        "default",
+        "dev",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "add-nosuch",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete",
+      "argv": [
+        "del",
+        "-net",
+        "127.6.0.0/16",
+        "gw",
+        "127.5.0.3"
+      ],
+      "source": "gnu",
+      "fixture": "delete",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete-nosuch",
+      "argv": [
+        "del",
+        "127.6.0.1"
+      ],
+      "source": "gnu",
+      "fixture": "delete-nosuch",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add6",
+      "argv": [
+        "-6",
+        "add",
+        "::7:9/112",
+        "gw",
+        "::5:2",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "add6",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add6-default",
+      "argv": [
+        "--inet6",
+        "add",
+        "default",
+        "dev",
+        "test0",
+        "metric",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "add6-default",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "add6-host",
+      "argv": [
+        "-A",
+        "inet6",
+        "add",
+        "::7:1",
+        "metric",
+        "5",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "add6-host",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete6",
+      "argv": [
+        "-6",
+        "del",
+        "::7:0/112"
+      ],
+      "source": "gnu",
+      "fixture": "delete6",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete6-nosuch",
+      "argv": [
+        "-6",
+        "del",
+        "::7:0/112"
+      ],
+      "source": "gnu",
+      "fixture": "delete6-nosuch",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-option",
+      "argv": [
+        "-t"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-metric",
+      "argv": [
+        "add",
+        "default",
+        "metric",
+        "40000",
+        "test0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-number",
+      "argv": [
+        "add",
+        "default",
+        "gw",
+        "127.5.0.2",
+        "mss",
+        "1400x"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-prefix6",
+      "argv": [
+        "-6",
+        "add",
+        "::7:0/x",
+        "dev",
+        "test0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-host-mask",
+      "argv": [
+        "add",
+        "127.6.0.0/16",
+        "dev",
+        "test0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-net-mask",
+      "argv": [
+        "add",
+        "-net",
+        "127.6.0.1/16",
+        "dev",
+        "test0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-gateway",
+      "argv": [
+        "add",
+        "default",
+        "gw",
+        "lab"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-word",
+      "argv": [
+        "add",
+        "default",
+        "nosuch",
+        "test0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-flush",
+      "argv": [
+        "flush"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-family",
+      "argv": [
+        "-A",
+        "ax25"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-table",
+      "argv": [
+        "-46"
+      ],
+      "source": "manual",
+      "fixture": "no-table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete-net-32",
+      "argv": [
+        "del",
+        "-net",
+        "0.0.0.0/32",
+        "dev",
+        "test0"
+      ],
+      "source": "manual",
+      "fixture": "delete-net-32",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-host-zero",
+      "argv": [
+        "del",
+        "127.6.0.1/0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
       "env": {
         "BU_NETCFG_ROOT": "."
       }

@@ -1,23 +1,118 @@
 .TH ROUTE 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-route \- display or change IPv4 routes
+route \- list the kernel's routes, or change one
 .SH SYNOPSIS
-.B route [\-n] [\-e] [\-A FAMILY]
+.B route
+[\-nNvee] [\-FC] [\-4] [\-6] [\-A FAMILY]
 .br
-.B route add|del DEST [netmask MASK] [gw ADDRESS] [metric N] [dev IFACE]
+.B route
+[\-4] [\-6] {add|del} [\-net|\-host] DEST [WORD]...
 .SH DESCRIPTION
-Read the IPv4 route table. Use \-n for numeric output and \-e for the
-netstat columns. \-A selects the address family: inet is the only one
-supported, another known family is refused, and an unknown name fails
-with status 1. DEST accepts default, a host address, or a network
-prefix. Use gw to specify the next hop. A route change requires network
-administration privileges.
+Without add or del, list the routes of the main table. The flags are U for a
+route in use, ! for one that refuses, G for a gateway, H for a host, D and M for
+one that the kernel made or changed, and R for one to reinstate. ip(8) shows
+more, and the other tables.
+.PP
+Names of addresses come from /etc/hosts, then from a name server, and names of
+networks from /etc/networks. A name server has two seconds for each address,
+which \-n saves.
+.TP
+.BR \-n ", " \-\-numeric
+Show addresses as numbers.
+.TP
+.BR \-e ", " \-\-extend
+Show the packet size, the window, and the round trip in place of the metric and
+the uses. Twice, show all of them.
+.TP
+.BR \-4 ", " \-\-inet ", " \-6 ", " \-\-inet6
+Take IPv4, which is the default, or IPv6. Both may be listed.
+.TP
+.BI \-A " FAMILY\fR[,\fIFAMILY\fR]"
+Take these families: inet, also called ip and tcpip, or inet6.
+.TP
+.BR \-F ", " \-\-fib
+List the routes, as without it. It is of use with \-C.
+.TP
+.BR \-C ", " \-\-cache
+List the cache of routes. Linux keeps none for IPv4, so only the heading is
+shown.
+.TP
+.BR \-N ", " \-\-symbolic ", " \-v ", " \-\-verbose
+Accepted. They change nothing.
+.TP
+.BR \-V ", " \-\-version ", " \-h ", " \-\-help
+Show the version, or a short help.
+.SS Changes
+.B route add
+adds a route and
+.B route del
+deletes the first that fits. Both need the privilege to administer the network.
+All words are read first, so a wrong one changes nothing.
+.PP
+DEST is default, an address, a name, or a network with the length of its prefix
+after a slash. An address without a length is a host, and \-net and \-host say
+which it is. A name is looked for in /etc/networks, then as a host.
+.TP
+.BI gw " ADDRESS"
+Send packets by this next hop. gateway is the same.
+.TP
+.BI netmask " MASK"
+Set the mask of the network, in place of a length.
+.TP
+.BI metric " N"
+Set the metric, up to 32766. Without it, an IPv6 route has the metric 1.
+.TP
+.BI mss " N\fR, \fPmtu\fI N"
+Set the largest packet, from 64 to 65536 bytes.
+.TP
+.BI window " N"
+Set the TCP window, at least 128 bytes.
+.TP
+.BI irtt " N"
+Set the first round trip, in milliseconds up to 65535.
+.TP
+.B reject
+Refuse what goes there, rather than send it.
+.TP
+.BR mod ", " dyn ", " reinstate
+Set the flag M, D, or R. The kernel may not keep it.
+.TP
+.RB [ dev "] \fIIFACE\fR"
+Send packets by this interface. The word dev, or device, may be left out at the
+end.
+.PP
+An IPv6 route takes gw, metric, and dev alone.
+.SH FILES
+.TP
+.I /proc/net/route
+The IPv4 routes.
+.TP
+.I /proc/net/ipv6_route
+The IPv6 routes.
+.TP
+.IR /etc/hosts ", " /etc/networks
+The names of hosts and networks.
+.SH EXIT STATUS
+0 for success, 1 for routes that cannot be read or a family that is not known, 3
+for a wrong word, 6 for a host that is not known, and 7 for a change that the
+kernel refused.
 .SH LIMITS
-Input files are limited to 1 MiB each and network tables to 4096 rows.
+The families ax25, netrom, rose, ipx, ddp, and x25 are refused, and so is
+.BR "route flush" ,
+which the net\-tools route refuses too.
+.PP
+Where the words of the net\-tools route would be used in part or passed over,
+route refuses them with status 3: a number with other characters after it or
+that does not fit, an option that is not known, a word given twice, the length 0
+for a host, and for IPv6 a word other than gw, metric, and dev.
+.PP
+After \-net, the length 32 is the mask of one address. The net\-tools route
+drops it there, so its
+.B "route del \-net 0.0.0.0/32"
+deletes the default route.
 .SH HOSTS
-On Linux the live tables come from procfs and changes go through the
-kernel's interface requests and rtnetlink. macOS has neither, so a
-live read or change there fails with "network configuration is not
-supported on this host".
+On Linux the routes come from procfs, and changes go through the kernel's route
+requests. macOS has neither, so a live read or change there fails with "network
+configuration is not supported on this host".
 .SH SEE ALSO
-ip(8), proc_pid_net(5)
+ip(8), netstat(8), proc_pid_net(5)

@@ -1,0 +1,110 @@
+IcmpMsg:
+    InType0: 150
+    InType1: 151
+    InType2: 152
+    InType3: 153
+    InType4: 154
+    InType5: 155
+    InType6: 156
+    InType7: 157
+    InType8: 158
+    InType9: 159
+    InType10: 160
+    InType11: 161
+    InType12: 162
+    InType13: 163
+    InType14: 164
+    InType15: 165
+    InType16: 166
+    InType17: 167
+    InType18: 168
+    InType19: 169
+    InType99: 170
+    OutType0: 171
+    OutType1: 172
+    OutType2: 173
+    OutType3: 174
+    OutType4: 175
+    OutType5: 176
+    OutType6: 177
+    OutType7: 178
+    OutType8: 179
+    OutType9: 180
+    OutType10: 181
+    OutType11: 182
+    OutType12: 183
+    OutType13: 184
+    OutType14: 185
+    OutType15: 186
+    OutType16: 187
+    OutType17: 188
+    OutType18: 189
+    OutType19: 190
+    OutType99: 191
+UdpLite:
+    InDatagrams: 216
+    NoPorts: 217
+    InErrors: 218
+    OutDatagrams: 219
+    RcvbufErrors: 220
+    SndbufErrors: 221
+    InCsumErrors: 222
+    IgnoredMulti: 223
+    MemErrors: 224
+IpExt:
+    InNoRoutes: 360
+    InTruncatedPkts: 361
+    InMcastPkts: 362
+    OutMcastPkts: 363
+    InBcastPkts: 364
+    OutBcastPkts: 365
+    InOctets: 366
+    OutOctets: 367
+    InMcastOctets: 368
+    OutMcastOctets: 369
+    InBcastOctets: 370
+    OutBcastOctets: 371
+    InCsumErrors: 372
+    InNoECTPkts: 373
+    InECT1Pkts: 374
+    InECT0Pkts: 375
+    InCEPkts: 376
+    ReasmOverlaps: 377
+Odd:
+    Aa: 1
+    InDestUnreachs: 3
+MPTcpExt:
+    MPCapableSYNRX: 7
+Sctp:
+    496 Current Associations
+    497 Active Associations
+    498 Passive Associations
+    499 Number of Aborteds 
+    500 Number of Graceful Terminations
+    501 Number of Out of Blue packets
+    502 Number of Packets with invalid Checksum
+    503 Number of control chunks sent
+    504 Number of ordered chunks sent
+    505 Number of Unordered chunks sent
+    506 Number of control chunks received
+    507 Number of ordered chunks received
+    508 Number of Unordered chunks received
+    509 Number of messages fragmented
+    510 Number of messages reassembled 
+    511 Number of SCTP packets sent
+    512 Number of SCTP packets received
+    SctpT1InitExpireds: 513
+    SctpT1CookieExpireds: 514
+    SctpT2ShutdownExpireds: 515
+    SctpT3RtxExpireds: 516
+    SctpT4RtoExpireds: 517
+    SctpT5ShutdownGuardExpireds: 518
+    SctpDelaySackExpireds: 519
+    SctpAutocloseExpireds: 520
+    SctpT3Retransmits: 521
+    SctpPmtudRetransmits: 522
+    SctpFastRetransmits: 523
+    SctpInPktSoftirq: 524
+    SctpInPktBacklog: 525
+    SctpInPktDiscards: 526
+    SctpInDataChunkDiscards: 527

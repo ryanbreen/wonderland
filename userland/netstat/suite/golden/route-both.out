@@ -1,0 +1,12 @@
+Kernel IPv6 routing table
+Destination                    Next Hop                   Flag Met Ref  Use If
+::0.5.0.1/128                  ::                         !n   256 1      0 lo
+fe80::/64                      ::                         U    256 1      0 test0
+::/0                           ::                         !n   -1  1      0 lo
+::1/128                        ::                         Un   0   3      0 lo
+::0.5.0.1/128                  ::                         Un   0   2      0 lo
+fe80::ff:fe00:3/128            ::                         Un   0   2      0 test0
+ff00::/8                       ::                         U    256 2      0 test0
+::/0                           ::                         !n   -1  1      0 lo
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface    MSS   Window irtt

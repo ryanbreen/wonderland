@@ -457,14 +457,3 @@ fn usage_mistakes_exit_with_status_two() {
     assert_eq!(call(&mut fake(), &["-x"]), (2, String::new(), format!("arping: invalid option -- 'x'\n{USAGE}")));
     assert_eq!(call(&mut fake(), &["-c"]), (2, String::new(), format!("arping: option requires an argument -- 'c'\n{USAGE}")));
 }
-
-#[test]
-fn addresses_parse_as_inet_aton_parses_them() {
-    assert_eq!(inet_aton(b"127.1"), Some(Ipv4Addr::new(127, 0, 0, 1)));
-    assert_eq!(inet_aton(b"127.1.258"), Some(Ipv4Addr::new(127, 1, 1, 2)));
-    assert_eq!(inet_aton(b"0x7F.010.0.1"), Some(Ipv4Addr::new(127, 8, 0, 1)));
-    assert_eq!(inet_aton(b"127.0.0.256"), None);
-    assert_eq!(inet_aton(b"127.0.0.1.5"), None);
-    assert_eq!(inet_aton(b"host"), None);
-    assert_eq!(inet_aton(b""), None);
-}

@@ -13,8 +13,9 @@ pub enum Set {
     AddressProtocol,
     Realm,
     Field,
+    Protodown,
 }
-const SETS: [(&str, &[(u32, &str)]); 7] = [
+const SETS: [(&str, &[(u32, &str)]); 8] = [
     (
         "rt_tables",
         &[
@@ -56,6 +57,7 @@ const SETS: [(&str, &[(u32, &str)]); 7] = [
     ),
     ("rt_realms", &[]),
     ("rt_dsfield", &[]),
+    ("protodown_reasons", &[]),
 ];
 
 type List = Vec<(u32, Vec<u8>)>;
@@ -63,7 +65,7 @@ type List = Vec<(u32, Vec<u8>)>;
 #[derive(Default)]
 pub struct Names {
     pub numeric: bool,
-    pub sets: [Option<List>; 7],
+    pub sets: [Option<List>; 8],
 }
 impl Names {
     /// One set, read when it is first needed. A later file's names win.

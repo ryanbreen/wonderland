@@ -1,0 +1,2 @@
+{prog}: only one of -r, -i, -s, and -M can be used
+Try '{prog} --help' for more information.

@@ -1,0 +1,10 @@
+{prog}: no support for `AF INET (sctp)' on this system.
+{prog}: no support for `AF INET (udp)' on this system.
+{prog}: no support for `AF INET (udplite)' on this system.
+{prog}: no support for `AF INET (raw)' on this system.
+{prog}: no support for `AF UNIX' on this system.
+{prog}: no support for `AF IPX' on this system.
+{prog}: no support for `AF AX25' on this system.
+{prog}: no support for `AF X25' on this system.
+{prog}: no support for `AF NETROM' on this system.
+{prog}: no support for `AF ROSE' on this system.

@@ -1,0 +1,140 @@
+Ip6:
+    378 total packets received
+    379 with invalid headers
+    380 with packets too big
+    381 incoming packets with no route
+    382 with invalid addresses
+    383 with unknown protocol
+    384 with truncated packets
+    385 incoming packets discarded
+    386 incoming packets delivered
+    387 forwarded
+    388 requests sent out
+    389 outgoing packets dropped
+    390 dropped because of missing route
+    391 fragments dropped after timeout
+    392 reassemblies required
+    393 packets reassembled ok
+    394 packet reassemblies failed
+    395 outgoing packets fragmented ok
+    396 outgoing packets failed fragmentation
+    397 fragments created
+    398 incoming multicast packets
+    399 outgoing multicast packets
+    Ip6InOctets: 400
+    Ip6OutOctets: 401
+    Ip6InMcastOctets: 402
+    Ip6OutMcastOctets: 403
+    Ip6InBcastOctets: 404
+    Ip6OutBcastOctets: 405
+    Ip6InNoECTPkts: 406
+    Ip6InECT1Pkts: 407
+    Ip6InECT0Pkts: 408
+    Ip6InCEPkts: 409
+    Ip6OutTransmits: 410
+Icmp6:
+    411 ICMP messages received
+    412 input ICMP message failed
+    413 ICMP messages sent
+    Icmp6OutErrors: 414
+    Icmp6InCsumErrors: 415
+    Icmp6OutRateLimitHost: 416
+    ICMP input histogram:
+        destination unreachable: 417
+        packets too big: 418
+        received ICMPv6 time exceeded: 419
+        parameter problem: 420
+        echo requests: 421
+        echo replies: 422
+        group member queries: 423
+        group member responses: 424
+        group member reductions: 425
+        router solicits: 426
+        router advertisement: 427
+        neighbour solicits: 428
+        neighbour advertisement: 429
+        redirects: 430
+        Icmp6InMLDv2Reports: 431
+        ICMP output histogram:
+        destination unreachable: 432
+        packets too big: 433
+        sent ICMPv6 time exceeded: 434
+        parameter problem: 435
+        echo requests: 436
+        echo replies: 437
+        group member queries: 438
+        group member responses: 439
+        group member reductions: 440
+        router solicits: 441
+        Icmp6OutRouterAdvertisements: 442
+        neighbor solicits: 443
+        neighbor advertisements: 444
+        redirects: 445
+        Icmp6OutMLDv2Reports: 446
+        Icmp6InType1: 447
+        Icmp6InType2: 448
+        Icmp6InType3: 449
+        Icmp6InType4: 450
+        Icmp6InType128: 451
+        Icmp6InType129: 452
+        Icmp6InType130: 453
+        Icmp6InType131: 454
+        Icmp6InType132: 455
+        Icmp6InType133: 456
+        Icmp6InType134: 457
+        Icmp6InType135: 458
+        Icmp6InType136: 459
+        Icmp6InType137: 460
+        Icmp6InType143: 461
+        Icmp6InType200: 462
+        Icmp6OutType1: 463
+        Icmp6OutType2: 464
+        Icmp6OutType3: 465
+        Icmp6OutType4: 466
+        Icmp6OutType128: 467
+        Icmp6OutType129: 468
+        Icmp6OutType130: 469
+        Icmp6OutType131: 470
+        Icmp6OutType132: 471
+        Icmp6OutType133: 472
+        Icmp6OutType134: 473
+        Icmp6OutType135: 474
+        Icmp6OutType136: 475
+        Icmp6OutType137: 476
+        Icmp6OutType143: 477
+        Icmp6OutType200: 478
+Udp6:
+    479 packets received
+    480 packets to unknown port received
+    481 packet receive errors
+    482 packets sent
+    Udp6RcvbufErrors: 483
+    Udp6SndbufErrors: 484
+    Udp6InCsumErrors: 485
+    Udp6IgnoredMulti: 486
+    Udp6MemErrors: 487
+UdpLite6:
+    UdpLite6InDatagrams: 488
+    UdpLite6NoPorts: 489
+    UdpLite6InErrors: 490
+    UdpLite6OutDatagrams: 491
+    UdpLite6RcvbufErrors: 492
+    UdpLite6SndbufErrors: 493
+    UdpLite6InCsumErrors: 494
+    UdpLite6MemErrors: 495
+Odd6:
+    Odd6Aa: 5
+Ip6:
+    Ip6Late: 6
+Tcp:
+    196 active connection openings
+    197 passive connection openings
+    198 failed connection attempts
+    199 connection resets received
+    18446744073709551611 connections established
+    201 segments received
+    202 segments sent out
+    203 segments retransmitted
+    204 bad segments received
+    205 resets sent
+    InCsumErrors: 206
