@@ -263,11 +263,22 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
         subprocess.run(["mount", "--bind", prey.parent, old / "dir"], check=True)
         try:
             run("usermod", "-m", "-d", "/far/m", "m", status=12, says=b"/srv/homes/m/dir is a mount point")
+            # Without /proc nobody knows that.
+            script = 'umount -l /proc && exec "$@"'
+            result = subprocess.run(["unshare", "-m", "sh", "-c", script, "sh", bins / "usermod", "-R", root, "-m",
+                                     "-d", "/far/m", "m"], capture_output=True, check=False)
+            assert result.returncode == 12 and b"cannot tell what is mounted in " in result.stderr, result
+            assert prey.exists() and not list(far.iterdir()) and homes() == [b"/srv/homes/m"]
         finally:
             subprocess.run(["umount", old / "dir"], check=True)
         assert tree(old) == before and prey.exists() and not list(far.iterdir())
-        # New IDs and a new name go with it.
+        # New IDs and a new name go with it. An ACL that the new place gives to
+        # everything in it does not.
+        given = struct.pack("<I", 2) + b"".join(struct.pack("<HHi", *row) for row in (
+            (1, 7, -1), (4, 0, -1), (8, 7, 8), (16, 7, -1), (32, 0, -1)))
+        os.setxattr(far, "system.posix_acl_default", given)
         run("usermod", "-m", "-d", "/far/n", "-l", "n", "m")
+        os.removexattr(far, "system.posix_acl_default")
         assert not old.exists() and tree(root / "far/n") == before
         run("usermod", "-m", "-d", "/srv/homes/m", "-l", "m", "-u", "1321", "n")
         after = {name: (entry[0], {1320: 1321}.get(entry[1], entry[1]), *entry[2:]) for name, entry in before.items()}

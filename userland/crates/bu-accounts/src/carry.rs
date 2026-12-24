@@ -51,9 +51,10 @@ impl Copied {
     /// Copy a home to a directory that was just made, and that only root can
     /// reach. Both places are ones that `home_path` gave.
     pub fn new(from: &Path, to: &Path) -> Result<Self> {
-        if let Some(inner) = mounted_in(from) {
+        if let Some(inner) = mounted_in(from)? {
             return Err(format!("{} is a mount point", inner.display()));
         }
+        io(without_acls(to))?;
         let mut copied = Self {
             from: from.to_owned(),
             seen: HashMap::new(),
@@ -329,6 +330,16 @@ fn attributes(from: &File, path: &Path, to: &Path, m: &Metadata) -> Io<()> {
     let accessed = (m.atime(), m.atime_nsec());
     bu_sys::set_file_times(to, accessed, (m.mtime(), m.mtime_nsec()), true)
 }
+/// A directory can give what is made in it an ACL. Without one here, nothing in
+/// the copy gets any but those of the old home.
+fn without_acls(new: &Path) -> Io<()> {
+    for name in attribute_names(new)? {
+        if name.starts_with(b"system.posix_acl_") {
+            xattr::path::remove(new, true, &name)?;
+        }
+    }
+    Ok(())
+}
 fn attribute_names(path: &Path) -> Io<Vec<Vec<u8>>> {
     let names = match whole(|buffer| xattr::path::list(path, true, buffer)) {
         Err(why) if why.kind() == ErrorKind::Unsupported => return Ok(vec![]),
@@ -365,14 +376,29 @@ fn whole(read: impl Fn(&mut [u8]) -> Io<usize>) -> Io<Vec<u8>> {
 
 /// A mount point below a directory. What is mounted there is not part of the
 /// home, and a bind mount shows only in this list, which Linux and Breenix have.
-fn mounted_in(dir: &Path) -> Option<PathBuf> {
-    let dir = fs::canonicalize(dir).ok()?;
-    let table = fs::read("/proc/self/mountinfo").ok()?;
-    table.split(|&b| b == b'\n').find_map(|line| {
+/// Without the list nobody knows, so nothing may be removed there.
+fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
+    const TABLE: &str = "/proc/self/mountinfo";
+    if !cfg!(any(target_os = "linux", target_os = "breenix")) {
+        return Ok(None);
+    }
+    let dir = io(fs::canonicalize(dir))?;
+    let table = fs::read(TABLE).and_then(|table| match table.is_empty() {
+        true => Err(ErrorKind::UnexpectedEof.into()),
+        false => Ok(table),
+    });
+    let table = table.map_err(|why| {
+        format!(
+            "cannot tell what is mounted in {}: {TABLE}: {}",
+            dir.display(),
+            bu_sys::errno::reason(&why)
+        )
+    })?;
+    Ok(table.split(|&b| b == b'\n').find_map(|line| {
         let field = line.split(|&b| b == b' ').nth(4)?;
         let path = PathBuf::from(OsString::from_vec(unescaped(field)));
         (path != dir && path.starts_with(&dir)).then_some(path)
-    })
+    }))
 }
 /// proc(5): a blank, a line break, or a backslash is a backslash and three octal
 /// digits there.
