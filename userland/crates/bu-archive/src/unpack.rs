@@ -158,6 +158,9 @@ pub fn run<R: Read>(o: &Options, r: &mut Input<BufReader<R>>, file: Option<&File
         finish = finish.and(place.root.finish());
     }
     if stream.is_ok() && finish.is_ok() && !o.tar {
+        // The blocks count up to there, or to the end of a shorter archive.
+        let ahead = r.reach.saturating_sub(r.pos);
+        io::copy(&mut r.by_ref().take(ahead), &mut io::sink())?;
         o.blocks(r.pos)
     }
     failure.map_or(Ok(()), Err).and(stream).and(finish)

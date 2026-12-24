@@ -38,6 +38,10 @@ Copy the named files below a directory without an archive.
 Print selected names without extracting them.
 On a terminal, control characters in names appear as backslash escapes.
 Other output keeps the exact bytes.
+.PP
+Reading skips bytes before a member that begin no header of the archive's
+format, and a warning counts them. The first member settles the format, unless
+\-H gives it.
 .SH OPTIONS
 .TP
 .B \-0, \-\-null

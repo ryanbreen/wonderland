@@ -22,6 +22,9 @@ period. Use p to print, d to delete and u to undo a change.
 .PP
 Run a shell command with ! followed by its text. Write the buffer with w
 and leave with q. An unwritten change causes a warning on the first q.
+.PP
+Commands in a file stop at the first error, and those from a pipe go on after
+it. Either way ed then ends with status 1.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

@@ -313,6 +313,7 @@ impl Options {
         let mut input = Input {
             inner: io::BufReader::new(file),
             pos: 0,
+            reach: 0,
         };
         let mut inode = 0;
         let end = loop {

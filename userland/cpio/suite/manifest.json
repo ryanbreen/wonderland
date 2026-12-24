@@ -1408,6 +1408,11 @@
         "--help"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "skips-junk", "argv": ["-it", "-I", "new.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "skips-junk-binary", "argv": ["-it", "-H", "bin", "-I", "bin.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "skips-junk-extract", "argv": ["-iv", "-D", "dest", "-I", "new.cpio"], "source": "gnu", "fixture": "junk", "tree": ["dest"]},
+    {"id": "junk-other-format", "argv": ["-it", "-H", "odc", "-I", "new.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "junk-only", "argv": ["-it", "-I", "none.cpio"], "source": "gnu", "fixture": "junk"}
   ]
 }

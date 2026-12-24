@@ -55,19 +55,42 @@ pub fn add(sum: u32, data: &[u8]) -> u32 {
     data.iter().fold(sum, |s, &b| s.wrapping_add(b as u32))
 }
 
-pub fn next(r: &mut impl Read, format: &mut Option<Format>) -> Result<Option<Entry>> {
+pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Option<Entry>> {
     use Format::*;
     let mut h = [0; 110];
-    r.read_exact(&mut h[..6])?;
-    let f = match &h[..6] {
-        b"070701" => Newc,
-        b"070702" => Crc,
-        b"070707" => Odc,
-        _ if h[..2] == MAGIC.to_le_bytes() || h[..2] == MAGIC.to_be_bytes() => Bin,
-        _ => return Err(bad("invalid cpio magic")),
+    let unknown = format.is_none();
+    let short = |e: io::Error| match e.kind() {
+        io::ErrorKind::UnexpectedEof if unknown => bad("premature end of archive"),
+        _ => e,
     };
-    if format.is_some_and(|old| old != f) {
-        return Err(bad("cpio format mismatch"));
+    r.read_exact(&mut h[..6]).map_err(short)?;
+    // The first member settles the format, unless -H did. What is no
+    // header of that format is junk, and the next header may start at
+    // any byte (skips-junk captures).
+    let mut junk = 0u64;
+    let f = loop {
+        let found = match &h[..6] {
+            b"070701" => Some(Newc),
+            b"070702" => Some(Crc),
+            b"070707" => Some(Odc),
+            _ if h[..2] == MAGIC.to_le_bytes() || h[..2] == MAGIC.to_be_bytes() => Some(Bin),
+            _ => None,
+        };
+        match found {
+            Some(f) if format.is_none_or(|old| old == f) => break f,
+            _ => {}
+        }
+        h.copy_within(1..6, 0);
+        r.read_exact(&mut h[5..6]).map_err(short)?;
+        junk += 1;
+    };
+    if junk != 0 {
+        let s = if junk == 1 { "" } else { "s" };
+        eprintln!("cpio: warning: skipped {junk} byte{s} of junk");
+    }
+    if unknown {
+        // A tar archive would show itself in this many bytes.
+        r.reach = junk + 512;
     }
     *format = Some(f);
     let len = match f {

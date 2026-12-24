@@ -187,6 +187,8 @@ fn bytes(r: &mut impl Read, n: u64, max: usize) -> Result<Vec<u8>> {
 struct Input<R> {
     inner: R,
     pos: u64,
+    /// How far the stream was looked at to tell its format, for cpio's count of blocks.
+    reach: u64,
 }
 impl<R: Read> Read for Input<R> {
     fn read(&mut self, b: &mut [u8]) -> Result<usize> {
@@ -263,6 +265,7 @@ fn read_archive(
             },
         ),
         pos: 0,
+        reach: 0,
     };
     let res = match opts.op {
         _ if is_tar && (opts.op == b'd' || opts.verify) => tar::compare::run(opts, &mut input),
@@ -274,11 +277,7 @@ fn read_archive(
         .is_err_and(|e| e.kind() == io::ErrorKind::UnexpectedEof)
     {
         if !is_tar {
-            return Err(bad(if input.pos < 6 {
-                "premature end of archive"
-            } else {
-                "premature end of file"
-            }));
+            return Err(bad("premature end of file"));
         }
         if input.pos < 512 {
             return Err(bad("This does not look like a tar archive"));
