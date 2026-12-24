@@ -5,6 +5,7 @@ basenc \- encode binary data using a selected alphabet
 .B basenc ENCODING [OPTION]... [FILE]
 .SH DESCRIPTION
 Select an alphabet explicitly. Input defaults to the standard stream.
+An input that is closed or cannot be read is an error.
 .SH OPTIONS
 .TP
 .B \-\-base64, \-\-base64url, \-\-base32, \-\-base32hex

@@ -145,9 +145,10 @@ impl Options {
             let key = match self.sort {
                 Order::Time => b.timestamp(self.time).cmp(&a.timestamp(self.time)),
                 Order::Size => b.meta.len().cmp(&a.meta.len()),
-                Order::Version => {
-                    bu_collate::version_bytes(a.name.as_encoded_bytes(), b.name.as_encoded_bytes())
-                }
+                Order::Version => bu_collate::version(
+                    a.name.as_encoded_bytes().iter().copied(),
+                    b.name.as_encoded_bytes().iter().copied(),
+                ),
                 Order::Extension => a.path.extension().cmp(&b.path.extension()),
                 Order::Width => render::width(a.name.as_encoded_bytes())
                     .cmp(&render::width(b.name.as_encoded_bytes())),

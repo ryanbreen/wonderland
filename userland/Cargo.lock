@@ -936,6 +936,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-brotli"
+version = "0.1.0"
+dependencies = [
+ "bu-crc",
+]
+
+[[package]]
 name = "bu-bytes"
 version = "0.1.0"
 
@@ -963,9 +970,6 @@ dependencies = [
 [[package]]
 name = "bu-collate"
 version = "0.1.0"
-dependencies = [
- "bu-locale",
-]
 
 [[package]]
 name = "bu-color"
@@ -1178,9 +1182,11 @@ dependencies = [
 name = "bu-http"
 version = "0.1.0"
 dependencies = [
+ "bu-brotli",
  "bu-flate",
  "bu-hash",
  "bu-sys",
+ "bu-zstd",
 ]
 
 [[package]]
@@ -4009,6 +4015,7 @@ dependencies = [
 name = "join"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -7042,6 +7049,7 @@ dependencies = [
 name = "wget"
 version = "0.1.1"
 dependencies = [
+ "bu-crc",
  "bu-diag",
  "bu-flate",
  "bu-ftp",

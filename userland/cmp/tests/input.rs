@@ -125,3 +125,100 @@ fn a_name_that_changes_hands_does_not_make_two_files_one() {
     assert!(!equal, "cmp took two files for one");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_missing_file_is_reported_before_a_closed_input() {
+    for (args, stderr) in [
+        ("- /dev/null", "cmp: -: Bad file descriptor\n"),
+        (
+            "- missing/file",
+            "cmp: missing/file: No such file or directory\n",
+        ),
+        (
+            "missing/file -",
+            "cmp: missing/file: No such file or directory\n",
+        ),
+        ("-s - missing/file", ""),
+    ] {
+        let out = Command::new("sh")
+            .args(["-c", &format!("exec \"$0\" {args} <&-")])
+            .arg(env!("CARGO_BIN_EXE_cmp"))
+            .output()
+            .unwrap();
+        check(&out, 2, "", args);
+        assert_eq!(String::from_utf8_lossy(&out.stderr), stderr, "{args}");
+    }
+}
+
+/// A FIFO without a writer waits in open.
+#[test]
+fn a_missing_file_leaves_the_next_one_unopened() {
+    let dir = fixture("fifo");
+    let made = Command::new("mkfifo").arg(dir.join("fifo")).status();
+    assert!(made.unwrap().success());
+    let mut child = cmp()
+        .args(["missing", "fifo"])
+        .current_dir(&dir)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut left = 100;
+    while child.try_wait().unwrap().is_none() && left > 0 {
+        std::thread::sleep(Duration::from_millis(100));
+        left -= 1;
+    }
+    let _ = child.kill();
+    let out = child.wait_with_output().unwrap();
+    check(&out, 2, "", "a missing file before a FIFO");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "cmp: missing: No such file or directory\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Standard input named twice is one stream, which only equal starts in it make
+/// equal to itself.
+#[test]
+fn standard_input_twice_from_two_places_is_not_equal() {
+    let dir = fixture("twice");
+    for (args, status, stderr) in [
+        (&["-i1", "-", "-"][..], 0, ""),
+        (
+            &["-i1:2", "-", "-"],
+            2,
+            "cmp: EOF on - which is empty\ncmp: -: Bad file descriptor\n",
+        ),
+        (&["-s", "-i1:2", "-", "-"], 1, ""),
+    ] {
+        let mut command = cmp();
+        command.args(args);
+        let file = File::open(dir.join("eight")).unwrap();
+        let out = command.stdin(file).output().unwrap();
+        check(&out, status, "", &format!("{args:?}"));
+        assert_eq!(String::from_utf8_lossy(&out.stderr), stderr, "{args:?}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The second operand could be a terminal that waits for someone to type.
+#[test]
+fn a_first_operand_that_fails_leaves_the_second_unread() {
+    let (mut left, mut right) = std::io::pipe().unwrap();
+    right.write_all(b"kept").unwrap();
+    drop(right);
+    let out = Command::new("sh")
+        .args(["-c", "exec \"$0\" - /dev/fd/3 3<&0 0>/dev/null"])
+        .arg(env!("CARGO_BIN_EXE_cmp"))
+        .stdin(left.try_clone().unwrap())
+        .output()
+        .unwrap();
+    check(&out, 2, "", "an unreadable first operand");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "cmp: -: Bad file descriptor\n"
+    );
+    let mut kept = String::new();
+    left.read_to_string(&mut kept).unwrap();
+    assert_eq!(kept, "kept");
+}

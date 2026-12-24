@@ -226,6 +226,12 @@
     {"id": "empty-method", "argv": ["--sort="], "source": "gnu"},
     {"id": "number-ties", "argv": ["-n"], "source": "gnu"},
     {"id": "front-ties", "argv": ["-k2,2r", "-k1,1"], "source": "gnu"},
-    {"id": "small-runs", "argv": ["-S500b", "-T.", "-r"], "source": "gnu"}
+    {"id": "small-runs", "argv": ["-S500b", "-T.", "-r"], "source": "gnu"},
+    {"id": "human-fold", "argv": ["-s", "-hf"], "source": "gnu"},
+    {"id": "version-fold-key", "argv": ["-s", "-t:", "-k2Vf,2", "-k1,1r"], "source": "gnu"},
+    {"id": "merge-disorder", "argv": ["-m", "left", "right"], "source": "gnu", "fixture": "merge-disorder"},
+    {"id": "merge-unique", "argv": ["-m", "-u", "-k1,1f", "left", "right"], "source": "gnu", "fixture": "merge-unique"},
+    {"id": "check-missing", "argv": ["-C", "missing"], "source": "gnu"},
+    {"id": "check-directory", "argv": ["-c", "."], "source": "gnu"}
   ]
 }
