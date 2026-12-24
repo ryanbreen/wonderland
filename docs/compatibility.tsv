@@ -430,7 +430,7 @@ setleds	kbd	2.7.1	kbd 2.7.1-2	5	https://www.kernel.org/pub/linux/utils/kbd/	unkn
 setpgid	util-linux	none	none	0	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	not compared
 setpriv	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	25	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 setsid	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-setterm	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	21	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+setterm	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	23	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 setvtrgb	kbd	2.7.1	kbd 2.7.1-2	21	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 sfdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	52	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
 sg	util-linux	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	same

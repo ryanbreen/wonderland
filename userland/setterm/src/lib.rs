@@ -305,13 +305,8 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
                 write!(out, "\x1b[{code};{n}]")?;
             }
             Setting::Plain(key @ ("reset" | "initialize")) => {
-                for i in 1..=3 {
-                    if let Some(t) =
-                        db.text(&format!("{}{i}", if key == "reset" { "rs" } else { "is" }))
-                    {
-                        out.extend(t)
-                    }
-                }
+                // The original sends one string of each set of three.
+                out.extend(db.text(if key == "reset" { "rs1" } else { "is2" }).unwrap_or_default())
             }
             Setting::Plain("default") => out.extend(cap("sgr0")?),
             Setting::Plain("store") => out.extend(b"\x1b[8]"),
