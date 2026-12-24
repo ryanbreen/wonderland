@@ -219,6 +219,7 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
         let old = disks(prev.get(b"diskstats"))?;
         let mut total = [0.; 7];
         let now = disks(r.get(b"diskstats"))?;
+        let physical = r.fields.get(history::PHYSICAL);
         for name in lines(r.get(b"diskstats")).filter_map(|line| words(line).nth(2)) {
             let [d, before] = [&now, &old].map(|m| m.get(name).copied().unwrap_or_default());
             // A device that has done nothing since the start is left out.
@@ -227,8 +228,12 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
             }
             let d = delta(d, before);
             let [tps, rd, wr, dc] = rates(&d, dt, 2.);
-            // A partition's transfers are in its disk's counts too.
-            if !disk::partition(name) {
+            // A partition's transfers are in its disk's counts too, and those of an array or
+            // a logical volume are in the counts of the disks below it.
+            if match physical {
+                Some(list) => lines(list).any(|disk| disk == name),
+                None => !disk::partition(name, |disk| now.contains_key(disk)),
+            } {
                 for (v, n) in total.iter_mut().zip([
                     tps,
                     d[0] as f64 / dt,
@@ -295,8 +300,13 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
     Ok(out)
 }
 /// Live reports leave out partitions, whose transfers their disk counts too.
-fn whole_disks(mut rows: Vec<Row>) -> Vec<Row> {
-    rows.retain(|row| row.kind != "DEV" || !disk::partition(&row.label));
+fn whole_disks(mut rows: Vec<Row>, r: &Record) -> Vec<Row> {
+    let names: BTreeSet<_> = lines(r.get(b"diskstats"))
+        .filter_map(|line| words(line).nth(2))
+        .collect();
+    rows.retain(|row| {
+        row.kind != "DEV" || !disk::partition(&row.label, |disk| names.contains(disk))
+    });
     rows
 }
 fn escape(w: &mut impl Write, data: &[u8], xml: bool) -> Result<()> {
@@ -1052,7 +1062,7 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
         if dt <= 0. {
             return Err(invalid());
         }
-        let rows = whole_disks(rows(o, old, &r, dt)?);
+        let rows = whole_disks(rows(o, old, &r, dt)?, &r);
         // One row that has no device to name needs its heading only once.
         let repeated = rows.len() != 1 || matches!(rows[0].kind, "DEV" | "IFACE");
         if repeated || reading % per_heading == 0 {
@@ -1063,7 +1073,7 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
     }
     if let Some(r) = prev {
         let dt = elapsed(&r)? - elapsed(&first)?;
-        let rows = whole_disks(rows(o, &first, &r, dt)?);
+        let rows = whole_disks(rows(o, &first, &r, dt)?, &r);
         if rows.len() != 1 || matches!(rows[0].kind, "DEV" | "IFACE") {
             print.last = "";
         }

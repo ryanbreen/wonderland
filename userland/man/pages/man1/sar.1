@@ -20,6 +20,10 @@ Use \-\-dev=LIST, \-\-int=LIST, or \-\-iface=LIST to narrow a report.
 Use \-z to omit idle devices and \-A for all available reports.
 A device that has done nothing since the start is left out, and a live report
 leaves out partitions, whose transfers their disk counts too.
+On Linux \-b counts the disks that are hardware, which have a device link in
+/sys/block. An array, a logical volume, or a loop device is not counted, because its
+transfers reach a disk below it. Where a file or a system does not say which disks
+are hardware, \-b counts every device but the partitions.
 .PP
 CPUs, devices, and interfaces stand in the order that the kernel lists them.
 The heading comes with every reading that has several rows or a device to name.

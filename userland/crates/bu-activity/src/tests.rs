@@ -54,7 +54,10 @@ fn replay_reports_the_recording_system() {
 }
 /// A private directory for one test's files.
 fn scratch(name: &str) -> PathBuf {
-    let dir = env::temp_dir().join(format!("bu-activity-{}-{name}", std::process::id()));
+    // Tests that run at the same time can ask for the same name.
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = env::temp_dir().join(format!("bu-activity-{}-{next}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir(&dir).unwrap();
     dir
@@ -264,4 +267,98 @@ fn rows_keep_the_order_of_the_kernel() {
     assert_eq!(labels(&["-n", "DEV"]), ["lo", "eth10", "eth2"]);
     // The totals count each disk once, not its partition again.
     assert_eq!(labels(&["-b"]), ["2.00"]);
+}
+/// A partition's name is that of a listed disk and a number, with a p between them
+/// where the disk's name ends in a digit.
+#[test]
+fn partitions_are_told_from_disks_by_the_names_around_them() {
+    let sample = |time: u64, names: &[&str], physical: Option<&str>| {
+        let mut r = one_cpu(time, time);
+        let row = |name: &&str| format!("8 0 {name} {time} 0 8 0 0 0 0 0 0 0 0\n");
+        let disks: String = names.iter().map(row).collect();
+        r.fields.insert(b"diskstats".to_vec(), disks.into());
+        if let Some(list) = physical {
+            r.fields.insert(b"physical".to_vec(), list.into());
+        }
+        r
+    };
+    let total = |names: &[&str], physical| {
+        let records = [10, 20].map(|time| sample(time, names, physical));
+        let text = replay("sar", &["-b"], &records).unwrap();
+        let last = text.lines().last().unwrap();
+        last.split_whitespace().nth(1).unwrap().to_owned()
+    };
+    // Each pair is one disk, and one transfer a second.
+    for names in [
+        ["sda", "sda1"],
+        ["sdp", "sdp12"],
+        ["dasda", "dasda1"],
+        ["md127", "md127p1"],
+        ["nbd0", "nbd0p1"],
+        ["loop7", "loop7p1"],
+        ["nvme0n1", "nvme0n1p2"],
+        ["mmcblk0", "mmcblk0p1"],
+        ["zd16", "zd16p3"],
+        ["cciss/c0d0", "cciss/c0d0p1"],
+    ] {
+        assert_eq!(total(&names, None), "1.00", "{names:?}");
+    }
+    // These are whole, though a number is all that sets them apart.
+    for names in [
+        ["dm-1", "dm-12"],
+        ["loop1", "loop10"],
+        ["mmcblk0", "mmcblk0boot0"],
+        ["xvda1", "xvda2"],
+    ] {
+        assert_eq!(total(&names, None), "2.00", "{names:?}");
+    }
+    // An array's transfers are those of its disks, so only hardware is counted.
+    let array = ["sda", "sda1", "sdb", "sdb1", "md0", "dm-0"];
+    assert_eq!(total(&array, Some("sda\nsdb\n")), "2.00");
+}
+/// A report has a process whose threads, descriptors, or memory went down, and a long
+/// name or number stays apart from the time before it, as in sysstat 12.7.5.
+#[test]
+fn pidstat_reports_a_process_that_shrinks_and_keeps_columns_apart() {
+    let dir = scratch("pidstat");
+    let process = dir.join("proc/42");
+    fs::create_dir_all(dir.join("etc")).unwrap();
+    fs::create_dir_all(process.join("fd")).unwrap();
+    let write = |threads: u32, uid: u32| {
+        let size = threads * 1024 * 1024;
+        let stat = format!("42 (pool) S 1 1 1 0 -1 0 7 0 0 0 5 5 0 0 20 0 {threads} 0 9 {size} 9");
+        fs::write(process.join("stat"), stat + &" 0".repeat(28)).unwrap();
+        fs::write(process.join("status"), format!("Uid:\t{uid}\t{uid}\n")).unwrap();
+    };
+    let passwd = "systemd-network:x:998:998::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n";
+    fs::write(dir.join("etc/passwd"), passwd).unwrap();
+    let rows = |args: &[&str], uid| {
+        write(8, uid);
+        let args = args.iter().map(OsString::from).collect();
+        let options = Args::parse("pidstat", args).unwrap();
+        task::reports(&dir, &options, || write(4, uid)).unwrap()
+    };
+    let [row, average] = rows(&["-v"], 5);
+    assert_eq!(row, "1798000000      5        42       4       0  pool\n");
+    // The mean of the readings with eight and four threads.
+    assert_eq!(
+        average,
+        "Average:        5        42       6       0  pool\n"
+    );
+    let [row, average] = rows(&["-r"], 1234567);
+    let end = "        42      0.00      0.00    4096      36   0.00  pool\n";
+    assert_eq!(row, format!("1798000000  1234567{end}"));
+    assert!(average.contains("    6144      36 "), "{average}");
+    assert_eq!(rows(&["-w"], 5), ["", ""]);
+    let end = "        42       4       0  pool\n";
+    for (uid, who) in [
+        (998, "  systemd-network"),
+        (0, "      root"),
+        // An account without a name.
+        (77, "     77"),
+    ] {
+        let [row, _] = rows(&["-v", "-U"], uid);
+        assert_eq!(row, format!("1798000000{who}{end}"));
+    }
+    fs::remove_dir_all(dir).unwrap();
 }

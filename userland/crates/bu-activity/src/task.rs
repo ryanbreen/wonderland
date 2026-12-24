@@ -12,10 +12,34 @@ struct Task {
     counts: [u64; 6],
     stack: (u64, u64),
     fds: usize,
-    // Only displayed observations of the same process incarnation count.
-    memory: (i128, i128, i128),
+    /// The gauges of every reading of this process added together, and how many there were.
+    sums: ([i128; 6], i128),
+}
+/// What an average is the mean of: the virtual and resident sizes, the threads, the
+/// descriptors, and the size and the used part of the stack.
+fn gauges(p: &Proc, t: &Task) -> [i128; 6] {
+    let stat = |i| t.stat.field(i).unwrap_or(0);
+    [
+        stat(23) / 1024,
+        stat(24).saturating_mul(p.page().into()) / 1024,
+        stat(20),
+        t.fds as i128,
+        t.stack.0.into(),
+        t.stack.1.into(),
+    ]
 }
 type Tasks = BTreeMap<Key, Task>;
+/// Adds the gauges of a reading to those of the readings before it.
+fn add(p: &Proc, now: &mut Tasks, previous: &Tasks) {
+    for (key, t) in now {
+        let (sums, n) = previous.get(key).map(|p| p.sums).unwrap_or_default();
+        let current = gauges(p, t);
+        t.sums = (
+            std::array::from_fn(|i| sums[i].saturating_add(current[i])),
+            n + 1,
+        );
+    }
+}
 fn value(fields: &bu_proc::Fields, k: &[u8]) -> u64 {
     fields
         .get(k)
@@ -151,7 +175,7 @@ fn sample(
                     io_available,
                     counts,
                     fds,
-                    memory: (0, 0, 0),
+                    sums: ([0; 6], 0),
                 },
             );
         }
@@ -190,11 +214,6 @@ impl View<'_> {
         }
         let width = if o.has(b'h') { modes.len() } else { 1 };
         for block in modes.chunks(width) {
-            let (who, room) = if o.has(b'U') {
-                ("USER", 10)
-            } else {
-                ("UID", 7)
-            };
             if heading {
                 // With -h the heading is a comment to scripts.
                 let label = if o.has(b'h') { "# Time" } else { label };
@@ -203,7 +222,8 @@ impl View<'_> {
                 } else {
                     "      PID"
                 };
-                write!(w, "\n{label:<10}{who:>room$} {id}")?;
+                let who = if o.has(b'U') { "      USER" } else { "    UID" };
+                write!(w, "\n{label:<10}{who} {id}")?;
                 for (_, title) in block {
                     write!(w, " {title}")?
                 }
@@ -226,6 +246,17 @@ impl View<'_> {
                         n.to_string()
                     }
                 };
+                let current = gauges(self.p, t);
+                let before = old.map_or([0; 6], |t| gauges(self.p, t));
+                // Whether one of these went up or down.
+                let changed = |r: std::ops::Range<usize>| before[r.clone()] != current[r];
+                let shown = match t.sums {
+                    (sums, n) if label == "Average:" && n > 0 => {
+                        sums.map(|sum| sum.saturating_add(n / 2) / n)
+                    }
+                    _ => current,
+                };
+                let [vsz, rss, threads, fds, stack, used] = shown;
                 let mut active = false;
                 let dec = o.dec;
                 for &(mode, _) in block {
@@ -257,13 +288,7 @@ impl View<'_> {
                             )?
                         }
                         b'r' => {
-                            let (vsz, rss) = if label == "Average:" {
-                                let (v, r, n) = t.memory;
-                                (v.saturating_add(n / 2) / n, r.saturating_add(n / 2) / n)
-                            } else {
-                                (stat(23) / 1024, stat(24).saturating_mul(4))
-                            };
-                            active |= diff(10) + diff(12) > 0.;
+                            active |= diff(10) + diff(12) > 0. || changed(0..2);
                             write!(
                                 fields,
                                 " {:9.dec$} {:9.dec$} {:>7} {:>7} {:6.dec$}",
@@ -297,19 +322,19 @@ impl View<'_> {
                             )?
                         }
                         b's' => {
-                            active |= Some(t.stack) != old.map(|t| t.stack);
-                            write!(fields, " {:7} {:7}", t.stack.0, t.stack.1)?
+                            active |= changed(4..6);
+                            write!(fields, " {stack:7} {used:7}")?
                         }
                         b'v' => {
-                            active |= diff(20) != 0. || Some(t.fds) != old.map(|t| t.fds);
-                            write!(fields, " {:7} {:7}", stat(20), t.fds)?
+                            active |= changed(2..4);
+                            write!(fields, " {threads:7} {fds:7}")?
                         }
                         _ => {
                             let was = |i| old.and_then(|t| t.stat.field(i)).unwrap_or(0);
                             active |= [40, 41].iter().any(|&i| stat(i) != was(i));
                             write!(
                                 fields,
-                                " {:4} {:6}",
+                                " {:4} {:>6}",
                                 stat(40),
                                 match stat(41) {
                                     0 => "NORMAL",
@@ -328,14 +353,21 @@ impl View<'_> {
                     continue;
                 }
                 let user = if o.has(b'U') {
-                    self.p.user(t.uid).ok()
+                    // An account without a name comes back as its number.
+                    let name = self.p.user(t.uid).ok();
+                    name.filter(|name| *name != t.uid.to_string().as_bytes())
                 } else {
                     None
                 };
-                let user = user.unwrap_or_else(|| t.uid.to_string().into_bytes());
-                let pad = room.saturating_sub(user.len());
-                write!(w, "{label:<10}{:pad$}", "")?;
-                w.write_all(&user)?;
+                // Two spaces stay before a name or a number that is too long for its column.
+                match user {
+                    Some(user) => {
+                        let pad = 8usize.saturating_sub(user.len());
+                        write!(w, "{label:<10}  {:pad$}", "")?;
+                        w.write_all(&user)?
+                    }
+                    None => write!(w, "{label:<10}  {:>5}", t.uid)?,
+                }
                 // A line is for the process as a whole or for one thread.
                 match key.1 {
                     Some(tid) => write!(w, " {:>9} {tid:9}", "-")?,
@@ -410,22 +442,7 @@ pub(super) fn run(o: &Args, w: &mut impl Write) -> Result<()> {
         }
         let mut now = get()?;
         let previous = prev.as_ref().unwrap_or(&first);
-        if o.has(b'r') && o.interval() > 0 {
-            for (key, t) in &mut now {
-                let (v, r, n) = previous.get(key).map(|p| p.memory).unwrap_or_default();
-                t.memory = (
-                    v.saturating_add(t.stat.field(23).unwrap_or(0) / 1024),
-                    r.saturating_add(
-                        t.stat
-                            .field(24)
-                            .unwrap_or(0)
-                            .saturating_mul(p.page().into())
-                            / 1024,
-                    ),
-                    n + 1,
-                );
-            }
-        }
+        add(&p, &mut now, previous);
         let dt = if o.interval() == 0 {
             uptime(&p)?
         } else {
@@ -454,4 +471,26 @@ pub(super) fn run(o: &Args, w: &mut impl Write) -> Result<()> {
         }
     }
     Ok(())
+}
+/// The rows of the second of two readings a second apart, with `change` between them, and
+/// their averages.
+#[cfg(test)]
+pub(super) fn reports(root: &Path, o: &Args, change: impl FnOnce()) -> Result<[String; 2]> {
+    let p = Proc::new(root);
+    let mut first = sample(&p, o, &None, &None, None)?;
+    add(&p, &mut first, &Tasks::new());
+    change();
+    let mut now = sample(&p, o, &None, &None, None)?;
+    add(&p, &mut now, &first);
+    let view = View {
+        p: &p,
+        o,
+        cpus: 1,
+        mem: 1 << 30,
+    };
+    let mut out = [vec![], vec![]];
+    for (w, label) in out.iter_mut().zip(["1798000000", "Average:"]) {
+        view.print(w, &now, &first, 1., label, false)?
+    }
+    Ok(out.map(|w| String::from_utf8_lossy(&w).into_owned()))
 }
