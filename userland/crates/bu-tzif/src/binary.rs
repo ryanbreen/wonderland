@@ -8,11 +8,21 @@ fn push_time(out: &mut Vec<u8>, t: i64, wide: bool) {
 impl Zone {
     fn block(&self, out: &mut Vec<u8>, wide: bool, version: u8) -> Result<()> {
         let fits = |t: i64| wide || i32::try_from(t).is_ok();
-        let mut types = vec![if wide {
+        let initial = if wide {
             &self.initial
         } else {
             self.at(i32::MIN as i64)
-        }];
+        };
+        let used = |kind: &Kind| {
+            kind == initial || self.changes.iter().any(|(t, k)| fits(*t) && k == kind)
+        };
+        let listed: Vec<_> = self.order.iter().filter(|kind| used(kind)).collect();
+        // Record zero holds before the first change. Its type trades places.
+        let mut types = listed.clone();
+        match types.iter().position(|kind| *kind == initial) {
+            Some(at) => types.swap(0, at),
+            None => types.insert(0, initial),
+        }
         let mut times = vec![];
         let mut indices = vec![];
         for (t, kind) in &self.changes {
@@ -26,22 +36,25 @@ impl Zone {
             });
             indices.push(u8::try_from(i).map_err(|_| "too many local time types")?)
         }
-        let mut names = vec![];
-        // The reference stores abbreviations in transition order, even
-        // when the pre-transition type has to occupy record zero.
-        let mut offsets = vec![None; types.len()];
-        for i in indices.iter().copied().map(usize::from).chain([0]) {
-            if offsets[i].is_none() {
-                offsets[i] =
-                    Some(u8::try_from(names.len()).map_err(|_| "abbreviation table too large")?);
-                names.extend_from_slice(&types[i].name);
-                names.push(0);
-            }
+        // Abbreviations keep the listed order. One that ends an earlier one, or
+        // equals it, has no text of its own.
+        let mut names: Vec<u8> = vec![];
+        let mut place = |name: &[u8]| {
+            let text = [name, &[0]].concat();
+            let old = names.windows(text.len()).position(|part| part == text);
+            let at = old.unwrap_or_else(|| {
+                names.extend(text);
+                names.len() - name.len() - 1
+            });
+            u8::try_from(at).map_err(|_| "abbreviation table too large")
+        };
+        for kind in &listed {
+            place(&kind.name)?;
         }
         let mut records = vec![];
-        for (k, name_index) in types.iter().zip(offsets) {
+        for k in &types {
             records.extend_from_slice(&(k.offset as i32).to_be_bytes());
-            records.extend_from_slice(&[u8::from(k.dst), name_index.ok_or(BAD)?]);
+            records.extend_from_slice(&[u8::from(k.dst), place(&k.name)?]);
         }
         let leaps: Vec<_> = self.leaps.iter().filter(|(t, _)| fits(*t)).collect();
         out.extend_from_slice(b"TZif");
@@ -63,8 +76,10 @@ impl Zone {
     pub(super) fn encode(&self, fat: bool) -> Result<Vec<u8>> {
         let mut out = vec![];
         // RFC 8536 §3.3.1 reserves signed or extended hours and
-        // year-round daylight time for version 3.
-        let extended = self.tail.ends_with(",0/0,J365/24")
+        // year-round daylight time for version 3. The reference uses it for
+        // a moved weekday too.
+        let extended = self.moved && !self.tail.is_empty()
+            || self.tail.ends_with(",0/0,J365/24")
             || self
                 .tail
                 .split(',')

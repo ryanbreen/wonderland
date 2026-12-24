@@ -69,10 +69,12 @@ Set ownership by name or number. An empty field preserves that ID.
 .TP
 .B \-r [@start][/@end]
 Retain data from start through the second before end, in seconds from
-the epoch. Use the placeholder abbreviation \-00 outside the range.
+the epoch. With
+.BR \-L ,
+these seconds count leap seconds. Use the placeholder abbreviation \-00 outside the range.
 .TP
 .B \-R @seconds
-Keep explicit changes up to the given epoch time even for recurring rules.
+Keep explicit changes through the given epoch time even for recurring rules.
 .TP
 .B \-v
 Warn about chained aliases and unusual abbreviation lengths.
@@ -80,6 +82,22 @@ Warn about chained aliases and unusual abbreviation lengths.
 .B \-\-help, \-\-version
 Show usage or version information and exit.
 .SH LIMITS
+A slim file of the usual zone data has the same bytes as the reference's.
+A fat file has the same changes, but leaves out the indicators for standard
+and universal time, and its 32-bit block has no entry for the changes that come
+before 1901.
+With both
+.B \-L
+and
+.BR \-r ,
+the file keeps every leap second, outside the range too.
+When the last rules leave a zone in daylight time for good, the footer names
+only the daylight type.
+A footer with an abbreviation of fewer than three characters, or with
+characters other than letters, digits, +, and \-, isn't portable.
+Wonderland's commands read it, but other programs can fall back to the last
+explicit change, or to universal time.
+.PP
 Input years range from \-10000 through 10000.
 Recurring rules without a representable POSIX footer are expanded
 through at least 2501.

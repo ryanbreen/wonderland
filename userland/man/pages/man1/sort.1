@@ -39,7 +39,8 @@ Set the buffer budget, temporary directory and number of runs per merge.
 Select numeric, general-numeric, human-numeric, month, random or version
 order. Check modes are diagnose-first, quiet and silent.
 .SH LIMITS
---parallel=N validates a worker limit. The sort still runs serially.
+--parallel=N validates a worker limit. The sort still runs serially. A merge
+reads at most 32 runs at once, however large --batch-size is.
 .SH EXAMPLE
 .EX
 sort -t: -k3,3n /etc/passwd

@@ -50,7 +50,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("null", Some('0'), Arg::Flag),
     Spec::new("all", Some('a'), Arg::Flag),
     Spec::new("apparent-size", None, Arg::Flag),
-    Spec::new("block-size", Some('B'), Arg::Required),
+    Spec::new("block-size", None, Arg::Required),
+    Spec::short_value("-B", 'B'),
     Spec::new("bytes", Some('b'), Arg::Flag),
     Spec::new("total", Some('c'), Arg::Flag),
     Spec::new("max-depth", Some('d'), Arg::Required),
@@ -361,19 +362,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "-m" => settings.unit = bu_human::parse("1048576"),
             "si" => settings.unit = Some(BlockSize::Human(Scale::Si)),
             "human-readable" => settings.unit = Some(BlockSize::Human(Scale::Iec)),
-            "block-size" => match bu_human::parse(value) {
-                Some(unit) => settings.unit = Some(unit),
-                None => {
-                    return DIAG.error(
-                        format!(
-                            "invalid -B argument {}",
-                            String::from_utf8(Style::Locale.quote_bytes(raw.as_bytes()))
-                                .expect("locale quoting escapes invalid bytes")
-                        ),
-                        1,
-                    )
+            "block-size" | "-B" => {
+                let option = if opt.name == "-B" {
+                    "-B"
+                } else {
+                    "--block-size"
+                };
+                match bu_human::size(option, raw) {
+                    Ok(unit) => settings.unit = Some(unit),
+                    Err(e) => return DIAG.error(e, 1),
                 }
-            },
+            }
             "threshold" => {
                 let mag = value.strip_prefix('-').unwrap_or(value);
                 let amount = if mag == "0" && value == "0" {
@@ -381,10 +380,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 } else if let Some(BlockSize::Fixed(n, _)) = bu_human::parse(mag) {
                     n.get()
                 } else {
-                    return DIAG.error(
-                        format!("invalid -t argument {}", bu_quote::diagnostic(raw)),
-                        1,
-                    );
+                    // The value without its sign says what is wrong with it.
+                    let problem = bu_human::size("-t", OsStr::new(mag)).err();
+                    let problem = problem.unwrap_or_else(|| "invalid -t argument".into());
+                    let start = problem.split(" argument").next().unwrap_or_default();
+                    let shown = bu_quote::diagnostic(raw);
+                    return DIAG.error(format!("{start} argument {shown}"), 1);
                 };
                 settings.threshold = Some((value.starts_with('-'), amount));
             }
@@ -396,25 +397,24 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             .into_iter()
                             .map(std::os::unix::ffi::OsStringExt::from_vec),
                     ),
-                    Err(e) => return DIAG.operand(raw, bu_diag::file_error(&e)),
+                    Err(e) => {
+                        let problem = bu_diag::file_error(&e);
+                        return DIAG.usage(format!("{}: {problem}", bu_diag::input_name(raw)), 1);
+                    }
                 }
             }
             "files0-from" => files = Some(raw),
             "time" => {
-                settings.time = Some(match value {
-                    "" | "mtime" | "modification" => "mtime",
-                    "atime" | "ac" | "acc" | "acce" | "acces" | "access" | "use" => "atime",
-                    "ctime" | "status" => "ctime",
-                    _ => {
-                        return DIAG.usage(
-                            format!(
-                                "invalid argument {} for '--time'",
-                                String::from_utf8(Style::Locale.quote_bytes(raw.as_bytes()))
-                                    .expect("locale quoting escapes invalid bytes")
-                            ),
-                            1,
-                        )
-                    }
+                let choices: bu_choice::Choices =
+                    &[&["atime", "access", "use"], &["ctime", "status"]];
+                settings.time = Some(match opt.value {
+                    None => "mtime",
+                    // Two more words for the default, which a message does not list.
+                    Some(_) if matches!(value, "mtime" | "modification") => "mtime",
+                    Some(_) => match bu_choice::choose("--time", raw, choices) {
+                        Ok(time) => time,
+                        Err(e) => return DIAG.usage(e, 1),
+                    },
                 })
             }
             "time-style" => style = Some(raw.to_owned()),
@@ -462,25 +462,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 value
             }
         };
-        settings.format = match style {
-            b"full-iso" => b"%F %T.%N %z".as_slice(),
-            b"long-iso" => b"%F %R",
-            b"iso" => b"%F",
-            [b'+', fmt @ ..] => fmt,
-            s => {
-                return DIAG.usage(
-                    format!(
-                        "invalid argument {} for ‘time style’
-Valid arguments are:
-  - ‘full-iso’
-  - ‘long-iso’
-  - ‘iso’",
-                        String::from_utf8(Style::Locale.quote_bytes(s))
-                            .expect("locale quoting escapes invalid bytes")
-                    ),
-                    1,
-                )
-            }
+        let styles: bu_choice::Choices = &[&["full-iso"], &["long-iso"], &["iso"]];
+        settings.format = match style.strip_prefix(b"+") {
+            Some(format) => format,
+            None => match bu_choice::choose("time style", OsStr::from_bytes(style), styles) {
+                Ok("full-iso") => b"%F %T.%N %z".as_slice(),
+                Ok("long-iso") => b"%F %R",
+                Ok(_) => b"%F",
+                Err(e) => return DIAG.usage(e, 1),
+            },
         }
         .to_owned();
     }
@@ -491,7 +481,7 @@ Valid arguments are:
             return DIAG.usage(
                 format!(
                     "extra operand {}\nfile operands cannot be combined with --files0-from",
-                    bu_quote::diagnostic(&paths[0])
+                    bu_quote::locale(&paths[0])
                 ),
                 1,
             );
@@ -515,7 +505,7 @@ Valid arguments are:
                     DIAG.error(
                         format!(
                             "{}:{}: invalid zero-length file name",
-                            bu_quote::diagnostic(file),
+                            bu_diag::input_name(file),
                             index + 1
                         ),
                         1,
@@ -523,7 +513,11 @@ Valid arguments are:
                     status = 1;
                 }
                 Ok(path) => paths.push(PathBuf::from(OsStr::from_bytes(&path))),
-                Err(e) => return DIAG.error(e, 1),
+                Err(e) => {
+                    let problem = bu_diag::file_error(&e);
+                    let name = bu_diag::input_name(file);
+                    return DIAG.error(format!("{name}: read error: {problem}"), 1);
+                }
             }
         }
     } else if paths.is_empty() {

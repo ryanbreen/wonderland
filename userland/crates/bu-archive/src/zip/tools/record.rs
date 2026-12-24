@@ -427,6 +427,10 @@ fn reserve_wide(size: u64) -> bool {
     size.saturating_add(size.div_ceil(65535) * 6) >= LIMIT
 }
 
+/// A shorter input is packed in memory. A single block plus lookahead is
+/// enough to choose store.
+const SHORT: u64 = 65536;
+
 /// How to pack one entry.
 struct Job<'a> {
     level: u8,
@@ -504,21 +508,21 @@ fn stream_entry(
     out: &mut dyn Write,
     mut job: Job<'_>,
 ) -> Result<(u64, bool)> {
-    // A single block plus lookahead suffices to choose store for short
-    // inputs and to emit their complete local headers without seeking.
-    let mut prefix = Vec::new();
-    input.by_ref().take(65536).read_to_end(&mut prefix)?;
+    // A short input gets its complete local header without seeking.
+    let room = size.unwrap_or(SHORT).min(SHORT) as usize + 64;
+    let mut prefix = Vec::with_capacity(room);
+    input.by_ref().take(SHORT).read_to_end(&mut prefix)?;
     let text = e.kind == FILE && job.judge(&prefix[..prefix.len().min(SAMPLE as usize)])?;
     let (ends, level) = (job.ends, job.level);
     let attr = u16::from(e.method == 8 && text);
-    if prefix.len() < 65536 {
-        let mut packed = Vec::new();
-        let plain;
-        (plain, prefix) = {
+    if (prefix.len() as u64) < SHORT {
+        let mut packed = Vec::with_capacity(prefix.len() + 64);
+        if ends.is_some() {
             let mut data = Vec::new();
             converted(prefix.as_slice(), ends).read_to_end(&mut data)?;
-            (data.len() as u64, data)
-        };
+            prefix = data;
+        }
+        let plain = prefix.len() as u64;
         payload(e, prefix.as_slice(), &mut packed, level, job.dots())?;
         if e.compressed >= plain {
             store(e);
@@ -534,10 +538,10 @@ fn stream_entry(
             Sealed::new(&mut sealed, password, e.check())?.write_all(&packed)?;
             (packed, e.compressed) = (sealed, e.compressed + HEADER);
         }
-        let local = header(e, false, None, job.local)?;
-        out.write_all(&local)?;
-        out.write_all(&packed)?;
-        let mut len = local.len() as u64 + e.compressed;
+        let mut record = header(e, false, None, job.local)?;
+        record.append(&mut packed);
+        out.write_all(&record)?;
+        let mut len = record.len() as u64;
         if job.password.is_some() {
             len += descriptor(e, false, out)?;
         }
@@ -757,9 +761,16 @@ impl Item {
         match &self.input {
             Input::File(_) => {
                 let input = file.ok_or_else(|| bad("missing input file"))?;
-                let meta = input.metadata()?;
+                let meta = match self.read.take() {
+                    Some(meta) => meta,
+                    None => input.metadata()?,
+                };
+                let meta = self.read.insert(meta);
                 match out {
-                    Output::File(f) if meta.is_file() && password.is_none() => {
+                    // A short file is packed in memory and written once.
+                    Output::File(f)
+                        if meta.is_file() && meta.len() >= SHORT && password.is_none() =>
+                    {
                         file_entry(e, input, f, job)
                     }
                     _ => {

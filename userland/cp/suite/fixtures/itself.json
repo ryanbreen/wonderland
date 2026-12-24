@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {"kind": "file", "path": "config", "mode": "0644", "text": "config\n", "mtime": 1000000000},
+    {"kind": "symlink", "path": "config~", "target": "victim"},
+    {"kind": "file", "path": "victim", "mode": "0644", "text": "victim\n", "mtime": 1000000000},
+    {"kind": "file", "path": "script", "mode": "0755", "text": "script\n", "mtime": 1000000000},
+    {"kind": "directory", "path": "src", "mode": "0755"},
+    {"kind": "file", "path": "src/data", "mode": "0644", "text": "data\n", "mtime": 1000000000},
+    {"kind": "directory", "path": "src/new", "mode": "0755"},
+    {"kind": "directory", "path": "out", "mode": "0755"}
+  ]
+}
