@@ -3788,6 +3788,7 @@ dependencies = [
 name = "hexdump"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-opt",
