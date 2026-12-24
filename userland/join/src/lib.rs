@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
-use bu_opt::{Arg, Spec};
+use bu_opt::{Arg, OptionValue, Spec};
 use std::{
+    ffi::{OsStr, OsString},
     io::{self, Write},
     process::ExitCode,
 };
@@ -17,15 +18,15 @@ Join sorted records with equal keys. The first field is the default key.
   --help  Show usage    --version  Show release
 "#;
 const OPTIONS: &[Spec] = &[
-    Spec::new("first", Some('1'), Arg::Required),
-    Spec::new("second", Some('2'), Arg::Required),
-    Spec::new("also", Some('a'), Arg::Required),
-    Spec::new("empty", Some('e'), Arg::Required),
+    Spec::short_value("first", '1'),
+    Spec::short_value("second", '2'),
+    Spec::short_value("also", 'a'),
+    Spec::short_value("empty", 'e'),
     Spec::new("ignore-case", Some('i'), Arg::Flag),
-    Spec::new("field", Some('j'), Arg::Required),
-    Spec::new("output", Some('o'), Arg::Required),
-    Spec::new("separator", Some('t'), Arg::Required),
-    Spec::new("only", Some('v'), Arg::Required),
+    Spec::short_value("field", 'j'),
+    Spec::short_value("output", 'o'),
+    Spec::short_value("separator", 't'),
+    Spec::short_value("only", 'v'),
     Spec::new("header", None, Arg::Flag),
     Spec::new("check-order", None, Arg::Flag),
     Spec::new("nocheck-order", None, Arg::Flag),
@@ -39,8 +40,90 @@ use std::{
     cmp::Ordering,
     io::{BufRead, BufReader},
 };
+/// The index of a field or a file, which count from one.
 fn index(s: &str) -> Option<usize> {
-    s.parse::<usize>().ok()?.checked_sub(1)
+    let digits = s.trim_ascii_start();
+    let digits = digits.strip_prefix('+').unwrap_or(digits);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    // No record has a field at the end of the numbers, so a greater one is as good.
+    digits.parse().unwrap_or(usize::MAX).checked_sub(1)
+}
+/// The fields that -o names, where none stands for the key.
+fn list(s: &str) -> Result<Vec<Option<(usize, usize)>>, String> {
+    // One separator can end the list.
+    let s = s
+        .strip_suffix([',', ' ', '\t'])
+        .filter(|s| !s.is_empty())
+        .unwrap_or(s);
+    let field = |field: &str| match field.as_bytes().first() {
+        Some(b'0') if field == "0" => Ok(None),
+        Some(side @ (b'1' | b'2')) if field.as_bytes().get(1) == Some(&b'.') => index(&field[2..])
+            .map(|k| Some((usize::from(side - b'1'), k)))
+            .ok_or_else(|| format!("invalid field number: ‘{}’", &field[2..])),
+        Some(b'0'..=b'2') => Err(format!("invalid field specifier: ‘{field}’")),
+        _ => Err(format!("invalid file number in field spec: ‘{field}’")),
+    };
+    s.split([',', ' ', '\t']).map(field).collect()
+}
+/// Read operands that belong to an option, as in `-j1 2` and `-o 1.1 2.2`, which are the
+/// forms that join had before POSIX. An operand is one of them only when there are more
+/// operands than files, and the first ones that can be are taken.
+fn old_forms<'a>(args: &'a [OsString], parsed: &mut bu_opt::Parsed<'a>) {
+    let place = |word: &OsStr| {
+        let start = word.as_encoded_bytes().as_ptr();
+        args.iter()
+            .position(|a| a.as_encoded_bytes().as_ptr_range().contains(&start))
+    };
+    let at = |o: &OptionValue| o.value.and_then(place);
+    // Each operand, where it is, and the option it can belong to.
+    let mut files: Vec<(&OsStr, usize, &str)> = Vec::new();
+    let mut last = None;
+    for word in std::mem::take(&mut parsed.operands) {
+        let here = place(word).unwrap_or(usize::MAX);
+        let owner = match (last, here.checked_sub(1)) {
+            // Several lists can follow one -o.
+            (Some((i, "list")), Some(before)) if i == before => "list",
+            (_, Some(before)) => parsed
+                .options
+                .iter()
+                .find(|&o| at(o) == Some(before))
+                .map_or("", |o| match o.name {
+                    "output" if o.value.is_some_and(|v| v != "auto") => "list",
+                    "field" if args[before] == "-j1" => "first",
+                    "field" if args[before] == "-j2" => "second",
+                    _ => "",
+                }),
+            _ => "",
+        };
+        last = Some((here, owner));
+        files.push((word, here, owner));
+        if files.len() < 3 {
+            continue;
+        }
+        if let Some(i) = files[..2].iter().position(|(_, _, owner)| *owner != "") {
+            let (value, place, name) = files.remove(i);
+            if name != "list" {
+                // The digit was a part of the option's name, not its value.
+                parsed.options.retain(|o| at(o) != Some(place - 1));
+            }
+            let next = parsed.options.iter().position(|o| at(o) > Some(here));
+            let value = Some(value);
+            parsed.options.insert(
+                next.unwrap_or(parsed.options.len()),
+                OptionValue { name, value },
+            );
+        }
+    }
+    parsed.operands = files.into_iter().map(|(word, ..)| word).collect();
+    // Without an operand they are -j with a field, and count after all other options.
+    for word in ["-j1", "-j2"] {
+        let is_old =
+            |o: &mut OptionValue| o.name == "field" && at(o).is_some_and(|i| args[i] == word);
+        let old: Vec<_> = parsed.options.extract_if(.., is_old).collect();
+        parsed.options.extend(old);
+    }
 }
 /// The bytes that are read or written at a time.
 const BLOCK: usize = 1 << 16;
@@ -302,19 +385,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     let mut parsed = parsed;
-    if parsed.options.iter().any(|o| o.name == "output") {
-        while parsed.operands.len() > 2
-            && parsed.operands[0]
-                .to_str()
-                .is_some_and(|s| s == "0" || s.starts_with("1.") || s.starts_with("2."))
-        {
-            let value = Some(parsed.operands.remove(0));
-            parsed.options.push(bu_opt::OptionValue {
-                name: "output",
-                value,
-            });
-        }
-    }
+    old_forms(&args, &mut parsed);
     let [left, right] = parsed.operands.as_slice() else {
         return diag.usage(
             match parsed.operands.as_slice() {
@@ -338,6 +409,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let (mut paired, mut header, mut insensitive, mut term, mut check) =
         (true, false, false, b'\n', None);
     let mut cfg = Output::default();
+    let mut empty = None;
     for o in parsed.options {
         let value = o.value.unwrap_or_default();
         let rendered = bu_diag::option_value(value);
@@ -352,7 +424,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         continue;
                     }
                     if assigned[i] && keys[i] != k {
-                        return diag.error(format!("incompatible join fields {k}, {}", keys[i]), 1);
+                        return diag.error(format!("incompatible join fields {}, {k}", keys[i]), 1);
                     }
                     keys[i] = k;
                     assigned[i] = true;
@@ -360,38 +432,32 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             "also" | "only" => {
                 let Some(i) = index(s).filter(|&n| n < 2) else {
-                    return diag.error(
-                        format!("invalid file number in field spec: ‘{rendered}’"),
-                        1,
-                    );
+                    return diag.error(format!("invalid file number: ‘{rendered}’"), 1);
                 };
                 unmatched[i] = true;
                 paired &= o.name != "only"
             }
-            "empty" => cfg.empty = o.value.unwrap().as_encoded_bytes(),
-            "output" => {
+            "empty" => {
+                let text = o.value.unwrap_or_default().as_encoded_bytes();
+                if empty.is_some_and(|old| old != text) {
+                    return diag.error("conflicting empty-field replacement strings", 1);
+                }
+                empty = Some(text);
+                cfg.empty = text;
+            }
+            "output" | "list" => {
                 if value.to_str().is_none() {
                     return diag.error(
                         format!("invalid file number in field spec: ‘{rendered}’"),
                         1,
                     );
                 }
-                if s == "auto" {
+                if s == "auto" && o.name == "output" {
                     cfg.auto = true
                 } else {
-                    for field in s.split([',', ' ', '\t']).filter(|s| !s.is_empty()) {
-                        if field == "0" {
-                            cfg.fields.push(None);
-                            continue;
-                        }
-                        let Some((side, k)) = field
-                            .split_once('.')
-                            .and_then(|(a, b)| index(a).zip(index(b)))
-                            .filter(|&(i, _)| i < 2)
-                        else {
-                            return diag.error(format!("invalid field specifier: ‘{field}’"), 1);
-                        };
-                        cfg.fields.push(Some((side, k)))
+                    match list(s) {
+                        Ok(fields) => cfg.fields.extend(fields),
+                        Err(e) => return diag.error(e, 1),
                     }
                 }
             }

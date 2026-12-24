@@ -4,7 +4,8 @@ e2image \- save ext2 metadata or clone allocated blocks
 .SH SYNOPSIS
 .B e2image [\-B BYTES] [\-r [\-acnp]] IMAGE DEST
 .SH DESCRIPTION
-Read a classic ext2 filesystem. The default compact file contains the
+Read a classic ext2 filesystem. Those with a journal, extents, or any
+other feature of ext3 or ext4 are refused. The default compact file contains the
 superblock, group descriptors, inode tables, and allocation maps.
 Keep it private. Metadata may identify files or reveal their contents.
 Use \-B to verify the block size.

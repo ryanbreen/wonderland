@@ -18,6 +18,7 @@ use std::{
 };
 
 pub mod cli;
+pub mod logind;
 pub mod message;
 pub mod session;
 pub const LIVE: &str = "/run/utmp";
@@ -233,28 +234,103 @@ pub fn current(file: Option<&OsStr>) -> io::Result<Vec<Record>> {
     if let Some(path) = file {
         return read(&fs::read(path)?);
     }
-    #[cfg(any(target_os = "freebsd", target_os = "macos"))]
-    return Ok(bu_sys::utmpx::sessions()
-        .into_iter()
-        .map(|s| Record {
-            kind: s.kind,
-            seconds: s.seconds,
-            pid: s.pid,
-            user: s.user,
-            line: s.line,
-            host: s.host,
-            ..Default::default()
-        })
-        .collect());
-    #[cfg(not(any(target_os = "freebsd", target_os = "macos")))]
-    match fs::read(LIVE) {
-        Ok(b) => read(&b),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e),
+    Ok(Live::read()?.records())
+}
+
+/// The login records of the running system.
+#[derive(Default)]
+struct Live {
+    written: Vec<Record>,
+    /// logind's sessions, where they are the source.
+    sessions: Option<Vec<logind::Session>>,
+    boot: Option<Record>,
+}
+impl Live {
+    fn read() -> io::Result<Self> {
+        #[cfg(any(target_os = "freebsd", target_os = "macos"))]
+        return Ok(Self {
+            written: bu_sys::utmpx::sessions()
+                .into_iter()
+                .map(|s| Record {
+                    kind: s.kind,
+                    seconds: s.seconds,
+                    pid: s.pid,
+                    user: s.user,
+                    line: s.line,
+                    host: s.host,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Self::default()
+        });
+        #[cfg(not(any(target_os = "freebsd", target_os = "macos")))]
+        {
+            let written = match fs::read(LIVE) {
+                Ok(b) => read(&b)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+                Err(e) => return Err(e),
+            };
+            if cfg!(target_os = "linux") {
+                Ok(Self::choose(written, || logind::read(Path::new(logind::SESSIONS)), logind::boot))
+            } else {
+                Ok(Self { written, ..Self::default() })
+            }
+        }
+    }
+    /// Whoever keeps utmp(5) records the boot in it: init, or a systemd that was built
+    /// with utmp. Without that record, as on Debian 13, the kernel says when the system
+    /// booted, and logind says who is logged in, if it is there.
+    #[cfg_attr(any(target_os = "freebsd", target_os = "macos"), allow(dead_code))]
+    fn choose(
+        written: Vec<Record>,
+        sessions: impl FnOnce() -> Option<Vec<logind::Session>>,
+        boot: impl FnOnce() -> Option<Record>,
+    ) -> Self {
+        if written.iter().any(|r| r.kind == BOOT) {
+            return Self { written, ..Self::default() };
+        }
+        Self { written, sessions: sessions(), boot: boot() }
+    }
+    fn records(self) -> Vec<Record> {
+        let rows = match self.sessions {
+            Some(found) => found.iter().flat_map(logind::Session::records).collect(),
+            None => self.written,
+        };
+        self.boot.into_iter().chain(rows).collect()
+    }
+    fn logins(self) -> Logins {
+        let records: Vec<_> = self
+            .sessions
+            .iter()
+            .flatten()
+            .filter(|s| s.login())
+            .map(logind::Session::record)
+            .collect();
+        let all = self.sessions.iter().flatten().count();
+        if !records.is_empty() {
+            return Logins { records, registered: true, sessions: all };
+        }
+        let records: Vec<_> = self.written.into_iter().filter(Record::active).collect();
+        Logins { registered: false, sessions: all.max(records.len()), records }
     }
 }
-/// The database who and users list: the live one, or a named FILE read as the
-/// reference reads it in the pinned image. A missing FILE (absent-file), a
+
+/// The logins that w, uptime, and top count.
+pub struct Logins {
+    pub records: Vec<Record>,
+    /// The records are logind's. Their process is the one that registered the session,
+    /// which is not always on the terminal.
+    pub registered: bool,
+    /// Every session, those of login screens and service managers included, as agetty
+    /// counts them.
+    pub sessions: usize,
+}
+pub fn logins() -> io::Result<Logins> {
+    Ok(Live::read()?.logins())
+}
+/// The database who and users list: the live one, without the sessions of logind whose
+/// process is gone, or a named FILE read as the reference reads it in the pinned image.
+/// The name /var/run/utmp stands for the live database, whether or not that file exists. A missing FILE (absent-file), a
 /// directory (directory-file), and a FILE its caller cannot read
 /// (unreadable-file) list no sessions. A FILE is read as whole records, so a
 /// partial record at its end is dropped (partial-record) and a FILE shorter
@@ -262,9 +338,20 @@ pub fn current(file: Option<&OsStr>) -> io::Result<Vec<Record>> {
 /// reported with its name.
 pub fn listing(file: Option<&OsStr>) -> io::Result<Vec<Record>> {
     match file {
+        Some(path) if cfg!(target_os = "linux") && path == "/var/run/utmp" => current(None),
         Some(path) => named(path, fs::read(path)),
-        None => current(None),
+        None => {
+            let live = Live::read()?;
+            let registered = live.sessions.is_some();
+            let mut records = live.records();
+            records.retain(|r| !registered || r.pid <= 0 || !gone(r.pid));
+            Ok(records)
+        }
     }
+}
+fn gone(pid: i32) -> bool {
+    bu_sys::signal::kill(pid, 0)
+        .is_err_and(|e| e.raw_os_error() == Some(bu_sys::errno::ESRCH))
 }
 fn named(path: &OsStr, data: io::Result<Vec<u8>>) -> io::Result<Vec<Record>> {
     use io::ErrorKind::{IsADirectory, NotFound, PermissionDenied};
@@ -289,6 +376,28 @@ fn named(path: &OsStr, data: io::Result<Vec<u8>>) -> io::Result<Vec<Record>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Debian 13's w and uptime count what utmp(5) holds when logind lists no login, and
+    /// its who lists nothing then. A boot record says that somebody keeps utmp(5).
+    #[test]
+    fn utmp_is_the_source_where_somebody_keeps_it() {
+        let row = |kind, user: &[u8]| Record { kind, user: user.to_vec(), ..Default::default() };
+        let session = || {
+            Some(vec![logind::Session::parse(b"USER=zoe\nCLASS=user\nTTY=tty2\nREALTIME=5000001\n")])
+        };
+        let boot = || Some(row(BOOT, b"reboot"));
+        let names = |rows: Vec<Record>| rows.into_iter().map(|r| r.user).collect::<Vec<_>>();
+        let kept = || vec![row(BOOT, b"reboot"), row(USER, b"ann")];
+        assert_eq!(names(Live::choose(kept(), session, boot).records()), [b"reboot".as_slice(), b"ann"]);
+        assert!(!Live::choose(kept(), session, boot).logins().registered);
+        let stray = || vec![row(USER, b"ann")];
+        assert_eq!(names(Live::choose(stray(), session, boot).records()), [b"reboot".as_slice(), b"zoe"]);
+        let logins = Live::choose(stray(), session, boot).logins();
+        assert!(logins.registered && logins.records[0].seconds == 5 && logins.records[0].micros == 1);
+        assert_eq!(names(Live::choose(stray(), || Some(Vec::new()), boot).records()), [b"reboot"]);
+        assert_eq!(names(Live::choose(stray(), || Some(Vec::new()), boot).logins().records), [b"ann"]);
+        assert_eq!(names(Live::choose(stray(), || None, boot).records()), [b"reboot".as_slice(), b"ann"]);
+    }
 
     fn user(name: &[u8]) -> Vec<u8> {
         Record {

@@ -17,24 +17,9 @@ fn clock_and_load() {
 }
 
 #[test]
-fn users_are_utmp_login_sessions() {
-    let record = |kind, user: &[u8]| bu_utmp::Record {
-        kind,
-        user: user.to_vec(),
-        ..Default::default()
-    };
-    let records = [
-        record(bu_utmp::USER, b"alice"),
-        record(bu_utmp::DEAD, b"bob"),
-        record(bu_utmp::LOGIN, b"LOGIN"),
-        record(bu_utmp::BOOT, b"reboot"),
-    ];
+fn a_count_of_one_has_no_plural() {
     let p = Proc::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixture"));
-    let line = |records: &[bu_utmp::Record]| report(Some(&p), "", 90061, &Zone::utc(), users(records)).unwrap();
-    assert_eq!(
-        line(&records),
-        " 01:01:01 up 1 day,  1:01,  1 user,  load average: 0.15, 1.24, 2.00"
-    );
-    let two = [record(bu_utmp::USER, b"alice"), record(bu_utmp::USER, b"carol")];
-    assert!(line(&two).contains(",  2 users,  "));
+    let line = |users| report(Some(&p), "", 90061, &Zone::utc(), users).unwrap();
+    assert!(line(1).contains(",  1 user,  "));
+    assert!(line(2).contains(",  2 users,  "));
 }

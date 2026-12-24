@@ -32,6 +32,10 @@
     {"id": "csh-hash", "argv": ["--c", "-"], "source": "gnu"},
     {"id": "native-name", "argv": ["-b", {"hex": "61ff62e9"}], "source": "gnu", "env": {}, "fixture": "native-name"},
     {"id": "missing", "argv": ["-b", "absent"], "source": "gnu"},
-    {"id": "missing-bytes", "argv": ["-b", {"hex": "65ff78"}], "source": "gnu"}
+    {"id": "missing-bytes", "argv": ["-b", {"hex": "65ff78"}], "source": "gnu"},
+    {"id": "table", "argv": ["-b"], "env": {"TERM": "xterm", "COLORTERM": ""}, "source": "gnu"},
+    {"id": "table-other-terminal", "argv": ["-c"], "env": {"TERM": "vt102", "COLORTERM": ""}, "source": "gnu"},
+    {"id": "comment-and-equals", "argv": ["-b", "-"], "env": {"TERM": "xterm"}, "source": "gnu"},
+    {"id": "only-a-comment", "argv": ["-b", "-"], "env": {"TERM": "xterm"}, "source": "gnu"}
   ]
 }

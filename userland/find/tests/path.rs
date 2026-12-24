@@ -16,6 +16,7 @@ fn local_commands_need_an_absolute_path() {
         let output = Command::new(env!("CARGO_BIN_EXE_find"))
             .current_dir(&root)
             .env("PATH", path)
+            .env("LC_ALL", "C.UTF-8")
             .args([".", action, "/bin/echo", "ran", ";"])
             .output()
             .unwrap();

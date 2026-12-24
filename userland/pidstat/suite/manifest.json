@@ -48,6 +48,87 @@
         "-Z"
       ],
       "source": "manual"
+    },
+    {
+      "id": "heading",
+      "argv": [
+        "-h",
+        "-u",
+        "-p",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 120
+        },
+        {
+          "wait": "# Time        UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "threads",
+      "argv": [
+        "-t",
+        "-p",
+        "1",
+        "1",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 120
+        },
+        {
+          "wait": "UID      TGID       TID    %usr %system  %guest   %wait    %CPU   CPU  Command",
+          "row": 3,
+          "col": 15
+        },
+        {
+          "wait": "1         -",
+          "row": 4,
+          "col": 27
+        },
+        {
+          "wait": "|__",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "wait": "Average:",
+          "row": 6,
+          "col": 1
+        },
+        {
+          "wait": "-  ",
+          "row": 6,
+          "any_col": true
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

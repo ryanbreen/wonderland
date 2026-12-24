@@ -512,6 +512,7 @@ impl Troff<'_> {
     pub(crate) fn mdoc_macro(&mut self, name: &'static str, args: &[Text]) {
         if name == FIRST {
             if std::mem::take(&mut self.choosing) || self.mdoc.is_none() {
+                self.manual_fonts();
                 self.load_mdoc();
             }
             let date = words(args);
@@ -1111,9 +1112,12 @@ impl Troff<'_> {
             }
             "Ar" if own.is_empty() || word.is_some_and(closing) => {
                 line.word(&text("file\\ ..."), font);
-                self.spell(line, "", own);
+                self.spell(line, font, own);
             }
-            "Pa" | "Mt" if own.is_empty() => line.word(&text("~"), font),
+            "Pa" | "Mt" if own.is_empty() || word.is_some_and(closing) => {
+                line.word(&text("~"), font);
+                self.spell(line, font, own);
+            }
             "Nm" => {
                 let font = if doc.section == Section::Name {
                     ""
@@ -1124,7 +1128,9 @@ impl Troff<'_> {
                     if let Some(name) = doc.name.clone() {
                         line.word(&name, font);
                     }
-                } else if doc.name.is_none() && doc.section != Section::Synopsis {
+                    return self.spell(line, "", own);
+                }
+                if doc.name.is_none() && doc.section != Section::Synopsis {
                     doc.name = own.first().cloned();
                 }
                 self.spell(line, font, own);
@@ -1316,11 +1322,7 @@ impl Troff<'_> {
                 self.doc_tabs(5);
                 self.env.indent += 6 * HORIZONTAL;
                 let mut line = self.new_line();
-                if name == "Dl" {
-                    self.env.font = Font::BOLD;
-                    line.base = Font::BOLD.name();
-                }
-                self.walk(&mut line, None, args);
+                self.walk(&mut line, (name == "Dl").then_some("Dl"), args);
                 self.read_line(line, "Ed");
             }
             "Bl" => self.begin_list(args),

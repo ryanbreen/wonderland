@@ -545,6 +545,7 @@ impl Troff<'_> {
                 Tok::Node(Rc::new(Node::Motion(super::quantum(n, HORIZONTAL))))
             }
             'v' => {
+                self.origin = self.position_now();
                 let n = self.delimited_number('v')?;
                 Tok::Node(Rc::new(Node::Raise(-super::quantum(n, super::VERTICAL))))
             }
@@ -811,41 +812,31 @@ impl Troff<'_> {
         })
     }
 
-    /// `\D`: horizontal and vertical lines are all a terminal can draw.
+    /// `\D`: horizontal and vertical lines are all a terminal can draw. The other shapes
+    /// still move as far as they are wide.
     fn drawing(&mut self) -> Option<Node> {
+        let start = (self.position(), self.position_now());
         let command = self.delimited_text();
         let mut words = command.split_whitespace();
-        if words.next()? != "l" {
-            return None;
+        let shape = words.next()?;
+        let mut numbers = Vec::new();
+        for (word, down) in words.zip([false, true].into_iter().cycle()) {
+            let (scale, origin) = if down { ('v', start.1) } else { ('m', start.0) };
+            self.origin = origin;
+            let number = self.measure(word, scale);
+            self.origin = 0;
+            let unit = if down { super::VERTICAL } else { HORIZONTAL };
+            numbers.push(super::quantum(number?, unit));
         }
-        let across = self.measure(words.next()?, 'm')?;
-        let down = self.measure(words.next().unwrap_or("0"), 'v')?;
-        let (name, count) = match (across, down) {
-            (x, 0) if x > 0 => ("ru", x / HORIZONTAL),
-            (0, y) if y > 0 => ("br", y / super::VERTICAL),
-            _ => return None,
-        };
-        let glyph = match (name, self.special("br")?) {
-            ("br", glyph) => glyph,
-            (_, Node::Glyph(mut glyph)) => {
-                glyph.text = if self.settings.device == super::Device::Utf8 {
-                    "─".into()
-                } else {
-                    "-".into()
-                };
-                Node::Glyph(glyph)
+        let across = || numbers.iter().step_by(2).sum();
+        match (shape, numbers.as_slice()) {
+            ("l", &[across, ref down @ ..]) => {
+                Some(Node::Draw(across, down.first().copied().unwrap_or(0)))
             }
-            _ => return None,
-        };
-        if name == "ru" {
-            return Some(repeated(&glyph, across));
+            ("c" | "C" | "e" | "E", &[across, ..]) => Some(Node::Motion(across)),
+            ("a" | "~", _) => Some(Node::Motion(across())),
+            _ => None,
         }
-        let mut parts = Vec::new();
-        for _ in 0..count.min(COLUMNS) {
-            parts.push(Node::Raise(-super::VERTICAL));
-            parts.push(Node::Zero(vec![glyph.clone()]));
-        }
-        Some(Node::Group(parts))
     }
 
     /// `\X'tty: link URL'` starts a hyperlink and `\X'tty: link'` ends it.
@@ -855,16 +846,30 @@ impl Troff<'_> {
     }
 
     pub(crate) fn select_font(&mut self, name: &str) {
-        let font = match name {
+        // A translation is followed once, and leads to a name and not a number.
+        let used = self.font_names.get(name).map_or(name, String::as_str);
+        let translated = used != name;
+        let font = match used {
             "" | "P" => self.env.previous_font,
-            "R" | "1" | "CW" | "CR" | "TR" | "HR" => Font::ROMAN,
+            "R" => Font::ROMAN,
             // A heading is bold throughout.
-            "I" | "2" if self.in_heading() => Font::BOTH,
-            "I" | "2" | "CI" | "TI" | "HI" => Font::ITALIC,
-            "B" | "3" | "CB" | "TB" | "HB" => Font::BOLD,
-            "BI" | "4" | "CBI" | "TBI" | "HBI" => Font::BOTH,
+            "I" if !translated && self.in_heading() => Font::BOTH,
+            "I" => Font::ITALIC,
+            "B" => Font::BOLD,
+            "BI" => Font::BOTH,
+            "1" if !translated => Font::ROMAN,
+            "2" if !translated && self.in_heading() => Font::BOTH,
+            "2" if !translated => Font::ITALIC,
+            "3" if !translated => Font::BOLD,
+            "4" if !translated => Font::BOTH,
             _ => {
-                self.say(&format!("warning: cannot select font '{name}'"));
+                if name.bytes().all(|b| b.is_ascii_digit()) {
+                    self.say(&format!("warning: no font mounted at position {name}"));
+                } else {
+                    self.say(&format!("warning: cannot select font '{name}'"));
+                    // `\fP` that follows changes nothing.
+                    self.env.previous_font = self.env.font;
+                }
                 return;
             }
         };

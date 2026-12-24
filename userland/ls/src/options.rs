@@ -292,6 +292,9 @@ impl Options {
         let names = Style::NAMES.map(|(name, _)| [name]);
         let quoting = names.each_ref().map(|name| &name[..]);
         let mut explicit = false;
+        // Whether an option asked for the long format, which vdir has without one. Only
+        // then does -1 leave it.
+        let mut long = false;
         for opt in opts {
             let raw = opt.value.unwrap_or_default();
             let choices: bu_choice::Choices = match opt.name {
@@ -380,6 +383,7 @@ impl Options {
                 "no-group" => o.group = false,
                 "context" => o.context = true,
                 "-g" | "-o" | "-l" | "full-time" | "numeric-uid-gid" => {
+                    long = true;
                     o.format = Format::Long;
                     match opt.name {
                         "-g" => o.owner = false,
@@ -393,11 +397,12 @@ impl Options {
                 "-m" => o.format = Format::Comma,
                 "-x" => o.format = Format::Across,
                 "-1" => {
-                    if o.format != Format::Long {
+                    if o.format != Format::Long || !long {
                         o.format = Format::One
                     }
                 }
                 "format" => {
+                    long = v == "verbose";
                     o.format = match v {
                         "horizontal" => Format::Across,
                         "commas" => Format::Comma,
@@ -436,6 +441,7 @@ impl Options {
                 "show-control-chars" => o.mask = false,
                 "dired" => {
                     o.dired = true;
+                    long = true;
                     o.format = Format::Long;
                     o.hyperlink = false
                 }
@@ -483,7 +489,7 @@ impl Options {
                     o.quote = Style::Literal;
                     o.mask = false;
                     o.color = false;
-                    if o.format != Format::Long {
+                    if o.format != Format::Long || !long {
                         o.format = Format::One
                     }
                 }

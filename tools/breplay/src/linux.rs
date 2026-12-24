@@ -327,6 +327,7 @@ fn process_table(program: &str) -> bool {
             // CPU counters, and the activity collector's samples. sa1's
             // restart records the CPU count from /proc/stat.
             | "mpstat"
+            | "sar"
             | "sadc"
             | "sa1"
             // Open files, descriptors, and locks under each process.
