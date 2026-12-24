@@ -1,0 +1,24 @@
+*   Trying 127.0.0.1:49470...
+* Connected to 127.0.0.1 (127.0.0.1) port 49470
+< 220-mail.test
+< 220 ready
+> EHLO PLAIN.LOGIN
+< 250-mail.test
+< 250-AUTH PLAIN LOGIN
+< 250 HELP
+> AUTH LOGIN
+< 334 VXNlcm5hbWU6
+> YW5u
+< 334 UGFzc3dvcmQ6
+> cHc=
+< 235 Welcome
+> MAIL FROM:<ann@a.test>
+< 250 OK
+> RCPT TO:<bob@b.test>
+< 250 OK
+> DATA
+< 354 Go on
+} [55 bytes data]
+* upload completely sent off: 55 bytes
+< 250 Sent
+* Connection #0 to host 127.0.0.1 left intact
