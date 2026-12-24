@@ -1,0 +1,1 @@
+exec 7>log; BASH_XTRACEFD=7; set -x; echo a; x=1; set +x; exec 7>&-; echo b; cat log; PS4='+${LINENO}:'; BASH_XTRACEFD=1; set -x; echo c

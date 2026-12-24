@@ -1,329 +1,602 @@
 //! Owner, permissions, extended attributes, and times of a finished copy.
+//!
+//! The sources are POSIX.1-2024 (cp and mv) and runs of Debian 13's programs as
+//! black boxes, which take the steps in this order: times, owner, extended
+//! attributes, and permissions. Until the last step, a copy that keeps the mode
+//! or the owner is open to its owner alone, so nobody can use the permissions
+//! of the one file with the group of the other.
 use super::*;
-use bu_acl::{Acl, GROUP_OBJ, UNDEFINED};
+use bu_acl::{Acl, GROUP, GROUP_OBJ, OTHER, UNDEFINED, USER};
 use bu_sys::acl;
 use bu_xattr::native;
+use std::os::unix::ffi::OsStrExt;
+use target::Target;
 
-/// The names that nobody misses. For Linux they are the ones that xattr.conf(5)
-/// leaves out by default. The first four are permissions, which are copied with
-/// the mode. An asterisk ends a prefix. Elsewhere the same names could be a
-/// program's own.
-const SKIPPED: &[&str] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-    &[
-        "system.nfs4_acl",
-        "system.nfs4acl",
-        "system.posix_acl_access",
-        "system.posix_acl_default",
-        "trusted.SGI_ACL_DEFAULT",
-        "trusted.SGI_ACL_FILE",
-        "trusted.SGI_CAP_FILE",
-        "trusted.SGI_DMI_*",
-        "trusted.SGI_MAC_FILE",
-        "xfsroot.*",
-        "user.Beagle.*",
-        "security.evm",
-        "afs.*",
-        // The security context, which --preserve=context names.
-        "security.selinux",
-    ]
-} else if cfg!(target_os = "macos") {
-    // macOS keeps these itself.
-    &["com.apple.provenance", "com.apple.system.*"]
-} else {
-    &[]
-};
+const SET_ID: u32 = 0o6000;
+/// The permissions of the group and of others.
+const SHARED: u32 = 0o077;
 
-/// The names that a system may keep for itself. Any other attribute belongs to
-/// a user or a program. xattr(7) has the classes of Linux. macOS 27 refuses the
-/// first two of its names, and uses the third to let applications read a file.
-/// FreeBSD shows no attributes but those of users.
-const RESERVED: &[&str] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-    &["security.*", "system.*"]
-} else if cfg!(target_os = "macos") {
-    &[
-        "com.apple.rootless",
-        "com.apple.root.installed",
-        "com.apple.macl",
-    ]
-} else {
-    &[]
-};
-
-fn listed(list: &[&str], name: &[u8]) -> bool {
-    list.iter().any(|item| match item.strip_suffix('*') {
-        Some(prefix) => name.starts_with(prefix.as_bytes()),
-        None => name == item.as_bytes(),
-    })
+fn unsupported(error: &io::Error) -> bool {
+    // Std has no kind for ENOTSUP of macOS, which differs from EOPNOTSUPP.
+    #[cfg(target_os = "macos")]
+    if error.raw_os_error() == Some(bu_sys::errno::ENOTSUP) {
+        return true;
+    }
+    error.kind() == io::ErrorKind::Unsupported
 }
 
-/// Whether the system refused one of its own attributes, such as
-/// security.capability for a user other than root.
+/// Whether a refusal to copy the attribute is the system keeping one of its
+/// own, which does no harm to a move.
 fn reserved(name: &[u8], error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::PermissionDenied && listed(RESERVED, name)
-}
-
-/// The file system or the system has no such thing.
-fn unsupported(e: &io::Error) -> bool {
-    let codes: &[i32] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-        &[38, 95] // ENOSYS and EOPNOTSUPP, errno(3)
+    let own = if cfg!(target_os = "macos") {
+        // Found by setting them as an ordinary user.
+        name.starts_with(b"com.apple.system.")
+            || matches!(name, b"com.apple.rootless" | b"com.apple.macl")
     } else {
-        &[45, 102] // intro(2): ENOTSUP and, on macOS, EOPNOTSUPP
+        // The class of capabilities and security modules in xattr(7).
+        !cfg!(target_os = "freebsd") && name.starts_with(b"security.")
     };
-    e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|n| codes.contains(&n))
+    own && error.kind() == io::ErrorKind::PermissionDenied
 }
 
-/// Call `fill` with a larger buffer until the value fits.
-fn whole(mut fill: impl FnMut(&mut [u8]) -> io::Result<usize>) -> io::Result<Vec<u8>> {
-    const ERANGE: i32 = 34;
-    let mut buffer = vec![0; 4096];
+/// Whether an attribute stays behind on Linux whatever was asked. Found by
+/// copying files with some sixty names with Debian's cp, whose xattr.conf(5)
+/// was as installed. The lists of acl(5) go with the mode instead.
+fn left_out(name: &[u8]) -> bool {
+    let irix = |name: &[u8]| {
+        matches!(
+            name,
+            b"ACL_FILE" | b"ACL_DEFAULT" | b"CAP_FILE" | b"MAC_FILE"
+        )
+    };
+    cfg!(any(target_os = "linux", target_os = "breenix"))
+        && (matches!(name, acl::ACCESS | acl::DEFAULT | b"security.evm")
+            || name.starts_with(b"user.Beagle.")
+            || name.starts_with(b"trusted.SGI_DMI_")
+            || name.strip_prefix(b"trusted.SGI_").is_some_and(irix))
+}
+
+/// All that a call has to say, whatever its length. A short buffer is ERANGE,
+/// 34 on every host, or one of the two errors that bu-sys gives on FreeBSD.
+fn whole(read: impl Fn(&mut [u8]) -> io::Result<usize>) -> io::Result<Vec<u8>> {
+    let short = |e: &io::Error| {
+        let kinds = [io::ErrorKind::InvalidData, io::ErrorKind::WriteZero];
+        e.raw_os_error() == Some(34) || kinds.contains(&e.kind())
+    };
+    let mut buffer = vec![0; 1 << 10];
     loop {
-        match fill(&mut buffer) {
-            Ok(length) if length <= buffer.len() => {
+        match read(&mut buffer) {
+            Ok(length) => {
                 buffer.truncate(length);
                 return Ok(buffer);
             }
-            Err(e) if e.raw_os_error() != Some(ERANGE) || buffer.len() > 1 << 28 => return Err(e),
-            _ => buffer.resize(buffer.len() * 4, 0),
+            Err(e) if short(&e) && buffer.len() < 1 << 30 => buffer.resize(buffer.len() * 8, 0),
+            Err(e) => return Err(e),
         }
     }
 }
 
-/// An access or default ACL that says more than the mode does.
-fn extended(path: &Path, default: bool) -> io::Result<Option<Acl>> {
-    let value = match acl::get(path, default, true) {
-        Err(e) if unsupported(&e) => None,
-        Err(e) => {
-            let name = bu_quote::diagnostic(path);
-            return Err(failed(e, || format!("cannot get permissions of {name}")));
+/// The list of a file, or the default list of a directory. A file system that
+/// keeps no lists has none.
+fn list(path: &Path, default: bool) -> io::Result<Option<Acl>> {
+    decode(acl::get(path, default, true))
+}
+pub(super) fn decode(value: io::Result<Option<Vec<u8>>>) -> io::Result<Option<Acl>> {
+    match value {
+        Ok(Some(value)) => {
+            let list = Acl::decode(&value).filter(|list| list.check().is_ok());
+            list.ok_or(io::ErrorKind::InvalidData.into()).map(Some)
         }
-        Ok(value) => value,
-    };
-    let acl = value.as_deref().and_then(Acl::decode);
-    Ok(acl.filter(|acl| default || !acl.is_minimal()))
+        Err(e) if !unsupported(&e) => Err(e),
+        _ => Ok(None),
+    }
+}
+
+/// What the file's group gets, and what others get.
+fn shared(list: &Acl) -> (u16, u16) {
+    let entry = |tag| list.get(tag, UNDEFINED).map_or(0, |entry| entry.perm);
+    (entry(GROUP_OBJ) & list.mask().unwrap_or(7), entry(OTHER))
+}
+
+/// The copy has another group than its source. That group was among the others
+/// before, and the group of the source is among them now. Someone in the new
+/// group can be in one that the list names too, and has the permissions of both
+/// (acl(5)), so the new group gets no more than any of those.
+fn part(list: &mut Acl) {
+    let (group, other) = shared(list);
+    let both = group & other;
+    let mask = list.mask().unwrap_or(7);
+    let named = list.0.iter().filter(|entry| entry.tag == GROUP);
+    let least = named.fold(both, |least, entry| least & entry.perm & mask);
+    list.put(GROUP_OBJ, UNDEFINED, least);
+    list.put(OTHER, UNDEFINED, both);
+}
+
+/// The permissions of the group and of others where the list is lost. Those
+/// whom it names are in the group or among the others then, and get no more
+/// than it gave them.
+fn without(list: &Acl) -> u32 {
+    let (mut group, mut other) = shared(list);
+    let mask = list.mask().unwrap_or(7);
+    for entry in &list.0 {
+        if entry.tag == USER {
+            group &= entry.perm & mask;
+        }
+        if matches!(entry.tag, USER | GROUP) {
+            other &= entry.perm & mask;
+        }
+    }
+    u32::from(group << 3 | other)
+}
+
+/// Take away a list of macOS.
+fn unlist(_to: &Target) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    _to.copy_extended(None)?;
+    Ok(())
 }
 
 impl Engine {
-    pub(super) fn attributes(&self, src: &Path, dst: &Path, m: &Metadata) -> io::Result<()> {
-        let p = self.options.preserve;
-        let (owner, group, mut mode) = match self.options.operation {
-            Operation::Install { mode, owner, group } => (owner, group, Some(mode)),
-            _ => (
-                p.ownership.then(|| m.uid()),
-                p.ownership.then(|| m.gid()),
-                p.mode.then(|| m.mode() & 0o7777),
-            ),
-        };
-        if owner.is_some() || group.is_some() {
-            let change = if m.is_symlink() {
-                unix::lchown(dst, owner, group)
-            } else {
-                unix::chown(dst, owner, group)
-            };
-            if let Err(e) = change {
-                if matches!(self.options.operation, Operation::Install { .. }) {
-                    return Err(io::Error::new(e.kind(), OwnershipError(e)));
-                }
-                // Only implicit preservation can tolerate unprivileged EPERM.
-                if e.raw_os_error() != Some(bu_sys::errno::EPERM) || bu_sys::user_ids().1 == 0 {
-                    let name = self.shown(dst);
-                    return Err(failed(e, || {
-                        format!("failed to preserve ownership for {name}")
-                    }));
-                }
-                mode = mode.map(|bits| bits & !0o6000);
-            }
+    /// The mode that open(2) or mkdir(2) gives a new file at PATH when asked for
+    /// BITS: less the umask, or what the default list of the directory allows.
+    pub(super) fn allowed(&self, path: &Path, bits: u32) -> u32 {
+        match list(tree::parent(path), true) {
+            Ok(Some(list)) => bits & (list.mode_bits() | !0o777),
+            _ => bits & !self.umask,
         }
-        // Changing the owner clears the capabilities among the attributes, so
-        // these come after it. They come before a mode that forbids writing.
-        let mut result = match p.xattr {
-            Xattr::No => Ok(()),
-            level => self.extended_attributes(src, dst, m, level),
-        };
-        // Changing ownership can clear set-ID bits.
-        if let Some(bits) = mode.filter(|_| !m.is_symlink()) {
-            let set = self.permissions(src, dst, m, bits);
-            result = result.and(set);
-        }
-        if p.timestamps {
-            bu_sys::set_file_times(
-                dst,
-                (m.atime(), m.atime_nsec()),
-                (m.mtime(), m.mtime_nsec()),
-                m.is_symlink(),
-            )
-            .map_err(|e| failed(e, || format!("preserving times for {}", self.shown(dst))))?;
-        }
-        // A list of macOS can forbid all of the changes above, so it is last.
-        #[cfg(target_os = "macos")]
-        if mode.is_some()
-            && !m.is_symlink()
-            && !matches!(self.options.operation, Operation::Install { .. })
-        {
-            if let Err(e) = acl::copy_extended(src, dst) {
-                result = result.and(self.without_list(e, dst));
-            }
-        }
-        result
     }
 
-    /// A move to a file system without ACLs, or with ones of another kind, says
-    /// so and goes on. Any other error keeps the source, which has the only copy.
-    fn without_list(&self, e: io::Error, dst: &Path) -> io::Result<()> {
-        let kept = unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput;
-        let name = bu_quote::locale(self.name(dst));
-        let problem = failed(e, || format!("preserving permissions for {name}"));
-        if self.stage.is_some() && kept {
-            self.warn(&problem);
+    /// Whether a new file stays closed to all but its owner until it is
+    /// finished, because the permissions and the group belong together.
+    pub(super) fn closed(&self) -> bool {
+        let keep = self.options.preserve;
+        keep.mode || keep.ownership || matches!(self.options.operation, Operation::Install { .. })
+    }
+
+    /// Close an old destination that gets the source's permissions, before
+    /// anything of the source is in it. An owner other than us keeps the file
+    /// as it is, and the copy fails when the permissions are due.
+    pub(super) fn close(&self, to: &Target, old: &Metadata) {
+        let bits = if old.is_dir() { 0o700 } else { 0o600 };
+        if old.mode() & 0o7777 != bits {
+            let _ = to.chmod(bits);
+        }
+        let _ = unlist(to);
+    }
+
+    /// Take from an old directory the permissions that its source does not
+    /// give, before anything of the source is in it. One that is as open as
+    /// its source stays so, because people can be using it. `close` says what
+    /// happens to a directory of another owner.
+    pub(super) fn narrow(&self, src: &Path, dst: &Path, m: &Metadata, id: Id) -> io::Result<()> {
+        let keep = self.options.preserve;
+        if !keep.mode {
             return Ok(());
         }
-        Err(problem)
+        let to = match Target::again(dst, id) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+            result => result.map_err(|e| self.unreached(dst, e))?,
+        };
+        let now = to.metadata().map_err(|e| self.unreached(dst, e))?;
+        // Without the group's bits a list gives those whom it names nothing.
+        let mut left = match (list(src, false), to.list(false)) {
+            (Ok(theirs), Ok(ours)) if theirs == ours => m.mode() & SHARED,
+            (Ok(Some(theirs)), Ok(None)) => without(&theirs),
+            (Ok(Some(theirs)), Ok(Some(_))) => without(&theirs) & 0o007,
+            (Ok(None), Ok(Some(_))) => m.mode() & 0o007,
+            _ => 0,
+        };
+        if keep.ownership && now.gid() != m.gid() {
+            let both = left >> 3 & left;
+            left = both << 3 | both;
+        }
+        let unlike = {
+            #[cfg(target_os = "macos")]
+            let unlike = !to.same_extended(src).unwrap_or(false);
+            #[cfg(not(target_os = "macos"))]
+            let unlike = false;
+            unlike
+        };
+        if unlike {
+            left = 0;
+        }
+        let bits = now.mode() & 0o7777;
+        if bits & SHARED & !left != 0 {
+            let _ = to.chmod(bits & (left | !SHARED));
+        }
+        if unlike {
+            let _ = unlist(&to);
+        }
+        Ok(())
     }
 
-    /// The mode, and the ACL (acl(5)) that goes with it. The group bits of a
-    /// file that has an ACL are the ACL's mask, so where the ACL cannot go, the
-    /// group gets only what the ACL allowed it. The reference gives it the mask.
-    /// An ACL that the source lacks goes away too, whether the old destination
-    /// or its directory gave it. The reference leaves it, and with it the access
-    /// of those that it names.
-    fn permissions(&self, src: &Path, dst: &Path, m: &Metadata, bits: u32) -> io::Result<()> {
-        let name = || self.shown(dst);
+    /// The name leads to nothing that can get attributes.
+    pub(super) fn unreached(&self, dst: &Path, e: io::Error) -> io::Error {
+        failed(e, || format!("cannot access {}", self.shown(dst)))
+    }
+
+    /// Whether a new file loses the list that it gets from its directory,
+    /// because its own is to come. Nobody else reaches what is staged, and there
+    /// a directory's refusal of attributes has to count.
+    fn relists(&self) -> bool {
         let install = matches!(self.options.operation, Operation::Install { .. });
-        let action = if install { "setting" } else { "preserving" };
-        let mut bits = bits;
-        let mut refused = None;
-        // Only a directory has a default ACL.
-        for default in [false, true].into_iter().take(1 + usize::from(m.is_dir())) {
-            // What a directory's default ACL gave an installed file goes away.
-            let acl = match install {
-                true => None,
-                false => extended(src, default)?,
-            };
-            if let Some(acl) = acl {
-                let Err(e) = acl::set(dst, default, true, &acl.encode()) else {
-                    continue;
-                };
-                if !default {
-                    let group = acl.get(GROUP_OBJ, UNDEFINED).map_or(0, |e| e.perm);
-                    bits &= !0o070 | u32::from(group & 7) << 3;
-                }
-                refused.get_or_insert(e);
-            }
-            match acl::remove(dst, default, true) {
-                Err(e) if !unsupported(&e) => {
-                    return Err(failed(e, || format!("{action} permissions for {}", name())))
-                }
-                _ => (),
-            }
+        self.stage.is_none() && (self.options.preserve.mode || install)
+    }
+    pub(super) fn unlisted(&self, to: &Target) {
+        if self.relists() {
+            let _ = unlist(to);
         }
-        fs::set_permissions(dst, fs::Permissions::from_mode(bits))
-            .map_err(|e| failed(e, || format!("{action} permissions for {}", name())))?;
-        refused.map_or(Ok(()), |e| self.without_list(e, dst))
     }
 
-    fn warn(&self, problem: &io::Error) {
+    /// Give a directory that was just made all of its owner's permissions, and
+    /// no list of macOS while its own is to come. Return what it was made with.
+    pub(super) fn accessible(&self, path: &Path) -> io::Result<Metadata> {
+        let made = fs::symlink_metadata(path)?;
+        let owned = made.mode() & 0o700 == 0o700;
+        if made.is_dir() && owned && !(cfg!(target_os = "macos") && self.relists()) {
+            return Ok(made);
+        }
+        let to = Target::directory(path)?;
+        self.unlisted(&to);
+        let made = to.metadata()?;
+        if !owned {
+            to.chmod(made.mode() & 0o7777 | 0o700)?;
+        }
+        Ok(made)
+    }
+
+    /// Make the private directory for a move to `dst`. On macOS it gets a list
+    /// from the directory above it, which can let others in whatever the mode
+    /// is. What that list denies stays, because a refusal of attributes has to
+    /// count there.
+    pub(super) fn private(&self, stage: &Path) -> io::Result<()> {
+        fs::DirBuilder::new().mode(0o700).create(stage)?;
+        #[cfg(target_os = "macos")]
+        if let Err(e) = Target::directory(stage).and_then(|to| to.deny_extended()) {
+            let _ = fs::remove_dir(stage);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn warn(&self, error: &io::Error) {
         if let Some(warn) = self.options.warn {
-            warn(&problem.to_string());
+            warn(message(error).unwrap_or_default());
         }
     }
 
-    fn extended_attributes(
+    /// Leave a copy that cannot be finished to its owner alone, and without
+    /// the set-ID bits of an old destination.
+    fn unfinished(&self, to: &Target, m: &Metadata, error: io::Error) -> io::Error {
+        if !m.is_symlink() {
+            let bits = match self.options.preserve.mode {
+                true => m.mode() & 0o700,
+                false => to.mode().unwrap_or(0) & !SET_ID,
+            };
+            if to.mode().is_ok_and(|now| now != bits) {
+                let _ = to.chmod(bits);
+            }
+        }
+        error
+    }
+
+    /// Whether `finish` changes nothing.
+    pub(super) fn finished(&self, made: Option<u32>) -> bool {
+        let keep = self.options.preserve;
+        let install = matches!(self.options.operation, Operation::Install { .. });
+        let kept = keep.mode || keep.ownership || keep.timestamps || keep.xattr != Xattr::No;
+        !install && !kept && made.is_none()
+    }
+
+    /// Finish the directory that had the name `dst` and `id` before.
+    pub(super) fn leave(
         &self,
         src: &Path,
         dst: &Path,
         m: &Metadata,
-        level: Xattr,
+        made: Option<u32>,
+        id: Id,
     ) -> io::Result<()> {
-        // FreeBSD reaches attributes through an open file, and opening a FIFO
-        // or a device to read has effects of its own.
-        if cfg!(target_os = "freebsd") && !m.is_file() && !m.is_dir() {
+        if self.finished(made) {
             return Ok(());
         }
-        let link = m.is_symlink();
-        let from = || bu_quote::diagnostic(src);
-        let mut problems = Vec::new();
-        // The source of a move has the only copy, so it stays when an attribute
-        // is lost. The reference removes it.
-        let mut lost = false;
+        let to = Target::again(dst, id).map_err(|e| self.unreached(dst, e))?;
+        self.finish(src, &to, m, made)
+    }
+
+    /// Finish a destination. `made` is the mode of a new one that does not get
+    /// the source's.
+    pub(super) fn finish(
+        &self,
+        src: &Path,
+        to: &Target,
+        m: &Metadata,
+        made: Option<u32>,
+    ) -> io::Result<()> {
+        let keep = self.options.preserve;
+        let install = matches!(self.options.operation, Operation::Install { .. });
+        if keep.timestamps {
+            let accessed = (m.atime(), m.atime_nsec());
+            let modified = (m.mtime(), m.mtime_nsec());
+            if let Err(e) = to.set_times(accessed, modified) {
+                let e = failed(e, || {
+                    format!("preserving times for {}", self.shown(to.path))
+                });
+                if !install && self.stage.is_none() {
+                    return Err(self.unfinished(to, m, e));
+                }
+                self.warn(&e);
+            }
+        }
+        if let Operation::Install { mode, owner, group } = self.options.operation {
+            if owner.is_some() || group.is_some() {
+                to.chown(owner, group)
+                    .map_err(|e| io::Error::new(e.kind(), OwnershipError(e)))?;
+            }
+            return self.permissions(src, to, m, mode, false);
+        }
+        let owned = !keep.ownership || self.owner(to, m)?;
+        let copied = self.extended(src, to, m);
+        if m.is_symlink() || self.stage.is_some() && copied.is_err() {
+            return copied;
+        }
+        // POSIX clears the set-ID bits when the owner or the group is another.
+        // The sticky bit means something on a directory alone, where the copy
+        // would be open to more people without it.
+        let limit = match (owned, m.is_dir()) {
+            (true, _) => 0o7777,
+            (false, true) => 0o1777,
+            (false, false) => 0o777,
+        };
+        if keep.mode {
+            self.permissions(src, to, m, m.mode() & limit, !owned)?;
+        } else if keep.ownership || made.is_some() {
+            let refused = |e| self.refused(to, e);
+            let now = to.metadata().map_err(refused)?;
+            let mut bits = made.unwrap_or(now.mode() & 0o7777) & limit;
+            if !owned && made.is_some() && now.gid() != m.gid() {
+                let mut list = Acl::from_mode(bits);
+                part(&mut list);
+                bits = bits & !SHARED | list.mode_bits() & SHARED;
+            }
+            if bits != now.mode() & 0o7777 {
+                to.chmod(bits).map_err(refused)?;
+            }
+        }
+        copied
+    }
+
+    /// Give a destination the owner and the group of its source, or say that
+    /// it has another one now. Only root expects to be able to.
+    fn owner(&self, to: &Target, m: &Metadata) -> io::Result<bool> {
+        if self.options.preserve.mode && !m.is_symlink() {
+            let now = to.metadata().map_err(|e| self.refused(to, e))?;
+            let moves = (now.uid(), now.gid()) != (m.uid(), m.gid());
+            // An attribute needs write permission too.
+            if moves && now.mode() & (SET_ID | SHARED) != 0 || now.mode() & 0o200 == 0 {
+                self.close(to, &now);
+            }
+        }
+        let Err(e) = to.chown(Some(m.uid()), Some(m.gid())) else {
+            return Ok(true);
+        };
+        // A user can give a file to the other groups that they are in.
+        let _ = to.chown(None, Some(m.gid()));
+        let denied = [io::ErrorKind::PermissionDenied, io::ErrorKind::InvalidInput];
+        if denied.contains(&e.kind()) && bu_sys::user_ids().1 != 0 {
+            return Ok(false);
+        }
+        let name = self.shown(to.path);
+        let e = failed(e, || format!("failed to preserve ownership for {name}"));
+        if self.stage.is_none() {
+            return Err(self.unfinished(to, m, e));
+        }
+        self.warn(&e);
+        Ok(false)
+    }
+
+    /// Copy the extended attributes. `Preserve::xattr` and the kind of copy say
+    /// which failure counts, and the others do not stop the rest.
+    fn extended(&self, src: &Path, target: &Target, m: &Metadata) -> io::Result<()> {
+        let level = self.options.preserve.xattr;
+        // FreeBSD reaches them through an open file, and a FIFO would block.
+        let opens = m.is_file() || m.is_dir() || !cfg!(target_os = "freebsd");
+        if level == Xattr::No || !opens {
+            return Ok(());
+        }
+        let (moving, link) = (self.stage.is_some(), m.is_symlink());
+        let mut errors: Vec<io::Error> = Vec::new();
+        let mut problem = |name: &[u8], e: io::Error, what: String| {
+            let e = failed(e, || what);
+            if level == Xattr::Require || moving && !reserved(name, &e) {
+                errors.push(e);
+            } else if level == Xattr::Report {
+                self.warn(&e);
+            }
+        };
+        let (from, to) = (bu_quote::diagnostic(src), self.shown(target.path));
         let names = match whole(|buffer| native::list(src, link, buffer)) {
             Ok(names) => names,
             Err(e) if unsupported(&e) => return Ok(()),
+            // listxattr(2) of macOS: a FIFO, a socket, or a device has none.
+            Err(e)
+                if cfg!(target_os = "macos")
+                    && e.kind() == io::ErrorKind::PermissionDenied
+                    && !(m.is_file() || m.is_dir() || link) =>
+            {
+                return Ok(())
+            }
             Err(e) => {
-                lost = true;
-                problems.push(failed(e, || format!("listing attributes of {}", from())));
+                problem(b"", e, format!("listing attributes of {from}"));
                 Vec::new()
             }
         };
-        let mut names = names
-            .split(|&b| b == 0)
-            .filter(|name| !name.is_empty() && !listed(SKIPPED, name))
-            .peekable();
-        // A user's attributes need a file that can be written.
-        let mut restore = None;
-        if names.peek().is_some() && !link {
-            let old = fs::metadata(dst)?.permissions();
-            if old.mode() & 0o200 == 0 {
-                let open = fs::Permissions::from_mode(old.mode() & 0o7777 | 0o200);
-                if fs::set_permissions(dst, open).is_ok() {
-                    restore = Some(old);
-                }
+        // Said once for all of them.
+        let mut lost = None;
+        for name in names.split(|&b| b == 0) {
+            if name.is_empty() || left_out(name) {
+                continue;
             }
-        }
-        let mut none = false;
-        for name in names {
-            let key = || bu_quote::diagnostic(Path::new(&*String::from_utf8_lossy(name)));
+            let shown = bu_quote::diagnostic(std::ffi::OsStr::from_bytes(name));
             let value = match whole(|buffer| native::get(src, link, name, buffer)) {
                 Ok(value) => value,
                 Err(e) => {
-                    let what = || format!("getting attribute {} of {}", key(), from());
-                    lost |= !reserved(name, &e);
-                    problems.push(failed(e, what));
+                    problem(name, e, format!("getting attribute {shown} of {from}"));
                     continue;
                 }
             };
-            match native::set(dst, link, name, &value) {
+            match target.set_attribute(name, &value) {
                 Ok(()) => (),
-                // It may have no attributes, or none of this kind. A move says
-                // so, for the source goes away; the reference says nothing.
+                Err(e) if unsupported(&e) => lost = Some(e),
+                Err(e) => problem(name, e, format!("setting attribute {shown} for {to}")),
+            }
+        }
+        if let Some(e) = lost {
+            if moving {
+                self.warn(&failed(e, || {
+                    format!("the extended attributes of {to} are lost")
+                }));
+            } else if level == Xattr::Require {
+                problem(b"", e, format!("setting attributes for {to}"));
+            }
+        }
+        let Some(first) = errors.first() else {
+            return Ok(());
+        };
+        let texts: Vec<_> = errors.iter().filter_map(message).collect();
+        Err(said(first.kind(), texts.join("\n")))
+    }
+
+    /// The permissions could not be changed.
+    fn refused(&self, to: &Target, e: io::Error) -> io::Error {
+        let what = match self.options.operation {
+            Operation::Install { .. } => "cannot change permissions of",
+            _ => "preserving permissions for",
+        };
+        failed(e, || format!("{what} {}", self.shown(to.path)))
+    }
+
+    /// Give a destination the mode `bits` and the access control lists of its
+    /// source, or none for install. `parted` is whether the owner or the group
+    /// could not be given.
+    fn permissions(
+        &self,
+        src: &Path,
+        to: &Target,
+        m: &Metadata,
+        bits: u32,
+        parted: bool,
+    ) -> io::Result<()> {
+        let result = self.lists(src, to, m, bits, parted);
+        let (bits, lost) = result.map_err(|e| self.unfinished(to, m, self.refused(to, e)))?;
+        let done = to.chmod(bits).and(lost.map_or(Ok(()), Err));
+        match done.map_err(|e| self.refused(to, e)) {
+            Err(e) if self.stage.is_some() => self.warn(&e),
+            result => return result,
+        }
+        Ok(())
+    }
+
+    /// Copy the lists, or take them away from a destination whose source has
+    /// none. Return the mode that goes with them, and the error of a file system
+    /// that keeps none. Nobody gets more than the source gives them in between.
+    fn lists(
+        &self,
+        src: &Path,
+        to: &Target,
+        m: &Metadata,
+        bits: u32,
+        parted: bool,
+    ) -> io::Result<(u32, Option<io::Error>)> {
+        let install = matches!(self.options.operation, Operation::Install { .. });
+        let mut lost = None;
+        if m.is_dir() {
+            if let Some(list) = list(src, true)? {
+                match to.set_list(true, &list) {
+                    Err(e) if unsupported(&e) => lost = Some(e),
+                    result => result?,
+                }
+            } else if to.list(true)?.is_some() {
+                to.remove_list(true)?;
+            }
+        }
+        let kept = if install { None } else { list(src, false)? };
+        let mut wanted = kept.unwrap_or_else(|| Acl::from_mode(bits));
+        if parted && to.metadata()?.gid() != m.gid() {
+            part(&mut wanted);
+        }
+        let mut open = wanted.mode_bits() & SHARED;
+        let mut set = false;
+        if !wanted.is_minimal() {
+            match to.set_list(false, &wanted) {
                 Err(e) if unsupported(&e) => {
-                    let said = level == Xattr::Require || self.stage.is_some();
-                    if said && !std::mem::replace(&mut none, true) {
-                        let what = || format!("setting attributes for {}", self.shown(dst));
-                        problems.push(failed(e, what));
-                    }
+                    open = without(&wanted);
+                    lost = Some(e);
                 }
-                Err(e) => {
-                    lost |= !reserved(name, &e);
-                    // The reference names the attribute twice, and not the file.
-                    problems.push(failed(e, || {
-                        format!("setting attribute {0} for {0}", key())
-                    }));
+                result => {
+                    result?;
+                    set = true;
                 }
             }
         }
-        if let Some(old) = restore {
-            fs::set_permissions(dst, old).map_err(|e| {
-                failed(e, || format!("setting permissions for {}", self.shown(dst)))
-            })?;
-        }
-        let abandon = lost && self.stage.is_some();
-        match level {
-            _ if problems.is_empty() => Ok(()),
-            _ if abandon || level == Xattr::Require => {
-                let lines: Vec<_> = problems.iter().map(io::Error::to_string).collect();
-                Err(said(problems[0].kind(), lines.join("\n")))
+        if !set && to.list(false)?.is_some() {
+            // The bits of the group are the list's mask until it goes, and the
+            // group's own right after.
+            let now = to.mode()?;
+            if now & SHARED != 0 {
+                to.chmod(now & !SHARED)?;
             }
-            Xattr::Report => {
-                problems.iter().for_each(|problem| self.warn(problem));
-                Ok(())
-            }
-            _ => Ok(()),
+            to.remove_list(false)?;
         }
+        #[cfg(target_os = "macos")]
+        if install {
+            unlist(to)?;
+        } else {
+            match to.copy_extended(Some(src)) {
+                // What the list denied cannot be told from the mode.
+                Err(e) if unsupported(&e) => {
+                    open = 0;
+                    lost = Some(e);
+                }
+                result => result?,
+            }
+        }
+        Ok((bits & !SHARED | open, lost))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nobody gains from a lost group or a lost list: who was in the group is
+    /// among the others then, and so is, or may be, whom the list names.
+    #[test]
+    fn a_loss_gives_nobody_more() {
+        for (mode, parted) in [(0o640, 0), (0o664, 0o44), (0o604, 0), (0o775, 0o55)] {
+            let mut list = Acl::from_mode(mode);
+            part(&mut list);
+            assert_eq!(list.mode_bits() & SHARED, parted, "{mode:o}");
+        }
+        // Someone in the new group can be in the one that the list refuses.
+        let mut list = Acl::from_mode(0o644);
+        list.put(GROUP, 1000, 0);
+        list.put(bu_acl::MASK, UNDEFINED, 4);
+        part(&mut list);
+        assert_eq!(shared(&list), (0, 4));
+        for (mode, tag, perm, mask, left) in [
+            (0o640, USER, 7, 7, 0o40),
+            (0o664, USER, 7, 4, 0o44),
+            (0o644, USER, 0, 4, 0),
+            (0o666, USER, 4, 6, 0o44),
+            (0o664, GROUP, 0, 6, 0o60),
+        ] {
+            let mut list = Acl::from_mode(mode);
+            list.put(tag, 1000, perm);
+            list.put(bu_acl::MASK, UNDEFINED, mask);
+            assert_eq!(without(&list), left, "{mode:o} {perm}");
+        }
+    }
 
     /// A system refuses only its own attributes without harm to a move.
     #[test]

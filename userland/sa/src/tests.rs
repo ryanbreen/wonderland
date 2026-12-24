@@ -255,3 +255,17 @@ fn only_the_first_byte_after_the_name_is_the_fork_flag() {
     assert!(out.lines().nth(1).unwrap().ends_with("   cc"), "{out}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Each time in a file of macOS counts 1/64 second, so no sum may round them.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_sum_of_short_times_of_macos() {
+    let mut record = [0u8; bu_acct::APPLE_RECORD];
+    record[..2].copy_from_slice(b"ls");
+    record[10..12].copy_from_slice(&1u16.to_ne_bytes());
+    let mut sums = Sums::default();
+    for r in bu_acct::records(&record.repeat(64)).0 {
+        sums.add(&Sums::record(&r));
+    }
+    assert_eq!((sums.count, sums.cpu()), (64, 1.0));
+}

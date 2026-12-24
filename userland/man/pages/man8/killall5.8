@@ -10,3 +10,5 @@ zombies, and its own session. It visits one process at a time.
 .SH EXIT STATUS
 Return zero if a signal was delivered, two if none was delivered,
 and one for invalid arguments or a process table error.
+.SH HOSTS
+macOS and FreeBSD have no /proc, so killall5 signals nothing there and returns 1.

@@ -1,0 +1,2 @@
+read -x; echo $?; read -n; echo $?; read -n x; echo $?; read -t x; echo $?; read -u 9 v; echo $?; read 1a; echo $?; read -u x; echo $?
+readonly r=1; read r <<< a; echo $?; read -N x; read -a 1a; echo $?; read -d

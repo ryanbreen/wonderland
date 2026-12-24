@@ -1,0 +1,4 @@
+echo "$# $2 $-"
+read x
+this line is read
+echo "$x"

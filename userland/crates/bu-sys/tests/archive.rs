@@ -126,14 +126,9 @@ fn archive_entries() -> io::Result<()> {
     at("pipe").make_node(bu_sys::S_IFIFO | 0o600, 0)?;
     let mode = fs::symlink_metadata(root.join("pipe"))?.mode();
     assert_eq!(mode & 0o170700, bu_sys::S_IFIFO | 0o600);
+    // Linux has larger numbers than macOS, and none of them may be cut off.
     #[cfg(target_os = "macos")]
-    assert_eq!(
-        at("device")
-            .make_node(bu_sys::S_IFCHR | 0o600, 0)
-            .unwrap_err()
-            .to_string(),
-        "host does not support mknodat"
-    );
+    assert_eq!(at("device").make_node(bu_sys::S_IFCHR | 0o600, 1 << 32).unwrap_err().raw_os_error(), Some(22));
     Ok(())
 }
 

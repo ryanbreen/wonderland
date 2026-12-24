@@ -81,42 +81,42 @@ impl Write for Output {
     }
 }
 
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 use std::{
     io::BufRead,
     os::unix::ffi::OsStrExt,
     time::{Instant, SystemTime},
 };
 
-// Format UTF-8 spans independently. A malformed byte is a literal.
-
-fn stamp(out: &mut impl Write, zone: &Zone, t: Timestamp, format: &[u8]) -> io::Result<()> {
-    for chunk in format.utf8_chunks() {
-        let mut text = String::new();
-        let mut chars = chunk.valid().chars().peekable();
-        while let Some(c) = chars.next() {
-            text.push(c);
-            if c == '%' {
-                if chars.next_if_eq(&'%').is_some() {
-                    text.push('%')
-                } else if chars.next_if_eq(&'.').is_some() {
-                    if let Some(code) = chars.next_if(|c| matches!(c, 'S' | 'T' | 's')) {
-                        text.push(code);
-                        text.push_str(".%6N")
-                    } else {
-                        text.push('.')
-                    }
-                }
+fn stamp(
+    out: &mut impl Write,
+    zone: &Zone,
+    times: &Times,
+    t: Timestamp,
+    format: &[u8],
+) -> io::Result<()> {
+    // A point before these three asks for microseconds.
+    let mut plain = Vec::new();
+    let mut rest = format;
+    while let Some(at) = rest.iter().position(|&b| b == b'%') {
+        plain.extend(&rest[..at]);
+        let after = &rest[at + 1..];
+        rest = match after {
+            [b'.', code @ (b'S' | b'T' | b's'), after @ ..] => {
+                plain.extend([b'%', *code]);
+                plain.extend(format!(".{:06}", t.nanoseconds() / 1000).as_bytes());
+                after
             }
-        }
-        out.write_all(
-            zone.format(t, &text)
-                .map_err(|_| io::Error::other("invalid time format"))?
-                .as_bytes(),
-        )?;
-        out.write_all(chunk.invalid())?;
+            _ => {
+                let (conversion, after) = rest[at..].split_at(2.min(rest.len() - at));
+                plain.extend(conversion);
+                after
+            }
+        };
     }
-    Ok(())
+    plain.extend(rest);
+    let text = zone.strftime(t, &plain, times);
+    out.write_all(&text.map_err(|_| io::Error::other("invalid time format"))?)
 }
 
 fn run(p: Parsed) -> io::Result<u8> {
@@ -161,6 +161,7 @@ fn timestamp_lines(
         Zone::load(std::env::var_os("TZ").as_deref().and_then(|s| s.to_str()))
             .map_err(|_| io::Error::other("invalid time zone"))?
     };
+    let times = Times::current();
     let mut prior = epoch;
     let mut buf = Vec::new();
     while input.read_until(b'\n', &mut buf)? > 0 {
@@ -176,7 +177,7 @@ fn timestamp_lines(
         }
         let t = Timestamp::new(delta.as_secs() as i64, delta.subsec_nanos())
             .map_err(|_| io::Error::other("time out of range"))?;
-        stamp(&mut out, &zone, t, fmt)?;
+        stamp(&mut out, &zone, &times, t, fmt)?;
         out.write_all(b" ")?;
         out.write_all(&buf)?;
         out.flush()?;

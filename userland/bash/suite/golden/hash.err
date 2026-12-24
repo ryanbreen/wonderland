@@ -1,0 +1,9 @@
+{prog}: line 1: hash: nope: not found
+{prog}: line 1: hash: nope: not found
+{prog}: line 2: hash: -t: option requires an argument
+{prog}: line 2: hash: -d: option requires an argument
+{prog}: line 2: hash: /: Is a directory
+{prog}: line 2: hash: -x: invalid option
+hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]
+{prog}: line 3: hash: hashing disabled
+{prog}: line 3: hash: hashing disabled

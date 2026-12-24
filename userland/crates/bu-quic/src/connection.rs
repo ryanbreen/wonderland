@@ -192,10 +192,10 @@ pub struct Connection {
     fresh: VecDeque<u64>,
     /// The bytes of all streams, and the most that they may be.
     sent: (u64, u64),
-    /// The bytes that arrived, those that were read, and the most that may
-    /// arrive.
+    /// The stream whose data went out last.
+    served: u64,
+    /// The bytes that arrived, and the most that may arrive.
     arrived: u64,
-    read: u64,
     window: u64,
 
     over: Option<Fault>,
@@ -305,8 +305,8 @@ impl Connection {
             allowed,
             fresh: VecDeque::new(),
             sent: (0, 0),
+            served: 0,
             arrived: 0,
-            read: 0,
             window: 2 * WINDOW,
             over: None,
             closing: None,

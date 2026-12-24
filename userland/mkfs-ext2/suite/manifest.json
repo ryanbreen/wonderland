@@ -47,6 +47,10 @@
       "tree": [
         "disk"
       ]
-    }
+    },
+    {"id": "ext2", "argv": ["-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "10M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "tree": ["disk"]},
+    {"id": "one-inode", "argv": ["-N", "1", "-j", "-g", "1024", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "3M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "tree": ["disk"]},
+    {"id": "hurd", "argv": ["-o", "hurd", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "3M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "tree": ["disk"]},
+    {"id": "stride", "argv": ["-g", "1024", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1,stride=4,stripe_width=8", "disk", "3M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "tree": ["disk"]}
   ]
 }

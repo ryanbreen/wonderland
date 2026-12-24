@@ -36,3 +36,7 @@ Make the users of the comma-separated LIST the members of the group. Each must e
 .TP
 .I /var/log/auth.log
 One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, groupadd warns, and its exit status is still that of the change.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so groupadd refuses there with status 1,
+unless \-R or \-P names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

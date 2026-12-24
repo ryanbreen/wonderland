@@ -1,0 +1,14 @@
+{prog}: line 1: read: -x: invalid option
+read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+{prog}: line 1: read: -n: option requires an argument
+read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+{prog}: line 1: read: x: invalid number
+{prog}: line 1: read: x: invalid timeout specification
+{prog}: line 1: read: 9: invalid file descriptor: Bad file descriptor
+{prog}: line 1: read: `1a': not a valid identifier
+{prog}: line 1: read: x: invalid file descriptor specification
+{prog}: line 2: r: readonly variable
+{prog}: line 2: read: x: invalid number
+{prog}: line 2: read: `1a': not a valid identifier
+{prog}: line 2: read: -d: option requires an argument
+read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]

@@ -1,10 +1,15 @@
 //! PNG, JPEG, and GIF pictures.
-use crate::{be16, be32, le16, Match};
+use crate::{be16, be32, le16, picture, say, Match};
 
 /// RFC 2083 section 3.1 gives the signature. Sections 3.2 and 4.1.1 put an IHDR
 /// chunk of 13 bytes first. Section 2.3 orders its integers high byte first.
 pub fn png(head: &[u8]) -> Option<Match> {
-    let chunk = head.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    let mut chunk = head.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    // The tools of iOS put a chunk of their own before it.
+    let apple = chunk.get(4..8) == Some(b"CgBI");
+    if apple {
+        chunk = chunk.get(12 + be32(chunk, 0)? as usize..)?;
+    }
     if be32(chunk, 0)? != 13 || chunk.get(4..8)? != b"IHDR" {
         return None;
     }
@@ -24,7 +29,9 @@ pub fn png(head: &[u8]) -> Option<Match> {
         _ => "",
     };
     let (width, height) = (be32(ihdr, 0)?, be32(ihdr, 4)?);
-    let text = format!("PNG image data, {width} x {height}, {depth}{color}{order}");
+    let kind = if apple { " (CgBI)" } else { "" };
+    let mut text = format!("PNG image data{kind}, {width} x {height}, {depth}{color}{order}");
+    text += &picture::animation(&chunk[25.min(chunk.len())..]);
     Some(Match::new(text, "image/png").extensions("png"))
 }
 
@@ -32,13 +39,14 @@ pub fn png(head: &[u8]) -> Option<Match> {
 /// section 17. GIF87a has the same two blocks.
 pub fn gif(head: &[u8]) -> Option<Match> {
     let version = match head.get(..6)? {
-        b"GIF87a" => "87a",
-        b"GIF89a" => "89a",
+        b"GIF87a" => ", version 87a,",
+        b"GIF89a" => ", version 89a,",
+        [b'G', b'I', b'F', b'8', ..] => "",
         _ => return None,
     };
-    let mut text = format!("GIF image data, version {version}");
+    let mut text = format!("GIF image data{version}");
     if let (Some(width), Some(height)) = (le16(head, 6), le16(head, 8)) {
-        text.push_str(&format!(", {width} x {height}"));
+        text.push_str(&format!(" {width} x {height}"));
     }
     Some(
         Match::new(text, "image/gif")
@@ -92,7 +100,13 @@ pub fn jpeg(head: &[u8]) -> Option<Match> {
                 }
             }
             // CIPA DC-008 (Exif) section 4.5.4.
-            0xe1 if segment.starts_with(b"Exif\0\0") => text.extend(b", Exif standard"),
+            0xe1 if segment.starts_with(b"Exif\0\0") => {
+                // The reference writes the word in two ways.
+                let word = if jfif { "Standard" } else { "standard" };
+                say!(text, ", Exif {word}: [");
+                text.extend(picture::tiff(&segment[6..]).unwrap_or_default());
+                text.push(b']');
+            }
             // B.2.4.5 leaves the meaning of a comment to the application.
             0xfe if jfif => {
                 let end = segment.iter().position(|&b| b == 0);

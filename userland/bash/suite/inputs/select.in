@@ -1,0 +1,1 @@
+select x in one two three; do echo "$REPLY:$x"; done <<< $'2\n9\n\nabc\n3'; echo $?; COLUMNS=40; select x in {1..15}; do break; done <<< 4; echo $x; set -- p q; select y; do echo $y; break; done <<< 1; PS3='pick> '; select z in "a b" 'c'; do case $z in "a b") echo got;; esac; break; done <<< 1

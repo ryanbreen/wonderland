@@ -1,42 +1,68 @@
 .TH MKFS.EXT2 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-mkfs.ext2 \- create a classic ext2 file system
+mkfs.ext2 \- create an ext2 file system
 .SH SYNOPSIS
 .B mkfs.ext2 [OPTIONS] IMAGE [SIZE]
 .SH DESCRIPTION
-Create an ext2 filesystem on a block device or in an image file. An image that
-does not exist is made when SIZE is given, and one that is too short grows. SIZE
-counts blocks of 1 KiB, or of the size that \-b gives, unless it ends in s for
-sectors, k, m, or g.
+Create an ext2 file system on a block device or in an image file. It has no journal.
+This is mke2fs(1) with \-t ext2.
+An image that does not exist is made when SIZE is given, and one that is too
+short grows. SIZE counts blocks of 1 KiB, or of the size that \-b gives, unless
+it ends in s for sectors, k, m, g, or t.
 .PP
 An image that is mounted, used for swapping, or claimed by another program is
 refused before anything is written. Its old contents are lost.
 .PP
-Up to 3 MiB, blocks have 1 KiB and there is an inode for every 8 KiB. Up to
-512 MiB there is one for every 4 KiB. Larger file systems have blocks of 4 KiB
-and an inode for every 16 KiB.
+What a file system has comes from /etc/mke2fs.conf, by the type and by the
+usage types of \-T. Without that file, the settings of Debian 13 apply:
+.IP \(bu 2
+Every type has sparse_super, large_file, filetype, resize_inode, dir_index, and
+ext_attr.
+.IP \(bu 2
+ext3 adds has_journal.
+.IP \(bu 2
+ext4 adds has_journal, extent, huge_file, flex_bg, metadata_csum,
+metadata_csum_seed, 64bit, dir_nlink, extra_isize, and orphan_file.
+.IP \(bu 2
+Inodes have 256 bytes, and blocks have 4 KiB with an inode for every 16 KiB.
+Below 512 MiB, blocks have 1 KiB with an inode for every 4 KiB, and below 3 MiB
+an inode for every 8 KiB. From 4 TiB there is an inode for every 32 KiB.
 .SH OPTIONS
 .TP
-.B \-t ext2
-Select the filesystem type
-.TP
 .B \-b BYTES
-Use blocks of 1024, 2048, or 4096 bytes
+Use blocks of this size, a power of 2 from 1024 to 65536. After a minus sign it
+is the least size, and mke2fs.conf may give a larger one. Most systems cannot
+mount blocks that are larger than a page of memory
 .TP
 .B \-c
-Read every block first, and stop when one is bad
+Read every block first, and stop when one is bad, before anything is written or discarded
+.TP
+.B \-E LIST
+Set extended options, separated by commas. They are listed below. Several of these lists add up, and of two values for one option the last counts
 .TP
 .B \-e ACTION
 On an error, have the kernel continue, remount\-ro, or panic
 .TP
 .B \-F
-Do not ask before replacing what is there. The question is asked only on a terminal. This does not allow formatting an image that is in use
+Do not ask before replacing what is there. The question is asked only on a terminal, and names the kind of file system or partition table that was found. Other contents, such as text, are replaced without a question. This does not allow formatting an image that is in use. A type that mke2fs.conf does not define is made all the same
 .TP
-.B \-I 128
-Set the inode size, which can only be 128
+.B \-G COUNT
+Keep the bitmaps and the inode tables of this many groups together, a power of 2 (default 16). This needs flex_bg
+.TP
+.B \-g BLOCKS
+Put this many blocks in a group, a multiple of 8 from 256 to 8 for each byte of a block, and no more than 65528
+.TP
+.B \-I BYTES
+Set the inode size, a power of 2 from 128 to the size of a block. Inodes of 128 bytes hold no dates after January 2038
 .TP
 .B \-i BYTES
 Make one inode for this many bytes, from 1024 to 67108864
+.TP
+.B \-J size=MIB
+Add a journal of this size, from 1024 to 10240000 blocks and at most half of the file system
+.TP
+.B \-j
+Add a journal, which makes ext2 into ext3. Its size follows from that of the file system
 .TP
 .B \-L LABEL
 Store up to 16 bytes of the volume name
@@ -45,7 +71,7 @@ Store up to 16 bytes of the volume name
 Record DIR as the last mount point
 .TP
 .B \-m PERCENT
-Reserve this share of blocks (default 5)
+Reserve this share of blocks, up to 50 (default 5)
 .TP
 .B \-N COUNT
 Request this many inodes, rounded up by group
@@ -53,14 +79,23 @@ Request this many inodes, rounded up by group
 .B \-n
 Show the layout without writing. IMAGE must exist, as for the reference
 .TP
+.B \-O LIST
+Add these features, separated by commas, after those of the type. A caret in front removes one, and none removes all before it. Several of these lists add up. The features are listed below
+.TP
 .B \-o SYSTEM
-Record linux, hurd, masix, freebsd, or lites as the creator
+Record linux, hurd, freebsd, lites, or a number as the creator. A file system for the Hurd has no filetype, huge_file, or metadata_csum
 .TP
 .B \-q
 Suppress progress output
 .TP
+.B \-R LIST
+The old name of \-E
+.TP
 .B \-T LIST
-Name usage types, separated by commas: default, small, floppy, big, huge, news, largefile, or largefile4. They set the block size and the bytes for each inode
+Name usage types of mke2fs.conf, separated by commas. Debian has small, floppy, big, huge, news, largefile, largefile4, and hurd. Without this option the size decides
+.TP
+.B \-t TYPE
+Make ext2, ext3, ext4, or another type that mke2fs.conf defines. Without this option it is ext2
 .TP
 .B \-U UUID
 Use this UUID, or random, time, or clear. A time UUID is a random one, which does not reveal a hardware address
@@ -73,12 +108,92 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SS "Extended options"
+.TP
+.B assume_storage_prezeroed[=0|1]
+Trust that the device holds only zeros, and do not clear the inode tables
+.TP
+.B discard, nodiscard
+Whether to discard the blocks of the device first (default discard)
+.TP
+.B hash_seed=UUID
+Use this seed for the hashes of directories instead of a random one
+.TP
+.B lazy_itable_init[=0|1]
+Leave inode tables for the kernel to clear after the first mount. This is on by default where the kernel can do it, and needs metadata_csum or uninit_bg
+.TP
+.B lazy_journal_init[=0|1]
+Do not clear the journal (default 0)
+.TP
+.B orphan_file_size=SIZE
+Set the size of the orphan file, in blocks, or in bytes with a unit
+.TP
+.B resize=BLOCKS
+Leave room for the group descriptors of a file system that grows to this size (default 1024 times the size). This adds resize_inode, and is refused with meta_bg, which needs no such room
+.TP
+.B root_owner[=UID:GID]
+Give the root directory to this user and group, or to those who run the command
+.TP
+.B root_perms=MODE
+Set the permissions of the root directory, in octal (default 755)
+.TP
+.B stride=BLOCKS, stripe\-width=BLOCKS
+Record the layout of a RAID, by which bitmaps are spread over its disks
+.TP
+.B test_fs
+Mark the file system as one for tests of the kernel
+.SS Features
+64bit, dir_index, dir_nlink, ea_inode, ext_attr, extent, extra_isize, filetype,
+flex_bg, has_journal, huge_file, large_dir, large_file, meta_bg, metadata_csum,
+metadata_csum_seed, orphan_file, resize_inode, sparse_super, uninit_bg, and
+verity.
+.SH ENVIRONMENT
+.TP
+.B MKE2FS_CONFIG
+The file to read instead of /etc/mke2fs.conf
+.TP
+.B MKE2FS_SKIP_CHECK_MSG
+Do not tell when the file system will be checked
+.TP
+.B SOURCE_DATE_EPOCH
+Seconds since 1970 to use as the time of creation
+.SH FILES
+.TP
+.B /etc/mke2fs.conf
+Has the sections defaults, fs_types, devices, and options. Read are base_features, blocksize, creator_os, default_features, default_mntopts, discard, enable_periodic_fsck, errors, features, flex_bg_size, fs_type, hash_alg, inode_ratio, inode_size, lazy_itable_init, lazy_journal_init, options, proceed_delay, reserved_ratio, usage_types, and warn_y2038_dates
+.SH EXAMPLES
+.nf
+mkfs.ext2 \-L data \-m 1 backup.img 2g
+mkfs.ext2 \-n backup.img
+.fi
 .SH LIMITS
-File systems are limited to 4 GiB and 262144 inodes, so a larger device needs a
-SIZE. Inodes have 128 bytes, and hold no dates after January 2038. Every group
-keeps a copy of the superblock. There is no journal, no extents, and no other
-feature, so ext3 and ext4 are refused, and so are \-C, \-d, \-D, \-E, \-g, \-G,
-\-j, \-J, \-l, \-O, \-r, \-S, and \-z. /etc/mke2fs.conf is not read. \-c refuses a
-device with bad blocks, where the reference sets them aside.
+A file system has fewer than 2^32 blocks, which is 16 TiB with blocks of 4 KiB.
+.PP
+These are refused:
+.IP \(bu 2
+the options \-C, \-D, \-d, \-l, \-r, \-S, and \-z, and a second \-c, which
+writes to every block
+.IP \(bu 2
+the features bigalloc, casefold, encrypt, fast_commit, inline_data, journal_dev,
+mmp, project, quota, sparse_super2, and stable_inodes
+.IP \(bu 2
+the extended options encoding, encoding_flags, mmp_update_interval,
+no_copy_xattrs, num_backup_sb, offset, packed_meta_blocks, quotatype, and
+revision=0
+.IP \(bu 2
+the journal options device, location, and fast_commit_size
+.IP \(bu 2
+force_undo, journal_location, make_hugefiles, and packed_meta_blocks in
+mke2fs.conf
+.PP
+undo_dir and sync_kludge in mke2fs.conf have no effect, because no undo file is
+kept and everything is written once at the end. A number or a word of
+mke2fs.conf that is wrong is refused, where the reference may use its default.
+\-c refuses a device with bad blocks, where the reference sets them aside. It
+also discards the blocks first, and here that waits until all were read.
+.PP
+The reference forgets all but the last list of \-E. After \-E offset=SIZE \-E
+nodiscard it writes from the start of the disk, over what is there. Here each
+list counts, so that this is refused.
 .SH SEE ALSO
-e2fsck(1), dumpe2fs(8), tune2fs(8)
+mke2fs(1), e2fsck(1), dumpe2fs(8), tune2fs(8)

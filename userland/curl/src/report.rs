@@ -65,6 +65,8 @@ pub(crate) struct Report {
     pub(crate) expected: Option<u64>,
     /// Whether the transfer knows the address of a server.
     pub(crate) reached: bool,
+    /// The time ran out while it waited for the connection of another transfer.
+    pub(crate) waited: bool,
     pub(crate) hops: u64,
     pub(crate) retries: u64,
     pub(crate) method: Vec<u8>,
@@ -135,6 +137,7 @@ impl Report {
             stopped: None,
             expected: None,
             reached: false,
+            waited: false,
             hops: 0,
             retries: 0,
             method: b"GET".to_vec(),

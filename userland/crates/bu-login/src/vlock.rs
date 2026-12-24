@@ -95,6 +95,9 @@ enum Keys {
 }
 impl Keys {
     fn find() -> Result<Self, String> {
+        if cfg!(target_os = "macos") {
+            return Err(super::UNSUPPORTED.into());
+        }
         let uid = session::real_uid();
         if uid != 0 {
             let name = user_name(uid)

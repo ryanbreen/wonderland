@@ -88,6 +88,9 @@ impl Kernel for Fake {
     fn set_supplementary(&mut self, groups: &[u32]) -> io::Result<()> {
         self.call("groups", groups)
     }
+    fn take_groups(&mut self, user: &OsStr, groups: &[u32]) -> io::Result<()> {
+        self.call("groups of", (user, groups))
+    }
     fn no_new_privs(&mut self) -> io::Result<bool> {
         self.check("read-privs").map(|()| true)
     }
@@ -202,7 +205,7 @@ fn changes_come_in_an_order_that_keeps_the_rights_they_need() {
             "uids [5, 5, 5]".into(),
             format!("capset ({ALL}, {ALL}, 0)"),
             "gids [5, 5, 5]".into(),
-            "groups [60, 100]".into(),
+            "groups of (\"games\", [60, 100])".into(),
             // no_setuid_fixup and keep_caps were set already.
             "securebits 21".into(),
             "drop 5".into(),

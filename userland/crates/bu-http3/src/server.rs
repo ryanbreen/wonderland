@@ -136,7 +136,7 @@ impl<W: Wire> Server<W> {
         }
     }
 }
-fn parse(stream: u64, buffer: &Buffer) -> Request {
+pub(crate) fn parse(stream: u64, buffer: &Buffer) -> Request {
     let mut input = Input(buffer.rest());
     let mut request = Request {
         stream,

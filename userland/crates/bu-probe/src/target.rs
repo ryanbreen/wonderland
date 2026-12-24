@@ -15,6 +15,16 @@ use std::{
 /// refuse one that is mounted, so only image files are.
 const DEVICES: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 
+/// What a command says of a real disk where only image files are accepted.
+const NO_DEVICES: &str = "a real disk cannot be used on this system, only an image file";
+/// Fail for a disk, or a list of all disks, where only image files are accepted.
+pub fn need_devices() -> io::Result<()> {
+    match DEVICES {
+        true => Ok(()),
+        false => Err(io::Error::new(io::ErrorKind::Unsupported, NO_DEVICES)),
+    }
+}
+
 /// Linux and Breenix give it the same number, and nothing else has loop
 /// devices.
 const EBUSY: i32 = 16;
@@ -52,15 +62,14 @@ fn open(
     device: impl Fn(FileType) -> bool,
 ) -> io::Result<File> {
     let accepted = |meta: &Metadata| meta.is_file() || device(meta.file_type());
-    let reject = || {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "expected a device or an image file",
-        )
+    let reject = |meta: &Metadata| {
+        let disk = meta.file_type().is_block_device() || meta.file_type().is_char_device();
+        let text = if !DEVICES && disk { NO_DEVICES } else { "expected a device or an image file" };
+        io::Error::new(io::ErrorKind::InvalidInput, text)
     };
     let before = fs::metadata(path)?;
     if !accepted(&before) {
-        return Err(reject());
+        return Err(reject(&before));
     }
     let mut options = OpenOptions::new();
     options.read(true).write(write);
@@ -71,7 +80,7 @@ fn open(
     let after = file.metadata()?;
     // The flags were chosen for the file that was there a moment ago.
     if !accepted(&after) || after.is_file() != before.is_file() {
-        return Err(reject());
+        return Err(reject(&after));
     }
     if claim && after.is_file() && behind_loop(&after).is_some() {
         return Err(io::Error::from_raw_os_error(EBUSY));

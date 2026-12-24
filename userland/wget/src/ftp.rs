@@ -2,7 +2,7 @@
 //! Passive transfers ignore the advertised address and reuse the control peer.
 use super::*;
 use bu_http::Paced;
-use bu_tls::{Client, Reason, Watch};
+use bu_tls::{Client, Doubts, Watch};
 use line::{passed, reason, Way};
 use progress::{speed, Meter};
 use std::{
@@ -269,7 +269,7 @@ struct Session<'a> {
     host: Vec<u8>,
     tickets: Arc<Tickets>,
     /// What is wrong with the certificate that the user takes all the same.
-    doubt: Cell<Option<Reason>>,
+    doubt: Cell<Doubts>,
     /// Data connections have TLS too.
     private: bool,
     /// The directory that the login led to, and the one it is in now.
@@ -797,7 +797,7 @@ impl<'a> Visit<'_, 'a> {
             self.session = None;
         }
     }
-    fn head(&self, shown: &Url, name: &str, tries: u64) {
+    fn head(&self, shown: &Url, name: &Name, tries: u64) {
         let shown = self.show(shown);
         let name = bu_quote::locale(name);
         let turn = match tries {
@@ -822,7 +822,7 @@ impl<'a> Visit<'_, 'a> {
         &mut self,
         mut feed: Feed,
         out: &mut dyn Write,
-        name: &str,
+        name: &Name,
         had: u64,
         whole: Option<u64>,
         failed: &mut Option<io::Error>,
@@ -917,7 +917,7 @@ impl<'a> Visit<'_, 'a> {
             }
         }
     }
-    fn listing(&mut self, url: &Url, shown: &Url, name: &str, tries: u64) -> Result<Vec<u8>> {
+    fn listing(&mut self, url: &Url, shown: &Url, name: &Name, tries: u64) -> Result<Vec<u8>> {
         let opt = self.opt;
         let session = self.session(url)?;
         let data = session.data()?;
@@ -962,17 +962,19 @@ impl<'a> Visit<'_, 'a> {
         Ok(text.0)
     }
     /// The last line about a file.
-    fn finish(&self, shown: &str, name: &str, size: u64, came: u64, spent: Duration, tries: u64) {
+    fn finish(&self, shown: &str, name: &Name, size: u64, came: u64, spent: Duration, tries: u64) {
         let opt = self.opt;
         let speed = speed(came, spent, opt.progress.bits);
         let time = clock();
-        if name == "-" {
+        if name.0 == "-" {
             opt.say(format_args!(
                 "{time} ({speed}) - written to stdout [{size}]\n\n"
             ));
         } else {
-            let name = bu_quote::locale(name);
-            opt.say(format_args!("{time} ({speed}) - {name} saved [{size}]\n\n"));
+            let quoted = bu_quote::locale(name);
+            opt.say(format_args!(
+                "{time} ({speed}) - {quoted} saved [{size}]\n\n"
+            ));
         }
         opt.brief(format_args!(
             "{time} URL: {shown} [{size}] -> \"{name}\" [{tries}]\n"
@@ -1028,8 +1030,12 @@ impl<'a> Visit<'_, 'a> {
                 opt.say(format_args!("No matches on pattern {shown}.\n"));
                 return Ok(());
             }
-            opt.note(format_args!("No such file {shown}.\n\n"));
-            return Err(told(8));
+            if !spider::fits(opt, name) {
+                return Ok(());
+            }
+            // A list can leave a file out that the server has.
+            let mut target = Target::new(self.job, url, suffix(opt))?;
+            return self.file(url, url, &mut target, None);
         }
         let below = |name: &[u8], end: &str| {
             let mut next = url.clone();
@@ -1180,6 +1186,7 @@ impl<'a> Visit<'_, 'a> {
             let place = convert::Place {
                 dirs: target.dirs.clone(),
                 name: target.name.clone(),
+                added: target.added,
             };
             self.job.saved.add(self.job.opt, (url, url), place, None);
         }
@@ -1212,6 +1219,8 @@ impl<'a> Visit<'_, 'a> {
             told(8)
         };
         let session = self.session(url)?;
+        // A list can have a zero for a size that it does not know.
+        let listed = listed.filter(|size| *size > 0);
         let mut size = listed;
         if listed.is_none() {
             session.step(format_args!("==> SIZE {label} ... "));
@@ -1219,7 +1228,8 @@ impl<'a> Visit<'_, 'a> {
             size = std::str::from_utf8(answer.strip_prefix(b"213 ").unwrap_or_default())
                 .ok()
                 .and_then(|text| text.trim().parse().ok());
-            match size {
+            // The messages say nothing of a size that is zero.
+            match size.filter(|size| *size > 0) {
                 Some(size) => session.step(format_args!("{size}\n")),
                 None => session.step(format_args!("done.\n\n")),
             }
@@ -1267,7 +1277,7 @@ impl<'a> Visit<'_, 'a> {
             if append {
                 session.step(format_args!("done.    \n"));
             } else {
-                session.step(format_args!("\nREST failed, starting from scratch.\n"));
+                session.step(format_args!("\nREST failed, starting from scratch.\n\n"));
             }
         }
         session.step(format_args!("==> RETR {label} ... "));
@@ -1282,7 +1292,9 @@ impl<'a> Visit<'_, 'a> {
         let private = session.private;
         let start = if append { had } else { 0 };
         let length = || {
-            let Some(size) = size else { return };
+            let Some(size) = size.filter(|size| *size > 0) else {
+                return;
+            };
             let sized = |n: u64| match n {
                 0..1024 => n.to_string(),
                 _ => format!("{n} ({})", human(n)),
@@ -1311,7 +1323,7 @@ impl<'a> Visit<'_, 'a> {
         if !private {
             length();
         }
-        let place = target.shown(opt);
+        let mut place = target.planned(opt);
         let mut failed = None;
         if brings && !append || spool.is_none() {
             *spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
@@ -1355,6 +1367,11 @@ impl<'a> Visit<'_, 'a> {
             let output = self.job.output.as_ref();
             let done = target.writer_to(output, append).flush();
             done.map_err(|error| target.unwritable(opt, &error))?;
+            place = target.shown(opt);
+            if !append {
+                // What an earlier try got is no part of the file.
+                *spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
+            }
         }
         self.job.files += 1;
         self.finish(&self.show(shown), &place, whole, count, spent, tries);

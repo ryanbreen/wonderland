@@ -1,0 +1,1 @@
+x='a b'; echo "${x/"a b"/"q  r"}" "${x:+"$x"}" "${y:-"d  e"}" "$(echo "in $(echo "deep  $x")")" ${y:-'s  q'} "${y:-'s  q'}" ${x:+'a  b'} "$((1+$(echo 2)))" "`echo "b  q"`"

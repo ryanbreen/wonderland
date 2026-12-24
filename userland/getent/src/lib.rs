@@ -190,6 +190,16 @@ fn all_hosts(data: &[u8], out: &mut impl Write) -> io::Result<()> {
     Ok(())
 }
 
+/// An IPv4 address with fewer than four parts, or with leading zeros, which is
+/// a name for itself. A whole address has its name looked up.
+fn numbers(key: &[u8]) -> Option<Ipv4Addr> {
+    let written = key.iter().all(|b| b.is_ascii_digit() || *b == b'.');
+    if !written || bu_inet::parse_ip(key).is_some() {
+        return None;
+    }
+    bu_inet::inet_aton(key)
+}
+
 fn file_host(data: &[u8], key: &[u8], out: &mut impl Write) -> io::Result<bool> {
     let mut hosts = data.split(|b| *b == b'\n').filter_map(Host::read);
     if let Some(ip) = bu_inet::parse_ip(key) {
@@ -305,7 +315,10 @@ fn lookup_with_dns(
     for &key in keys {
         let mut found = false;
         if db == "hosts" {
-            found = file_host(data, key, out)? || dns_host(key, servers, out)?;
+            found = match numbers(key) {
+                Some(ip) => print_host(ip.into(), &[key], out).map(|()| true)?,
+                None => file_host(data, key, out)? || dns_host(key, servers, out)?,
+            };
         } else {
             for line in lines.clone() {
                 if print_record(db, line, Some(key), out)? {
@@ -320,6 +333,43 @@ fn lookup_with_dns(
     }
     Ok(status)
 }
+/// The accounts or the groups of macOS, which keeps few of them in the file, as
+/// the file would have them: the one that a key asks for, or all. An account can
+/// have more names there than the one it is listed with.
+fn directory(db: &str, key: Option<&[u8]>) -> Vec<u8> {
+    use bu_sys::accounts::{self, Group, User};
+    let user = |user: User| {
+        let ids = format!(":*:{}:{}:", user.uid, user.gid);
+        [&user.name, ids.as_bytes(), &user.gecos, b":", &user.home, b":", &user.shell, b"\n"].concat()
+    };
+    let group = |group: Group| {
+        let id = format!(":*:{}:", group.gid);
+        [&group.name[..], id.as_bytes(), &group.members.join(&b','), b"\n"].concat()
+    };
+    let one = |key: &[u8]| match (db, number(key)) {
+        ("passwd", None) => accounts::user(key).map(user),
+        ("passwd", Some(id)) => accounts::user_by_id(id).map(user),
+        (_, None) => accounts::group(key).map(group),
+        (_, Some(id)) => accounts::group_by_id(id).map(group),
+    };
+    match (key, db) {
+        (Some(key), _) => one(key).unwrap_or_default(),
+        (None, "passwd") => accounts::users().into_iter().map(user).collect::<Vec<_>>().concat(),
+        (None, _) => accounts::groups().into_iter().map(group).collect::<Vec<_>>().concat(),
+    }
+}
+/// The answer of the directory service for each key.
+fn ask_directory(db: &str, keys: &[&[u8]], out: &mut impl Write) -> io::Result<u8> {
+    let mut status = 0;
+    for &key in keys {
+        let found = directory(db, Some(key));
+        if !print_record(db, found.strip_suffix(b"\n").unwrap_or(&found), None, out)? {
+            status = 2;
+        }
+    }
+    Ok(status)
+}
+
 fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Result<u8> {
     let opts = bu_opt::getopt_native(
         &[
@@ -384,12 +434,16 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
         eprintln!("Enumeration not supported on ethers");
         return Ok(3);
     }
-    let data = if service.is_none_or(|s| s == b"files") {
-        std::fs::read(etc.join(db)).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
     let keys: Vec<_> = keys.iter().map(|s| s.as_bytes()).collect();
+    let listed = service.is_none() && cfg!(target_os = "macos") && matches!(db, "passwd" | "group");
+    if listed && !keys.is_empty() {
+        return ask_directory(db, &keys, out);
+    }
+    let data = match service {
+        None if listed => directory(db, None),
+        None | Some(b"files") => std::fs::read(etc.join(db)).unwrap_or_default(),
+        Some(_) => Vec::new(),
+    };
     if db == "hosts" && !keys.is_empty() && service.is_none_or(|s| s == b"dns") {
         let resolver = bu_dns::Resolver::load(53);
         lookup_with_dns(db, &data, &keys, out, &resolver.servers)
@@ -411,6 +465,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The directory service of macOS knows root by a second name as well.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn another_name_of_an_account() {
+        let mut out = Vec::new();
+        let status = ask_directory("passwd", &[b"BUILTIN\\Local System", b"no such user"], &mut out);
+        assert_eq!(status.unwrap(), 2);
+        assert!(out.starts_with(b"root:*:0:0:") && out.ends_with(b"\n"), "{}", out.escape_ascii());
+    }
     #[test]
     fn hosts_misses_use_address_and_pointer_queries() {
         use std::net::{Ipv4Addr, UdpSocket};
@@ -509,6 +572,21 @@ mod tests {
         out.clear();
         assert_eq!(lookup("hosts", data, &[b"a"], &mut out).unwrap(), 0);
         assert_eq!(out, b"127.0.0.2       a\n127.0.0.3       a\n");
+    }
+    #[test]
+    fn short_addresses_are_their_own_names() {
+        let data = b"127.0.0.1 localhost\n";
+        for (key, status, expected) in [
+            ("127.1", 0, "127.0.0.1       127.1\n"),
+            ("0177.0.0.1", 0, "127.0.0.1       0177.0.0.1\n"),
+            ("127.0.0.1", 0, "127.0.0.1       localhost\n"),
+            ("127.1.", 2, ""),
+            ("0x7f.1", 2, ""),
+        ] {
+            let mut out = Vec::new();
+            let found = lookup("hosts", data, &[key.as_bytes()], &mut out).unwrap();
+            assert_eq!((found, &out[..]), (status, expected.as_bytes()), "{key}");
+        }
     }
     /// The original's answers for these files in the Debian 13 image.
     #[test]

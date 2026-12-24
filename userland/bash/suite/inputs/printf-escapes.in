@@ -1,0 +1,2 @@
+echo -e '\u41 \U41 \u00e9 \xe \x \0 \01012 \e[ \E[ \" \? \8 \q'; printf '\u41 \U41 \xe \x \0 \01012 \e[ \E[ \" \? \8 \q\n'; printf '%b\n' '\u41 \xe \x \0 \01012 \101 \e[ \" \? \8 \q'
+printf '\?\'\''\"\z\1234'; echo; printf '%b|' '\1234' '\0123' "\\'" '\?'; echo; echo -e "\\'\\?\\1\\012"; printf '\u'; echo $?; echo -e '\u'; printf '%b' '\xzz\n'

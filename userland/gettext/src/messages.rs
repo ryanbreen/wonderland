@@ -1,8 +1,9 @@
 //! Find the catalogs of one text domain, from "Locale Environment Variables",
 //! "The LANGUAGE variable", and "Locating Message Catalog Files" in the GNU
 //! gettext manual.
-use crate::catalog::Catalog;
+use crate::{catalog::Catalog, output::Output};
 use std::{
+    cell::OnceCell,
     collections::HashSet,
     env,
     ffi::{OsStr, OsString},
@@ -16,6 +17,8 @@ const DIRECTORY: &str = "/usr/share/locale";
 pub struct Messages {
     paths: Box<dyn Iterator<Item = PathBuf>>,
     read: Vec<Catalog>,
+    /// Found when a catalog has the message.
+    output: OnceCell<Output>,
 }
 
 impl Messages {
@@ -37,6 +40,7 @@ impl Messages {
         Self {
             paths,
             read: Vec::new(),
+            output: OnceCell::new(),
         }
     }
 
@@ -53,12 +57,15 @@ impl Messages {
             Some(context) => [context.as_bytes(), b"\x04", id].concat(),
             None => id.to_vec(),
         };
-        let found = self.read.iter().find_map(|c| c.translate(&id, count));
+        let output = &self.output;
+        let look =
+            |catalog: &Catalog| catalog.translate(&id, count, || output.get_or_init(Output::new));
+        let found = self.read.iter().find_map(look);
         if found.is_some() {
             return found;
         }
         for catalog in self.paths.by_ref().filter_map(|path| Catalog::open(&path)) {
-            let found = catalog.translate(&id, count);
+            let found = look(&catalog);
             self.read.push(catalog);
             if found.is_some() {
                 return found;

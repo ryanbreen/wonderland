@@ -60,6 +60,9 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if !ty.is_file() && !ty.is_block_device() {
         return Err(io::Error::other("expected an image or block device"));
     }
+    if !ty.is_file() {
+        bu_probe::need_devices()?;
+    }
     let table = bu_part::Table::load(&mut f)?;
     let problems = table.iter().flat_map(|t| match t.gpt {
         true => Vec::new(),
@@ -100,6 +103,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let root = Path::new("/");
     let mut paths: Vec<_> = p.operands.iter().map(std::path::PathBuf::from).collect();
     if paths.is_empty() {
+        bu_probe::need_devices()?;
         for dev in bu_probe::devices::list(root)? {
             if root
                 .join("sys/class/block")

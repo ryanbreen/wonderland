@@ -1,0 +1,1 @@
+set -euo pipefail; trap 'echo "failed at $LINENO: $BASH_COMMAND" >&2' ERR; cleanup() { echo clean $?; }; trap cleanup EXIT; f() { local -r t=${1:-none}; echo "$t"; }; f; f a; x=$(false || echo ok); echo $x; if ! read -r q </dev/null; then echo nomatch; fi; y=${UNSET_VAR:-dflt}; echo $y; false | true; echo not

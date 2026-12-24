@@ -1,0 +1,6 @@
+format	sha256:7db630af039d7a3cb410be611bb8d8294b6933f08dddd766e43d16eb74028d68 mkfs.ext4	e2fsprogs 1.47.2-3+b12
+large-blocks	sha256:7db630af039d7a3cb410be611bb8d8294b6933f08dddd766e43d16eb74028d68 mkfs.ext4	e2fsprogs 1.47.2-3+b12
+groups	sha256:7db630af039d7a3cb410be611bb8d8294b6933f08dddd766e43d16eb74028d68 mkfs.ext4	e2fsprogs 1.47.2-3+b12
+verbose	sha256:7db630af039d7a3cb410be611bb8d8294b6933f08dddd766e43d16eb74028d68 mkfs.ext4	e2fsprogs 1.47.2-3+b12
+block-maps	sha256:7db630af039d7a3cb410be611bb8d8294b6933f08dddd766e43d16eb74028d68 mkfs.ext4	e2fsprogs 1.47.2-3+b12
+group-sums	sha256:7db630af039d7a3cb410be611bb8d8294b6933f08dddd766e43d16eb74028d68 mkfs.ext4	e2fsprogs 1.47.2-3+b12

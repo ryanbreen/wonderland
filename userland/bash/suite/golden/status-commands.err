@@ -1,0 +1,22 @@
+{prog}: line 1: x: y
+{prog}: line 1: x: unbound variable
+{prog}: line 1: x: readonly variable
+{prog}: line 1: x: readonly variable
+{prog}: line 1: ${x!}: bad substitution
+{prog}: line 1: x: readonly variable
+{prog}: line 1: x: readonly variable
+{prog}: line 1: x: readonly variable
+{prog}: line 1: declare: x: readonly variable
+{prog}: line 1: x: readonly variable
+{prog}: line 1: x: readonly variable
+{prog}: line 1: unset: x: cannot unset: readonly variable
+{prog}: -c: line 2: syntax error: unexpected end of file
+{prog}: line 1: /nonexist: No such file or directory
+{prog}: eval: line 2: syntax error: unexpected end of file
+{prog}: line 1: /none: No such file or directory
+{prog}: line 1: break: only meaningful in a `for', `while', or `until' loop
+{prog}: line 1: return: can only `return' from a function or sourced script
+{prog}: line 1: exit: too many arguments
+{prog}: line 1: shift: -1: shift count out of range
+{prog}: line 1: cd: too many arguments
+{prog}: line 1: 08: value too great for base (error token is "08")

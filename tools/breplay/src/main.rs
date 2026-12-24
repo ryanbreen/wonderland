@@ -158,7 +158,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "stdbuf" => &["printenv"],
         _ => &[],
     };
-    if program == "psh" {
+    if matches!(program, "bash" | "psh") {
         // Scripts name these in their input, not in argv.
         names.extend(["cat", "env", "kill", "sleep"]);
     }

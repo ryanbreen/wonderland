@@ -37,6 +37,7 @@ base32 = { path = "../../base32" }
 base64 = { path = "../../base64" }
 basename = { path = "../../basename" }
 basenc = { path = "../../basenc" }
+bash = { path = "../../bash" }
 bc = { path = "../../bc" }
 beep = { path = "../../beep" }
 bits = { path = "../../bits" }
@@ -305,6 +306,8 @@ mke2fs = { path = "../../mke2fs" }
 mkfifo = { path = "../../mkfifo" }
 mkfs = { path = "../../mkfs" }
 mkfs-ext2 = { path = "../../mkfs-ext2" }
+mkfs-ext3 = { path = "../../mkfs-ext3" }
+mkfs-ext4 = { path = "../../mkfs-ext4" }
 mkfs-fat = { path = "../../mkfs-fat" }
 mkfs-minix = { path = "../../mkfs-minix" }
 mkfs-msdos = { path = "../../mkfs-msdos" }

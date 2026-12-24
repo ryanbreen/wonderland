@@ -1,0 +1,5 @@
+{prog}: line 1: type: f: not found
+{prog}: line 1: type: nope: not found
+{prog}: line 7: type: -x: invalid option
+type: usage: type [-afptP] name [name ...]
+{prog}: line 8: type: zz: not found

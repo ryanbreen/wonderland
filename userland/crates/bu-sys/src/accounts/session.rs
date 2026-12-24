@@ -28,6 +28,13 @@ pub fn real_uid() -> u32 {
     imp::real_uid()
 }
 
+/// The caller's supplementary groups in the kernel's order. On macOS the
+/// first is the effective group.
+#[cfg(target_os = "macos")]
+pub(crate) fn ordered_groups() -> Vec<u32> {
+    imp::groups()
+}
+
 /// The caller's supplementary groups, sorted, without repeats.
 pub fn groups() -> Vec<u32> {
     let mut list = imp::groups();
@@ -38,13 +45,21 @@ pub fn groups() -> Vec<u32> {
 
 /// Take the account's supplementary groups, then its group IDs, then its user
 /// IDs, and read each back. For a target other than root, regaining uid 0 must
-/// then fail. `name` names the account in the error.
+/// then fail. `name` names the account in the error, and to macOS when the
+/// account has more groups than its kernel holds.
 pub fn take_identity(name: &str, uid: u32, gid: u32, list: &[u32]) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    imp::set_ids(name, uid, gid, list).map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
     imp::set_ids(uid, gid, list).map_err(|e| e.to_string())?;
     let mut wanted = list.to_vec();
     wanted.sort_unstable();
     wanted.dedup();
-    if !imp::ids_are(uid, gid) || groups() != wanted {
+    let held = groups();
+    // The kernel of macOS then has some of the groups, and asks for the others.
+    let part = cfg!(target_os = "macos") && held.len() < wanted.len();
+    let taken = held == wanted || part && held.contains(&gid) && held.iter().all(|id| wanted.contains(id));
+    if !imp::ids_are(uid, gid) || !taken {
         return Err(format!("credentials differ after becoming {name}"));
     }
     if uid != 0 && imp::regain_root() {
@@ -390,8 +405,12 @@ mod imp {
     // macOS has no setresuid(2). For a process whose effective user is root,
     // setgid(2) and setuid(2) set the real, effective, and saved IDs.
     #[cfg(target_os = "macos")]
-    pub fn set_ids(uid: u32, gid: u32, list: &[u32]) -> io::Result<()> {
-        set_groups(list)?;
+    pub fn set_ids(name: &str, uid: u32, gid: u32, list: &[u32]) -> io::Result<()> {
+        if list.len() > crate::os::posix::identity::credential_limit()? {
+            crate::process::take_account_groups(name.as_bytes(), gid, list)?;
+        } else {
+            set_groups(list)?;
+        }
         // SAFETY: setgid(2) takes one ID by value.
         checked(unsafe { setgid(gid) })?;
         // SAFETY: setuid(2) takes one ID by value.

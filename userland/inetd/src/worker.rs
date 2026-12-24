@@ -1,10 +1,20 @@
 //! The child drops credentials before dispatch. Only standard descriptors
 //! survive exec, so no other listening socket reaches the service.
 use super::*;
-use bu_sys::process;
+use bu_sys::{accounts, process};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
+/// Whom a service runs as.
+#[derive(Default)]
+pub(super) struct Identity {
+    uid: u32,
+    gid: u32,
+    /// The name and the groups of the account.
+    name: Vec<u8>,
+    groups: Vec<u32>,
+}
+
+pub(super) fn resolve(spec: &OsStr) -> io::Result<Identity> {
     let mut parts = spec.as_bytes().splitn(2, |b| matches!(b, b':' | b'.'));
     let user = parts.next().unwrap();
     let group = parts.next();
@@ -12,7 +22,7 @@ pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
     // works in a sandbox with no access to the account database.
     let current = bu_sys::user_ids().1;
     if current != 0 && group.is_none() && number::<u32>(user) == Some(current) {
-        return Ok((current, bu_sys::effective_gid(), Vec::new()));
+        return Ok(Identity { uid: current, gid: bu_sys::effective_gid(), ..Identity::default() });
     }
     let missing = || {
         bad(&format!(
@@ -26,61 +36,25 @@ pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
             OsStr::from_bytes(name)
         ))
     };
-    #[cfg(not(target_os = "breenix"))]
-    let (uid, gid, groups) = {
-        use bu_sys::identity::*;
-        let account = user_by_name(user)
-            .or_else(|| user_by_uid(number(user)?))
-            .ok_or_else(missing)?;
-        let gid = match group {
-            Some(g) => group_id(g)
-                .or_else(|| {
-                    let id = number(g)?;
-                    group_name(id).map(|_| id)
-                })
-                .ok_or_else(|| missing_group(g))?,
-            None => account.gid,
-        };
-        let groups = account.group_list()?;
-        #[cfg(target_os = "macos")]
-        let groups = limit_credential_groups(groups)?;
-        (account.uid, gid, groups)
-    };
-    #[cfg(target_os = "breenix")]
-    let (uid, gid, groups) = {
-        use libbreenix::accounts::{
-            lookup,
-            parse::{Group, Passwd},
-        };
-        let passwd = bu_inet::config("/etc/passwd")?;
-        let groups = bu_inet::config("/etc/group")?;
-        let text = |b| std::str::from_utf8(b).map_err(|_| missing());
-        let entry = passwd
-            .split(|&b| b == 10)
-            .filter_map(Passwd::parse)
-            .find(|p| p.fields[0] == user || Some(p.uid) == number(user))
-            .ok_or_else(missing)?;
-        let account =
-            lookup(text(&passwd)?, text(&groups)?, text(entry.fields[0])?).ok_or_else(missing)?;
-        let gid = match group {
-            Some(g) => groups
-                .split(|&b| b == 10)
-                .filter_map(Group::parse)
-                .find(|p| p.fields[0] == g || Some(p.gid) == number(g))
-                .map(|g| g.gid)
-                .ok_or_else(|| missing_group(g))?,
-            None => account.gid,
-        };
-        (account.uid, gid, account.groups)
+    let account = accounts::user(user)
+        .or_else(|| accounts::user_by_id(number(user)?))
+        .ok_or_else(missing)?;
+    let uid = account.uid;
+    let gid = match group {
+        Some(g) => accounts::group(g)
+            .or_else(|| accounts::group_by_id(number(g)?))
+            .ok_or_else(|| missing_group(g))?
+            .gid,
+        None => account.gid,
     };
     if uid == u32::MAX || gid == u32::MAX {
         return Err(bad("invalid service identity"));
     }
-    Ok((uid, gid, groups))
+    Ok(Identity { uid, gid, groups: account.group_ids(), name: account.name })
 }
 
 fn identity(spec: &OsStr) -> io::Result<()> {
-    let (uid, gid, groups) = resolve(spec)?;
+    let Identity { uid, gid, name, groups } = resolve(spec)?;
     let current = bu_sys::user_ids().1;
     if current != 0 {
         return if current == uid && bu_sys::effective_gid() == gid {
@@ -89,8 +63,8 @@ fn identity(spec: &OsStr) -> io::Result<()> {
             Err(io::ErrorKind::PermissionDenied.into())
         };
     }
-    process::setgroups(&groups)?;
     process::setgid(gid)?;
+    process::take_account_groups(&name, gid, &groups)?;
     process::setuid(uid)
 }
 

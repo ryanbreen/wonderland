@@ -1,6 +1,7 @@
 use super::*;
 use bu_fmt::escape;
 use std::fs::File;
+use std::os::unix::ffi::OsStringExt;
 pub(super) fn print(out: &mut dyn Write, path: &Path, end: u8, terminal: bool) -> io::Result<()> {
     if end == b'\n' && terminal {
         out.write_all(&bu_quote::Style::ShellEscape.quote_bytes(path.as_os_str().as_bytes()))?;
@@ -106,7 +107,7 @@ impl Output {
                             if *code == 'Z' {
                                 let name = locale(&e.path);
                                 let text = format!("getfilecon failed: {name}: No data available");
-                                DIAG.error(text, 1);
+                                diag().error(text, 1);
                                 s.failed = true;
                             }
                             let mut value = value(e, s.plan, *code, *time);
@@ -291,12 +292,28 @@ fn value(e: &Entry, p: &Plan, k: char, time: Option<char>) -> OsString {
         'H' => e.root.into(),
         'P' => e.path.strip_prefix(e.root).unwrap_or(e.path).into(),
         'l' => e.link(),
-        _ => attribute(e, p, k, time).into(),
+        _ => OsString::from_vec(attribute(e, p, k, time)),
     }
 }
-fn attribute(e: &Entry, p: &Plan, k: char, time: Option<char>) -> String {
+/// The time of the locale with a fraction after its seconds.
+fn clock(times: &Times) -> Vec<u8> {
+    let format = &times.time[..];
+    let format = if format == b"%r" {
+        &times.short_time
+    } else {
+        format
+    };
+    for seconds in [&b"%S"[..], b"%OS", b"%T"] {
+        let at = format.windows(seconds.len()).position(|w| w == seconds);
+        if let Some(at) = at.map(|at| at + seconds.len()) {
+            return [&format[..at], b".%N0", &format[at..]].concat();
+        }
+    }
+    format.to_vec()
+}
+fn attribute(e: &Entry, p: &Plan, k: char, time: Option<char>) -> Vec<u8> {
     let m = &e.meta;
-    match k {
+    let text = match k {
         'd' => e.depth.to_string(),
         's' => m.len().to_string(),
         'D' => m.dev().to_string(),
@@ -329,19 +346,28 @@ fn attribute(e: &Entry, p: &Plan, k: char, time: Option<char>) -> String {
                     _ => 'm',
                 },
             ) else {
-                return String::new();
+                return Vec::new();
             };
             let fmt = match time {
-                None => "%a %b %e %T.%N0 %Y".into(),
-                Some('@') => return format!("{}.{:09}0", t.seconds(), t.nanoseconds()),
-                Some('+') => "%Y-%m-%d+%T.%N0".into(),
-                Some('S') => "%S.%N0".into(),
-                Some('T' | 'X') => "%T.%N0".into(),
-                Some(ch) => format!("%{ch}"),
+                None => {
+                    // In English in every locale.
+                    let date = p.zone.format(t, "%a %b %e %T.%N0 %Y");
+                    return date.unwrap_or_default().into_bytes();
+                }
+                Some('@') => {
+                    return format!("{}.{:09}0", t.seconds(), t.nanoseconds()).into_bytes()
+                }
+                Some('+') => b"%Y-%m-%d+%T.%N0".into(),
+                Some('S') => b"%S.%N0".into(),
+                Some('T') => b"%T.%N0".into(),
+                Some('X') => clock(&p.times),
+                Some(ch) => format!("%{ch}").into_bytes(),
             };
-            p.zone.format(t, &fmt).unwrap_or_default()
+            let date = p.zone.format_in(t, &fmt, &p.times);
+            return date.unwrap_or_default();
         }
-    }
+    };
+    text.into_bytes()
 }
 fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
     let m = &e.meta;
@@ -352,10 +378,8 @@ fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
     };
     let date = stamp(m, 'm')
         .and_then(|t| {
-            bu_time::TimeStyle::parse("locale")
-                .ok()?
-                .format(&p.zone, t, p.now)
-                .ok()
+            let style = bu_time::TimeStyle::parse(b"locale").ok()?;
+            style.format(&p.zone, t, p.now, &p.times).ok()
         })
         .unwrap_or_default();
     // Each byte outside ASCII is an escape here, in every locale.
@@ -372,7 +396,9 @@ fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
         out.write_all(field.as_bytes())?;
         bu_io::pad(&mut &mut *out, b' ', 8usize.saturating_sub(field.len()) + 1)?;
     }
-    write!(out, "{:8} {} ", m.len(), date)?;
+    write!(out, "{:8} ", m.len())?;
+    out.write_all(&date)?;
+    out.write_all(b" ")?;
     out.write_all(&quote(e.path.as_os_str()))?;
     if m.is_symlink() {
         out.write_all(b" -> ")?;

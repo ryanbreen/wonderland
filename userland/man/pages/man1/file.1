@@ -76,11 +76,13 @@ Follow symbolic links. This is the default if POSIXLY_CORRECT is set.
 Describe symbolic links themselves. This is the default otherwise.
 .TP
 .B \-z, \-\-uncompress
-Look inside gzip, bzip2, xz, and Zstandard files, and ZIP files that hold one
-file. Put the compression in parentheses. Only the first member of a gzip, bzip2,
-or xz stream counts. The answer for a ZIP file with more files, for a Zstandard
-file that is damaged, and for one that needs a dictionary or a window of more
-than 128 MiB, is an ERROR. Files from lzip, lzma, and compress are not looked into.
+Look inside gzip, compress, bzip2, lzip, LZMA, xz, zlib, and Zstandard files, and
+ZIP files that hold one file. Text that starts like zlib data is text, unless all of it
+decodes. Put the compression in parentheses. Only the first
+member of a stream counts. If a file other than a Zstandard one is damaged, what
+comes before the damage is described. The answer for a ZIP file with more files, for
+a Zstandard file that is damaged, and for one that needs a dictionary or a window of
+more than 128 MiB, is an ERROR.
 .TP
 .B \-Z, \-\-uncompress\-noreport
 Look inside, and leave the compression out.
@@ -122,18 +124,21 @@ Say on standard error what each line of the patterns finds.
 .TP
 .B \-e, \-\-exclude=TEST
 Skip a test. soft covers the formats and scripts, tar covers the checksum of tar
-archives, and ascii or text covers text and scripts. compress turns off \-z, elf
-leaves out the details of ELF files, and encoding leaves out the text of scripts
-and the character set. apptype, cdf, csv, json, simh, and tokens are accepted and
-change nothing.
+archives, and ascii or text covers text and scripts. json and csv cover these two
+formats. compress turns off \-z, elf leaves out the details of ELF files, cdf leaves
+out the properties of the older office documents, and encoding leaves out the text of
+scripts and the character set. apptype, simh, and tokens are accepted and change
+nothing, because there are no such tests.
 .TP
 .B \-\-exclude\-quiet=TEST
 The same, but ignore a name that is not known.
 .TP
 .B \-P, \-\-parameter=NAME=VALUE
 Set a limit. bytes is how much of a file is read (7340032), apart from the tables
-of an ELF file, the size at the end of a gzip file, and as many bytes at the end of
-the file for patterns that count back from it. encoding is how
+of an ELF file, the size at the end of a gzip file, the directory and properties of an
+older office document (at most 64 KiB of properties), and as many bytes at the end of
+the file for patterns that count back from it. The members of a ZIP file are only
+looked for within bytes. encoding is how
 much of that decides the character set (65536). elf_notes (256), elf_phnum
 (2048), elf_shnum (32768), and elf_shsize (134217728) bound the parts of an ELF
 file. indir (50) and name (100) bound how deep patterns can use others, and regex
@@ -195,13 +200,68 @@ POSIX pax, ustar and pax interchange formats, and the GNU tar manual
 .B cpio
 POSIX pax, cpio interchange format, and cpio(5)
 .TP
+.B Office files
+Microsoft Office before 2007 (OLE 2 compound documents, with the author, title, and
+dates) and since, OpenDocument, OpenOffice.org, EPUB, RTF, WordPerfect,
+OneNote, Outlook, Access, CHM, shortcuts, and AutoCAD drawings
+.TP
+.B Packages in ZIP files
+JAR, APK, IPA, XPI, wheel, NuGet, and others that name themselves
+.TP
+.B Pictures
+TIFF and camera raw, BMP, icons, WebP, JPEG 2000, JPEG XL, HEIF, AVIF, Photoshop,
+GIMP, DjVu, OpenEXR, Radiance, DDS, KTX, QOI, FITS, DICOM, DPX, Netpbm, PCX, TGA,
+SGI, Sun raster, XWD, XBM, XPM, SVG, metafiles, and others
+.TP
+.B Video
+MP4 and QuickTime, Matroska and WebM, AVI, MPEG, Ogg, Flash, ASF, IVF, NUT, MXF, DV,
+and others
+.TP
+.B Sound
+WAVE, AIFF, AU, MP3, AAC, AC-3, DTS, FLAC, Vorbis, Opus, Speex, WavPack, TTA, AMR,
+CAF, MIDI, trackers, and others
+.TP
+.B Archives and packages
+7z, RAR, ar, deb, RPM, CAB, WIM, xar, ARJ, LHA, ARC, ACE, CRX, git packs, indexes,
+and bundles, lz4, lzip, LZMA, lzop, compress, zlib, Snappy, and others
+.TP
+.B Databases and tables
+SQLite, Berkeley DB, GDBM, HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, property
+lists, pcap and pcapng, gettext catalogs, terminfo entries, and time zones
+.TP
+.B Compiled programs
+Java classes, Python byte code, Lua, WebAssembly, LLVM bitcode, Android DEX, Erlang,
+and others
+.TP
+.B Fonts
+OpenType, TrueType, WOFF, Type 1, PCF, and PSF
+.TP
+.B Disk images and file systems
+ISO 9660, UDF, FAT, NTFS, partition tables of a master boot record, ext2 to ext4, XFS, Btrfs, F2FS, EROFS,
+SquashFS, cramfs, romfs, Minix, JFFS2, UBI, HFS, HFS+, APFS, swap, LUKS, LVM, RAID,
+QCOW, VMDK, VDI, VHD, and VHDX
+.TP
+.B Keys
+OpenPGP keys, signatures, and messages, X.509 certificates and requests, PEM, OpenSSH,
+and GnuPG key boxes
+.TP
 .B #! scripts
 execve(2), with names for common shells, awk, Lua, Node.js, Perl, PHP, Python,
 Ruby, and Tcl/Tk
 .TP
+.B Languages
+JSON, CSV, XML, HTML, SGML, SVG, PHP, mail, news, diffs, C, C++, Objective-C, Java,
+JavaScript, Python, Perl, Ruby, Pascal, Fortran, Lisp, Tcl, shell, awk, M4, Makefiles,
+assembler, TeX, LaTeX, Texinfo, BibTeX, troff, PostScript, DOS batch files, INF files,
+gettext sources, calendars, contacts, subtitles, uuencoded files, and others. A
+language is told by lines that its grammar has and prose does not, so a short piece
+can stay plain text.
+.TP
 .B Text
-ASCII (ECMA-6), UTF-8 (RFC 3629), UTF-16 with a byte order mark (RFC 2781),
-ISO 8859, and other 8-bit sets
+ASCII (ECMA-6), UTF-8 (RFC 3629), UTF-16 (RFC 2781) and UTF-32 with a byte order
+mark, ISO 8859, and other 8-bit sets
+.PP
+The document behind each format is in docs/file-formats.md of the source.
 .SH ENVIRONMENT
 POSIXLY_CORRECT makes \-L the default and ends the options at the first FILE.
 MAGIC is the LIST of patterns if there is no \-m.
@@ -210,11 +270,10 @@ Exit 0 on success. A file that is missing or has no read permission is an answer
 and not an error, unless \-E is given. Exit 1 if a file cannot be read for
 another reason, if a pattern is wrong, or if the arguments are wrong.
 .SH NOTES
-Source code, HTML, JSON, CSV, and other kinds of text are called text. Documents
-that are ZIP files inside, such as EPUB files, are called ZIP files. Every format
-that is not listed above is called data, or text if it is made of characters: among
-them are fonts, sound, video, disk images, keys, databases, older office files, and
-archives of other kinds.
+Every format that is not known is called data, or text if it is made of characters.
+Among them are EBCDIC text, SIMH tapes, fax pages, Lotus Word Pro and WinHelp files,
+Mobipocket books, ZFS, ReiserFS, JFS, and UFS, StuffIt and Zoo archives, MySQL tables,
+gcov and perf data, and encrypted or swap files of Vim.
 .PP
 A gzip file does not store its size reliably. The answer gives the size modulo
 2^32, as the format does, and only for the last member.

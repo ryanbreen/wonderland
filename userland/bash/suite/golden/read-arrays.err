@@ -1,0 +1,4 @@
+{prog}: line 2: read: -z: invalid option
+read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+{prog}: line 2: read: `1x': not a valid identifier
+{prog}: line 2: read: 9: invalid file descriptor: Bad file descriptor

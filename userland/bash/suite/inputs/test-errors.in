@@ -1,0 +1,8 @@
+[ 1 -eq a ]; echo $?
+[ a b ]; echo $?
+[ a b c ]; echo $?
+[ a = ]; echo $?
+[ -f ]; echo $?
+[ a -a ]; echo $?
+[ -f a b c d ]; echo $?
+[ a = b c ]; echo $?

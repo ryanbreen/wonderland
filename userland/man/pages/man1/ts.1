@@ -18,3 +18,16 @@ Measure time since the preceding line.
 .TP
 .B \-m, \-\-monotonic
 Use the monotonic clock.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names and formats of the time. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
+.SH LIMITS
+A letter outside ASCII in a name of a day or month is written as the locale has it. The
+original writes it in ISO 8859\-1, whatever the character set of the locale is.
+.PP
+%% is a percent sign wherever it stands. The original puts microseconds into %%.S.

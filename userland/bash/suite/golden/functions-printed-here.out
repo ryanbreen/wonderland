@@ -1,0 +1,89 @@
+f () 
+{ 
+    cat <<E
+x
+E
+
+    a
+    b;
+    c;
+    d;
+    e
+}
+g () 
+{ 
+    a;
+    cat <<E
+x
+E
+
+    b;
+    c;
+    d
+}
+h () 
+{ 
+    cat <<E |
+x
+E
+  b
+    c;
+    d
+}
+i () 
+{ 
+    a;
+    cat <<E && 
+x
+E
+ b
+    c;
+    d
+}
+j () 
+{ 
+    while a; do
+        cat <<E
+x
+E
+
+        b
+        c;
+    done;
+    d;
+    e
+}
+a 1
+b $x
+f () 
+{ 
+    cat <<A
+a $x
+A
+
+    cat <<-'B'
+b $x
+B
+
+}
+a 
+b $x
+in
+g () 
+{ 
+    function h () 
+    { 
+        cat <<E
+in
+E
+
+    };
+    h
+}
+h () 
+{ 
+    cat <<E
+in
+E
+
+}

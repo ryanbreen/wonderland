@@ -23,9 +23,11 @@ Unicode data
 ------------
 
 The text files in userland/data/unicode come from the Unicode Character
-Database 17.0.0 (https://www.unicode.org/Public/17.0.0/ucd/).
-userland/crates/bu-locale/src/width.rs and
-userland/crates/bu-pcre/src/categories.rs are generated from that database.
+Database 17.0.0 (https://www.unicode.org/Public/17.0.0/ucd/), and those whose
+names start with Idna from https://www.unicode.org/Public/17.0.0/idna/.
+userland/crates/bu-locale/src/width.rs,
+userland/crates/bu-pcre/src/folds.rs, and
+userland/crates/bu-http/src/idn/tables.rs are generated from them.
 userland/crates/bu-locale/src/tables.rs comes from the Unicode Consortium's
 mapping files at https://www.unicode.org/Public/MAPPINGS/. The COMBINING table
 in libs/libvt/src/lib.rs lists the Mn and Me ranges of that database's
@@ -110,8 +112,9 @@ notice are preserved.
 Transliteration tables
 ----------------------
 
-userland/iconv/src/translit-c-utf8.tsv and userland/iconv/src/translit-c.tsv
-are compiled into iconv(1). They hold what the iconv program of the GNU C Library
+userland/locale/src/translit-c-utf8.tsv and userland/locale/src/translit-c.tsv are
+compiled into iconv(1), and into the programs that print translated messages or
+manual pages. They hold what the iconv program of the GNU C Library
 (Debian's libc-bin 2.41-12+deb13u5) writes with -t ASCII//TRANSLIT: 3,443 characters
 in the C.UTF-8 locale, and 1,784 in the C locale. They were made by running that program
 on those characters and recording its output, with bcapture. No source or data file of the

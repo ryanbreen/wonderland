@@ -1,0 +1,17 @@
+trap 'echo "D $LINENO $BASH_COMMAND"' DEBUG
+x=1
+echo a   b >/dev/null
+for i in 1 2; do echo $i; done
+f() { echo inf; }
+f
+if true; then echo t; fi
+case x in x) echo c;; esac
+((y=1))
+[[ a ]]
+while false; do :; done
+for ((i=0;i<1;i++)); do :; done
+echo p | cat
+(echo sub)
+trap -p
+trap - DEBUG
+echo off

@@ -18,6 +18,7 @@ mod help;
 mod imap;
 mod login;
 mod meter;
+mod mux;
 mod options;
 mod origin;
 mod output;

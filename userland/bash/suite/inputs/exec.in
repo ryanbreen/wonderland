@@ -1,0 +1,9 @@
+(exec nope; echo here); echo $?
+(shopt -s execfail; exec nope; echo here $?); echo $?
+(exec -a foo bash -c 'echo $0'); (exec -l cat </dev/null); (exec -c env X=1)
+(exec -x); echo $?
+(exec -a); echo $?
+(exec /); echo $?
+exec 3>&1; echo hi >&3
+exec </nonexist; echo $?
+shopt -s execfail; exec nope; echo here $?; exec /; echo here $?; exec -a x nope; echo $?

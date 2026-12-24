@@ -10,6 +10,8 @@ the policy's editor setting.
   -C, --close-from=NUM         close the descriptors from NUM up for the editor,
                                  if allowed, and not those from the policy's
                                  limit up
+  -T, --command-timeout=TIME   end the editor after TIME, if allowed, and leave
+                                 the files as they are
   -k, --reset-timestamp        ignore a remembered authentication
   -N, --no-update              do not remember this authentication
   -n, --non-interactive        fail instead of asking for a password

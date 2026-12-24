@@ -1,24 +1,107 @@
 use super::*;
 use crate::Response;
+use std::{cell::Cell, rc::Rc};
+
+/// One request after another over a connection, as a client without threads
+/// makes them. A body and its reply take turns.
+struct Exchange<S> {
+    mux: Mux<S>,
+    id: u32,
+    rest: Vec<u8>,
+    out: Vec<u8>,
+    at: usize,
+    /// Set while the client has nothing to send.
+    waits: Rc<Cell<bool>>,
+}
+impl<S: Read + Write> Exchange<S> {
+    fn new(io: S, waits: Rc<Cell<bool>>) -> Self {
+        Self {
+            mux: Mux::new(io),
+            id: 0,
+            rest: Vec::new(),
+            out: Vec::new(),
+            at: 0,
+            waits,
+        }
+    }
+    fn idle(&self) -> bool {
+        self.at == self.out.len() && self.mux.done(self.id) && self.mux.open()
+    }
+    fn trailer(&mut self) -> Vec<u8> {
+        self.mux.trailer(self.id)
+    }
+    fn ask(&mut self, request: &[u8], secure: bool, body: bool) -> io::Result<()> {
+        self.mux.leave(self.id);
+        self.id = self.mux.ask(request, secure, body, |_| ())?;
+        self.mux.flush()
+    }
+    /// Send a part of the body, and tell whether that was possible.
+    fn feed(&mut self) -> io::Result<bool> {
+        let room = self.mux.room(self.id);
+        let size = room.unwrap_or(0).min(FRAME).min(self.rest.len());
+        if size == 0 {
+            return Ok(false);
+        }
+        self.mux.part(self.id, &self.rest[..size]);
+        self.rest.drain(..size);
+        if self.rest.is_empty() {
+            self.mux.finish(self.id);
+        }
+        self.mux.flush().map(|()| true)
+    }
+    /// Send a body until the reply begins. What is left goes out later.
+    fn send(&mut self, body: &[u8]) -> io::Result<()> {
+        self.rest = body.to_vec();
+        while !self.rest.is_empty() && !self.mux.heard(self.id).1 && !self.mux.ready(self.id) {
+            let fed = self.feed()?;
+            self.waits.set(!fed);
+            self.mux.turn()?;
+        }
+        Ok(())
+    }
+}
+impl<S: Read + Write> Read for Exchange<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.at == self.out.len() && !buf.is_empty() {
+            self.at = 0;
+            self.out.clear();
+            let fed = self.feed()?;
+            match self.mux.read(self.id, &mut self.out)? {
+                Got::Bytes => break,
+                Got::End => return Ok(0),
+                Got::Nothing => {}
+            }
+            self.waits.set(!fed);
+            self.mux.turn()?;
+        }
+        let n = (&self.out[self.at..]).read(buf)?;
+        self.at += n;
+        Ok(n)
+    }
+}
 
 /// A server that has its frames ready, and sends the next one each time that
 /// the client waits.
-struct Script(io::Cursor<Vec<u8>>, Vec<u8>, Rc<Cell<Wait>>);
+struct Script(io::Cursor<Vec<u8>>, Vec<u8>, Rc<Cell<bool>>);
 impl Script {
     fn new(frames: Vec<u8>) -> Self {
-        Self(io::Cursor::new(frames), Vec::new(), Rc::default())
+        Self(
+            io::Cursor::new(frames),
+            Vec::new(),
+            Rc::new(Cell::new(true)),
+        )
     }
     fn exchange(self) -> Exchange<Self> {
-        let wait = self.2.clone();
-        Exchange::new(self, wait)
+        let waits = self.2.clone();
+        Exchange::new(self, waits)
     }
 }
 impl Read for Script {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if self.2.get() != Wait::Data {
+        if !self.2.get() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        // No more than one frame, so none waits in a buffer of the client.
+        // No more than one frame at a time.
         let rest = &self.0.get_ref()[self.0.position() as usize..];
         let size = Frame::read(&mut &rest[..]).map_or(rest.len(), |f| 9 + f.payload.len());
         let most = out.len().min(size);
@@ -60,9 +143,9 @@ fn fetch(replies: Vec<u8>) -> io::Result<(String, Vec<u8>, Vec<u8>)> {
     let (mut head, mut body) = (Vec::new(), Vec::new());
     Response::read_two(&mut input, false, &mut head)?.copy_body(&mut input, &mut body)?;
     if io::BufRead::fill_buf(&mut input)?.is_empty() {
-        head.extend(&input.get_ref().trailer);
+        head.extend(input.get_mut().trailer());
     }
-    let sent = std::mem::take(&mut input.get_mut().io.get_mut().1);
+    let sent = std::mem::take(&mut input.get_mut().mux.io.1);
     Ok((String::from_utf8(head).unwrap(), body, sent))
 }
 fn fault(replies: Vec<u8>) -> Fault {
@@ -182,9 +265,15 @@ fn broken_servers() {
     assert_eq!(fault(server(&refused)), Fault::Refused(1));
     let refused = [(RST_STREAM, 0, 1, &[0, 0, 0, 7][..])];
     assert_eq!(fault(server(&refused)), Fault::Refused(1));
-    // The server may have done something with these.
-    let kept = [(GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 2][..])];
-    assert_eq!(fault(server(&kept)), Fault::Stream(1, 2));
+    // The server may have done something with this one, so the code of its
+    // goodbye does not ask for another try, and the reply can still come.
+    let ended = (DATA, END, 1, &b"yes"[..]);
+    let goodbye = (GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 13][..]);
+    assert_eq!(fetch(server(&[goodbye, open, ended])).unwrap().1, b"yes");
+    let error = fetch(server(&[goodbye])).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    let later = (GOAWAY, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 13][..]);
+    assert!(fault(server(&[later])).older());
     let reset = [(RST_STREAM, 0, 1, &[0, 0, 0, 2][..])];
     assert_eq!(fault(server(&reset)), Fault::Stream(1, 2));
     // Nothing says that this reply is complete.
@@ -217,11 +306,11 @@ fn a_body_waits_for_the_window() {
     let script = Script::new(script);
     let mut exchange = script.exchange();
     exchange.ask(ASK, false, true).unwrap();
-    exchange.send(&body, Pace::new(None, None)).unwrap();
+    exchange.send(&body).unwrap();
     let mut head = Vec::new();
     let reply = Response::read_two(&mut BufReader::new(&mut exchange), false, &mut head).unwrap();
     assert_eq!((reply.status, reply.version), (204, "2"));
-    let sent = &exchange.io.get_ref().1;
+    let sent = &exchange.mux.io.1;
     let mut sent = sent.strip_prefix(PREFACE).unwrap();
     let (mut total, mut ended) = (0, false);
     while !sent.is_empty() {
@@ -331,7 +420,7 @@ fn a_body_goes_out_while_its_reply_comes_in() {
         };
         let mut exchange = Exchange::new(echo, Rc::default());
         exchange.ask(ASK, false, true).unwrap();
-        exchange.send(&body, Pace::new(None, None)).unwrap();
+        exchange.send(&body).unwrap();
         let mut input = BufReader::new(exchange);
         let reply = Response::read_two(&mut input, false, &mut Vec::new()).unwrap();
         let mut back = Vec::new();
@@ -349,13 +438,9 @@ struct Flood {
     left: usize,
     /// Frames since the last part of the body.
     ahead: usize,
-    wait: Rc<Cell<Wait>>,
 }
 impl Read for Flood {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if self.wait.get() == Wait::Written {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
         if self.out.position() == self.out.get_ref().len() as u64 {
             self.ahead += 1;
             assert!(self.ahead < 10, "the body waits for the reply");
@@ -399,12 +484,11 @@ fn a_reply_without_a_pause_leaves_room_for_the_body() {
         left: body.len(),
         ..Flood::default()
     };
-    let wait = flood.wait.clone();
-    let mut exchange = Exchange::new(flood, wait);
+    let mut exchange = Exchange::new(flood, Rc::default());
     exchange.ask(ASK, false, true).unwrap();
-    exchange.send(&body, Pace::new(None, None)).unwrap();
+    exchange.send(&body).unwrap();
     io::copy(&mut exchange, &mut io::sink()).unwrap();
-    assert_eq!(exchange.io.get_ref().left, 0);
+    assert_eq!(exchange.mux.io.left, 0);
     assert!(exchange.idle());
 }
 
@@ -421,10 +505,11 @@ fn interim_replies_end() {
     }
     let mut exchange = Script::new(server(&frames)).exchange();
     exchange.ask(ASK, false, true).unwrap();
-    let error = exchange.send(&[7; 70_000], Pace::new(None, None));
+    exchange.send(&[7; 70_000]).unwrap();
+    let error = exchange.read_to_end(&mut Vec::new());
     let fault = Fault::of(&error.unwrap_err());
     assert_eq!(fault, Some(Fault::Protocol("too many interim replies")));
-    assert!(exchange.out.len() < 2 * INTERIM);
+    assert!(exchange.out.capacity() < 4 * INTERIM);
 }
 
 #[test]
@@ -439,7 +524,7 @@ fn a_server_can_decline_the_rest_of_a_body() {
         let script = server(&[open, (DATA, 0, 1, part), enough]);
         let mut exchange = Script::new(script).exchange();
         exchange.ask(ASK, false, true).unwrap();
-        exchange.send(&[7; 100_000], Pace::new(None, None)).unwrap();
+        exchange.send(&[7; 100_000]).unwrap();
         let mut out = Vec::new();
         Read::by_ref(&mut exchange)
             .take(1)
@@ -510,7 +595,7 @@ fn a_tunnel_carries_both_ways() {
     let mut text = String::new();
     tunnel.read_to_string(&mut text).unwrap();
     assert_eq!(text, "early and late");
-    let sent = &tunnel.input.get_ref().io.get_ref().1;
+    let sent = &tunnel.mux.io.1;
     let mut sent = &sent[PREFACE.len()..];
     let (mut fields, mut data) = (Vec::new(), Vec::new());
     while let Ok(next) = Frame::read(&mut sent) {
@@ -578,4 +663,197 @@ fn a_target_names_the_server() {
         ];
         assert_eq!(fields, want);
     }
+}
+
+/// The kinds, the streams, and the payloads of what a client sent.
+fn sent(mut bytes: &[u8]) -> Vec<(u8, u32, Vec<u8>)> {
+    bytes = bytes.strip_prefix(PREFACE).unwrap_or(bytes);
+    let mut all = Vec::new();
+    while let Ok(next) = Frame::read(&mut bytes) {
+        all.push((next.kind, next.stream, next.payload));
+    }
+    all
+}
+/// Take all that the server has.
+fn drain(mux: &mut Mux<Script>) -> Option<Fault> {
+    loop {
+        if let Err(error) = mux.turn() {
+            return Fault::of(&error);
+        }
+    }
+}
+/// A reply up to its end or its fault.
+fn whole(mux: &mut Mux<Script>, id: u32) -> (String, Option<Fault>) {
+    let mut text = Vec::new();
+    loop {
+        let mut part = Vec::new();
+        let got = mux.read(id, &mut part);
+        text.extend(part);
+        match got {
+            Ok(Got::Bytes) => {}
+            got => {
+                let fault = got.err().map(|e| Fault::of(&e).unwrap());
+                return (String::from_utf8(text).unwrap(), fault);
+            }
+        }
+    }
+}
+
+/// What goes wrong with one reply does not change the others, and what comes
+/// for a stream that this side gave up still counts for the compression.
+#[test]
+fn replies_at_the_same_time() {
+    let ok = block(&[(":status", "200")]);
+    let long = block(&[(":status", "200"), ("content-length", "9")]);
+    // A literal field that goes to the table, and then its index there.
+    let new = b"\x88\x40\x01x\x01y";
+    let known = b"\x88\xbe";
+    let mut mux = Mux::new(Script::new(server(&[
+        (HEADERS, END_HEADERS, 5, &ok),
+        (HEADERS, END_HEADERS, 1, &ok),
+        (DATA, 0, 5, b"five"),
+        (HEADERS, END_HEADERS, 3, &long),
+        (DATA, END, 3, b"short"),
+        (HEADERS, END_HEADERS, 7, new),
+        (DATA, 0, 7, b"seven"),
+        (RST_STREAM, 0, 9, &[0, 0, 0, 2]),
+        (DATA, END, 3, b"late"),
+        (HEADERS, END_HEADERS, 11, known),
+        (DATA, END, 1, b"one"),
+        (DATA, END, 11, b"eleven"),
+        (DATA, END, 5, b" and more"),
+    ])));
+    let mut numbers = Vec::new();
+    for _ in 0..6 {
+        let tell = |id| numbers.push(id);
+        mux.ask(ASK, true, false, tell).unwrap();
+    }
+    assert_eq!(numbers, [1, 3, 5, 7, 9, 11]);
+    mux.leave(7);
+    assert_eq!(drain(&mut mux), None);
+    let head = "HTTP/2 200 \r\n";
+    assert_eq!(whole(&mut mux, 1), (format!("{head}\r\none"), None));
+    let broken = Fault::Protocol("a body of another length");
+    let (text, fault) = whole(&mut mux, 3);
+    assert_eq!((text.ends_with("short"), fault), (true, Some(broken)));
+    assert_eq!(
+        whole(&mut mux, 5),
+        (format!("{head}\r\nfive and more"), None)
+    );
+    let reset = Fault::Stream(9, 2);
+    assert_eq!(whole(&mut mux, 9), (String::new(), Some(reset)));
+    assert_eq!(
+        whole(&mut mux, 11),
+        (format!("{head}x: y\r\n\r\neleven"), None)
+    );
+    let resets: Vec<_> = sent(&mux.io.1)
+        .into_iter()
+        .filter(|(kind, ..)| *kind == RST_STREAM)
+        .map(|(_, id, code)| (id, code[3]))
+        .collect();
+    assert_eq!(resets, [(7, 8), (3, 1)]);
+}
+
+/// The server says how many streams it takes, and when it takes no more.
+#[test]
+fn a_server_limits_the_streams() {
+    let ok = block(&[(":status", "200")]);
+    let mut mux = Mux::new(Script::new(server(&[
+        (SETTINGS, 0, 0, &[0, 3, 0, 0, 0, 2]),
+        (HEADERS, END | END_HEADERS, 1, &ok),
+        (GOAWAY, 0, 0, &[0, 0, 0, 3, 0, 0, 0, 0]),
+        (HEADERS, END | END_HEADERS, 3, &ok),
+    ])));
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    assert!(!mux.settled());
+    while !mux.ready(1) {
+        mux.turn().unwrap();
+    }
+    assert!(mux.settled() && mux.open());
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    assert!(!mux.open() && mux.lasts());
+    assert!(mux.ask(ASK, true, false, |_| ()).is_err());
+    mux.leave(1);
+    // The server does not see this one before it leaves.
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    drain(&mut mux);
+    assert_eq!(whole(&mut mux, 3).1, None);
+    assert_eq!(whole(&mut mux, 5).1, Some(Fault::Refused(5)));
+    assert!(!mux.lasts() && !mux.open());
+}
+
+/// A reply that no one reads does not hold up another one.
+#[test]
+fn each_reply_has_a_window_of_its_own() {
+    let ok = block(&[(":status", "200")]);
+    let full = [7; FRAME];
+    let count = WINDOW as usize / FRAME;
+    let mut frames = vec![(HEADERS, END_HEADERS, 1, &ok[..])];
+    frames.extend(vec![(DATA, 0, 1, &full[..]); count]);
+    frames.push((HEADERS, END_HEADERS, 3, &ok));
+    frames.extend(vec![(DATA, 0, 3, &full[..]); count]);
+    let mut mux = Mux::new(Script::new(server(&frames)));
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    assert_eq!(drain(&mut mux), None);
+    let grants = |mux: &Mux<Script>, id| {
+        let own = sent(&mux.io.1);
+        let own = own
+            .iter()
+            .filter(|(kind, of, _)| (*kind, *of) == (WINDOW_UPDATE, id));
+        own.count()
+    };
+    // The first is a part of the opening.
+    assert_eq!((grants(&mux, 0), grants(&mux, 1)), (5, 0));
+    let mut out = Vec::new();
+    assert_eq!(mux.read(1, &mut out).unwrap(), Got::Bytes);
+    mux.flush().unwrap();
+    assert!(out.len() > WINDOW as usize && grants(&mux, 1) == 1);
+    // The next byte for the other one is too much.
+    let mut one = Vec::new();
+    frame(&mut one, DATA, 0, 3, b"a");
+    mux.io.0 = io::Cursor::new(one);
+    drain(&mut mux);
+    let fault = Fault::Protocol("the server exceeded the window");
+    assert!(mux.read(3, &mut Vec::new()).is_ok());
+    let error = mux.read(3, &mut Vec::new()).unwrap_err();
+    assert_eq!(Fault::of(&error), Some(fault));
+}
+
+/// Frames that could not go out end the connection, after what the server said
+/// before.
+#[test]
+fn a_connection_that_takes_nothing_ends() {
+    struct Full(Script);
+    impl Read for Full {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.0.read(buf)? {
+                0 => Err(io::ErrorKind::WouldBlock.into()),
+                n => Ok(n),
+            }
+        }
+    }
+    impl Write for Full {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            match self.0 .1.is_empty() {
+                true => self.0.write(buf),
+                false => Err(io::ErrorKind::StorageFull.into()),
+            }
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let ok = block(&[(":status", "200")]);
+    let script = Script::new(server(&[(HEADERS, END | END_HEADERS, 1, &ok)]));
+    let mut mux = Mux::new(Full(script));
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    mux.flush().unwrap();
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    assert!(mux.flush().is_err() && !mux.lasts());
+    while !mux.ready(1) {
+        assert!(mux.turn().unwrap());
+    }
+    let error = mux.turn().unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
 }

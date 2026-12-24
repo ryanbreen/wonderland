@@ -1,0 +1,9 @@
+set -u; a=(1 2); s=x; declare -A m
+echo ${#a[@]} ${#a[*]} ${#s[@]}
+(echo ${#missing[@]}; echo same line); echo $?
+echo ${#missing[*]}
+echo $?
+(echo ${#missing}; echo no); echo $?
+x=${#missing[@]}; echo no
+echo $? ${x-unset}
+set +u; echo ${#missing[@]}

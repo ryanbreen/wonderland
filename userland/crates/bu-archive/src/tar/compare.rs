@@ -112,8 +112,8 @@ impl Comparison {
             (e.uid, e.gid)
         } else {
             (
-                self.users.resolve("/etc/passwd", &e.user, e.uid),
-                self.groups.resolve("/etc/group", &e.group, e.gid),
+                self.users.resolve(Table::Users, &e.user, e.uid),
+                self.groups.resolve(Table::Groups, &e.group, e.gid),
             )
         };
         if m.uid() != uid {

@@ -3,57 +3,21 @@
   "program": "locale",
   "binary": "locale",
   "cases": [
-    {
-      "id": "defaults",
-      "argv": [],
-      "source": "gnu",
-      "env": {
-        "LC_ALL": "C",
-        "LANG": "C"
-      }
-    },
-    {
-      "id": "charmap",
-      "argv": [
-        "charmap"
-      ],
-      "source": "gnu",
-      "env": {
-        "LC_ALL": "C.UTF-8"
-      }
-    },
-    {
-      "id": "numeric",
-      "argv": [
-        "-ck",
-        "decimal_point",
-        "thousands_sep"
-      ],
-      "source": "gnu"
-    },
-    {
-      "id": "categories",
-      "argv": [
-        "-k",
-        "LC_NUMERIC",
-        "LC_MESSAGES",
-        "LC_TIME"
-      ],
-      "source": "gnu"
-    },
-    {
-      "id": "installed",
-      "argv": [
-        "-a"
-      ],
-      "source": "gnu"
-    },
-    {
-      "id": "unknown",
-      "argv": [
-        "--bogus"
-      ],
-      "source": "gnu"
-    }
+    {"id": "defaults", "argv": [], "source": "gnu", "env": {"LC_ALL": "C", "LANG": "C"}},
+    {"id": "charmap", "argv": ["charmap"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "numeric", "argv": ["-ck", "decimal_point", "thousands_sep"], "source": "gnu"},
+    {"id": "categories", "argv": ["-k", "LC_NUMERIC", "LC_MESSAGES", "LC_TIME"], "source": "gnu"},
+    {"id": "installed", "argv": ["-a"], "source": "manual"},
+    {"id": "unknown", "argv": ["--bogus"], "source": "gnu"},
+    {"id": "c-locale", "argv": ["-ck", "LC_CTYPE", "LC_TIME", "LC_COLLATE", "LC_NUMERIC", "LC_MONETARY", "LC_MESSAGES", "LC_PAPER", "LC_NAME", "LC_ADDRESS", "LC_TELEPHONE", "LC_MEASUREMENT", "LC_IDENTIFICATION"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "day", "argv": ["day", "mon", "d_fmt", "era", "alt_digits", "first_weekday"], "source": "gnu", "fixture": "compiled", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "time", "argv": ["-ck", "LC_TIME"], "source": "gnu", "fixture": "compiled", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "fields", "argv": ["-k", "LC_NUMERIC", "LC_MONETARY", "LC_MESSAGES", "LC_PAPER", "LC_NAME", "LC_ADDRESS", "LC_TELEPHONE", "LC_MEASUREMENT", "LC_IDENTIFICATION"], "source": "gnu", "fixture": "compiled", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY", "LC_MONETARY": "xx_YY", "LC_MESSAGES": "xx_YY", "LC_PAPER": "xx_YY", "LC_NAME": "xx_YY", "LC_ADDRESS": "xx_YY", "LC_TELEPHONE": "xx_YY", "LC_MEASUREMENT": "xx_YY", "LC_IDENTIFICATION": "xx_YY"}},
+    {"id": "plain-fields", "argv": ["LC_NUMERIC", "LC_MONETARY", "LC_MESSAGES", "LC_PAPER", "LC_NAME", "LC_ADDRESS", "LC_TELEPHONE", "LC_MEASUREMENT", "LC_IDENTIFICATION"], "source": "gnu", "fixture": "compiled", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY", "LC_MONETARY": "xx_YY", "LC_MESSAGES": "xx_YY", "LC_PAPER": "xx_YY", "LC_NAME": "xx_YY", "LC_ADDRESS": "xx_YY", "LC_TELEPHONE": "xx_YY", "LC_MEASUREMENT": "xx_YY", "LC_IDENTIFICATION": "xx_YY"}},
+    {"id": "missing", "argv": ["day"], "source": "gnu", "env": {"LC_ALL": "", "LC_TIME": "xx_YY"}},
+    {"id": "missing-path", "argv": ["-k", "yesexpr"], "source": "gnu", "fixture": "compiled", "env": {"LC_ALL": "", "LOCPATH": "locales", "LANG": "xx_ZZ.UTF-8"}},
+    {"id": "settings", "argv": [], "source": "gnu", "env": {"LC_ALL": "", "LANG": "C", "LC_TIME": "C.UTF-8", "LANGUAGE": "fr:en"}},
+    {"id": "stops", "argv": ["day", "nosuch", "mon"], "source": "gnu"},
+    {"id": "labels-only", "argv": ["-k"], "source": "gnu"}
   ]
 }

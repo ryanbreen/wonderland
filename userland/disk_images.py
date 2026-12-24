@@ -88,12 +88,12 @@ class DiskImages(unittest.TestCase):
 
     def test_small_inode_request(self):
         self.command("mke2fs", "-b", "1024", "-N", "16")
-        # The reserved inodes, root, and lost+found must fit in the first group.
-        self.assertGreaterEqual(int.from_bytes(self.read(1064, 4), "little"), 11)
+        # Of 8 inodes in each of 5 groups, lost+found has one of the second.
+        self.assertEqual(int.from_bytes(self.read(1064, 4), "little"), 8)
         self.command("e2fsck", "-fn")
 
     def test_broken_directory(self):
-        self.command("mke2fs", "-b", "1024")
+        self.command("mke2fs", "-b", "1024", "-I", "128")
         table = int.from_bytes(self.read(2056, 4), "little")
         root = int.from_bytes(self.read(table * 1024 + 168, 4), "little")
         with self.disk.open("r+b") as f:
@@ -105,7 +105,7 @@ class DiskImages(unittest.TestCase):
         self.assertEqual(self.read(0, len(before)), before)
 
     def test_indexed_root(self):
-        self.command("mke2fs", "-b", "1024")
+        self.command("mke2fs", "-b", "1024", "-I", "128")
         inode = int.from_bytes(self.read(2056, 4), "little") * 1024 + 128
         root = int.from_bytes(self.read(inode + 40, 4), "little") * 1024
         # Simulate an indexed root with slack and no recovery directory.
@@ -132,7 +132,8 @@ class DiskImages(unittest.TestCase):
             with self.disk.open("r+b") as f:
                 f.seek(1036)
                 f.write(bytes(4))
-            self.command("e2fsck", "-fn", status=4)
+            # The original does not call a wrong total an error either.
+            self.assertIn(b"Free blocks count wrong (0, counted=", self.command("e2fsck", "-fn"))
             self.assertEqual(self.read(1036, 4), bytes(4))
             self.command("e2fsck", "-fp", status=1)
             self.assertEqual(self.read(1036, 4), sb[12:16])

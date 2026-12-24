@@ -1,0 +1,4 @@
+shopt -s globstar
+echo **/deep/**; echo **/deep/; echo **/f; echo real/**; echo real/**/deep/**
+echo **/x/**; echo **/real/**/in/**; echo x/f/**; echo none/**; echo **/none/**
+echo **/deep/**/; echo ./x/**; echo **/f/**

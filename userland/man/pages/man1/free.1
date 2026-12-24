@@ -20,6 +20,14 @@ to one line or include commitments.
 .TP
 .B \-s SECONDS, \-c COUNT
 Set the interval between reports and the number of reports to produce.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. Its decimal mark is that
+of the sizes of \-h.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH NOTES
 free reads proc_meminfo(5) on Linux and Breenix. macOS reports no shared
 memory, buffer, or reclaimable slab counter, so free is not supported there:

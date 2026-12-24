@@ -4,14 +4,15 @@ e2label \- read or replace the volume name of ext2, ext3, or ext4
 .SH SYNOPSIS
 .B e2label IMAGE [NAME]
 .SH DESCRIPTION
-Without NAME, write the name and a newline. An empty NAME clears the
+Without NAME, write the name and a newline. With it, store NAME in every copy of
+the superblock. An empty NAME clears the
 label. Only the first 16 bytes fit in the superblock. Longer names
 produce a warning. The image may be a file or a
-block device. Changing one that is mounted or in use is refused, where the
-reference does it. On a terminal, control characters in the name are spelled out.
+block device. On a terminal, control characters in the name are spelled out.
 .SH LIMITS
-The name of a filesystem with a journal, or with any other feature of ext3 or
-ext4, can be read and not replaced: NAME is refused, and the image stays as it
-was.
+NAME is refused, and the image stays as it was, for a disk that is mounted or in
+use, for one whose journal needs to be replayed, and for one with multiple mount
+protection (the mmp feature) or a feature that is not known. The reference
+changes the first, and replays the journal of the second.
 .SH SEE ALSO
 tune2fs(8)

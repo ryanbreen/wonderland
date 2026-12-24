@@ -3,7 +3,16 @@
 use super::{console, split, Options};
 use bu_http::{url::Url, Response};
 use bu_time::{Timestamp, Zone};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::OsStr,
+    fs::{Metadata, OpenOptions, Permissions},
+    io::{self, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
+    path::{Path, PathBuf},
+};
 
 /// A host that wants HTTPS (RFC 6797).
 #[derive(Clone, Debug, PartialEq)]
@@ -197,6 +206,70 @@ pub(crate) fn save_tag(opts: &Options, line: &[u8]) {
         // The file opened before the request, so nothing is left to tell.
         let _ = std::fs::write(OsStr::from_bytes(name), line);
     }
+}
+
+/// Write a file that another run may be reading: a new one takes its place in one step, with the
+/// owner, the group, and the mode of the old one. Where this side may not do that, the old one gets
+/// the text. A symbolic link gives way to a new file of this user, as in the original, and nothing
+/// writes to the file that it leads to.
+pub(crate) fn replace(name: &[u8], text: &[u8]) -> io::Result<()> {
+    let path = Path::new(OsStr::from_bytes(name));
+    let mut options = OpenOptions::new();
+    options.write(true);
+    let mut old = match options.open(path) {
+        Ok(old) => Some((old.metadata()?, old)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if let Some((_, old)) = old.as_mut().filter(|(kind, _)| !kind.is_file()) {
+        return old.write_all(text);
+    }
+    let place = |kind: &Metadata| (kind.dev(), kind.ino());
+    let own = std::fs::symlink_metadata(path).ok();
+    let link = matches!((&own, &old), (Some(own), Some((kind, _))) if place(own) != place(kind));
+    let mode = |kind: &Metadata| kind.permissions().mode() & 0o777;
+    let first = match &old {
+        None => 0o666,
+        Some((kind, _)) if link => mode(kind),
+        // Until it belongs to the same people, no one else can open it.
+        Some((kind, _)) => mode(kind) & 0o700,
+    };
+    let mut word = [0; 8];
+    bu_sys::random_bytes(&mut word)?;
+    let word = format!(".{:016x}.tmp", u64::from_ne_bytes(word));
+    let beside = PathBuf::from(OsStr::from_bytes(&[name, word.as_bytes()].concat()));
+    let new = options.create_new(true).mode(first).open(&beside);
+    let new = new.and_then(|new| {
+        // The people who share the file keep it, whatever the umask is.
+        let Some((kind, _)) = old.as_ref().filter(|_| !link) else {
+            return Ok(new);
+        };
+        let own = new.metadata()?;
+        let same = if (own.uid(), own.gid()) == (kind.uid(), kind.gid()) {
+            Ok(())
+        } else {
+            fchown(&new, Some(kind.uid()), Some(kind.gid()))
+        };
+        same.and_then(|()| new.set_permissions(Permissions::from_mode(mode(kind))))
+            .inspect_err(|_| drop(std::fs::remove_file(&beside)))?;
+        Ok(new)
+    });
+    let mut new = match (new, old) {
+        (Ok(new), _) => new,
+        // This has no moment in which the file is empty.
+        (Err(_), Some((_, mut old))) if !link => {
+            old.write_all(text)?;
+            return old.set_len(text.len() as u64);
+        }
+        (Err(error), _) => return Err(error),
+    };
+    let done = new
+        .write_all(text)
+        .and_then(|()| std::fs::rename(&beside, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    done
 }
 
 #[test]

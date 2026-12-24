@@ -7,19 +7,6 @@ use std::{
     path::PathBuf,
 };
 
-pub fn account(file: &str, id: u32) -> Vec<u8> {
-    let Ok(data) = fs::read(file) else {
-        return vec![];
-    };
-    for line in data.split(|&c| c == b'\n') {
-        let mut fields = line.split(|&c| c == b':');
-        let name = fields.next().unwrap_or_default();
-        if fields.nth(1).and_then(|n| digits(n, 10).ok()) == Some(id as u64) {
-            return name.to_vec();
-        }
-    }
-    vec![]
-}
 impl Options {
     pub(super) fn source_metadata(&self, p: &Path) -> Result<fs::Metadata> {
         if !self.dereference {

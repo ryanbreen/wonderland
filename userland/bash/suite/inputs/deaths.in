@@ -1,0 +1,18 @@
+exec 3>&2 2>log; shopt -s extglob
+bash -c 'kill -TERM $$'
+(kill -TERM $BASHPID); (kill -TERM $BASHPID; echo b)
+echo $?
+(kill -9 $BASHPID) | cat
+cat </dev/null | (kill -9 $BASHPID)
+(kill -9 $BASHPID) | (kill -9 $BASHPID)
+(bash -c 'kill -9 $$')
+x=$(bash -c 'kill -9 $$')
+echo $(bash -c 'kill -9 $$'; echo a)
+(bash -c 'kill -9 $$'; echo $?)
+echo
+f() {
+  :
+  bash -c 'kill -9 $$'
+}
+f
+exec 2>&3; while IFS= read -r l; do l=${l/#*\/bash: /bash: }; l=${l//+([0-9])/N}; echo "${l//+( )/ }"; done <log

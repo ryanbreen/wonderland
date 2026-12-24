@@ -23,21 +23,21 @@ pub fn matches_with_case(pattern: impl AsRef<OsStr>, name: impl AsRef<OsStr>, fo
     matches_bytes(pattern.as_ref().as_bytes(), name.as_ref().as_bytes(), fold)
 }
 
-/// The characters are those of the locale. In UTF-8, a name or a pattern that
-/// is malformed or that does not match is compared once more by bytes, as the
-/// GNU commands do: `??` also finds a name of one accented letter.
+/// The characters are those of the locale.
 pub fn matches_bytes(pattern: &[u8], name: &[u8], fold: bool) -> bool {
-    matches_named(pattern, name, fold, Charset::of_locale())
+    matches_in(Charset::of_locale(), pattern, name, fold)
 }
 
-fn matches_named(pattern: &[u8], name: &[u8], fold: bool, charset: Charset) -> bool {
+/// The same where the caller of the program must not choose the characters. In
+/// UTF-8, a name or a pattern that is malformed or that does not match is
+/// compared once more by bytes, as the GNU commands do: `??` also finds a name
+/// of one accented letter.
+pub fn matches_in(charset: Charset, pattern: &[u8], name: &[u8], fold: bool) -> bool {
     let valid = |text| str::from_utf8(text).is_ok();
-    charset == Charset::Utf8
-        && valid(name)
-        && valid(pattern)
-        && find(pattern, name, fold, false, Charset::Utf8)
-        || (charset == Charset::Bytes || !name.is_ascii())
-            && find(pattern, name, fold, false, Charset::Bytes)
+    let whole = charset == Charset::Utf8 && valid(pattern) && valid(name);
+    whole && find(pattern, name, fold, false, Charset::Utf8)
+        // Where the name is of ASCII alone, the bytes say nothing new.
+        || !(whole && name.is_ascii()) && find(pattern, name, fold, false, Charset::Bytes)
 }
 
 /// Match a whole path whose components count: neither one star nor a question
@@ -193,8 +193,13 @@ fn the_locale_decides_what_one_character_is() {
         (Bytes, "[[:alpha:]]*", "é", false),
         (Bytes, "*é", "né", true),
     ] {
-        let found = matches_named(pattern.as_bytes(), name.as_bytes(), false, charset);
+        let found = matches_in(charset, pattern.as_bytes(), name.as_bytes(), false);
         assert_eq!(found, expected, "{charset:?} {pattern} {name}");
+    }
+    // A malformed pattern can match a name that is not.
+    let odd: [(&[u8], bool); 4] = [(b"[!\xff]", true), (b"[a\xff]", true), (b"*[\xff]", false), (b"\xff", false)];
+    for (pattern, expected) in odd {
+        assert_eq!(matches_in(Utf8, pattern, b"a", false), expected, "{pattern:?}");
     }
 }
 

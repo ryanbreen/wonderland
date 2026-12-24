@@ -143,6 +143,38 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "ext4-write",
+      "argv": [
+        "disk",
+        "-new"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-clear",
+      "argv": [
+        "disk",
+        ""
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

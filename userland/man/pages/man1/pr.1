@@ -68,6 +68,14 @@ Use \-W N to limit a single column too.
 .TP
 .B \-r
 Suppress messages for inputs that cannot be opened.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the date of the header, if the format of \-D has names. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
 .SH LIMITS
 In every locale pr counts the columns that UTF\-8 text takes on a terminal. The pr
 of GNU Coreutils 9.7 gives the bytes of characters outside ASCII no width, so its

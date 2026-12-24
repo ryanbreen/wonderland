@@ -5,7 +5,6 @@ use super::{
     code::{Builtin, Edit, Regex, Separator, PROCINFO, RLENGTH, RSTART, SUBSEP},
     folded,
     pattern::Matches,
-    raw,
     record::{csv_fields, separators, Splitter},
     syntax,
     table::{Key, Look, Table},
@@ -14,7 +13,7 @@ use super::{
     vm::{subscripted, Place, Vm},
     ByteSlice, Failure, Flow, Res, Unit,
 };
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 use std::{
     cmp::Ordering,
     rc::Rc,
@@ -708,11 +707,9 @@ impl Vm {
                 let t = Timestamp::new(args.get(1).map_or_else(now, |v| v.num() as i64), 0)
                     .map_err(|_| "time out of range")?;
                 let utc = args.get(2).is_some_and(|v| v.num() != 0.);
-                let text = self
-                    .zone(utc)
-                    .format(t, &syntax(&fmt))
-                    .map_err(|_| "invalid time format")?;
-                Value::text(&raw(&text))
+                let times = self.times.get_or_init(Times::current);
+                let text = self.zone(utc).strftime(t, &fmt, times);
+                Value::text(&text.map_err(|_| "invalid time format")?)
             }
             Builtin::Compl => bits("compl", args, self.cfg.big)?,
             Builtin::And => bits("and", args, self.cfg.big)?,

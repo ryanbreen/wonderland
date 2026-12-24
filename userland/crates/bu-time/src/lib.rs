@@ -1,9 +1,10 @@
-//! One UTF-8 locale, proleptic Gregorian dates and Unix seconds.
+//! Proleptic Gregorian dates and Unix seconds, in the words of a locale.
 //! Callers supply the reference instant. No process-wide TZ changes.
 #![forbid(unsafe_code)]
 mod format;
 mod parse;
 mod zone;
+pub use bu_nls::Times;
 pub use format::TimeStyle;
 pub use parse::CalendarInput;
 pub use zone::Zone;
@@ -19,30 +20,6 @@ pub enum Error {
 type Result<T> = std::result::Result<T, Error>;
 const DAY: i64 = 86400;
 const BILLION: i128 = 1_000_000_000;
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const DAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-
 /// Seconds are floored, including before 1970.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timestamp {

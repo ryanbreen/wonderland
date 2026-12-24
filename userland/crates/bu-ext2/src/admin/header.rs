@@ -18,6 +18,22 @@ fn features(bits: usize, names: &[(usize, &str)], unknown: &str) -> Vec<String> 
         })
         .collect()
 }
+/// Which of the three words of the superblock has a feature, and its bit there.
+pub fn feature(name: &str) -> Option<(usize, usize)> {
+    // Older names of two features.
+    let name = match name {
+        "extents" => "extent",
+        "resize_inode" | "resize-inode" => "resize_inode",
+        name => name,
+    };
+    [COMPATIBLE, INCOMPATIBLE, READ_ONLY]
+        .iter()
+        .enumerate()
+        .find_map(|(word, names)| {
+            let (bit, _) = names.iter().find(|(_, known)| *known == name)?;
+            Some((word, 1 << bit))
+        })
+}
 const COMPATIBLE: &[(usize, &str)] = &[
     (0, "dir_prealloc"),
     (1, "imagic_inodes"),
@@ -155,6 +171,32 @@ fn date(zone: &Zone, seconds: usize) -> Result<String> {
     Timestamp::new(seconds as i64, 0)
         .and_then(|t| zone.format(t, "%a %b %e %T %Y"))
         .map_err(|_| bad())
+}
+
+/// When a filesystem was last mounted, or else made or changed, which is asked
+/// about before it is replaced.
+pub fn history(f: &mut File) -> Result<String> {
+    let disk = Disk::open(
+        f,
+        How {
+            unchecked: true,
+            any: true,
+            journal: true,
+        },
+    )?;
+    let sb = &disk.sb;
+    let time = |at, high| date(&zone(), long(sb, at) | (sb[high] as usize) << 32);
+    Ok(if long(sb, 44) != 0 {
+        let place = match field(&sb[136..200]) {
+            b"" => String::new(),
+            place => format!("on {} ", spelled(place)),
+        };
+        format!("last mounted {place}on {}", time(44, 0x275)?)
+    } else if long(sb, 0x108) != 0 {
+        format!("created on {}", time(0x108, 0x276)?)
+    } else {
+        format!("last modified on {}", time(48, 0x274)?)
+    })
 }
 
 impl Disk {

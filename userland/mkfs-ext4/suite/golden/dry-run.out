@@ -1,0 +1,17 @@
+fs_types for mke2fs.conf resolution: 'ext4', 'small'
+Filesystem label=
+OS type: Linux
+Block size=1024 (log=0)
+Fragment size=1024 (log=0)
+Stride=0 blocks, Stripe width=0 blocks
+10240 inodes, 40960 blocks
+2048 blocks (5.00%) reserved for the super user
+First data block=1
+Maximum filesystem blocks=33685504
+5 block groups
+8192 blocks per group, 8192 fragments per group
+2048 inodes per group
+Filesystem UUID: 12345678-1234-1234-1234-123456789001
+Superblock backups stored on blocks: 
+	8193, 24577
+

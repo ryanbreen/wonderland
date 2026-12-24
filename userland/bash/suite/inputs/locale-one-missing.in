@@ -1,0 +1,16 @@
+TZ=UTC
+show() {
+    printf '%.2f ' 1
+    printf '%(%A)T\n' 951782400
+}
+show
+LC_TIME=C
+show
+LC_TIME=xx_YY
+show
+LC_NUMERIC=C
+LC_NUMERIC=xx_YY
+show
+{ LC_TIME=zz_ZZ; } 2>/dev/null
+LC_NUMERIC=C
+LC_NUMERIC=xx_YY printf '%.2f\n' 1

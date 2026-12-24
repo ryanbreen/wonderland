@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "policy",
+      "kind": "file",
+      "text": "ua ALL=sha256:zz /bin/ls\nua ALL=sha256:0000000000000000000000000000000000000000000000000000000000000000, sha224:0GomF8mNN3wlDt1HD9XldjJ3SNgpFdbjO1+NsQ== /bin/ls\nua ALL=sha1:00 /bin/ls\nua ALL=TIMEOUT=1h30m CWD=/tmp NOTAFTER=20300101000000Z NOPASSWD: ALL\nua ALL=TIMEOUT=x ALL\nua ALL=CWD=tmp ALL\nua ALL=NOTBEFORE=2030 ALL\nua ALL=^/bin/(ls|id)$ ^-l( [a-z]+)?$, /bin/id ^$\nua ALL=/bin/ls ^-l\nua ALL=/bin/ls \\-l\nua ALL=/bin/\\*ls\nua ALL=/bin/ a\nua ALL=NOPASWD: ALL\nua ALL=(ub:adm) EXEC: NOSETENV: SETENV: list, sudoedit /etc/motd, sudoedit motd\n"
+    }
+  ]
+}

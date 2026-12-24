@@ -1,0 +1,3 @@
+echo $BASH_SUBSHELL $(echo $BASH_SUBSHELL) $( (echo $BASH_SUBSHELL) ); (echo $BASH_SUBSHELL); [ $BASHPID = $$ ] && echo same; ([ $BASHPID = $$ ] || echo differs)
+SECONDS=10; echo $SECONDS; declare -p SHELLOPTS BASHOPTS IFS OPTERR; UID=5; echo $?; echo x a; echo $_; true; echo [$_]; echo ${BASH_VERSINFO[@]::3} ${#BASH_VERSINFO[@]}; [[ $EPOCHREALTIME == $EPOCHSECONDS.?????? ]] && echo time; RANDOM=7; a=$RANDOM; RANDOM=7; [[ $a == $RANDOM ]] && echo again; [[ $RANDOM$RANDOM != $RANDOM$RANDOM ]] && echo random; unset RANDOM; echo [$RANDOM]; [[ $SRANDOM != $SRANDOM ]] && echo secure
+OPTIND=x; echo $OPTIND; OPTIND=2+3; echo $OPTIND; echo "[$BASH_EXECUTION_STRING]" "$BASH_COMMAND"; false | true | (exit 3); echo ${PIPESTATUS[@]}

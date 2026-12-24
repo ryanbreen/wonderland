@@ -1,0 +1,2 @@
+shopt; shopt -s nope; echo $?; shopt nope; echo $?; shopt -o errexit; shopt -po errexit; shopt -so errexit; echo $-; shopt -uo errexit; shopt -su x; echo $?; shopt -z; echo $?
+shopt -s extglob nullglob; shopt extglob nullglob; echo $BASHOPTS; shopt -u; shopt -pq extglob

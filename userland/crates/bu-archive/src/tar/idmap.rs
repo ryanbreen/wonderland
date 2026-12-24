@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, fs::File};
 pub(super) struct Map(BTreeMap<u32, (Option<Vec<u8>>, u32)>);
 
 impl Map {
-    pub fn read(file: &[u8], table: &str) -> Result<Self> {
+    pub fn read(file: &[u8], table: Table) -> Result<Self> {
         let input = File::open(path(file)).map_err(|e| {
             let _ = io::stderr().write_all(
                 &[
@@ -65,7 +65,7 @@ impl Map {
                 write!(err, ":{}: ", i + 1)?;
                 if let [from, to] = fields.as_slice() {
                     let invalid = if resolve(from).is_none() { from } else { to };
-                    let kind = if table == "/etc/passwd" { "UID" } else { "GID" };
+                    let kind = if table == Table::Users { "UID" } else { "GID" };
                     write!(err, "can't obtain {kind} of ")?;
                     err.write_all(invalid)?;
                     writeln!(err)?;

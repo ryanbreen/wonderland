@@ -1,0 +1,6 @@
+# The system's own profile can write errors here.
+bash -l -c 'shopt login_shell' 2>/dev/null
+bash --login -c 'shopt login_shell' 2>/dev/null
+bash --posix -l -c 'shopt login_shell' 2>/dev/null
+bash --norc --noediting -bPh -c 'echo $-'
+exec -l bash -c 'shopt login_shell' 2>/dev/null

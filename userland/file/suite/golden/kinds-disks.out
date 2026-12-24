@@ -1,0 +1,24 @@
+a.qcow:    QEMU QCOW Image (v1), 10485760 bytes
+a.qed:     QEMU QED Image
+a.vdi:     VirtualBox Disk Image, major 1, minor 1 (<<< QEMU VM Virtual Disk Image >>>), 10485760 bytes
+a.vmdk:    VMware4 disk image
+a.vpc:     Microsoft Disk Image, Virtual Server or Virtual PC, Creator qemu 5.3 (W2k) Thu Dec 24 19:00:35 2026, 10514432 bytes, CHS 302/4/17
+btrfs:     BTRFS Filesystem label "bt", sectorsize 4096, nodesize 16384, leafsize 16384, UUID=12345678-1234-1234-1234-123456789012, 147456/125829120 bytes used, 1 devices
+cram:      Linux Compressed ROM File System data, little endian size 4096 version #2 sorted_dirs CRC 0x49ca5331, edition 0, 1 blocks, 2 files
+ext2.img:  Linux rev 1.0 ext2 filesystem data, UUID=12345678-1234-1234-1234-123456789012, volume name "lab2" (large files)
+ext3.img:  Linux rev 1.0 ext3 filesystem data, UUID=12345678-1234-1234-1234-123456789012 (large files)
+ext4.img:  Linux rev 1.0 ext4 filesystem data, UUID=12345678-1234-1234-1234-123456789012, volume name "four" (extents) (64bit) (large files) (huge files)
+fat12.img: DOS/MBR boot sector, code offset 0x3c+2, OEM-ID "mkfs.fat", root entries 224, sectors 2880 (volumes <=32 MB), sectors/FAT 9, sectors/track 18, serial number 0x12345678, unlabeled, FAT (12 bit), followed by FAT
+fat16.img: DOS/MBR boot sector, code offset 0x3c+2, OEM-ID "mkfs.fat", sectors/cluster 4, reserved sectors 4, root entries 512, sectors 40960 (volumes <=32 MB), Media descriptor 0xf8, sectors/FAT 40, sectors/track 32, heads 4, serial number 0x12345678, label: "LABEL      ", FAT (16 bit)
+fat32.img: DOS/MBR boot sector, code offset 0x58+2, OEM-ID "mkfs.fat", Media descriptor 0xf8, sectors/track 32, heads 8, sectors 81920 (volumes > 32 MB), FAT (32 bit), sectors/FAT 630, serial number 0x12345678, label: "LABEL      "
+gpt.img:   DOS/MBR boot sector; partition 1 : ID=0xee, start-CHS (0x0,0,2), end-CHS (0x3ff,255,63), startsector 1, 8191 sectors, extended partition table (last)
+gzip.sqfs: Squashfs filesystem, little endian, version 4.0, zlib compressed, 226 bytes, 2 inodes, blocksize: 131072 bytes, created: Thu Dec 24 19:00:35 2026
+iso:       ISO 9660 CD-ROM filesystem data 'MYDISC'
+luks1:     LUKS encrypted file, ver 1 [aes, xts-plain64, sha256] UUID: 12345678-1234-1234-1234-123456789012, at 0x1000 data, 64 key bytes, MK digest 0x18a6b37cf8a09c896de496e60807ef8fb7a4843d, MK salt 0xec333017f0be93c90289f0915b4794cbca0c1de651c75f4ed1e9d310e02853c6, 1000 MK iterations; slot #0 active, 0x8 material offset
+lz4.sqfs:  Squashfs filesystem, little endian, version 4.0, lz4 compressed, 240 bytes, 2 inodes, blocksize: 131072 bytes, created: Thu Dec 24 19:00:35 2026
+lzo.sqfs:  Squashfs filesystem, little endian, version 4.0, lzo compressed, 220 bytes, 2 inodes, blocksize: 131072 bytes, created: Thu Dec 24 19:00:35 2026
+mbr.img:   DOS/MBR boot sector; partition 1 : ID=0x83, active, start-CHS (0x0,32,33), end-CHS (0x0,65,1), startsector 2048, 2048 sectors; partition 2 : ID=0xc, start-CHS (0x0,65,2), end-CHS (0x0,81,17), startsector 4096, 1024 sectors
+swap.img:  Linux swap file, 4k page size, little endian, version 1, size 255 pages, 0 bad pages, LABEL=sw, UUID=12345678-1234-1234-1234-123456789012
+xfs.img:   SGI XFS filesystem data (blksz 4096, inosz 512, v2 dirs)
+xz.sqfs:   Squashfs filesystem, little endian, version 4.0, xz compressed, 257 bytes, 2 inodes, blocksize: 131072 bytes, created: Thu Dec 24 19:00:35 2026
+zstd.sqfs: Squashfs filesystem, little endian, version 4.0, zstd compressed, 240 bytes, 2 inodes, blocksize: 131072 bytes, created: Thu Dec 24 19:00:35 2026

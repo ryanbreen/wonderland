@@ -11,3 +11,8 @@ Join words with spaces, or read records from standard input or \-f FILE. Split i
 \-s copies the encoded datagram to standard error. \-u PATH selects the socket. Use \-\-no\-act with \-\-socket\-errors=off to preview without a listener.
 .PP
 \-\-rfc3164 requests a traditional header. \-\-rfc5424 requests a versioned header. Append =notime,nohost,notq to omit the timestamp, host, and time quality information, or choose individual fields.
+.SH HOSTS
+macOS has no logging socket for this use. Without \-u and \-n, logger hands the message
+to syslog(3) there, as Apple's own logger does. Read it with log(1). The log shows
+neither the tag nor the ID of \-i or \-\-id, and keeps messages below notice for a short
+time only: log show needs \-\-info or \-\-debug for those.

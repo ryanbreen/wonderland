@@ -1,0 +1,17 @@
+changed1 v
+changed1
+declare -a arr=([0]="1" [1]="2" [3]="x")
+declare -n r="arr"
+1 2 x 3
+declare -n r="arr"
+
+declare -a arr=([1]="new")
+5
+declare -n q="tgt"
+1
+
+
+5 tgt
+changed1 v
+isref
+declare -- q="tgt"

@@ -42,7 +42,8 @@ Test kinds such as f or d, emptiness, size, or permissions. Use c for
 bytes, k for KiB and + or - for greater or smaller counts.
 .TP
 .B \-user NAME, \-group NAME, \-inum N, \-samefile FILE
-Select ownership, inode number, or identity. -readable, -writable, and
+Select ownership, inode number, or identity. A NAME can be a numeric ID, if no
+account or group has that name or a plus sign stands before it. -readable, -writable, and
 -executable test access.
 .TP
 .B \-mtime N, \-mmin N, \-newer FILE
@@ -95,6 +96,14 @@ and without any of them, each byte is one, and those outside ASCII are in no cla
 and have no case.
 Otherwise text is UTF-8, also under a name that the original does not find
 installed and reads as C.
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names and formats of dates that
+\-printf and \-ls write. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
 .SH LIMITS
 An age is a decimal number. The original also reads one with an exponent, in
 hexadecimal, or as inf.
