@@ -256,14 +256,14 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     bu_io::stdout(|out| {
         let mut i = 0;
         'input: while i < limit {
-            let (left, right) = match (ready(&mut x), ready(&mut y)) {
-                (Ok(left), Ok(right)) => (left, right),
-                (Err(e), _) => {
-                    unread = Some((names[0], e));
-                    break;
-                }
-                (_, Err(e)) => {
-                    unread = Some((names[1], e));
+            // A first operand that fails leaves the second one unread.
+            let both = ready(&mut x)
+                .map_err(|e| (names[0], e))
+                .and_then(|left| Ok((left, ready(&mut y).map_err(|e| (names[1], e))?)));
+            let (left, right) = match both {
+                Ok(both) => both,
+                Err(error) => {
+                    unread = Some(error);
                     break;
                 }
             };

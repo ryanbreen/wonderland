@@ -173,3 +173,25 @@ fn standard_input_twice_from_two_places_is_not_equal() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// The second operand could be a terminal that waits for someone to type.
+#[test]
+fn a_first_operand_that_fails_leaves_the_second_unread() {
+    let (mut left, mut right) = std::io::pipe().unwrap();
+    right.write_all(b"kept").unwrap();
+    drop(right);
+    let out = Command::new("sh")
+        .args(["-c", "exec \"$0\" - /dev/fd/3 3<&0 0>/dev/null"])
+        .arg(env!("CARGO_BIN_EXE_cmp"))
+        .stdin(left.try_clone().unwrap())
+        .output()
+        .unwrap();
+    check(&out, 2, "", "an unreadable first operand");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "cmp: -: Bad file descriptor\n"
+    );
+    let mut kept = String::new();
+    left.read_to_string(&mut kept).unwrap();
+    assert_eq!(kept, "kept");
+}
