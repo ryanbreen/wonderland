@@ -45,7 +45,6 @@ extern "C" {
     fn linkat(from: i32, old: *const c_char, to: i32, new: *const c_char, flags: i32) -> i32;
     #[cfg(target_os = "macos")]
     fn mkfifoat(dir: i32, path: *const c_char, mode: abi::Mode) -> i32;
-    #[cfg(not(target_os = "macos"))]
     fn mknodat(dir: i32, path: *const c_char, mode: abi::Mode, device: abi::Device) -> i32;
 }
 
@@ -222,25 +221,21 @@ impl Entry<'_> {
     }
 
     /// Create a special node. Permissions are subject to the umask.
-    #[cfg(not(target_os = "macos"))]
     pub fn make_node(&self, mode: u32, device: u64) -> io::Result<()> {
         let (dir, name) = self.parts()?;
+        #[cfg(target_os = "macos")]
+        if mode & abi::S_IFMT == abi::S_IFIFO {
+            // macOS reserves mknodat(2) for root, even for a FIFO.
+            // SAFETY: mkfifoat(2) only reads the terminated name, which
+            // outlives the call. Std cannot create a FIFO on a stable
+            // toolchain.
+            return checked(unsafe { mkfifoat(dir, name.as_ptr(), (mode & 0o7777) as abi::Mode) });
+        }
+        #[cfg(target_os = "macos")]
+        let device = super::native_device(device)?;
         // SAFETY: mknodat(2) only reads the terminated name, which outlives
         // the call. Std cannot create special nodes.
         checked(unsafe { mknodat(dir, name.as_ptr(), mode as abi::Mode, device) })
-    }
-
-    /// Create a FIFO. Permissions are subject to the umask. Other special
-    /// nodes have no call relative to a directory on this host.
-    #[cfg(target_os = "macos")]
-    pub fn make_node(&self, mode: u32, _: u64) -> io::Result<()> {
-        if mode & abi::S_IFMT != abi::S_IFIFO {
-            return Err(io::Error::other("host does not support mknodat"));
-        }
-        let (dir, name) = self.parts()?;
-        // SAFETY: mkfifoat(2) only reads the terminated name, which outlives
-        // the call. Std cannot create a FIFO on a stable toolchain.
-        checked(unsafe { mkfifoat(dir, name.as_ptr(), (mode & 0o7777) as abi::Mode) })
     }
 
     /// Create a symbolic link that stores `target` verbatim.

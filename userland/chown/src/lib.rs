@@ -2,7 +2,10 @@
 mod mode;
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
-use bu_sys::identity::parse::id;
+use bu_sys::{
+    accounts::{self, Table},
+    identity::parse::id,
+};
 use bu_walk::{Event, Follow};
 pub use mode::{mode, Made};
 use std::{
@@ -36,41 +39,20 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
+/// A user by name, or by number when no user has that name (chown(1p)), and the
+/// group of the account.
 pub fn user(name: impl AsRef<OsStr>) -> Option<(u32, Option<u32>)> {
     let name = name.as_ref().as_bytes();
     let number = id(name.strip_prefix(b"+").unwrap_or(name));
-    if let Ok(bytes) = fs::read("/etc/passwd") {
-        for line in bytes.split(|&b| b == b'\n') {
-            let mut f = line.split(|&b| b == b':');
-            let Some(login) = f.next() else { continue };
-            let Some(uid) = f.nth(1).and_then(id) else {
-                continue;
-            };
-            let Some(gid) = f.next().and_then(id) else {
-                continue;
-            };
-            if !login.is_empty() && (login == name || Some(uid) == number) && f.count() == 3 {
-                return Some((uid, Some(gid)));
-            }
-        }
+    match accounts::user(name).or_else(|| accounts::user_by_id(number?)) {
+        Some(user) => Some((user.uid, Some(user.gid))),
+        None => Some((number?, None)),
     }
-    Some((number?, None))
 }
+/// A group, in the same way.
 pub fn group(name: impl AsRef<OsStr>) -> Option<u32> {
     let name = name.as_ref().as_bytes();
-    id(name.strip_prefix(b"+").unwrap_or(name)).or_else(|| {
-        fs::read("/etc/group")
-            .ok()?
-            .split(|&b| b == b'\n')
-            .find_map(|line| {
-                let mut f = line.split(|&b| b == b':');
-                if name.is_empty() || f.next()? != name {
-                    return None;
-                }
-                let gid = id(f.nth(1)?)?;
-                (f.count() == 1).then_some(gid)
-            })
-    })
+    Table::Groups.id_of(name).or_else(|| id(name.strip_prefix(b"+").unwrap_or(name)))
 }
 
 #[derive(Default, Clone, Copy)]

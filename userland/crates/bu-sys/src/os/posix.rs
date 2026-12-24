@@ -129,6 +129,18 @@ pub fn check_access(path: impl AsRef<[u8]>, mode: u32) -> io::Result<()> {
     checked(unsafe { path_access(path.as_ptr(), mode as i32) })
 }
 
+/// MetadataExt widens the signed dev_t of macOS. That form and a raw 32-bit
+/// number are accepted, and a larger one is refused, not cut off.
+#[cfg(target_os = "macos")]
+fn native_device(device: u64) -> io::Result<abi::Device> {
+    const EINVAL: i32 = 22;
+    let native = device as abi::Device;
+    if device != native as u64 && device != u64::from(native as u32) {
+        return Err(io::Error::from_raw_os_error(EINVAL));
+    }
+    Ok(native)
+}
+
 pub fn make_node(path: &Path, mode: u32, device: u64) -> io::Result<()> {
     let path = CString::new(path.as_os_str().as_bytes())?;
     #[cfg(not(target_os = "linux"))]
@@ -139,15 +151,7 @@ pub fn make_node(path: &Path, mode: u32, device: u64) -> io::Result<()> {
         return checked(unsafe { mkfifo(path.as_ptr(), (mode & 0o7777) as abi::Mode) });
     }
     #[cfg(target_os = "macos")]
-    let device = {
-        // MetadataExt widens signed dev_t. Accept that representation
-        // and raw 32-bit IDs without truncating a larger device number.
-        let native = device as abi::Device;
-        if device != native as u64 && device != u64::from(native as u32) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        native
-    };
+    let device = native_device(device)?;
     // SAFETY: mknod(2) only reads the terminated path, which outlives the
     // call. Std cannot create special nodes.
     checked(unsafe { mknod(path.as_ptr(), mode as abi::Mode, device) })
@@ -202,6 +206,78 @@ pub fn set_link_times_at(dir: BorrowedFd<'_>, path: &CStr, time: Timespec) -> io
         times([(time.tv_sec, time.tv_nsec); 2]),
         true,
     )
+}
+
+/// Wait until a file is on its device: its data alone, or its attributes too.
+/// macOS flushes the cache of the disk that holds a file with F_FULLFSYNC,
+/// which std uses, and the cache of a disk that is the file itself with
+/// DKIOCSYNCHRONIZECACHE.
+pub fn sync_file(file: &std::fs::File, data: bool) -> io::Result<()> {
+    let result = if data { file.sync_data() } else { file.sync_all() };
+    #[cfg(target_os = "macos")]
+    if let Err(e) = &result {
+        const EINVAL: i32 = 22;
+        const EACCES: i32 = 13;
+        const ENODEV: i32 = 19;
+        const ENOTTY: i32 = 25;
+        const ENOTSUP: i32 = 45;
+        // _IO('d', 22), from sys/disk.h.
+        const DKIOCSYNCHRONIZECACHE: u64 = 0x2000_6416;
+        extern "C" {
+            fn fsync(fd: i32) -> i32;
+            fn ioctl(fd: i32, request: u64, ...) -> i32;
+        }
+        if !matches!(e.raw_os_error(), Some(EINVAL | ENODEV | ENOTTY | ENOTSUP)) {
+            return result;
+        }
+        use std::os::unix::fs::FileTypeExt;
+        let kind = file.metadata()?.file_type();
+        // SAFETY: fsync(2) only reads the open descriptor.
+        checked(unsafe { fsync(file.as_raw_fd()) })?;
+        if !kind.is_block_device() && !kind.is_char_device() {
+            return Ok(());
+        }
+        // SAFETY: this request takes no third argument.
+        let flushed = checked(unsafe { ioctl(file.as_raw_fd(), DKIOCSYNCHRONIZECACHE) });
+        return match flushed.as_ref().err().and_then(io::Error::raw_os_error) {
+            // A disk without a cache has nothing to flush, and only a
+            // descriptor that can write may flush one. fsync(2) has given the
+            // disk its data in both cases.
+            Some(ENOTSUP | EACCES) => Ok(()),
+            // A device that is no disk cannot be synced, as on Linux.
+            Some(ENOTTY | ENODEV) => Err(io::Error::from_raw_os_error(EINVAL)),
+            _ => flushed,
+        };
+    }
+    result
+}
+
+/// Put a message in the system's log with syslog(3), which macOS documents as
+/// the way there and which reports no failure. The body keeps its bytes up to
+/// a NUL, which becomes a space.
+#[cfg(target_os = "macos")]
+pub fn system_log(priority: u8, tag: &[u8], body: &[u8]) {
+    use std::{ffi::c_char, sync::Mutex};
+    extern "C" {
+        fn openlog(ident: *const c_char, options: i32, facility: i32);
+        fn syslog(priority: i32, format: *const c_char, ...);
+        fn closelog();
+    }
+    static LOG: Mutex<()> = Mutex::new(());
+    let text = |bytes: &[u8]| {
+        let bytes: Vec<u8> = bytes.iter().map(|&b| if b == 0 { b' ' } else { b }).collect();
+        CString::new(bytes).unwrap_or_default()
+    };
+    let (tag, body) = (text(tag), text(body));
+    let _guard = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: openlog(3) keeps the tag, which lives until closelog(3) lets it
+    // go under the same lock. syslog(3) reads the terminated format, and its %s
+    // the terminated body.
+    unsafe {
+        openlog(tag.as_ptr(), 0, 8);
+        syslog(priority.into(), c"%s".as_ptr(), body.as_ptr());
+        closelog();
+    }
 }
 
 // sync(2) has no arguments and returns void on the three hosts.

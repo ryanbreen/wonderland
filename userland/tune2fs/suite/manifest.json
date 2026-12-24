@@ -214,6 +214,235 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "ext4-settings",
+      "argv": [
+        "-L",
+        "NEW",
+        "-c",
+        "20",
+        "-C",
+        "5",
+        "-i",
+        "3w",
+        "-m",
+        "1",
+        "-e",
+        "remount-ro",
+        "-u",
+        "5",
+        "-g",
+        "6",
+        "-M",
+        "/srv",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-checked",
+      "argv": [
+        "-T",
+        "20200102030405",
+        "-r",
+        "3",
+        "-c",
+        "-1",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-uuid",
+      "argv": [
+        "-U",
+        "12345678-1234-1234-1234-123456789002",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-extended",
+      "argv": [
+        "-E",
+        "stride=8,stripe_width=64,hash_alg=tea,mount_opts=noatime,test_fs,force_fsck,mmp_update_interval=9",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-encoding",
+      "argv": [
+        "-E",
+        "encoding=utf8,encoding_flags=strict",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-mount-options",
+      "argv": [
+        "-o",
+        "^acl,journal_data,nodelalloc",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-same-group",
+      "argv": [
+        "-g",
+        "0",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-list-after",
+      "argv": [
+        "-l",
+        "-L",
+        "NEW",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "bad-mount-option",
+      "argv": [
+        "-o",
+        "acl,nonsense",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "bad-interval",
+      "argv": [
+        "-i",
+        "99999",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "octal",
+      "argv": [
+        "-c",
+        "010",
+        "-r",
+        "0x3",
+        "-m",
+        "2.5",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "ext4-journal-mode",
+      "argv": [
+        "-o",
+        "journal_data,journal_data_ordered",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

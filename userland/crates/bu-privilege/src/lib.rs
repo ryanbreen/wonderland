@@ -3,11 +3,18 @@
 //! start.
 #![forbid(unsafe_code)]
 use bu_intarg::{decimal, Bad};
-use bu_sys::{shell::Environment, signal};
+use bu_sys::{
+    accounts::{self, Table},
+    shell::Environment,
+    signal,
+};
 use std::{
     ffi::{OsStr, OsString},
     io,
-    os::unix::{ffi::OsStrExt, process::ExitStatusExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        process::ExitStatusExt,
+    },
     path::Path,
     process::ExitStatus,
 };
@@ -53,68 +60,27 @@ pub fn id(text: &OsStr) -> Result<u32, Bad> {
 /// The accounts of the running system.
 pub struct System;
 
-// The hosts ask their C library, which may know accounts that no file lists.
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-mod database {
-    use super::*;
-    use bu_sys::identity::{self, Account};
-
-    fn entry(account: Account) -> User {
-        User { name: account.name, uid: account.uid, gid: account.gid, home: account.home, shell: account.shell.into() }
-    }
-    impl Accounts for System {
-        fn user(&self, name: &OsStr) -> Option<User> {
-            identity::user_by_name(name.as_bytes()).map(entry)
-        }
-        fn user_by_id(&self, uid: u32) -> Option<User> {
-            identity::user_by_uid(uid).map(entry)
-        }
-        fn group(&self, name: &OsStr) -> Option<u32> {
-            identity::group_id(name.as_bytes())
-        }
-        fn groups(&self, user: &User) -> io::Result<Vec<u32>> {
-            // Two accounts can share a number, and groups list names.
-            let named = identity::user_by_name(user.name.as_bytes()).filter(|found| found.uid == user.uid);
-            let account = named.or_else(|| identity::user_by_uid(user.uid));
-            account.ok_or(io::ErrorKind::NotFound)?.group_list()
-        }
+impl From<accounts::User> for User {
+    fn from(user: accounts::User) -> Self {
+        let text = OsString::from_vec;
+        Self { name: text(user.name), uid: user.uid, gid: user.gid, home: text(user.home), shell: text(user.shell) }
     }
 }
-
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-mod database {
-    use super::*;
-    use bu_sys::identity::parse::{Group, Passwd};
-
-    fn find(matches: impl Fn(&Passwd) -> bool) -> Option<User> {
-        let text = std::fs::read("/etc/passwd").ok()?;
-        let entry = text.split(|&b| b == b'\n').filter_map(Passwd::parse).find(matches)?;
-        let field = |index: usize| OsStr::from_bytes(entry.fields[index]).to_owned();
-        Some(User { name: field(0), uid: entry.uid, gid: entry.gid, home: field(5), shell: field(6) })
+impl Accounts for System {
+    fn user(&self, name: &OsStr) -> Option<User> {
+        accounts::user(name.as_bytes()).map(User::from)
     }
-    impl Accounts for System {
-        fn user(&self, name: &OsStr) -> Option<User> {
-            find(|entry| entry.fields[0] == name.as_bytes())
-        }
-        fn user_by_id(&self, uid: u32) -> Option<User> {
-            find(|entry| entry.uid == uid)
-        }
-        fn group(&self, name: &OsStr) -> Option<u32> {
-            let text = std::fs::read("/etc/group").ok()?;
-            let mut groups = text.split(|&b| b == b'\n').filter_map(Group::parse);
-            groups.find(|group| group.fields[0] == name.as_bytes()).map(|group| group.gid)
-        }
-        fn groups(&self, user: &User) -> io::Result<Vec<u32>> {
-            let text = std::fs::read("/etc/group")?;
-            let lists = |group: &Group| group.fields[3].split(|&b| b == b',').any(|name| name == user.name.as_bytes());
-            let mut ids = vec![user.gid];
-            for group in text.split(|&b| b == b'\n').filter_map(Group::parse).filter(lists) {
-                if !ids.contains(&group.gid) {
-                    ids.push(group.gid);
-                }
-            }
-            Ok(ids)
-        }
+    fn user_by_id(&self, uid: u32) -> Option<User> {
+        accounts::user_by_id(uid).map(User::from)
+    }
+    fn group(&self, name: &OsStr) -> Option<u32> {
+        Table::Groups.id_of(name.as_bytes())
+    }
+    fn groups(&self, user: &User) -> io::Result<Vec<u32>> {
+        // Two accounts can share a number, and groups list names.
+        let named = accounts::user(user.name.as_bytes()).filter(|found| found.uid == user.uid);
+        let account = named.or_else(|| accounts::user_by_id(user.uid));
+        Ok(account.ok_or(io::ErrorKind::NotFound)?.group_ids())
     }
 }
 

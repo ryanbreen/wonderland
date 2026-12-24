@@ -1,0 +1,4 @@
+ext2	golden	x86_64
+one-inode	golden	x86_64
+hurd	golden	x86_64
+stride	golden	x86_64

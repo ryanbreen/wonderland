@@ -20,3 +20,7 @@ Resolve account paths under DIR.
 Suppress warnings.
 .SH EXIT STATUS
 0 when the records are right, 1 when the options or operands are wrong, 2 when a record is wrong or cannot be written, 3 when a file cannot be opened or DIR cannot be reached, and 4 when another program has a lock.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so grpck refuses there with status 2,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

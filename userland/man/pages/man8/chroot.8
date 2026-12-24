@@ -20,5 +20,8 @@ Keep the working directory. This is refused unless ROOT is the old root.
 .EX
 chroot / pwd
 .EE
+.SH HOSTS
+On macOS a process holds 16 groups. Of a user with more, it gets the first 16, and
+\-\-groups fails with more.
 .SH SEE ALSO
 pwd(1), env(1)

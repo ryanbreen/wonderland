@@ -42,8 +42,11 @@ pub(crate) mod number {
     pub const CAPSET: usize = 91;
     pub const UNSHARE: usize = 97;
     pub const PTRACE: usize = 117;
+    #[cfg(not(target_os = "macos"))]
     pub const GETRESUID: usize = 148;
+    #[cfg(not(target_os = "macos"))]
     pub const GETRESGID: usize = 150;
+    #[cfg(not(target_os = "macos"))]
     pub const GETGROUPS: usize = 158;
     pub const PRCTL: usize = 167;
     pub const SOCKET: usize = 198;

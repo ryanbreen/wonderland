@@ -127,6 +127,9 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
         Mode::Version => return diag.report_version(env!("CARGO_PKG_VERSION"), 0),
         _ => {}
     }
+    if cfg!(target_os = "macos") {
+        return fail(&[bu_login::UNSUPPORTED.as_bytes()]).into();
+    }
     if request.indirect {
         say(&[b"sudoedit doesn't need to be run via sudo"]);
     }

@@ -1,4 +1,5 @@
 use super::*;
+use bu_sys::accounts::Table;
 use std::ffi::OsString;
 use Expr::*;
 
@@ -320,17 +321,10 @@ impl<'a> Parser<'a> {
             "-user" | "-group" => {
                 let name = self.operand(op)?.as_bytes();
                 let user = op == "-user";
-                let path = if user { "/etc/passwd" } else { "/etc/group" };
-                let id = bu_sys::identity::parse::id(name.strip_prefix(b"+").unwrap_or(name))
-                    .or_else(|| {
-                        fs::read(path).ok()?.split(|&b| b == b'\n').find_map(|row| {
-                            let mut fields = row.split(|&b| b == b':');
-                            if fields.next()? != name {
-                                return None;
-                            }
-                            bu_sys::identity::parse::id(fields.nth(1)?)
-                        })
-                    })
+                let table = if user { Table::Users } else { Table::Groups };
+                let id = table
+                    .id_of(name)
+                    .or_else(|| bu_sys::identity::parse::id(name.strip_prefix(b"+").unwrap_or(name)))
                     .ok_or_else(|| {
                         let id = if user { "UID" } else { "GID" };
                         format!(

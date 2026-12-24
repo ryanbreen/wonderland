@@ -23,6 +23,20 @@ fn matches_user(key: &[u8], name: &[u8], uid: u32) -> bool {
         number(key) == Some(uid)
     }
 }
+/// The names and IDs of this system's accounts, or of another root folder's.
+fn accounts(root: &Path) -> io::Result<Vec<(Vec<u8>, u32)>> {
+    if cfg!(target_os = "macos") && root == Path::new("/") {
+        return Ok(bu_sys::accounts::users().into_iter().map(|user| (user.name, user.uid)).collect());
+    }
+    let text = fs::read(root.join("etc/passwd"))?;
+    let account = |line: &[u8]| {
+        let mut fields = line.split(|&b| b == b':');
+        let name = fields.next()?.to_vec();
+        let uid = std::str::from_utf8(fields.nth(1)?).ok()?.parse().ok()?;
+        Some((name, uid))
+    };
+    Ok(text.split(|&b| b == b'\n').filter_map(account).collect())
+}
 const HELP: &str = "[OPTION]...
 Report each account's latest login.
   -u, --user LOGIN|RANGE   Select a name, UID, or inclusive UID range
@@ -74,7 +88,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let before = cutoff("before")?;
             let recent = cutoff("time")?;
             let key = get("user");
-            let accounts = fs::read(root.join("etc/passwd"))?;
+            let accounts = accounts(root)?;
             let mut file = match File::open(root.join("var/log/lastlog")) {
                 Ok(f) => Some(f),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -84,21 +98,14 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let mut out = io::stdout().lock();
             let mut header = false;
             let mut found = false;
-            for line in accounts.split(|&b| b == b'\n') {
-                let mut fields = line.split(|&b| b == b':');
-                let Some(name) = fields.next() else { continue };
-                let Some(uid) = fields
-                    .nth(1)
-                    .and_then(|s| std::str::from_utf8(s).ok()?.parse::<u32>().ok())
-                else {
-                    continue;
-                };
-                if key.is_some_and(|s| !matches_user(s.as_bytes(), name, uid)) {
+            for (name, uid) in &accounts {
+                if key.is_some_and(|s| !matches_user(s.as_bytes(), name, *uid)) {
                     continue;
                 }
                 found = true;
                 let r = match file.as_mut() {
-                    Some(f) => LastLogin::load(f, uid)?,
+                    Some(f) => LastLogin::load(f, *uid)?,
+                    None if root == Path::new("/") => LastLogin::native(*uid),
                     None => LastLogin::default(),
                 };
                 if before.is_some_and(|v| r.seconds > v) || recent.is_some_and(|v| r.seconds < v) {

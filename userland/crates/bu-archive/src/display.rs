@@ -315,8 +315,8 @@ pub(super) fn describe(
         let mut user = e.user.clone();
         let mut group = e.group.clone();
         if !o.tar {
-            user = create::account("/etc/passwd", e.uid);
-            group = create::account("/etc/group", e.gid)
+            user = Table::Users.name_of(e.uid).unwrap_or_default();
+            group = Table::Groups.name_of(e.gid).unwrap_or_default()
         }
         if o.numeric || user.is_empty() {
             user = e.uid.to_string().into_bytes()

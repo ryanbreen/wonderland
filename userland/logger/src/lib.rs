@@ -109,7 +109,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     let mut pid = OsString::new();
     let (mut modern, mut time, mut host, mut quality) = (false, true, false, true);
     let (mut stderr, mut send, mut skip) = (false, true, false);
-    let mut path = OsStr::new(bu_syslog::SOCKET);
+    let mut path = None;
     let mut errors = None;
     let mut file = None;
     for o in p.options {
@@ -131,7 +131,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             }
             "stderr" => stderr = true,
             "no-act" => send = false,
-            "socket" => path = v,
+            "socket" => path = Some(v),
             "file" => file = Some(v),
             "skip-empty" => skip = true,
             "socket-errors" => {
@@ -174,8 +174,12 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     } else {
         OsString::new()
     };
+    // The log of macOS is not behind a socket, so a message goes to it by
+    // syslog(3) when no socket is named.
+    let native = cfg!(target_os = "macos") && path.is_none();
+    let path = path.unwrap_or(OsStr::new(bu_syslog::SOCKET));
     let socket = UnixDatagram::unbound()?;
-    let connected = match socket.connect(path) {
+    let connected = match if native { Ok(()) } else { socket.connect(path) } {
         Ok(()) => true,
         Err(e)
             if errors.unwrap_or_else(|| std::path::Path::new("/run/systemd/system").is_dir()) =>
@@ -221,7 +225,14 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
                 br#"[timeQuality tzKnown="1" isSynced="0"]"#.iter().copied(),
             );
         }
-        if send && connected {
+        if send && native {
+            let name = tag.as_bytes();
+            let name = match pid.as_bytes() {
+                b"" => name.to_vec(),
+                pid => [name, b"[", pid, b"]"].concat(),
+            };
+            bu_syslog::local(pri, &name, body)?;
+        } else if send && connected {
             socket.send(&bytes)?;
         }
         if stderr {

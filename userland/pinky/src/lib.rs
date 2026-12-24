@@ -5,7 +5,10 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
     path::Path,
     process::ExitCode,
 };
@@ -15,41 +18,20 @@ struct Person {
     shell: OsString,
 }
 fn person(login: &[u8]) -> Option<Person> {
-    #[cfg(not(target_os = "breenix"))]
-    let (gecos, home, shell) = {
-        let a = bu_sys::identity::user_by_name(login)?;
-        (
-            a.gecos.as_bytes().to_vec(),
-            a.home,
-            a.shell.into_os_string(),
-        )
-    };
-    #[cfg(target_os = "breenix")]
-    let (gecos, home, shell) = {
-        let data = std::fs::read("/etc/passwd").ok()?;
-        let p = data
-            .split(|&b| b == b'\n')
-            .filter_map(bu_sys::identity::parse::Passwd::parse)
-            .find(|p| p.fields[0] == login)?;
-        (
-            p.fields[4].to_vec(),
-            std::ffi::OsStr::from_bytes(p.fields[5]).to_owned(),
-            std::ffi::OsStr::from_bytes(p.fields[6]).to_owned(),
-        )
-    };
+    let user = bu_sys::accounts::user(login)?;
     let mut capital = login.to_vec();
     if let Some(c) = capital.first_mut() {
         c.make_ascii_uppercase();
     }
     let mut name = Vec::new();
-    for &c in gecos.iter().take_while(|&&c| c != b',') {
+    for &c in user.gecos.iter().take_while(|&&c| c != b',') {
         if c == b'&' {
             name.extend(&capital)
         } else {
             name.push(c)
         }
     }
-    Some(Person { name, home, shell })
+    Some(Person { name, home: OsString::from_vec(user.home), shell: OsString::from_vec(user.shell) })
 }
 fn run(p: Parsed<'_>) -> io::Result<()> {
     let has = |key| p.options.iter().any(|o| o.name == key);

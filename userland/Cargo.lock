@@ -575,6 +575,8 @@ dependencies = [
  "mkfifo",
  "mkfs",
  "mkfs-ext2",
+ "mkfs-ext3",
+ "mkfs-ext4",
  "mkfs-fat",
  "mkfs-minix",
  "mkfs-msdos",
@@ -1565,6 +1567,7 @@ dependencies = [
 name = "bu-syslog"
 version = "0.1.0"
 dependencies = [
+ "bu-sys",
  "bu-time",
 ]
 
@@ -1612,6 +1615,7 @@ name = "bu-tzif"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1929,6 +1933,8 @@ dependencies = [
  "mkfifo",
  "mkfs",
  "mkfs-ext2",
+ "mkfs-ext3",
+ "mkfs-ext4",
  "mkfs-fat",
  "mkfs-minix",
  "mkfs-msdos",
@@ -3542,6 +3548,7 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3907,7 +3914,6 @@ dependencies = [
  "bu-sys",
  "bu-syslog",
  "bu-time",
- "libbreenix",
 ]
 
 [[package]]
@@ -4152,6 +4158,7 @@ name = "lastlog"
 version = "0.1.1"
 dependencies = [
  "bu-opt",
+ "bu-sys",
  "bu-utmp",
 ]
 
@@ -4769,6 +4776,20 @@ dependencies = [
 [[package]]
 name = "mkfs-ext2"
 version = "0.1.1"
+dependencies = [
+ "mke2fs",
+]
+
+[[package]]
+name = "mkfs-ext3"
+version = "0.1.0"
+dependencies = [
+ "mke2fs",
+]
+
+[[package]]
+name = "mkfs-ext4"
+version = "0.1.0"
 dependencies = [
  "mke2fs",
 ]
@@ -6146,7 +6167,6 @@ dependencies = [
 name = "socat"
 version = "0.1.1"
 dependencies = [
- "bu-accounts",
  "bu-diag",
  "bu-inet",
  "bu-sys",

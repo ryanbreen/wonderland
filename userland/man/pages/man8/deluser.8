@@ -52,3 +52,7 @@ Only root may do this, or it would remove root's account.
 .TP
 .B 82
 An account file could not be read or changed, and the files stay as they were. Or the account is gone, but its home directory or its mailbox could not be removed.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so deluser refuses there with status 82,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

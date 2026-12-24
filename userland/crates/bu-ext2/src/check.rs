@@ -2,6 +2,9 @@ use super::*;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::ErrorKind;
 
+/// The most inodes that a check keeps track of.
+const LIMIT: usize = 262144;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
     Read,
@@ -9,15 +12,60 @@ pub enum Mode {
     Preen,
     Ask,
 }
+/// What a checked filesystem has.
+pub struct Counts {
+    pub blocks: usize,
+    pub inodes: usize,
+    pub free: usize,
+    pub unused: usize,
+}
 pub struct Report {
     pub label: Vec<u8>,
-    pub stats: Stats,
+    pub stats: Counts,
     pub skipped: bool,
     pub errors: bool,
     pub modified: bool,
     /// The volume was marked as damaged or in use, or damage was repaired.
     pub repaired: bool,
     pub fragmented: usize,
+}
+fn bitmap(size: usize, count: usize, used: usize) -> Vec<u8> {
+    let mut b = vec![255; size];
+    for i in used..count {
+        b[i / 8] &= !(1 << (i % 8))
+    }
+    b
+}
+fn inode(size: usize, block: usize, time: usize, root: bool) -> [u8; 128] {
+    let mut b = [0; 128];
+    put(&mut b, 0, if root { 0o40755 } else { 0o40700 });
+    for off in [8, 12, 16] {
+        put32(&mut b, off, time)
+    }
+    put32(&mut b, 4, size);
+    put(&mut b, 26, if root { 3 } else { 2 });
+    put32(&mut b, 28, size / 512);
+    put32(&mut b, 40, block);
+    b
+}
+fn dirent(b: &mut [u8], n: usize, name: &[u8]) {
+    let len = b.len();
+    put32(b, 0, n);
+    put(b, 4, len);
+    b[6] = name.len() as u8;
+    b[7] = 2;
+    b[8..8 + name.len()].copy_from_slice(name);
+}
+fn directory(size: usize, n: usize) -> Vec<u8> {
+    let mut b = vec![0; size];
+    dirent(&mut b[..12], n, b".");
+    if n == 2 {
+        dirent(&mut b[12..24], 2, b"..");
+        dirent(&mut b[24..], 11, b"lost+found")
+    } else {
+        dirent(&mut b[12..], 2, b"..")
+    }
+    b
 }
 /// What the check reports while it runs, in the order of its passes.
 pub enum Event<'a> {
@@ -503,13 +551,11 @@ pub fn check(
     }
     let mut report = Report {
         label: sb[120..136].split(|&b| b == 0).next().unwrap().to_vec(),
-        stats: Stats {
+        stats: Counts {
             inodes: nodes,
             blocks,
             free: long(&sb, 12),
             unused: long(&sb, 16),
-            reserved: long(&sb, 8),
-            groups,
         },
         skipped: false,
         errors: false,
@@ -1164,7 +1210,7 @@ pub fn check(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{format, Format};
+    use crate::{Format, Medium};
 
     const TIME: usize = 1700000000;
 
@@ -1190,20 +1236,14 @@ pub(crate) mod tests {
         std::fs::remove_file(path).unwrap();
         f.set_len(4 << 20).unwrap();
         let options = Format {
-            size: 1024,
             blocks: 4096,
             count: Some(128),
-            ratio: 4096,
-            errors: 1,
-            creator: 0,
-            mounted: b"",
-            dry: false,
-            percent: 5.,
-            label: b"",
             uuid: bu_uuid::Uuid([1; 16]),
             time: TIME,
+            ..Format::default()
         };
-        format(&mut f, options).unwrap();
+        let plan = options.plan().unwrap();
+        plan.write(&mut f, Medium::Fresh).unwrap();
         let sb = read(&mut f, 1024, 1024).unwrap();
         let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
         let root = long(&read(&mut f, table + word(&sb, 88) + 40, 4).unwrap(), 0) * 1024;

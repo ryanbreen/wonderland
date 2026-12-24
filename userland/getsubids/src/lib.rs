@@ -42,23 +42,9 @@ impl Source for System {
     fn ranges(&mut self, groups: bool) -> io::Result<Vec<u8>> {
         std::fs::read(if groups { "/etc/subgid" } else { "/etc/subuid" })
     }
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
     fn uid(&mut self, name: &[u8]) -> Option<u32> {
-        bu_sys::identity::user_by_name(name).map(|account| account.uid)
+        bu_sys::accounts::Table::Users.id_of(name)
     }
-    // Breenix keeps its accounts in /etc/passwd alone.
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-    fn uid(&mut self, name: &[u8]) -> Option<u32> {
-        passwd_uid(&std::fs::read("/etc/passwd").ok()?, name)
-    }
-}
-
-/// The user ID on the passwd(5) line for `name`.
-#[cfg(any(test, not(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))))]
-fn passwd_uid(passwd: &[u8], name: &[u8]) -> Option<u32> {
-    let line = passwd.split(|&b| b == b'\n').find(|line| line.split(|&b| b == b':').next() == Some(name))?;
-    let field = line.split(|&b| b == b':').nth(2)?;
-    std::str::from_utf8(field).ok()?.parse().ok()
 }
 
 pub fn run(args: &[OsString], source: &mut dyn Source, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
