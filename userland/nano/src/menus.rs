@@ -1,0 +1,696 @@
+//! The commands, the keys that give them, and the help lines that name them.
+//! Key names, labels, and their order are from the pinned nano 8.4, run as a
+//! black box, and from nano(1) and nanorc(5).
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Toggle {
+    Zero,
+    NoHelp,
+    Constant,
+    SoftWrap,
+    Numbers,
+    Whitespace,
+    Color,
+    SmartHome,
+    AutoIndent,
+    CutToEnd,
+    HardWrap,
+    TabsToSpaces,
+    Mouse,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Cmd {
+    Help,
+    Exit,
+    WriteOut,
+    Save,
+    Insert,
+    Where,
+    WhereWas,
+    Replace,
+    Next,
+    Previous,
+    Cut,
+    Copy,
+    Paste,
+    Execute,
+    Justify,
+    JustifyAll,
+    Location,
+    Count,
+    GoTo,
+    Undo,
+    Redo,
+    Mark,
+    Bracket,
+    Left,
+    Right,
+    WordLeft,
+    WordRight,
+    Home,
+    End,
+    Up,
+    Down,
+    ScrollUp,
+    ScrollDown,
+    BlockUp,
+    BlockDown,
+    ParagraphStart,
+    ParagraphEnd,
+    TopRow,
+    BottomRow,
+    PageUp,
+    PageDown,
+    FirstLine,
+    LastLine,
+    PreviousFile,
+    NextFile,
+    Tab,
+    Enter,
+    Backspace,
+    Delete,
+    ChopLeft,
+    ChopRight,
+    CutTillEnd,
+    Indent,
+    Unindent,
+    Comment,
+    Complete,
+    Record,
+    Run,
+    ZapLine,
+    Anchor,
+    PreviousAnchor,
+    NextAnchor,
+    Verbatim,
+    Cycle,
+    Spell,
+    Linter,
+    Formatter,
+    Suspend,
+    Toggle(Toggle),
+}
+impl Cmd {
+    /// Whether the command changes the text or the file, so not in view mode.
+    pub fn edits(self) -> bool {
+        use Cmd::*;
+        matches!(
+            self,
+            WriteOut
+                | Save
+                | Replace
+                | Cut
+                | Paste
+                | Execute
+                | Justify
+                | JustifyAll
+                | Undo
+                | Redo
+                | Tab
+                | Enter
+                | Backspace
+                | Delete
+                | ChopLeft
+                | ChopRight
+                | CutTillEnd
+                | Indent
+                | Unindent
+                | Comment
+                | Complete
+                | ZapLine
+                | Verbatim
+                | Spell
+                | Linter
+                | Formatter
+        )
+    }
+    pub fn restricted(self) -> bool {
+        use Cmd::*;
+        matches!(
+            self,
+            Insert | Execute | Spell | Linter | Formatter | Suspend
+        )
+    }
+}
+
+/// The command of a key in the text; `modern` selects the -/ bindings.
+pub(super) fn command(key: &Key, meta: bool, modern: bool) -> Option<Cmd> {
+    use Cmd::*;
+    if let Key::Modified(base, bits) = key {
+        return modified(base, *bits, modern);
+    }
+    if meta {
+        return match key {
+            Key::Byte(c) => with_meta(*c),
+            Key::Delete => Some(ZapLine),
+            Key::Insert => Some(Anchor),
+            Key::Backspace => Some(ChopLeft),
+            Key::Home => Some(TopRow),
+            Key::End => Some(BottomRow),
+            Key::PageUp => Some(PreviousAnchor),
+            Key::PageDown => Some(NextAnchor),
+            Key::Up => Some(ScrollUp),
+            Key::Down => Some(ScrollDown),
+            Key::Left => Some(PreviousFile),
+            Key::Right => Some(NextFile),
+            _ => None,
+        };
+    }
+    Some(match key {
+        Key::Left => Left,
+        Key::Right => Right,
+        Key::Up => Up,
+        Key::Down => Down,
+        Key::Home => Home,
+        Key::End => End,
+        Key::PageUp | Key::Function(7) => PageUp,
+        Key::PageDown | Key::Function(8) => PageDown,
+        Key::Enter => Enter,
+        Key::Backspace => Backspace,
+        Key::Delete => Delete,
+        Key::Insert | Key::Function(5) => Insert,
+        Key::Function(1) => Help,
+        Key::Function(2) => Exit,
+        Key::Function(3) => WriteOut,
+        Key::Function(4) => Justify,
+        Key::Function(6) => Where,
+        Key::Function(9) => Cut,
+        Key::Function(10) => Paste,
+        Key::Function(11) => Location,
+        Key::Function(12) => Spell,
+        Key::Byte(c @ 0..=31) => return control(*c, modern),
+        _ => return None,
+    })
+}
+fn control(c: u8, modern: bool) -> Option<Cmd> {
+    use Cmd::*;
+    if modern {
+        let cmd = match c {
+            8 => Help,
+            17 => Exit,
+            23 => WriteOut,
+            15 => Insert,
+            6 => Where,
+            2 => WhereWas,
+            4 => Previous,
+            7 => Next,
+            18 => Replace,
+            24 => Cut,
+            3 => Copy,
+            22 => Paste,
+            5 => Execute,
+            16 => Location,
+            20 => GoTo,
+            26 => Undo,
+            25 => Redo,
+            1 => Mark,
+            10 => Justify,
+            14 => return None,
+            _ => return control(c, false),
+        };
+        return Some(cmd);
+    }
+    Some(match c {
+        0 => WordRight,
+        1 => Home,
+        2 => WhereWas,
+        3 => Location,
+        4 => Delete,
+        5 => End,
+        6 | 23 => Where,
+        7 => Help,
+        9 => Tab,
+        10 => Justify,
+        11 => Cut,
+        12 => Cycle,
+        14 => Down,
+        15 => WriteOut,
+        16 => Up,
+        17 => WhereWas,
+        18 => Insert,
+        19 => Save,
+        20 => Execute,
+        21 => Paste,
+        22 => PageDown,
+        24 => Exit,
+        25 => PageUp,
+        26 => Suspend,
+        28 => Replace,
+        29 => Complete,
+        30 => Mark,
+        31 => GoTo,
+        _ => return None,
+    })
+}
+fn with_meta(c: u8) -> Option<Cmd> {
+    use super::menus::Toggle as T;
+    use Cmd::*;
+    Some(match c.to_ascii_lowercase() {
+        b'a' => Mark,
+        b'b' | b'q' => Previous,
+        b'c' => Toggle(T::Constant),
+        b'd' => Count,
+        b'e' => Redo,
+        b'f' | b'w' => Next,
+        b'g' => GoTo,
+        b'h' => Toggle(T::SmartHome),
+        b'i' => Toggle(T::AutoIndent),
+        b'j' => JustifyAll,
+        b'k' => Toggle(T::CutToEnd),
+        b'l' => Toggle(T::HardWrap),
+        b'm' => Toggle(T::Mouse),
+        b'n' => Toggle(T::Numbers),
+        b'o' => Toggle(T::TabsToSpaces),
+        b'p' => Toggle(T::Whitespace),
+        b'r' => Replace,
+        b's' => Toggle(T::SoftWrap),
+        b't' => CutTillEnd,
+        b'u' => Undo,
+        b'v' => Verbatim,
+        b'x' => Toggle(T::NoHelp),
+        b'y' => Toggle(T::Color),
+        b'z' => Toggle(T::Zero),
+        b'6' | b'^' => Copy,
+        b']' => Bracket,
+        b'(' | b'9' => ParagraphStart,
+        b')' | b'0' => ParagraphEnd,
+        b'\\' | b'|' => FirstLine,
+        b'/' | b'?' => LastLine,
+        b',' | b'<' => PreviousFile,
+        b'.' | b'>' => NextFile,
+        b' ' => WordLeft,
+        b'-' | b'_' => ScrollUp,
+        b'+' | b'=' => ScrollDown,
+        b'7' => BlockUp,
+        b'8' => BlockDown,
+        b'{' => Unindent,
+        b'}' => Indent,
+        b'3' => Comment,
+        b':' => Record,
+        b';' => Run,
+        b'"' => Anchor,
+        b'\'' => NextAnchor,
+        _ => return None,
+    })
+}
+/// `bits` are Shift 1, Alt 2, and Control 4.
+fn modified(base: &Key, bits: u8, modern: bool) -> Option<Cmd> {
+    use Cmd::*;
+    Some(match (base, bits & 6) {
+        (Key::Byte(9), 0) => Unindent,
+        (Key::Byte(b'h'), 4) if modern => Help,
+        (_, 0) => return command(base, false, modern),
+        (Key::Left, 2) => PreviousFile,
+        (Key::Right, 2) => NextFile,
+        (Key::Up, 2) => ScrollUp,
+        (Key::Down, 2) => ScrollDown,
+        (Key::Home, 2) => TopRow,
+        (Key::End, 2) => BottomRow,
+        (Key::PageUp, 2) => PreviousAnchor,
+        (Key::PageDown, 2) => NextAnchor,
+        (Key::Insert, 2) => Anchor,
+        (Key::Delete, 2) => ZapLine,
+        (Key::Left, 4) => WordLeft,
+        (Key::Right, 4) => WordRight,
+        (Key::Up, 4) => BlockUp,
+        (Key::Down, 4) => BlockDown,
+        (Key::Home, 4) => FirstLine,
+        (Key::End, 4) => LastLine,
+        (Key::Delete, 4) if bits & 1 != 0 => ChopLeft,
+        (Key::Delete, 4) => ChopRight,
+        _ => return None,
+    })
+}
+
+pub(super) type Hint = (&'static str, &'static str);
+/// Which help lines to show.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Menu {
+    Main { several: bool },
+    Search,
+    SearchToReplace,
+    ReplaceWith,
+    Write,
+    Insert,
+    Execute,
+    GoTo,
+    YesNo { all: bool },
+    Viewer,
+    Browser,
+}
+const MOVES: [Hint; 28] = [
+    ("M-]", "To Bracket"),
+    ("^B", "Where Was"),
+    ("M-B", "Previous"),
+    ("M-F", "Next"),
+    ("◂", "Back"),
+    ("▸", "Forward"),
+    ("^◂", "Prev Word"),
+    ("^▸", "Next Word"),
+    ("^A", "Home"),
+    ("^E", "End"),
+    ("^P", "Prev Line"),
+    ("^N", "Next Line"),
+    ("M-▴", "Scroll Up"),
+    ("M-▾", "Scroll Down"),
+    ("^▴", "Prev Block"),
+    ("^▾", "Next Block"),
+    ("M-(", "Begin of Paragr."),
+    ("M-)", "End of Paragraph"),
+    ("M-Home", "Top Row"),
+    ("M-End", "Bottom Row"),
+    ("^Y", "Prev Page"),
+    ("^V", "Next Page"),
+    ("M-\\", "First Line"),
+    ("M-/", "Last Line"),
+    ("M-◂", "Prev File"),
+    ("M-▸", "Next File"),
+    ("^I", "Tab"),
+    ("^M", "Enter"),
+];
+/// Name the keys that move the cursor under -/.
+fn modernize(entries: &mut [Hint]) {
+    for h in entries {
+        h.0 = match h.0 {
+            "M-B" => "^D",
+            "M-F" => "^G",
+            "^A" => "Home",
+            "^E" => "End",
+            "^P" => "▴",
+            "^N" => "▾",
+            "^X" => "^H",
+            "^Y" => "PgUp",
+            "^V" => "PgDn",
+            same => same,
+        }
+    }
+}
+/// The entries of a menu, in the order they fill the two lines: top, bottom.
+pub(super) fn hints(menu: Menu, o: &Config) -> Vec<Hint> {
+    let mut all: Vec<Hint> = match menu {
+        Menu::Main { several } => {
+            let leave = if several { "Close" } else { "Exit" };
+            let mut v = if o.modern {
+                vec![
+                    ("^H", "Help"),
+                    ("^Q", leave),
+                    ("^W", "Write Out"),
+                    ("^O", "Read File"),
+                    ("^F", "Where Is"),
+                    ("^R", "Replace"),
+                    ("^X", "Cut"),
+                    ("^V", "Paste"),
+                    ("^E", "Execute"),
+                    ("^J", "Justify"),
+                    ("^P", "Location"),
+                    ("^T", "Go To Line"),
+                    ("^Z", "Undo"),
+                    ("^Y", "Redo"),
+                    ("^A", "Set Mark"),
+                    ("^C", "Copy"),
+                ]
+            } else if o.restricted {
+                vec![
+                    ("^G", "Help"),
+                    ("^X", leave),
+                    ("^O", "Write Out"),
+                    ("^J", "Justify"),
+                    ("^F", "Where Is"),
+                    ("^\\", "Replace"),
+                    ("^K", "Cut"),
+                    ("^U", "Paste"),
+                    ("^C", "Location"),
+                    ("^/", "Go To Line"),
+                ]
+            } else {
+                vec![
+                    ("^G", "Help"),
+                    ("^X", leave),
+                    ("^O", "Write Out"),
+                    ("^R", "Read File"),
+                    ("^F", "Where Is"),
+                    ("^\\", "Replace"),
+                    ("^K", "Cut"),
+                    ("^U", "Paste"),
+                    ("^T", "Execute"),
+                    ("^J", "Justify"),
+                    ("^C", "Location"),
+                    ("^/", "Go To Line"),
+                ]
+            };
+            if !o.modern {
+                v.extend([
+                    ("M-U", "Undo"),
+                    ("M-E", "Redo"),
+                    ("M-A", "Set Mark"),
+                    ("M-6", "Copy"),
+                ]);
+            }
+            v.extend(MOVES);
+            if o.modern {
+                modernize(&mut v[16..])
+            }
+            v.extend(if o.modern {
+                [("Bsp", "Backspace"), ("Del", "Delete")]
+            } else {
+                [("^H", "Backspace"), ("^D", "Delete")]
+            });
+            v
+        }
+        Menu::Search => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("M-C", "Case Sens"),
+            ("M-R", "Reg.exp."),
+            ("M-B", "Backwards"),
+            ("^R", "Replace"),
+            ("^P", "Older"),
+            ("^N", "Newer"),
+            ("^T", "Go To Line"),
+        ],
+        Menu::SearchToReplace => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("M-C", "Case Sens"),
+            ("M-R", "Reg.exp."),
+            ("M-B", "Backwards"),
+            ("^R", "No Replace"),
+            ("^P", "Older"),
+            ("^N", "Newer"),
+        ],
+        Menu::ReplaceWith => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("^P", "Older"),
+            ("^N", "Newer"),
+        ],
+        Menu::Write if o.restricted => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("M-D", "DOS Format"),
+            ("M-M", "Mac Format"),
+        ],
+        Menu::Write => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("M-D", "DOS Format"),
+            ("M-M", "Mac Format"),
+            ("M-A", "Append"),
+            ("M-P", "Prepend"),
+            ("M-B", "Backup File"),
+            ("^T", "Browse"),
+        ],
+        Menu::Insert if o.view => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("M-N", "No Conversion"),
+            ("^T", "Browse"),
+        ],
+        Menu::Insert => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("M-F", "New Buffer"),
+            ("M-N", "No Conversion"),
+            ("^X", "Execute Command"),
+            ("^T", "Browse"),
+        ],
+        Menu::Execute => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("^P", "Older"),
+            ("^N", "Newer"),
+            ("M-F", "New Buffer"),
+            ("M-\\", "Pipe Text"),
+            ("^S", "Spell Check"),
+            ("^Y", "Linter"),
+            ("^J", "Full Justify"),
+            ("^O", "Formatter"),
+            ("^V", "Cut Till End"),
+            ("^Z", "Suspend"),
+        ],
+        Menu::GoTo => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("^W", "Begin of Paragr."),
+            ("^O", "End of Paragraph"),
+            ("^Y", "First Line"),
+            ("^V", "Last Line"),
+            ("^T", "Go To Text"),
+        ],
+        Menu::YesNo { all: true } => {
+            vec![(" Y", "Yes"), (" N", "No"), (" A", "All"), ("^C", "Cancel")]
+        }
+        Menu::YesNo { all: false } => vec![(" Y", "Yes"), (" N", "No"), ("", ""), ("^C", "Cancel")],
+        Menu::Viewer => vec![
+            ("^L", "Refresh"),
+            ("^X", "Close"),
+            ("^F", "Where Is"),
+            ("^B", "Where Was"),
+            ("M-B", "Previous"),
+            ("M-F", "Next"),
+            ("^P", "Prev Line"),
+            ("^N", "Next Line"),
+            ("^Y", "Prev Page"),
+            ("^V", "Next Page"),
+            ("M-\\", "First Line"),
+            ("M-/", "Last Line"),
+        ],
+        Menu::Browser => vec![
+            ("^G", "Help"),
+            ("^X", "Close"),
+            ("^/", "Go To Dir"),
+            ("^L", "Refresh"),
+            ("^F", "Where Is"),
+            ("^B", "Where Was"),
+            ("M-B", "Previous"),
+            ("M-F", "Next"),
+            ("◂", "Back"),
+            ("▸", "Forward"),
+            ("^P", "Prev Line"),
+            ("^N", "Next Line"),
+        ],
+    };
+    if o.modern && menu == Menu::Viewer {
+        modernize(&mut all)
+    } else if o.modern && !matches!(menu, Menu::YesNo { .. }) {
+        all[0].0 = "^H";
+        if menu == Menu::Execute {
+            all[6].0 = "^T"
+        }
+    }
+    all
+}
+/// How many pairs of entries go side by side, and how wide each is.
+fn cells(menu: Menu, entries: usize, cols: usize) -> (usize, usize) {
+    if matches!(menu, Menu::YesNo { .. }) {
+        return (cols.div_ceil(16).min(5), 16);
+    }
+    let across = ((cols + 40) / 20).min(entries.div_ceil(2)).max(1);
+    (across, (cols / across).max(1))
+}
+/// The keys that the entry at a place in the help lines names.
+pub(super) fn keys_at(menu: Menu, o: &Config, cols: usize, row: usize, col: usize) -> Vec<Key> {
+    let all = hints(menu, o);
+    let (across, cell) = cells(menu, all.len(), cols);
+    let entry = all.get((col / cell).min(across - 1) * 2 + row);
+    match entry.map_or(&b""[..], |e| e.0.as_bytes()) {
+        [b'^', c] => vec![Key::Byte(c & 31)],
+        [b'M', b'-', c] => vec![Key::Escape, Key::Byte(*c)],
+        [b' ', c] => vec![Key::Byte(*c)],
+        _ => vec![],
+    }
+}
+/// The two help lines.
+pub(super) fn help_rows(menu: Menu, o: &Config, cols: usize) -> [view::Row; 2] {
+    let mut rows = [view::Row::default(), view::Row::default()];
+    let all = hints(menu, o);
+    let (across, cell) = cells(menu, all.len(), cols);
+    let key_style = o.key_style();
+    for (i, (key, label)) in all.iter().take(across * 2).enumerate() {
+        let start = i / 2 * cell;
+        // The last pair has the rest of the line.
+        let end = if i / 2 + 1 == across {
+            cols
+        } else {
+            start + cell
+        };
+        let row = &mut rows[i % 2];
+        let col = row.put(start, key.as_bytes(), end, key_style);
+        if !label.is_empty() {
+            row.put(col + 1, label.as_bytes(), end, view::Style::PLAIN);
+        }
+    }
+    rows
+}
+
+/// The text of the help viewer.
+pub(super) fn help_text(o: &Config, menu: Menu) -> Vec<u8> {
+    let mut text = String::from(
+        " nano edits text files in the terminal.  The title bar names the file and
+ says when its text is not saved, the status line above the two lowest
+ rows shows messages and asks for what a command needs, and the two lowest
+ rows list the keys used most.
+
+ A key written ^X is Control with X, and M-X is Alt (or Escape, and then X)
+ with X.  In a question, ^C goes back to the text without an answer.
+
+ These keys work here:
+
+",
+    );
+    let mut add = |key: &str, label: &str| {
+        text.push(' ');
+        text.push_str(key);
+        text.push_str(&" ".repeat(10_usize.saturating_sub(width_of(key))));
+        text.push_str(label);
+        text.push('\n');
+    };
+    for (key, label) in hints(menu, o) {
+        if !label.is_empty() {
+            add(key.trim_start(), label);
+        }
+    }
+    if matches!(menu, Menu::Main { .. }) {
+        for (key, label) in [
+            ("M-J", "Justify the whole text"),
+            ("M-T", "Cut to the end of the text"),
+            ("M-D", "Count lines, words, and characters"),
+            ("M-V", "Insert the next key as it is, or a Unicode code"),
+            ("M-{ M-}", "Unindent or indent the line or region"),
+            ("M-3", "Comment or uncomment the line or region"),
+            ("^]", "Complete the word before the cursor"),
+            ("M-: M-;", "Record keys, and run them again"),
+            ("M-Del", "Throw away the line or region"),
+            ("M-Ins", "Set or remove an anchor on the line"),
+            ("M-PgUp", "Go to the anchor before"),
+            ("M-PgDn", "Go to the anchor after"),
+            ("^L", "Move the line to the center, top, and bottom"),
+            ("^S", "Save without a question"),
+        ] {
+            add(key, label)
+        }
+        add("", "");
+        for (key, label) in [
+            ("M-X", "Help lines on or off"),
+            ("M-C", "Cursor position on or off"),
+            ("M-Z", "Title and status bars on or off"),
+            ("M-S", "Soft wrapping of long lines on or off"),
+            ("M-N", "Line numbers on or off"),
+            ("M-P", "Marks for tabs and spaces on or off"),
+            ("M-Y", "Colors on or off"),
+            ("M-H", "Smart Home key on or off"),
+            ("M-I", "Automatic indentation on or off"),
+            ("M-K", "Cutting from the cursor to the line end on or off"),
+            ("M-L", "Hard wrapping of long lines on or off"),
+            ("M-O", "Spaces for typed tabs on or off"),
+            ("M-M", "Mouse on or off"),
+        ] {
+            add(key, label)
+        }
+    }
+    text.into_bytes()
+}
+fn width_of(s: &str) -> usize {
+    view::width(s.as_bytes())
+}

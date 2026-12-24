@@ -13,6 +13,8 @@ pub(super) struct Reader {
     start: usize,
     eof: bool,
     pending: Vec<u8>,
+    /// Take all of the file as one record.
+    pub(super) whole: bool,
 }
 
 impl Reader {
@@ -22,6 +24,10 @@ impl Reader {
             bu_io::input(OsStr::from_bytes(name)).map_err(|e| bu_diag::file_error(&e))?,
         ))
     }
+    /// Read text that is at hand.
+    pub(super) fn memory(data: Vec<u8>) -> Self {
+        Self::new(Box::new(io::Cursor::new(data)))
+    }
     fn new(source: Box<dyn BufRead>) -> Self {
         Self {
             source,
@@ -29,6 +35,7 @@ impl Reader {
             start: 0,
             eof: false,
             pending: Vec::new(),
+            whole: false,
         }
     }
     fn refill(&mut self, bytes: bool) -> Res<()> {
@@ -66,6 +73,11 @@ impl Reader {
         Ok(())
     }
     pub(super) fn next(&mut self, vm: &Vm) -> Res<Option<(Vec<u8>, Vec<u8>)>> {
+        if self.whole {
+            let mut data = Vec::new();
+            let read = io::Read::read_to_end(&mut self.source, &mut data)?;
+            return Ok((read > 0).then_some((data, Vec::new())));
+        }
         let rs = vm.get("RS").text();
         let csv = vm.cfg.csv;
         let paragraph = !csv && rs.is_empty();

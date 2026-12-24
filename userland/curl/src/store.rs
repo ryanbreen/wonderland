@@ -132,6 +132,11 @@ fn stamp(at: i64) -> Option<String> {
     Zone::utc().format(at, "%Y%m%d %H:%M:%S").ok()
 }
 
+/// Whether an operation takes and sends the cookies of servers. The ones
+/// around --next share a jar, but each has to ask for it.
+pub(crate) fn keeps_cookies(opts: &Options) -> bool {
+    opts.has("cookie-jar") || opts.all("cookie").any(|c| !c.contains(&b'='))
+}
 /// The field for the tag in the file of --etag-compare. A server has nothing
 /// that fits an empty tag.
 pub(crate) fn tag(opts: &Options) -> Option<Vec<u8>> {
@@ -171,18 +176,23 @@ pub(crate) fn keeps_tag(opts: &Options) -> bool {
     }
     there
 }
-/// Write the tag of a reply to the file of --etag-save.
-pub(crate) fn save_tag(opts: &Options, reply: &Response) {
-    let (Some(name), Some(tag)) = (opts.get("etag-save"), reply.header(b"etag")) else {
-        return;
-    };
+/// Take the tag of a reply for --etag-save. Standard output gets it at once.
+/// For a file the result is what to write once the body is there, as the tag
+/// would vouch for a body that is not.
+pub(crate) fn take_tag(opts: &Options, reply: &Response) -> Option<Vec<u8>> {
+    let (name, tag) = (opts.get("etag-save")?, reply.header(b"etag")?);
     let line = [tag, b"\n"].concat();
-    // The file opened before the request, so nothing is left to tell.
-    let _ = if name == b"-" {
-        std::io::Write::write_all(&mut std::io::stdout(), &line)
-    } else {
-        std::fs::write(OsStr::from_bytes(name), line)
-    };
+    if name != b"-" {
+        return Some(line);
+    }
+    let _ = std::io::Write::write_all(&mut std::io::stdout(), &line);
+    None
+}
+pub(crate) fn save_tag(opts: &Options, line: &[u8]) {
+    if let Some(name) = opts.get("etag-save") {
+        // The file opened before the request, so nothing is left to tell.
+        let _ = std::fs::write(OsStr::from_bytes(name), line);
+    }
 }
 
 #[test]

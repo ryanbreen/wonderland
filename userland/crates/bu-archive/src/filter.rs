@@ -1,6 +1,7 @@
 //! GNU tar 1.35 §8.1.1. The pipe bounds the queue between the push
 //! and pull APIs. Extraction stays on the caller's thread.
 use super::*;
+mod lzip;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, ErrorKind, Seek};
@@ -14,6 +15,7 @@ pub enum Codec {
     Bzip,
     Xz,
     Lzma,
+    Lzip,
     Compress,
     Program(Vec<u8>),
 }
@@ -27,7 +29,7 @@ pub(super) fn suffix(name: &[u8]) -> Option<Codec> {
         b"bz2" | b"tz2" | b"tbz2" | b"tbz" => Bzip,
         b"xz" | b"txz" => Xz,
         b"lzma" | b"tlz" => Lzma,
-        b"lz" => Program(b"lzip".to_vec()),
+        b"lz" => Lzip,
         b"lzo" => Program(b"lzop".to_vec()),
         b"zst" | b"tzst" => Zstd,
         _ => return None,
@@ -46,7 +48,7 @@ pub(super) fn detect(prefix: &[u8], name: &[u8]) -> Option<Codec> {
         [0x1f, 0x9d, ..] => Compress,                 // compress(1), extract-compress
         [b'B', b'Z', b'h', ..] => Bzip,               // Tsai §2.2.2
         _ if prefix.starts_with(b"\xfd7zXZ\0") => Xz, // .xz §2.1
-        _ if prefix.starts_with(b"LZIP") => Program(b"lzip".to_vec()), // lzip manual, File format
+        _ if prefix.starts_with(b"LZIP") => Lzip,     // lzip manual, File format
         // bcapture --linux, tar 1.35: this prefix padded to 512 bytes
         // on stdin produced the --lzop hint with -tf -.
         _ if prefix.starts_with(b"\x89LZO\0\r\n\x1a\n") => Program(b"lzop".to_vec()),
@@ -66,7 +68,7 @@ impl Codec {
             Xz => "-J",
             Lzma => "--lzma",
             Compress => "-Z",
-            Program(p) if p == b"lzip" => "--lzip",
+            Lzip => "--lzip",
             Program(p) if p == b"lzop" => "--lzop",
             Zstd | Program(_) => "--zstd",
         }
@@ -94,6 +96,7 @@ impl Codec {
             Zstd => bu_zstd::encode(r, &mut w, 3, true)?,
             Bzip => bu_bzip2::encode(r, &mut w, 9)?,
             Xz | Lzma => bu_xz::encode(r, &mut w, self.xz_options())?,
+            Lzip => lzip::encode(r, &mut w, self.xz_options())?,
             _ => return Err(bad("expected an internal compressor")),
         }
         w.flush()
@@ -128,13 +131,18 @@ impl Codec {
                     eprintln!("\nbzip2: (stdin): trailing garbage after EOF ignored");
                 }
             }
-            Xz | Lzma => {
-                // Both flags read through xz's format probe. A forced legacy
+            Xz | Lzma | Lzip => {
+                // These flags read through xz's format probe. A forced legacy
                 // decoder could interpret a plain member name as a dictionary.
                 let mut opts = self.xz_options();
                 opts.format = bu_xz::Format::Auto;
-                bu_xz::decode(r, &mut w, opts, &mut bu_xz::Meter::new(limit))
-                    .map_err(|e| decoder_error("xz: (stdin)", e))?;
+
+                bu_xz::decode(r, &mut w, opts, &mut bu_xz::Meter::new(limit)).map_err(|e| {
+                    match self {
+                        Lzip => lzip::error(e),
+                        _ => decoder_error("xz: (stdin)", e),
+                    }
+                })?;
             }
             Compress => {
                 // Distinguish a missing compress header from corrupt LZW codes.
@@ -317,8 +325,22 @@ pub fn read(
         return tar::volume::read(o, |r| consume(r, None));
     }
     let mut file = (o.archive != b"-")
-        .then(|| File::open(path(&o.archive)))
+        .then(|| File::open(path(&o.archive)).map_err(|err| o.unopened(err)))
         .transpose()?;
+    if let Some(file) = &file {
+        if file.metadata()?.is_dir() {
+            return Err(if o.tar {
+                let name = String::from_utf8_lossy(&o.archive);
+                io::Error::other(format!(
+                    "{name}: Cannot read: Is a directory\n\
+                     tar: At beginning of tape, quitting now\n\
+                     tar: Error is not recoverable: exiting now"
+                ))
+            } else {
+                bad("read error: Is a directory")
+            });
+        }
+    }
     // --seek also permits skipping records on redirected standard input.
     // Read its probe through the same descriptor so stdin buffering cannot
     // move the underlying offset ahead of the archive parser.

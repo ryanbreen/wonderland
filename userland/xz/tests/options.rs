@@ -56,3 +56,35 @@ fn large_dictionary() {
     assert!(limited.stdout.is_empty());
     assert!(String::from_utf8_lossy(&limited.stderr).contains("257 MiB of memory is required"));
 }
+
+#[test]
+fn names_from_a_pipe_are_read_once() {
+    let dir = std::env::temp_dir().join(format!("xz-names-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("log"), b"first\n").unwrap();
+    let pipe = dir.join("names");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_xz"))
+        .args(["-k", "--files=names"])
+        .current_dir(&dir)
+        .spawn()
+        .unwrap();
+    // The only writer. A second reader would wait forever.
+    std::fs::write(&pipe, b"log\n").unwrap();
+    let start = std::time::Instant::now();
+    let status = loop {
+        let status = child.try_wait().unwrap();
+        if status.is_some() || start.elapsed().as_secs() >= 20 {
+            break status;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    if status.is_none() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    let packed = dir.join("log.xz").exists();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(status.is_some_and(|s| s.success()) && packed, "{status:?}");
+}

@@ -3,12 +3,13 @@
 use super::{console, reason, Error, Options, Result};
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
+    fs::{File, Metadata},
     io::{self, IsTerminal, Seek, SeekFrom, Write},
-    os::unix::fs::DirBuilderExt,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
 };
 
 pub(crate) const FULL: Error = (23, "Failed writing body");
+const CHANGED: Error = (23, "The file to go on with has changed");
 
 /// How a file opens.
 #[derive(Clone, Copy, PartialEq)]
@@ -45,6 +46,11 @@ pub(crate) struct Sink<'a> {
     out: Option<Out>,
     /// How long the file was before.
     first: u64,
+    /// Whether the file has to be as long as the offset of the resumption, as
+    /// -C - read that from the file.
+    pub(crate) exact: bool,
+    /// Whether the output is a regular file.
+    regular: bool,
     /// Standard output, where the user named no file.
     guard: bool,
     pub(crate) failed: Option<Error>,
@@ -59,14 +65,33 @@ impl<'a> Sink<'a> {
             waits: false,
             out: None,
             first: 0,
+            exact: false,
+            regular: false,
             guard: guard && io::stdout().is_terminal(),
             failed: None,
             count: 0,
         }
     }
-    /// Whether this made or changed a file.
+    /// Whether this wrote all that a regular file holds. A device or a FIFO is
+    /// no file of a transfer.
     pub(crate) fn made(&self) -> bool {
-        self.name.is_some() && self.first == 0
+        self.regular && self.first == 0
+    }
+    /// Whether opening the output would empty this file.
+    pub(crate) fn empties(&self, file: &Metadata) -> bool {
+        let own = self.name.as_ref().filter(|_| self.how == How::Replace);
+        let own = own.and_then(|name| std::fs::metadata(name).ok());
+        file.is_file() && own.is_some_and(|own| (own.dev(), own.ino()) == (file.dev(), file.ino()))
+    }
+    /// Check that the file still is as long as it was for -C -.
+    pub(crate) fn same(&self) -> Result<()> {
+        let (Some(name), How::Resume(offset), true) = (&self.name, self.how, self.exact) else {
+            return Ok(());
+        };
+        match std::fs::metadata(name) {
+            Ok(meta) if meta.len() == offset => Ok(()),
+            _ => Err(CHANGED),
+        }
     }
     /// Take the name that the server gives. No file gives way to it.
     pub(crate) fn rename(&mut self, name: OsString) {
@@ -106,7 +131,15 @@ impl<'a> Sink<'a> {
         directories(self.opts, name)?;
         let file = match self.how {
             How::Replace => File::create(name)?,
-            How::Resume(_) => File::options().append(true).create(true).open(name)?,
+            How::Resume(offset) => {
+                // What follows the first part makes no sense without it.
+                let whole = self.exact && offset > 0;
+                let file = File::options().append(true).create(!whole).open(name)?;
+                if self.exact && file.metadata()?.len() != offset {
+                    return Err(io::Error::other(CHANGED.1));
+                }
+                file
+            }
             How::New { next } => {
                 let new = |name: &OsStr| File::options().write(true).create_new(true).open(name);
                 let mut found = new(name);
@@ -127,8 +160,10 @@ impl<'a> Sink<'a> {
                 found?
             }
         };
+        let meta = file.metadata()?;
+        self.regular = meta.is_file();
         if let How::Resume(_) = self.how {
-            self.first = file.metadata()?.len();
+            self.first = meta.len();
         }
         Ok(Out::File(file))
     }

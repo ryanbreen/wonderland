@@ -1,4 +1,6 @@
 use super::*;
+use buffer::{Kind, Saved};
+use editor::save_failure;
 #[test]
 fn character_deletion_and_undo_preserve_invalid_bytes() {
     let mut b = Buffer {
@@ -6,7 +8,7 @@ fn character_deletion_and_undo_preserve_invalid_bytes() {
         pos: 4,
         ..Buffer::default()
     };
-    b.replace(b.prev()..b.pos, b"");
+    b.change(b.prev()..b.pos, b"", Kind::Delete, false);
     assert_eq!(b.data, b"a\xff");
     b.undo(false);
     assert_eq!(b.data, b"a\xff\xc3\xa9");
@@ -17,7 +19,13 @@ fn character_deletion_and_undo_preserve_invalid_bytes() {
 fn restricted_writes_are_confined_to_the_original_file() {
     let dir = env::temp_dir().join(format!("nano-save-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
-    let p = dir.join(OsStr::from_bytes(b"raw\xff"));
+    // APFS refuses a name that is not UTF-8.
+    let raw: &[u8] = if cfg!(target_os = "macos") {
+        b"raw"
+    } else {
+        b"raw\xff"
+    };
+    let p = dir.join(OsStr::from_bytes(raw));
     let other = dir.join("other");
     fs::write(&other, b"keep").unwrap();
     let mut b = Buffer {
@@ -64,26 +72,23 @@ fn save_replaces_target_without_modifying_old_inode() {
 }
 
 fn keys(b: &mut Buffer, o: &Config, input: &[u8]) -> bool {
-    let mut shared = Shared::default();
-    let mut e = Editor {
-        o,
-        b,
-        shared: &mut shared,
-        mode: Mode::Edit,
-        prompt: vec![],
-        status: Vec::new(),
-        meta: false,
-        chain: false,
-        typing: false,
+    // The text stays as the test gives it, with no newline put at its end.
+    let o = Config {
+        noeol: true,
+        ..o.clone()
     };
+    let mut e = Editor::new(o, vec![std::mem::take(b)]);
     let mut d = Decoder::default();
     d.push(input);
+    let mut closed = false;
     while let Some(k) = d.take_distinct_lf(true) {
-        if e.key(k, 20, 80) {
-            return true;
+        closed = matches!(e.key(k), Outcome::Quit);
+        if closed {
+            break;
         }
     }
-    false
+    *b = e.bufs.swap_remove(0);
+    closed
 }
 #[test]
 fn review_replace() {
@@ -93,6 +98,113 @@ fn review_replace() {
     };
     keys(&mut b, &Config::default(), b"\x1ccat\rdog\rYNA");
     assert_eq!(b.data, b"dog cat dog");
+}
+
+/// vim's swap file for a document, as far as nano reads it, and text that
+/// only it has.
+fn swap_file() -> Vec<u8> {
+    let mut data = vec![0; 8192];
+    data[..9].copy_from_slice(b"b0VIM 9.1");
+    data[28..33].copy_from_slice(b"alice");
+    data[4096..4103].copy_from_slice(b"unsaved");
+    data
+}
+#[test]
+fn a_lock_file_of_another_program_is_never_replaced() {
+    let s = Scratch::new("swap");
+    let (doc, new, swap) = (
+        s.0.join("work/doc"),
+        s.0.join("work/new"),
+        s.0.join("work/.doc.swp"),
+    );
+    fs::write(&swap, swap_file()).unwrap();
+    let o = Config {
+        lock: true,
+        ..Config::default()
+    };
+    // Open the document in spite of the lock, save it, and leave.
+    let mut e = Editor::new(o.clone(), vec![Buffer::open(doc.clone(), &o).unwrap()]);
+    e.take_locks();
+    for k in [b'y', b'X', 19, 24] {
+        e.key(Key::Byte(k));
+    }
+    drop(e);
+    assert_eq!(fs::read(&doc).unwrap(), b"Xold\n");
+    assert_eq!(fs::read(&swap).unwrap(), swap_file());
+    // Save another document over it.
+    fs::write(&new, b"").unwrap();
+    let mut e = Editor::new(o.clone(), vec![Buffer::open(new, &o).unwrap()]);
+    e.take_locks();
+    e.key(Key::Byte(b'Z'));
+    e.key(Key::Byte(15));
+    e.prompt = doc.as_os_str().as_bytes().to_vec();
+    for k in [Key::Enter, Key::Byte(b'y'), Key::Byte(b'y')] {
+        e.key(k);
+    }
+    let status = e.status.take().map(|s| s.text).unwrap_or_default();
+    assert_eq!(status, b"Someone else is also editing this file");
+    drop(e);
+    assert_eq!(fs::read(&doc).unwrap(), b"Z\n");
+    assert_eq!(fs::read(&swap).unwrap(), swap_file());
+    // The lock of another nano holds nothing, and is replaced.
+    let mut old = swap_file();
+    old[2..12].copy_from_slice(b"nano 8.4\0\0");
+    fs::write(&swap, old).unwrap();
+    assert!(files::lock(&doc, "1", false).unwrap().is_none());
+    let lock = files::lock(&doc, "1", true).unwrap();
+    assert!(lock.is_some() && fs::read(&swap).unwrap().starts_with(b"b0nano 1\0"));
+}
+#[test]
+fn every_changed_buffer_is_recovered_when_one_cannot_be() {
+    let s = Scratch::new("recover");
+    let o = Config::default();
+    let changed = |path: &str| {
+        let mut b = Buffer {
+            path: s.0.join(path),
+            ..Buffer::empty()
+        };
+        b.insert(path.as_bytes());
+        b
+    };
+    let bufs = ["missing/a", "work/b", "missing/c", "work/d"].map(changed);
+    assert!(recover(&bufs, &o).is_err());
+    assert_eq!(fs::read(s.0.join("work/b.save")).unwrap(), b"work/b\n");
+    assert_eq!(fs::read(s.0.join("work/d.save")).unwrap(), b"work/d\n");
+}
+/// Replace every match, from the start of each line.
+fn replace_all(text: &[u8], query: &[u8], with: &[u8], after: &[u8]) {
+    let starts = (0..=text.len()).filter(|&at| at == 0 || text[at - 1] == 10);
+    for at in starts {
+        let mut b = Buffer::empty();
+        b.data = text.to_vec();
+        b.pos = at;
+        let o = Config {
+            regex: query != b"\n",
+            ..Config::default()
+        };
+        let mut e = Editor::new(o, vec![b]);
+        for k in [
+            Key::Byte(28),
+            Key::Paste(query.to_vec()),
+            Key::Enter,
+            Key::Paste(with.to_vec()),
+            Key::Enter,
+            Key::Byte(b'a'),
+        ] {
+            e.key(k);
+        }
+        assert_eq!(e.bufs[0].data, after, "{query:?} from {at}");
+    }
+}
+#[test]
+fn replacing_every_match_ends() {
+    replace_all(b"a\nb\n", b"^", b"# ", b"# a\n# b\n");
+    replace_all(b"a\n\nb\n", b"$", b";", b"a;\n;\nb;\n");
+    replace_all(b"axb\ny\n", b"x*", b"-", b"-a-b-\n-y-\n");
+    // Empty text has no match, so the answer is typed.
+    replace_all(b"", b"^", b"#", b"a\n");
+    // A paste can put a newline into the prompt.
+    replace_all(b"a\nb\n", b"\n", b"n", b"anbn\n");
 }
 
 #[test]
@@ -164,7 +276,12 @@ fn review_keys() {
         data: b"one two\nthree\n".to_vec(),
         ..Default::default()
     };
-    keys(&mut b, &Config::default(), b"\x0a\x01\x1b[1;5CX\x11one\r");
+    // Justifying leaves the cursor after the paragraph, as the reference does.
+    keys(
+        &mut b,
+        &Config::default(),
+        b"\x0a\x10\x01\x1b[1;5CX\x11one\r",
+    );
     assert_eq!(b.data, b"one Xtwo three\n");
     assert_eq!(b.pos, 0);
 }
@@ -285,7 +402,7 @@ fn save_writes_in_place_over_a_file_owned_by_another_user() {
     let owner = fs::metadata(&doc).unwrap().uid();
     let o = Config::default();
     let mut b = Buffer::open(doc.clone(), &o).unwrap();
-    b.replace(0..b.data.len(), b"x");
+    b.change(0..b.data.len(), b"x", Kind::Replacement, false);
     // The account saving is not the file's owner, so a rename would hand the
     // file to the account or fail to restore its owner.
     let method = b
@@ -348,7 +465,7 @@ fn a_full_disk_during_an_in_place_write_keeps_and_names_the_copy() {
     assert_eq!(fs::read(&copy).unwrap(), b"new old\n");
     // The target was overwritten part way, so the copy is the only full text.
     assert_eq!(fs::read(s.0.join("work/doc")).unwrap(), b"new\n");
-    let status = save_failure(&e);
+    let status = save_failure(Path::new("doc"), &e);
     assert!(
         status.ends_with(copy.as_os_str().as_bytes()),
         "{}",
@@ -378,7 +495,7 @@ fn an_interrupted_in_place_write_keeps_the_copy() {
     let e = result.err().expect("the injected failure must surface");
     let copy = only_copy(&s);
     assert_eq!(fs::read(&copy).unwrap(), b"new old\n");
-    assert!(save_failure(&e).ends_with(copy.as_os_str().as_bytes()));
+    assert!(save_failure(Path::new("doc"), &e).ends_with(copy.as_os_str().as_bytes()));
 }
 
 #[test]
@@ -393,7 +510,7 @@ fn a_failed_reopen_after_the_copy_is_synced_keeps_and_names_it() {
     assert_eq!(e.kind(), io::ErrorKind::NotFound);
     let copy = only_copy(&s);
     assert_eq!(fs::read(&copy).unwrap(), b"new old\n");
-    assert!(save_failure(&e).ends_with(copy.as_os_str().as_bytes()));
+    assert!(save_failure(Path::new("doc"), &e).ends_with(copy.as_os_str().as_bytes()));
 }
 
 #[test]

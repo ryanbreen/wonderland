@@ -9,7 +9,7 @@ pub(super) enum Action {
     Reuse(File),
 }
 
-pub(super) fn message(name: &[u8], reason: &str) -> io::Error {
+pub(crate) fn message(name: &[u8], reason: &str) -> io::Error {
     let mut err = io::stderr().lock();
     let _ = err.write_all(&[b"tar: ", &reporting::named(name)[..]].concat());
     let _ = writeln!(err, ": {reason}");

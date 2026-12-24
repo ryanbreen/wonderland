@@ -46,7 +46,7 @@ const RANGE: Error = (
     33,
     "HTTP server does not seem to support byte ranges. Cannot resume.",
 );
-const LARGE: Error = (63, "Maximum file size exceeded");
+pub(crate) const LARGE: Error = (63, "Maximum file size exceeded");
 const STOPPED: Error = (
     42,
     "Transfer aborted due to critical error in another transfer",
@@ -64,6 +64,9 @@ pub(crate) fn duration(opt: Option<&[u8]>) -> Result<Option<Duration>> {
     Ok(time.filter(|ms| *ms > 0).map(Duration::from_millis))
 }
 pub(crate) fn transport(e: io::Error) -> Error {
+    if let Some(large) = e.get_ref().and_then(|e| e.downcast_ref::<Large>()) {
+        return message(LARGE.0, large.to_string());
+    }
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
@@ -309,6 +312,9 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         }
         break;
     }
+    if let Some(tag) = info.tag.as_ref().filter(|_| info.failure.is_none()) {
+        store::save_tag(opts, tag);
+    }
     // A file closes before anyone looks at it.
     let name = sink.close();
     if let Some(name) = &name {
@@ -391,6 +397,7 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
     let guard = job.output.is_none();
     let mut sink = Sink::new(opts, name, guard, how);
     sink.waits = own;
+    sink.exact = opts.get("continue-at") == Some(b"-") && upload.is_none();
     Ok(Some((upload, sink)))
 }
 /// Every end of a line as CR LF.
@@ -440,7 +447,8 @@ fn timed(error: Error, info: &Report) -> Error {
         return error;
     }
     let spent = info.start.elapsed().as_millis();
-    if info.connects == 0 && info.asked == 0 {
+    let connects = !matches!(info.scheme, Some("tftp" | "file"));
+    if connects && info.connects == 0 && info.asked == 0 {
         return message(
             28,
             format!("Connection timed out after {spent} milliseconds"),
@@ -698,8 +706,9 @@ impl Try<'_, '_> {
         };
         let login = login::login(opts, &origin)?;
         let bearer = opts.has("oauth2-bearer");
-        let user = login.clone().filter(|_| !bearer);
-        let mut door = Door::server(opts, &origin, user.clone());
+        // The login for the server of this request.
+        let mut known = login.clone();
+        let mut door = Door::server(opts, &origin, known.clone().filter(|_| !bearer));
         // The login of a proxy that has to ask.
         let mut gate: Option<Door> = None;
         let mut speech = Speech::read(opts);
@@ -752,7 +761,7 @@ impl Try<'_, '_> {
             let tls = url.scheme == Scheme::Https;
             let path = route::path(opts, &url)?;
             self.info.proxied = !path.proxies.is_empty();
-            let place = Place::new(opts, &url, path)?;
+            let place = Place::new(opts, &url, path, origin.allows(&url, false))?;
             let proxied = place.path.reader().is_some();
             let mut early = Vec::new();
             let kept = self.pool.take(&place, door.owner(&url).as_ref());
@@ -804,7 +813,8 @@ impl Try<'_, '_> {
             }
             let cookies = {
                 let jar = held(&self.shared.jar);
-                jar.as_ref().and_then(|jar| jar.field(&url, now()))
+                let jar = jar.as_ref().filter(|_| store::keeps_cookies(opts));
+                jar.and_then(|jar| jar.field(&url, now()))
             };
             let bytes = body.map(|body| &body.bytes[..]).unwrap_or_default();
             // The digest covers the path alone, as the reference makes it.
@@ -815,7 +825,7 @@ impl Try<'_, '_> {
             };
             // A signature takes the place of every login.
             let signs = opts.has("aws-sigv4");
-            let pass = match login.as_ref().filter(|_| signs && trusted) {
+            let pass = match known.as_ref().filter(|_| signs) {
                 Some(login) if !bearer => {
                     let login = (&login.user[..], &login.password[..]);
                     sign::pass(opts, &url, login, verb, body, tag.as_deref(), now())?
@@ -858,7 +868,7 @@ impl Try<'_, '_> {
             };
             let (req, chunked) = request::build(opts, &ask)?;
             if trace::on() {
-                self.identify(&req, login.as_ref().map(|_| ()).is_some());
+                self.identify(&req, known.is_some());
             }
             let load = sends.map(|body| Load {
                 bytes: &body.bytes,
@@ -902,7 +912,9 @@ impl Try<'_, '_> {
             self.note(&reply, &headers);
             self.info.wait = reply.header(b"retry-after").and_then(retry_after);
             if let Some(jar) = &mut *held(&self.shared.jar) {
-                jar.store(&url, &reply, now());
+                if store::keeps_cookies(opts) {
+                    jar.store(&url, &reply, now());
+                }
             }
             if tls && !opts.has("insecure") {
                 if let Some(strict) = &mut *held(&self.shared.strict) {
@@ -937,8 +949,12 @@ impl Try<'_, '_> {
             self.tell(&headers, next.is_some() || again, body.is_some());
             if include {
                 let text = [&early[..], &self.styled(&headers)].concat();
-                // -J names the file once the last header is there.
-                if self.sink.waits {
+                // A file keeps what it holds until the last reply is there and
+                // no error, and -J names the file only then.
+                if self.sink.name.is_some() || self.sink.waits {
+                    if waiting.len() + text.len() > DEFAULT_REDIRECTS * 65536 {
+                        return Err((56, "redirect headers too large"));
+                    }
                     waiting.extend(text);
                 } else {
                     self.put(&text)?;
@@ -960,8 +976,13 @@ impl Try<'_, '_> {
                     return Err((1, "Protocol \"ftp\" not supported"));
                 }
                 self.secured(&mut next);
-                if opts.has("location-trusted") && !url.allows(&next, false) {
-                    door = Door::server(opts, &next, user.clone());
+                if !url.allows(&next, false) {
+                    known = if origin.allows(&next, false) {
+                        login.clone()
+                    } else {
+                        login::beyond(opts, &next)?
+                    };
+                    door = Door::server(opts, &next, known.clone().filter(|_| !bearer));
                 }
                 if auto {
                     let own = Parts {
@@ -1006,7 +1027,7 @@ impl Try<'_, '_> {
             };
             if offset > 0 && !put && status == 416 && check_range(&reply, offset).is_ok() {
                 // The requested range starts at EOF. Discard any error body.
-                return Ok(());
+                return self.sink.same();
             }
             if status >= 400 && opts.has("fail") {
                 return http_error();
@@ -1014,16 +1035,18 @@ impl Try<'_, '_> {
             if offset > 0 && !put && !head {
                 check_range(&reply, offset)?;
             }
-            store::save_tag(opts, &reply);
             let most = opts.size("max-filesize");
             if most
-                .zip(reply.length())
+                .zip(self.info.expected)
                 .is_some_and(|(most, length)| length > most)
             {
                 return Err(LARGE);
             }
             let unwanted = since.is_some_and(|since| since.excludes(status, self.info.modified))
                 || status == 304 && tag.is_some();
+            if (200..400).contains(&status) {
+                self.info.tag = store::take_tag(opts, &reply);
+            }
             // -J takes the name the server gives, but replaces no file for it.
             if self.sink.waits {
                 self.sink.waits = false;
@@ -1037,6 +1060,8 @@ impl Try<'_, '_> {
                     let opened = self.sink.open(line.map_or(0, <[u8]>::len));
                     opened.map_err(|_| self.sink.cause(FULL))?;
                 }
+            }
+            if !waiting.is_empty() {
                 self.put(&waiting)?;
             }
             if unwanted && !head {
@@ -1057,7 +1082,7 @@ impl Try<'_, '_> {
                     reply.to_end();
                 }
                 let trailer = reply.trailer.clone();
-                self.copy(reply, &mut line, most)?;
+                self.copy(reply, &mut line)?;
                 let trailer = trailer.take();
                 if !trailer.is_empty() && !opts.has("raw") {
                     if include {
@@ -1189,7 +1214,7 @@ impl Try<'_, '_> {
         Ok(())
     }
     /// Take the body of a reply.
-    fn copy(&mut self, reply: Response, line: &mut Line, most: Option<u64>) -> Result<()> {
+    fn copy(&mut self, reply: Response, line: &mut Line) -> Result<()> {
         let opts = self.opts;
         line.body();
         let length = reply.length();
@@ -1203,10 +1228,13 @@ impl Try<'_, '_> {
             metered: decoded,
             stop: &self.shared.stop,
         };
+        let written = Cell::new(0);
+        let mut counted = Counted::new(&mut *self.sink, opts, &written);
+        counted.metered = !raw && !decoded;
+        let mut paced = Paced::new(counted, opts.size("limit-rate"), self.deadline);
         let result = if raw {
             let mut body = reply.body(&mut tap);
             let mut held = vec![0; 1 << 16];
-            let mut paced = Paced::new(&mut *self.sink, opts.size("limit-rate"), self.deadline);
             loop {
                 let n = match body.read(&mut held) {
                     Ok(n) => n,
@@ -1221,28 +1249,17 @@ impl Try<'_, '_> {
                     break Ok(consumed.get());
                 }
             }
+        } else if decoded {
+            reply.copy_decoded(&mut tap, &mut paced)
         } else {
-            let counted = Counted {
-                out: &mut *self.sink,
-                metered: !decoded,
-                left: most,
-            };
-            let mut paced = Paced::new(counted, opts.size("limit-rate"), self.deadline);
-            if decoded {
-                reply.copy_decoded(&mut tap, &mut paced)
-            } else {
-                reply.copy_body(&mut tap, &mut paced)
-            }
+            reply.copy_body(&mut tap, &mut paced)
         };
         let consumed = consumed.get();
         self.info.size = match &result {
             Ok(size) => *size,
-            Err(_) => length.map_or(self.sink.count, |all| consumed.min(all)),
+            Err(_) => length.map_or(written.get(), |all| consumed.min(all)),
         };
         result.map(drop).map_err(|error| {
-            if error.get_ref().is_some_and(|e| e.is::<Large>()) {
-                return LARGE;
-            }
             if self.shared.stop.load(Relaxed) {
                 return STOPPED;
             }
@@ -1305,34 +1322,54 @@ impl BufRead for Tap<'_> {
         self.line.consume(n);
     }
 }
-/// The error of a body beyond --max-filesize.
+/// The error of a body beyond --max-filesize, with that limit.
 #[derive(Debug)]
-struct Large;
+struct Large(u64);
 impl std::fmt::Display for Large {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(LARGE.1)
+        let most = self.0;
+        write!(
+            f,
+            "Exceeded the maximum allowed file size ({most}) with {most} bytes"
+        )
     }
 }
 impl std::error::Error for Large {}
-/// Counts what goes out.
-struct Counted<W> {
+/// Counts the bytes of a body as they go out, and ends one that is larger than
+/// --max-filesize. The body of every protocol goes through this, as a server
+/// need not say how much it sends.
+pub(crate) struct Counted<'a, W> {
     out: W,
+    /// Whether the meter hears of the bytes here.
     metered: bool,
-    left: Option<u64>,
+    most: Option<u64>,
+    count: &'a Cell<u64>,
 }
-impl<W: Write> Write for Counted<W> {
+impl<'a, W: Write> Counted<'a, W> {
+    pub(crate) fn new(out: W, opts: &Options, count: &'a Cell<u64>) -> Self {
+        Self {
+            out,
+            metered: false,
+            most: opts.size("max-filesize"),
+            count,
+        }
+    }
+}
+impl<W: Write> Write for Counted<'_, W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if let Some(left) = &mut self.left {
-            let Some(rest) = left.checked_sub(data.len() as u64) else {
-                return Err(io::Error::other(Large));
-            };
-            *left = rest;
-        }
-        self.out.write_all(data)?;
+        let count = self.count.get();
+        let room = self.most.map(|most| most.saturating_sub(count));
+        let over = room.filter(|room| *room < data.len() as u64);
+        let fits = &data[..over.map_or(data.len(), |room| room as usize)];
+        self.out.write_all(fits)?;
+        self.count.set(count + fits.len() as u64);
         if self.metered {
-            meter::got(data.len());
+            meter::got(fits.len());
         }
-        Ok(data.len())
+        match self.most.filter(|_| over.is_some()) {
+            Some(most) => Err(io::Error::other(Large(most))),
+            None => Ok(data.len()),
+        }
     }
     fn flush(&mut self) -> io::Result<()> {
         self.out.flush()

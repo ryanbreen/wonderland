@@ -201,7 +201,7 @@ fn run(tool: &str, a: &Args) -> Done {
     if live {
         let label = std::str::from_utf8(word).unwrap_or("-");
         let label = if parse::valid_name(word) { label } else { "-" };
-        ac::audit(&root, tool, label, result.is_ok())?;
+        ac::audit(&root, tool, label, result.is_ok());
     }
     result?;
     // The account is gone first, so its user cannot add files meanwhile.

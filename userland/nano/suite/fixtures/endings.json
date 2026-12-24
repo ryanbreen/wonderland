@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "dos",
+      "kind": "file",
+      "text": "one\r\ntwo\r\n"
+    },
+    {
+      "path": "open",
+      "kind": "file",
+      "text": "one\ntwo"
+    }
+  ]
+}

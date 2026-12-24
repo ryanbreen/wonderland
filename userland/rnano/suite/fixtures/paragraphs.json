@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "doc",
+      "kind": "file",
+      "text": "  one two three four five six seven\n  eight nine ten eleven twelve\nthirteen fourteen fifteen\n\n# comment one is long enough to wrap here\n# two\n"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+{prog}: option '--re' is ambiguous; possibilities: '--remove-empty-files' '--reject-file' '--reverse' '--reject-format' '--read-only'
+{prog}: Try '{prog} --help' for more information.

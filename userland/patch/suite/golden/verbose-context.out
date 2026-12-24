@@ -1,0 +1,10 @@
+Hmm...  Looks like a new-style context diff to me...
+The text leading up to this was:
+--------------------------
+|*** a/f	Fri Jan  2 03:04:05 2026
+|--- b/f	Sat Jan  3 03:04:05 2026
+--------------------------
+patching file f
+Using Plan A...
+Hunk #1 succeeded at 1.
+done

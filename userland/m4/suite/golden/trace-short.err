@@ -1,0 +1,6 @@
+m4trace: -1- define(add..., eva...)
+m4trace: -1- dnl
+m4trace: -1- add(10, 200...) -> eva...
+m4trace: -1- eval(10+...) -> 201...
+m4trace: -1- len(ab) -> 2
+m4trace: -1- len(abc...) -> 3

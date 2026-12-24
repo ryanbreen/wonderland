@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "doc",
+      "kind": "file",
+      "text": "The quick brown fox jumps over the lazy dog and runs away from it\n\tthen a tab, and more words after that, up to the end of the row\nshort\n"
+    }
+  ]
+}

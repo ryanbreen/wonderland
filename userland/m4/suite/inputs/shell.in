@@ -1,0 +1,3 @@
+syscmd(`echo shown; exit 3')sysval
+esyscmd(`echo len')dnl
+esyscmd(`printf %s abc')

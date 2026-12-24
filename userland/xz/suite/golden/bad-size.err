@@ -1,0 +1,2 @@
+{prog}: q: Invalid multiplier suffix
+{prog}: Valid suffixes are 'KiB' (2^10), 'MiB' (2^20), and 'GiB' (2^30).

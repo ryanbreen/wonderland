@@ -29,9 +29,11 @@ impl Member {
         r: &mut (impl Read + Seek),
         out: impl Write,
         work: &mut Work,
+        password: Option<&[u8]>,
     ) -> Result<()> {
         r.seek(SeekFrom::Start(self.offset))?;
-        let mut input = r.take(self.compressed);
+        let mut raw = r.take(self.compressed);
+        let mut input = crypt::Opened::new(&mut raw, self, password)?;
         let mut dest = Checked {
             out,
             left: self.size,
@@ -108,7 +110,7 @@ impl Member {
             }
             _ => return Err(bad("invalid ZIP method")),
         }
-        if input.limit() != 0 || dest.left != 0 {
+        if raw.limit() != 0 || dest.left != 0 {
             return Err(bad("incorrect ZIP member size"));
         }
         if dest.crc != self.crc {

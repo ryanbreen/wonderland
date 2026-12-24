@@ -1,0 +1,6 @@
+{prog}:stdin:1: non-numeric argument to builtin `incr'
+{prog}:stdin:1: empty string treated as 0 in builtin `incr'
+{prog}:stdin:1: leading whitespace ignored in builtin `incr'
+{prog}:stdin:1: non-numeric argument to builtin `substr'
+{prog}:stdin:1: radix 40 in builtin `eval' out of range
+{prog}:stdin:1: negative width to builtin `eval'

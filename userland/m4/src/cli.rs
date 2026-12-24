@@ -16,40 +16,47 @@ const OPTIONS: &[Spec] = &[
     Spec::new("quiet", Some('Q'), Flag),
     Spec::new("silent", None, Flag),
     Spec::new("warn-macro-sequence", None, Optional),
-    Spec::new("word-regexp", Some('W'), Required),
     Spec::new("define", Some('D'), Required),
     Spec::new("undefine", Some('U'), Required),
     Spec::new("include", Some('I'), Required),
     Spec::new("synclines", Some('s'), Flag),
     Spec::new("gnu", Some('g'), Flag),
+    Spec::new("trace", Some('t'), Required),
     Spec::new("traditional", Some('G'), Flag),
     Spec::new("hashsize", Some('H'), Required),
     Spec::new("nesting-limit", Some('L'), Required),
-    Spec::new("diversions", Some('N'), Required),
-    Spec::new("", Some('B'), Required),
-    Spec::new("", Some('S'), Required),
-    Spec::new("", Some('T'), Required),
+    Spec::new("diversions", None, Required),
+    Spec::short_value("N", 'N'),
+    Spec::short_value("B", 'B'),
+    Spec::short_value("S", 'S'),
+    Spec::short_value("T", 'T'),
     Spec::new("freeze-state", Some('F'), Required),
     Spec::new("reload-state", Some('R'), Required),
     Spec::new("debug", Some('d'), Optional),
     Spec::new("debugfile", None, Optional),
     Spec::new("arglength", Some('l'), Required),
     Spec::new("error-output", Some('o'), Required),
-    Spec::new("trace", Some('t'), Required),
 ];
 const HELP: &str = "Usage: m4 [OPTION]... [FILE]...
 Expand macros in each FILE or read standard input with -.
-  -D NAME[=BODY]    Install a macro before reading the next input
+  -D NAME[=TEXT]    Define a macro before reading the next file
   -U NAME           Remove a definition
   -I DIR            Search this directory for input files
   -P                Put builtins in the m4_ namespace
-  -Q, -E            Silence warnings or make them affect exit status
-  -g, -G            Enable GNU extensions or select traditional builtins
-  -L N              Limit nesting to N macro calls
+  -g, -G            Enable GNU extensions, or select traditional builtins
+  -Q, -E            Silence warnings, or make them affect the exit status
+  -i                Ignore interrupts
   -s                Emit line directives
+  -L N              Limit nesting to N macro calls
+  -F FILE, -R FILE  Save the definitions in FILE, or load them from it
   -t NAME           Trace calls to NAME
-  -d[FLAGS]         Add arguments (a), results (e), or quotes (q) to traces
+  -d[FLAGS]         Choose what traces and debug output show
+  -l N              Cut the text that traces show to N bytes
+  -o FILE           Write debug and trace output to FILE
+  --warn-macro-sequence[=PATTERN]
+                    Warn about definitions that match PATTERN
   --help, --version Show command information
+See the manual page for the debug flags and the remaining options.
 ";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -61,6 +68,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn cannot_open(name: &[u8], e: &io::Error) -> Result<u8> {
+    let why = bu_diag::file_error(e);
+    io::stderr().write_all(&[b"m4: cannot open ", name, b": ", why.as_bytes(), b"\n"].concat())?;
+    Ok(1)
 }
 
 fn run(mut args: &[OsString]) -> Result<u8> {
@@ -103,12 +116,6 @@ fn run(mut args: &[OsString]) -> Result<u8> {
                 "prefix-builtins" => prefix = true,
                 "gnu" => traditional = false,
                 "traditional" => traditional = true,
-                "word-regexp" | "interactive" | "interactive-old" => {
-                    return Err(io::Error::other(format!(
-                        "unsupported option --{}",
-                        opt.name
-                    )))
-                }
                 _ => actions.push((opt.name, opt.value.map(OsStr::as_bytes))),
             }
         }
@@ -130,12 +137,9 @@ fn run(mut args: &[OsString]) -> Result<u8> {
     let (mut frozen, mut reload) = (None, None);
     for &(name, value) in &actions {
         let val = value.unwrap_or_default();
-        let num = || {
-            std::str::from_utf8(val)
-                .ok()
-                .and_then(|s| s.parse::<usize>().ok())
-                .ok_or_else(|| io::Error::other(format!("invalid number for --{name}")))
-        };
+        // Like the reference, take what is not a number as 0.
+        let num = || usize::try_from(leading_int(val.trim_ascii_start()).0).unwrap_or(0);
+        let note = |text: &str| writeln!(io::stderr(), "m4: warning: {text}");
         match name {
             "freeze-state" => frozen = Some(val),
             "reload-state" => reload = Some(val),
@@ -160,24 +164,34 @@ fn run(mut args: &[OsString]) -> Result<u8> {
             "fatal-warnings" => m.fatal = m.fatal.saturating_add(1),
             "include" => m.dirs.push(OsStr::from_bytes(val).into()),
             "nesting-limit" => {
-                m.limit = num()?;
+                m.limit = num();
                 if m.limit == 0 {
                     m.limit = usize::MAX
                 }
             }
-            "arglength" => m.arglen = num()?,
+            "arglength" => m.arglen = num(),
             "debug" => {
-                m.flags = value.unwrap_or(b"aeq").to_vec();
-                m.trace_all = m.flags.contains(&b't')
+                if matches!(val.first(), Some(b'+' | b'-')) || !m.set_flags(val) {
+                    let line = [b"m4: bad debug flags: `", val, b"'\n"].concat();
+                    io::stderr().write_all(&line)?;
+                }
             }
             "error-output" => m.set_debug(val)?,
             "hashsize" => {
-                m.defs.try_reserve(num()?).map_err(io::Error::other)?;
+                m.defs
+                    .try_reserve(num().min(1 << 20))
+                    .map_err(io::Error::other)?;
             }
-            "" | "diversions" => {
-                num()?;
-                m.warn(b"obsolete option ignored")?;
+            "interactive" | "interactive-old" => {
+                if name == "interactive-old" {
+                    note("`m4 -e' is deprecated, use `-i' instead")?;
+                }
+                use bu_sys::signal::{sigaction, Sigaction, SIGINT};
+                sigaction(SIGINT, Some(&Sigaction::ignore()), None)?;
             }
+            "diversions" => note("`m4 --diversions' is deprecated")?,
+            "N" => note("`m4 -N' is deprecated")?,
+            "B" | "S" | "T" => note(&format!("`m4 -{name}' may be removed in a future release"))?,
             _ => (),
         }
     }
@@ -187,13 +201,17 @@ fn run(mut args: &[OsString]) -> Result<u8> {
         }
     }
     if let Some(name) = reload {
-        let (_, data) = m.file(name)?;
-        if let Err(err) = m.load(&data) {
-            if err.kind() == io::ErrorKind::Unsupported {
-                m.diagnostic(err.to_string().as_bytes())?;
-                return Ok(63);
-            }
-            return Err(err);
+        let data = match m.file(name) {
+            Ok((_, data)) => data,
+            Err(e) => return cannot_open(name, &e),
+        };
+        if let Err(err) = m.load(name, &data) {
+            writeln!(io::stderr(), "m4:{err}")?;
+            return Ok(if err.kind() == io::ErrorKind::Unsupported {
+                63
+            } else {
+                1
+            });
         }
     }
     for (name, value) in actions {
@@ -243,20 +261,24 @@ fn run(mut args: &[OsString]) -> Result<u8> {
         }
     }
     while !m.exit && !m.wrap.is_empty() {
-        let text = std::mem::take(&mut m.wrap)
-            .into_iter()
-            .rev()
-            .flatten()
-            .collect::<Vec<_>>();
-        m.process(b"stdin", &text)?;
+        m.wrapped()?;
     }
     if let Some(path) = frozen {
-        let mut file = io::BufWriter::new(std::fs::File::create(OsStr::from_bytes(path))?);
+        let mut file = match std::fs::File::create(OsStr::from_bytes(path)) {
+            Ok(file) => io::BufWriter::new(file),
+            Err(e) => {
+                m.out.flush()?;
+                return cannot_open(&[b"`", path, b"'"].concat(), &e);
+            }
+        };
         m.freeze(&mut file)?;
         file.flush()?;
     } else {
-        m.dest = 0;
-        m.drain()?;
+        // A macro or an error that stops m4 leaves diverted text behind.
+        if !m.exit {
+            m.dest = 0;
+            m.drain()?;
+        }
     }
     m.out.flush()?;
     Ok(m.status)

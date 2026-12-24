@@ -1,0 +1,2 @@
+{prog}: invalid option -- 'y'
+Try '{prog} --help' or 'cpio --usage' for more information.

@@ -47,21 +47,43 @@ pub(crate) fn find(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>
         let (user, secret) = split(login, b':');
         (decode(user), decode(secret))
     });
+    if opts.has("netrc-optional") && own.is_some() {
+        return Ok(own);
+    }
+    Ok(listed(opts, url)?.or(own))
+}
+/// What the .netrc file has for a server, if the options ask for the file.
+fn listed(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     let optional = opts.has("netrc-optional");
     let named = opts.get("netrc-file");
-    if !optional && !opts.has("netrc") && named.is_none() || optional && own.is_some() {
-        return Ok(own);
+    if !optional && !opts.has("netrc") && named.is_none() {
+        return Ok(None);
     }
     let path = named.map(|p| PathBuf::from(OsStr::from_bytes(p)));
     let path = path.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".netrc")));
     match path.and_then(|path| std::fs::read(path).ok()) {
-        Some(text) => Ok(credentials(&text, &url.host).or(own)),
-        None if optional => Ok(own),
+        Some(text) => Ok(credentials(&text, &url.host)),
+        None if optional => Ok(None),
         None => Err((26, ".netrc error: no such file")),
     }
 }
 pub(crate) fn login(opts: &Options, url: &Url) -> Result<Option<Login>> {
-    let Some((user, secret)) = find(opts, url)? else {
+    made(find(opts, url)?)
+}
+/// The login for a server that a redirect names. The one of -u goes there only
+/// with --location-trusted. Any other belongs to the first server, but the
+/// .netrc file can have one for this server too.
+pub(crate) fn beyond(opts: &Options, url: &Url) -> Result<Option<Login>> {
+    if opts.get("user").is_none() {
+        return made(listed(opts, url)?);
+    }
+    if opts.has("location-trusted") {
+        return login(opts, url);
+    }
+    Ok(None)
+}
+fn made(found: Option<(Vec<u8>, Vec<u8>)>) -> Result<Option<Login>> {
+    let Some((user, secret)) = found else {
         return Ok(None);
     };
     let text = |bytes: &[u8]| Some(OsStr::from_bytes(bytes).to_owned());

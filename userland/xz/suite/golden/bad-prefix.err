@@ -1,0 +1,2 @@
+{prog}: option '--mem=1' is ambiguous; possibilities: '--memlimit-compress' '--memlimit-decompress' '--memlimit-mt-decompress' '--memlimit' '--memory'
+{prog}: Try '{prog} --help' for more information.

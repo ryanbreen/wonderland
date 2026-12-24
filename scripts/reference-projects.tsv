@@ -1,0 +1,239 @@
+# What the ORACLE records cannot say, kept by hand for scripts/reference-versions.py. Tab-separated:
+# project, its name, where its new versions are announced, and its packages as the records name them
+#   ("login+really" is Debian 13's login, which util-linux builds; Homebrew records name a command)
+# image, the image and commands of records that hold only a version line, and the package that the
+#   image's own package database gives for them
+# program, a program with no captured case, and its project ("none": it has no original)
+# options, a program, and the version of the manual that its option list in tools/breplay/options.tsv
+#   came from, where the repository says so without a manpages.debian.org link in its suite's notes
+#   ("own": the list is our own manual's; "none": no manual's)
+# own, a program, and the cases whose ORACLE row names an original that did not give the expected
+#   output: the row's "manual:" note says why (neither its text nor its form is the original's)
+# capture, a program, a package, and how many cases it gave that only the suite's notes record
+# system, a program, a system of its suite's hosts.tsv, the version of the system or package that
+#   gave the output for that system ("unknown": no record says), and where the output came from
+# note, a program, and what its records leave out
+# reader, a program, and another project, whose program only read our output back
+# absent, programs that no package of Debian stable has, and the source used instead, and why. A
+#   package that brings one overrides its line: scripts/debian-stable.tsv lists them
+project	GNU Coreutils	https://ftp.gnu.org/gnu/coreutils/	coreutils
+project	GNU Grep	https://ftp.gnu.org/gnu/grep/	grep ggrep
+project	GNU sed	https://ftp.gnu.org/gnu/sed/	sed
+project	GNU Awk	https://ftp.gnu.org/gnu/gawk/	gawk
+project	GNU Findutils	https://ftp.gnu.org/gnu/findutils/	findutils locate
+project	GNU Diffutils	https://ftp.gnu.org/gnu/diffutils/	diffutils gdiff
+project	GNU patch	https://ftp.gnu.org/gnu/patch/	patch gpatch
+project	GNU bc	https://ftp.gnu.org/gnu/bc/	bc dc
+project	GNU M4	https://ftp.gnu.org/gnu/m4/	m4
+project	GNU which	https://ftp.gnu.org/gnu/which/	gwhich gnu-which
+project	GNU Time	https://ftp.gnu.org/gnu/time/	time
+project	file	https://astron.com/pub/file/	file
+project	tree	https://gitlab.com/OldManProgrammer/unix-tree/-/tags	tree
+project	pv	https://www.ivarch.com/programs/pv.shtml	pv
+project	moreutils	https://tracker.debian.org/pkg/moreutils	moreutils
+project	dos2unix	https://dos2unix.sourceforge.io/	dos2unix
+project	GNU tar	https://ftp.gnu.org/gnu/tar/	tar
+project	GNU Gzip	https://ftp.gnu.org/gnu/gzip/	gzip
+project	bzip2	https://sourceware.org/bzip2/	bzip2
+project	XZ Utils	https://github.com/tukaani-project/xz/releases	xz-utils xzdec
+project	Zstandard	https://github.com/meta/zstd/releases	zstd
+project	Zip	https://infozip.sourceforge.net/Zip.html	zip
+project	UnZip	https://infozip.sourceforge.net/UnZip.html	unzip
+project	GNU cpio	https://ftp.gnu.org/gnu/cpio/	cpio
+project	lzop	https://www.lzop.org/	lzop
+project	GNU Sharutils	https://ftp.gnu.org/gnu/sharutils/	sharutils
+project	GNU Bash	https://ftp.gnu.org/gnu/bash/	bash
+project	dash	https://tracker.debian.org/pkg/dash	dash
+project	Vim	https://github.com/vim/vim/tags	vim xxd
+project	GNU nano	https://ftp.gnu.org/gnu/nano/	nano
+project	GNU ed	https://ftp.gnu.org/gnu/ed/	ed
+project	hexedit	https://github.com/pixel/hexedit/tags	hexedit
+project	GNU less	https://www.greenwoodsoftware.com/less/	less
+project	man-db	https://download.savannah.nongnu.org/releases/man-db/	man-db
+project	GNU groff	https://ftp.gnu.org/gnu/groff/	groff-base
+project	GNU Texinfo	https://ftp.gnu.org/gnu/texinfo/	info
+project	util-linux	https://www.kernel.org/pub/linux/utils/util-linux/	util-linux util-linux-extra bsdutils bsdextrautils mount fdisk uuid-runtime login+really
+project	procps	https://gitlab.com/procps-ng/procps/-/tags	procps
+project	psmisc	https://gitlab.com/psmisc/psmisc/-/tags	psmisc
+project	lsof	https://github.com/lsof-org/lsof/releases	lsof
+project	sysstat	https://github.com/sysstat/sysstat/tags	sysstat
+project	shadow-utils	https://github.com/shadow-maint/shadow/releases	passwd login uidmap
+project	adduser	https://tracker.debian.org/pkg/adduser	adduser
+project	sudo	https://www.sudo.ws/releases/stable/	sudo
+project	cron	https://tracker.debian.org/pkg/cron	cron
+project	cronie	https://github.com/cronie-crond/cronie/releases	cronie
+project	anacron	https://tracker.debian.org/pkg/anacron	anacron
+project	logrotate	https://github.com/logrotate/logrotate/releases	logrotate
+project	sysvinit	https://github.com/slicer69/sysvinit/releases	sysvinit-core sysvinit-utils
+project	GNU Accounting Utilities	https://ftp.gnu.org/gnu/acct/	acct
+project	sysklogd	https://github.com/troglobit/sysklogd/releases	sysklogd
+project	dpkg	https://tracker.debian.org/pkg/dpkg	dpkg
+project	debianutils	https://tracker.debian.org/pkg/debianutils	debianutils
+project	watchdog	https://sourceforge.net/projects/watchdog/files/watchdog/	watchdog
+project	adjtimex	https://tracker.debian.org/pkg/adjtimex	adjtimex
+project	GNU C Library	https://ftp.gnu.org/gnu/glibc/	libc-bin
+project	GNU gettext	https://ftp.gnu.org/gnu/gettext/	gettext-base
+project	curl	https://curl.se/changes.html	curl
+project	GNU Wget	https://ftp.gnu.org/gnu/wget/	wget
+project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-server
+project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
+project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
+project	iputils	https://github.com/iputils/iputils/releases	iputils-arping iputils-clockdiff iputils-ping iputils-tracepath
+project	GNU Inetutils	https://ftp.gnu.org/gnu/inetutils/	inetutils-ftp inetutils-ftpd inetutils-inetd inetutils-ping inetutils-syslogd inetutils-telnet inetutils-telnetd inetutils-traceroute
+project	BIND 9	https://downloads.isc.org/isc/bind9/	bind9-dnsutils bind9-host
+project	whois	https://tracker.debian.org/pkg/whois	whois
+project	OpenBSD netcat	https://tracker.debian.org/pkg/netcat-openbsd	netcat-openbsd
+project	socat	http://www.dest-unreach.org/socat/	socat
+project	tftp-hpa	https://www.kernel.org/pub/software/network/tftp/	tftp-hpa tftpd-hpa
+project	hostname	https://tracker.debian.org/pkg/hostname	hostname
+project	ifupdown	https://tracker.debian.org/pkg/ifupdown	ifupdown
+project	ipcalc-ng	https://gitlab.com/ipcalc/ipcalc/-/tags	ipcalc-ng
+project	NTPsec	https://ftp.ntpsec.org/pub/releases/	ntpsec
+project	rdate	https://github.com/resurrecting-open-source-projects/openrdate/tags	rdate
+project	Sendmail	https://ftp.sendmail.org/	sendmail-bin
+project	GNU Binutils	https://ftp.gnu.org/gnu/binutils/	binutils
+project	e2fsprogs	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	e2fsprogs logsave
+project	dosfstools	https://github.com/dosfstools/dosfstools/releases	dosfstools
+project	GNU Parted	https://ftp.gnu.org/gnu/parted/	parted
+project	acl	https://download.savannah.nongnu.org/releases/acl/	acl
+project	attr	https://download.savannah.nongnu.org/releases/attr/	attr
+project	pciutils	https://www.kernel.org/pub/software/utils/pciutils/	pciutils
+project	usbutils	https://www.kernel.org/pub/linux/utils/usb/usbutils/	usbutils
+project	GNU ncurses	https://ftp.gnu.org/gnu/ncurses/	ncurses-bin clear tput
+project	kbd	https://www.kernel.org/pub/linux/utils/kbd/	kbd
+project	vlock	https://tracker.debian.org/pkg/vlock	vlock
+project	fbset	https://tracker.debian.org/pkg/fbset	fbset
+project	beep	https://github.com/spkr-beep/beep/releases	beep
+project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
+image	debian@sha256:e67eeead736f	sed	sed 4.9-1+deb12u1
+image	debian@sha256:e67eeead736f	cmp diff	diffutils 1:3.8-4
+image	debian@sha256:e67eeead736f	grep egrep fgrep	grep 3.8-5
+image	debian@sha256:e67eeead736f	find xargs	findutils 4.9.0-4
+image	debian@sha256:e67eeead736f	getconf	libc-bin 2.36-9+deb12u14
+image	debian@sha256:e67eeead736f	tput reset tset	ncurses-bin 6.4-4
+image	debian@sha256:e67eeead736f	rev	util-linux 2.38.1-5+deb12u3
+image	sha256:9d9c6971feee	column	bsdextrautils 2.38.1-5+deb12u4
+image	breenix-p2c-oracle	getopt	util-linux 2.38.1-5+deb12u4
+image	breenix-p2c-oracle	hd hexdump	bsdextrautils 2.38.1-5+deb12u4
+image	breenix-p2c-oracle	strings	binutils 2.40-2
+image	breenix-p2c-oracle	dos2unix unix2dos	dos2unix 7.4.3-1
+image	breenix-p2c-oracle	xxd	xxd 2:9.0.1378-2+deb12u2
+image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
+image	breenix-w2f-patch	patch	patch 2.7.6-7+deb12u1
+image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
+program	beep	beep
+program	chroot	GNU Coreutils
+program	clockdiff	iputils
+program	cron	cron
+program	cronnext	cronie
+program	domainname	hostname
+program	findfs	util-linux
+program	logoutd	shadow-utils
+program	nisdomainname	hostname
+program	psh	none
+program	setpgid	util-linux
+program	telinit	sysvinit
+program	vigr	shadow-utils
+program	vipw	shadow-utils
+program	visudo	sudo
+program	vlock	vlock
+program	ypdomainname	hostname
+options	bzip2	1.0.8
+options	crond	own
+options	klogd	own
+options	psh	none
+options	tar	1.35
+note	chroot	The other commands of GNU Coreutils are compared with the release that `userland/COREUTILS-REFERENCE` pins.
+note	sed	Most of its cases ran Debian 12's package of the same release.
+note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
+note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
+note	crond	Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run.
+note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
+note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
+note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.
+reader	zip	UnZip
+own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
+own	deallocvt	release unused busy bad-number
+own	dnsdomainname	refuse
+own	dumpkeys	long compose
+own	fbset	info show mode database timing unknown
+own	fgconsole	active next
+own	halt	operand
+own	hexedit	bad-option extra-operand
+own	iostat	usage
+own	kbd_mode	ascii unicode keycode scancode guard query
+own	killall	namespace
+own	lesskey	bad-option missing-output-argument extra-operand
+own	loadkeys	us uk de fr dvorak default overlay bad-map xkb binary
+own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
+own	lsipc	segment queue semaphore-set
+own	lsirq	order pairs
+own	mpstat	usage
+own	ntpd	minsane foreground
+own	openvt	switch-wait first occupied force-exec user-root bad-byte
+own	pgrep	namespace environment
+own	pidof	separator
+own	pidstat	usage
+own	pkill	release
+own	poweroff	invalid
+own	ps	security groups namespace
+own	pstree	security namespace
+own	reboot	invalid
+own	sa1	usage
+own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
+own	setkeycodes	extended fixed overflow
+own	showkey	keys scan
+own	sshd	unsupported-keyword
+own	su	no-set-id
+own	sudo	no-set-id
+own	sysctl	roundtrip quiet config help
+own	syslogd	inet
+own	top	help geometry once keys inspect-shell
+own	uptime	operand
+own	vmstat	disk disk-sum
+own	watchdog	noact foreground
+absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
+absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.
+absent	irqtop	Fedora 43. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
+absent	getino	Debian testing (forky). It is new in util-linux 2.42.
+absent	lsclocks	Debian unstable. Debian 13's util-linux packages do not have it.
+absent	hugetop	openSUSE Tumbleweed. Debian 13's procps does not have it.
+absent	last	Debian 12. Debian 13's `last`, in `wtmpdb`, is another program.
+absent	lastb mesg utmpdump write	Debian 12. Debian 13's util-linux packages do not have it.
+absent	faillog groupmems lastlog	Debian 12. Debian 13's shadow-utils packages do not have it.
+absent	klogd	Alpine Linux 3.20. Debian 13 has no sysklogd package, and its `klogd` is BusyBox's.
+absent	logoutd	Debian 13's shadow-utils packages do not have it.
+absent	setpgid	Debian 13's util-linux packages do not have it.
+capture	tset	ncurses-bin 6.5+20250216-2	1
+capture	utmpdump	util-linux 2.38.1-5+deb12u3	1
+system	chcon	freebsd	unknown	GNU's output with the system's own error for a file without a security context.
+system	chcon	macos	unknown	GNU's output with the system's own error for a file without a security context.
+system	date	macos	unknown	GNU's output with the system's own clock resolution.
+system	df	freebsd	FreeBSD 15.2	GNU's output with the system's own root device name, which widens a column.
+system	du	freebsd	unknown	GNU's output with the system's own disk use.
+system	getconf	freebsd	FreeBSD 15.2	The system's own value of `PATH_MAX`.
+system	getconf	macos	unknown	The system's own values.
+system	getent	freebsd	unknown	GNU's output with the system's own `/etc/hosts`.
+system	getfacl	freebsd	unknown	The original's output with the system's own group names.
+system	getfacl	macos	unknown	The original's output with the system's own group names.
+system	groups	freebsd	FreeBSD 15.2	The system's own accounts.
+system	groups	macos	unknown	The system's own accounts.
+system	id	freebsd	FreeBSD 15.2	The system's own accounts.
+system	id	macos	unknown	The system's own accounts.
+system	info	freebsd	unknown	GNU's output with the system's own value for a disabled terminal character.
+system	info	macos	unknown	GNU's output with the system's own value for a disabled terminal character.
+system	kill	freebsd	FreeBSD 15.2	The system's own signal list.
+system	kill	macos	unknown	The system's own signal list.
+system	lsfd	freebsd	unknown	pipe(2), whose ends can both be read and written there.
+system	lzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
+system	namei	freebsd	unknown	The original's output with the system's own group names.
+system	namei	macos	unknown	The original's output with the system's own group names.
+system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kernel, with records of its own.
+system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
+system	stty	freebsd	FreeBSD 15.2	Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay).
+system	stty	macos	macOS 27.0.1	Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md).
+system	tset	freebsd	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	utmpdump	x86_64	util-linux 2.38.1-5+deb12u3	The original on x86-64, where a record is shorter.
+system	xzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
