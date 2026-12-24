@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **585 commands.** 584 stand in for programs from 88 existing packages, and the other
+- **587 commands.** 586 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **513,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -133,7 +133,7 @@ the project's test tools and shared libraries.
 | Package | Count | Commands |
 |---|---:|---|
 | **GNU Binutils**<br>object files and archives | 12 | `addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip` |
-| **e2fsprogs**<br>ext2 file systems, and a look inside ext3 and ext4 | 18 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 logsave lsattr mke2fs mkfs.ext2 mklost+found resize2fs tune2fs` |
+| **e2fsprogs**<br>Making and tuning ext2, ext3, and ext4, and repairing ext2 | 20 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 logsave lsattr mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found resize2fs tune2fs` |
 | **dosfstools**<br>FAT file systems | 10 | `dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat` |
 | **GNU Parted** | 1 | `partprobe` |
 | **acl** | 3 | `chacl getfacl setfacl` |
@@ -184,11 +184,12 @@ Some of these names are large programs in their own right:
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
   On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
-- **`dumpe2fs`** and **`debugfs`** read ext2, ext3, and ext4 file systems, checksums and
-  extents included, and `debugfs` copies files and whole directories out of them.
+- **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and **`tune2fs`**
+  changes their settings. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents
+  included, and `debugfs` copies files and whole directories out of them.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
-  formatter written here. `man` also reads compressed pages. 588 manual pages come with the
+  formatter written here. `man` also reads compressed pages. 592 manual pages come with the
   commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here, and `zstd` trains dictionaries.
@@ -229,7 +230,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 598 names, second spellings included, 571 were compared with Debian stable's
+  with. Of the 602 names, second spellings included, 575 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,513 options
@@ -242,17 +243,16 @@ Wonderland is pre-release, and being on the list does not mean that every option
   Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or RTMP. `wget` has
   no logins with NTLM, and reads links in UTF-8 or a single-byte encoding only. `sudo`, `su`,
   and `login` check the yescrypt password hashes that Debian makes only on Linux, with the
-  system's libcrypt, and not in a [static build](#a-static-linux-binary). `mke2fs` makes only
-  classic ext2 file systems, and `e2fsck` checks only those, of up to 4 GiB. It refuses damage
-  with more than one possible repair, such as a block claimed twice. `tune2fs`, `resize2fs`, and
-  `debugfs` change only ext2, too. `fdisk` and `sfdisk` show logical partitions, but do not
-  change them. `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations
-  or pictures. `sshd` and `ftpd` accept connections only on Breenix, where `sshd` takes only
-  public-key logins and forwards no ports. Elsewhere `sshd` checks its keys and its
-  configuration, and `ftpd` its command line. `sshd` knows every keyword of OpenSSH 10.0, but
-  warns about settings that it cannot carry out, or refuses to start with them. `shutdown`,
-  `reboot`, `halt`, and `poweroff` can stop or restart only Breenix, and refuse to on other
-  systems. The manual pages in
+  system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck` checks only
+  ext2 file systems, of up to 4 GiB, and refuses damage with more than one possible repair, such
+  as a block claimed twice. `resize2fs` and `debugfs` change only ext2, too. `fdisk` and `sfdisk`
+  show logical partitions, but do not change them. `objdump` disassembles AArch64 only.
+  `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
+  connections only on Breenix, where `sshd` takes only public-key logins and forwards no
+  ports. Elsewhere `sshd` checks its keys and its configuration, and `ftpd` its command
+  line. `sshd` knows every keyword of OpenSSH 10.0, but warns about settings that it cannot
+  carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and `poweroff` can
+  stop or restart only Breenix, and refuse to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
@@ -446,13 +446,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,566 cases. bcapture records the 11,519 marked
-`"source":"gnu"`, and the 1,047 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,004 rows, for 575 commands: 11,891 name a pinned reference
+The suites' manifests hold 12,631 cases. bcapture records the 11,583 marked
+`"source":"gnu"`, and the 1,048 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 12,068 rows, for 577 commands: 11,955 name a pinned reference
 program (416 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 12 name
-no reference (`none`): Breenix-only cases with no reference golden. 597 of 12,566
-cases have no ORACLE row (597 of the 1,047 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 598 of 12,631
+cases have no ORACLE row (598 of the 1,048 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

@@ -8,24 +8,16 @@ fn main() -> Result<()> {
         .open("disk")?;
     f.set_len(4 << 20)?;
 
-    use bu_ext2::{check, format, Event, Format, Mode};
-    format(
-        &mut f,
-        Format {
-            size: 1024,
-            blocks: 4096,
-            count: Some(128),
-            ratio: 4096,
-            errors: 1,
-            creator: 0,
-            mounted: b"",
-            dry: false,
-            percent: 5.,
-            label: b"CHECK",
-            uuid: bu_uuid::Uuid([1; 16]),
-            time: 1700000000,
-        },
-    )?;
+    use bu_ext2::{check, Event, Format, Medium, Mode};
+    let format = Format {
+        blocks: 4096,
+        count: Some(128),
+        label: b"CHECK",
+        uuid: bu_uuid::Uuid([1; 16]),
+        time: 1700000000,
+        ..Format::default()
+    };
+    format.plan()?.write(&mut f, Medium::Fresh)?;
     let mut byte = [0; 1];
     let off = 3 * 1024;
     f.seek(SeekFrom::Start(off))?;

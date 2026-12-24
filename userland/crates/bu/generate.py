@@ -37,7 +37,7 @@ fatlabel dosfslabel
 mklost-found mklost+found
 cxxfilt c++filt
 e2fsck fsck-ext2 fsck.ext2
-mke2fs mkfs-ext2 mkfs.ext2
+mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4
 pgrep killall pidwait pkill
 reboot halt poweroff
 realpath readlink
@@ -58,7 +58,8 @@ zgrep zegrep zfgrep bzgrep bzegrep bzfgrep lzgrep lzegrep lzfgrep xzgrep xzegrep
 zless zmore bzless bzmore lzless lzmore xzless xzmore
 zstd unzstd zstdcat zstdmt
 """
-PUBLIC = {"c++filt", "mkfs.minix", "fsck.minix", "mkfs.fat", "mkfs.vfat", "mkfs.ext2", "fsck.ext2",
+PUBLIC = {"c++filt", "mkfs.minix", "fsck.minix", "mkfs.fat", "mkfs.vfat", "mkfs.ext2", "mkfs.ext3",
+          "mkfs.ext4", "fsck.ext2",
           "mkfs.msdos", "fsck.fat", "fsck.msdos", "fsck.vfat", "mklost+found"}
 # These families leave std's ignored disposition in place for option parsing.
 # Their entries switch to the default only when starting ordinary output.

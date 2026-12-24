@@ -1,0 +1,4 @@
+tune2fs 1.47.2 (1-Jan-2025)
+Setting maximal mount count to 8
+Setting reserved blocks percentage to 2.5% (1 blocks)
+Setting reserved blocks count to 3

@@ -583,6 +583,8 @@ dependencies = [
  "mkfifo",
  "mkfs",
  "mkfs-ext2",
+ "mkfs-ext3",
+ "mkfs-ext4",
  "mkfs-fat",
  "mkfs-minix",
  "mkfs-msdos",
@@ -1957,6 +1959,8 @@ dependencies = [
  "mkfifo",
  "mkfs",
  "mkfs-ext2",
+ "mkfs-ext3",
+ "mkfs-ext4",
  "mkfs-fat",
  "mkfs-minix",
  "mkfs-msdos",
@@ -4798,6 +4802,20 @@ dependencies = [
 [[package]]
 name = "mkfs-ext2"
 version = "0.1.1"
+dependencies = [
+ "mke2fs",
+]
+
+[[package]]
+name = "mkfs-ext3"
+version = "0.1.0"
+dependencies = [
+ "mke2fs",
+]
+
+[[package]]
+name = "mkfs-ext4"
+version = "0.1.0"
 dependencies = [
  "mke2fs",
 ]

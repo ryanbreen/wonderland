@@ -139,6 +139,8 @@ mkfs-vfat = { path = "../../mkfs-vfat" }
 mkdosfs = { path = "../../mkdosfs" }
 mke2fs = { path = "../../mke2fs" }
 mkfs-ext2 = { path = "../../mkfs-ext2" }
+mkfs-ext3 = { path = "../../mkfs-ext3" }
+mkfs-ext4 = { path = "../../mkfs-ext4" }
 fsck-ext2 = { path = "../../fsck-ext2" }
 e2fsck = { path = "../../e2fsck" }
 blkid = { path = "../../blkid" }

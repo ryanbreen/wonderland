@@ -156,6 +156,8 @@ impl Oracle {
             "cxxfilt" => "c++filt",
             "mkfs-vfat" => "mkfs.vfat",
             "mkfs-ext2" => "mkfs.ext2",
+            "mkfs-ext3" => "mkfs.ext3",
+            "mkfs-ext4" => "mkfs.ext4",
             "fsck-ext2" => "fsck.ext2",
             "fsck-minix" => "fsck.minix",
             _ => binary,

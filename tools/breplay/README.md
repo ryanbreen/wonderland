@@ -168,7 +168,9 @@ The `id`, `groups`, `whoami`, and `logname` suites can read the pinned image's
 `/etc/passwd` and `/etc/group`. The rules grant neither directory access nor
 write access. The `namei`, `lastcomm`, `sa`, `getfacl`, and `setfacl` suites read
 the same two files to name users and groups. So does the `owners` case of `find`, which
-macOS also allows, to look up the owner and the group of a file.
+macOS also allows, to look up the owner and the group of a file. The `mke2fs`,
+`mkfs-ext2`, `mkfs-ext3`, and `mkfs-ext4` suites can read `/etc/mke2fs.conf`, which has
+the settings of each type, where there is one.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can
@@ -244,7 +246,7 @@ tab-separated fields. Case IDs refer to the shared manifest.
 | `set` | `unsupported` | `privileged` | The case needs root on macOS, Linux, and FreeBSD. |
 | `x-refused` | `macos-unsupported` | `host lacks the facility` | Only macOS lacks it. `linux-unsupported` and `freebsd-unsupported` work the same way. |
 | `add-gre` | `linux-interface` | `gre0` | The case asks the Linux kernel for a tunnel of this kind, which it has only with this interface in `/proc/net/dev`. Without it the host lacks the facility. |
-| `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status. |
+| `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status and its output tree. |
 | `native` | `refused-name` | `macos` | The file system on macOS refuses a name this case needs. |
 
 An unsupported case takes one of the five reasons listed below. The test

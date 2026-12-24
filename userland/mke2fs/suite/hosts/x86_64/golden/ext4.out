@@ -1,0 +1,11 @@
+Creating regular file disk
+Creating filesystem with 3072 1k blocks and 768 inodes
+Filesystem UUID: 12345678-1234-1234-1234-123456789001
+Superblock backups stored on blocks: 
+	1025
+
+Allocating group tables: 0/3   done                            
+Writing inode tables: 0/3   done                            
+Creating journal (1024 blocks): done
+Writing superblocks and filesystem accounting information: 0/3   done
+

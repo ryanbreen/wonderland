@@ -1,31 +1,102 @@
 .TH TUNE2FS 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-tune2fs \- show the settings of ext2, ext3, or ext4, and change those of ext2
+tune2fs \- show or change the settings of ext2, ext3, or ext4
 .SH SYNOPSIS
 .B tune2fs [OPTIONS] IMAGE
 .SH DESCRIPTION
-Use \-l to print the superblock. On a terminal, control characters in its
-text are spelled out. Use \-L NAME to set a volume name of up to
-16 bytes and \-M PATH to record the last mount point. Use \-U with a UUID,
-clear, random, or time to replace the filesystem identifier.
-.PP
-\-C COUNT records the current number of mounts. The maximum set by \-c MAX
-triggers a check on a subsequent mount. A maximum of 0 disables this trigger.
-\-i N sets the check interval in days. Append d, w, or m to specify days,
-weeks, or 30\-day months. Use \-T now or \-T YYYYMMDDhhmm[.ss] to record a check.
-.PP
-Use \-r BLOCKS or \-m PERCENT to reserve up to half the volume.
-\-u UID and \-g GID select the numeric IDs allowed to use that space.
-\-e accepts continue, remount\-ro, or panic as the error policy.
+Change what the superblock of a filesystem says, in every copy of it, and with
+the checksums of ext4. IMAGE is a file or a block device. Options may be
+combined, and a number may be decimal, hexadecimal after 0x, or octal after 0.
+.TP
+.B \-l
+Print the superblock. On a terminal, control characters in its text are spelled
+out. With other options, print it with the changes.
+.TP
+.BI \-c " MAX"
+Have the filesystem checked after MAX mounts, 16000 at most. 0 and \-1 turn that
+off, and random picks a number from 20 to 40.
+.TP
+.BI \-C " COUNT"
+Record COUNT as the number of mounts since the last check.
+.TP
+.BI \-e " ACTION"
+On an error, continue, remount\-ro, or panic.
+.TP
+.BI \-E " OPTION" [,...]
+Set extended options:
+.BI stride= BLOCKS
+and
+.BI stripe_width= BLOCKS
+for RAID,
+.B hash_alg=
+legacy, half_md4, or tea for new directories,
+.BI mount_opts= TEXT
+for mount options that the kernel adds,
+.BI mmp_update_interval= SECONDS\fR,
+.B force_fsck
+to have the next check look at everything,
+.B test_fs
+and
+.B ^test_fs
+to say whether experimental kernel code may mount the filesystem,
+.B encoding=
+utf8 to allow directories that ignore case, and
+.B encoding_flags=
+strict or nostrict.
+Of several of these lists, only the last counts, as for the reference.
+.TP
+.BI \-g " GROUP" "\fR, \fP\-u" " USER"
+Let the group or the user, by number or by name, use the reserved blocks.
+.TP
+.BI \-i " N" [dmsw]
+Have the filesystem checked after N days, months of 30 days, seconds, or weeks.
+Without a unit, N counts days. 0 turns that off.
+.TP
+.BI \-L " NAME"
+Set the volume name, of up to 16 bytes.
+.TP
+.BI \-m " PERCENT" "\fR, \fP\-r" " BLOCKS"
+Reserve up to half of the filesystem.
+.TP
+.BI \-M " DIRECTORY"
+Record where the filesystem was last mounted.
+.TP
+.BR \-o " [^]" \fIOPTION\fR[,...]
+Add default mount options, or remove them after a caret: debug, bsdgroups,
+user_xattr, acl, uid16, journal_data, journal_data_ordered,
+journal_data_writeback, nobarrier, block_validity, discard, and nodelalloc.
+Of the three for the journal, one replaces another. This option may be given
+once.
+.TP
+.BI \-T " TIME"
+Record the time of the last check: now, or YYYYMMDD[hh[mm[ss]]].
+.TP
+.BI \-U " UUID"
+Replace the identifier with a UUID, or with one that random, time, or clear
+makes.
 .SH LIMITS
-The image may be a file or a block device. Changes to one that is mounted or in
-use are refused, where the reference makes them. Settings are written
-to the backup superblocks and then to the primary. Keep a separate copy
-before editing.
+These stop with an error, and leave the image as it was:
+.IP \(bu 2
+A disk that is mounted or in use. The reference changes it.
+.IP \(bu 2
+A disk whose journal needs to be replayed. The reference replays it. Mount the
+disk and unmount it first.
+.IP \(bu 2
+A disk with multiple mount protection (the mmp feature), or with a feature
+that is not known.
+.IP \(bu 2
+\-U on a disk whose checksums start from the UUID, which ext4 has without the
+metadata_csum_seed feature, and on one with a journal on another device.
+.IP \(bu 2
+\-O, \-j, \-J, \-Q, and \-I, which add or remove features or make inodes larger,
+\-f, \-z, and the extended options clear_mmp and orphan_file_size.
+.IP \(bu 2
+A user or group above 65535, or a stride above 65535. The superblock has no
+room for it, and the reference stores another number.
+.IP \(bu 2
+A backup superblock that does not match its filesystem. The reference writes
+over it.
 .PP
-\-l reads every filesystem of the family. Every other option changes classic ext2
-only: on a filesystem with a journal, extents, checksums, or any other feature of
-ext3 or ext4, it is refused, and the image stays as it was. Options that
-add or remove features (\-O, \-j, \-J, and \-Q), \-E, \-I, \-f, and \-o are missing and refused.
+The backup superblocks are written before the first one.
 .SH SEE ALSO
-dumpe2fs(8), e2label(8)
+dumpe2fs(8), e2label(8), mke2fs(1)

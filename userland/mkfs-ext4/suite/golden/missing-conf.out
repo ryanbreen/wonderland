@@ -1,0 +1,6 @@
+Creating regular file disk
+
+Your mke2fs.conf file does not define the ext4 filesystem type.
+You probably need to install an updated mke2fs.conf file.
+
+Aborting...

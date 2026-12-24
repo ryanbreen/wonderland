@@ -1,0 +1,4 @@
+mke2fs 1.47.2 (1-Jan-2025)
+
+Warning: the fs_type other is not defined in mke2fs.conf
+

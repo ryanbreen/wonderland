@@ -1,0 +1,4 @@
+Creating regular file disk
+
+Your mke2fs.conf file does not define the ext9 filesystem type.
+Aborting...
