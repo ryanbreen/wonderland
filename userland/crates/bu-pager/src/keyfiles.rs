@@ -1,6 +1,6 @@
 //! Where key bindings come from: the files that lesskey(1) and less(1) name,
 //! and the options that give one more.
-use super::{keys::Bindings, layout::printable, options::Options, secure::Feature};
+use super::{layout::printable, options::Options, secure::Feature};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -67,25 +67,35 @@ impl Options {
         if let Some((path, text)) = source {
             let name = path.as_os_str().as_bytes();
             faults.extend(self.load_keys(name, &text, false).err());
-        } else if let Some((path, bytes)) = first(variable, compiled) {
+        } else if let Some((_, bytes)) = first(variable, compiled) {
             // A file of some other kind is no bindings.
-            if let Ok(text) = lesskey::decode(&bytes) {
-                let name = path.as_os_str().as_bytes();
-                faults.extend(self.load_keys(name, &text, false).err());
+            if let Ok(entries) = lesskey::decode(&bytes) {
+                self.keys.load(entries)
             }
         }
     }
 
     fn load_keys(&mut self, name: &[u8], text: &[u8], inline: bool) -> Result<(), Text> {
-        // A file with an error in it changes no key.
-        let mut keys: Bindings = self.keys.clone();
-        let faults = keys.load(text, inline);
-        if faults.is_empty() {
-            self.keys = keys;
-            return Ok(());
+        let mut source = text.to_vec();
+        if inline {
+            let mut slash = false;
+            for c in &mut source {
+                if !slash && *c == b';' {
+                    *c = b'\n'
+                }
+                slash = !slash && *c == b'\\';
+            }
         }
+        // A file with an error in it changes no key.
+        let faults = match lesskey::parse(&source) {
+            Ok(entries) => {
+                self.keys.load(entries);
+                return Ok(());
+            }
+            Err(faults) => faults,
+        };
         let name = printable(name);
-        let lines = faults.iter().map(|(line, what)| {
+        let lines = faults.iter().map(|lesskey::Fault { line, what }| {
             let place = format!(": line {line}: ");
             [
                 name.as_slice(),
@@ -109,8 +119,9 @@ impl Options {
             return Err(refused());
         }
         let bytes = std::fs::read(OsStr::from_bytes(v)).map_err(|_| refused())?;
-        let text = lesskey::decode(&bytes).map_err(|_| refused())?;
-        self.load_keys(v, &text, false).map_err(|_| refused())
+        self.keys
+            .load(lesskey::decode(&bytes).map_err(|_| refused())?);
+        Ok(())
     }
     pub(super) fn key_source(&mut self, v: &[u8]) -> Result<(), Text> {
         let refused = || {

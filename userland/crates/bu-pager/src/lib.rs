@@ -1944,13 +1944,13 @@ fn view(
             let backwards = search.as_ref().is_some_and(|query| query.backwards) ^ repeat.reverse;
             // Nothing is below the screen, or a filter hides every line.
             let start = if backwards || new_search && !(opt.skip_screen || opt.skip_target) {
-                0
+                None
             } else if opt.skip_screen && page.next.byte >= src.len || top.byte >= src.len {
-                src.len
+                Some(src.len)
             } else {
-                filter::forward(opt, src, body)?
+                Some(filter::forward(opt, src, body)?)
             };
-            if !backwards && start >= src.len && src.eof {
+            if start.is_some_and(|start| start >= src.len) && src.eof {
                 message = say("Nothing to search")
             } else if let Some(mut query) = search.take() {
                 let layout = Layout {
