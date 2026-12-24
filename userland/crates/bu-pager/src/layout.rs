@@ -3,7 +3,7 @@
 use super::{
     charset::unprintable,
     filter,
-    glyph::Ruler,
+    glyph::{Ruler, BOTH},
     input::Source,
     options::{Options, Processing},
     plain::Sequence,
@@ -441,12 +441,13 @@ impl Layout<'_, '_> {
             let mut font = None;
             if selected {
                 // A match in a bold word is bold as well.
-                font = effect.filter(|kind| matches!(kind, b'd' | b'u'));
+                font = effect.filter(|kind| matches!(*kind, b'd' | b'u' | BOTH));
                 effect = Some(b'S')
             } else if (header || pinned) && opt.use_color && opt.colors.contains_key(&b'H') {
                 effect = Some(b'H')
             }
-            let mut standout = selected && !opt.use_color && font.is_none();
+            let plain = opt.style(b's') == b"\x1b[7m".as_slice();
+            let mut standout = selected && !opt.use_color && font.is_none() && plain;
             if let Some(kind) = font {
                 line.extend_from_slice(&opt.style(kind))
             }
@@ -484,7 +485,7 @@ impl Layout<'_, '_> {
             // Some rows below the header are not on the screen.
             for (i, row) in rows.iter_mut().enumerate() {
                 let from = if i == 0 { first } else { margin.len() };
-                lay(row, from, b"\x1b[4m");
+                lay(row, from, &opt.style(b'u'));
             }
         }
         if highlight {

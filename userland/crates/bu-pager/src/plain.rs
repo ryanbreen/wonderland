@@ -1,6 +1,9 @@
 //! What a line looks like: without the sequences that -R acts on, and without
 //! the characters under others. Searches and the arithmetic of columns use it.
-use super::options::{Options, Processing};
+use super::{
+    glyph::Overstrike,
+    options::{Options, Processing},
+};
 use bu_bytes::{ByteSlice, Unit};
 
 /// LESSANSIMIDCHARS and LESSANSIENDCHARS: what a sequence consists of between
@@ -125,19 +128,16 @@ impl Plain {
             let mut shown = &tail[..unit.width()];
             let mut len = shown.len();
             if bs && tail.get(len) == Some(&8) && tail.len() > len + 1 {
-                let over = &tail[len + 1..];
-                let unit = over.units().next();
-                let Some(Unit::Scalar(c)) =
-                    unit.filter(|unit| !matches!(unit, Unit::Scalar(c) if c.is_control()))
-                else {
+                let width = |next: &[u8]| match next.units().next() {
+                    Some(Unit::Scalar(c)) if !c.is_control() => Some(c.len_utf8()),
+                    _ => None,
+                };
+                let Some(over) = Overstrike::read(tail, len, width) else {
                     at += len + 1;
                     continue;
                 };
-                let over = &over[..c.len_utf8()];
-                len += 1 + over.len();
-                if over != b"_" {
-                    shown = over
-                }
+                len = over.consumed;
+                shown = &tail[over.shown];
             }
             seen.text.extend_from_slice(shown);
             seen.starts.extend(shown.iter().map(|_| at));

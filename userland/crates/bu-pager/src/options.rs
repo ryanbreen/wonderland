@@ -162,6 +162,8 @@ pub(crate) struct Options {
     pub tags: OsString,
     pub quotes: (u8, u8),
     pub charset: Charset,
+    /// LESS_TERMCAP_md, _us, and _so: what starts bold, underlined, and standout text.
+    pub fonts: [Option<Vec<u8>>; 3],
     pub sequences: Sequences,
     pub keys: Bindings,
     pub closed: Closed,
@@ -583,8 +585,10 @@ impl Options {
                 }
                 let (number, after) = value.split_at(end);
                 flags = after.strip_prefix(b"$").unwrap_or(after);
-                if flag != b'x' || !number.is_empty() {
+                if !number.is_empty() || flag == b'#' || flag == b'j' {
                     self.give(named, number);
+                } else if flag != b'x' {
+                    self.notice([b"Number is required after -", &[flag][..]].concat());
                 }
                 continue;
             }
@@ -617,14 +621,7 @@ impl Options {
     }
 
     fn wanted(&mut self, named: Named) -> bool {
-        let what = match named.setting.kind {
-            Kind::Number { .. } => "Number",
-            _ => "Value",
-        };
-        self.notice(format!(
-            "{what} is required after {}",
-            named.setting.title()
-        ));
+        self.notice(format!("Value is required after {}", named.setting.title()));
         false
     }
 
@@ -633,10 +630,7 @@ impl Options {
         let result = match named.setting.kind {
             Kind::Number { set, .. } => match Amount::leading(value) {
                 Some((n, _)) => set(self, n).map_err(Into::into),
-                None => {
-                    let letter = named.setting.letters.first().copied().unwrap_or_default();
-                    Err([b"Number is required after -".as_slice(), &[letter]].concat())
-                }
+                None => Err(format!("Number is required after {}", named.setting.title()).into()),
             },
             Kind::Text { set, .. } => set(self, value),
             _ => Err(named.query(self)),

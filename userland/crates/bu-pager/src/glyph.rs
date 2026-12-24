@@ -9,6 +9,49 @@ use super::{
 use bu_bytes::Unit;
 use std::borrow::Cow;
 
+/// What characters with a backspace between them look like together.
+pub(crate) struct Overstrike {
+    /// Where the character that shows is, in bytes.
+    pub shown: std::ops::Range<usize>,
+    pub consumed: usize,
+    pub bold: bool,
+    pub underlined: bool,
+}
+
+impl Overstrike {
+    /// Read them at the start of `tail`, whose first character has `first` bytes.
+    /// `width` gives the bytes of a character that can go over another.
+    pub fn read(tail: &[u8], first: usize, width: impl Fn(&[u8]) -> Option<usize>) -> Option<Self> {
+        let mut over = Self {
+            shown: 0..first,
+            consumed: first,
+            bold: false,
+            underlined: false,
+        };
+        while tail.get(over.consumed) == Some(&8) {
+            let start = over.consumed + 1;
+            let Some(len) = width(&tail[start..]) else {
+                break;
+            };
+            let next = start..start + len;
+            let (below, above) = (&tail[over.shown.clone()], &tail[next.clone()]);
+            if below == above && (below != b"_" || over.underlined) {
+                over.bold = true;
+            } else if below == b"_" || above == b"_" {
+                over.underlined = true;
+            }
+            over.consumed = next.end;
+            if above != b"_" {
+                over.shown = next;
+            }
+        }
+        (over.consumed > first).then_some(over)
+    }
+}
+
+/// The style of text that is bold and underlined.
+pub(crate) const BOTH: u8 = b'+';
+
 pub(crate) struct Glyph<'t> {
     /// Nothing for a tab, which is as many spaces as it has columns.
     pub part: Cow<'t, [u8]>,
@@ -74,13 +117,16 @@ impl Ruler<'_> {
                 && tail.get(bytes.len()) == Some(&8)
                 && tail.len() > bytes.len() + 1 =>
             {
-                let next = &tail[bytes.len() + 1..];
+                let width = |next: &[u8]| {
+                    let text = opt.charset.unit(next).filter(|unit| match *unit {
+                        Unit::Scalar(c) => !c.is_control(),
+                        Unit::Invalid(b) => opt.charset.is_text(b),
+                    });
+                    text.map(|unit| unit.width())
+                };
                 // less 668 drops the first character and shows a control or a malformed
                 // byte after the backspace as it does anywhere else.
-                let Some(next_unit) = opt.charset.unit(next).filter(|unit| match *unit {
-                    Unit::Scalar(c) => !c.is_control(),
-                    Unit::Invalid(b) => opt.charset.is_text(b),
-                }) else {
+                let Some(over) = Overstrike::read(tail, bytes.len(), width) else {
                     return Some(Glyph {
                         part: Cow::Borrowed(b""),
                         cols: 0,
@@ -88,16 +134,16 @@ impl Ruler<'_> {
                         effect: None,
                     });
                 };
-                let after = &next[..next_unit.width()];
-                let shown = if after == b"_" { bytes } else { after };
+                let shown = &tail[over.shown];
                 Glyph {
                     part: Cow::Borrowed(shown),
                     cols: bu_screen::columns(shown),
-                    consumed: bytes.len() + 1 + after.len(),
-                    effect: if after == b"_" || bytes == b"_" {
-                        Some(b'u')
-                    } else {
-                        (bytes == after).then_some(b'd')
+                    consumed: over.consumed,
+                    effect: match (over.bold, over.underlined) {
+                        (true, true) => Some(BOTH),
+                        (true, false) => Some(b'd'),
+                        (false, true) => Some(b'u'),
+                        _ => None,
                     },
                 }
             }

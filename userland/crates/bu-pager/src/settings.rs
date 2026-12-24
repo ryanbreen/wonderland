@@ -303,8 +303,7 @@ static SETTINGS: &[Setting] = &[
         "Display a status column",
         status
     ),
-    text!(b"k", &["lesskey-file", "lesskey"], "", None, |o, v| o
-        .key_file(v)),
+    text!(b"k", &["lesskey-file"], "", None, |o, v| o.key_file(v)),
     flag!(
         b"K",
         "quit-on-intr",

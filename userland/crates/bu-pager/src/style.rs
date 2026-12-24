@@ -1,10 +1,26 @@
 //! less(1) -D color grammar and ECMA-48 SGR. Default palette from the
 //! status capture. Only numeric SGR parameters reach the terminal.
-use super::Options;
+use super::{glyph::BOTH, Options};
 use std::{
     borrow::Cow,
+    ffi::OsString,
     io::{self, Write},
+    os::unix::ffi::OsStringExt,
 };
+
+/// The value of a variable that has nothing but colors and fonts in it, so that it
+/// cannot do anything else to the terminal.
+pub fn colors_only(value: OsString) -> Option<Vec<u8>> {
+    let value = value.into_vec();
+    let mut parts = value.split_inclusive(|&c| c == b'm');
+    let plain = parts.all(|part| {
+        let body = part
+            .strip_prefix(b"\x1b[")
+            .and_then(|s| s.strip_suffix(b"m"));
+        body.is_some_and(|s| s.iter().all(|c| c.is_ascii_digit() || b";:".contains(c)))
+    });
+    plain.then_some(value)
+}
 
 pub fn color(mut spec: &[u8]) -> io::Result<Vec<u8>> {
     let mut sgr = Vec::new();
@@ -70,11 +86,15 @@ impl Options {
     }
 
     pub fn style(&self, kind: u8) -> Cow<'_, [u8]> {
-        let (class, normal): (u8, &[u8]) = match kind {
-            b'N' | b'd' => (b'd', b"\x1b[1m"),
-            b'u' => (b'u', b"\x1b[4m"),
-            _ => (b's', b"\x1b[7m"),
+        if kind == BOTH {
+            return Cow::Owned([self.style(b'u'), self.style(b'd')].concat());
+        }
+        let (class, font, usual): (u8, _, &[u8]) = match kind {
+            b'N' | b'd' => (b'd', 0, b"\x1b[1m"),
+            b'u' => (b'u', 1, b"\x1b[4m"),
+            _ => (b's', 2, b"\x1b[7m"),
         };
+        let normal = self.fonts[font].as_deref().unwrap_or(usual);
         if let Some(style) = self.charset.style.filter(|_| matches!(kind, b'B' | b'C')) {
             return Cow::Borrowed(style);
         }
