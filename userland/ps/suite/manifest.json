@@ -403,6 +403,17 @@
         "-y"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "threads-every", "argv": ["-ljcPM", "-L", "-p", "99999999"], "source": "gnu"},
+    {"id": "threads-jobs", "argv": ["j", "-L", "-p", "99999999"], "source": "gnu"},
+    {"id": "user-jobs", "argv": ["u", "-j", "-p", "99999999"], "source": "gnu"},
+    {"id": "bsd-scheduler", "argv": ["l", "-c", "-p", "99999999"], "source": "gnu"},
+    {"id": "full-bsd", "argv": ["-fP", "p", "99999999"], "source": "gnu"},
+    {"id": "format-conflict", "argv": ["l", "u"], "source": "gnu"},
+    {"id": "format-listed", "argv": ["-l", "-o", "pid"], "source": "gnu"},
+    {"id": "modifier-listed", "argv": ["-j", "-o", "pid"], "source": "gnu"},
+    {"id": "threads-both", "argv": ["-L", "-T"], "source": "gnu"},
+    {"id": "threads-mixed", "argv": ["m", "H"], "source": "gnu"},
+    {"id": "list-and-more", "argv": ["L", "u"], "source": "gnu"}
   ]
 }

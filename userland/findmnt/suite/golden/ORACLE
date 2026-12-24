@@ -57,3 +57,7 @@ operand-and-source	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 empty-column	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 stacked-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 invert-directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+invert-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+invert-target-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+df-pseudo	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+df-invert	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1

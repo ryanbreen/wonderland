@@ -679,6 +679,10 @@
       ],
       "source": "gnu",
       "fixture": "tables"
-    }
+    },
+    {"id": "invert-target", "argv": ["-F", "mounts", "-i", "-T", "/srv", "-n", "-o", "ID,SOURCE,TARGET"], "source": "gnu", "fixture": "tables"},
+    {"id": "invert-target-missing", "argv": ["-F", "mounts", "-i", "-T", "missing", "-n", "-o", "ID"], "source": "gnu", "fixture": "tables"},
+    {"id": "df-pseudo", "argv": ["-F", "mounts", "-D", "--pseudo", "-n", "-o", "ID,FSTYPE"], "source": "gnu", "fixture": "tables"},
+    {"id": "df-invert", "argv": ["-F", "mounts", "-D", "-i", "-n", "-o", "ID,FSTYPE"], "source": "gnu", "fixture": "tables"}
   ]
 }

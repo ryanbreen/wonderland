@@ -161,44 +161,68 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
     let types = value("types");
     let test = value("test-opts").map(OsStr::as_bytes);
     let (all, recursive, everywhere) = (has("all"), has("recursive"), has("all-targets"));
-    if all && (recursive || everywhere) {
-        let other = if recursive {
-            "recursive"
-        } else {
-            "all-targets"
-        };
-        let message = format!("mutually exclusive arguments: --{other} --all");
-        return Err(io::Error::other(message));
+    for (one, other, names) in [
+        (all, recursive, "--recursive --all"),
+        (all, everywhere, "--all-targets --all"),
+        (
+            types.is_some(),
+            recursive,
+            "--test-opts --recursive --types",
+        ),
+        (has("read-only"), recursive, "--recursive --read-only"),
+    ] {
+        if one && other {
+            let message = format!("mutually exclusive arguments: {names}");
+            return Err(io::Error::other(message));
+        }
     }
     if all != p.operands.is_empty() {
-        return Err(io::Error::other("specify targets or --all"));
+        let message = if all {
+            "unexpected number of arguments"
+        } else {
+            "bad usage"
+        };
+        let message = format!("{message}\nTry 'umount --help' for more information.");
+        return Err(io::Error::other(message));
     }
     let root = system.root();
-    let mut ok = false;
-    let mut failed = false;
+    // Types and options select from the table alone. A target that is named goes.
     let ignored = |row: &Mount| {
         let ignored = match types {
             Some(t) => !bu_mount::matches(t, &row.kind),
-            None => {
-                all && matches!(
-                    row.kind.as_bytes(),
-                    b"proc" | b"procfs" | b"devfs" | b"devpts" | b"sysfs" | b"rpc_pipefs" | b"nfsd"
-                )
-            }
+            None => matches!(
+                row.kind.as_bytes(),
+                b"proc" | b"procfs" | b"devfs" | b"devpts" | b"sysfs" | b"rpc_pipefs" | b"nfsd"
+            ),
         };
         let options = row.options.as_bytes();
-        ignored || all && test.is_some_and(|list| !bu_mount::options_match(list, options))
+        ignored || test.is_some_and(|list| !bu_mount::options_match(list, options))
     };
+    // What decides that the table is read for a directory, which gives its source.
+    let looked_up = [
+        "force",
+        "lazy",
+        "read-only",
+        "detach-loop",
+        "no-canonicalize",
+    ];
+    let looked_up = looked_up.into_iter().any(has);
     // The kernel finds the mount by its path, as for every umount. So where another one
     // lies over it, that one goes.
-    let mut detach = |system: &mut dyn System, row: &Mount| -> io::Result<bool> {
+    let detach = |system: &mut dyn System, out: &mut dyn Write, row: &Mount| -> io::Result<bool> {
         let target = row.target.as_bytes();
-        if ignored(row) {
-            if all && has("verbose") {
+        if all && ignored(row) {
+            if has("verbose") {
                 writeln!(out, "{:<25}: ignored", row.target.display())?;
             }
             return Ok(true);
         }
+        let free = has("detach-loop") && !has("fake");
+        let before = if free {
+            system.mounts().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let mut read_only = false;
         if !has("fake") {
             if let Err(e) = system.unmount(&row.target, flags) {
@@ -218,7 +242,6 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
                 }
             }
         }
-        ok = true;
         if has("verbose") {
             let what = if read_only {
                 "busy, and read-only now"
@@ -230,20 +253,33 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             let name = row.target.display();
             if all {
                 writeln!(out, "{name:<25}: {what}")?;
-            } else if recursive || everywhere {
-                writeln!(out, "umount: {name} {what}")?;
+            } else if recursive || everywhere || row.source.is_empty() {
+                say(&[target, b" ", what.as_bytes()])?;
             } else {
-                writeln!(out, "umount: {name} ({}) {what}", row.source.display())?;
+                let source = row.source.as_bytes();
+                say(&[target, b" (", source, b") ", what.as_bytes()])?;
             }
         }
-        let looped = row.source.as_bytes().strip_prefix(b"/dev/loop");
-        let looped = looped.is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit));
-        if has("detach-loop") && looped && !read_only && !has("fake") {
-            if let Err(e) = system.free_loop(&row.source) {
+        if !free || read_only {
+            return Ok(true);
+        }
+        // The device of the mount that went, which may have covered the one asked for.
+        let after = system.mounts();
+        let stays = |m: &Mount| match &after {
+            Ok(after) => after.iter().any(|n| n.id == m.id && n.target == m.target),
+            Err(_) => m.id != row.id,
+        };
+        let went = before.iter().filter(|m| m.target == row.target);
+        let Some(source) = went.rev().find(|m| !stays(m)).map(|m| &m.source) else {
+            return Ok(true);
+        };
+        let number = source.as_bytes().strip_prefix(b"/dev/loop");
+        if number.is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit)) {
+            if let Err(e) = system.free_loop(source) {
                 // A device that frees itself with its mount is gone already.
                 if e.raw_os_error() != Some(NO_DEVICE) {
                     let error = bu_diag::file_error(&e);
-                    say(&[row.source.as_bytes(), b": cannot free: ", error.as_bytes()])?;
+                    say(&[source.as_bytes(), b": cannot free: ", error.as_bytes()])?;
                     return Ok(false);
                 }
             }
@@ -251,12 +287,16 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         Ok(true)
     };
     if all {
+        let mut failed = false;
         for row in system.mounts()?.iter().rev() {
-            failed |= !detach(system, row)?
+            failed |= !detach(system, out, row)?
         }
+        return Ok(if failed { FAILED as u8 } else { 0 });
     }
+    // Each failure adds to the status, which stops at 255.
+    let mut code = 0;
     for &arg in &p.operands {
-        let rows = system.mounts()?;
+        let table = system.mounts();
         let (full, unresolved) = if has("no-canonicalize") {
             (None, None)
         } else {
@@ -266,35 +306,78 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             }
         };
         let target = full.as_deref().map(Path::as_os_str).unwrap_or(arg);
+        let directory = Path::new(target).is_dir();
+        let rows = match table {
+            Ok(rows) => rows,
+            // /proc may have gone with an operand before this one.
+            Err(_) if directory && !everywhere && !recursive => {
+                let named = Mount {
+                    target: target.to_owned(),
+                    ..Mount::default()
+                };
+                if !detach(system, out, &named)? {
+                    code += FAILED;
+                }
+                continue;
+            }
+            Err(e) => {
+                let error = bu_diag::file_error(&e);
+                say(&[arg.as_bytes(), b": umount failed: ", error.as_bytes(), b"."])?;
+                code += FAILED;
+                continue;
+            }
+        };
         let on = |path: &OsStr| rows.iter().rposition(|m| m.target == path);
         let of = |source: &OsStr| rows.iter().rposition(|m| m.source == source);
         // A directory is no source, unless the options ask for its name in the table.
-        let listed = everywhere || !recursive && !full.as_deref().is_some_and(Path::is_dir);
+        let listed = everywhere || !recursive && !directory;
         let by_source = || of(arg).filter(|_| listed);
+        let absent = || Path::new(target).symlink_metadata().is_err();
         let Some(i) = on(target).or_else(by_source) else {
+            if everywhere || recursive {
+                if !has("quiet") {
+                    let reason = if absent() { "not found" } else { "not mounted" };
+                    say(&[arg.as_bytes(), b": ", reason.as_bytes()])?;
+                }
+                code += 1;
+                continue;
+            }
+            if has("fake") {
+                if has("verbose") {
+                    say(&[arg.as_bytes(), b" unmounted"])?;
+                }
+                continue;
+            }
             // A network source such as //server/share names no local file,
             // so an unresolved operand is an error only when no table row
             // carries it. The reference then stops with status 1 for a user,
             // even under --quiet, and goes on for root.
-            if let Some(e) = unresolved {
-                if root {
-                    say(&[arg.as_bytes(), b": no mount point specified."])?;
-                    failed = true;
-                    continue;
-                }
+            code += FAILED;
+            if let Some(e) = unresolved.filter(|_| !root) {
                 say(&[arg.as_bytes(), b": ", bu_diag::file_error(&e).as_bytes()])?;
                 return Ok(1);
             }
-            if !has("quiet") {
-                missing(arg)?
+            if absent() {
+                say(&[arg.as_bytes(), b": no mount point specified."])?;
+            } else if !has("quiet") {
+                say(&[arg.as_bytes(), b": not mounted."])?;
             }
-            failed = true;
             continue;
         };
         // Its path would detach what was mounted there later.
         if on(&rows[i].target) != Some(i) {
             say(&[arg.as_bytes(), b": umount failed: Invalid argument."])?;
-            failed = true;
+            code += 1;
+            continue;
+        }
+        if !everywhere && !recursive {
+            let mut row = rows[i].clone();
+            if directory && !looked_up && Path::new(arg).is_absolute() {
+                row.source.clear();
+            }
+            if !detach(system, out, &row)? {
+                code += FAILED;
+            }
             continue;
         }
         // With --all-targets the mounts of the same device come from the last
@@ -303,10 +386,10 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             (Some(a), Some(b)) => a == b,
             _ => rows[*n].source == rows[i].source,
         };
-        let mut left: Vec<usize> = match (everywhere, recursive) {
-            (false, false) => vec![i],
-            (false, true) => bu_mount::descendants(&rows, lowest(&rows, i)),
-            (true, _) => (0..rows.len()).rev().filter(same).collect(),
+        let mut left: Vec<usize> = if everywhere {
+            (0..rows.len()).rev().filter(same).collect()
+        } else {
+            bu_mount::descendants(&rows, lowest(&rows, i))
         };
         if everywhere && recursive {
             let below = |&start| bu_mount::descendants(&rows, start);
@@ -317,30 +400,22 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         for (nth, &n) in left.iter().enumerate() {
             // One may have gone with another, where mounts are shared.
             let still = |m: &Mount| (m.id, &m.target) == (rows[n].id, &rows[n].target);
-            if nth > 0 && !system.mounts()?.iter().any(still) {
+            if nth > 0 && system.mounts().is_ok_and(|now| !now.iter().any(still)) {
                 continue;
             }
-            if !detach(system, &rows[n])? {
-                failed = true;
+            if !detach(system, out, &rows[n])? {
+                code += FAILED;
                 break;
             }
         }
     }
-    Ok(if !failed {
-        0
-    } else if ok {
-        64
-    } else {
-        32
-    })
+    Ok(code.min(255) as u8)
 }
 
+/// What a mount that cannot be detached adds to the exit status.
+const FAILED: u32 = 32;
 /// ENXIO, which a loop device without a file answers.
 const NO_DEVICE: i32 = 6;
-
-fn missing(path: &OsStr) -> io::Result<()> {
-    io::stderr().write_all(&[b"umount: " as &[u8], path.as_bytes(), b": not mounted.\n"].concat())
-}
 
 #[cfg(test)]
 mod tests {
@@ -351,6 +426,8 @@ mod tests {
         rows: Vec<Mount>,
         calls: Vec<String>,
         busy: bool,
+        /// The path that the table is read below.
+        proc: Option<&'static str>,
     }
     impl Fake {
         fn new(table: &[u8]) -> Self {
@@ -358,6 +435,7 @@ mod tests {
                 rows: bu_mount::parse(table, true).unwrap(),
                 calls: Vec::new(),
                 busy: false,
+                proc: None,
             }
         }
         /// The mount that a path leads to.
@@ -387,6 +465,12 @@ mod tests {
             false
         }
         fn mounts(&self) -> io::Result<Vec<Mount>> {
+            if self
+                .proc
+                .is_some_and(|p| self.visible(p.as_ref()).is_none())
+            {
+                return Err(io::ErrorKind::NotFound.into());
+            }
             Ok(self.rows.clone())
         }
         fn unmount(&mut self, target: &OsStr, flags: u32) -> io::Result<()> {
@@ -465,21 +549,21 @@ mod tests {
         // What is left is what Debian 13's umount leaves of the same mounts.
         for (table, args, status, left) in [
             (AGAIN, &["-c", "/srv/log"][..], 0, "top L S"),
-            (AGAIN, &["-c", "/srv/log", "/srv/log"], 64, "top L S"),
+            (AGAIN, &["-c", "/srv/log", "/srv/log"], 32, "top L S"),
             (AGAIN, &["-c", "N"], 0, "top L S"),
-            (AGAIN, &["-c", "L", "N"], 64, "top L S"),
+            (AGAIN, &["-c", "L", "N"], 1, "top L S"),
             (AGAIN, &["-Rc", "/srv"], 0, "top L"),
             (AGAIN, &["-Ac", "/srv/log"], 0, "top L S"),
             (BOUND, &["-Ac", "/a"], 32, "top A A B K"),
             (BOUND, &["-c", "/b/k", "/b"], 0, "top A A"),
             (BOUND, &["-ARc", "/a"], 0, "top"),
-            (BOUND, &["-ARc", "K", "A"], 64, "top A A B"),
+            (BOUND, &["-ARc", "K", "A"], 1, "top A A B"),
             (BOUND, &["-ARc", "/b"], 0, "top A A"),
             (BOUND, &["-Rc", "/b"], 0, "top A"),
             (STACK, &["-c", "/a", "/a"], 0, "top one /a"),
             (STACK, &["-c", "/a", "/a", "/a", "/a"], 0, "top"),
-            (STACK, &["-c", "one"], 32, "top one two three /a"),
-            (STACK, &["-Ac", "one", "/c"], 64, "top one two three"),
+            (STACK, &["-c", "one"], 1, "top one two three /a"),
+            (STACK, &["-Ac", "one", "/c"], 1, "top one two three"),
             (STACK, &["-ARc", "/a"], 0, "top one two /a"),
             (STACK, &["-Rc", "/a"], 0, "top /a"),
         ] {
@@ -491,6 +575,39 @@ mod tests {
                 .map(|m| m.source.to_str().unwrap())
                 .collect();
             assert_eq!((found, rows.join(" ").as_str()), (status, left), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn the_loop_device_of_the_mount_that_went_is_freed() {
+        const TABLE: &str = "1 0 0:1 / / rw - x top rw\n2 1 7:1 / /a ro - ext4 /dev/loop1 ro\n\
+            3 2 7:2 / /a rw - ext4 /dev/loop2 rw\n";
+        for (args, expected) in [
+            (&["-ad", "-O", "ro"][..], "/a 0, free /dev/loop2"),
+            (
+                &["-ad", "-t", "ext4"],
+                "/a 0, free /dev/loop2, /a 0, free /dev/loop1",
+            ),
+            (&["-dc", "/a"], "/a 0, free /dev/loop2"),
+        ] {
+            let mut fake = Fake::new(TABLE.as_bytes());
+            assert_eq!(fake.run(args), 0, "{args:?}");
+            assert_eq!(fake.calls.join(", "), expected, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn directories_go_by_path_once_the_table_has_gone() {
+        const TABLE: &str = "1 0 0:1 / / rw - x top rw\n2 1 0:2 / /usr rw - proc proc rw\n\
+            3 1 0:3 / /dev rw - sysfs sysfs rw\n";
+        for (args, status, left) in [
+            (&["-l", "/usr", "/dev"][..], 0, 1),
+            (&["-A", "/usr", "/dev"], 32, 2),
+        ] {
+            let mut fake = Fake::new(TABLE.as_bytes());
+            fake.proc = Some("/usr");
+            let found = fake.run(args);
+            assert_eq!((found, fake.rows.len()), (status, left), "{args:?}");
         }
     }
 

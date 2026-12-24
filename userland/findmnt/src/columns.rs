@@ -135,7 +135,8 @@ impl Show {
             "SIZE" => s.f_blocks,
             "USED" => used,
             "AVAIL" => s.f_bavail,
-            _ => return percent(used, used.saturating_add(s.f_bavail)),
+            // Blocks kept for root count as free, unlike in df.
+            _ => return percent(used, s.f_blocks),
         };
         let bytes = blocks.saturating_mul(unit);
         if self.bytes {
