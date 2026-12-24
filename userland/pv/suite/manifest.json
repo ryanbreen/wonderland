@@ -509,6 +509,17 @@
       ],
       "source": "manual",
       "fixture": "files"
+    },
+    {
+      "id": "store-stop",
+      "argv": [
+        "-q",
+        "-S",
+        "-l",
+        "-s2",
+        "-U-"
+      ],
+      "source": "gnu"
     }
   ]
 }

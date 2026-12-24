@@ -10,7 +10,7 @@ use options::Options;
 use std::{
     collections::VecDeque,
     ffi::{OsStr, OsString},
-    fs::{File, OpenOptions},
+    fs::{File, Metadata, OpenOptions},
     io::{self, IsTerminal, Write},
     os::{fd::AsFd, unix::fs::OpenOptionsExt},
     path::{Path, PathBuf},
@@ -50,6 +50,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if parsed.operands.is_empty() {
         parsed.operands.push(OsStr::new("-"));
     }
+    let pid_file = options.pid_file.as_deref();
+    if let Some(meta) = pid_file.and_then(|path| std::fs::metadata(path).ok()) {
+        if refuses(&parsed.operands, &[meta]) {
+            return ExitCode::from(4);
+        }
+    }
     let _pid = match options.pid_file.as_deref().map(PidFile::new) {
         Some(Err(e)) => {
             let file = options.pid_file.as_deref().unwrap_or(Path::new(""));
@@ -59,7 +65,31 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Some(Ok(file)) => Some(file),
         None => None,
     };
-    ExitCode::from(run(&options, &parsed.operands))
+    let status = run(&options, &parsed.operands);
+    // For the caller a failed write is one of the errors on the way.
+    let failed = if status & UNWRITTEN != 0 { 16 } else { 0 };
+    ExitCode::from(status & !UNWRITTEN | failed)
+}
+
+/// In a status until the program ends: the output takes no more.
+const UNWRITTEN: u8 = 32;
+
+/// Say of each input that is one of the files to write that it is, and whether
+/// there is one. Called before any of them is emptied.
+fn refuses(operands: &[&OsStr], written: &[Metadata]) -> bool {
+    let mut any = false;
+    for operand in operands {
+        let input = if *operand == "-" {
+            copy::standard_input().and_then(|file| file.metadata())
+        } else {
+            std::fs::metadata(operand)
+        };
+        if input.is_ok_and(|input| written.iter().any(|file| copy::same(&input, file))) {
+            copy::refuse(operand);
+            any = true;
+        }
+    }
+    any
 }
 
 /// The file of -P, which goes when this ends.
@@ -90,23 +120,6 @@ impl Drop for PidFile {
 }
 
 fn run(o: &Options, operands: &[&OsStr]) -> u8 {
-    let output = match &o.output {
-        _ if o.discard => None,
-        Some(path) => match File::create(path) {
-            Ok(file) => Some(file),
-            Err(e) => {
-                complain(&[path.as_os_str().as_encoded_bytes()], &e);
-                return 2;
-            }
-        },
-        None => match io::stdout().as_fd().try_clone_to_owned() {
-            Ok(fd) => Some(File::from(fd)),
-            Err(e) => {
-                complain(&[b"standard output"], &e);
-                return 32;
-            }
-        },
-    };
     if !o.watch.is_empty() {
         let layout = layout(o);
         let shown = shown(o);
@@ -115,27 +128,43 @@ fn run(o: &Options, operands: &[&OsStr]) -> u8 {
             2
         });
     }
+    let output = match &o.output {
+        _ if o.discard => None,
+        Some(path) => match create(path, 0o666) {
+            Ok(file) => Some(file),
+            Err(e) => return unopened(path, &e),
+        },
+        None => match io::stdout().as_fd().try_clone_to_owned() {
+            Ok(fd) => Some(File::from(fd)),
+            Err(e) => {
+                complain(&[b"standard output"], &e);
+                return UNWRITTEN;
+            }
+        },
+    };
+    let staged = match o.store.as_deref().map(|path| (path, stage(path))) {
+        Some((path, Err(e))) => return unopened(path, &e),
+        Some((path, Ok((file, again)))) => Some((path, file, again)),
+        None => None,
+    };
+    let named = output.as_ref().filter(|_| o.output.is_some());
+    if let Err(status) = empty(named, &staged, operands) {
+        return status;
+    }
     let total = o
         .size
         .filter(|&n| n > 0)
         .or_else(|| copy::total(o, operands));
-    let Some(store) = &o.store else {
+    let Some((store, file, again)) = staged else {
         return transfer(o, o.name.as_deref(), total, &mut 0, |shared| {
             Copy::new(o, shared, output, total, false).all(operands)
         });
-    };
-    let (file, again) = match stage(store) {
-        Ok(files) => files,
-        Err(e) => {
-            complain(&[store.as_os_str().as_encoded_bytes()], &e);
-            return 2;
-        }
     };
     let mut drawn = 0;
     let status = transfer(o, Some(b"(input)"), total, &mut drawn, |shared| {
         Copy::new(o, shared, Some(file), total, true).all(operands)
     });
-    if status & 32 != 0 {
+    if status & UNWRITTEN != 0 {
         return status;
     }
     let total = again.metadata().ok().map(|m| m.len());
@@ -150,17 +179,60 @@ fn run(o: &Options, operands: &[&OsStr]) -> u8 {
         })
 }
 
+/// A file to write, with what it holds still there.
+fn create(path: &Path, mode: u32) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(mode)
+        .open(path)
+}
+
+fn unopened(path: &Path, e: &io::Error) -> u8 {
+    complain(&[path.as_os_str().as_encoded_bytes()], e);
+    2
+}
+
+/// Empty the files of -o and -U, unless one of them is also read. The error is
+/// the status to end with.
+fn empty(
+    output: Option<&File>,
+    staged: &Option<(&Path, File, File)>,
+    operands: &[&OsStr],
+) -> Result<(), u8> {
+    let store = staged.as_ref().map(|(_, file, _)| file);
+    let failed = |e| {
+        complain(&[b"cannot empty the output"], &e);
+        2
+    };
+    let meta = |file: Option<&File>| file.map(File::metadata).transpose().map_err(failed);
+    let (to, through) = (meta(output)?, meta(store)?);
+    if let (Some(to), Some(through), Some((path, ..))) = (&to, &through, staged) {
+        if copy::same(to, through) {
+            copy::refuse(path.as_os_str());
+            return Err(4);
+        }
+    }
+    for (file, meta) in [(output, &to), (store, &through)] {
+        let (Some(file), Some(meta)) = (file, meta) else {
+            continue;
+        };
+        if refuses(operands, std::slice::from_ref(meta)) {
+            return Err(4);
+        }
+        if meta.is_file() {
+            file.set_len(0).map_err(failed)?;
+        }
+    }
+    Ok(())
+}
+
 /// The file of -U, to write and to read again. A dash is a scratch file
 /// that has no name any more.
 fn stage(path: &Path) -> io::Result<(File, File)> {
     if path != Path::new("-") {
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        return Ok((file, File::open(path)?));
+        return Ok((create(path, 0o600)?, File::open(path)?));
     }
     let mut random = [0; 8];
     bu_sys::random_bytes(&mut random)?;

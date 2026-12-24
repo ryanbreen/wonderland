@@ -1,11 +1,14 @@
 //! Moving the bytes, on a thread of its own so that a reader or a writer
 //! that waits does not stop the display.
-use crate::{complain, options::Options};
+use crate::{complain, options::Options, UNWRITTEN};
 use std::{
     ffi::OsStr,
-    fs::File,
+    fs::{File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::{fd::AsFd, unix::fs::FileTypeExt},
+    os::{
+        fd::AsFd,
+        unix::fs::{FileTypeExt, MetadataExt},
+    },
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Mutex, OnceLock, PoisonError,
@@ -98,11 +101,13 @@ pub struct Copy<'a> {
     /// What -S still lets through.
     left: Option<u64>,
     recent: bool,
+    /// Whether to flush each write. A pipe or a terminal has nothing to flush.
+    sync: bool,
 }
 
 impl<'a> Copy<'a> {
     /// None as the output discards the data. A copy into a file on the way
-    /// (`staged`) is neither limited nor cut short.
+    /// (`staged`) is not slowed down.
     pub fn new(
         options: &'a Options,
         shared: &'a Shared,
@@ -110,6 +115,8 @@ impl<'a> Copy<'a> {
         total: Option<u64>,
         staged: bool,
     ) -> Self {
+        let meta = output.as_ref().and_then(|file| file.metadata().ok());
+        let stored = meta.is_some_and(|m| m.is_file() || m.file_type().is_block_device());
         Self {
             options,
             shared,
@@ -119,8 +126,9 @@ impl<'a> Copy<'a> {
                 start: Instant::now(),
                 used: 0.,
             }),
-            left: total.filter(|_| options.stop && !staged),
+            left: total.filter(|_| options.stop),
             recent: options.last > 0 || options.item.is_some(),
+            sync: options.sync && stored,
         }
     }
 
@@ -142,7 +150,7 @@ impl<'a> Copy<'a> {
                     2
                 }
             };
-            if status & 32 != 0 {
+            if status & UNWRITTEN != 0 {
                 break;
             }
         }
@@ -150,7 +158,17 @@ impl<'a> Copy<'a> {
     }
 
     pub fn one(&mut self, name: &OsStr, mut input: File) -> u8 {
+        let meta = input.metadata().ok();
+        let onto = self.output.as_ref().and_then(|file| file.metadata().ok());
+        if meta.as_ref().zip(onto).is_some_and(|(a, b)| same(a, &b)) {
+            refuse(name);
+            return 4;
+        }
         self.shared.opened.store(true, Relaxed);
+        // Whoever reads after this from an input that others share finds all that -S
+        // leaves. So many items take at least as many bytes.
+        let shared = name == "-" || !meta.is_some_and(|m| m.is_file());
+        let shared = shared || self.options.item.is_none();
         let name = if name == "-" {
             OsStr::new("(stdin)")
         } else {
@@ -161,7 +179,11 @@ impl<'a> Copy<'a> {
         let mut warned = false;
         let mut status = 0;
         loop {
-            let count = match input.read(&mut buffer) {
+            let left = self.left.filter(|_| shared).map_or(usize::MAX, |left| {
+                usize::try_from(left).unwrap_or(usize::MAX)
+            });
+            let wanted = left.min(buffer.len());
+            let count = match input.read(&mut buffer[..wanted]) {
                 Ok(0) => return status,
                 Ok(count) => {
                     skip = 1;
@@ -203,7 +225,7 @@ impl<'a> Copy<'a> {
                 Ok(false) => return status,
                 Err(e) => {
                     complain(&[b"write failed"], &e);
-                    return status | 32;
+                    return status | UNWRITTEN;
                 }
             }
         }
@@ -253,9 +275,8 @@ impl<'a> Copy<'a> {
                     Err(e) => return Err(e),
                 },
             };
-            if self.options.sync {
-                // A pipe or a terminal has nothing to flush.
-                let _ = self.output.as_ref().map(File::sync_data);
+            if let Some(output) = self.output.as_ref().filter(|_| self.sync) {
+                output.sync_data().or_else(unflushable)?;
             }
             let (written, rest) = data.split_at(count);
             data = rest;
@@ -276,6 +297,33 @@ impl<'a> Copy<'a> {
             }
         }
         Ok(())
+    }
+}
+
+/// Whether both are one file or one block device. What is written to another kind
+/// does not change what is read from it.
+pub fn same(a: &Metadata, b: &Metadata) -> bool {
+    let block = |m: &Metadata| m.file_type().is_block_device();
+    a.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino())
+        || block(a) && block(b) && a.rdev() == b.rdev()
+}
+
+pub fn refuse(name: &OsStr) {
+    let line = [
+        b"pv: input file is output file: ",
+        name.as_encoded_bytes(),
+        b"\n",
+    ]
+    .concat();
+    let _ = io::stderr().write_all(&line);
+}
+
+/// fsync(2) answers so for a file that has no device behind it, which loses
+/// nothing. Every other error does.
+fn unflushable(e: io::Error) -> io::Result<()> {
+    match e.kind() {
+        io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported => Ok(()),
+        _ => Err(e),
     }
 }
 

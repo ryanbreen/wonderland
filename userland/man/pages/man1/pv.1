@@ -133,7 +133,9 @@ Show the progress even when standard error is no terminal.
 .SH COPYING OPTIONS
 .TP
 .B \-o, \-\-output FILE
-Write to FILE, which is emptied first, instead of standard output.
+Write to FILE, which is emptied first, instead of standard output. When FILE is
+also an input, nothing is emptied or copied. Other versions empty it before they
+report that.
 .TP
 .B \-L, \-\-rate\-limit SIZE
 Copy no more than SIZE bytes a second. Zero is no limit.
@@ -155,10 +157,16 @@ Skip SIZE bytes at each error with
 .BR \-E .
 .TP
 .B \-S, \-\-stop\-at\-size
-Stop when as much as the size of the copy has been written.
+Stop when as much as the size of the copy has been written. No more than that is
+read from standard input, so the next command that reads it finds the rest, with
+.B \-l
+and
+.B \-0
+too.
 .TP
 .B \-Y, \-\-sync
-Flush the output to its device after each write.
+Flush the output to its device after each write. An error that shows up only
+then ends the copy, like one of the write itself. Other versions do not report it.
 .TP
 .B \-X, \-\-discard
 Write nothing.
@@ -167,13 +175,17 @@ Write nothing.
 Read all of the input into FILE first, then write it out. FILE stays, and only
 its owner can read it when it is new. A dash stands for a scratch file that is
 removed.
+.B \-S
+applies to what goes into FILE. As for
+.BR \-o ,
+FILE cannot be an input too.
 .TP
 .B \-d, \-\-watchfd PID[:FD]
 Copy nothing, and show how far process PID is in its open file FD, or in each
 file it has open, until it closes them. This can be given more than once.
 .TP
 .B \-P, \-\-pidfile FILE
-Keep the process ID in FILE while running.
+Keep the process ID in FILE while running. FILE cannot be an input.
 .TP
 .B \-h, \-\-help
 Show a summary of the options.
@@ -252,16 +264,19 @@ A file could not be opened, or the process of
 .B \-d
 was not there.
 .TP
-.B 16
-A file could not be read to its end.
+.B 4
+An input is also the output, or a file of
+.B \-U
+or
+.BR \-P .
 .TP
-.B 32
-The output could not be written.
+.B 16
+A file could not be read to its end, or the output could not be written.
 .TP
 .B 64
 The options or their values are wrong.
 .PP
-Several of 2, 16, and 32 are added together. A file that fails does not keep
+Several of 2, 4, and 16 are added together. A file that fails does not keep
 the next ones from being copied.
 .SH LIMITS
 .B \-c
