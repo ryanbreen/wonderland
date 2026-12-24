@@ -431,7 +431,7 @@ impl Start<'_> {
             return Ok(());
         }
         let what = format!("unable to set initgroups() with gid {gid}");
-        process::setgroups(&self.groups).map_err(failed(what))?;
+        process::take_account_groups(user.name.as_bytes(), gid, &self.groups).map_err(failed(what))?;
         let uid = user.uid;
         process::setresuid(uid, uid, uid).map_err(failed(format!("unable to set uid to {uid}")))
     }

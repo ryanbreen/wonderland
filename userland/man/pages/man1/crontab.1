@@ -32,5 +32,9 @@ Two FILE operands are refused. An edit within one second of the start counts as 
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .PP
 Where it is installed set\-group\-ID, as Debian does with the group crontab and a spool of mode 1730, or set\-user\-ID to root, the installed rights serve only to reach the spool and the two access lists. Files are read, and the editor runs, with the caller's own rights.
+.SH HOSTS
+macOS has no folder /var/spool/cron/crontabs at first, and crontab says so. Root makes it
+with mode 0700, and then sets the tables with \-u. cron(8) runs them. Apple's own cron
+does not read them, and this command does not show Apple's.
 .SH SEE ALSO
 cron(8)

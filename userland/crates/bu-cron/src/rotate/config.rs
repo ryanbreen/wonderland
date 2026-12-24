@@ -2,6 +2,7 @@
 //!
 //! A wrong line in a block drops that block. A wrong line outside of one drops what its
 //! file has named so far. Both are reported, and the other files still count.
+use bu_sys::accounts::Table;
 use super::{account, enter, leave, why, Reporter};
 use std::{
     collections::BTreeSet,
@@ -285,10 +286,10 @@ fn mode(s: &[u8]) -> Outcome<u32> {
         .ok_or_else(|| format!("invalid mode '{}'", lossy(s)))
 }
 fn user(s: &[u8]) -> Outcome<u32> {
-    account(b"/etc/passwd", s).ok_or_else(|| format!("unknown user '{}'", lossy(s)))
+    account(Table::Users, s).ok_or_else(|| format!("unknown user '{}'", lossy(s)))
 }
 fn group(s: &[u8]) -> Outcome<u32> {
-    account(b"/etc/group", s).ok_or_else(|| format!("unknown group '{}'", lossy(s)))
+    account(Table::Groups, s).ok_or_else(|| format!("unknown group '{}'", lossy(s)))
 }
 fn tokens(s: &[u8]) -> Vec<&[u8]> {
     s.split(u8::is_ascii_whitespace)

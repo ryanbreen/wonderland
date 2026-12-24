@@ -17,3 +17,6 @@ no-pty	unsupported	privileged
 exit-status	unsupported	privileged
 command-bytes	unsupported	privileged
 only-root	run	unprivileged
+no-command	stderr	macos
+user-and-command	stderr	macos
+only-root	stderr	macos

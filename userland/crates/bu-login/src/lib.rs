@@ -42,6 +42,9 @@ use std::{
     process::ExitCode,
 };
 
+/// Why a program that checks passwords does nothing on macOS.
+pub const UNSUPPORTED: &str = "not supported on macOS, where passwords and sessions belong to Apple's own login system";
+
 const ROOT: &str = "/";
 fn root() -> &'static Path {
     Path::new(ROOT)

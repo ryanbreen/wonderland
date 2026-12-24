@@ -127,6 +127,14 @@ pub fn send(path: &Path, data: &[u8]) -> io::Result<()> {
     let sock = UnixDatagram::unbound()?;
     sock.send_to(data, path).map(|_| ())
 }
+/// Log a message of this system's. macOS has no socket that leads to its log.
+#[cfg(target_os = "macos")]
+pub fn local(pri: u8, tag: &[u8], body: &[u8]) -> io::Result<()> {
+    bu_sys::system_log(pri, tag, body);
+    Ok(())
+}
+/// Log a message of this system's.
+#[cfg(not(target_os = "macos"))]
 pub fn local(pri: u8, tag: &[u8], body: &[u8]) -> io::Result<()> {
     send(
         Path::new(SOCKET),

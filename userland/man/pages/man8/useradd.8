@@ -101,3 +101,7 @@ Skeleton directories are limited to 64 levels, and special files in them are ref
 .PP
 \-\-btrfs\-subvolume\-home and \-\-selinux\-range of the original are missing, and
 are refused as unknown options.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so useradd refuses there with status 1,
+unless \-R or \-P names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

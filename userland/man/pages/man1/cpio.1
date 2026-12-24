@@ -220,5 +220,8 @@ cpio -it < src.cpio
 cpio -idm --no-absolute-filenames < src.cpio
 find src -print0 | cpio -p0dm /backup
 .EE
+.SH HOSTS
+On macOS the names of owners come from the directory service. A device file whose number is too
+large for macOS is reported, and is not made.
 .SH SEE ALSO
 find(1), tar(1)

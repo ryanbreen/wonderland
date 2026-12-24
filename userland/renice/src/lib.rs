@@ -1,19 +1,8 @@
 //! renice(1), getpriority(2).
 #![forbid(unsafe_code)]
 use bu_sys::process::{getpriority, setpriority, Scope};
-use std::{ffi::OsStr, io::Write, process::ExitCode};
-fn user_id(s: &OsStr) -> Option<u32> {
-    std::fs::read("/etc/passwd")
-        .ok()?
-        .split(|&b| b == b'\n')
-        .find_map(|row| {
-            let mut f = row.split(|&b| b == b':');
-            if f.next()? != s.as_encoded_bytes() {
-                return None;
-            }
-            std::str::from_utf8(f.nth(1)?).ok()?.parse().ok()
-        })
-}
+use bu_sys::accounts::Table;
+use std::{io::Write, process::ExitCode};
 // Other hosts weight CPU time by nice.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 const CPU_TIME: &str = "";
@@ -73,22 +62,18 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
             b"-u" | b"--user" => Scope::User,
             _ => {
                 pending = false;
-                let id = arg
-                    .to_str()
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .or_else(|| {
-                        if matches!(scope, Scope::User) {
-                            user_id(&arg)
-                        } else {
-                            None
-                        }
-                    });
+                // A user can have a name of digits, which then means that user.
+                let named = matches!(scope, Scope::User).then(|| Table::Users.id_of(arg.as_encoded_bytes()));
+                let id = named.flatten().or_else(|| {
+                    let number = arg.to_str()?.parse::<u32>().ok();
+                    number.filter(|&id| id <= i32::MAX as u32)
+                });
                 let kind = match scope {
                     Scope::Process => "process ID",
                     Scope::Group => "process group ID",
                     Scope::User => "user ID",
                 };
-                let Some(id) = id.filter(|&id| id <= i32::MAX as u32) else {
+                let Some(id) = id else {
                     let what = match scope {
                         Scope::User => "unknown user ".into(),
                         _ => format!("bad {kind} value: "),

@@ -537,22 +537,5 @@ pub fn set_limit(which: Limit, values: [Option<u64>; 2]) -> io::Result<()> {
 
 /// The home directory in a user's account entry.
 pub fn home_directory(name: &[u8]) -> Option<Vec<u8>> {
-    #[cfg(not(target_os = "breenix"))]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        Some(os::posix::identity::user_by_name(name)?.home.into_vec())
-    }
-    #[cfg(target_os = "breenix")]
-    {
-        use io::BufRead;
-        let table = std::fs::File::open("/etc/passwd").ok()?;
-        for line in io::BufReader::new(table).split(b'\n') {
-            let line = line.ok()?;
-            let entry = crate::identity::parse::Passwd::parse(&line);
-            if let Some(entry) = entry.filter(|entry| entry.fields[0] == name) {
-                return Some(entry.fields[5].to_vec());
-            }
-        }
-        None
-    }
+    Some(crate::accounts::user(name)?.home)
 }

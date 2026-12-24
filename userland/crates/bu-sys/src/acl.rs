@@ -11,6 +11,7 @@
 //! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep
 //! other ACL models) answer EOPNOTSUPP for every call, as Linux does on a
 //! filesystem without ACLs.
+use crate::accounts::Table;
 use std::{fs::File, io, path::Path};
 
 pub const ACCESS: &[u8] = b"system.posix_acl_access";
@@ -410,32 +411,12 @@ impl Held {
 
 /// The user ID of an account name, for an ACL entry's qualifier.
 pub fn user_id(name: &[u8]) -> Option<u32> {
-    #[cfg(target_os = "breenix")]
-    return account_field("/etc/passwd", name);
-    #[cfg(not(target_os = "breenix"))]
-    return crate::identity::user_by_name(name).map(|account| account.uid);
+    Table::Users.id_of(name)
 }
 
 /// The group ID of a group name, for an ACL entry's qualifier.
 pub fn group_id(name: &[u8]) -> Option<u32> {
-    #[cfg(target_os = "breenix")]
-    return account_field("/etc/group", name);
-    #[cfg(not(target_os = "breenix"))]
-    return crate::identity::group_id(name);
-}
-
-/// The third field of the line of a passwd(5) or group(5) table that
-/// starts with the name.
-#[cfg(target_os = "breenix")]
-fn account_field(table: &str, name: &[u8]) -> Option<u32> {
-    let text = std::fs::read(table).ok()?;
-    text.split(|&b| b == b'\n').find_map(|line| {
-        let mut fields = line.split(|&b| b == b':');
-        if name.is_empty() || fields.next()? != name {
-            return None;
-        }
-        std::str::from_utf8(fields.nth(1)?).ok()?.parse().ok()
-    })
+    Table::Groups.id_of(name)
 }
 
 #[cfg(all(test, target_os = "linux"))]

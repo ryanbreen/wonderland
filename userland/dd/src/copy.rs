@@ -225,14 +225,11 @@ impl Copy<'_> {
 
     /// Wait until the output is on its device, with its attributes or without.
     fn reach_device(&self, whole: bool) -> io::Result<()> {
-        let result = if whole {
-            self.output.sync_all()
-        } else {
-            self.output.sync_data()
-        };
-        result.map_err(|e| {
+        bu_sys::sync_file(&self.output, !whole).map_err(|e| {
             let kind = self.output.metadata().map(|meta| meta.file_type());
-            if kind.is_ok_and(|kind| kind.is_file() || kind.is_block_device()) {
+            // On macOS a disk is a character device too, /dev/rdisk.
+            let disk = |kind: &std::fs::FileType| kind.is_block_device() || cfg!(target_os = "macos") && kind.is_char_device();
+            if kind.is_ok_and(|kind| kind.is_file() || disk(&kind)) {
                 e
             } else {
                 // Systems name this in different ways: there is no device.

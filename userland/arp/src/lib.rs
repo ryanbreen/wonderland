@@ -33,6 +33,9 @@ fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
                 all |= s.contains(&b'a');
                 numeric |= s.contains(&b'n')
             }
+            b"-s" | b"--set" | b"-f" | b"--file" => {
+                return Err(refuse("arp: setting a mapping is not supported. Use ip neighbour.\n", 1))
+            }
             _ if host.is_none() => host = Some(ipv4(s)?),
             _ => return Err(invalid()),
         }

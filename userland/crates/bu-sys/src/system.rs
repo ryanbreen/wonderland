@@ -96,6 +96,12 @@ pub fn sync_storage() {
     unsafe { libbreenix::syscall::raw::syscall0(libbreenix::syscall::nr::SYNC) };
 }
 
+/// Wait until a file is on its device: its data alone, or its attributes too.
+#[cfg(target_os = "breenix")]
+pub fn sync_file(file: &std::fs::File, data: bool) -> io::Result<()> {
+    if data { file.sync_data() } else { file.sync_all() }
+}
+
 /// Breenix lacks syncfs(2), so this is sync(2).
 #[cfg(target_os = "breenix")]
 pub fn sync_filesystem(_file: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {

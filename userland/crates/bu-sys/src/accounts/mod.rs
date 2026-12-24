@@ -7,7 +7,9 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
+pub mod database;
 mod lock;
+pub use database::{group, group_by_id, groups, user, user_by_id, users, Group, Table, User};
 pub use lock::lock_whole_file;
 
 pub mod session;

@@ -22,6 +22,26 @@ fn with(args: &[&str]) -> Settings {
     settings(&args, &mut Vec::new(), &mut Vec::new()).ok().unwrap()
 }
 
+/// acct(5) of macOS: 40 bytes for each command, the name first.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_of_macos() {
+    let mut record = [0u8; 40];
+    record[..10].copy_from_slice(b"softwareup");
+    record[10..12].copy_from_slice(&96u16.to_ne_bytes());
+    record[16..20].copy_from_slice(&1_700_000_700u32.to_ne_bytes());
+    record[32..36].copy_from_slice(&u32::MAX.to_ne_bytes());
+    record[36] = bu_acct::ASU;
+    let path = std::env::temp_dir().join(format!("lastcomm-macos-{}", std::process::id()));
+    std::fs::write(&path, record.repeat(2)).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(run(&["-f".into(), path.clone().into()], &mut out, &mut err), 0);
+    std::fs::remove_file(path).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!((text.lines().count(), err.len()), (2, 0));
+    assert!(text.starts_with("softwareup       S     root     __         1.50 secs "), "{text}");
+}
+
 fn shown(user: &str, tty: &str) -> Shown {
     Shown { user: user.into(), tty: tty.into() }
 }

@@ -40,3 +40,7 @@ The ID is in use, or no ID is free.
 .TP
 .B 31, 51, 54
 The name is not valid, the options are wrong, or the caller is not root.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so addgroup refuses there with status 82,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).
