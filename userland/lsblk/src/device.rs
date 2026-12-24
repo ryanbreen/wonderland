@@ -29,13 +29,14 @@ pub struct Device {
     pub parents: Vec<usize>,
     pub children: Vec<usize>,
     pub partition: bool,
-    properties: OnceCell<Vec<(Vec<u8>, Vec<u8>)>>,
+    file: OnceCell<Properties>,
+    udev: OnceCell<Properties>,
     contents: OnceCell<Contents>,
     entry: OnceCell<Option<Entry>>,
 }
 
 /// The file system and the partition table found on a device.
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Contents {
     pub kind: Vec<u8>,
     pub version: Vec<u8>,
@@ -43,6 +44,24 @@ pub struct Contents {
     pub uuid: Vec<u8>,
     pub table: Vec<u8>,
     pub table_uuid: Vec<u8>,
+}
+
+/// What udev has stored for a device, or a copied system has in its place.
+#[derive(Default)]
+struct Properties {
+    values: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The other names of the device, below /dev.
+    links: Vec<Vec<u8>>,
+}
+
+/// Where the properties of a device come from.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Method {
+    /// The device's own file in a copied system, which holds them as text.
+    File,
+    Udev,
+    /// The contents of the device itself.
+    Blkid,
 }
 
 /// Decode the `\xNN` that udev writes for unsafe bytes.
@@ -63,17 +82,21 @@ fn decode(s: &[u8]) -> Vec<u8> {
     v
 }
 
-fn properties(path: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let Ok(data) = devices::read(path, 1 << 20) else {
-        return Vec::new();
-    };
-    data.split(|&b| b == b'\n')
-        .filter_map(|line| {
-            let line = line.strip_prefix(b"E:").unwrap_or(line);
-            let at = line.iter().position(|&b| b == b'=')?;
-            Some((line[..at].to_vec(), line[at + 1..].to_vec()))
-        })
-        .collect()
+fn properties(path: &Path) -> Properties {
+    let mut found = Properties::default();
+    let data = devices::read(path, 1 << 20).unwrap_or_default();
+    for line in data.split(|&b| b == b'\n') {
+        if let Some(link) = line.strip_prefix(b"S:") {
+            found.links.push(link.to_vec());
+            continue;
+        }
+        let line = line.strip_prefix(b"E:").unwrap_or(line);
+        if let Some(at) = line.iter().position(|&b| b == b'=') {
+            let value = (line[..at].to_vec(), line[at + 1..].to_vec());
+            found.values.push(value)
+        }
+    }
+    found
 }
 
 impl Device {
@@ -97,8 +120,10 @@ impl Device {
     pub fn disk_number(&self, name: &str) -> Option<u64> {
         devices::number(&self.disk_text(name)).ok()
     }
-    pub fn queues(&self) -> usize {
-        fs::read_dir(self.disk.join("mq")).map_or(1, |d| d.count().max(1))
+    /// How many queues the kernel lists for the disk, if it does.
+    pub fn queues(&self) -> Option<usize> {
+        let queues = fs::read_dir(self.disk.join("mq")).ok()?;
+        Some(queues.count().max(1))
     }
     pub fn bytes(&self) -> u64 {
         let sectors = self.number("size");
@@ -189,8 +214,37 @@ impl Device {
         }
         found
     }
+    /// Whether the disk or what it is attached to can be taken away: the
+    /// nearest of them that says so decides.
+    pub fn hot_plugged(&self) -> bool {
+        let place = self.disk.canonicalize().unwrap_or_default();
+        let said = |dir: &Path| {
+            let text = devices::read(&dir.join("removable"), 64).ok()?;
+            match text.trim_ascii() {
+                b"removable" => Some(true),
+                b"fixed" => Some(false),
+                _ => None,
+            }
+        };
+        place.ancestors().find_map(said).unwrap_or(false)
+    }
     pub fn transport(&self) -> String {
         let place = self.disk.canonicalize().unwrap_or_default();
+        // The SCSI host that a disk is attached to has a class for its kind.
+        let address = self.scsi_address();
+        let host = address.split(|&b| b == b':').next().unwrap_or_default();
+        let classes = place.ancestors().find(|dir| dir.ends_with("sys"));
+        let classes = classes.map(|dir| dir.join("class"));
+        let attached = |class: &str, name: &str| {
+            let host = [b"host", host].concat();
+            let dir = classes.as_ref()?.join(class).join(OsStr::from_bytes(&host));
+            dir.join(name).exists().then_some(dir)
+        };
+        for kind in ["spi", "sas", "fc", "iscsi"] {
+            if !host.is_empty() && attached(&format!("{kind}_host"), "").is_some() {
+                return kind.into();
+            }
+        }
         let chain = self.subsystems();
         let on = |name: &str| chain.iter().any(|s| s == name);
         let part = |start: &str| {
@@ -200,7 +254,7 @@ impl Device {
                     .is_some_and(|rest| rest.first().is_some_and(u8::is_ascii_digit))
             })
         };
-        let kind = if on("nvme") {
+        let kind = if on("nvme") || self.name.as_bytes().starts_with(b"nvme") {
             "nvme"
         } else if on("virtio") {
             "virtio"
@@ -213,7 +267,14 @@ impl Device {
         } else if part("end_device-") {
             "sas"
         } else if part("ata") {
-            "sata"
+            let driver = attached("scsi_host", "proc_name");
+            let driver = driver.and_then(|dir| devices::read(&dir.join("proc_name"), 64).ok());
+            let driver = driver.unwrap_or_default();
+            if driver.starts_with(b"ata") || driver.starts_with(b"pata") {
+                "ata"
+            } else {
+                "sata"
+            }
         } else if on("mmc") {
             "mmc"
         } else {
@@ -244,10 +305,12 @@ pub struct System {
     pub copy: bool,
     pub devices: Vec<Device>,
     pub mounts: Vec<bu_mount::Mount>,
+    /// Where to look for properties, the first place first.
+    methods: Vec<Method>,
 }
 
 impl System {
-    pub fn read(root: &Path, copy: bool) -> io::Result<Self> {
+    pub fn read(root: &Path, copy: bool, methods: Vec<Method>) -> io::Result<Self> {
         let mounts = if copy {
             match bu_mount::read(root.join("proc/self/mountinfo").as_os_str(), true) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
@@ -278,7 +341,8 @@ impl System {
                 parents: Vec::new(),
                 children: Vec::new(),
                 partition,
-                properties: OnceCell::new(),
+                file: OnceCell::new(),
+                udev: OnceCell::new(),
                 contents: OnceCell::new(),
                 entry: OnceCell::new(),
             });
@@ -306,6 +370,7 @@ impl System {
             copy,
             devices: devs,
             mounts,
+            methods,
         };
         for i in 0..system.devices.len() {
             for parent in system.made_of(i) {
@@ -387,26 +452,51 @@ impl System {
         self.devices.iter().position(|d| d.path() == wanted)
     }
 
-    /// The first of these udev properties that the device has.
-    pub fn property(&self, d: &Device, names: &[&str]) -> Vec<u8> {
-        let all = d.properties.get_or_init(|| {
-            let name = format!("run/udev/data/b{}:{}", d.major, d.minor);
-            let mut found = properties(&self.root.join(name));
-            // In a copied system the device's own file may hold them.
-            if self.copy && found.is_empty() {
-                found = properties(&self.node(d));
-            }
-            found
-        });
+    fn properties<'a>(&self, d: &'a Device, method: Method) -> Option<&'a Properties> {
+        match method {
+            Method::File if self.copy => Some(d.file.get_or_init(|| properties(&self.node(d)))),
+            Method::Udev => Some(d.udev.get_or_init(|| {
+                let name = format!("run/udev/data/b{}:{}", d.major, d.minor);
+                properties(&self.root.join(name))
+            })),
+            _ => None,
+        }
+    }
+
+    /// The first of these properties that one method has.
+    fn stored(&self, d: &Device, method: Method, names: &[&str]) -> Vec<u8> {
+        let Some(all) = self.properties(d, method) else {
+            return Vec::new();
+        };
         for name in names {
-            if let Some((_, value)) = all.iter().find(|(k, _)| k == name.as_bytes()) {
-                if name.ends_with("_ENC") {
-                    return decode(value).trim_ascii().to_vec();
-                }
-                return value.clone();
+            if let Some((_, value)) = all.values.iter().find(|(k, _)| k == name.as_bytes()) {
+                // Disks pad their names with spaces. Those of a label are its
+                // own.
+                let padded = matches!(*name, "ID_MODEL_ENC" | "ID_VENDOR_ENC");
+                return match name.ends_with("_ENC") {
+                    true if padded => decode(value).trim_ascii().to_vec(),
+                    true => decode(value),
+                    false => value.clone(),
+                };
             }
         }
         Vec::new()
+    }
+
+    /// The first of these properties that the device has.
+    pub fn property(&self, d: &Device, names: &[&str]) -> Vec<u8> {
+        let mut found = self.methods.iter().map(|&m| self.stored(d, m, names));
+        found.find(|value| !value.is_empty()).unwrap_or_default()
+    }
+
+    /// The shortest of the names that udev gives a device for good.
+    pub fn id_link(&self, d: &Device) -> Vec<u8> {
+        let all = self.methods.iter().filter_map(|&m| self.properties(d, m));
+        all.flat_map(|p| &p.links)
+            .filter_map(|link| link.strip_prefix(b"disk/by-id/"))
+            .min_by_key(|link| link.len())
+            .unwrap_or_default()
+            .to_vec()
     }
 
     pub fn node(&self, d: &Device) -> PathBuf {
@@ -418,41 +508,61 @@ impl System {
     /// the device, which needs its permission.
     pub fn contents<'a>(&self, d: &'a Device) -> &'a Contents {
         d.contents.get_or_init(|| {
-            let from = |names: &[&str]| self.property(d, names);
-            let mut found = Contents {
-                kind: from(&["ID_FS_TYPE"]),
-                version: from(&["ID_FS_VERSION"]),
-                label: from(&["ID_FS_LABEL_ENC", "ID_FS_LABEL"]),
-                uuid: from(&["ID_FS_UUID_ENC", "ID_FS_UUID"]),
-                table: from(&["ID_PART_TABLE_TYPE", "ID_PART_ENTRY_SCHEME"]),
-                table_uuid: from(&["ID_PART_TABLE_UUID"]),
-            };
-            if !found.kind.is_empty() || !found.table.is_empty() {
-                return found;
-            }
-            let probed = File::open(self.node(d)).and_then(|mut f| bu_probe::probe(&mut f));
-            for s in probed.unwrap_or_default() {
-                if s.partition {
-                    if s.kind != "PMBR" && found.table.is_empty() {
-                        found.table = s.kind.into();
-                        found.table_uuid = s.uuid.into_bytes();
-                    }
-                } else if found.kind.is_empty() {
-                    found.kind = s.kind.into();
-                    found.version = s.version.into_bytes();
-                    found.label = s.label;
-                    found.uuid = s.uuid.into_bytes();
+            for &method in &self.methods {
+                let found = match method {
+                    Method::Blkid => self.probed(d),
+                    _ => self.recorded(d, method),
+                };
+                if found != Contents::default() {
+                    return found;
                 }
             }
-            found
+            Contents::default()
         })
     }
+    fn recorded(&self, d: &Device, method: Method) -> Contents {
+        let from = |names: &[&str]| self.stored(d, method, names);
+        Contents {
+            kind: from(&["ID_FS_TYPE"]),
+            version: from(&["ID_FS_VERSION"]),
+            label: from(&["ID_FS_LABEL_ENC", "ID_FS_LABEL"]),
+            uuid: from(&["ID_FS_UUID_ENC", "ID_FS_UUID"]),
+            table: from(&["ID_PART_TABLE_TYPE", "ID_PART_ENTRY_SCHEME"]),
+            table_uuid: from(&["ID_PART_TABLE_UUID"]),
+        }
+    }
+    fn probed(&self, d: &Device) -> Contents {
+        let mut found = Contents::default();
+        let probed = File::open(self.node(d)).and_then(|mut f| bu_probe::identify(&mut f));
+        for s in probed.unwrap_or_default() {
+            if s.partition {
+                if found.table.is_empty() {
+                    found.table = s.kind.into();
+                    found.table_uuid = s.uuid.into_bytes();
+                }
+            } else if found.kind.is_empty() {
+                found.kind = s.kind.into();
+                found.version = s.version.into_bytes();
+                found.label = s.label;
+                found.uuid = s.uuid.into_bytes();
+            }
+        }
+        found
+    }
 
-    /// The device's entry in its disk's partition table.
-    pub fn entry<'a>(&self, d: &'a Device) -> Option<&'a Entry> {
-        d.entry
-            .get_or_init(|| entry::entry(&self.root, d.major, d.minor))
-            .as_ref()
+    /// A fact from the device's entry in its disk's partition table: the
+    /// property that holds it, or the table itself.
+    pub fn entry(&self, d: &Device, property: &str, field: fn(&Entry) -> String) -> Vec<u8> {
+        let mut found = self.methods.iter().map(|&method| {
+            if method != Method::Blkid {
+                return self.stored(d, method, &[property]);
+            }
+            let entry = d
+                .entry
+                .get_or_init(|| entry::entry(&self.root, d.major, d.minor));
+            entry.as_ref().map(field).unwrap_or_default().into_bytes()
+        });
+        found.find(|value| !value.is_empty()).unwrap_or_default()
     }
 
     /// Where the device is mounted, and the root of each mount.

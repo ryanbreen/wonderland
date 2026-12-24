@@ -59,7 +59,7 @@ pub fn of(source: &OsStr, tag: &str) -> Option<Vec<u8>> {
     if tag.starts_with("PART") || !is_block(&device) {
         return None;
     }
-    let found = crate::probe(&mut File::open(device).ok()?).ok()?;
+    let found = crate::identify(&mut File::open(device).ok()?).ok()?;
     let found = found.into_iter().find(|s| !s.partition)?;
     Some(if tag == "LABEL" {
         found.label

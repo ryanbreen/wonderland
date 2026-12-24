@@ -4,8 +4,9 @@ umount \- detach mounted filesystems
 .SH SYNOPSIS
 .B umount [OPTIONS] TARGET... | \-a [\-t TYPES] [\-O OPTIONS]
 .SH DESCRIPTION
-Detach what is mounted on each TARGET, which is a directory or a source. Where
-mounts are stacked on a directory, the one on top goes.
+Detach what is mounted on each TARGET, which is a directory or a source. A disk
+image is the source if just one loop device shows it. Where mounts are stacked on a
+directory, the one on top goes.
 .TP
 .B \-l, \-\-lazy
 Detach now and release held resources later
@@ -25,7 +26,12 @@ remove what is mounted below or on top of each one first.
 Process the mount table in reverse
 .TP
 .B \-t, \-\-types LIST
-Filter by comma-separated types, with no for exclusions
+With
+.BR \-a ,
+detach only mounts of the comma-separated types, or with no in front, only the
+others. A TARGET is detached whatever its type, and
+.B \-R
+does not go with this.
 .TP
 .B \-O, \-\-test\-opts LIST
 With
@@ -38,7 +44,8 @@ Make a mount that is busy read-only instead of failing.
 .TP
 .B \-d, \-\-detach\-loop
 Free the loop device of the mount as well. A device that mount attached frees
-itself without this.
+itself without this. Where mounts are stacked, this is the device of the one that
+was detached.
 .TP
 .B \-N, \-\-namespace NS
 Work in the mount namespace of the process with ID NS, or in the one that the
@@ -57,7 +64,8 @@ Omit missing mount diagnostics
 Report successful detachments
 .TP
 .B \-c, \-\-no\-canonicalize
-Use literal target paths
+Use literal target paths, and do not look at them first. A link or a relative path
+goes to the kernel as it is.
 .TP
 .B \-\-fake
 Resolve targets without detaching
@@ -68,9 +76,14 @@ Show this guide
 .B \-V, \-\-version
 Show the version
 .SH EXIT STATUS
-0 for success, 1 for wrong usage or a path that does not exist, 2 when the
-namespace cannot be entered, 32 when nothing could be detached, and 64 when some
-mounts were detached and some were not.
+0 for success, 1 for wrong usage, and 2 when the namespace cannot be entered.
+Each mount that cannot be detached adds 32, and each TARGET that
+.B \-A
+or
+.B \-R
+does not find adds 1. The sum stops at 255. With
+.BR \-a ,
+the status is 32 when any mount stays.
 .SH LIMITS
 Helpers for file systems, such as umount.nfs and umount.fuse, are not run: the
 kernel is asked directly. A file system that needs its helper to end cleanly
@@ -80,6 +93,15 @@ The kernel finds a mount by its path. So \-A, \-a, and \-R, which take their mou
 from the table, detach what lies on top of a mount that another one covers, even when
 that is a mount of something else. A source whose directory has a later mount on it is
 refused. This is the same in other versions.
+.PP
+A mount whose server is gone can block whoever looks at it. With \-f, \-l, or \-c,
+umount does not look at a target before the kernel is asked, if it is given by the
+absolute path that the mount table has. Any other target needs \-c for that.
+.PP
+Without /proc, only directories can be detached, and not with \-A or \-R. So umount
+\-l /proc /sys detaches both, where other versions leave the second.
+.PP
+\-r leaves a busy mount as it is if the mount table does not have the path given.
 .PP
 Mount and filesystem tables are limited to 1 MiB and 16384 entries.
 .SH HOSTS

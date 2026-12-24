@@ -1,0 +1,24 @@
+Architecture:        x86_64
+CPU op-mode(s):      32-bit, 64-bit
+Address sizes:       39 bits physical, 48 bits virtual
+Byte Order:          Little Endian
+CPU(s):              8
+On-line CPU(s) mask: ff
+Vendor ID:           AuthenticAMD
+Model name:          Test 7003 Processor
+CPU family:          25
+Model:               1
+Thread(s) per core:  2
+Core(s) per socket:  2
+Socket(s):           2
+Stepping:            1
+Frequency boost:     enabled
+BogoMIPS:            5990.40
+Flags:               fpu lm svm
+Virtualization:      AMD-V
+L1d cache:           131072 (4 instances)
+L3 cache:            67108864 (2 instances)
+NUMA node(s):        3
+NUMA node0 CPU(s):   33
+NUMA node1 CPU(s):   0
+NUMA node2 CPU(s):   cc

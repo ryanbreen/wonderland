@@ -432,7 +432,10 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             }
         }
         let signatures = bu_probe::probe(&mut file)?;
-        let table = signatures.iter().find(|s| s.partition).map(|s| s.kind).or(disk_label);
+        // The boot sector of NTFS and exFAT ends as a DOS table does.
+        let boot = signatures.iter().any(|s| matches!(s.kind, "ntfs" | "exfat"));
+        let table = signatures.iter().find(|s| s.partition && !(boot && s.kind == "dos"));
+        let table = table.map(|s| s.kind).or(disk_label);
         let keep_boot = table.is_some() && !o.force;
         let mut wiped = BTreeSet::new();
         for signature in signatures.iter().filter(|s| !s.partition) {

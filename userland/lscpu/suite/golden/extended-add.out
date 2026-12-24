@@ -1,0 +1,5 @@
+CPU NODE SOCKET CORE L1d:L1i:L2:L3 ONLINE    MAXMHZ   MINMHZ       MHZ MODELNAME                        SCALMHZ%
+  0    0      0    0 0:0:0:0          yes 5100.0000 800.0000  800.0000 Test(R) Processor 9000 @ 3.00GHz      16%
+  1    0      0    0 0:0:0:0          yes 5100.0000 800.0000  900.0000 Test(R) Processor 9000 @ 3.00GHz      18%
+  2    0      0    1 1:1:1:0          yes 3900.0029 800.0000 1000.0000 Test(R) Processor 9000 @ 3.00GHz      26%
+  3    0      0    2 2:2:2:0          yes 3900.0029 800.0000 1100.0000 Test(R) Processor 9000 @ 3.00GHz      28%

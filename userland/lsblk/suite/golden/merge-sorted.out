@@ -1,0 +1,19 @@
+          NAME   TYPE
+          sda    disk
+      ┌┈▶ ├─sda1 part
+   ┌┈▶┆   └─sda2 part
+   ┆  ┆   sdb    disk
+   ┆  └┬▶ ├─sdb1 part
+   └┬▶ ┆  └─sdb2 part
+┌┈▶ ┆  └┈┈md0    raid1
+└┬▶ └┈┈┈┈┈md1    raid1
+ ├┈┈┈┈┈┈┈┈vg-a   lvm
+ └┈┈┈┈┈┈┈┈vg-b   lvm
+          sdc    disk
+      ┌┈▶ ├─sdc1 part
+   ┌┈▶┆   └─sdc2 part
+   ┆  ┆   sdd    disk
+   ┆  └┬▶ ├─sdd1 part
+   └┬▶ ┆  └─sdd2 part
+    ┆  └┈┈md2    raid1
+    └┈┈┈┈┈md3    raid1

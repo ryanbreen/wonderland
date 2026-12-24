@@ -246,10 +246,15 @@ impl Options {
         let mut label = false;
         let mut task_column = None;
         let mut preload = false;
+        let mut tasks = None;
+        let mut modifier = false;
+        // A BSD format goes with no other. Those of -f, -F, and -l add up.
+        let (mut bsd_format, mut clash, mut listed) = (None, false, false);
         opt.width = width;
         opt.height = std::env::var("LINES")
             .ok()
             .and_then(|v| dimension(v.as_bytes(), "").ok());
+        let alone = args.len() == 1;
         let mut words = args.into_iter();
         while let Some(word) = words.next() {
             if word.is_empty() {
@@ -285,7 +290,10 @@ impl Options {
                     b"--User" => opt.filter(b'U', take()?)?,
                     b"--group" => opt.filter(b'E', take()?)?,
                     b"--Group" => opt.filter(b'G', take()?)?,
-                    b"--format" => opt.columns.extend(Column::list(take()?)?),
+                    b"--format" => {
+                        listed = true;
+                        opt.columns.extend(Column::list(take()?)?)
+                    }
                     b"--cols" | b"--columns" | b"--width" => {
                         opt.width = Some(dimension(
                             take()?,
@@ -373,25 +381,41 @@ impl Options {
                         extra = true;
                         full = true
                     }
-                    (true, b'j') => jobs = true,
+                    (true, b'j') => {
+                        jobs = true;
+                        modifier = true;
+                    }
                     (true, b'l') => long = true,
                     (true, b'c') => scheduler = true,
                     (true, b'y') => rss = true,
-                    (true, b'P') => processor = true,
+                    (true, b'P') => {
+                        processor = true;
+                        modifier = true;
+                    }
                     (false, b'g') => {} // ps(1) obsolete, meaningful only with SunOS personality
-                    (false, b'L') => opt.list_fields = true,
+                    (false, b'L') => {
+                        opt.list_fields = true;
+                        if alone && flags.len() == 1 {
+                            return Ok(opt);
+                        }
+                        return Err(usage("the option is exclusive: L"));
+                    }
                     (false, b'l') => {
+                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
                         format =
                             Some("f,uid,pid,ppid,priority,ni,vsz,rss,wchan,stat,tname,bsdtime,args")
                     }
                     (false, b's') => {
+                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
                         format =
                             Some("uid,pid,pending,blocked,ignored,caught,stat,tname,bsdtime,args")
                     }
                     (false, b'v') => {
+                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
                         format = Some("pid,tname,stat,bsdtime,maj_flt,m_trs,drs,rss,pmem,args")
                     }
                     (false, b'X') => {
+                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
                         format = Some("pid,stackp,esp,eip,tmout,alarm,stat,tname,bsdtime,args")
                     }
                     (true, b'D') => {
@@ -412,6 +436,7 @@ impl Options {
                             opt.old_order(fields)?;
                         } else {
                             opt.columns.extend(Column::list(fields)?);
+                            listed = true;
                             preload = true;
                         }
                         break;
@@ -426,13 +451,16 @@ impl Options {
                         opt.terminal = true
                     }
                     (false, b'u') => {
+                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
                         format =
                             Some("user,pid,%cpu,%mem,vsz,rss,tname,stat,start_time,bsdtime,args")
                     }
                     (false, b'j') => {
+                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
                         format = Some("ppid,pid,pgid,sid,tname,tpgid,stat,uid,bsdtime,args")
                     }
                     (_, b'o') => {
+                        listed = true;
                         opt.columns
                             .extend(Column::list(value(&flags[i + 1..], &mut words)?)?);
                         break;
@@ -456,14 +484,29 @@ impl Options {
                     }
                     (_, b'V') => opt.info = Some(VERSION.as_str()),
                     (true, b'L' | b'T') => {
+                        let other = if flag == b'T' { "lwp" } else { "spid" };
+                        if task_column == Some(other) {
+                            return Err(usage("thread flags conflict; can't use both -L and -T"));
+                        }
                         opt.threads = true;
                         task_column = Some(if flag == b'T' { "spid" } else { "lwp" });
                     }
                     (_, b'm') | (false, b'H') => {
+                        if tasks.is_some_and(|t| t != (unix, flag)) {
+                            return Err(usage(if flag == b'H' || tasks == Some((false, b'H')) {
+                                "thread flags conflict; can't use H with m or -m"
+                            } else {
+                                "thread flags conflict; can't use both m and -m"
+                            }));
+                        }
+                        tasks = Some((unix, flag));
                         opt.threads = true;
                         opt.mixed = flag == b'm';
                     }
-                    (_, b'Z') | (true, b'M') => label = true,
+                    (_, b'Z') | (true, b'M') => {
+                        label = true;
+                        modifier |= flag == b'Z';
+                    }
                     (false, b'e') => opt.environment = true,
                     (true, _) => return Err(usage("unsupported SysV option")),
                     _ => return Err(usage("unsupported option (BSD syntax)")),
@@ -496,10 +539,18 @@ impl Options {
             || jobs
             || full && opt.threads
             || !opt.columns.is_empty();
-        if context && conflict {
+        let unix_format = full || long;
+        clash |= bsd_format.is_some() && unix_format;
+        clash |= listed && (bsd_format.is_some() || long || extra || opt.bsd && full);
+        if context && conflict || clash {
             return Err(usage("conflicting format options"));
         }
-        if rss && !long {
+        if listed && (modifier || rss || opt.bsd && (scheduler || label)) {
+            return Err(usage(
+                "can not use output modifiers with user-defined output",
+            ));
+        }
+        if rss && !long && bsd_format.is_none() {
             return Err(usage("modifier -y without format -l makes no sense"));
         }
         if preload {
@@ -511,11 +562,44 @@ impl Options {
             })?);
         }
         if opt.columns.is_empty() {
-            let bsd = opt.bsd && !full && !long && !jobs && task_column.is_none() && !processor;
+            // What -j, -L, and -P add comes after the process and its parent. The result
+            // is where more can follow.
+            let modifiers = |fields: &mut Vec<&str>| {
+                let above = fields.iter().position(|&k| k == "ppid");
+                let at = above.or_else(|| fields.iter().position(|&k| k == "pid"));
+                let at = at.map_or(0, |i| i + 1);
+                let mut own = Vec::new();
+                if jobs {
+                    own.extend(["pgid", "sid"]);
+                }
+                let task = task_column.filter(|&k| k == "lwp");
+                match fields.iter().position(|&k| k == "sid" && !jobs).zip(task) {
+                    // The format j has them itself.
+                    Some((sid, task)) => fields.insert(sid + 1, task),
+                    None => own.extend(task),
+                }
+                if processor && bsd_format.is_none() {
+                    own.push("psr");
+                }
+                let next = at + own.len();
+                fields.splice(at..at, own);
+                next
+            };
             let mut fields = if let Some(f) = format {
-                f.split(',').collect::<Vec<_>>()
-            } else if bsd {
-                vec!["pid", "tname", "stat", "bsdtime", "args"]
+                let mut fields: Vec<_> = f.split(',').collect();
+                modifiers(&mut fields);
+                if let Some(at) = fields.iter().position(|&k| k == "priority" && scheduler) {
+                    fields.splice(at..at + 2, ["class", "pri"]);
+                }
+                fields.retain(|&k| !(k == "f" && rss));
+                fields
+            } else if opt.bsd && !full && !long {
+                let mut fields = vec!["pid", "tname", "stat", "bsdtime", "args"];
+                let at = modifiers(&mut fields);
+                if scheduler {
+                    fields.splice(at..at, ["class", "pri"]);
+                }
+                fields
             } else {
                 let mut keys = Vec::new();
                 if long {
@@ -533,9 +617,7 @@ impl Options {
                 if full || long {
                     keys.push("ppid")
                 }
-                if jobs {
-                    keys.extend(["pgid", "sid"])
-                }
+                modifiers(&mut keys);
                 if scheduler {
                     keys.extend(["class", "pri"])
                 } else if full || long {
@@ -558,39 +640,33 @@ impl Options {
                 if extra && !rss {
                     keys.push("rss")
                 }
-                if processor || extra {
+                if extra && !processor {
                     keys.push("psr")
                 }
                 if full {
                     keys.push("stime")
                 }
-                keys.extend(["tname", "time", if full { "args=CMD" } else { "ucmd" }]);
+                keys.push("tname");
+                keys.extend(match opt.bsd && !long {
+                    true => ["stat", "bsdtime"].iter(),
+                    false => ["time"].iter(),
+                });
+                keys.push(if full { "args=CMD" } else { "ucmd" });
                 keys
             };
-            if let Some(task) = task_column {
-                if task == "lwp" && (full || long) {
-                    let pos = fields
-                        .iter()
-                        .position(|&k| k == "c" || k == "class")
-                        .unwrap_or(0);
-                    fields.insert(pos, task);
-                    // The task count stands after C, but before CLS and PRI.
-                    if full {
-                        fields.insert(pos + if scheduler { 1 } else { 2 }, "nlwp");
-                    }
-                } else if let Some(pos) = fields
-                    .iter()
-                    .position(|&k| k == "ppid")
-                    .filter(|_| fields[0] == "f" && task == "lwp")
-                    .or_else(|| fields.iter().position(|&k| k == "pid"))
-                {
-                    fields.insert(pos + 1, task);
-                    // u and -L together also count the tasks.
-                    if let Some(pos) = fields.iter().position(|&k| k == "%cpu") {
-                        if task == "lwp" {
-                            fields.insert(pos + 1, "nlwp")
-                        }
-                    }
+            let position = |name| fields.iter().position(|&k| k == name);
+            if task_column == Some("spid") {
+                let at = position("pid").map_or(0, |i| i + 1);
+                fields.insert(at, "spid");
+            } else if task_column.is_some() {
+                // The task count stands after C, but before CLS and PRI.
+                let count = match (full, scheduler) {
+                    (true, true) => position("class"),
+                    (true, false) => position("c").map(|i| i + 1),
+                    _ => position("%cpu").map(|i| i + 1),
+                };
+                if let Some(at) = count {
+                    fields.insert(at, "nlwp");
                 }
             }
             if label {

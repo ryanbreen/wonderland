@@ -1,0 +1,22 @@
+NAME
+loop0
+sda
+├─sda1
+└─sda2
+  └─md0
+    └─secret
+      ├─vg-root
+      └─vg-swap
+sdb
+├─sdb1
+└─sdb2
+  └─md0
+    └─secret
+      ├─vg-root
+      └─vg-swap
+sr0
+nvme0n1
+└─nvme0n1p1
+
+Summary:
+               1 n

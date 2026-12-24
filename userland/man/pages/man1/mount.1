@@ -21,7 +21,8 @@ With no operands, list mounted filesystems.
 .PP
 With a SOURCE and a TARGET, attach the source at the target. SOURCE is a device,
 LABEL=, UUID=, PARTLABEL=, or PARTUUID= with a value, a directory for a bind
-mount, or a name of any kind for a filesystem such as tmpfs that has no device.
+mount, a regular file that holds a filesystem (see LOOP DEVICES), or a name of any
+kind for a filesystem such as tmpfs that has no device.
 .PP
 With one operand, look for the rest in /etc/fstab. For a remount, look at what
 is mounted too.
@@ -106,7 +107,8 @@ Set comma-separated flags and filesystem options
 Request read-only access
 .TP
 .B \-w, \-\-rw, \-\-read\-write
-Request writable access
+Request writable access. Without this option, a source that takes no writes, or that
+is mounted read-only already, is mounted read-only with a warning.
 .TP
 .B \-T, \-\-fstab FILE
 Read this configuration instead
@@ -114,7 +116,8 @@ Read this configuration instead
 .B \-\-options\-mode HOW
 Say how fstab's options and those given here combine. ignore leaves fstab's out,
 append puts them after, prepend puts them before (the default, so that those
-given here win), and replace uses fstab's alone.
+given here win), and replace uses fstab's alone. Of loop, offset, and sizelimit,
+the first of each wins instead.
 .TP
 .B \-\-options\-source LIST
 Look only in fstab, only in mtab (what is mounted), or in neither (disable).
@@ -151,6 +154,29 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH LOOP DEVICES
+A regular file of more than 1024 bytes is attached to a loop device (loop(4)), and
+that device is mounted. The device detaches itself when the filesystem is
+unmounted. These options do the same for a source of any size and for a device:
+.TP
+.B loop[=DEVICE]
+Use this loop device, or without a value an unused one. For a link to a device in
+/dev, the device's own name is mounted
+.TP
+.B offset=NUM
+Start NUM bytes into the file
+.TP
+.B sizelimit=NUM
+Use at most NUM bytes of the file
+.PP
+A number can have a suffix such as K, MiB, or GB. If a loop device shows the same
+part of the file already, that one is mounted, also when several mounts start at
+once. Of several that do, it is the one that is mounted somewhere, or the first if
+all were attached by hand. The reference always takes the first, which can mount a
+filesystem from two devices at once and corrupt it. If one shows another part that overlaps, or if DEVICE names one while another
+has the file, mount refuses, since two devices would write over each other's data.
+A list names the file in place of the device that mount set up. Filesystems without
+a device, bind mounts, moves, and remounts ignore the three options.
 .SH EXIT STATUS
 0 on success, 1 for a usage error or something that fstab does not have, 2 when
 the namespace cannot be entered, 32 when a mount failed, and 64 when \-a did some
@@ -161,10 +187,12 @@ mount \-m \-t tmpfs \-o size=64m tmpfs /mnt/scratch
 mount \-\-rbind \-\-make\-rslave /srv /mnt/srv
 mount \-\-make\-rprivate /
 mount \-o remount,ro /mnt
+mount \-o loop,ro disk.img /mnt
+mount \-o offset=1MiB disk.img /mnt
 .EE
 .SH LIMITS
-A disk image in a regular file is not given a loop device: attach one with
-losetup(8) first, and mount that. ID-mapped mounts (\-\-map\-users and
+Nothing is recorded in /run/mount/utab, so a list does not repeat options that the
+kernel does not know, such as loop and user. ID-mapped mounts (\-\-map\-users and
 \-\-map\-groups) and ID= sources are not known. The options for
 one mount.TYPE helper or another are not passed on, since those helpers are not
 run.
@@ -172,6 +200,10 @@ run.
 A failure names the likely cause from the kernel's error number. The original
 also quotes the kernel's own message where the kernel has one, such as the name
 of a parameter that the filesystem does not know.
+.PP
+A list shows a question mark for each control character in a name, an option, or a
+label, so that a name cannot change the terminal. The original does so for the
+mount point alone.
 .SH HOSTS
 On macOS and FreeBSD a listing reads the kernel's mount list, without
 options or mount IDs. Attaching a filesystem there fails with

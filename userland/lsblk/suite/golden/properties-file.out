@@ -1,0 +1,19 @@
+NAME            FSTYPE            MODEL        SERIAL
+loop0                                          
+sda                               SPINNER_500A SN-a
+├─sda1          vfat                           
+└─sda2          linux_raid_member              
+  └─md0         crypto_LUKS                    
+    └─secret    LVM2_member                    
+      ├─vg-root ext4                           
+      └─vg-swap swap                           
+sdb                               SPINNER_500B SN-b
+├─sdb1          vfat                           
+└─sdb2          linux_raid_member              
+  └─md0         crypto_LUKS                    
+    └─secret    LVM2_member                    
+      ├─vg-root ext4                           
+      └─vg-swap swap                           
+sr0                                            
+nvme0n1                           FAST_256     NV-1
+└─nvme0n1p1     ext4                           

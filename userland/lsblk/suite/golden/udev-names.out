@@ -1,0 +1,6 @@
+NAME    ID-LINK          ID           SERIAL MODEL
+loop0                                        
+sda     wwn-0x5000       0x5000       SN-a   SPINNER_500A
+sdb     ata-ACME_1TB_SN2 ACME_1TB_SN2 SN-b   SPINNER_500B
+sr0                                          
+nvme0n1                               NV-1   FAST_256

@@ -1259,6 +1259,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-loop"
+version = "0.1.0"
+dependencies = [
+ "bu-mount",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-lzo"
 version = "0.1.0"
 dependencies = [
@@ -1393,6 +1401,7 @@ dependencies = [
 name = "bu-probe"
 version = "0.1.0"
 dependencies = [
+ "bu-crc",
  "bu-mount",
  "bu-sys",
  "bu-uuid",
@@ -1525,7 +1534,6 @@ name = "bu-table"
 version = "0.1.0"
 dependencies = [
  "bu-locale",
- "bu-mount",
 ]
 
 [[package]]
@@ -4293,6 +4301,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-intarg",
+ "bu-loop",
  "bu-mount",
  "bu-opt",
  "bu-sys",
@@ -4331,11 +4340,13 @@ name = "lsblk"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-filter",
  "bu-mount",
  "bu-opt",
  "bu-part",
  "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4358,6 +4369,7 @@ dependencies = [
  "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4804,6 +4816,8 @@ name = "mount"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
+ "bu-loop",
  "bu-mount",
  "bu-opt",
  "bu-probe",
@@ -6650,6 +6664,7 @@ name = "umount"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-loop",
  "bu-mount",
  "bu-opt",
  "bu-sys",
