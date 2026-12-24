@@ -1,0 +1,24 @@
+before 12x30 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x30 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x30 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 12x30 cursor 1 1 visible true
+1|The quick brown fox jumps
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|over the lazy dog and runs
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|away from it
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|        then a tab, and more
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|words after that, up to the
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|end of the row
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|short
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+after 12x30 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

@@ -1,0 +1,37 @@
+;; Sending:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 7
+;; flags: rd ad; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 2
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; QUESTION SECTION:
+;www.test.			IN	A
+
+;; TSIG PSEUDOSECTION:
+key.test.		0	ANY	TSIG	hmac-sha256. 1646972129 300 32 DOtkwl9scZ+jZWtVIC1pjtuZ8p/utOWNApiOGEdbv2M= 7 NOERROR 0 
+
+;; Couldn't verify signature: clocks are unsynchronized
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 7
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 2, ADDITIONAL: 4
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; QUESTION SECTION:
+;www.test.			IN	A
+
+;; ANSWER SECTION:
+www.test.		3600	IN	A	192.0.2.1
+www.test.		3600	IN	A	192.0.2.2
+
+;; AUTHORITY SECTION:
+test.			86400	IN	NS	ns1.test.
+test.			86400	IN	NS	ns2.test.
+
+;; ADDITIONAL SECTION:
+ns1.test.		86400	IN	A	192.0.2.53
+ns2.test.		86400	IN	AAAA	2001:db8::53
+
+;; TSIG PSEUDOSECTION:
+key.test.		0	ANY	TSIG	hmac-sha256. 1646972129 300 32 LR0rcrDFn4ggxmZi5/Mh3AgKe60DKx0lf4FfqjeFWXA= 7 NOERROR 0 
+

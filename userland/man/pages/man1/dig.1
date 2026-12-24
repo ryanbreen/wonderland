@@ -1,8 +1,267 @@
-.TH DIG 1 "December 2026" "Wonderland"
+.TH DIG 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-dig \- inspect DNS answers
+dig \- ask name servers, and show their replies
 .SH SYNOPSIS
 .B dig
-[@SERVER] [NAME] [TYPE] [\-p PORT] [\-x ADDRESS] [+short] [+trace]
+[@SERVER] [OPTION...] [NAME] [TYPE] [CLASS] [+OPTION...]
+.br
+.B dig
+\-f FILE [OPTION...]
 .SH DESCRIPTION
-Select the resolver with @SERVER and its port with \-p. Request an address by default, specify MX for mail routes, or request a pointer with \-x. Use +short for answer data, +trace to follow delegations (up to 32 steps), and +tcp for stream transport.
+Send a DNS query for each NAME, and show the whole reply: its header, its EDNS record,
+and its sections, then how long it took, who sent it, and its size.
+Without a NAME, ask for the root's name servers.
+TYPE is A by default. It can be any type's name, TYPE followed by a number, AXFR to
+copy a zone, or IXFR=SERIAL for the changes since that serial number.
+CLASS is IN by default.
+.PP
+A SERVER is an address or a name, and every address of a name is tried in turn.
+Without one, dig asks the servers in /etc/resolv.conf, or this host when it lists none.
+.PP
+Options before the first NAME hold for every query, and options after a NAME only for
+that one.
+The options \-4, \-6, \-b, \-k, \-p, \-u, \-y, +cmd, +domain, +ndots, +search, +short,
++split, and +timeout hold for the whole run wherever they stand.
+.SH OPTIONS
+.TP
+.B \-4, \-6
+Use only IPv4, or only IPv6, also for the servers that +trace and +nssearch find.
+.TP
+.B \-b ADDRESS[#PORT]
+Send UDP queries from this address of this host, and only to addresses of its family.
+.TP
+.B \-c CLASS
+Ask for this class: IN, CH, HS, or ANY.
+.TP
+.B \-f FILE
+Read command lines from FILE, one a line, or from the standard input when it is \-.
+Each starts with the options of the real command line.
+.TP
+.B \-h, \-\-help
+Show a summary of the options.
+.TP
+.B \-k FILE
+Sign the queries, and check the replies, with the key in FILE (RFC 8945).
+.TP
+.B \-m
+Accepted, and does nothing.
+.TP
+.B \-p PORT
+Ask at this port instead of 53.
+.TP
+.B \-q NAME
+Ask for NAME, even if it looks like a type, a class, or an option.
+.TP
+.B \-r
+Do not read ~/.digrc.
+.TP
+.B \-t TYPE
+Ask for this type. After it, a word on the command line is always a NAME.
+.TP
+.B \-u
+Show times in microseconds.
+.TP
+.B \-v, \-\-version
+Show the version.
+.TP
+.B \-x ADDRESS
+Ask for the name of an IPv4 or IPv6 address.
+.TP
+.B \-y [HMAC:]NAME:KEY
+Sign as \-k does, with this name and base64 key.
+HMAC is hmac\-md5 (the default), hmac\-sha1, hmac\-sha224, hmac\-sha256, hmac\-sha384, or
+hmac\-sha512, and a number of bits after it, as in hmac\-sha256\-128, shortens the signature.
+Other users can see a key on the command line, so \-k is safer.
+.SH PLUS OPTIONS
+A plus option can be shortened while it stays clear.
+With no before its name, as in +nostats, it is off.
+Those marked (on) are on from the start.
+.SS The query
+.TP
+.B +aaflag, +aaonly, +cdflag, +raflag, +tcflag, +zflag
+Set this bit of the header.
+.TP
+.B +adflag (on)
+Ask whether the server has validated the data.
+.TP
+.B +rdflag, +recurse (on)
+Ask the server to find the answer for us. +trace and +nssearch set it as they need.
+.TP
+.B +header\-only
+Send no question.
+.TP
+.B +opcode=CODE
+Send this operation, by its name or its number.
+.TP
+.B +qid=NUMBER
+Send this query ID instead of a random one.
+.TP
+.B +fuzztime[=SECONDS]
+Sign with this time, for tests that need the same bytes each time.
+.SS The EDNS record
+.TP
+.B +edns[=VERSION] (on)
+Send an EDNS record of this version, 0 by default.
+.TP
+.B +bufsize[=BYTES]
+Say that we take UDP replies of this size, 1232 by default.
+.TP
+.B +cookie[=HEX] (on)
+Send a cookie (RFC 7873), random by default.
+.TP
+.B +coflag, +dnssec, +do, +ednsflags[=NUMBER]
+Set the compact answers flag, ask for signatures, or set the other flags by number.
+.TP
+.B +ednsnegotiation (on)
+Ask again with the server's version when it does not know ours.
+.TP
+.B +ednsopt=CODE[:HEX]
+Add this option, by name or number. It can be repeated, and +noednsopt takes them all out.
+.TP
+.B +expire, +keepalive, +nsid
+Ask for the time before a secondary server drops the zone, for how long an idle TCP
+connection may stay open, or for the server's own name.
+.TP
+.B +padding=BYTES
+Fill the query up to a multiple of this size.
+.TP
+.B +subnet=ADDRESS[/LENGTH]
+Ask for the answer that this network would get. +subnet=0 says that we give none.
+.SS The exchange
+.TP
+.B +tcp, +vc
+Use TCP. A zone transfer always does.
+.TP
+.B +ignore
+Show a truncated UDP reply instead of asking again over TCP.
+.TP
+.B +timeout=SECONDS
+Wait this long for a reply, 5 seconds by default.
+.TP
+.B +tries=NUMBER, +retry=NUMBER
+Send a UDP query this many times in all, 3 by default, or this many times after the first.
+.TP
+.B +fail (on)
+Take a server's failure as the answer. With +nofail, try the next server.
+.TP
+.B +badcookie (on)
+Ask again with the server's cookie when it wants one.
+.TP
+.B +besteffort (on)
+Show what can be read of a broken reply. With +nobesteffort, show its bytes.
+.TP
+.B +keepopen
+Accepted. Each TCP query still has a connection of its own.
+.SS The name
+.TP
+.B +search, +defname
+Try the domains that /etc/resolv.conf lists for a name with fewer dots than +ndots.
+.TP
+.B +domain=NAME
+Try only this domain, and search.
+.TP
+.B +ndots=NUMBER
+A name with this many dots stands alone, 1 by default.
+.TP
+.B +showsearch
+Show the replies on the way too.
+.TP
+.B +nssearch
+Show the SOA record that each name server of the zone has.
+.TP
+.B +trace
+Follow the delegations from the root down, up to 32 of them, and show each reply.
+.SS The parts to show
+.TP
+.B +all
+Turn +additional, +answer, +authority, +cmd, +comments, +question, and +stats on or off.
+.TP
+.B +additional, +answer, +authority, +question (on)
+Show this section.
+.TP
+.B +cmd (on)
+Show the command line first.
+.TP
+.B +comments (on)
+Show the header, the EDNS record, and the names of the sections.
+.TP
+.B +stats (on)
+Show the time, the server, and the size.
+.TP
+.B +qr
+Show the query too.
+.TP
+.B +short
+Show only the data of the answers.
+.TP
+.B +identify
+With +short, show which server gave the answer, and how long it took.
+.TP
+.B +onesoa
+Show the SOA record of a zone transfer only once.
+.TP
+.B +showbadcookie, +showbadvers
+Show the replies that make dig ask again.
+.SS The records
+.TP
+.B +class, +ttlid (on)
+Show the class, or the time to live.
+.TP
+.B +ttlunits
+Show the time to live in weeks, days, hours, minutes, and seconds.
+.TP
+.B +crypto (on)
+Show keys, signatures, and digests. With +nocrypto, a key is shown by its number.
+.TP
+.B +expandaaaa
+Write IPv6 addresses in full.
+.TP
+.B +multiline
+Write long records on several lines, with comments.
+.TP
+.B +rrcomments
+Write comments after keys. +multiline does so by itself.
+.TP
+.B +split[=NUMBER] (on)
+Break hex and base64 text into pieces of this length, a multiple of 4.
+.TP
+.B +unknownformat
+Write the data of every record in hex (RFC 3597).
+.SH EXIT STATUS
+0 when a server replied, whatever its reply said, 1 for a mistake on the command line,
+8 when the batch file cannot be read, 9 when no server replied, and 10 for another error.
+The last query of several gives the status.
+.SH FILES
+.TP
+.B ~/.digrc
+Options to start with, read before the command line.
+.TP
+.B /etc/resolv.conf
+The servers and the search list.
+.SH EXAMPLES
+.TP
+.B dig +short example.com MX
+The mail servers of a domain.
+.TP
+.B dig +trace +nodnssec www.example.com
+How the name is found from the root.
+.TP
+.B dig @192.0.2.1 example.com AXFR
+All of a zone, from a server that allows it.
+.SH LIMITS
+There is no DNS over TLS or HTTPS, no PROXY header, no YAML, no conversion of
+international names, and no search for DNS64 prefixes: +tls, +tls\-ca, +tls\-certfile,
++tls\-hostname, +tls\-keyfile, +https, +https\-get, +http\-plain, +http\-plain\-get, +proxy,
++proxy\-plain, +yaml, +idn, and +dns64prefix are refused, and their +no forms are accepted.
+\-b does not work over TCP, so with it a truncated reply ends dig with an error, or is
+shown as it came with +ignore.
+.PP
+A key file holds one key statement and no other. \-k does not read the older pairs of
+key files, or SIG(0) keys.
+.PP
+AMTRELAY, ATMA, DOA, EID, NIMLOC, NSAP, SINK, and WKS records are shown in the form for
+unknown types.
+.PP
++trace and +nssearch ask one server after another, in the order of the reply.
+.SH SEE ALSO
+host(1), nslookup(1), getent(1)
