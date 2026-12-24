@@ -16,6 +16,10 @@ const EXTENT_HEADER: Fault = Fault("Corrupt extent header", 1);
 const EXTENT_INDEX: Fault = Fault("Corrupt extent index", 1);
 const EXTENT: Fault = Fault("Corrupt extent", 1);
 const EXTENT_SUM: Fault = Fault("Extent block checksum does not match extent block", 1);
+const NAME_LENGTH: Fault = Fault("Extended attribute has an invalid name length", 1);
+const VALUE_LENGTH: Fault = Fault("Extended attribute has an invalid value length", 1);
+const VALUE_OFFSET: Fault = Fault("Extended attribute has an invalid value offset", 1);
+const NO_REST: Fault = Fault("The attribute with the rest of the file is missing", 1);
 const DIRECTORY: Fault = Fault("EXT2 directory corrupted", 1);
 const DIRECTORY_SUM: Fault = Fault("Directory block checksum does not match directory block", 1);
 
@@ -28,6 +32,16 @@ pub(super) enum Use {
     Pointers(usize),
     /// A node of the tree of extents, this many steps below the root.
     Node(usize),
+}
+/// The way through the blocks of one inode.
+struct Walk<'a> {
+    found: &'a mut Vec<Run>,
+    /// How many blocks there were so far.
+    total: usize,
+    /// The blocks of pointers and the nodes, which lead to nothing twice.
+    seen: BTreeSet<usize>,
+    /// The first block of the file that the next extent may hold.
+    next: usize,
 }
 /// Blocks that follow each other in the image and in the file.
 #[derive(Clone, Copy)]
@@ -126,34 +140,40 @@ impl Disk {
         {
             return Ok(());
         }
-        let mut total = 0;
+        let mut walk = Walk {
+            found,
+            total: 0,
+            seen: BTreeSet::new(),
+            next: 0,
+        };
         if has_extents(inode) {
             let seed = self.inode_seed(n, inode);
-            return self.extents(f, &inode[40..100], seed, None, found, &mut total);
+            return self.extents(f, &inode[40..100], seed, None, &mut walk);
         }
         for i in 0..12 {
-            self.follow(f, long(inode, 40 + i * 4), 0, i, found, &mut total)?;
+            self.follow(f, long(inode, 40 + i * 4), 0, i, &mut walk)?;
         }
         let per = self.size / 4;
         let mut first = 12;
         for depth in 1..4 {
             let block = long(inode, 84 + depth * 4);
-            self.follow(f, block, depth, first, found, &mut total)?;
+            self.follow(f, block, depth, first, &mut walk)?;
             first += per.pow(depth as u32);
         }
         Ok(())
     }
-    /// A file cannot use more blocks than there are, unless a damaged pointer
-    /// leads back to where it came from.
-    fn note(&self, found: &mut Vec<Run>, total: &mut usize, run: Run) -> Result<()> {
-        *total = total.saturating_add(run.count);
+    /// A file cannot use more blocks than there are, and no block of pointers
+    /// twice, unless a damaged pointer leads back to where others went.
+    fn note(&self, walk: &mut Walk, run: Run) -> Result<()> {
+        walk.total = walk.total.saturating_add(run.count);
         if run.block == 0
             || run.block.saturating_add(run.count) > self.blocks
-            || *total > self.blocks
+            || walk.total > self.blocks
+            || !matches!(run.place, Use::Data(_)) && !walk.seen.insert(run.block)
         {
             return Err(bad());
         }
-        found.push(run);
+        walk.found.push(run);
         Ok(())
     }
     fn follow(
@@ -162,8 +182,7 @@ impl Disk {
         block: usize,
         depth: usize,
         first: usize,
-        found: &mut Vec<Run>,
-        total: &mut usize,
+        walk: &mut Walk,
     ) -> Result<()> {
         if block == 0 {
             return Ok(());
@@ -175,25 +194,25 @@ impl Disk {
             unwritten: false,
         };
         if depth == 0 {
-            match found.last_mut() {
+            match walk.found.last_mut() {
                 Some(last)
                     if last.block + last.count == block
                         && block < self.blocks
                         && matches!(last.place, Use::Data(n) if n + last.count == first) =>
                 {
                     last.count += 1;
-                    *total += 1;
+                    walk.total += 1;
                     return Ok(());
                 }
-                _ => return self.note(found, total, run),
+                _ => return self.note(walk, run),
             }
         }
         run.place = Use::Pointers(depth);
-        self.note(found, total, run)?;
+        self.note(walk, run)?;
         let span = (self.size / 4).pow(depth as u32 - 1);
         for (i, pointer) in self.block(f, block)?.chunks_exact(4).enumerate() {
             let first = first + i * span;
-            self.follow(f, long(pointer, 0), depth - 1, first, found, total)?;
+            self.follow(f, long(pointer, 0), depth - 1, first, walk)?;
         }
         Ok(())
     }
@@ -205,8 +224,7 @@ impl Disk {
         node: &[u8],
         seed: u32,
         below: Option<(usize, usize)>,
-        found: &mut Vec<Run>,
-        total: &mut usize,
+        walk: &mut Walk,
     ) -> Result<()> {
         let (count, room, depth) = (word(node, 2), word(node, 4), word(node, 6));
         // A block ends with a checksum after the last entry it has room for.
@@ -225,10 +243,11 @@ impl Disk {
         {
             return Err(EXTENT_SUM.into());
         }
-        let mut next = 0;
         for entry in node[12..].chunks_exact(12).take(count) {
+            // What is left of the file lies behind all that came before, also
+            // in the nodes beside this one.
             let first = long(entry, 0);
-            if first < next {
+            if first < walk.next {
                 return Err(if depth == 0 { EXTENT } else { EXTENT_INDEX }.into());
             }
             if depth > 0 {
@@ -239,10 +258,9 @@ impl Disk {
                     count: 1,
                     unwritten: false,
                 };
-                self.note(found, total, run).map_err(|_| EXTENT_INDEX)?;
+                self.note(walk, run).map_err(|_| EXTENT_INDEX)?;
                 let child = self.block(f, block)?;
-                self.extents(f, &child, seed, Some((depth - 1, level + 1)), found, total)?;
-                next = first + 1;
+                self.extents(f, &child, seed, Some((depth - 1, level + 1)), walk)?;
                 continue;
             }
             // More than 32768 stands for an extent that was never written.
@@ -258,31 +276,40 @@ impl Disk {
             if count == 0 {
                 return Err(EXTENT.into());
             }
-            self.note(found, total, run).map_err(|_| EXTENT)?;
-            next = first + count;
+            self.note(walk, run).map_err(|_| EXTENT)?;
+            walk.next = first + count;
         }
         Ok(())
     }
     /// The blocks that are damaged on the device. Inode 1 holds them, so that
     /// nothing else does.
-    pub(super) fn bad_blocks(&self, f: &mut File) -> Result<Vec<usize>> {
+    pub(super) fn bad_blocks(&self, f: &mut File) -> Result<Vec<Run>> {
         let inode = self.inode(f, 1)?;
-        let runs = self.map(f, 1, &inode)?;
-        let data = runs.iter().filter(|run| matches!(run.place, Use::Data(_)));
-        Ok(data
-            .flat_map(|run| run.block..run.block + run.count)
-            .collect())
+        let mut runs = self.map(f, 1, &inode)?;
+        runs.retain(|run| matches!(run.place, Use::Data(_)));
+        if runs.iter().map(|run| run.count).sum::<usize>() > self.held {
+            return Err(bad());
+        }
+        Ok(runs)
+    }
+    /// Read a block of a file. `left` counts down from the blocks of the image,
+    /// because one that holds more leads to some of them again and again.
+    fn data(&self, f: &mut File, block: usize, left: &mut usize) -> Result<Vec<u8>> {
+        *left = left.checked_sub(1).ok_or_else(bad)?;
+        self.block(f, block)
     }
     /// The data that an inode holds in place of pointers, and in an attribute
     /// when that is not room enough.
     pub(super) fn inline(&self, inode: &[u8]) -> Result<Vec<u8>> {
         let mut data = inode[40..100].to_vec();
-        if let Some(more) = self
+        match self
             .inner_attributes(inode)?
             .into_iter()
             .find(|a| a.name == b"system.data")
         {
-            data.extend(more.value);
+            Some(more) => data.extend(more.value),
+            None if length(inode) > data.len() => return Err(NO_REST.into()),
+            None => {}
         }
         Ok(data)
     }
@@ -308,6 +335,7 @@ impl Disk {
             at = data.len().min(size);
             sink(Some(&data[..at]), at)?;
         }
+        let mut left = self.held;
         for run in self.map(f, n, inode)? {
             let Use::Data(first) = run.place else {
                 continue;
@@ -324,7 +352,7 @@ impl Disk {
                     sink(None, start - at)?;
                 }
                 let n = (size - start).min(self.size);
-                sink(Some(&self.block(f, run.block + i)?[..n]), n)?;
+                sink(Some(&self.data(f, run.block + i, &mut left)?[..n]), n)?;
                 at = start + n;
             }
         }
@@ -366,14 +394,18 @@ impl Disk {
                     sum: None,
                 });
             }
-            let data = self.inline(&inode)?;
-            let size = length(&inode).min(data.len());
-            self.listed(data.get(4..size.min(60)).ok_or(DIRECTORY)?, removed, result)?;
-            self.listed(data.get(60..size).unwrap_or_default(), removed, result)?;
+            let size = length(&inode);
+            let small = inode[40..100].get(4..size.min(60)).ok_or(DIRECTORY)?;
+            self.listed(small, removed, result)?;
+            if size > 60 {
+                let data = self.inline(&inode)?;
+                self.listed(data.get(60..size).ok_or(DIRECTORY)?, removed, result)?;
+            }
             return Ok(());
         }
         let seed = self.inode_seed(n, &inode);
         let mut next = 0;
+        let mut left = self.held;
         for run in self.map(f, n, &inode)? {
             let Use::Data(first) = run.place else {
                 continue;
@@ -383,7 +415,7 @@ impl Disk {
             }
             next += run.count;
             for i in 0..run.count {
-                let block = self.block(f, run.block + i)?;
+                let block = self.data(f, run.block + i, &mut left)?;
                 let hashed = long(&inode, 32) & HASHED != 0;
                 self.check_entries(&block, seed, hashed)?;
                 self.listed(&block, removed, result)?;
@@ -516,13 +548,19 @@ impl Disk {
         }
         Ok(path)
     }
-    /// Visit every inode that something links to, in order. The inodes that a
-    /// group says it never used are passed over.
+    /// Visit every inode that something links to, in order, until the answer is
+    /// false. The inodes that a group says it never used are passed over. What
+    /// is damaged is reported for `cmd`, and the rest goes on.
     pub(super) fn each(
         &self,
         f: &mut File,
-        mut visit: impl FnMut(&mut File, usize, &[u8]) -> Result<()>,
+        cmd: &str,
+        mut visit: impl FnMut(&mut File, usize, &[u8]) -> Result<bool>,
     ) -> Result<()> {
+        let damaged = |g: usize, e: &Error| {
+            let text = reason(e);
+            writeln!(io::stderr(), "{cmd}: the inodes of group {g}: {text}")
+        };
         let bytes = self.inode_bytes();
         for g in 0..self.count {
             let group = self.group(f, g)?;
@@ -537,17 +575,31 @@ impl Disk {
             if used == 0 {
                 continue;
             }
-            let table = self.inode_offset(f, g * self.ipg + 1)? / self.size;
+            let table = match self.inode_offset(f, g * self.ipg + 1) {
+                Ok(at) => at / self.size,
+                Err(e) => {
+                    damaged(g, &e)?;
+                    continue;
+                }
+            };
             for i in 0..(used * bytes).div_ceil(self.size) {
-                let block = self.block(f, table + i)?;
+                let block = match self.block(f, table + i) {
+                    Ok(block) => block,
+                    Err(e) => {
+                        damaged(g, &e)?;
+                        break;
+                    }
+                };
                 for (k, inode) in block.chunks_exact(bytes).enumerate() {
                     let n = i * (self.size / bytes) + k;
                     if n >= used {
                         break;
                     }
-                    self.check_inode(g * self.ipg + n + 1, inode)?;
-                    if word(inode, 26) != 0 {
-                        visit(f, g * self.ipg + n + 1, inode)?;
+                    let n = g * self.ipg + n + 1;
+                    if let Err(e) = self.check_inode(n, inode) {
+                        writeln!(io::stderr(), "{cmd}: inode <{n}>: {}", reason(&e))?;
+                    } else if word(inode, 26) != 0 && !visit(f, n, inode)? {
+                        return Ok(());
                     }
                 }
             }
@@ -564,11 +616,15 @@ pub(super) struct Attribute {
     pub size: usize,
 }
 /// Read the entries that begin at `at`, with values that are counted from
-/// `base`. Nothing when they do not fit.
-fn attributes(data: &[u8], mut at: usize, base: usize) -> Option<Vec<Attribute>> {
+/// `base`, and refuse those that do not fit.
+fn attributes(
+    data: &[u8],
+    mut at: usize,
+    base: usize,
+) -> std::result::Result<Vec<Attribute>, Fault> {
     let mut found = Vec::new();
-    while long(data.get(at..at + 4)?, 0) != 0 {
-        let entry = data.get(at..at + 16)?;
+    while long(data.get(at..at + 4).ok_or(NAME_LENGTH)?, 0) != 0 {
+        let entry = data.get(at..at + 16).ok_or(NAME_LENGTH)?;
         let (name, size) = (entry[0] as usize, long(entry, 8));
         let prefix = match entry[1] {
             1 => "user.",
@@ -581,12 +637,15 @@ fn attributes(data: &[u8], mut at: usize, base: usize) -> Option<Vec<Attribute>>
             _ => "",
         };
         let mut full = prefix.as_bytes().to_vec();
-        full.extend_from_slice(data.get(at + 16..at + 16 + name)?);
+        full.extend_from_slice(data.get(at + 16..at + 16 + name).ok_or(NAME_LENGTH)?);
         let start = base + word(entry, 2);
         let value = if long(entry, 4) != 0 || size == 0 {
             Vec::new()
         } else {
-            data.get(start..start.checked_add(size)?)?.to_vec()
+            if size > data.len() {
+                return Err(VALUE_LENGTH);
+            }
+            data.get(start..start + size).ok_or(VALUE_OFFSET)?.to_vec()
         };
         found.push(Attribute {
             name: full,
@@ -595,26 +654,29 @@ fn attributes(data: &[u8], mut at: usize, base: usize) -> Option<Vec<Attribute>>
         });
         at += (16 + name).next_multiple_of(4);
     }
-    Some(found)
+    Ok(found)
 }
 impl Disk {
-    /// The attributes that lie behind the fields of a large inode.
+    /// The attributes that lie behind the fields of a large inode, when it has
+    /// any.
     fn inner_attributes(&self, inode: &[u8]) -> Result<Vec<Attribute>> {
         let at = 128 + extra(inode)?;
         if inode.len() == 128 || at + 8 > inode.len() || long(inode, at) != ATTRIBUTES {
             return Ok(Vec::new());
         }
-        Ok(attributes(inode, at + 4, at + 4).unwrap_or_default())
+        Ok(attributes(inode, at + 4, at + 4)?)
     }
-    /// All attributes of an inode, or none where the block that holds some of
-    /// them is damaged.
+    /// All attributes of an inode, or none where the inode or the block that
+    /// holds some of them is damaged.
     pub(super) fn attributes(&self, f: &mut File, inode: &[u8]) -> Result<Vec<Attribute>> {
-        let mut found = self.inner_attributes(inode)?;
+        let none = Ok(Vec::new());
+        let Ok(mut found) = self.inner_attributes(inode) else {
+            return none;
+        };
         let at = attribute_block(inode);
         if at == 0 {
             return Ok(found);
         }
-        let none = Ok(Vec::new());
         let Ok(block) = self.block(f, at) else {
             return none;
         };
@@ -631,4 +693,89 @@ impl Disk {
         found.extend(attributes(&block, 32, 0).unwrap_or_default());
         Ok(found)
     }
+}
+
+#[test]
+fn damaged_extents_are_refused() {
+    let (mut f, _, _) = crate::check::tests::volume("extents");
+    let disk = Disk::load(&mut f).unwrap();
+    let header = |count, room, depth| {
+        let mut b = vec![0; 12];
+        for (at, value) in [(0, 0xf30a), (2, count), (4, room), (6, depth)] {
+            put(&mut b, at, value);
+        }
+        b
+    };
+    let mut size = |leaves: [usize; 2], second: usize, count: usize| {
+        let mut inode = vec![0; 128];
+        put(&mut inode, 0, 0o100644);
+        put32(&mut inode, 4, 8 * 1024);
+        put32(&mut inode, 32, EXTENTS);
+        let mut root = header(2, 4, 1);
+        for (i, (leaf, first)) in leaves.into_iter().zip([0, second]).enumerate() {
+            root.resize(24 + 12 * i, 0);
+            put32(&mut root, 12 + 12 * i, first);
+            put32(&mut root, 16 + 12 * i, leaf);
+            let mut node = header(1, 84, 0);
+            node.resize(24, 0);
+            put32(&mut node, 12, first);
+            put(&mut node, 16, count);
+            put32(&mut node, 20, 3500 + 100 * i);
+            write(&mut f, leaf * 1024, &node).unwrap();
+        }
+        inode[40..40 + root.len()].copy_from_slice(&root);
+        let mut size = 0;
+        disk.contents(&mut f, 12, &inode, |_, n| {
+            size += n;
+            Ok(())
+        })
+        .map(|_| size)
+        .ok()
+    };
+    assert_eq!(size([3400, 3401], 4, 4), Some(8192));
+    // The first leaf goes on into the second.
+    assert_eq!(size([3400, 3401], 4, 5), None);
+    // Both entries lead to one leaf.
+    assert_eq!(size([3400, 3400], 4, 4), None);
+}
+#[test]
+fn a_file_is_no_larger_than_its_image() {
+    let (mut f, node, _) = crate::check::tests::volume("held");
+    let mut disk = Disk::load(&mut f).unwrap();
+    let inode = read(&mut f, node, 128).unwrap();
+    let mut whole = |disk: &Disk| disk.contents(&mut f, 12, &inode, |_, _| Ok(())).is_ok();
+    assert!(whole(&disk));
+    disk.held = 1;
+    assert!(!whole(&disk));
+}
+#[test]
+fn an_inline_file_with_damaged_attributes_is_refused() {
+    let (mut f, _, _) = crate::check::tests::volume("inline");
+    let disk = Disk::load(&mut f).unwrap();
+    let mut inode = vec![b's'; 256];
+    put(&mut inode, 0, 0o100644);
+    put32(&mut inode, 4, 101);
+    put32(&mut inode, 32, INLINE);
+    put(&mut inode, 128, 32);
+    put32(&mut inode, 160, ATTRIBUTES);
+    inode[164..204].fill(0);
+    inode[164..166].copy_from_slice(&[4, 7]);
+    put(&mut inode, 166, 40);
+    put32(&mut inode, 172, 41);
+    inode[180..184].copy_from_slice(b"data");
+    assert_eq!(disk.inline(&inode).unwrap(), [b's'; 101]);
+    for (at, byte) in [(164, 255), (167, 1), (173, 1), (180, b'x'), (163, 0)] {
+        let mut inode = inode.clone();
+        inode[at] = byte;
+        assert!(disk.inline(&inode).is_err(), "{at}");
+    }
+}
+#[test]
+fn a_bitmap_without_a_place_is_refused() {
+    let (mut f, _, _) = crate::check::tests::volume("bitmap");
+    let disk = Disk::load(&mut f).unwrap();
+    let mut group = disk.group(&mut f, 0).unwrap();
+    assert!(disk.block_map(&mut f, 0, &group).is_ok());
+    group.block_map = 0;
+    assert!(disk.block_map(&mut f, 0, &group).is_err());
 }

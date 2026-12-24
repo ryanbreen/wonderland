@@ -57,7 +57,8 @@ changed, the copy does not keep its set-user-ID and set-group-ID bits.
 .B rdump SOURCE... DIRECTORY
 Copy files, links, and directories with all they hold into a directory that
 exists. The copies keep their modes, owners, and times, without the
-set-user-ID, set-group-ID, and sticky bits. Devices, pipes, and sockets are left
+set-user-ID, set-group-ID, and sticky bits. A copy replaces an older file of
+its name, and other names of that file keep what it held. Devices, pipes, and sockets are left
 out. A SOURCE that ends in a slash copies what it holds.
 .TP
 .B stats [\-h]
@@ -84,6 +85,8 @@ Set uid, gid, links_count, or generation.
 With \-l in place of the operands, both list their fields.
 A value that does not fit its field is refused.
 These edits bypass consistency checks. Keep an independent backup.
+An inode cannot be changed when its group's descriptor is damaged, so that the
+table of inodes would lie outside the group, or over its other metadata.
 .PP
 Only classic ext2 can be edited. On an image with a journal, extents,
 checksums, or any other feature of ext3 or ext4, every edit is refused, and the
@@ -127,19 +130,32 @@ writes what it can.
 .PP
 rdump runs with the rights of its user over names that the image chose.
 It refuses a name that holds a slash, a link that is already where a file should
-go, and a directory that leads back to itself. The original follows such a
-link. DIRECTORY itself keeps its mode and times.
+go, a directory that the same SOURCE led to before, a second file of the same
+name, and a link target longer than a block. The original follows such a
+link, and writes into an older file, which changes it under all its names. Its
+copies of links do not keep their owners and times. DIRECTORY itself
+keeps its mode and times.
 .PP
 A small file that is stored inside its inode has its own length in cat, dump, and
 rdump. The original fills it with zeros up to 60 bytes. The copy of a
 file from before 1970 keeps its time.
 .PP
+When the attribute with the rest of a file inside its inode is missing, that is
+an error, where the original leaves the rest out. stat shows no attributes when
+they are damaged, as the original does. Extents that overlap, a block of
+pointers that is used twice, and a file with more data than the image has room
+for are errors.
+.PP
 icheck also finds inodes that hold a time of removal while they are in
-use, and icheck and ncheck name the inode that is damaged. \-c does not open an
+use. icheck and ncheck name the inodes and groups that are damaged, and go on
+behind them, where the original can stop without an answer. A bitmap or a table
+of inodes that lies outside its group is an error, unless the file
+system has flex_bg. The original takes a group with such a bitmap for empty, and
+reads inodes from such a table. \-c does not open an
 image whose superblock is corrupt. The original does.
 .PP
-On a terminal, ls, ncheck, and pwd spell out control
-characters in names.
+On a terminal, control characters in names, link targets, and labels are spelled
+out, also in error messages.
 .PP
 The other fields that the original can set are refused, and so are the
 options \-s, \-i, \-d, and \-D. bmap does not change a mapping, and has no \-a. An undo file holds at most one block of keys: 63 changed

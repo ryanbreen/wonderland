@@ -18,7 +18,13 @@ asks for what can be read all the same.
 Where the filesystem has metadata checksums, they are checked. A superblock
 with a wrong one is still shown, with an error and an exit status other than
 0. A group whose bitmap is damaged shows no
-free ranges, and is an error too.
+free ranges, and is an error too. So is one whose bitmap lies at block 0, or
+outside the group in a filesystem without flex_bg. The original shows all
+of such a group as free.
+.PP
+When inode 1 is damaged, \-b reports it, and the exit status is 1. The original
+can show nothing, with status 0. On a terminal, control
+characters in labels and other text of the image are spelled out.
 .SH LIMITS
 The options \-i (read an image that e2image wrote), \-m (watch multiple mount
 protection), and \-o (read a backup of the superblock) are missing and refused.

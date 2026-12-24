@@ -170,7 +170,7 @@ impl Disk {
             writeln!(out)?;
             let first = g * self.ipg + 1;
             let blocks = self.free(f, g, &d);
-            let inodes = self.inode_map(f, &d).map(|map| {
+            let inodes = self.inode_map(f, g, &d).map(|map| {
                 extent_ranges(&map, self.ipg)
                     .map(|(a, b)| (first + a, first + b))
                     .collect()
@@ -267,7 +267,7 @@ impl Disk {
         writeln!(out,"Min. free extent: {} KB \nMax. free extent: {} KB\nAvg. free extent: {} KB\nNum. free extent: {extents}\n",min*scale,max*scale,sum/extents*scale)?;
         writeln!(out,"HISTOGRAM OF FREE EXTENT SIZES:\nExtent Size Range :  Free extents   Free Blocks  Percent")?;
         for (k, (n, blocks)) in hist {
-            let unit = ["K", "M", "G", "T", "P"][k as usize / 10];
+            let unit = ["K", "M", "G", "T", "P", "E"][k as usize / 10];
             writeln!(
                 out,
                 "{:5}{unit}...{:5}{unit}-  :{n:14}{blocks:14}{:8.2}%",

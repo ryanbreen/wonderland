@@ -44,8 +44,9 @@ const DESCRIPTOR: Fault = Fault("Block group descriptor size incorrect", 145);
 pub(super) const SUM: Fault = Fault("Superblock checksum does not match superblock", 152);
 const SUM_TYPE: Fault = Fault("Unknown checksum algorithm", 153);
 const INODE: Fault = Fault("Inode checksum does not match inode", 1);
+const JOURNAL_ONLY: Fault = Fault("Operation not supported on an external journal", 1);
 const NO_TABLE: Fault = Fault("A block group is missing an inode table", 1);
-const BAD_TABLE: Fault = Fault("Corrupt group descriptor: bad block for inode table", 1);
+pub(super) const BAD_TABLE: Fault = Fault("Corrupt group descriptor: bad block for inode table", 1);
 /// A block bitmap that cannot be read, and one that is damaged.
 const BLOCKS: [Fault; 2] = [
     Fault("Can't read a block bitmap", 30),
@@ -162,6 +163,7 @@ impl Disk {
             crc32c(u32::MAX, &sb[104..120])
         };
         let mut disk = Self {
+            held: 0,
             size: 1024,
             blocks: long(&sb, 4),
             first: long(&sb, 20),
@@ -177,6 +179,7 @@ impl Disk {
             sb,
         };
         disk.measure(journal)?;
+        disk.held = held(f, disk.size, disk.blocks)?;
         Ok(disk)
     }
     /// Work out the size of everything, and refuse what cannot be true.
@@ -370,7 +373,7 @@ impl Disk {
     pub(super) fn block_map(&self, f: &mut File, g: usize, group: &Group) -> Result<Vec<u8>> {
         if !group.says(BLOCKS_UNUSED) {
             let bytes = self.per / self.ratio / 8;
-            return self.map_at(f, group.block_map, bytes, group.block_map_sum, BLOCKS);
+            return self.map_at(f, (g, group.block_map), bytes, group.block_map_sum, BLOCKS);
         }
         // Only what the group needs for itself is in use.
         let mut map = vec![0; self.size];
@@ -387,30 +390,44 @@ impl Disk {
             (group.inode_map, 1),
             (group.table, self.table),
         ] {
-            for block in first.max(span.start)..first.saturating_add(count).min(span.end) {
-                mark(&mut map, (block - span.start) / self.ratio);
+            let used = first.max(span.start)..first.saturating_add(count).min(span.end);
+            if !used.is_empty() {
+                let last = (used.end - 1 - span.start) / self.ratio;
+                for cluster in (used.start - span.start) / self.ratio..=last {
+                    mark(&mut map, cluster);
+                }
             }
         }
         Ok(map)
     }
-    pub(super) fn inode_map(&self, f: &mut File, group: &Group) -> Result<Vec<u8>> {
+    pub(super) fn inode_map(&self, f: &mut File, g: usize, group: &Group) -> Result<Vec<u8>> {
         if group.says(INODES_UNUSED) {
             return Ok(vec![0; self.size]);
         }
         let bytes = self.ipg / 8;
-        self.map_at(f, group.inode_map, bytes, group.inode_map_sum, INODES)
+        self.map_at(f, (g, group.inode_map), bytes, group.inode_map_sum, INODES)
+    }
+    /// Whether what a group keeps in these blocks can lie there: in the group
+    /// itself, unless groups share the room for it.
+    fn places(&self, g: usize, first: usize, count: usize) -> bool {
+        let room = if self.incompat() & FLEX != 0 {
+            self.first..self.blocks
+        } else {
+            self.span(g)
+        };
+        first != 0 && first >= room.start && first.saturating_add(count) <= room.end
     }
     fn map_at(
         &self,
         f: &mut File,
-        block: usize,
+        (g, block): (usize, usize),
         bytes: usize,
         sum: usize,
         [unread, wrong]: [Fault; 2],
     ) -> Result<Vec<u8>> {
-        // Block 0 stands for a bitmap that was never placed.
-        if block == 0 {
-            return Ok(vec![0; self.size]);
+        // The original takes every bit for free where there is no bitmap.
+        if !self.places(g, block, 1) {
+            return Err(unread.into());
         }
         let map = self.block(f, block).map_err(|_| Error::from(unread))?;
         let mask = if self.desc >= 64 { u32::MAX } else { 0xffff };
@@ -429,14 +446,18 @@ impl Disk {
         read(f, n * self.size, self.size)
     }
     pub(super) fn inode_offset(&self, f: &mut File, n: usize) -> Result<usize> {
+        if self.count == 0 {
+            return Err(JOURNAL_ONLY.into());
+        }
         if n == 0 || n > long(&self.sb, 0) {
             return Err(Fault("Illegal inode number", 1).into());
         }
-        let table = self.group(f, (n - 1) / self.ipg)?.table;
+        let g = (n - 1) / self.ipg;
+        let table = self.group(f, g)?.table;
         if table == 0 {
             return Err(NO_TABLE.into());
         }
-        if table < self.first || table.saturating_add(self.table) > self.blocks {
+        if !self.places(g, table, self.table) {
             return Err(BAD_TABLE.into());
         }
         Ok(table * self.size + (n - 1) % self.ipg * self.inode_bytes())
@@ -474,6 +495,14 @@ impl Disk {
             Err(INODE.into())
         }
     }
+}
+/// How many blocks a file or a device really has, whatever its superblock says,
+/// or what that says where the system does not tell.
+pub(super) fn held(f: &File, size: usize, blocks: usize) -> Result<usize> {
+    Ok(match bu_probe::size(f)? as usize {
+        0 => blocks,
+        bytes => bytes.div_ceil(size),
+    })
 }
 /// The checksum that a superblock should carry.
 pub(super) fn superblock_sum(sb: &[u8]) -> usize {

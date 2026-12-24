@@ -12,6 +12,8 @@ blocks they cover, and their share of free space.
 two at least as large as the filesystem block in KiB. Use \-h for usage.
 .PP
 Where the filesystem has checksums over its bitmaps, a wrong one is an error.
+A bitmap at block 0, or outside its group in a filesystem without flex_bg, is
+an error too. The original takes all of such a group for free.
 With bigalloc, whose bitmaps count clusters of blocks, the runs are
 measured in full. The original finds none there.
 .SH SEE ALSO

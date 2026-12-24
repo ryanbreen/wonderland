@@ -109,10 +109,10 @@ fn list(names: &[String]) -> String {
 fn row(out: &mut impl Write, label: &str, value: impl std::fmt::Display) -> Result<()> {
     writeln!(out, "{label:<26}{value}")
 }
-/// A row whose value comes from the image as it is.
+/// A row whose value comes from the image.
 fn text(out: &mut impl Write, label: &str, value: &[u8]) -> Result<()> {
     write!(out, "{label:<26}")?;
-    out.write_all(field(value))?;
+    out.write_all(&displayed(field(value)))?;
     writeln!(out)
 }
 /// Kilobytes, in the first unit that leaves fewer than four digits and a bit.
@@ -588,7 +588,7 @@ impl Disk {
         writeln!(out, "    mmp_update_time: {time}")?;
         for (label, bytes) in [("node", &b[16..80]), ("device", &b[80..112])] {
             write!(out, "    mmp_{label}_name: ")?;
-            out.write_all(field(bytes))?;
+            out.write_all(&displayed(field(bytes)))?;
             writeln!(out)?;
         }
         Ok(())

@@ -309,6 +309,34 @@
       }
     },
     {
+      "id": "ext4-owner",
+      "argv": [
+        "-R",
+        "icheck 45",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-damaged",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "ext4-scan",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "source": "manual",
+      "fixture": "ext4-damaged",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
       "id": "ext4-unchecked",
       "argv": [
         "-n",

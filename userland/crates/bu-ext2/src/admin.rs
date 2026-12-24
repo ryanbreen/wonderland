@@ -6,10 +6,12 @@ use super::*;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_time::{Timestamp, Zone};
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
-    fs, io,
+    fs,
+    io::{self, IsTerminal},
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::Path,
     process::ExitCode,
@@ -252,7 +254,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 put32(&mut disk.sb, 48, now()?);
                 disk.commit(&mut f, &before)?;
             } else if name == "e2label" {
-                out.write_all(field(&disk.sb[120..136]))?;
+                out.write_all(&displayed(field(&disk.sb[120..136])))?;
                 writeln!(out)?;
             }
             if has("l") {
@@ -274,11 +276,30 @@ fn describe(
     path: &OsStr,
     [blocks, short, compact, hex]: [bool; 4],
 ) -> Result<()> {
-    if blocks {
-        for block in disk.bad_blocks(f)? {
-            writeln!(out, "{block}")?;
+    let listed = |out: &mut dyn Write, runs: &[files::Run], between: &str| {
+        let blocks = runs.iter().flat_map(|run| run.block..run.block + run.count);
+        for (i, block) in blocks.enumerate() {
+            write!(out, "{}{block}", if i == 0 { "" } else { between })?;
         }
-        return Ok(());
+        writeln!(out)
+    };
+    let failed = |out: &mut dyn Write, e| {
+        out.flush()?;
+        writeln!(io::stderr(), "ext2fs_read_bb_inode: {} ", reason(&e))
+    };
+    if blocks {
+        return match disk.bad_blocks(f) {
+            Ok(runs) if runs.is_empty() => Ok(()),
+            Ok(runs) => listed(out, &runs, "\n"),
+            Err(e) => {
+                failed(out, e)?;
+                // That a journal has no bad blocks to show is no damage.
+                if disk.incompat() & JOURNAL_DEVICE != 0 {
+                    return Ok(());
+                }
+                Err(reported(Vec::new(), 1))
+            }
+        };
     }
     if compact {
         writeln!(out)?;
@@ -290,15 +311,12 @@ fn describe(
             return Ok(());
         }
         match disk.bad_blocks(f) {
-            Ok(list) if list.is_empty() => writeln!(out)?,
-            Ok(list) => {
-                let list: Vec<_> = list.iter().map(usize::to_string).collect();
-                writeln!(out, "Bad blocks: {}", list.join(", "))?;
+            Ok(runs) if runs.is_empty() => writeln!(out)?,
+            Ok(runs) => {
+                write!(out, "Bad blocks: ")?;
+                listed(out, &runs, ", ")?;
             }
-            Err(e) => {
-                out.flush()?;
-                writeln!(io::stderr(), "ext2fs_read_bb_inode: {} ", reason(&e))?;
-            }
+            Err(e) => failed(out, e)?,
         }
         if short {
             return Ok(());
@@ -341,6 +359,31 @@ fn lost_found() -> Result<()> {
 }
 fn field(data: &[u8]) -> &[u8] {
     data.split(|&v| v == 0).next().unwrap_or_default()
+}
+/// Text from the image with its control characters spelled out, so that whoever
+/// made the image does not control the terminal that shows it.
+fn spelled(text: &[u8]) -> String {
+    let mut shown = String::new();
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c.is_control() {
+                shown += &crate::visible(c.encode_utf8(&mut [0; 4]).as_bytes());
+            } else {
+                shown.push(c);
+            }
+        }
+        shown += &crate::visible(chunk.invalid());
+    }
+    shown
+}
+/// The same for standard output, and the bytes as they are where that is not a
+/// terminal.
+fn displayed(text: &[u8]) -> Cow<'_, [u8]> {
+    if io::stdout().is_terminal() {
+        spelled(text).into_bytes().into()
+    } else {
+        text.into()
+    }
 }
 fn store(dest: &mut [u8], data: &[u8]) {
     dest.fill(0);
@@ -505,6 +548,8 @@ struct Disk {
     sb: Vec<u8>,
     size: usize,
     blocks: usize,
+    /// How many blocks the image has room for, whatever `blocks` claims.
+    held: usize,
     first: usize,
     per: usize,
     ipg: usize,
@@ -579,6 +624,7 @@ impl Disk {
             sb,
             size,
             blocks,
+            held: layout::held(f, size, blocks)?,
             first,
             per,
             ipg,

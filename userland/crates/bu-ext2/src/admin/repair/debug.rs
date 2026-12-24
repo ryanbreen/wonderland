@@ -3,10 +3,9 @@
 use super::super::files::*;
 use super::super::layout::*;
 use super::*;
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::io::{BufRead, IsTerminal};
-use std::os::unix::fs::{fchown, symlink, PermissionsExt};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::BufRead;
+use std::os::unix::fs::{fchown, lchown, symlink, PermissionsExt};
 use std::time::Duration;
 
 /// Requests by name, with the operands each one takes and what it does.
@@ -132,16 +131,13 @@ fn natural(s: &[u8]) -> Option<u64> {
     }
     s.parse().ok()
 }
+/// A name in a message, which goes to standard error. A terminal gets its
+/// control characters spelled out, because the image may have chosen it.
 fn show(s: &[u8]) -> String {
-    String::from_utf8_lossy(s).into_owned()
-}
-/// A name from the image. A terminal gets its control characters spelled out,
-/// so that whoever made the image does not control the terminal.
-fn displayed(name: &[u8]) -> Cow<'_, [u8]> {
-    if io::stdout().is_terminal() {
-        crate::visible(name).into_bytes().into()
+    if io::stderr().is_terminal() {
+        spelled(s)
     } else {
-        name.into()
+        String::from_utf8_lossy(s).into_owned()
     }
 }
 fn refuse<T>(message: impl Into<String>) -> Result<T> {
@@ -225,6 +221,9 @@ fn moment(seconds: i64) -> Result<SystemTime> {
         UNIX_EPOCH.checked_add(span)
     };
     moment.ok_or_else(bad)
+}
+fn again(dest: &[u8]) -> String {
+    format!("{} is a directory that was copied before", show(dest))
 }
 /// What a path or a name leads to, when it leads to nothing.
 fn named(s: &[u8], e: &Error) -> Error {
@@ -564,20 +563,19 @@ fn complain(cmd: &str, e: &Error) -> Result<()> {
         writeln!(io::stderr(), "{cmd}: {text}")
     }
 }
-/// Copy the contents of an inode to a file.
+/// Copy the contents of an inode to the file that `open` gives.
 fn copy_out(
     d: &Disk,
     f: &mut File,
     (n, inode): (usize, &[u8]),
     dest: &[u8],
-    mode: u32,
+    open: impl FnOnce(&File) -> Result<File>,
 ) -> Result<File> {
     let to = show(dest);
     // Read it all once, so that a damaged file costs no older copy.
     d.contents(f, n, inode, |_, _| Ok(()))
         .map_err(|e| during(&e, "reading ext2 file"))?;
-    let mut file = destination(f, OsStr::from_bytes(dest), mode)
-        .map_err(|e| during(&e, &format!("opening {to} for dump_inode")))?;
+    let mut file = open(f).map_err(|e| during(&e, &format!("opening {to} for dump_inode")))?;
     let mut copy = || -> Result<()> {
         file.set_len(0)?;
         let mut at = 0;
@@ -593,17 +591,30 @@ fn copy_out(
     copy().map_err(|e| during(&e, &format!("writing {to}")))?;
     Ok(file)
 }
+fn not_kept(what: &str, dest: &[u8], e: &Error) -> Result<()> {
+    writeln!(
+        io::stderr(),
+        "dump_file: {} while changing {what} of {}",
+        bu_diag::file_error(e),
+        show(dest)
+    )
+}
+/// Give a copied link the owner and the times of its inode.
+fn keep_link(path: &OsStr, b: &[u8]) -> Result<()> {
+    if let Err(e) = lchown(path, Some(uid(b) as u32), Some(gid(b) as u32)) {
+        not_kept("ownership", path.as_bytes(), &e)?;
+    }
+    let accessed = (seconds(b, 8, 140)?, 0);
+    let modified = (seconds(b, 16, 136)?, 0);
+    if let Err(e) = bu_sys::set_file_times(Path::new(path), accessed, modified, true) {
+        not_kept("times", path.as_bytes(), &e)?;
+    }
+    Ok(())
+}
 /// Give a copy the owner, the times, and the mode of its inode, as far as the
 /// bits of `mask` go.
 fn keep(file: &File, b: &[u8], mask: u32, dest: &[u8]) -> Result<()> {
-    let failed = |what: &str, e: &Error| {
-        writeln!(
-            io::stderr(),
-            "dump_file: {} while changing {what} of {}",
-            bu_diag::file_error(e),
-            show(dest)
-        )
-    };
+    let failed = |what: &str, e: &Error| not_kept(what, dest, e);
     let mut mode = mode(b) as u32 & mask;
     if let Err(e) = fchown(file, Some(uid(b) as u32), Some(gid(b) as u32)) {
         failed("ownership", &e)?;
@@ -652,7 +663,7 @@ pub(super) fn open(
         let group = disk.group(f, g)?;
         if let Err(e) = disk
             .block_map(f, g, &group)
-            .and_then(|_| disk.inode_map(f, &group))
+            .and_then(|_| disk.inode_map(f, g, &group))
         {
             let mut line = path.as_bytes().to_vec();
             let text = format!(": {} while reading allocation bitmaps\n", reason(&e));
@@ -663,6 +674,15 @@ pub(super) fn open(
     Ok(disk)
 }
 
+/// What a request to copy a tree made so far.
+#[derive(Default)]
+struct Copied {
+    /// The directories of the image that a source led to. A sound image has
+    /// one way to each, so that a second one could go on for ever.
+    directories: BTreeSet<usize>,
+    /// The files that hold a copy, by device and inode.
+    files: BTreeSet<(u64, u64)>,
+}
 struct Session {
     cwd: usize,
     writable: bool,
@@ -796,7 +816,9 @@ impl Session {
         };
         let n = d.resolve(f, self.cwd, path)?;
         let b = d.load_inode(f, n)?;
-        let file = copy_out(d, f, (n, &b), dest, 0o666)?;
+        let file = copy_out(d, f, (n, &b), dest, |f| {
+            destination(f, OsStr::from_bytes(dest), 0o666)
+        })?;
         if set.contains('p') {
             keep(&file, &b, 0o7777, dest)?;
         }
@@ -815,96 +837,151 @@ impl Session {
         if !meta.is_dir() {
             return refuse(format!("{} is not a directory", show(dest)));
         }
+        let mut copied = Copied::default();
         for source in sources {
+            copied.directories.clear();
             let name = source.rsplit(|&c| c == b'/').next().unwrap_or_default();
-            let copied = d.resolve(f, self.cwd, source).and_then(|n| {
+            let done = d.resolve(f, self.cwd, source).and_then(|n| {
                 if name.is_empty() || matches!(name, b"." | b"..") {
-                    self.tree(d, f, n, dest, &mut Vec::new())
+                    self.tree(d, f, n, dest, &mut copied)
                 } else {
-                    self.branch(d, f, n, &[dest, name].join(&b'/'), &mut Vec::new())
+                    self.branch(d, f, n, dest, name, &mut copied)
                 }
             });
-            if let Err(e) = copied {
+            if let Err(e) = done {
                 complain("rdump", &e)?;
             }
         }
         Ok(())
     }
-    /// Copy one inode to a path that nothing uses yet, except for a file, which
-    /// is written over. Devices, sockets, and pipes are left out.
+    /// Copy one inode into the directory `into`, under a name that nothing uses
+    /// yet, except for a file, which a new one replaces. Devices, sockets, and
+    /// pipes are left out.
     fn branch(
         &self,
         d: &Disk,
         f: &mut File,
         n: usize,
-        dest: &[u8],
-        above: &mut Vec<usize>,
+        into: &[u8],
+        name: &[u8],
+        copied: &mut Copied,
     ) -> Result<()> {
         let b = d.load_inode(f, n)?;
+        let dest = &[into, name].join(&b'/')[..];
         let path = OsStr::from_bytes(dest);
         match mode(&b) >> 12 {
             4 => {
+                if copied.directories.contains(&n) {
+                    return refuse(again(dest));
+                }
                 fs::DirBuilder::new()
                     .mode(0o700)
                     .create(path)
                     .map_err(|e| during(&e, &format!("making directory {}", show(dest))))?;
-                self.tree(d, f, n, dest, above)?;
+                self.tree(d, f, n, dest, copied)?;
                 keep(&File::open(path)?, &b, 0o777, dest)
             }
             8 => {
-                // The image chose the name, and could have made this link too.
-                if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink()) {
-                    return refuse(format!("{} is a symbolic link", show(dest)));
-                }
-                let file = copy_out(d, f, (n, &b), dest, 0o600)?;
-                keep(&file, &b, 0o777, dest)
+                let older = match fs::symlink_metadata(path) {
+                    // The image chose the name, and could have made this link
+                    // too.
+                    Ok(meta) if meta.is_symlink() => {
+                        return refuse(format!("{} is a symbolic link", show(dest)))
+                    }
+                    Ok(meta) if copied.files.contains(&(meta.dev(), meta.ino())) => {
+                        return refuse(format!("{} holds another copy already", show(dest)))
+                    }
+                    found => found.is_ok(),
+                };
+                // An older file may have other names, which keep what it holds.
+                let part = if older {
+                    let name = format!(".rdump-{}", std::process::id());
+                    Path::new(OsStr::from_bytes(into)).join(name)
+                } else {
+                    path.into()
+                };
+                let mut made = false;
+                let done = copy_out(d, f, (n, &b), dest, |f| {
+                    if older {
+                        destination(f, path, 0o600)?;
+                    }
+                    let file = OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&part)?;
+                    made = older;
+                    Ok(file)
+                })
+                .and_then(|file| {
+                    keep(&file, &b, 0o777, dest)?;
+                    if older {
+                        fs::rename(&part, path)
+                            .map_err(|e| during(&e, &format!("replacing {}", show(dest))))?;
+                    }
+                    file.metadata()
+                });
+                match done {
+                    Ok(meta) => copied.files.insert((meta.dev(), meta.ino())),
+                    Err(e) => {
+                        if made {
+                            let _ = fs::remove_file(part);
+                        }
+                        return Err(e);
+                    }
+                };
+                Ok(())
             }
             10 => {
+                let failed = |e| during(&e, &format!("reading the link of inode {n}"));
+                // The kernel's ext4 documentation has a block hold a target.
+                if length(&b) > d.size {
+                    return Err(failed(bad()));
+                }
                 let mut target = Vec::new();
                 d.contents(f, n, &b, |data, _| {
-                    target.extend_from_slice(data.unwrap_or_default());
+                    target.extend_from_slice(data.ok_or_else(bad)?);
                     Ok(())
                 })
-                .map_err(|e| during(&e, &format!("reading the link of inode {n}")))?;
+                .map_err(failed)?;
                 symlink(OsStr::from_bytes(&target), path).map_err(|e| {
                     let what = format!("creating symlink {} -> {}", show(&target), show(dest));
                     during(&e, &what)
-                })
+                })?;
+                keep_link(path, &b)
             }
             _ => Ok(()),
         }
     }
     /// Copy what a directory holds. A failure is reported, and the rest goes
-    /// on. `above` holds the directories on the way here.
+    /// on.
     fn tree(
         &self,
         d: &Disk,
         f: &mut File,
         n: usize,
         dest: &[u8],
-        above: &mut Vec<usize>,
+        copied: &mut Copied,
     ) -> Result<()> {
-        if above.contains(&n) {
-            return refuse(format!("{} leads back to itself", show(dest)));
+        if !copied.directories.insert(n) {
+            return refuse(again(dest));
         }
         let entries = d
             .entries(f, n, false)
             .map_err(|e| during(&e, &format!("dumping {}", show(dest))))?;
-        above.push(n);
         for e in entries {
             if e.inode == 0 || matches!(e.name.as_slice(), b"." | b"..") {
                 continue;
             }
-            let copied = if e.name.is_empty() || e.name.iter().any(|c| matches!(c, 0 | b'/')) {
+            let done = if e.name.is_empty() || e.name.iter().any(|c| matches!(c, 0 | b'/')) {
                 refuse(format!("{} is not the name of a file", show(&e.name)))
             } else {
-                self.branch(d, f, e.inode, &[dest, &e.name].join(&b'/'), above)
+                self.branch(d, f, e.inode, dest, &e.name, copied)
             };
-            if let Err(e) = copied {
+            if let Err(e) = done {
                 complain("rdump", &e)?;
             }
         }
-        above.pop();
         Ok(())
     }
     fn names(&self, d: &Disk, f: &mut File, rest: &[&[u8]], out: &mut impl Write) -> Result<()> {
@@ -929,16 +1006,14 @@ impl Session {
             wanted.push(n as usize);
         }
         writeln!(out, "Inode\tPathname")?;
-        let scan = d.each(f, |f, dir, b| {
+        let scan = d.each(f, "ncheck", |f, dir, b| {
             if !is_directory(b) {
-                return Ok(());
+                return Ok(true);
             }
-            let entries = match d.entries(f, dir, false) {
-                Ok(entries) => entries,
-                Err(e) => {
-                    return writeln!(io::stderr(), "ncheck: directory <{dir}>: {}", reason(&e))
-                }
-            };
+            let mut entries = Vec::new();
+            if let Err(e) = d.gather(f, dir, false, &mut entries) {
+                writeln!(io::stderr(), "ncheck: directory <{dir}>: {}", reason(&e))?;
+            }
             for e in entries {
                 if e.name == b"." || e.name == b".." {
                     continue;
@@ -948,16 +1023,24 @@ impl Session {
                     out.write_all(&displayed(&d.path(f, dir)?))?;
                     write!(out, "/")?;
                     out.write_all(&displayed(&e.name))?;
-                    if set.contains('c')
-                        && d.incompat() & FILETYPE != 0
-                        && kind(mode(&d.inode(f, e.inode)?)) != e.kind
-                    {
-                        write!(out, "  <--- BAD FILETYPE")?;
+                    let mut damaged = None;
+                    if set.contains('c') && d.incompat() & FILETYPE != 0 {
+                        match d.inode(f, e.inode) {
+                            Ok(b) if kind(mode(&b)) != e.kind => {
+                                write!(out, "  <--- BAD FILETYPE")?
+                            }
+                            Ok(_) => {}
+                            Err(e) => damaged = Some(e),
+                        }
                     }
                     writeln!(out)?;
+                    if let Some(wrong) = damaged {
+                        let text = reason(&wrong);
+                        writeln!(io::stderr(), "ncheck: inode <{}>: {text}", e.inode)?;
+                    }
                 }
             }
-            Ok(())
+            Ok(true)
         });
         scan.map_err(|e| scanning(e, "doing inode scan"))
     }
@@ -973,7 +1056,7 @@ impl Session {
             }
         }
         let mut owner: BTreeMap<u64, Option<usize>> = wanted.iter().map(|&n| (n, None)).collect();
-        d.each(f, |f, n, b| {
+        d.each(f, "icheck", |f, n, b| {
             let mut note = |block: usize, count: usize| {
                 for (_, slot) in owner.range_mut(block as u64..(block + count) as u64) {
                     slot.get_or_insert(n);
@@ -988,7 +1071,7 @@ impl Session {
             if let Err(e) = walked {
                 writeln!(io::stderr(), "icheck: inode <{n}>: {}", reason(&e))?;
             }
-            Ok(())
+            Ok(owner.values().any(Option::is_none))
         })
         .map_err(|e| scanning(e, "doing inode scan"))?;
         writeln!(out, "Block\tInode number")?;
@@ -1067,6 +1150,19 @@ impl Session {
         };
         let value = field_value(&name, text, u64::from(limit))?;
         let offset = d.inode_offset(f, n)?;
+        // A damaged descriptor may lead to other metadata of its group.
+        let g = (n - 1) / d.ipg;
+        let (group, copies) = (d.group(f, g)?, d.copies(g));
+        let table = group.table..group.table + d.table;
+        let ahead = copies.superblock.iter().len()
+            + copies.descriptors.map_or(0, |(_, count)| count)
+            + copies.reserved;
+        if table.start < d.base(g) + ahead
+            || table.contains(&group.block_map)
+            || table.contains(&group.inode_map)
+        {
+            return Err(BAD_TABLE.into());
+        }
         let (block, at) = (offset / d.size, offset % d.size);
         let mut data = d.block(f, block)?;
         if field == b"generation" {
@@ -1183,8 +1279,9 @@ impl Session {
             "testi" => {
                 let n = d.resolve(f, self.cwd, one()?)?;
                 self.mapped()?;
-                let group = d.group(f, (n - 1) / d.ipg)?;
-                let used = bit(&d.inode_map(f, &group)?, (n - 1) % d.ipg);
+                let g = (n - 1) / d.ipg;
+                let group = d.group(f, g)?;
+                let used = bit(&d.inode_map(f, g, &group)?, (n - 1) % d.ipg);
                 let state = if used { "marked" } else { "not" };
                 writeln!(out, "Inode {n} is {state} in use")?;
             }
@@ -1450,4 +1547,54 @@ fn a_copied_tree_stays_inside_its_destination() {
     copy(&mut f);
     assert!(!top.join("x").exists());
     fs::remove_dir_all(top).unwrap();
+}
+#[test]
+fn a_copied_tree_replaces_and_repeats_nothing_it_should_not() {
+    let (mut f, node, kind) = crate::check::tests::volume("names");
+    let top = std::env::temp_dir().join(format!("bu-ext2-names-{}", std::process::id()));
+    let dest = top.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let copy = |f: &mut File, sources: &[&[u8]]| {
+        let disk = Disk::load(f).unwrap();
+        let words = [sources, &[dest.as_os_str().as_bytes()]].concat();
+        reader().dump_tree(&disk, f, &words).unwrap();
+        fs::read_dir(&dest).unwrap().count()
+    };
+    // An older file has a second name elsewhere.
+    fs::write(top.join("other"), "older").unwrap();
+    fs::hard_link(top.join("other"), dest.join("file")).unwrap();
+    assert_eq!(copy(&mut f, &[b"file"]), 1);
+    assert_eq!(fs::read(dest.join("file")).unwrap(), [b'x'; 2000]);
+    assert_eq!(fs::read(top.join("other")).unwrap(), b"older");
+    // A second name of lost+found is not a second directory.
+    super::write(&mut f, kind - 7, &[11]).unwrap();
+    fs::remove_file(dest.join("file")).unwrap();
+    assert_eq!(copy(&mut f, &[b"/"]), 1);
+    // Two sources with one name: the first copy stays.
+    fs::remove_dir(dest.join("lost+found")).unwrap();
+    super::write(&mut f, kind - 7, &[12]).unwrap();
+    super::write(&mut f, node + 4, &1000u32.to_le_bytes()).unwrap();
+    assert_eq!(copy(&mut f, &[b"file", b"/file"]), 1);
+    assert_eq!(fs::metadata(dest.join("file")).unwrap().len(), 1000);
+    fs::remove_dir_all(top).unwrap();
+}
+#[test]
+fn an_edit_stays_in_the_table_of_inodes() {
+    let (mut f, _, _) = crate::check::tests::volume("table");
+    let set = |f: &mut File, change: fn(&mut Disk)| {
+        let mut disk = Disk::load(f).unwrap();
+        change(&mut disk);
+        let mut session = reader();
+        session.writable = true;
+        let words: [&[u8]; 3] = [b"<12>", b"links_count", b"2"];
+        let done = session.set_inode(&mut disk, f, &words, &mut Vec::new());
+        done.is_ok() && !disk.staged.is_empty()
+    };
+    assert!(set(&mut f, |_| ()));
+    // The table lies in the group before its own.
+    let first = |disk: &mut Disk| (disk.first, disk.blocks) = (1025, 5120);
+    assert!(!set(&mut f, first));
+    // It covers the superblock.
+    super::write(&mut f, 2048 + 8, &1u32.to_le_bytes()).unwrap();
+    assert!(!set(&mut f, |_| ()));
 }
