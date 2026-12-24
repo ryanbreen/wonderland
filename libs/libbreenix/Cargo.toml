@@ -4,7 +4,12 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false
-description = "Placeholder. Builds for Breenix come from the Breenix tree, which supplies the real library here."
+description = "Placeholder. A build for Breenix takes the real library from a Breenix checkout."
+
+# The oldest Breenix commit whose kernel and libbreenix have what the commands use.
+# `bdev sync-userland` stops at an older machine.
+[package.metadata]
+breenix = "437352d6518b41003ee9306dcf8110fc8ab7df91"
 
 [workspace]
 
