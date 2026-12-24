@@ -233,3 +233,35 @@ fn a_partition_is_found_by_its_own_name() {
     assert_eq!(names(&["-d", "vda"]), "vda vdb");
     fs::remove_dir_all(dir).unwrap();
 }
+/// Processors, devices, and interfaces stand in the order that the kernel lists
+/// them, where names sorted as text would put cpu10 before cpu2.
+#[test]
+fn rows_keep_the_order_of_the_kernel() {
+    let sample = |time: u64| {
+        let mut r = history::Record::new(time);
+        system(&mut r);
+        let stat = ["", "0", "1", "2", "10"].map(|n| format!("cpu{n} 0 0 0 {time}\n"));
+        let disks = [("sdb", 16), ("sda", 0), ("sda1", 1)]
+            .map(|(name, minor)| format!("8 {minor} {name} {time} 0 8 0 0 0 0 0 0 0 0\n"));
+        let net = ["lo", "eth10", "eth2"].map(|n| format!("{n}: {}\n", vec!["1"; 16].join(" ")));
+        r.fields.insert(b"stat".to_vec(), stat.concat().into());
+        r.fields
+            .insert(b"diskstats".to_vec(), disks.concat().into());
+        r.fields.insert(b"net/dev".to_vec(), net.concat().into());
+        r.fields
+            .insert(b"uptime".to_vec(), format!("{time} 0\n").into());
+        r
+    };
+    let labels = |args: &[&str]| -> Vec<String> {
+        let text = replay("sar", args, &[sample(10), sample(20)]).unwrap();
+        text.lines()
+            .filter_map(|line| line.strip_prefix("Average:"))
+            .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(labels(&["-u", "-P", "ALL"]), ["all", "0", "1", "2", "10"]);
+    assert_eq!(labels(&["-d"]), ["sdb", "sda", "sda1"]);
+    assert_eq!(labels(&["-n", "DEV"]), ["lo", "eth10", "eth2"]);
+    // The totals count each disk once, not its partition again.
+    assert_eq!(labels(&["-b"]), ["2.00"]);
+}

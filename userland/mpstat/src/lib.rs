@@ -3,7 +3,8 @@
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
+    os::fd::AsFd,
     process::ExitCode,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -120,9 +121,27 @@ fn stamp(zone: &bu_time::Zone, fmt: &str) -> io::Result<String> {
         .and_then(|t| zone.format(t, fmt))
         .map_err(|_| io::Error::other("invalid timestamp"))
 }
+/// How many readings follow a heading on a terminal, where it comes again
+/// before it scrolls away. A file has it once.
+fn readings_per_heading() -> u32 {
+    let stdout = io::stdout();
+    if !stdout.is_terminal() {
+        return u32::MAX;
+    }
+    let rows = bu_sys::terminal::window_size(stdout.as_fd()).map_or(0, |size| size.ws_row);
+    if rows > 2 {
+        u32::from(rows) - 2
+    } else {
+        u32::MAX
+    }
+}
 #[derive(Default)]
 struct Cpus {
+    /// `-P` was given.
+    chosen: bool,
     all: bool,
+    /// The row for all of them together.
+    sum: bool,
     ranges: Vec<(u32, u32)>,
 }
 impl Cpus {
@@ -135,7 +154,7 @@ impl Cpus {
         elapsed: f64,
     ) -> io::Result<()> {
         let sources: std::collections::BTreeSet<_> = now.values().flat_map(|v| v.keys()).collect();
-        write!(out, "\n{stamp:<11} CPU")?;
+        write!(out, "\n{stamp:<12} CPU")?;
         for key in &sources {
             write!(out, " ")?;
             out.write_all(key)?;
@@ -146,7 +165,7 @@ impl Cpus {
             if !self.ranges.is_empty() && !self.includes(Some(cpu)) {
                 continue;
             }
-            write!(out, "{stamp:<11} {cpu:>3}")?;
+            write!(out, "{stamp:<12} {cpu:>3}")?;
             for key in &sources {
                 let n = counts.get(*key).copied().unwrap_or_default();
                 let old = prev
@@ -161,12 +180,17 @@ impl Cpus {
         out.flush()
     }
     fn parse(&mut self, s: &str) -> io::Result<()> {
+        self.chosen = true;
         if s == "ALL" {
             self.all = true;
             return Ok(());
         }
         let bad = || io::Error::other("invalid processor list");
         for word in s.split(',') {
+            if word == "all" {
+                self.sum = true;
+                continue;
+            }
             let (a, b) = word.split_once('-').unwrap_or((word, word));
             let start = a.parse().map_err(|_| bad())?;
             let end = if b.is_empty() {
@@ -184,7 +208,7 @@ impl Cpus {
     fn includes(&self, id: Option<u32>) -> bool {
         self.all
             || match id {
-                None => self.ranges.is_empty(),
+                None => self.sum || self.ranges.is_empty(),
                 Some(n) => self.ranges.iter().any(|&(a, b)| (a..=b).contains(&n)),
             }
     }
@@ -195,8 +219,11 @@ impl Cpus {
         end: &str,
         prev: &Sample,
         now: &Sample,
+        heading: bool,
     ) -> io::Result<()> {
-        writeln!(out,"\n{start:<12} CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle")?;
+        if heading {
+            writeln!(out,"\n{start:<12} CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle")?;
+        }
         for (&id, &ticks) in now {
             if !self.includes(id) {
                 continue;
@@ -276,7 +303,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     writeln!(out, "_\t({} CPU)", prev.len() - 1)?;
     if seconds == 0 {
         if !irq || utilization {
-            cpus.report(&mut out, &time, &time, &Sample::new(), &prev)?;
+            cpus.report(&mut out, &time, &time, &Sample::new(), &prev, true)?;
         }
         if irq {
             let data = bu_proc::Proc::new("/").read("uptime")?;
@@ -289,13 +316,18 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
         }
         return Ok(());
     }
+    // One row for all processors needs its heading only once.
+    let repeated = irq || cpus.chosen;
+    let per_heading = readings_per_heading();
+    let mut reading = 0;
     let mut left = count;
     loop {
         bu_sys::wait_interval(u64::from(seconds) * 1_000_000_000)?;
         let now = sample()?;
         let end = stamp(&zone, "%T")?;
         if !irq || utilization {
-            cpus.report(&mut out, &time, &end, &prev, &now)?;
+            let heading = repeated || reading % per_heading == 0;
+            cpus.report(&mut out, &time, &end, &prev, &now, heading)?;
         }
         if irq {
             let counts = irq_sample()?;
@@ -314,7 +346,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
             *n -= 1;
             if *n == 0 {
                 if !irq || utilization {
-                    cpus.report(&mut out, "Average:", "Average:", &first, &now)?;
+                    cpus.report(&mut out, "Average:", "Average:", &first, &now, repeated)?;
                 }
                 if irq {
                     cpus.irq_report(
@@ -330,6 +362,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
         }
         time = end;
         prev = now;
+        reading = (reading + 1) % per_heading;
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {

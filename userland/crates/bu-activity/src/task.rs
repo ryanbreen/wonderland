@@ -2,7 +2,8 @@ use super::*;
 use bu_proc::Stat;
 use bu_regex::Regex;
 use std::time::Instant;
-type Key = (u32, u32, i128);
+/// A process, and one of its threads, or none for the process as a whole.
+type Key = (u32, Option<u32>, i128);
 struct Task {
     stat: Stat,
     uid: u32,
@@ -60,13 +61,11 @@ fn sample(
         if !matches(group, &s.comm)? {
             continue;
         }
-        let mut stats = vec![s];
+        let mut stats = vec![(None, s)];
         if o.has(b't') {
             for tid in p.tasks(pid).unwrap_or_default() {
-                if tid != pid {
-                    if let Ok(t) = p.task_stat(pid, tid) {
-                        stats.push(t)
-                    }
+                if let Ok(t) = p.task_stat(pid, tid) {
+                    stats.push((Some(tid), t))
                 }
             }
         }
@@ -75,11 +74,11 @@ fn sample(
         if user.is_some_and(|id| id != uid) {
             continue;
         }
-        for stat in stats {
+        for (tid, stat) in stats {
             if !matches(filter, &stat.comm)? {
                 continue;
             }
-            let cmd = if o.has(b'l') {
+            let cmd = if o.has(b'l') && tid.is_none() {
                 p.cmdline(pid).unwrap_or_default().join(&b' ')
             } else {
                 vec![]
@@ -89,10 +88,9 @@ fn sample(
             } else {
                 cmd
             };
-            let dir = if pid == stat.pid {
-                p.process(pid)
-            } else {
-                p.process(pid).join(format!("task/{}", stat.pid))
+            let dir = match tid {
+                None => p.process(pid),
+                Some(tid) => p.process(pid).join(format!("task/{tid}")),
             };
             let mut counts = [0; 6];
             let mut stack = (value(&status, b"VmStk"), 0);
@@ -144,7 +142,7 @@ fn sample(
                 0
             };
             result.insert(
-                (pid, stat.pid, stat.field(22).unwrap_or_default()),
+                (pid, tid, stat.field(22).unwrap_or_default()),
                 Task {
                     stack,
                     stat,
@@ -163,9 +161,9 @@ fn sample(
 const MODES: &[(u8, &str)] = &[
     (b'u', "   %usr %system  %guest   %wait    %CPU   CPU"),
     (b'r', " minflt/s  majflt/s     VSZ     RSS   %MEM"),
+    (b's', "StkSize  StkRef"),
     (b'd', "  kB_rd/s   kB_wr/s kB_ccwr/s iodelay"),
     (b'w', "  cswch/s nvcswch/s"),
-    (b's', "StkSize StkRef"),
     (b'v', "threads   fd-nr"),
     (b'R', "prio policy"),
 ];
@@ -183,6 +181,7 @@ impl View<'_> {
         prev: &Tasks,
         dt: f64,
         label: &str,
+        heading: bool,
     ) -> Result<()> {
         let o = self.o;
         let mut modes: Vec<_> = MODES.iter().copied().filter(|&(c, _)| o.has(c)).collect();
@@ -191,13 +190,25 @@ impl View<'_> {
         }
         let width = if o.has(b'h') { modes.len() } else { 1 };
         for block in modes.chunks(width) {
-            let who = if o.has(b'U') { "USER" } else { "UID" };
-            let id = if o.has(b't') { "TGID       TID" } else { "PID" };
-            write!(w, "\n{label:<10} {who:>7} {id:>9}")?;
-            for (_, title) in block {
-                write!(w, " {title}")?
+            let (who, room) = if o.has(b'U') {
+                ("USER", 10)
+            } else {
+                ("UID", 7)
+            };
+            if heading {
+                // With -h the heading is a comment to scripts.
+                let label = if o.has(b'h') { "# Time" } else { label };
+                let id = if o.has(b't') {
+                    "     TGID       TID"
+                } else {
+                    "      PID"
+                };
+                write!(w, "\n{label:<10}{who:>room$} {id}")?;
+                for (_, title) in block {
+                    write!(w, " {title}")?
+                }
+                writeln!(w, "  Command")?;
             }
-            writeln!(w, "  Command")?;
             for (key, t) in now {
                 let old = prev.get(key);
                 let stat = |i| t.stat.field(i).unwrap_or(0);
@@ -229,15 +240,20 @@ impl View<'_> {
                             } else {
                                 1.
                             };
+                            // A process can have run on several processors.
+                            let cpu = if label == "Average:" {
+                                "-".into()
+                            } else {
+                                stat(39).to_string()
+                            };
                             write!(
                                 fields,
-                                " {:7.dec$} {:7.dec$} {:7.dec$} {:7.dec$} {:7.dec$} {:5}",
+                                " {:7.dec$} {:7.dec$} {:7.dec$} {:7.dec$} {:7.dec$} {cpu:>5}",
                                 (u - guest).max(0.) / dt,
                                 sys / dt,
                                 guest / dt,
                                 c[5] as f64 / 1e7 / dt,
                                 (u + sys) / dt / n,
-                                stat(39)
                             )?
                         }
                         b'r' => {
@@ -250,7 +266,7 @@ impl View<'_> {
                             active |= diff(10) + diff(12) > 0.;
                             write!(
                                 fields,
-                                " {:9.dec$} {:9.dec$} {:7} {:7} {:6.dec$}",
+                                " {:9.dec$} {:9.dec$} {:>7} {:>7} {:6.dec$}",
                                 diff(10) / dt,
                                 diff(12) / dt,
                                 size(vsz),
@@ -281,15 +297,16 @@ impl View<'_> {
                             )?
                         }
                         b's' => {
-                            active = true;
-                            write!(fields, " {:7} {:6}", t.stack.0, t.stack.1)?
+                            active |= Some(t.stack) != old.map(|t| t.stack);
+                            write!(fields, " {:7} {:7}", t.stack.0, t.stack.1)?
                         }
                         b'v' => {
-                            active = true;
+                            active |= diff(20) != 0. || Some(t.fds) != old.map(|t| t.fds);
                             write!(fields, " {:7} {:7}", stat(20), t.fds)?
                         }
                         _ => {
-                            active = true;
+                            let was = |i| old.and_then(|t| t.stat.field(i)).unwrap_or(0);
+                            active |= [40, 41].iter().any(|&i| stat(i) != was(i));
                             write!(
                                 fields,
                                 " {:4} {:6}",
@@ -310,23 +327,25 @@ impl View<'_> {
                 if !active && !o.has(b'p') {
                     continue;
                 }
-                write!(w, "{label:<10} ")?;
-                if o.has(b'U') {
-                    w.write_all(
-                        &self
-                            .p
-                            .user(t.uid)
-                            .unwrap_or_else(|_| t.uid.to_string().into_bytes()),
-                    )?
+                let user = if o.has(b'U') {
+                    self.p.user(t.uid).ok()
                 } else {
-                    write!(w, "{:7}", t.uid)?
+                    None
+                };
+                let user = user.unwrap_or_else(|| t.uid.to_string().into_bytes());
+                let pad = room.saturating_sub(user.len());
+                write!(w, "{label:<10}{:pad$}", "")?;
+                w.write_all(&user)?;
+                // A line is for the process as a whole or for one thread.
+                match key.1 {
+                    Some(tid) => write!(w, " {:>9} {tid:9}", "-")?,
+                    None => write!(w, " {:9}", key.0)?,
                 }
-                write!(w, " {:9}", key.0)?;
-                if o.has(b't') {
-                    write!(w, " {:9}", key.1)?
+                if o.has(b't') && key.1.is_none() {
+                    write!(w, " {:>9}", "-")?
                 }
                 w.write_all(&fields)?;
-                write!(w, "  ")?;
+                write!(w, "  {}", if key.1.is_some() { "|__" } else { "" })?;
                 w.write_all(&t.cmd)?;
                 writeln!(w)?
             }
@@ -378,7 +397,14 @@ pub(super) fn run(o: &Args, w: &mut impl Write) -> Result<()> {
     let start = Instant::now();
     let mut last = start;
     let mut prev = None;
-    for _ in 0..o.count() {
+    // One process in one report needs its heading only once.
+    let modes = MODES.iter().filter(|&&(c, _)| o.has(c)).count();
+    let single = o
+        .value(b'p')
+        .is_some_and(|v| v != b"ALL" && !v.contains(&b','));
+    let repeated = modes > 1 || !single;
+    let per_heading = readings_per_heading();
+    for reading in 0..o.count() {
         if o.interval() > 0 {
             wait(o.interval())?
         }
@@ -411,7 +437,8 @@ pub(super) fn run(o: &Args, w: &mut impl Write) -> Result<()> {
         } else {
             stamp(seconds()?, "%T")?
         };
-        view.print(w, &now, previous, dt, &label)?;
+        let heading = repeated || reading % per_heading == 0;
+        view.print(w, &now, previous, dt, &label, heading)?;
         prev = Some(now);
     }
     if o.interval() > 0 && !o.has(b'h') {
@@ -422,6 +449,7 @@ pub(super) fn run(o: &Args, w: &mut impl Write) -> Result<()> {
                 &first,
                 start.elapsed().as_secs_f64().max(1e-9),
                 "Average:",
+                repeated,
             )?
         }
     }

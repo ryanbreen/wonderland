@@ -200,13 +200,13 @@ fn directory(dir: &Path) -> Result<Table> {
     table.sort();
     Ok(table)
 }
-fn partition(name: &[u8]) -> bool {
+pub(super) fn partition(name: &[u8]) -> bool {
     if name.starts_with(b"nvme") || name.starts_with(b"mmcblk") || name.starts_with(b"loop") {
         name.contains(&b'p')
             && !name.ends_with(b"loop")
             && name.iter().rposition(|&v| v == b'p').is_some_and(|i| i > 3)
     } else {
-        [b"sd", b"vd", b"hd"].iter().any(|s| name.starts_with(*s))
+        [&b"sd"[..], b"vd", b"hd", b"xvd"].iter().any(|s| name.starts_with(*s))
             && name.last().is_some_and(u8::is_ascii_digit)
     }
 }
