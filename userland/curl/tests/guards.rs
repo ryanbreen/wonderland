@@ -911,6 +911,18 @@ fn a_new_jar_takes_the_place_of_a_link() {
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
 }
 
+/// The new file has another name until it is whole, and that one is no longer.
+#[test]
+fn a_jar_can_have_the_longest_name() {
+    let dir = Dir::new("longest");
+    let (url, _) = site(|_| reply("200 OK", "Set-Cookie: a=new\r\n", ""));
+    let name = "j".repeat(255);
+    dir.write(&name, "");
+    let out = dir.curl(&["-c", &name, &url]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(dir.read(&name).ends_with(b"\ta\tnew\n"));
+}
+
 /// Root can write there, so this is for the other users.
 #[test]
 fn a_file_behind_a_link_stays_where_no_new_one_can_be() {
