@@ -55,7 +55,7 @@ pub(super) fn arity(name: &str) -> std::ops::RangeInclusive<usize> {
 /// The time now, as a profile shows it.
 pub(super) fn date() -> String {
     let now = Timestamp::new(now(), 0);
-    let text = now.map(|now| zone(false).format(now, "%a %b %e %H:%M:%S %Y"));
+    let text = now.map(|now| local(std::env::var("TZ").ok()).format(now, "%a %b %e %H:%M:%S %Y"));
     text.ok().and_then(Result::ok).unwrap_or_default()
 }
 
@@ -65,23 +65,21 @@ fn now() -> i64 {
         .map_or(0, |x| x.as_secs() as i64)
 }
 
-fn zone(utc: bool) -> Zone {
-    if utc {
-        // The C library calls it GMT.
-        return Zone::load(Some("GMT0")).unwrap_or_else(|_| Zone::utc());
-    }
-    Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc())
+fn local(name: Option<String>) -> Zone {
+    Zone::load(name.as_deref()).unwrap_or_else(|_| Zone::utc())
 }
 
 // Normalize overflowing months, days and times before applying the local
 // zone. Relative days are calendar days even across a daylight saving change.
-fn mktime(s: &str, utc: bool) -> Option<i64> {
+// A seventh number says whether the clock was in daylight saving time.
+fn mktime(s: &str, zone: &Zone) -> Option<i64> {
     let mut parts = s.split_whitespace();
     let mut next = || parts.next()?.parse::<i32>().ok().map(i64::from);
     let y = next()?;
     let month = next()? - 1;
     let days = next()? - 1;
     let clock = next()? * 3600 + next()? * 60 + next()?;
+    let dst = next().filter(|&n| n >= 0).map(|n| n > 0);
     let year = y + month.div_euclid(12);
     let month = month.rem_euclid(12) + 1;
     let day = days + clock.div_euclid(86400);
@@ -92,13 +90,19 @@ fn mktime(s: &str, utc: bool) -> Option<i64> {
         sec / 60 % 60,
         sec % 60
     );
-    zone(utc)
-        .parse(&stamp, Timestamp::new(0, 0).ok()?)
-        .ok()
-        .map(Timestamp::seconds)
+    let wall = Zone::utc().parse(&stamp, Timestamp::new(0, 0).ok()?).ok()?;
+    zone.told(wall.seconds(), dst).ok()
 }
 
 impl Vm {
+    fn zone(&self, utc: bool) -> Zone {
+        if utc {
+            // The C library calls it GMT.
+            return local(Some("GMT0".into()));
+        }
+        let name = self.streams.environ.get(b"TZ");
+        local(name.and_then(|name| String::from_utf8(name).ok()))
+    }
     pub(super) fn split(&mut self, by: Separator, content: bool, keep: bool) -> Res<usize> {
         let separators_in = keep.then(|| self.pop_array());
         let by = match by {
@@ -685,7 +689,8 @@ impl Vm {
             }
             Builtin::Systime => Num(now() as f64),
             Builtin::Mktime => {
-                Num(mktime(&syntax(&x.plain()), second() != 0.).unwrap_or(-1) as f64)
+                let zone = self.zone(second() != 0.);
+                Num(mktime(&syntax(&x.plain()), &zone).unwrap_or(-1) as f64)
             }
             Builtin::Strftime => {
                 let default = b"%a %b %e %H:%M:%S %Z %Y";
@@ -700,7 +705,8 @@ impl Vm {
                 let t = Timestamp::new(args.get(1).map_or_else(now, |v| v.num() as i64), 0)
                     .map_err(|_| "time out of range")?;
                 let utc = args.get(2).is_some_and(|v| v.num() != 0.);
-                let text = zone(utc)
+                let text = self
+                    .zone(utc)
                     .format(t, &syntax(&fmt))
                     .map_err(|_| "invalid time format")?;
                 Value::text(&raw(&text))

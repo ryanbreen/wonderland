@@ -274,7 +274,11 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "check-link"
                     | "sparse"
             ),
-            "dc" | "ed" | "gawk" | "m4" => case.id == "shell",
+            "dc" | "ed" | "m4" => case.id == "shell",
+            "gawk" => matches!(
+                case.id.as_str(),
+                "shell" | "shell-name" | "environment-for-children" | "environment-removed"
+            ),
             "top" => case.id == "inspect-shell",
             "run-parts" => case.id == "report",
             "cron" | "crond" => case.id == "startup",

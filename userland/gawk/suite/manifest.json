@@ -596,6 +596,14 @@
     {"id": "exit-keeps-status", "argv": ["NR==2{exit 3} {print} END{print \"end\", NR; exit}"], "source": "gnu"},
     {"id": "output-stays-open", "argv": ["{print > \"out\"} END{close(\"out\"); while((getline x < \"out\")>0) print \"<\" x \">\"}"], "source": "gnu"},
     {"id": "operand-list", "argv": ["BEGIN{delete ARGV[1]; ARGV[ARGC++]=\"b\"} {print FILENAME, $0}", "missing", "a"], "fixture": "files", "source": "gnu"},
-    {"id": "answer-from-stdin", "argv": ["{getline x < \"-\"; print $0, x}", "a"], "fixture": "files", "source": "gnu"}
+    {"id": "answer-from-stdin", "argv": ["{getline x < \"-\"; print $0, x}", "a"], "fixture": "files", "source": "gnu"},
+    {"id": "mktime-saving-time", "argv": ["BEGIN{ENVIRON[\"TZ\"]=\"EST5EDT,M3.2.0,M11.1.0\"; n=split(\"2023 1 1 0 0 0 1;2023 7 1 0 0 0 0;2023 11 5 1 30 0 1;2023 11 5 1 30 0 0;2023 3 12 2 30 0;2023 3 12 2 30 0 1;2023 7 1 0 0 0 -1\", t, \";\"); for(i=1;i<=n;i++) print mktime(t[i])}"], "source": "gnu"},
+    {"id": "environment-removed", "argv": ["function f(a){a[\"X\"]=\"in\"} BEGIN{f(ENVIRON); system(\"echo [$X]\"); delete ENVIRON[\"X\"]; system(\"echo [${X-unset}]\"); ENVIRON[\"X\"]=\"co\"; \"echo [$X]\" |& getline y; print y}"], "source": "gnu"},
+    {"id": "stdin-read-twice", "argv": ["BEGIN{getline x < \"-\"; print x} {n++; if(n<3)print} END{print n}"], "source": "gnu"},
+    {"id": "environment-for-children", "argv": ["BEGIN{ENVIRON[\"X\"]=\"new\"; system(\"echo [$X]\"); \"echo [$X]\" | getline y; print y}"], "source": "gnu"},
+    {"id": "environment-time-zone", "argv": ["BEGIN{ENVIRON[\"TZ\"]=\"EST5EDT,M3.2.0,M11.1.0\"; print strftime(\"%Z %H\",0)}"], "source": "gnu"},
+    {"id": "dash-then-main-input", "argv": ["BEGIN{getline x < \"-\"; print \"first\", x} {print}"], "source": "gnu"},
+    {"id": "main-input-then-dash", "argv": ["{print; r=(getline x < \"-\"); print r}"], "source": "gnu"},
+    {"id": "shell-name", "argv": ["BEGIN{system(\"echo $0\")}"], "source": "gnu"}
   ]
 }
