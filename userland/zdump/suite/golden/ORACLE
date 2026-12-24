@@ -3,3 +3,4 @@ events	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 z
 bounded	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 zdump	libc-bin 2.41-12+deb13u5
 limits	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 zdump	libc-bin 2.41-12+deb13u5
 slim	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 zdump	libc-bin 2.41-12+deb13u5
+names	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zdump	libc-bin 2.41-12+deb13u6

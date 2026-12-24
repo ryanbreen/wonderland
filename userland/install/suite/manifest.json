@@ -110,6 +110,10 @@
     {"id": "input-latin", "argv": ["a", "new"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "input"},
     {"id": "conflict-0", "argv": ["dir", "out"], "source": "gnu", "fixture": "conflicts", "env": {"LC_ALL": "C"}},
     {"id": "owner-denied", "argv": ["-o", "0", "src/f", "new"], "fixture": "tree", "source": "manual", "env": {"LC_ALL": "C"}},
-    {"id": "group-denied", "argv": ["-d", "-g", "1", "new"], "fixture": "tree", "source": "manual", "env": {"LC_ALL": "C"}}
+    {"id": "group-denied", "argv": ["-d", "-g", "1", "new"], "fixture": "tree", "source": "manual", "env": {"LC_ALL": "C"}},
+    {"id": "missing-parent", "argv": ["src/f", "no/such"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}},
+    {"id": "two-into-file", "argv": ["src/f", "other/f", "old"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}},
+    {"id": "not-a-target", "argv": ["-t", "old", "src/f"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}},
+    {"id": "missing-source", "argv": ["missing", "new"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}}
   ]
 }

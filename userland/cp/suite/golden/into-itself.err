@@ -1,0 +1,1 @@
+{prog}: cannot copy a directory, 'tree/sub', into itself, 'tree/sub/new'

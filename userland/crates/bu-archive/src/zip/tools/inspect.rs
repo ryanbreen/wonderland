@@ -249,7 +249,7 @@ impl Archive {
                     "%y-%b-%d %H:%M"
                 };
                 let date = e
-                    .timestamp(&zone)
+                    .timestamp(zone)
                     .and_then(|t| zone.format(t, fmt).ok())
                     .unwrap_or_default();
                 write!(
