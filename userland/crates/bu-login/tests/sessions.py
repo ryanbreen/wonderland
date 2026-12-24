@@ -263,7 +263,12 @@ def test_su():
     assert plain.endswith(b"\n/\nend-zero\n"), plain
     full = Terminal("/bin/su", "-", "ua", "-c", PROBE, uid=2002, env={"X": "gone", "KEEP": "1"}).password().end(0)
     full = full.replace(b"\r", b"")
-    assert b"P=/usr/bin:/bin:/usr/local/bin T=xterm X=\n0027\n/home/ua\n" in full, full
+    assert b"P=/usr/bin:/bin:/usr/local/bin T=xterm X=\n0007\n/home/ua\n" in full, full
+    # As in Debian, UMASK is for every su, and a group of the user's own gets the owner's bits.
+    for name, expected in (("ua", b"\r\n0007\r"), ("old", b"\r\n0027\r")):
+        shown = Terminal("/bin/su", name, "-c", "umask", uid=2002).password().end(0)
+        assert expected in shown, (name, shown)
+    assert Terminal("/bin/su", "-c", "umask").end(0) == b"0027\r\n"
     root = Terminal("/bin/su", "-c", PROBE, uid=2002, env={"PATH": "/home/ub:/bin"}).password(ROOT_PW).end(0)
     assert b"P=/usr/sbin:/usr/bin:/sbin:/bin " in root, root
     # Root's password is all it takes. No group is asked for, as in Debian.
@@ -558,6 +563,22 @@ def test_account_removal():
         assert not {"ub", "extra"} & set(re.split("[:,\n]", text)), text
     assert os.stat("/etc/shadow").st_mode & 0o777 == 0o600
     assert subprocess.run([BINS / "deluser", "ua"], user=2001, capture_output=True).returncode == 54
+    # A process whose first thread alone has ended runs.
+    script = ("import ctypes, threading, time; threading.Thread(target=time.sleep, args=(60,)).start(); "
+              "ctypes.CDLL(None).pthread_exit(None)")
+    running = subprocess.Popen([sys.executable, "-c", script], user=2003)
+    end = time.monotonic() + 20
+    while "State:\tZ" not in Path(f"/proc/{running.pid}/status").read_text():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    run("userdel", "old", code=8)
+    running.kill()
+    running.wait()
+    # A process that ended, and whose parent has not asked about it yet, does not run.
+    ended = subprocess.Popen(["true"], user=2003)
+    time.sleep(0.5)
+    run("userdel", "old")
+    ended.wait()
 
 
 def test_missing_auth_log():

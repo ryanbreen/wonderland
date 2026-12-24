@@ -256,7 +256,7 @@ fn supervise(
                 env::set_current_dir("/")?;
             }
             session::take_identity(account).map_err(io::Error::other)?;
-            bu_sys::replace_umask(defs.umask);
+            bu_sys::replace_umask(defs.new_umask());
             if !login.anonymous {
                 env::set_current_dir(&account.home)?;
             }

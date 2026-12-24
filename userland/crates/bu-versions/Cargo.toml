@@ -212,6 +212,7 @@ iconv = { path = "../../iconv" }
 id = { path = "../../id" }
 ifconfig = { path = "../../ifconfig" }
 ifdown = { path = "../../ifdown" }
+ifquery = { path = "../../ifquery" }
 ifup = { path = "../../ifup" }
 inetd = { path = "../../inetd" }
 info = { path = "../../info" }

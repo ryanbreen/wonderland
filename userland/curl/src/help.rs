@@ -74,7 +74,7 @@ Connections
                  start at this interface or address, or look up names
                  with DNS over HTTPS
  -4, -6          use only IPv4, or only IPv6
- --http1.1, --http2
+ --http1.1, --http2, --http3
                  speak this version of HTTP
  --connect-to, --resolve
                  connect somewhere else than the URL says
@@ -89,7 +89,7 @@ Connections
 ";
 const VERSION: &str = "
 Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns pop3 pop3s smtp smtps telnet tftp ws wss
-Features: alt-svc brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
+Features: alt-svc brotli HSTS HTTP2 HTTP3 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 

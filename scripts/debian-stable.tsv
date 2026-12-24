@@ -43,7 +43,7 @@ package	GNU groff	groff-base	1.23.0-9	nroff
 package	GNU Gzip	gzip	1.13-1+deb13u1	gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
 package	hexedit	hexedit	1.6-2	hexedit
 package	hostname	hostname	3.25	dnsdomainname domainname hostname nisdomainname ypdomainname
-package	ifupdown	ifupdown	0.8.44+deb13u1	ifdown ifup
+package	ifupdown	ifupdown	0.8.44+deb13u1	ifdown ifquery ifup
 package	GNU Inetutils	inetutils-ftp	2:2.6-3+deb13u3	
 package	GNU Inetutils	inetutils-ftpd	2:2.6-3+deb13u3	ftpd
 package	GNU Inetutils	inetutils-inetd	2:2.6-3+deb13u3	

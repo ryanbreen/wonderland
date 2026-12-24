@@ -80,9 +80,12 @@ impl Run<'_> {
         Ok(if code == Some(ENOMEM) { NO_MEMORY } else { FAILED })
     }
 
-    /// The area a tag names: a file in use whose header has it, or a device.
+    /// The area a tag names: a device, or a file in use whose header has it.
     /// `shown` is the area's name in the message when there is none.
     fn find(&mut self, tag: Tag, shown: &OsStr) -> Option<PathBuf> {
+        if let Some(device) = tag.device(self.root) {
+            return Some(device);
+        }
         // A file in use is not among the devices, so its header tells.
         for area in system::active(self.root).unwrap_or_default().iter().rev().filter(|area| area.kind == "file") {
             match names(area) {
@@ -95,11 +98,8 @@ impl Run<'_> {
                 }
             }
         }
-        let device = tag.device(self.root);
-        if device.is_none() {
-            self.missing(shown);
-        }
-        device
+        self.missing(shown);
+        None
     }
 
     fn missing(&mut self, name: &OsStr) {

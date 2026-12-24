@@ -207,7 +207,7 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
             ended: None,
             name: NAME,
             account: &account,
-            umask: LoginDefs::read(root()).umask,
+            umask: LoginDefs::read(root()).new_umask(),
             limits: &[],
             enter_home: true,
             env,

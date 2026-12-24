@@ -1,0 +1,6 @@
+mtu: 1300
+1200
+up: echo base
+address: 198.51.100.4
+netmask: 255.255.255.128
+broadcast: 198.51.100.127

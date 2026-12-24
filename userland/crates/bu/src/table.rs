@@ -207,6 +207,7 @@ const COMMANDS: &[Command] = &[
     ("id", "id", Pipe::Default, id::main),
     ("ifconfig", "ifconfig", Pipe::Ignore, ifconfig::main),
     ("ifdown", "ifup", Pipe::Ignore, ifdown::main),
+    ("ifquery", "ifup", Pipe::Ignore, ifquery::main),
     ("ifup", "ifup", Pipe::Ignore, ifup::main),
     ("inetd", "inetd", Pipe::Ignore, inetd::main),
     ("info", "info", Pipe::Ignore, info::main),
