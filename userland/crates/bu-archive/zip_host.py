@@ -106,6 +106,19 @@ class Zip(unittest.TestCase):
                              (b'link', b'normal', 0o120777)), '-q', status=0)
         self.assertEqual(os.readlink(self.root / 'link'), 'normal')
 
+    def test_broken_link_leaves_the_rest(self):
+        # Both headers of the first link say deflate, and its data is not.
+        data = bytearray(archive((b'broken', b'\xff' * 4, 0o120777),
+                                 (b'file', b'text', 0o100644),
+                                 (b'link', b'file', 0o120777)))
+        data[8] = data[data.index(b'PK\1\2') + 10] = 8
+        for quiet in [(), ('-q',)]:
+            out = self.root / f'out{len(quiet)}'
+            self.run_zip(data, *quiet, after=('-d', out.name), reason=b'unzip: broken: ')
+            self.assertEqual((out / 'file').read_bytes(), b'text')
+            self.assertEqual(os.readlink(out / 'link'), 'file')
+            self.assertFalse(os.path.lexists(out / 'broken'))
+
     def test_replace_is_atomic(self):
         file = self.root / 'file'
         os.link(self.guard, file)

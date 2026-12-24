@@ -164,6 +164,7 @@ impl<W: Write> Run<'_, W> {
             path,
             bu_walk::Options {
                 follow,
+                unsorted: true,
                 ..Default::default()
             },
             |path, event| {

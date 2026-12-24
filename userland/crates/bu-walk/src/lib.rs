@@ -1,7 +1,8 @@
 //! Depth-first traversal, one operand per call. Children are ordered by raw
-//! path bytes. Enter precedes the children, Leave follows them (also on a
-//! directory read error). Leaves, skipped directories and lookup errors are
-//! single events. Only active ancestors participate in cycle detection.
+//! path bytes, or as the file system gives them. Enter precedes the children,
+//! Leave follows them (also on a directory read error). Leaves,
+//! skipped directories and lookup errors are single events. Only active ancestors
+//! participate in cycle detection.
 //! Callers choose how to report errors and whether to act on links or targets.
 //! This path-based enumeration does not protect mutations against renames.
 #![forbid(unsafe_code)]
@@ -39,6 +40,8 @@ pub struct Options {
     pub follow: Follow,
     pub one_file_system: bool,
     pub preserve_root: bool,
+    /// Visit the names of a directory as the file system gives them, unsorted.
+    pub unsorted: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -155,13 +158,54 @@ pub fn walk(
             stack.push(Step::Finish(path.clone(), node.id()));
             match children {
                 Ok(mut entries) => {
-                    entries.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+                    if !options.unsorted {
+                        entries.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+                    }
                     stack.extend(entries.into_iter().rev().map(Step::Visit));
                 }
                 Err(e) => visit(&path, Err(e)),
             }
         }
     }
+}
+
+#[test]
+fn order_of_names() {
+    struct Shelf;
+    impl FileSystem for Shelf {
+        fn stat(&self, path: &Path, _: bool) -> io::Result<Node> {
+            Ok(Node {
+                dev: 1,
+                ino: path.as_os_str().len() as u64,
+                directory: path == Path::new("r") || path == Path::new("r/m"),
+                symlink: false,
+            })
+        }
+        fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
+            Ok(["z", "m", "a"].map(|name| path.join(name)).into())
+        }
+    }
+    let list = |unsorted| {
+        let mut names = Vec::new();
+        let options = Options {
+            unsorted,
+            ..Options::default()
+        };
+        walk(&Shelf, Path::new("r"), options, |path, event| {
+            if !matches!(event, Ok(Event::Leave)) {
+                names.push(path.to_str().unwrap().to_owned());
+            }
+        });
+        names
+    };
+    assert_eq!(
+        list(false),
+        ["r", "r/a", "r/m", "r/m/a", "r/m/m", "r/m/z", "r/z"]
+    );
+    assert_eq!(
+        list(true),
+        ["r", "r/z", "r/m", "r/m/z", "r/m/m", "r/m/a", "r/a"]
+    );
 }
 
 #[test]
