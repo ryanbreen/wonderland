@@ -4,7 +4,11 @@ use super::{message, split, Error, Options, Result};
 use bu_http::url::{Scheme, Url};
 
 /// What this curl transfers with. IPFS goes through a gateway over HTTP.
-pub(crate) const SCHEMES: [&str; 5] = ["file", "ftp", "http", "https", "tftp"];
+pub(crate) const SCHEMES: [&str; 7] = ["file", "ftp", "http", "https", "smtp", "smtps", "tftp"];
+/// The protocols whose URLs are read as ftp:// ones with a port of their own.
+const PORTS: [(&str, u16); 3] = [("smtp", 25), ("smtps", 465), ("tftp", 69)];
+/// The names of servers that tell their protocol.
+const GUESSES: [&str; 2] = ["ftp", "smtp"];
 
 /// A URL in pieces, each as typed but for the scheme.
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -73,12 +77,11 @@ impl Parts {
             Some((name, _)) => name,
             None => {
                 let named = opts.and_then(|opts| opts.get("proto-default"));
-                let guess = named.unwrap_or(if starts(name, b"ftp.") {
-                    b"ftp"
-                } else {
-                    b"http"
+                let guess = GUESSES.iter().find(|guess| {
+                    let rest = name.get(guess.len()..).unwrap_or_default();
+                    starts(name, guess.as_bytes()) && rest.starts_with(b".")
                 });
-                guess.to_vec()
+                named.unwrap_or(guess.unwrap_or(&"http").as_bytes()).to_vec()
             }
         };
         parts
@@ -91,8 +94,10 @@ impl Parts {
                 b"http" => Some(80),
                 b"https" => Some(443),
                 b"ftp" => Some(21),
-                b"tftp" => Some(69),
-                _ => None,
+                name => PORTS
+                    .iter()
+                    .find(|(own, _)| own.as_bytes() == name)
+                    .map(|(_, port)| *port),
             },
         }
     }
@@ -120,8 +125,7 @@ fn starts(text: &[u8], start: &[u8]) -> bool {
         .is_some_and(|text| text.eq_ignore_ascii_case(start))
 }
 
-/// Check a URL and read it. A tftp:// URL is read as an ftp:// one with its
-/// own port.
+/// Check a URL and read it.
 pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     const MALFORMED: Error = (3, "URL rejected: Malformed input to a URL function");
     const HOST: Error = (3, "URL rejected: Bad hostname");
@@ -163,9 +167,9 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     let port = port.map_or(String::new(), |_| {
         format!(":{}", parts.number().unwrap_or(0))
     });
-    let kind: &[u8] = match &parts.scheme[..] {
-        b"tftp" => b"ftp",
-        scheme => scheme,
+    let kind = match PORTS.iter().any(|(own, _)| own.as_bytes() == parts.scheme) {
+        true => b"ftp",
+        false => &parts.scheme[..],
     };
     let text = [kind, b"://", &host, port.as_bytes(), path, &query].concat();
     let mut url = Url::parse_typed(&text).map_err(|_| HOST)?;
@@ -175,6 +179,11 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     url.login = parts.login.clone();
     url.port = parts.number().unwrap_or(url.port);
     Ok((parts, url))
+}
+
+/// Whether a protocol takes mails.
+pub(crate) fn mail(scheme: &[u8]) -> bool {
+    matches!(scheme, b"imap" | b"imaps" | b"smtp" | b"smtps")
 }
 
 /// The word for a scheme.
