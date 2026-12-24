@@ -1,8 +1,8 @@
 //! Process, descriptor, and limit calls for the shell. A shell names
 //! descriptors by number, as its scripts do, and some of them are closed.
 //!
-//! The caller must run one thread, and must not hold a std handle on a
-//! number it closes or replaces here.
+//! A command that uses `fork`, `replace`, or `close` keeps a rule that the
+//! compiler cannot check. The documentation of each one states it.
 #[cfg(not(target_os = "breenix"))]
 use super::os;
 use super::{flag_word, FlagWord, Signal, SignalSet};
@@ -80,12 +80,16 @@ pub enum Fork {
 }
 
 /// Copy the calling process.
+///
+/// Call this only while the process has one thread. The child gets a copy of the
+/// calling thread alone, and a lock that another one held stays locked in it.
 pub fn fork() -> io::Result<Fork> {
     extern "C" {
         fn fork() -> i32;
     }
-    // SAFETY: fork(2) takes no arguments. The caller runs one thread, so the
-    // child inherits no lock held by another one. Std only spawns programs.
+    // SAFETY: fork(2) takes no arguments. By the rule above, the process has one
+    // thread, so the child can go on with all of its memory and locks. Std only
+    // spawns programs.
     Ok(match check(unsafe { fork() })? {
         0 => Fork::Child,
         pid => Fork::Parent(pid),
@@ -330,6 +334,10 @@ pub fn open(path: &CStr, flags: u32) -> io::Result<OwnedFd> {
 }
 
 /// Make `to` another name for `from` that stays open across exec.
+///
+/// `to` must be a number that no `OwnedFd`, `File`, or other std handle of this
+/// process has, because it would then use a file that is not its own. The
+/// standard streams, which std never closes, are free to change.
 pub fn replace(from: i32, to: i32) -> io::Result<()> {
     extern "C" {
         fn dup2(from: i32, to: i32) -> i32;
@@ -338,8 +346,8 @@ pub fn replace(from: i32, to: i32) -> io::Result<()> {
         // dup2(2) would leave the flag as it is.
         return crate::launch::inherit(from, false);
     }
-    // SAFETY: dup2(2) takes two integers and checks both. The caller holds no
-    // handle on the replaced number. Std duplicates only to a new number.
+    // SAFETY: dup2(2) takes two integers and checks both. By the rule above, no
+    // handle has the replaced number. Std duplicates only to a new number.
     check(unsafe { dup2(from, to) }).map(|_| ())
 }
 
@@ -378,12 +386,16 @@ pub fn duplicate_number(fd: i32) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
+/// Close a number that this process got as a number, as a shell does for `>&-`.
+///
+/// No `OwnedFd`, `File`, or other std handle of this process may have it, because
+/// that would later close the number again, whatever file has it by then.
 pub fn close(fd: i32) {
     extern "C" {
         fn close(fd: i32) -> i32;
     }
-    // SAFETY: close(2) takes one integer and checks it. The caller holds no
-    // handle on the number. Std closes only a descriptor it owns.
+    // SAFETY: close(2) takes one integer and checks it. By the rule above, no
+    // handle has the number. Std closes only a descriptor it owns.
     unsafe { close(fd) };
 }
 

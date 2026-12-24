@@ -185,7 +185,9 @@ And some facts about the whole:
 
 - **The commands keep unsafe code in one crate.** The workspace sets
   `unsafe_code = "forbid"`, and every package inherits it except `userland/crates/bu-sys`,
-  which talks to the operating system. There, each unsafe block carries a comment that says why it is sound.
+  which talks to the operating system. There, each unsafe block carries a comment that says
+  why it is sound. Where that needs a rule that the compiler cannot check, such as to fork
+  only while the program has one thread, the function's documentation states the rule.
 - **Sometimes matching the reference is the wrong answer.** In
   [19 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 16 CVEs, Wonderland
   deliberately does something safer than the version it was compared with. For example,
