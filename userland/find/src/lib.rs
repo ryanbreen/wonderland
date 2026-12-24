@@ -851,8 +851,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                             dir: children.as_ref().ok().map(|(_, dir)| dir.clone()),
                         });
                         stack.push(Step::Leave);
-                        let (mut names, _) = children?;
-                        names.sort_unstable();
+                        // In the order of the file system, as the reference has it.
+                        let (names, _) = children?;
                         stack.extend(names.into_iter().rev().map(|name| Step::Enter(name.into())));
                     } else {
                         ancestors.remove(&id);

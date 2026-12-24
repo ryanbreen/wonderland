@@ -268,6 +268,14 @@ impl Options {
         }
     }
 
+    fn warn(&self, policy: &Policy) {
+        for unused in &policy.unused {
+            if !self.quiet {
+                say(&[b"Warning: ", &unused.bytes()]);
+            }
+        }
+    }
+
     fn check(&self, stdin: bool) -> Result<(), u8> {
         let mut unsafe_files = Vec::new();
         let loaded = bu_sudoers::load(&self.path, &host(), &mut |path, directory| {
@@ -299,7 +307,10 @@ impl Options {
             Ok(bytes)
         });
         let files = match loaded {
-            Ok(policy) => policy.files,
+            Ok(policy) => {
+                self.warn(&policy);
+                policy.files
+            }
             Err((files, errors)) => {
                 self.report(&files, &errors);
                 return Err(1);
@@ -367,7 +378,7 @@ impl Options {
         let mut drafts = vec![Draft::open(&self.path)?];
         // The first look finds the files to edit, and those with errors.
         let (defaults, files, errors) = match self.load(&drafts, false) {
-            Ok(policy) => (policy.defaults, policy.files, Vec::new()),
+            Ok(policy) => (policy.defaults(None), policy.files, Vec::new()),
             Err((files, errors)) => (Defaults::default(), files, errors),
         };
         let editor = Editor::choose(&defaults)?;

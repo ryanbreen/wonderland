@@ -1,5 +1,5 @@
-//! The sudoers(5) policy that sudo decides by and visudo checks: user and
-//! group specifications, runas lists, command lists, a few Defaults, and
+//! The sudoers(5) policy that sudo decides by and visudo checks: user, group,
+//! and host lists, runas lists, command lists, aliases, some Defaults, and
 //! include directives. Written from the manual. Names, paths, and arguments
 //! are bytes throughout.
 //!
@@ -7,14 +7,17 @@
 //! refuses the whole policy. So a rule does not mean less, or more, than its
 //! author reads in it.
 #![forbid(unsafe_code)]
+mod alias;
 mod defaults;
 mod load;
 mod parse;
 mod rules;
 
-pub use defaults::{listed, Defaults};
+pub use defaults::{Defaults, Entry, Listing, Remember, Scope, Setting, listed};
 pub use load::{bounded, installed, load, trusted, File, POLICY};
-pub use rules::{Args, Command, Grant, Item, Person, Policy, Runas, Spec, What, Who, Wish};
+pub use rules::{
+    Alias, Args, Command, Grant, Host, Item, Person, Policy, Runas, Spec, What, Who, Wish,
+};
 
 use std::{fmt, path::PathBuf};
 

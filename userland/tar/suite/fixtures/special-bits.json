@@ -1,0 +1,14 @@
+{
+ "entries": [
+  {
+   "path": "dest",
+   "kind": "directory",
+   "mode": "755"
+  },
+  {
+   "path": "dest/held",
+   "kind": "directory",
+   "mode": "1700"
+  }
+ ]
+}

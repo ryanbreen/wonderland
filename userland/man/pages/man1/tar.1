@@ -123,7 +123,9 @@ A dot counts as a component, and repeated slashes count as one.
 .TP
 .B \-p, \-\-same\-permissions
 Restore permission bits irrespective of umask. Only privileged extraction
-with this flag retains set-ID bits.
+with this flag retains set-ID bits. An ordinary user without this flag also
+gets no sticky bit from the archive, and a directory keeps the special bits
+that it has.
 .TP
 .B \-\-numeric\-owner
 Use numeric ownership in headers, listings, and privileged extraction.
@@ -578,7 +580,8 @@ Attempt to restore ownership even without privileges. Look up the
 recorded names locally unless \-\-numeric\-owner is set.
 .TP
 .B \-\-no\-same\-permissions
-Apply the current umask even when privileged. Cancels a preceding \-p.
+Apply the current umask and leave the sticky bit out, even when privileged.
+Cancels a preceding \-p.
 .TP
 .B \-\-delay\-directory\-restore
 Wait until extraction ends to set directory attributes. Use this when

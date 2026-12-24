@@ -62,7 +62,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let mut input = BufReader::new(input);
             // Input that does not read or decode ends the whole run.
             let refuse = |reason: &str| io::Error::other(format!("fgetwc() failed: {reason}"));
-            let mut line = Vec::new();
+            let (mut line, mut reversed) = (Vec::new(), Vec::new());
             while input
                 .read_until(end as u8, &mut line)
                 .map_err(|e| refuse(&bu_diag::file_error(&e)))?
@@ -71,9 +71,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let record = std::str::from_utf8(&line)
                     .map_err(|_| refuse("Invalid or incomplete multibyte or wide character"))?;
                 let text = record.strip_suffix(end).unwrap_or(record);
-                for ch in text.chars().rev() {
-                    write!(out, "{ch}")?
+                reversed.clear();
+                if text.is_ascii() {
+                    reversed.extend(text.bytes().rev())
+                } else {
+                    for ch in text.chars().rev() {
+                        reversed.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes())
+                    }
                 }
+                out.write_all(&reversed)?;
                 if text.len() != line.len() {
                     write!(out, "{end}")?
                 }

@@ -1,6 +1,6 @@
 //! The policy language: what parses, which rule decides, and that the one
 //! migration of the old policy keeps its decisions.
-use bu_sudoers::{load, Error, Person, Policy, Wish};
+use bu_sudoers::{load, Error, Listing, Person, Policy, Wish};
 use bu_accounts::policy::{parse_policy, translate, Who};
 use std::{
     ffi::OsString,
@@ -42,23 +42,25 @@ fn decide(
     args: &[&str],
 ) -> Option<bool> {
     let wish = Wish {
+        usual: Some(0),
         caller,
         target,
-        named: true,
         group: None,
     };
+    let mut defaults = policy.defaults(Some((caller, target)));
+    policy.command_defaults(&mut defaults, Path::new(command), &words(args));
     policy
         .decide(&wish, Path::new(command), &words(args))
-        .map(|grant| grant.needs_password())
+        .map(|grant| grant.needs_password(&defaults))
 }
 
 #[test]
 fn what_is_not_supported_or_not_correct_refuses_the_policy() {
     for (text, at, why) in [
         ("ua ALL=/nowhere/a\nua ALL", (2, 7), "'=' was expected"),
-        ("ua box=ALL", (1, 4), "only host"),
-        ("ua ALL, box=ALL", (1, 4), "only host"),
-        ("ua !ALL=ALL", (1, 4), "only host"),
+        ("ua 10.0.0.1=ALL", (1, 4), "host addresses"),
+        ("ua ALL, !10.0.0.0/8=ALL", (1, 10), "host addresses"),
+        ("ua +net=ALL", (1, 4), "netgroups"),
         ("ua ALL=relative", (1, 8), "absolute path"),
         ("ua ALL=/nowhere/a b=c", (1, 20), "needs a backslash"),
         ("ua ALL=(root ALL", (1, 14), "')' was expected"),
@@ -80,12 +82,20 @@ fn what_is_not_supported_or_not_correct_refuses_the_policy() {
             (1, 19),
             "a directory takes no arguments",
         ),
-        ("User_Alias A = ua", (1, 11), "aliases are not supported"),
-        ("ADMINS ALL=ALL", (1, 1), "undefined alias"),
+        ("User_Alias a = ua", (1, 12), "name of an alias"),
+        ("User_Alias A = ua : ALL = ub", (1, 21), "reserved word ALL"),
+        ("Cmnd_Alias A = NOPASSWD: /n/a", (1, 26), "name of an alias"),
+        ("Host_Alias A = x\nHost_Alias A = y", (2, 12), "defined at /nowhere/sudoers:1:12"),
+        // What an exclusion names has to exist.
+        ("ua ALL=ALL, !SHELLS", (1, 14), "Cmnd_Alias \"SHELLS\" referenced"),
+        ("User_Alias A = ua\nua ALL=(A) ALL", (2, 9), "Runas_Alias \"A\" referenced"),
+        ("User_Alias A = B : B = A\nA ALL=ALL", (1, 20), "cycle in User_Alias \"A\""),
         ("+net ALL=ALL", (1, 1), "netgroups"),
         ("#4294967295 ALL=ALL", (1, 1), "numeric ID"),
         ("\"ua ALL=ALL", (1, 1), "unclosed quote"),
-        ("Defaults:ua setenv", (1, 1), "Defaults for one"),
+        ("Defaults:ua", (1, 12), "setting was expected"),
+        ("Defaults!/n/a -x setenv", (1, 15), "setting was expected"),
+        ("Defaults:ua umask=8", (1, 13), "octal"),
         (
             "Defaults env_reset, insults",
             (1, 21),
@@ -157,9 +167,9 @@ fn runas_lists_cover_users_and_groups() {
     let ask = |runas: &str, target: Option<&Person>, group: Option<(&'static str, u32)>| {
         let rules = policy(&format!("ua ALL={runas} ALL"));
         let wish = Wish {
+            usual: Some(0),
             caller: &ua,
             target: target.unwrap_or(&ua),
-            named: target.is_some(),
             group: group.map(|(name, gid)| (name.as_bytes(), gid)),
         };
         rules.decide(&wish, Path::new("/nowhere/a"), &[]).is_some()
@@ -173,7 +183,9 @@ fn runas_lists_cover_users_and_groups() {
     assert!(!ask("()", Some(&zero), None) && !ask("()", None, Some(disk)));
     assert!(ask("(ub)", Some(&ub), None) && ask("(ub)", Some(&ub), Some(tape)));
     assert!(!ask("(ub)", Some(&ub), Some(disk)) && !ask("(ub)", None, Some(tape)));
-    assert!(ask("(ub:disk)", Some(&ub), Some(disk)) && ask("(ub:disk)", None, Some(disk)));
+    // The user list has to cover the caller too.
+    assert!(ask("(ub:disk)", Some(&ub), Some(disk)) && !ask("(ub:disk)", None, Some(disk)));
+    assert!(ask("(ua:disk)", None, Some(disk)) && !ask("(ALL, !ua:disk)", None, Some(disk)));
     assert!(!ask("(ub:disk)", Some(&zero), Some(disk)));
     assert!(ask("(:#6)", None, Some(disk)) && !ask("(:#6)", Some(&ub), Some(disk)));
     assert!(ask("(%tape, !root)", Some(&ub), None) && !ask("(ALL, !root)", Some(&zero), None));
@@ -236,9 +248,9 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     let rules = read(b"ua ALL=/n/\xff, /n/b \xfe?").unwrap();
     let (ua, zero) = (person("ua", 1, &[]), root());
     let wish = Wish {
+        usual: Some(0),
         caller: &ua,
         target: &zero,
-        named: true,
         group: None,
     };
     let bytes = |b: &[u8]| OsString::from_vec(b.to_vec());
@@ -319,7 +331,7 @@ fn defaults_apply_in_order() {
          Defaults secure_path=/bin:/sbin, timestamp_timeout=-1, passwd_tries = 1\n\
          Defaults timestamp_timeout=2.5, env_reset\n",
     );
-    let d = &rules.defaults;
+    let d = rules.defaults(None);
     assert!(d.env_reset && d.setenv && d.passwd_tries == 1 && d.timestamp_timeout == 2.5);
     assert_eq!(d.secure_path.as_deref(), Some(&b"/bin:/sbin"[..]));
     assert!(
@@ -329,21 +341,107 @@ fn defaults_apply_in_order() {
             && !d.keeps(b"A", b"")
     );
     assert!(!d.keeps(b"EDITOR", b"() { :; }"));
-    assert_eq!(d.shown[2], b"env_keep+=\"EDITOR A_*\"");
+    let shown = rules.settings[0].settings[2].shown();
+    assert_eq!(shown, b"env_keep+=\"EDITOR A_*\"");
 }
 
-/// mail_badpass reads. use_pty refuses the file, as any setting this sudo
-/// does not carry out does: accepting it would run the command on the
-/// caller's own terminal after the policy asked for a pseudoterminal.
+/// Each decision here is the reference's.
+#[test]
+fn aliases_stand_for_their_members() {
+    let (ua, ub) = (person("ua", 2001, &[]), person("ub", 2002, &[]));
+    let ask = |text: &str, who: &Person, command| decide(&policy(text), who, &root(), command, &[]);
+    // A use may come first, an alias may have others in it, and each kind has
+    // names of its own.
+    let text = "A ALL = (A) NOPASSWD: A, !/n/c : ALL = B\nCmnd_Alias A = B, /n/c : B = /n/b\n\
+                User_Alias A = B, \\\n ua : B = ux # note\nRunas_Alias A = root\n";
+    assert_eq!(ask(text, &ua, "/n/b"), Some(true));
+    assert_eq!(ask(text, &ua, "/n/c"), None);
+    assert_eq!(ask(text, &ub, "/n/b"), None);
+    // The last member that matches is the answer of the alias, and ! turns it.
+    for (users, allowed) in [("A", false), ("!A", true), ("ALL, A", false), ("ub, !A", true)] {
+        let text = format!("User_Alias A = ALL, !ua\n{users} ALL=ALL");
+        assert_eq!(ask(&text, &ua, "/n/a").is_some(), allowed, "{text}");
+    }
+    let text = "Cmnd_Alias C = /n/a, !/n/b\nua ALL=ALL, !C";
+    assert_eq!(ask(text, &ua, "/n/a"), None);
+    assert!(ask(text, &ua, "/n/b").is_some() && ask(text, &ua, "/n/c").is_some());
+    let unused = policy("User_Alias A = B\nHost_Alias B = x\nua ALL=ALL").unused;
+    let shown: Vec<_> = unused.iter().map(|e| (e.at.unwrap(), &e.why[..])).collect();
+    assert_eq!(
+        shown,
+        [
+            ((1, 12), "unused User_Alias \"A\""),
+            ((2, 12), "unused Host_Alias \"B\"")
+        ]
+    );
+}
+
+/// The host is box.lan.
+#[test]
+fn host_lists_choose_the_rules() {
+    let ua = person("ua", 2001, &[]);
+    for (hosts, allowed) in [
+        ("box", true),
+        ("Box", true),
+        ("box.lan", true),
+        ("box.la", false),
+        ("b*", true),
+        ("*.lan", true),
+        ("box.*", true),
+        ("lan", false),
+        ("other, box", true),
+        ("ALL, !box", false),
+        ("H", true),
+        ("!H", false),
+        ("\"box\"", true),
+    ] {
+        let text = format!("Host_Alias H = other, b?x\nua H = /n/z\nua {hosts} = /n/a");
+        let found = decide(&policy(&text), &ua, &root(), "/n/a", &[]);
+        assert_eq!(found.is_some(), allowed, "{hosts}");
+    }
+}
+
+/// Entries hold in their order, and those for a command after all others.
+#[test]
+fn defaults_can_be_for_some_calls_only() {
+    let ua = person("ua", 2001, &[("ops", 2100)]);
+    for (text, asks) in [
+        ("Defaults:ua !authenticate", false),
+        ("Defaults:ub !authenticate", true),
+        ("Defaults:!ub !authenticate", true),
+        ("Defaults: %ops , ub !authenticate", false),
+        ("Defaults>root !authenticate", false),
+        ("Defaults>ub !authenticate", true),
+        ("Defaults@box !authenticate", false),
+        ("Defaults@other !authenticate", true),
+        ("Defaults!/n/a !authenticate", false),
+        ("Defaults!/n/b, C !authenticate", false),
+        ("Defaults:ua !authenticate\nDefaults authenticate", true),
+        ("Defaults!/n/a !authenticate\nDefaults:ua authenticate", false),
+    ] {
+        let text = format!("Cmnd_Alias C = /n/a\n{text}\nua ALL=ALL, C");
+        assert_eq!(decide(&policy(&text), &ua, &root(), "/n/a", &[]), Some(asks), "{text}");
+    }
+    // A tag is stronger than the setting.
+    let text = "Defaults !authenticate\nua ALL=PASSWD: ALL";
+    assert_eq!(decide(&policy(text), &ua, &root(), "/n/a", &[]), Some(true));
+    let d = policy("Defaults umask=077, !listpw, verifypw=any, env_check+=X, !env_delete").defaults(None);
+    assert!(d.umask == Some(0o77) && d.listpw == Listing::Never && d.verifypw == Listing::Any);
+    assert!(d.env_check.contains(&b"X".to_vec()) && d.env_delete.is_empty());
+}
+
+/// The settings that Debian ships. A setting that this sudo does not carry out
+/// refuses the file.
 #[test]
 fn a_distribution_policy_reads() {
     let rules = policy(
-        "Defaults\tenv_reset\nDefaults\tmail_badpass\n\
+        "Defaults\tenv_reset\nDefaults\tmail_badpass\nDefaults\tuse_pty\n\
          Defaults\tsecure_path=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\"\n\
          root\tALL=(ALL:ALL) ALL\n",
     );
-    assert!(rules.defaults.mail_badpass);
-    assert!(read(b"Defaults\tuse_pty\nroot\tALL=(ALL:ALL) ALL\n").is_err());
+    let defaults = rules.defaults(None);
+    assert!(defaults.mail_badpass && defaults.use_pty);
+    assert!(!policy("Defaults !use_pty\n").defaults(None).use_pty);
     assert!(read(b"Defaults insults\n").is_err());
 }
 

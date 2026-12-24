@@ -145,10 +145,23 @@ impl<W: Write> Output<'_, W> {
                 sep,
             )?
         }
-        if o.tab && (self.show || o.number || o.byte) {
+        // An empty line has nothing to align.
+        if o.tab && !row.bytes.is_empty() && (self.show || o.number || o.byte) {
             self.out.write_all(b"\t")?
         }
         Ok(())
+    }
+    /// A selected LINE with its end, in a run without colors or context.
+    pub fn line(&mut self, number: usize, line: &[u8]) -> io::Result<()> {
+        if self.show {
+            let end = if self.opts.null { b"\0" } else { b":" };
+            self.out.write_all(self.name.as_bytes())?;
+            self.out.write_all(end)?;
+        }
+        if self.opts.number {
+            write!(self.out, "{number}:")?;
+        }
+        self.out.write_all(line)
     }
     fn end(&mut self) -> io::Result<()> {
         self.out.write_all(&[self.opts.delim])?;

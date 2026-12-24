@@ -60,6 +60,33 @@
       "kind": "file",
       "mode": "0600",
       "text": "staff:!::test\nbase:!::\nwheel:!::\n"
+    },
+    {
+      "kind": "directory",
+      "path": "db/bin",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/usr",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/usr/sbin",
+      "mode": "0755"
+    },
+    {
+      "kind": "file",
+      "path": "db/bin/sh",
+      "mode": "0755",
+      "text": ""
+    },
+    {
+      "kind": "file",
+      "path": "db/usr/sbin/nologin",
+      "mode": "0755",
+      "text": ""
     }
   ]
 }

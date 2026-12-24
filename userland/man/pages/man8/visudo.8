@@ -48,7 +48,7 @@ Set the mode to 0440, or check it. This is the default without FILE.
 With \-c, print nothing about the errors. The exit status has the answer.
 .TP
 .B \-s, \-\-strict
-Treat alias problems as errors. That is always the case, because aliases are not supported.
+Treat a name of an alias that nobody defines, and an alias that contains itself, as errors. That is always the case, and sudo refuses such a policy. An alias that nothing uses is only a warning, with \-c.
 .TP
 .B \-h, \-\-help
 Show help.

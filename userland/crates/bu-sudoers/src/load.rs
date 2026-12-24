@@ -1,5 +1,9 @@
 //! Reading the policy files: whom they may belong to, and includes.
-use super::{parse::parse, rules::Spec, Defaults, Error, Policy};
+use super::{
+    alias,
+    parse::{parse, Draft},
+    Error, Policy,
+};
 use bu_accounts::policy;
 use std::{
     ffi::OsString,
@@ -51,20 +55,26 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
         read,
         files: Vec::new(),
     };
-    let mut policy = Policy::default();
-    let mut errors = Vec::new();
-    loader.file(
-        path,
-        (0, false),
-        &mut policy.defaults,
-        &mut policy.specs,
-        &mut errors,
-    );
-    if !errors.is_empty() {
-        return Err((loader.files, errors));
+    let mut draft = Draft::default();
+    loader.file(path, (0, false), &mut draft);
+    let files = loader.files;
+    if !draft.errors.is_empty() {
+        return Err((files, draft.errors));
     }
-    policy.files = loader.files;
-    Ok(policy)
+    match alias::link(&mut draft) {
+        Ok(mut unused) => {
+            let order = |e: &Error| (files.iter().position(|f| f.path == e.file), e.at);
+            unused.sort_by_key(order);
+            Ok(Policy {
+                settings: draft.settings,
+                specs: draft.specs,
+                host: host.to_vec(),
+                unused,
+                files,
+            })
+        }
+        Err(errors) => Err((files, errors)),
+    }
 }
 
 impl Loader<'_> {
@@ -72,14 +82,12 @@ impl Loader<'_> {
         &mut self,
         path: &Path,
         (depth, directory): (usize, bool),
-        defaults: &mut Defaults,
-        specs: &mut Vec<Spec>,
-        errors: &mut Vec<Error>,
+        draft: &mut Draft,
     ) {
         let bytes = match (self.read)(path, false) {
             Ok(bytes) => bytes,
             Err(why) => {
-                errors.push(Error {
+                draft.errors.push(Error {
                     file: path.to_owned(),
                     at: None,
                     why,
@@ -92,16 +100,13 @@ impl Loader<'_> {
             text: bytes.clone(),
             directory,
         });
-        let mut include = |directive: Directive,
-                           defaults: &mut Defaults,
-                           specs: &mut Vec<Spec>,
-                           errors: &mut Vec<Error>| {
+        let mut include = |directive: Directive, draft: &mut Draft| {
             if depth == DEPTH {
                 return Err("too many levels of includes".into());
             }
             let target = self.target(path, &directive.path);
             if !directive.directory {
-                self.file(&target, (depth + 1, directory), defaults, specs, errors);
+                self.file(&target, (depth + 1, directory), draft);
                 return Ok(());
             }
             // No directory means no files.
@@ -113,7 +118,7 @@ impl Loader<'_> {
             let files = match found {
                 Ok(files) => files,
                 Err(why) => {
-                    errors.push(Error {
+                    draft.errors.push(Error {
                         file: target,
                         at: None,
                         why,
@@ -122,11 +127,11 @@ impl Loader<'_> {
                 }
             };
             for file in files {
-                self.file(&file, (depth + 1, true), defaults, specs, errors);
+                self.file(&file, (depth + 1, true), draft);
             }
             Ok(())
         };
-        parse(path, &bytes, defaults, specs, errors, &mut include);
+        parse(path, &bytes, draft, &mut include);
     }
 
     /// `%h` is the short host name. A relative path starts at the directory

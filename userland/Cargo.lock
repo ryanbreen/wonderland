@@ -6184,6 +6184,7 @@ dependencies = [
  "bu-proc",
  "bu-sudoers",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

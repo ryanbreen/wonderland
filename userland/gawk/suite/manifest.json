@@ -576,6 +576,7 @@
     {"id": "escaped-group-old", "argv": ["--traditional", "/\\x28foo/"], "source": "gnu"},
     {"id": "hex-fraction-posix", "argv": ["--posix", "BEGIN{printf \"%.17g %.17g %.17g %.17g\\n\", \"0x1.00000000000000p-1022\", \"0x1.fffffffffffff8p0\", \"0x.00000000000000000001p80\", \"0x1p-1074\"}"], "source": "gnu"},
     {"id": "infinity-posix", "argv": ["--posix", "BEGIN{x=\"inf\"; printf \"%f %F %g %G %e %E\\n\",x,x,x,x,x,x}"], "source": "gnu"},
-    {"id": "positions-old", "argv": ["--traditional", "BEGIN{printf \"%*2$d|\\n\",1,4}"], "source": "gnu"}
+    {"id": "positions-old", "argv": ["--traditional", "BEGIN{printf \"%*2$d|\\n\",1,4}"], "source": "gnu"},
+    {"id": "stacked-intervals", "argv": ["{ n = gsub(/a{2,3}?/, \"<&>\"); print n, $0 }"], "source": "gnu"}
   ]
 }

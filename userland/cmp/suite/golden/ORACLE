@@ -22,3 +22,10 @@ bad-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835
 same-folder	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4
 same-closed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp manual: cmp closed closed; the fixture's file at mode 0000, run in the image as uid 1000 with every capability dropped; bcapture copies the fixture into the container and cannot copy a file its owner cannot read	diffutils 1:3.10-4
 same-closed-quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp manual: cmp -s closed closed; the fixture's file at mode 0000, run in the image as uid 1000 with every capability dropped; bcapture copies the fixture into the container and cannot copy a file its owner cannot read	diffutils 1:3.10-4
+same	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4
+same-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4
+directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4
+same-directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4
+no-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4
+large-limit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4
+large-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cmp	diffutils 1:3.10-4

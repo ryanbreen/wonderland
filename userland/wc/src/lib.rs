@@ -161,7 +161,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         };
         for name in &names {
             let result = if name == "-" {
-                count(io::stdin().lock(), single_byte)
+                count(io::stdin().lock(), single_byte, show)
             } else {
                 fs::File::open(name).and_then(|f| {
                     if show == [false, false, false, true, false] {
@@ -170,7 +170,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             return Ok([0, 0, 0, m.len() as u128, 0]);
                         }
                     }
-                    count(io::BufReader::new(f), single_byte)
+                    count(f, single_byte, show)
                 })
             };
             match result {
@@ -209,78 +209,163 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
 };
 
-fn count(mut input: impl Read, single_byte: bool) -> io::Result<[u128; 5]> {
-    let mut counts = [0; 5];
-    let mut column = 0;
-    let mut word = false;
-    let mut buf = [0u8; 32768];
-    let mut carry = 0;
-    let posix = std::env::var_os("POSIXLY_CORRECT").is_some();
-    loop {
-        let n = input.read(&mut buf[carry..])?;
-        if n == 0 {
-            break;
+/// How many bytes satisfy `test`. Short blocks keep the sums narrow enough
+/// for the compiler to add many bytes at a time.
+fn tally(bytes: &[u8], test: impl Fn(u8) -> bool) -> u64 {
+    bytes
+        .chunks(255)
+        .map(|block| {
+            u64::from(
+                block
+                    .iter()
+                    .fold(0u8, |n, &b| n.wrapping_add(u8::from(test(b)))),
+            )
+        })
+        .sum()
+}
+
+struct Counter {
+    /// Lines, words, characters, and the widest line.
+    lines: u64,
+    words: u64,
+    chars: u64,
+    widest: u64,
+    column: u64,
+    /// The last character belonged to a word.
+    word: bool,
+    posix: bool,
+    show: [bool; 5],
+}
+impl Counter {
+    /// Count bytes that are one character each. Bytes past ASCII have no width.
+    fn single(&mut self, bytes: &[u8]) {
+        let Some(&last) = bytes.last() else { return };
+        self.chars += bytes.len() as u64;
+        if self.show[0] {
+            self.lines += tally(bytes, |b| b == b'\n');
         }
-        counts[3] += n as u128;
-        if single_byte {
-            counts[2] += n as u128;
-            for &b in &buf[..n] {
-                // GNU wc's extra separators include 0xa0 even in byte mode.
-                let space = matches!(b, b' ' | b'\t'..=b'\r') || (!posix && b == 0xa0);
-                counts[1] += u128::from(!word && !space);
-                word = !space;
-                counts[0] += u128::from(b == b'\n');
+        if self.show[1] {
+            // GNU wc's extra separators include 0xa0 even in byte mode.
+            let nbsp = if self.posix { b' ' } else { 0xa0 };
+            let space = |b: u8| (b == b' ') | (b.wrapping_sub(b'\t') < 5) | (b == nbsp);
+            self.words += u64::from(!self.word && !space(bytes[0]));
+            // A word starts at each byte that follows a separator.
+            for (before, block) in bytes.chunks(255).zip(bytes[1..].chunks(255)) {
+                let starts = before.iter().zip(block);
+                self.words += u64::from(starts.fold(0u8, |n, (&a, &b)| {
+                    n.wrapping_add(u8::from(space(a) & !space(b)))
+                }));
+            }
+            self.word = !space(last);
+        }
+        if self.show[4] {
+            for &b in bytes {
                 match b {
-                    b'\n' | b'\r' | 0x0c => column = 0,
-                    b'\t' => column += 8 - column % 8,
-                    b' '..=b'~' => column += 1,
+                    b'\n' | b'\r' | 0x0c => self.column = 0,
+                    b'\t' => self.column += 8 - self.column % 8,
+                    b' '..=b'~' => self.column += 1,
                     _ => (),
                 }
-                counts[4] = counts[4].max(column);
+                self.widest = self.widest.max(self.column);
             }
+        }
+    }
+    fn text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.chars += 1;
+            self.column += bu_locale::wcwidth(c).max(0) as u64;
+            let space = if matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}') {
+                !self.posix
+            } else {
+                c != '\u{85}' && c.is_whitespace()
+            };
+            self.words += u64::from(!space && !self.word);
+            self.word = !space;
+        }
+        self.widest = self.widest.max(self.column);
+    }
+    /// Count UTF-8. Return the length of a character cut off at the end.
+    fn utf8(&mut self, mut bytes: &[u8]) -> usize {
+        while !bytes.is_empty() {
+            let ascii = bytes
+                .iter()
+                .position(|b| !b.is_ascii())
+                .unwrap_or(bytes.len());
+            self.single(&bytes[..ascii]);
+            bytes = &bytes[ascii..];
+            let end = bytes.iter().position(u8::is_ascii).unwrap_or(bytes.len());
+            let mut run = &bytes[..end];
+            while !run.is_empty() {
+                let (text, skip) = match std::str::from_utf8(run) {
+                    Ok(s) => (s, 0),
+                    Err(e) => {
+                        let valid = std::str::from_utf8(&run[..e.valid_up_to()]).unwrap_or("");
+                        let rest = run.len() - valid.len();
+                        match e.error_len() {
+                            None if end == bytes.len() => {
+                                self.text(valid);
+                                return rest;
+                            }
+                            length => (valid, length.unwrap_or(rest)),
+                        }
+                    }
+                };
+                self.text(text);
+                // Malformed bytes belong to words, and are not characters.
+                if skip > 0 {
+                    self.words += u64::from(!self.word);
+                    self.word = true
+                }
+                run = &run[text.len() + skip..];
+            }
+            bytes = &bytes[end..];
+        }
+        0
+    }
+}
+
+fn count(mut input: impl Read, single_byte: bool, show: [bool; 5]) -> io::Result<[u128; 5]> {
+    let mut counter = Counter {
+        lines: 0,
+        words: 0,
+        chars: 0,
+        widest: 0,
+        column: 0,
+        word: false,
+        posix: std::env::var_os("POSIXLY_CORRECT").is_some(),
+        show,
+    };
+    let mut total = 0u64;
+    let mut buf = vec![0u8; 128 * 1024];
+    let mut carry = 0;
+    // Newlines and bytes are the same in every encoding.
+    let single_byte = single_byte || !(show[1] || show[2] || show[4]);
+    loop {
+        let n = match input.read(&mut buf[carry..]) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        total += n as u64;
+        if single_byte {
+            counter.single(&buf[..n]);
             continue;
         }
-        let mut bytes = &buf[..carry + n];
-        while !bytes.is_empty() {
-            let (text, skip) = match std::str::from_utf8(bytes) {
-                Ok(s) => (s, Some(0)),
-                Err(e) => (
-                    std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap(),
-                    e.error_len(),
-                ),
-            };
-            for c in text.chars() {
-                counts[2] += 1;
-                if c == '\n' {
-                    counts[0] += 1
-                }
-                match c {
-                    '\n' | '\r' | '\x0c' => column = 0,
-                    '\t' => column += 8 - column % 8,
-                    _ => column += bu_locale::wcwidth(c).max(0) as u128,
-                }
-                counts[4] = counts[4].max(column);
-                let space = if matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}') {
-                    !posix
-                } else {
-                    c.is_whitespace()
-                };
-                if !space && !word {
-                    counts[1] += 1
-                }
-                word = !space
-            }
-            bytes = &bytes[text.len()..];
-            let Some(skip) = skip else { break };
-            if skip > 0 && !word {
-                counts[1] += 1;
-                word = true
-            }
-            bytes = &bytes[skip..]
-        }
         let end = carry + n;
-        carry = bytes.len();
+        carry = counter.utf8(&buf[..end]);
         buf.copy_within(end - carry..end, 0);
     }
-    Ok(counts)
+    // A character cut off by the end of the input belongs to a word.
+    if carry > 0 {
+        counter.words += u64::from(!counter.word);
+    }
+    Ok([
+        counter.lines,
+        counter.words,
+        counter.chars,
+        total,
+        counter.widest,
+    ]
+    .map(u128::from))
 }

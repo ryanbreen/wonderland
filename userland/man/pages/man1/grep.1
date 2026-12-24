@@ -46,7 +46,8 @@ Show following, preceding, or surrounding records. Choose
 .TP
 .B \-r, \-R, \-d ACTION, \-D ACTION
 Recurse following only operand links or all links. Directories allow read,
-skip, or recurse. Devices allow read or skip.
+skip, or recurse. Devices allow read or skip. The files of a directory come in
+the order the file system gives them.
 .TP
 .B \-\-include=GLOB, \-\-exclude=GLOB, \-\-exclude\-dir=GLOB
 Limit names during traversal. --exclude-from=FILE reads exclusion
@@ -62,6 +63,10 @@ Use NUL records with -z or end printed filenames with NUL using -Z.
 .B \-\-color[=WHEN], \-\-colour[=WHEN], \-\-line\-buffered
 Apply GREP_COLORS always, never, or automatically. Use line buffering to
 flush each result.
+.SH LIMITS
+A search with a back-reference ends with an error when one record takes more
+than 50 million steps, as records of many thousand characters can. The original
+has no such limit.
 .SH EXAMPLE
 .EX
 grep -rin --include='*.rs' TODO src

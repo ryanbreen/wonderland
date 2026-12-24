@@ -112,60 +112,80 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 else {
                     break;
                 };
-                let mut chars = bu_locale::units(&line).peekable();
-                while let Some((c, bytes)) = chars.next() {
-                    if c == '\n' {
-                        writeln!(out)?;
-                        col = 0;
-                        leading = true;
-                        continue;
+                let graphic = |b: &u8| matches!(b, b'!'..=b'~');
+                let mut rest = line.as_slice();
+                while !rest.is_empty() {
+                    // Graphic ASCII takes one column each and stays as it
+                    // is, and so does a single space between two words.
+                    let mut end = 0;
+                    while rest.get(end).is_some_and(graphic)
+                        || end > 0
+                            && rest[end..].first() == Some(&b' ')
+                            && rest[end - 1] != b' '
+                            && rest.get(end + 1).is_some_and(graphic)
+                    {
+                        end += 1
                     }
-                    if initial && !leading {
-                        out.write_all(bytes)?;
-                        continue;
-                    }
-                    if matches!(c, ' ' | '\t') {
-                        if stops.next(col).is_none() {
-                            out.write_all(bytes)?;
-                            col += 1;
+                    let (run, after) = rest.split_at(end);
+                    out.write_all(run)?;
+                    col += run.len();
+                    leading &= run.is_empty();
+                    let end = after.iter().position(graphic);
+                    let (others, after) = after.split_at(end.unwrap_or(after.len()));
+                    rest = after;
+                    let mut chars = bu_locale::units(others).peekable();
+                    while let Some((c, bytes)) = chars.next() {
+                        if c == '\n' {
+                            writeln!(out)?;
+                            col = 0;
+                            leading = true;
                             continue;
                         }
-                        let start = col;
-                        let mut blank = c;
-                        let mut count = 0;
-                        loop {
-                            count += 1;
-                            col = if blank == '\t' {
-                                stops.next(col).unwrap_or(col + 1)
-                            } else {
-                                col + 1
-                            };
-                            if stops.next(col).is_none()
-                                || !matches!(chars.peek(), Some((' ' | '\t', _)))
-                            {
-                                break;
-                            }
-                            blank = chars.next().unwrap().0
+                        if initial && !leading {
+                            out.write_all(bytes)?;
+                            continue;
                         }
-                        let mut pos = start;
-                        if leading || count > 1 || c == '\t' {
-                            while let Some(next) = stops.next(pos).filter(|&n| n <= col) {
-                                out.write_all(b"\t")?;
-                                pos = next
+                        if matches!(c, ' ' | '\t') {
+                            if stops.next(col).is_none() {
+                                out.write_all(bytes)?;
+                                col += 1;
+                                continue;
                             }
+                            let start = col;
+                            let mut blank = c;
+                            let mut count = 0;
+                            loop {
+                                count += 1;
+                                col = if blank == '\t' {
+                                    stops.next(col).unwrap_or(col + 1)
+                                } else {
+                                    col + 1
+                                };
+                                if stops.next(col).is_none()
+                                    || !matches!(chars.peek(), Some((' ' | '\t', _)))
+                                {
+                                    break;
+                                }
+                                blank = chars.next().unwrap().0
+                            }
+                            let mut pos = start;
+                            if leading || count > 1 || c == '\t' {
+                                while let Some(next) = stops.next(pos).filter(|&n| n <= col) {
+                                    out.write_all(b"\t")?;
+                                    pos = next
+                                }
+                            }
+                            bu_io::pad(out, b' ', col - pos)?;
+                            continue;
                         }
-                        bu_io::pad(out, b' ', col - pos)?;
-                        continue;
+                        leading = false;
+                        if c == '\x08' {
+                            col = col.saturating_sub(1)
+                        } else {
+                            col += bu_locale::wcwidth(c).max(0) as usize
+                        }
+                        out.write_all(bytes)?
                     }
-                    if c != ' ' {
-                        leading = false
-                    }
-                    if c == '\x08' {
-                        col = col.saturating_sub(1)
-                    } else {
-                        col += bu_locale::wcwidth(c).max(0) as usize
-                    }
-                    out.write_all(bytes)?
                 }
             }
         }

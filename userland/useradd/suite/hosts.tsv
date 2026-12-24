@@ -2,3 +2,4 @@ home	unsupported	privileged
 system	run	unprivileged
 allocate	run	unprivileged
 exists	run	unprivileged
+linked-home	unsupported	privileged

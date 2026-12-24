@@ -32,6 +32,17 @@ fn create_new(parent: &File, leaf: &CStr) -> Result<File> {
     entry(parent, leaf).create_new(0o600)
 }
 
+fn install_link(parent: &File, leaf: &CStr, target: &[u8]) -> Result<()> {
+    // macOS and FreeBSD mask symlink permissions. Restore the mask before
+    // propagating any failure.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    let mask = bu_sys::replace_umask(0);
+    let result = entry(parent, leaf).symlink(OsStr::from_bytes(target));
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    bu_sys::replace_umask(mask);
+    result
+}
+
 fn directory(parent: &File, name: &CStr, create: bool) -> Result<File> {
     component(parent, name, create, false)
 }
@@ -411,10 +422,22 @@ impl Root {
         if !self.privileged || !o.preserve || o.no_owner {
             mode &= !0o6000
         }
-        if o.tar && !o.preserve && (!self.privileged || o.extraction.mask) {
-            mode &= !self.mask
+        if self.masked(o) {
+            mode &= 0o777 & !self.mask
         }
         mode
+    }
+    /// Whether tar leaves the special bits out, and applies the umask.
+    fn masked(&self, o: &Options) -> bool {
+        o.tar && !o.preserve && (!self.privileged || o.extraction.mask)
+    }
+    /// A directory keeps its own special bits when the archive gives it none, such
+    /// as the set-group-ID bit from the directory above.
+    fn retain(&self, o: &Options, dir: &File, attr: &mut Attr) -> Result<()> {
+        if self.masked(o) {
+            attr.mode |= dir.metadata()?.mode() & 0o7000;
+        }
+        Ok(())
     }
     /// Refuse to copy a file over itself. GNU cpio removes it first, and then has
     /// nothing to copy.
@@ -518,7 +541,7 @@ impl Root {
         } else {
             (o.uid.unwrap_or(e.uid), o.gid.unwrap_or(e.gid))
         };
-        let attr = Attr {
+        let mut attr = Attr {
             mode,
             owner: restore_owner.then_some(owner),
             time: (o.tar && !o.extraction.touch || o.times).then_some(e.mtime),
@@ -552,6 +575,7 @@ impl Root {
                 Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files" | "keep-newer-files")
             ) {
                 tar::xattrs::restore(o, &self.root, e);
+                self.retain(o, &self.root, &mut attr)?;
                 self.dirs.insert(e.name.clone(), attr);
             }
             if o.incremental {
@@ -580,6 +604,7 @@ impl Root {
         if e.kind() == DIR {
             let dir = directory(&parent, &leaf, true)?;
             tar::xattrs::restore(o, &dir, e);
+            self.retain(o, &dir, &mut attr)?;
             self.dirs.insert(e.name.clone(), attr);
             // Incremental archives put directory inventories before file
             // bodies. Apply the inventory now and leave attributes for finish.
@@ -667,14 +692,7 @@ impl Root {
                     let (dir, old) = self.parent(first, false)?;
                     return hard_link(&dir, &old, &parent, &leaf);
                 }
-                // macOS and FreeBSD mask symlink permissions. Restore the mask
-                // before propagating any failure.
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                let mask = bu_sys::replace_umask(0);
-                let result = entry(&parent, &leaf).symlink(OsStr::from_bytes(target.to_bytes()));
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                bu_sys::replace_umask(mask);
-                result?;
+                install_link(&parent, &leaf, target.to_bytes())?;
                 link.installed.get_or_init(|| name.clone());
                 link.attr.apply_at(&parent, &leaf)
             })();

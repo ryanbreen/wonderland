@@ -211,7 +211,11 @@ fn walk(
         }
         let mut stack: Vec<Usage> = Vec::new();
         let mut result = Ok(());
-        bu_walk::walk(&scan, root, settings.walk, |path, event| {
+        let options = Options {
+            unsorted: true,
+            ..settings.walk
+        };
+        bu_walk::walk(&scan, root, options, |path, event| {
             if result.is_err() {
                 return;
             }

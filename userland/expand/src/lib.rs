@@ -96,32 +96,43 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             while let Some(1..) =
                 diag.input_result(file, input.read_until(b'\n', &mut line), &mut failed)
             {
-                for (c, bytes) in bu_locale::units(&line) {
-                    if c == '\n' {
-                        writeln!(out)?;
-                        col = 0;
-                        leading = true;
-                        continue;
+                let printable = |b: &u8| matches!(b, b' '..=b'~');
+                let mut rest = line.as_slice();
+                while !rest.is_empty() {
+                    // Printable ASCII takes one column each.
+                    let end = rest.iter().position(|b| !printable(b));
+                    let (run, after) = rest.split_at(end.unwrap_or(rest.len()));
+                    out.write_all(run)?;
+                    col += run.len();
+                    leading &= run.iter().all(|&b| b == b' ');
+                    let end = after.iter().position(printable);
+                    let (others, after) = after.split_at(end.unwrap_or(after.len()));
+                    rest = after;
+                    for (c, bytes) in bu_locale::units(others) {
+                        if c == '\n' {
+                            writeln!(out)?;
+                            col = 0;
+                            leading = true;
+                            continue;
+                        }
+                        if initial && !leading {
+                            out.write_all(bytes)?;
+                            continue;
+                        }
+                        if c == '\t' {
+                            let next = stops.next(col).unwrap_or(col + 1);
+                            bu_io::pad(out, b' ', next - col)?;
+                            col = next;
+                            continue;
+                        }
+                        leading = false;
+                        if c == '\x08' {
+                            col = col.saturating_sub(1)
+                        } else {
+                            col += bu_locale::wcwidth(c).max(0) as usize
+                        }
+                        out.write_all(bytes)?
                     }
-                    if initial && !leading {
-                        out.write_all(bytes)?;
-                        continue;
-                    }
-                    if c == '\t' {
-                        let next = stops.next(col).unwrap_or(col + 1);
-                        bu_io::pad(out, b' ', next - col)?;
-                        col = next;
-                        continue;
-                    }
-                    if c != ' ' {
-                        leading = false
-                    }
-                    if c == '\x08' {
-                        col = col.saturating_sub(1)
-                    } else {
-                        col += bu_locale::wcwidth(c).max(0) as usize
-                    }
-                    out.write_all(bytes)?
                 }
                 line.clear()
             }

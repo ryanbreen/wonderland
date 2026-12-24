@@ -44,6 +44,7 @@ fn main() {
             follow: Follow::Logical,
             one_file_system: true,
             preserve_root: true,
+            unsorted: false,
         };
         let mut seen = vec![];
         for start in ["protected", "r"] {

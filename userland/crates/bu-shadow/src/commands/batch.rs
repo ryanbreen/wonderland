@@ -123,7 +123,7 @@ pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()
         return Err("choose check or force".into());
     }
     let line = db.passwords[lookup(&db.passwords, login)?].join(&b':');
-    let row = parse::Shadow::record(&line).ok_or("invalid shadow entry")?;
+    let row = parse::Shadow::parse(&line).ok_or("invalid shadow entry")?;
     let today = ac::today();
     if row.expired(today) {
         return Err("account expired".into());
@@ -149,11 +149,7 @@ pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()
 }
 
 pub(super) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row {
-    let age = |key| match c.value(key, b"") {
-        b"-1" => vec![],
-        _ if system => vec![],
-        v => v.to_vec(),
-    };
+    let age = |key| if system { vec![] } else { c.days(key) };
     vec![
         user.to_vec(),
         hash.to_vec(),
@@ -179,7 +175,7 @@ fn primary(db: &mut Db, c: &Defaults, system: bool, user: &[u8], value: &[u8]) -
     let group = if id.is_some() || value.is_empty() {
         user
     } else {
-        name(value)?
+        new_group(value)?
     };
     let gid = c.id(&db.groups, "GID", system, id)?;
     edit::insert_group(db, group, gid)?;
@@ -197,8 +193,15 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<usize>> {
         let &[user, password, uid, group, gecos, home, shell] = fields.as_slice() else {
             return Err(format!("line {line_no}: expected seven fields"));
         };
-        name(user)?;
         let old = index(&db.users, user);
+        if old.is_none() {
+            new_user(user)?;
+        }
+        for (what, value) in [("home directory", home), ("shell", shell)] {
+            if !value.is_empty() {
+                absolute(what, value).map_err(|e| format!("line {line_no}: {e}"))?;
+            }
+        }
         let id = if uid.is_empty() {
             match old {
                 Some(i) => number(&db.users[i][2])?,
@@ -251,7 +254,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<usize>> {
 
 // newusers(8) diagnoses a failed mkdir without undoing valid account rows.
 pub(super) fn home(root: &Path, row: &Row) {
-    if row[5] == b"/" {
+    if matches!(&row[5][..], b"" | b"/") {
         return;
     }
     let create = || -> Result<()> {
