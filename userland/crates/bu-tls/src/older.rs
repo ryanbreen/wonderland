@@ -1,8 +1,8 @@
 //! The TLS 1.2 handshake (RFC 5246 section 7.3) with ephemeral keys on a
 //! curve (RFC 8422) and the extended master secret (RFC 7627).
 use super::cert::Judge;
-use super::client::allows;
-use super::hello::{chosen, Reply, Secrets, SCHEMES};
+use super::exchange::Secrets;
+use super::hello::{chosen, schemes, Reply};
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -63,7 +63,7 @@ pub(super) fn handshake(
     stream: &mut (impl Read + Write),
     hs: &mut Handshake,
     (reply, random): (&Reply, &[u8; 32]),
-    secrets: &Secrets,
+    groups: &[u16],
     host: &[u8],
     settings: &Settings,
     judge: Judge,
@@ -149,9 +149,12 @@ pub(super) fn handshake(
     let params = &whole[..whole.len() - body.len()];
     let scheme = number(&mut body, 2)? as u16;
     let signature = vector(&mut body, 2)?;
-    let offered = SCHEMES.chunks_exact(2).any(|s| s == scheme.to_be_bytes());
-    let offered = offered && allows(settings.schemes, scheme) && allows(settings.groups, group);
-    ensure(body.is_empty() && offered && curve == matches!(scheme, 0x403 | 0x503))?;
+    let offered = schemes(settings).contains(&scheme) && groups.contains(&group);
+    ensure(body.is_empty() && offered && curve == cert::curved(scheme))?;
+    // RFC 8422 section 5.1: the groups are for the certificate as well.
+    if cert::group(&chain).is_some_and(|own| !groups.contains(&own)) {
+        return Err(Fault::Curve.into());
+    }
     let proof = cert::Proof {
         modern: false,
         scheme,
@@ -159,6 +162,7 @@ pub(super) fn handshake(
         signature,
     };
     cert::proven(&chain, &proof)?;
+    let secrets = Secrets::new(&[group])?;
     let shared = secrets.shared(group, key)?;
     hs.log.extend(&exchange);
 
@@ -188,7 +192,7 @@ pub(super) fn handshake(
         hs.say(&mut out, 3, &own)?;
         hs.log.extend(own);
     }
-    let own = message(16, &sized(1, &secrets.public(group)));
+    let own = message(16, &sized(1, &secrets.public(group)?));
     hs.say(&mut out, 3, &own)?;
     hs.log.extend(own);
     let bits = suite.bits;

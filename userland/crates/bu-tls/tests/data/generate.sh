@@ -59,3 +59,22 @@ late=21200101000000Z
     list middle '' $late 'issuingDistributionPoint=critical,@f\n[f]\nonlyCA=TRUE\n'
 } >revoked.pem
 mv revoked.pem "$here"
+
+# Make keys.pem for the keys_of_every_kind test in src/cert/tests.rs: certificates that
+# sign themselves, each before its key. The last two are RSA keys for PSS alone,
+# one with any hash, and one with SHA-384 only.
+own() {
+    openssl req -x509 -nodes -days 36500 -subj /CN=own -keyout own.key -out own.pem "$@" 2>>log
+    cat own.pem own.key
+}
+{
+    own -newkey ed25519
+    own -newkey ed448
+    own -newkey ec -pkeyopt ec_paramgen_curve:P-521 -sha512
+    own -newkey ec -pkeyopt ec_paramgen_curve:brainpoolP256r1 -sha256
+    own -newkey rsa:2060 -sha224
+    own -newkey rsa-pss -pkeyopt rsa_keygen_bits:2048 -sha256
+    own -newkey rsa-pss -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_pss_keygen_md:sha384 \
+        -pkeyopt rsa_pss_keygen_mgf1_md:sha384 -pkeyopt rsa_pss_keygen_saltlen:48 -sha384
+} >keys.pem
+mv keys.pem "$here"

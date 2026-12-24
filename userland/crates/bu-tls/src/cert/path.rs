@@ -2,7 +2,7 @@
 //! section 6), and what is wrong when there is none. The numbers are those that
 //! verify(1ssl) lists, as programs print them.
 use super::revoked::Revocations;
-use super::{key_weak, signature_algorithm, Certificate, Der};
+use super::{signature_algorithm, Certificate, Der};
 
 pub(crate) const FINE: u8 = 0;
 
@@ -139,7 +139,7 @@ pub(super) fn path<'a, 'b>(
     named: bool,
     now: i64,
 ) -> Option<Vec<&'b Certificate<'a>>> {
-    if intermediates.len() > 15 || leaf.usage & 128 == 0 || !leaf.valid(now) {
+    if intermediates.len() > 15 || leaf.usage & 128 == 0 || !leaf.valid(now) || leaf.key.weak() {
         return None;
     }
     if named {
@@ -174,8 +174,8 @@ pub(super) fn path<'a, 'b>(
     None
 }
 
-/// What keeps a chain from being trusted: follow the names up, and tell what
-/// comes first of an authority that is missing, a wrong use, and a wrong date.
+/// What keeps a chain from being trusted, but for a weak key: follow the names
+/// up, and tell what comes first of an authority that is missing, a wrong use, and a wrong date.
 pub(super) fn trouble(
     leaf: &Certificate,
     intermediates: &[Certificate],
@@ -183,6 +183,9 @@ pub(super) fn trouble(
     named: bool,
     now: i64,
 ) -> u8 {
+    if leaf.key.weak() {
+        return 66;
+    }
     let mut line = vec![leaf];
     let mut ended = named;
     while !ended {
@@ -214,10 +217,7 @@ pub(super) fn trouble(
     if issuers.iter().zip(0..).any(|(c, depth)| c.limit < depth) {
         return 25;
     }
-    if key_weak(leaf) {
-        return 66;
-    }
-    if issuers.iter().any(|c| key_weak(c)) {
+    if issuers.iter().any(|c| c.key.weak()) {
         return 67;
     }
     for c in line.iter().rev() {

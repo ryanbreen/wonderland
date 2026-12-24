@@ -18,8 +18,7 @@ pub use describe::Sheet;
 pub use name::Naming;
 pub(crate) use path::{refusal, text};
 pub use revoked::Revocations;
-use signature::Algorithm;
-pub(crate) use signature::{pkcs1, pss, Key};
+pub(crate) use signature::{pkcs1, pss, roomy, Algorithm, Key};
 pub(crate) use status::status;
 pub use status::Status;
 use std::io;
@@ -66,22 +65,57 @@ fn leaf(chain: &[Vec<u8>]) -> io::Result<Certificate<'_>> {
     let leaf = chain.first().and_then(|der| Certificate::parse(der));
     leaf.ok_or_else(|| untrusted(Reason::Form))
 }
+/// The group of the server's key, if it is an elliptic curve, or 0 for one that
+/// TLS 1.2 is never offered here.
+pub(crate) fn group(chain: &[Vec<u8>]) -> Option<u16> {
+    use crate::ec::Name::*;
+    match leaf_key(chain.first()?)? {
+        Key::Ec(P256, _) => Some(23),
+        Key::Ec(P384, _) => Some(24),
+        Key::Ec(P521, _) => Some(25),
+        Key::Ec(..) => Some(0),
+        _ => None,
+    }
+}
+/// Whether a signature scheme goes with the suites that name ECDSA (RFC 8422
+/// section 2.10).
+pub(crate) fn curved(scheme: u16) -> bool {
+    matches!(scheme, 0x303 | 0x403 | 0x503 | 0x603 | 0x807 | 0x808)
+}
+/// What a signature scheme means for a key, or None where the two do not go
+/// together (RFC 8446 section 4.2.3, RFC 5246 section 7.4.1.4.1, and RFC 8734).
+pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm> {
+    use crate::ec::Name::*;
+    use crate::edwards::Name::*;
+    Some(match (scheme, key) {
+        // TLS 1.3 ties each curve to one hash.
+        (0x403, Key::Ec(curve, _)) if !modern || *curve == P256 => Algorithm::Ec(256),
+        (0x503, Key::Ec(curve, _)) if !modern || *curve == P384 => Algorithm::Ec(384),
+        (0x603, Key::Ec(curve, _)) if !modern || *curve == P521 => Algorithm::Ec(512),
+        (0x81a, Key::Ec(Brainpool256, _)) if modern => Algorithm::Ec(256),
+        (0x81b, Key::Ec(Brainpool384, _)) if modern => Algorithm::Ec(384),
+        (0x81c, Key::Ec(Brainpool512, _)) if modern => Algorithm::Ec(512),
+        (0x303, Key::Ec(..)) if !modern => Algorithm::Ec(224),
+        (0x807, Key::Edwards(Ed25519, _)) => Algorithm::Edwards(Ed25519),
+        (0x808, Key::Edwards(Ed448, _)) => Algorithm::Edwards(Ed448),
+        (0x804, Key::Rsa(..)) | (0x809, Key::Pss(..)) => Algorithm::Pss(256),
+        (0x805, Key::Rsa(..)) | (0x80a, Key::Pss(..)) => Algorithm::Pss(384),
+        (0x806, Key::Rsa(..)) | (0x80b, Key::Pss(..)) => Algorithm::Pss(512),
+        // TLS 1.3 has no PKCS #1 v1.5.
+        (0x301, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(224),
+        (0x401, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(256),
+        (0x501, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(384),
+        (0x601, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(512),
+        _ => return None,
+    })
+}
 /// Check that the server has the key of its certificate.
 pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
     let leaf = leaf(chain)?;
-    let older = !proof.modern;
-    let algorithm = match (proof.scheme, leaf.key) {
-        (0x0403, Key::Ec(key)) if older || key.len() == 65 => Algorithm::Ec(256),
-        (0x0503, Key::Ec(key)) if older || key.len() == 97 => Algorithm::Ec(384),
-        (0x0804, _) => Algorithm::Pss(256),
-        (0x0805, _) => Algorithm::Pss(384),
-        (0x0806, _) => Algorithm::Pss(512),
-        (0x0401, _) if older => Algorithm::Pkcs1(256),
-        (0x0501, _) if older => Algorithm::Pkcs1(384),
-        (0x0601, _) if older => Algorithm::Pkcs1(512),
-        _ => return Err(crate::invalid("unsupported signature of the server")),
-    };
-    if !leaf.key.verifies(algorithm, proof.message, proof.signature) {
+    let algorithm = fitting(proof.scheme, &leaf.key, proof.modern);
+    let algorithm =
+        algorithm.ok_or_else(|| crate::invalid("unsupported signature of the server"))?;
+    if !leaf.key.made(algorithm, proof.message, proof.signature) {
         return Err(crate::invalid("the server's signature is wrong"));
     }
     Ok(())
@@ -298,38 +332,48 @@ fn optional_null(mut params: Der<'_>) -> Option<()> {
     params.end()
 }
 
-/// Whether a key is shorter than what this client accepts.
-fn key_weak(own: &Certificate) -> bool {
-    matches!(own.key, Key::Rsa(n, _) if 8 * n.len() < 2048)
-}
 fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
     let mut algorithm = spki.seq()?;
     let data = spki.aligned_bits()?;
     spki.end()?;
     match algorithm.oid()? {
         b"\x2a\x86\x48\xce\x3d\x02\x01" => {
-            // RFC 5480 §2.1.1.1. Bind each curve OID to its point width.
-            let width = match algorithm.oid()? {
-                b"\x2a\x86\x48\xce\x3d\x03\x01\x07" => 65,
-                b"\x2b\x81\x04\x00\x22" => 97,
-                _ => return None,
-            };
-            if data.len() != width || data[0] != 4 {
+            // Bind each curve to the width of its points.
+            let curve = crate::ec::Name::of(algorithm.oid()?)?;
+            if data.len() != 1 + 2 * curve.size() || data[0] != 4 {
                 return None;
             }
             algorithm.end()?;
-            Some(Key::Ec(data))
+            Some(Key::Ec(curve, data))
         }
         b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" => {
             optional_null(algorithm)?;
-            let mut rsa = Der::sequence(data)?;
-            let n = rsa.integer()?;
-            let e = rsa.number()?;
-            rsa.end()?;
+            let (n, e) = modulus(data)?;
             Some(Key::Rsa(n, e))
         }
-        _ => None,
+        b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" => {
+            // Without parameters it is for each hash (RFC 4055 section 3.1).
+            let only = match algorithm.peek() {
+                Some(_) => Some(pss_hash(algorithm.seq()?)?),
+                None => None,
+            };
+            algorithm.end()?;
+            let (n, e) = modulus(data)?;
+            Some(Key::Pss(n, e, only))
+        }
+        oid => {
+            let curve = crate::edwards::Name::of(oid)?;
+            algorithm.end()?;
+            (data.len() == curve.size()).then_some(Key::Edwards(curve, data))
+        }
     }
+}
+/// RSAPublicKey (RFC 8017 appendix A.1.1).
+fn modulus(raw: &[u8]) -> Option<(&[u8], u32)> {
+    let mut rsa = Der::sequence(raw)?;
+    let own = (rsa.integer()?, rsa.number()?);
+    rsa.end()?;
+    Some(own)
 }
 
 fn sha2(mut id: Der<'_>) -> Option<usize> {
@@ -345,35 +389,45 @@ fn sha2(mut id: Der<'_>) -> Option<usize> {
     optional_null(id)?;
     Some(bits)
 }
+/// The hash of RSASSA-PSS-params (RFC 8017 appendix A.2.3), which has to be that
+/// of the mask as well, and have a salt of its size.
+fn pss_hash(mut params: Der<'_>) -> Option<usize> {
+    let bits = sha2(Der::sequence(params.read(0xa0)?)?)?;
+    let mut mgf = Der::sequence(params.read(0xa1)?)?;
+    if mgf.oid()?.strip_prefix(RSA)? != [8] || sha2(mgf.seq()?)? != bits {
+        return None;
+    }
+    mgf.end()?;
+    let mut salt = Der(params.read(0xa2)?);
+    if salt.number()? as usize != bits / 8 {
+        return None;
+    }
+    salt.end()?;
+    params.end()?;
+    Some(bits)
+}
 
 fn signature_algorithm(mut alg: Der<'_>) -> Option<Algorithm> {
     let oid = alg.oid()?;
     if let Some(suffix) = oid.strip_prefix(b"\x2a\x86\x48\xce\x3d\x04\x03") {
         alg.end()?;
         return Some(Algorithm::Ec(match suffix {
+            [1] => 224,
             [2] => 256,
             [3] => 384,
             [4] => 512,
             _ => return None,
         }));
     }
+    if let Some(curve) = crate::edwards::Name::of(oid) {
+        alg.end()?;
+        return Some(Algorithm::Edwards(curve));
+    }
     match oid.strip_prefix(RSA)? {
         [10] => {
-            let mut params = alg.seq()?;
+            let params = alg.seq()?;
             alg.end()?;
-            let bits = sha2(Der::sequence(params.read(0xa0)?)?)?;
-            let mut mgf = Der::sequence(params.read(0xa1)?)?;
-            if mgf.oid()?.strip_prefix(RSA)? != [8] || sha2(mgf.seq()?)? != bits {
-                return None;
-            }
-            mgf.end()?;
-            let mut salt = Der(params.read(0xa2)?);
-            if salt.number()? as usize != bits / 8 {
-                return None;
-            }
-            salt.end()?;
-            params.end()?;
-            Some(Algorithm::Pss(bits))
+            Some(Algorithm::Pss(pss_hash(params)?))
         }
         suffix => {
             optional_null(alg)?;
@@ -381,6 +435,7 @@ fn signature_algorithm(mut alg: Der<'_>) -> Option<Algorithm> {
                 [11] => 256,
                 [12] => 384,
                 [13] => 512,
+                [14] => 224,
                 _ => return None,
             }))
         }

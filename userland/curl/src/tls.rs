@@ -205,6 +205,7 @@ fn identity(opts: &Options, side: Side) -> Result<Option<Identity>> {
     let found = Identity::open(&chain, &text, &mut ask);
     found.map(Some).map_err(|error| match error {
         IdentityError::Certificate => unread(wrong),
+        IdentityError::Weak => unread("error:0A00018F:SSL routines::ee key too small"),
         IdentityError::Key | IdentityError::Encrypted => closed(),
         IdentityError::Mismatch => (58, "Private key does not match the certificate public key"),
     })
@@ -585,7 +586,8 @@ pub(crate) fn resume(
         oldest,
         newest,
         suites: &limits.suites,
-        groups: &limits.groups,
+        groups: &limits.groups.0,
+        shares: &limits.groups.1,
         schemes: &limits.schemes,
         revoked: None,
         // What the certificate says of the name goes to the user.
@@ -663,7 +665,8 @@ impl Stream for Client<Wire> {
 #[derive(Default)]
 struct Limits {
     suites: Vec<u16>,
-    groups: Vec<u16>,
+    /// Those to offer, and those to send a key for.
+    groups: (Vec<u16>, Vec<u16>),
     schemes: Vec<u16>,
 }
 impl Limits {
@@ -695,11 +698,11 @@ impl Limits {
             }
         }
         if let Some(list) = given("curves") {
-            let groups = names::codes(&names::GROUPS, list);
+            let groups = names::groups(list);
             limits.groups = groups.ok_or_else(|| quoted("curves list", list))?;
         }
         if let Some(list) = given("sigalgs") {
-            let schemes = names::codes(&names::SCHEMES, list);
+            let schemes = names::schemes(list);
             limits.schemes = schemes.ok_or_else(|| quoted("signature algorithms", list))?;
         }
         Ok(limits)

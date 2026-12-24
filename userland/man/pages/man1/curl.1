@@ -419,8 +419,9 @@ Print nothing, as this curl has no authorities built in.
 .B \-E, \-\-cert FILE, \-\-key FILE
 Show the certificate in the first file to a server that asks for one, with the
 intermediate ones that follow it there, and prove it with the private key in the
-second. One file can hold both. Keys can be RSA of 2048, 3072, 4096, or 8192
-bits, or EC on P-256 or P-384. A password for the key can follow the name of the
+second. One file can hold both. Keys can be RSA of 2048 to 8192 bits, for PSS
+alone too, or EC on P-256, P-384, P-521, or a brainpool curve of 256, 384, or
+512 bits, or Ed25519 or Ed448. A password for the key can follow the name of the
 certificate and a colon. Put a backslash before a colon of the name itself. Only
 the scheme, host, and port of the URL see the certificate, and no server that a
 redirect leads to does.
@@ -457,9 +458,23 @@ and the like stand for all the suites, and no other word for a group of suites i
 known.
 .TP
 .B \-\-curves LIST, \-\-sigalgs LIST
-Offer only these groups, from X25519, P-256, and P-384, or only these signature
-algorithms, as in ECDSA+SHA256 and rsa_pss_rsae_sha256. Colons separate them. An
-unknown name ends with status 59.
+Offer only these groups for the exchange of keys, or only these signature
+algorithms, the preferred ones first. Colons separate them, and no name depends
+on case. An unknown name ends with status 59, unless it follows a question mark.
+.IP
+The groups are X25519, X448, P-256, P-384, P-521, ffdhe2048, ffdhe3072,
+ffdhe4096, ffdhe6144, ffdhe8192, brainpoolP256r1tls13, brainpoolP384r1tls13,
+brainpoolP512r1tls13, MLKEM512, MLKEM768, MLKEM1024, X25519MLKEM768,
+SecP256r1MLKEM768, and SecP384r1MLKEM1024. TLS 1.2 has the first five. DEFAULT
+stands for what curl offers without the option, which is X25519MLKEM768, X25519,
+P-256, X448, P-384, P-521, ffdhe2048, and ffdhe3072. The first message has a key
+for the first group, or for each one that follows an asterisk. A minus takes a
+group away again.
+.IP
+The signature algorithms have the names of RFC 8446, as in ecdsa_secp256r1_sha256,
+ed25519, and rsa_pss_rsae_sha256, or those of a key and a hash, as in
+ECDSA+SHA256, RSA-PSS+SHA256, and RSA+SHA256. None with SHA-1 is safe enough to
+offer, and there is no support for DSA and ML-DSA.
 .TP
 .B \-\-cert\-status
 Ask the server for proof from its authority that the certificate still counts

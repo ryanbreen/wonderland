@@ -103,7 +103,7 @@ impl Security {
         Identity::read(&certificates, &private)
             .map(Some)
             .map_err(|error| match error {
-                IdentityError::Certificate => failed("certificate", &chain),
+                IdentityError::Certificate | IdentityError::Weak => failed("certificate", &chain),
                 IdentityError::Key => failed("private key", &secret),
                 IdentityError::Encrypted => wrong(format!(
                     "the private key in {} has a password",

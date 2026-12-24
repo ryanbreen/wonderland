@@ -1,5 +1,6 @@
 //! Loopback-only test peer for btest, bcapture, and breplay. The identity is
 //! deliberately public and self-signed. Never put this in a trust store.
+use super::exchange::{Secrets, X25519};
 use super::hello::*;
 use super::*;
 use std::{net::TcpStream, sync::Mutex, time::Instant};
@@ -184,6 +185,7 @@ struct Offer {
     extended: bool,
     protocols: Vec<Vec<u8>>,
     schemes: Vec<u8>,
+    groups: Vec<u16>,
     shares: Vec<(u16, Vec<u8>)>,
     cookie: Vec<u8>,
     /// The name of the ticket, and whether data follows.
@@ -211,6 +213,10 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
             offer.rest.extend(extension(kind as u16, val));
         }
         match kind {
+            10 => {
+                let groups = codes(&mut val)?.chunks_exact(2);
+                offer.groups = groups.map(|g| u16::from_be_bytes([g[0], g[1]])).collect();
+            }
             5 => offer.status = val.starts_with(&[1]),
             13 => offer.schemes = codes(&mut val)?.to_vec(),
             16 => {
@@ -263,6 +269,10 @@ fn hello(random: &[u8], session: &[u8], suite: Suite, ext: &[u8]) -> Vec<u8> {
     hello.push(0);
     hello.extend(sized(2, ext));
     message(2, &hello)
+}
+/// The signatures that it takes from a client.
+fn schemes() -> Vec<u8> {
+    SCHEMES.iter().flat_map(|own| own.to_be_bytes()).collect()
 }
 /// The CertificateStatus of RFC 6066 section 8.
 fn staple(site: &Site, client: &Offer) -> Option<Vec<u8>> {
@@ -413,14 +423,14 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         session::bind(&mut own, &[], suite.bits, &kept.secret);
         ensure(ct_eq(&own, &hs.log))?;
     }
-    let retried = site.cookie.is_some().then_some(P256);
     let choice = |group: &u16| client.shares.iter().find(|(g, _)| g == group);
-    let share = [site.group, retried, Some(X25519)];
+    let share = [site.group, Some(X25519)];
     let share = share.iter().flatten().find_map(choice);
-    let (group, peer) = share.ok_or_else(|| invalid("fixture requires X25519"))?;
-    let secrets = Secrets::new()?;
+    let share = share.or(client.shares.first());
+    let (group, peer) = share.ok_or_else(|| invalid("no key share"))?;
+    let (half, shared) = exchange::answer(*group, peer)?;
     let mut ext = version;
-    ext.extend(extension(51, &extension(*group, &secrets.public(*group))));
+    ext.extend(extension(51, &extension(*group, &half)));
     if kept.is_some() {
         ext.extend(extension(41, &[0, 0]));
     }
@@ -429,7 +439,6 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         let secret = session::early(suite.bits, &kept.secret);
         Traffic::new(suite, derive(suite.bits, &secret, b"c e traffic", &hs.log))
     });
-    let shared = secrets.shared(*group, peer)?;
     let reply = hello(&random::<32>()?, &client.session, suite, &ext);
     plain(&mut stream, &reply)?;
     hs.log.extend(reply);
@@ -444,7 +453,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     hs.log.extend(message(8, &sized(2, &ext)));
     let resumed = kept.is_some();
     if site.asks && !resumed {
-        let schemes = extension(13, &sized(2, &SCHEMES));
+        let schemes = extension(13, &sized(2, &schemes()));
         hs.log
             .extend(message(13, &[vec![0], sized(2, &schemes)].concat()));
     }
@@ -634,17 +643,19 @@ fn accept_older<S: Local>(
     if let Some(staple) = staple {
         hs.log.extend(message(22, &staple));
     }
-    let secrets = Secrets::new()?;
-    let group = site.group.unwrap_or(X25519);
+    let first = client.groups.first().copied();
+    let first = first.filter(|_| !client.groups.contains(&X25519));
+    let group = site.group.or(first).unwrap_or(X25519);
+    let secrets = Secrets::new(&[group])?;
     let mut exchange = vec![3];
     exchange.extend(group.to_be_bytes());
-    exchange.extend(sized(1, &secrets.public(group)));
+    exchange.extend(sized(1, &secrets.public(group)?));
     let text = [&client.random[..], &random, &exchange].concat();
     exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
     hs.log.extend(message(12, &exchange));
     if site.asks {
         let mut ask = vec![2, 64, 1];
-        ask.extend(sized(2, &SCHEMES));
+        ask.extend(sized(2, &schemes()));
         ask.extend([0, 0]);
         hs.log.extend(message(13, &ask));
     }
@@ -732,6 +743,7 @@ fn answer(mut server: Server) -> io::Result<u16> {
 
 #[cfg(test)]
 mod tests {
+    use super::exchange::{P256, P384};
     use super::*;
     use std::{
         net::{Ipv4Addr, TcpListener},
@@ -767,12 +779,13 @@ mod tests {
     #[test]
     fn a_server_can_ask_again() {
         // The longer cookie pushes the second ClientHello past one record,
-        // and the last group has no share until the server asks for it.
+        // and the last groups have no share until the server asks for one.
         for (cookie, group, want) in [
-            (Some(32), None, P256),
-            (Some(20_000), None, P256),
+            (Some(32), None, X25519),
+            (Some(20_000), None, X25519),
             (Some(32), Some(P384), P384),
             (None, Some(P384), P384),
+            (None, Some(P256), P256),
         ] {
             let site = Site {
                 cookie,
@@ -835,7 +848,9 @@ mod tests {
                 Version::Tls13 => ([0x1302], 0x1301),
                 Version::Tls12 => ([0xc02c], 0xc02b),
             };
-            let agreed = fetch(site(version, None, Some(P384)), only(&id, &[P384], &[]));
+            // The certificate of the fixture has a key on P-256.
+            let groups = [P384, P256];
+            let agreed = fetch(site(version, None, Some(P384)), only(&id, &groups, &[]));
             assert_eq!(agreed.unwrap().2, P384);
             assert!(fetch(site(version, Some(other), None), only(&id, &[], &[])).is_err());
             assert!(fetch(site(version, None, None), only(&id, &[], &[0x403])).is_ok());

@@ -178,7 +178,7 @@ fn made_anchors() {
         roots
             .iter()
             .filter_map(|der| super::Certificate::parse(der))
-            .filter(|root| matches!(root.key, super::Key::Ec(key) if key.len() == size))
+            .filter(|root| matches!(root.key, super::Key::Ec(_, key) if key.len() == size))
             .count()
     };
     assert_eq!((roots.len(), count(65), count(97)), (3, 1, 1));

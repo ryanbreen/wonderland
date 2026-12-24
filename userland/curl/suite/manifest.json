@@ -3849,6 +3849,158 @@
       }
     },
     {
+      "id": "web-curves-each",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "P-521",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "X448",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "X25519MLKEM768",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "secp256r1mlkem768",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "brainpoolP512r1tls13",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "ffdhe2048",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-curves-older",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--curves",
+        "P-521",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--curves",
+        "X448:P-256",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-curves-marked",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "?none:P-256/*x25519:-P-256:DEFAULT",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-curves-unusable",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--curves",
+        "secp256k1",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-signatures",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--sigalgs",
+        "ed25519:?none:ecdsa_secp256r1_sha256:RSA+SHA224",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-signatures-weak",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--sigalgs",
+        "RSA+SHA1:ecdsa_sha1",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-certificates",
       "argv": [
         "-s",

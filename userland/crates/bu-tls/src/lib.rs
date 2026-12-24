@@ -14,12 +14,16 @@ mod cert;
 mod chacha;
 mod client;
 mod des;
+mod dh;
 mod ec;
+mod edwards;
+mod exchange;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 mod hello;
 mod identity;
 mod locked;
+mod mlkem;
 pub mod names;
 mod num;
 mod older;
@@ -30,6 +34,7 @@ mod record;
 mod rsa;
 mod session;
 mod x25519;
+mod x448;
 pub use cert::{Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
@@ -51,6 +56,11 @@ pub enum Fault {
     Unexpected,
     /// The connection ended before TLS did, so that someone may have cut it.
     Cut,
+    /// The settings leave no group, or no signature, to offer.
+    NoGroup,
+    NoScheme,
+    /// The key of the server's certificate is on a curve that was not offered.
+    Curve,
 }
 impl From<Fault> for io::Error {
     fn from(fault: Fault) -> Self {
@@ -91,8 +101,10 @@ impl Fault {
     fn answer(error: &io::Error) -> Option<u8> {
         match Self::of(error) {
             Some(Self::Alert(_) | Self::Foreign | Self::Untrusted(Reason::Name)) => None,
+            Some(Self::Curve) => Some(47),
             Some(Self::Unexpected) => Some(10),
             Some(Self::Cut) => Some(50),
+            Some(Self::NoGroup | Self::NoScheme) => Some(80),
             Some(Self::Untrusted(Reason::Form)) => Some(43),
             Some(Self::Untrusted(Reason::Path(code))) => Some(cert::refusal(code)),
             None => match error.kind() {
@@ -110,6 +122,9 @@ impl std::fmt::Display for Fault {
             Self::Foreign => return f.write_str("wrong version number"),
             Self::Cut => return f.write_str("the connection ended before TLS did"),
             Self::Unexpected => return f.write_str("unexpected TLS message"),
+            Self::NoGroup => return f.write_str("no suitable groups"),
+            Self::Curve => return f.write_str("wrong curve"),
+            Self::NoScheme => return f.write_str("no suitable signature algorithm"),
             Self::Alert(code) => *code,
         };
         let name = match code {

@@ -1,4 +1,5 @@
 use super::cert::Judge;
+use super::exchange::Secrets;
 use super::hello::*;
 use super::*;
 use std::{io::ErrorKind::WouldBlock, sync::Arc, time::Instant};
@@ -85,6 +86,8 @@ pub struct Settings<'a> {
     pub suites: &'a [u16],
     pub groups: &'a [u16],
     pub schemes: &'a [u16],
+    /// The groups that the first message already has a key for, if not the first.
+    pub shares: &'a [u16],
     /// What the authorities revoked. Then each of a chain has to have a list.
     pub revoked: Option<&'a Revocations>,
     /// Leave it to the caller to refuse a certificate for another name, which
@@ -115,6 +118,7 @@ impl Default for Settings<'_> {
             suites: &[],
             groups: &[],
             schemes: &[],
+            shares: &[],
             revoked: None,
             unnamed: false,
             status: false,
@@ -180,7 +184,14 @@ impl<S: Read + Write> Client<S> {
         host: &[u8],
         settings: &Settings,
     ) -> io::Result<older::Agreed> {
-        let secrets = Secrets::new()?;
+        let groups = exchange::offered(settings);
+        let schemes = schemes(settings);
+        if groups.is_empty() {
+            return Err(Fault::NoGroup.into());
+        }
+        if schemes.is_empty() {
+            return Err(Fault::NoScheme.into());
+        }
         let modern = settings.newest == Version::Tls13;
         let older = settings.oldest == Version::Tls12;
         let kept = settings.session.filter(|kept| {
@@ -208,12 +219,18 @@ impl<S: Read + Write> Client<S> {
                 0
             }
         });
+        let mut secrets = Secrets::default();
+        if modern {
+            secrets = Secrets::new(&exchange::shared(settings, &groups))?;
+        }
         let offer = Offer {
             host,
             protocols: settings.protocols,
             modern,
             older,
             settings,
+            groups: &groups,
+            schemes: &schemes,
             session: match kept {
                 Some(kept) if kept.version == Version::Tls12 => kept.name.clone(),
                 _ if modern => random::<32>()?.to_vec(),
@@ -286,7 +303,7 @@ impl<S: Read + Write> Client<S> {
             let raw = hello.clone();
             hs.log.extend(raw);
             let both = (&reply, &own_random);
-            let agreed = older::handshake(stream, hs, both, &secrets, host, settings, judge)?;
+            let agreed = older::handshake(stream, hs, both, &groups, host, settings, judge)?;
             if let Some(watch) = settings.watch {
                 if !agreed.resumed && !agreed.session.name.is_empty() {
                     watch.session(agreed.session.clone());
@@ -300,27 +317,30 @@ impl<S: Read + Write> Client<S> {
         if reply.retries() {
             let retry = retry_request(&reply, &offer.session)?;
             ticket = ticket.filter(|ticket| ticket.suite.bits == retry.suite.bits);
-            ensure(retry.group.is_none_or(|g| allows(settings.groups, g)))?;
+            if let Some(group) = retry.group {
+                // Section 4.2.8: one that was offered, and had no share.
+                ensure(groups.contains(&group) && !secrets.has(group))?;
+                secrets.add(group)?;
+                secrets.only(group);
+            }
             let again = hello_again(&hs.log, &hello, &retry, &secrets, ticket)?;
             if early.take().is_none() {
                 hs.change(stream)?;
             }
             hs.say(stream, 3, &again)?;
             hs.log = retried(retry.suite.bits, &hs.log, &hello, &again);
-            promised = Some((retry.suite, retry.group));
+            promised = Some(retry.suite);
             hello = hs.next(stream, None, 2)?;
             ensure(hs.pending.is_empty())?;
         }
         let reply = Reply::parse(&hello[4..])?;
         let (suite, group, key, resumed) = server_hello(&reply, &offer.session, ticket)?;
         let ticket = ticket.filter(|_| resumed);
+        // Only a group with a share can be the one.
         ensure(match promised {
-            // Section 4.2.8: the group that has a share now.
-            Some((kept, Some(only))) => kept == suite && only == group,
-            Some((kept, None)) => kept == suite && group != P384,
-            None => group != P384 && allows(settings.suites, suite.id),
+            Some(kept) => kept == suite,
+            None => allows(settings.suites, suite.id),
         })?;
-        ensure(allows(settings.groups, group))?;
         let shared = secrets.shared(group, key)?;
         hs.log.extend(&hello);
         let secret = ticket.map(|ticket| &ticket.secret[..]);
@@ -429,8 +449,7 @@ impl<S: Read + Write> Client<S> {
         let verify = hs.next(stream, Some(keys), 15)?;
         let mut body = &verify[4..];
         let scheme = number(&mut body, 2)? as u16;
-        ensure(matches!(scheme, 0x403 | 0x503 | 0x804..=0x806))?;
-        ensure(allows(settings.schemes, scheme))?;
+        ensure(schemes(settings).contains(&scheme))?;
         let signature = vector(&mut body, 2)?;
         ensure(body.is_empty())?;
         let proof = cert::Proof {
@@ -504,8 +523,10 @@ impl<S: Read + Write> Client<S> {
         let suite = self.session.suite.id;
         let own = names::SUITES.iter().find(|(_, _, id)| *id == suite);
         let kind = match self.scheme {
-            Some(0x403 | 0x503) => "id-ecPublicKey",
-            Some(0x804..=0x806) => "RSASSA-PSS",
+            Some(0x303 | 0x403 | 0x503 | 0x603 | 0x81a..=0x81c) => "id-ecPublicKey",
+            Some(0x804..=0x806 | 0x809..=0x80b) => "RSASSA-PSS",
+            Some(0x807) => "ED25519",
+            Some(0x808) => "ED448",
             Some(_) => "rsaEncryption",
             None => "UNDEF",
         };

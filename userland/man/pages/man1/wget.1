@@ -300,9 +300,10 @@ and no others.
 .TP
 .BI "\-\-certificate=" FILE ", \-\-private\-key=" FILE
 Show the certificate in the first file to a server that asks for one, and prove
-it with the key in the second. One file can hold both. Keys can be RSA of 2048,
-3072, 4096, or 8192 bits, or EC on P-256 or P-384, without a password. If they
-cannot be used, the download fails.
+it with the key in the second. One file can hold both. Keys can be RSA of 2048
+to 8192 bits, or EC on P-256, P-384, P-521, or a brainpool curve of 256, 384, or
+512 bits, or Ed25519 or Ed448, without a password. If they cannot be used, the
+download fails.
 .TP
 .BI "\-\-certificate\-type=" TYPE ", \-\-private\-key\-type=" TYPE
 PEM (the default) or DER.
@@ -366,9 +367,9 @@ and
 .B \-\-level
 to bound a download from a site that generates endless pages.
 A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
-HTTPS uses TLS 1.3 or 1.2 with X25519, P-256, or P-384 key exchange and AES-128-GCM,
-AES-256-GCM, or ChaCha20-Poly1305. With TLS 1.2 it renegotiates nothing and takes
-no other key exchange. In TLS 1.3 a server can request one retry with a cookie.
+HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305. Its
+key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or
+ffdhe3072, without the first and the last two in TLS 1.2. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
 The handshake accepts up to 1 MiB and twelve certificates.
 The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots.
 Names must match a DNS or IP subject alternative name.

@@ -1,3 +1,4 @@
+use super::exchange::{Secrets, P256, P384, X25519};
 use super::hello::*;
 use super::*;
 use crate::x25519::x25519_basepoint;
@@ -10,7 +11,7 @@ fn hex(s: &str) -> Vec<u8> {
 }
 #[test]
 fn x25519_rfc7748() {
-    let secrets = Secrets::with_p256([1; 48]);
+    let secrets = Secrets::new(&[X25519]).unwrap();
     assert!(secrets.shared(X25519, &[0; 32]).is_err());
     let scalar = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
     assert_eq!(
@@ -43,14 +44,10 @@ fn p256_rfc5903() {
         "56FBF3CA366CC23E8157854C13C58D6AAC23F046ADA30F8353E74F33039872AB"
     ));
     let offer = |key: &[u8]| hello_with_share(&extension(23, key));
-    let mut seed = [0; 48];
-    // The extra-bits mapping adds one after reduction.
-    seed[16..].copy_from_slice(&hex(
-        "C88F01F510D9AC3F70A292DAA2316DE544E9AAB8AFE84049C62A9C57862D1432",
-    ));
-    let secrets = Secrets::with_p256(seed);
+    let key = hex("C88F01F510D9AC3F70A292DAA2316DE544E9AAB8AFE84049C62A9C57862D1433");
+    let secrets = Secrets::with_p256(ec::Name::P256.key(&key).unwrap());
     assert_eq!(
-        secrets.public(P256),
+        secrets.public(P256).unwrap(),
         hex(concat!(
             "04DAD0B65394221CF9B051E1FECA5787D098DFE637FC90B9EF945D0C3772581180",
             "5271A0461CDB8252D61F1C456FA3E59AB1F45B33ACCF5F58389E0577B8990BB3"
@@ -107,9 +104,6 @@ fn retry_request_rules() {
         // The next ClientHello would be the same.
         vec![version],
         vec![cookie],
-        // This group already has a share, and the client does not know the next.
-        vec![version, (51, &[0, 23])],
-        vec![version, cookie, (51, &[0, 25])],
         vec![version, cookie, cookie],
         vec![version, (44, &[0, 0])],
         vec![version, (44, &[0, 1, 7, 8])],

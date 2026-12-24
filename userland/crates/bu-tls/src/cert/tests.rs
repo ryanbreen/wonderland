@@ -295,3 +295,53 @@ fn lists_that_revoke() {
     assert_eq!(judge(&[0, 1], &chain[1..]), Err(2));
     assert!(Revocations::read(text.split("-----BEGIN X509").next().unwrap().as_bytes()).is_none());
 }
+
+/// tests/data/generate.sh made these with openssl(1ssl), which signed each
+/// certificate with its own key.
+#[test]
+fn keys_of_every_kind() {
+    let text = include_str!("../../tests/data/keys.pem");
+    let every: Vec<&str> = text
+        .split_inclusive("-----END PRIVATE KEY-----\n")
+        .collect();
+    let schemes: [(&[u16], &[u16]); 7] = [
+        (&[0x807], &[0x807]),
+        (&[0x808], &[0x808]),
+        (&[0x603], &[0x303, 0x403, 0x503, 0x603]),
+        (&[0x81a], &[0x303, 0x403, 0x503, 0x603]),
+        (
+            &[0x804, 0x805, 0x806],
+            &[0x301, 0x401, 0x501, 0x601, 0x804, 0x805, 0x806],
+        ),
+        (&[0x809, 0x80a, 0x80b], &[0x809, 0x80a, 0x80b]),
+        (&[0x80a], &[0x80a]),
+    ];
+    assert_eq!(every.len(), schemes.len());
+    for (at, (text, schemes)) in every.iter().zip(schemes).enumerate() {
+        let own = crate::Identity::read(text.as_bytes(), text.as_bytes()).unwrap();
+        let cert = Certificate::parse(&own.chain[0]).unwrap();
+        assert!(cert.signed_by(&cert), "{at}");
+        for (modern, want) in [(true, schemes.0), (false, schemes.1)] {
+            let mut found = Vec::new();
+            for scheme in crate::hello::SCHEMES {
+                if own.scheme(&scheme.to_be_bytes(), modern).is_none() {
+                    continue;
+                }
+                found.push(scheme);
+                let signature = own.sign(scheme, b"text").unwrap();
+                for (message, fine) in [(b"text", true), (b"next", false)] {
+                    let proof = Proof {
+                        modern,
+                        scheme,
+                        message,
+                        signature: &signature,
+                    };
+                    let proven = proven(&own.chain, &proof).is_ok();
+                    assert_eq!(proven, fine, "{at} {scheme:x}");
+                }
+            }
+            found.sort();
+            assert_eq!(found, want, "{at}");
+        }
+    }
+}
