@@ -66,6 +66,10 @@ pub(super) struct Matches<'a> {
     bytes: bool,
     from: Option<usize>,
     end: usize,
+    /// Return an empty match right after the previous one too.
+    pub(super) each: bool,
+    /// The text after a match is one of its own, with a start for ^ to match.
+    pub(super) fresh: bool,
 }
 impl<'a> Matches<'a> {
     pub(super) fn new(re: &'a Pattern, s: &'a [u8], bytes: bool, from: usize) -> Self {
@@ -75,12 +79,20 @@ impl<'a> Matches<'a> {
             bytes,
             from: Some(from),
             end: from,
+            each: false,
+            fresh: false,
         }
     }
     #[inline]
     pub(super) fn next(&mut self) -> Res<Option<Range<usize>>> {
         while let Some(from) = self.from {
-            let Some(m) = self.re.find_at(self.s, from)? else {
+            let found = if self.fresh {
+                let found = self.re.find_at(&self.s[from..], 0)?;
+                found.map(|m| m.start + from..m.end + from)
+            } else {
+                self.re.find_at(self.s, from)?
+            };
+            let Some(m) = found else {
                 break;
             };
             if !m.is_empty() {
@@ -91,7 +103,7 @@ impl<'a> Matches<'a> {
             self.from = units(&self.s[m.end..], self.bytes)
                 .next()
                 .map(|c| m.end + c.width());
-            if self.end == 0 || m.start != self.end {
+            if self.end == 0 || self.each || m.start != self.end {
                 self.end = m.end;
                 return Ok(Some(m));
             }

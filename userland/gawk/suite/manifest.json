@@ -612,6 +612,18 @@
     {"id": "environment-time-zone", "argv": ["BEGIN{ENVIRON[\"TZ\"]=\"EST5EDT,M3.2.0,M11.1.0\"; print strftime(\"%Z %H\",0)}"], "source": "gnu"},
     {"id": "dash-then-main-input", "argv": ["BEGIN{getline x < \"-\"; print \"first\", x} {print}"], "source": "gnu"},
     {"id": "main-input-then-dash", "argv": ["{print; r=(getline x < \"-\"); print r}"], "source": "gnu"},
-    {"id": "shell-name", "argv": ["BEGIN{system(\"echo $0\")}"], "source": "gnu"}
+    {"id": "shell-name", "argv": ["BEGIN{system(\"echo $0\")}"], "source": "gnu"},
+    {"id": "typeof-copied-element", "argv": ["BEGIN{x=a[5];print typeof(x)}"], "source": "gnu"},
+    {"id": "print-list-then-group", "argv": ["BEGIN{print(1,2)(3)}"], "source": "gnu"},
+    {"id": "empty-rule", "argv": ["BEGIN{print 1};;END{print 2}"], "source": "gnu"},
+    {"id": "patsplit-anchor", "argv": ["{n=patsplit($0,b,/^a/);print n}"], "source": "gnu"},
+    {"id": "gensub-empty-at-end", "argv": ["{print gensub(/b*/,\"X\",3)}"], "source": "gnu"},
+    {"id": "call-without-parentheses", "argv": ["BEGIN{x=sub}"], "source": "gnu"},
+    {"id": "gensub-each-count", "argv": ["{for(i=1;i<6;i++) printf \"%s \", gensub(/b*/,\"<&>\",i); print gensub(/b*/,\"<&>\",\"g\")}"], "source": "gnu"},
+    {"id": "contents-with-anchor", "argv": ["BEGIN{FPAT=\"^a*\"} {printf \"%d:\", NF; for(i=1;i<=NF;i++) printf \"(%s)\", $i; n=patsplit($0,b,/\\<a|b/,s); printf \" %d:\", n; for(i=0;i<=n;i++) printf \"(%s)<%s>\", b[i], s[i]; print \"\"}"], "source": "gnu"},
+    {"id": "unassigned-values", "argv": ["function f(p){return p} function g(){} {a[1]=a[5]; x=y; z=$9; print typeof(a[1]), typeof(a[5]), typeof(x), typeof(z), typeof(f()), typeof(g()), typeof(w), x==0, x==\"\", length(x)}"], "source": "gnu"},
+    {"id": "unassigned-as-array", "argv": ["BEGIN{x=y; x[1]=2; print x[1]}"], "source": "gnu"},
+    {"id": "semicolons-between-rules", "argv": ["BEGIN{print 1};\n\nfunction f(){return 2};BEGIN{print f()}\n;END{print 3};"], "source": "gnu"},
+    {"id": "print-group-in", "argv": ["BEGIN{a[1,2]; print(1,2) in a, (1,3) in a; print(1)(2),3; print(4,5) > \"/dev/stdout\"; if((1,2) in a) print(6,7)}"], "source": "gnu"}
   ]
 }

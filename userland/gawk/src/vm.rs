@@ -705,7 +705,7 @@ impl Vm {
         }
         let ofs = self.globals[OFS as usize].clone();
         let fields = self.record.fields(&self.splitter, ofs)?;
-        fields.resize(n as usize, Unset);
+        fields.resize(n as usize, Blank);
         Ok(())
     }
     #[inline]
@@ -788,7 +788,7 @@ impl Vm {
             );
             self.remark(&msg)?;
         }
-        Ok(Unset)
+        Ok(Blank)
     }
     /// Say what lint found.
     fn remark(&self, text: &str) -> Res<()> {
@@ -900,7 +900,7 @@ impl Vm {
                 let ofs = self.globals[OFS as usize].clone();
                 let fields = self.record.fields(&self.splitter, ofs)?;
                 if fields.len() < i {
-                    fields.resize(i, Unset);
+                    fields.resize(i, Blank);
                 }
                 fields[i - 1] = v.kept();
             }

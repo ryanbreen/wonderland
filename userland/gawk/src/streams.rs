@@ -389,7 +389,7 @@ impl Environment {
                 && std::env::var_os(OsStr::from_bytes(&key)).is_none();
             let named = !key.is_empty() && !key.contains(&b'=');
             let whole = !key.contains(&0) && !text.contains(&0);
-            if named && whole && !default && !matches!(value, Value::Unset | Value::Arr(_)) {
+            if named && whole && !default && !value.is_unset() && !matches!(value, Value::Arr(_)) {
                 command.env(OsStr::from_bytes(&key), OsStr::from_bytes(&text));
             }
         }

@@ -27,6 +27,7 @@ fn kind(v: &Value) -> &'static str {
         Num(_) | Big(_) => "number",
         _ if v.is_input() && v.numeric().is_some() => "strnum",
         _ if v.bytes().is_some() => "string",
+        Blank => "unassigned",
         _ if v.is_unset() => "untyped",
         _ => "array",
     }
@@ -306,6 +307,8 @@ impl Vm {
             .windows(2)
             .any(|w| w[0] == b'\\' && matches!(w[1], b'1'..=b'9'));
         let mut matches = Matches::new(&re, &s, self.cfg.bytes, 0);
+        // A number counts each match, also an empty one after another.
+        matches.each = nth != 0;
         let (mut end, mut count) = (0, 0);
         while let Some(m) = matches.next()? {
             count += 1;

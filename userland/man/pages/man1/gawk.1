@@ -145,6 +145,11 @@ Text that is not valid in the locale keeps its bytes. toupper(), tolower(), and
 a precision or width in printf can replace or drop such a byte in the original.
 In gsub(), gensub(), and split(), a pattern that matches an empty string
 matches between characters, and not inside one as in the original.
+An RS that can match an empty string separates records only where it matches
+some text. The original loses text there.
+.PP
+\e<, \e>, \ey, and \eB take no operator such as +. The original accepts one, and
+then finds nothing.
 .PP
 Calls that wait for one another can hold 512 MiB of values and strings. A
 program that needs more stops with an error.
