@@ -1,0 +1,2 @@
+TARGET SOURCE     FSTYPE OPTIONS
+/home  LABEL=home ext4   rw,user

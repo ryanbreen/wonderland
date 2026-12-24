@@ -16,6 +16,8 @@ use std::{
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod native;
+mod task;
+pub use task::{container, memory_node};
 
 /// Ticks a second in the time fields of proc_pid_stat(5) and proc_stat(5):
 /// USER_HZ on Linux and Breenix, and what the native records are written in.
@@ -24,6 +26,8 @@ pub const USER_HZ: u64 = 100;
 
 pub struct Proc {
     root: PathBuf,
+    /// The process and its thread that `thread` was asked for.
+    thread: Option<(u32, u32)>,
     /// The running macOS or FreeBSD system, read natively.
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     native: bool,
@@ -227,6 +231,35 @@ impl Proc {
             #[cfg(any(target_os = "macos", target_os = "freebsd"))]
             native: root == Path::new("/"),
             root,
+            thread: None,
+        }
+    }
+    /// The same files, but those below the process's own directory are the thread's where
+    /// it has them: proc_pid_task(5) keeps its IDs, namespaces, and counters apart from
+    /// those of the leader. macOS and FreeBSD give only the process's.
+    pub fn thread(&self, pid: u32, tid: u32) -> Self {
+        Self {
+            #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+            native: self.native,
+            root: self.root.clone(),
+            thread: Some((pid, tid)),
+        }
+    }
+    fn path(&self, name: &Path) -> PathBuf {
+        let whole = self.procfs().join(name);
+        let Some((pid, tid)) = self.thread else {
+            return whole;
+        };
+        let Ok(rest) = name.strip_prefix(pid.to_string()) else {
+            return whole;
+        };
+        let task = self.process(pid).join(format!("task/{tid}"));
+        let own = task.join(rest);
+        // A thread that has ended does not become its leader.
+        if own.symlink_metadata().is_ok() || !task.exists() {
+            own
+        } else {
+            whole
         }
     }
     /// Whether this reads the running macOS or FreeBSD system through bu-sys
@@ -250,7 +283,7 @@ impl Proc {
         if self.native {
             return native::read(name.as_ref());
         }
-        fs::read(self.procfs().join(name))
+        fs::read(self.path(name.as_ref()))
     }
     /// The target of a link under the proc directory, such as `42/cwd`.
     pub fn read_link(&self, name: impl AsRef<Path>) -> Result<PathBuf> {
@@ -258,7 +291,7 @@ impl Proc {
         if self.native {
             return native::read_link(name.as_ref());
         }
-        fs::read_link(self.procfs().join(name))
+        fs::read_link(self.path(name.as_ref()))
     }
     /// The status of the file a link under the proc directory refers to.
     pub fn metadata(&self, name: impl AsRef<Path>) -> Result<fs::Metadata> {
@@ -266,7 +299,7 @@ impl Proc {
         if self.native {
             return native::metadata(name.as_ref());
         }
-        fs::metadata(self.procfs().join(name))
+        fs::metadata(self.path(name.as_ref()))
     }
     /// The names in a directory under the proc directory, such as `42/fd`.
     pub fn entries(&self, name: impl AsRef<Path>) -> Result<Vec<OsString>> {
@@ -274,7 +307,7 @@ impl Proc {
         if self.native {
             return native::entries(name.as_ref());
         }
-        fs::read_dir(self.procfs().join(name))?
+        fs::read_dir(self.path(name.as_ref()))?
             .map(|entry| Ok(entry?.file_name()))
             .collect()
     }

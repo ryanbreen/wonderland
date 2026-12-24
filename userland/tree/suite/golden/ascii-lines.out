@@ -1,0 +1,21 @@
+p
+|-- B10
+|-- B9
+|-- a&b<c>
+|-- big
+|-- café
+|-- empty
+|-- gone -> nowhere
+|-- link -> run.sh
+|-- run.sh
+|-- sub
+|   |-- deep
+|   |   `-- end.c
+|   |-- keep.o
+|   |-- main.c
+|   |-- up -> ..
+|   `-- x.o
+|-- there -> sub
+`-- two words
+
+6 directories, 13 files

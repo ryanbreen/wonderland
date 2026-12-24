@@ -1,0 +1,139 @@
+00:00.0 Host bridge: First Vendor Host Part
+	Flags: fast devsel
+	Capabilities: [40] Slot ID: 1 slots, First+, chassis 43
+	Capabilities: [4c] CompactPCI hot-swap <?>
+	Capabilities: [58] PCI-X non-bridge device
+	Capabilities: [64] HyperTransport: Switch
+	Capabilities: [70] CompactPCI central resource control <?>
+	Capabilities: [7c] Hot-plug capable
+	Capabilities: [88] AGP3 <?>
+	Capabilities: [94] Secure device <?>
+	Capabilities: [a0] Enhanced Allocation (EA): NumEntries=33
+	Capabilities: [ac] Capability ID 0x15 [4321]
+	Capabilities: [b8] Null
+
+00:01.0 Card slot bridge: First Vendor Serial Bus Part
+	Subsystem: Second "Quoted" Vendor [short] Board for Two
+	Flags: bus master, fast devsel, latency 0
+	Memory at fe000000 (32-bit, non-prefetchable) [disabled]
+	Bus: primary=00, secondary=05, subordinate=06, sec-latency=176
+	Memory window 0: 40000000-43ffffff [disabled] (prefetchable)
+	Memory window 1: 00000000-00000fff [disabled]
+	I/O window 0: 00000000-00000003 [disabled]
+	I/O window 1: 00002400-000024ff [disabled]
+	16-bit legacy interface ports at 03e1
+
+00:02.0 Ethernet controller: Virtual Vendor Virtual Network
+	Flags: fast devsel
+	Capabilities: [40] Vendor Specific Information: VirtIO: <unknown>
+	Capabilities: [50] Vendor Specific Information: VirtIO: <unknown>
+	Capabilities: [60] Vendor Specific Information: VirtIO: <unknown>
+	Capabilities: [70] Vendor Specific Information: VirtIO: <unknown>
+	Capabilities: [80] Vendor Specific Information: VirtIO: <unknown>
+	Capabilities: [90] Vendor Specific Information: VirtIO: <unknown>
+	Capabilities: [a0] Vendor Specific Information: Len=08 <?>
+
+00:03.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Advanced Error Reporting
+	Capabilities: [140] Virtual Channel
+	Capabilities: [180] Device Serial Number 00-00-00-00-00-00-00-00
+	Capabilities: [1c0] Power Budgeting <?>
+	Capabilities: [200] Root Complex Link
+	Capabilities: [240] Root Complex Internal Link <?>
+	Capabilities: [280] Root Complex Event Collector Endpoint Association
+	Capabilities: [2c0] Multi-Function Virtual Channel <?>
+	Capabilities: [300] Virtual Channel
+	Capabilities: [340] Root Complex Register Block <?>
+	Capabilities: [380] Vendor Specific Information: ID=0000 Rev=0 Len=000 <?>
+	Capabilities: [3c0] Extended Capability ID 0xc
+	Capabilities: [400] Access Control Services
+	Capabilities: [440] Alternative Routing-ID Interpretation (ARI)
+	Capabilities: [480] Address Translation Service (ATS)
+	Capabilities: [4c0] Single Root I/O Virtualization (SR-IOV)
+	Capabilities: [500] Multi-Root I/O Virtualization <?>
+	Capabilities: [540] Multicast
+	Capabilities: [580] Page Request Interface (PRI)
+	Capabilities: [5c0] Extended Capability ID 0x14
+	Capabilities: [600] Physical Resizable BAR
+	Capabilities: [640] Dynamic Power Allocation <?>
+	Capabilities: [680] Transaction Processing Hints
+
+00:04.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Latency Tolerance Reporting
+	Capabilities: [140] Secondary PCI Express
+	Capabilities: [180] Protocol Multiplexing <?>
+	Capabilities: [1c0] Process Address Space ID (PASID)
+	Capabilities: [200] LN Requester <?>
+	Capabilities: [240] Downstream Port Containment
+	Capabilities: [280] L1 PM Substates
+	Capabilities: [2c0] Precision Time Measurement
+	Capabilities: [300] PCI Express over M_PHY <?>
+	Capabilities: [340] FRS Queueing <?>
+	Capabilities: [380] Readiness Time Reporting <?>
+	Capabilities: [3c0] Designated Vendor-Specific: Vendor=0000 ID=0000 Rev=0 Len=0 <?>
+	Capabilities: [400] Virtual Resizable BAR
+	Capabilities: [440] Data Link Feature <?>
+	Capabilities: [480] Physical Layer 16.0 GT/s <?>
+	Capabilities: [4c0] Lane Margining at the Receiver
+	Capabilities: [500] Hierarchy ID <?>
+	Capabilities: [540] Native PCIe Enclosure Management <?>
+	Capabilities: [580] Physical Layer 32.0 GT/s <?>
+	Capabilities: [5c0] Extended Capability ID 0x2b
+	Capabilities: [600] Extended Capability ID 0x2c
+	Capabilities: [640] Extended Capability ID 0x2d
+	Capabilities: [680] Data Object Exchange
+	Capabilities: [6c0] Extended Capability ID 0x2f
+	Capabilities: [700] Integrity & Data Encryption
+	Capabilities: [740] Extended Capability ID 0x31
+	Capabilities: [780] Extended Capability ID 0x32
+	Capabilities: [7c0] Extended Capability ID 0x33
+	Capabilities: [800] Extended Capability ID 0x34
+	Capabilities: [840] Extended Capability ID 0x35
+
+00:05.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Subsystem: First Vendor Serial Bus Part
+	Flags: fast devsel
+
+00:06.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Subsystem: First Vendor Device 0000
+	Flags: fast devsel
+
+00:07.0 PCI bridge: First Vendor Bridge Part (prog-if 00 [Normal decode])
+	Subsystem: Second "Quoted" Vendor [short] Device 0005
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=01, subordinate=03, sec-latency=0
+	I/O behind bridge: 00003000-00004fff [size=8K] [32-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+	Capabilities: [40] Subsystem: Second "Quoted" Vendor [short] Device 0005
+
+00:08.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+	Expansion ROM at fb000000 [disabled by cmd]
+
+00:09.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+	Capabilities: [50] Power Management version 3
+	Capabilities: [50] <chain looped>
+
+00:0a.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+	Capabilities: [50] <chain broken>
+
+00:0b.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Subsystem: Device 3333:0010
+	Flags: fast devsel
+
+01:00.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+
+03:00.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+
+03:01.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+

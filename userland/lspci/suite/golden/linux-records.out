@@ -1,0 +1,27 @@
+Slot:	00:00.0
+Class:	Host bridge
+Vendor:	First Vendor
+Device:	Host Part
+ProgIf:	00
+
+Slot:	00:02.0
+Class:	Ethernet controller
+Vendor:	Virtual Vendor
+Device:	Virtual Network
+SVendor:	Virtual Vendor
+SDevice:	Device 0041
+PhySlot:	3
+Rev:	01
+ProgIf:	00
+Driver:	virtio-net
+NUMANode:	1
+IOMMUGroup:	14
+
+Slot:	00:03.0
+Class:	Non-Volatile memory controller
+Vendor:	Vendor 3333
+Device:	Device 0010
+ProgIf:	02
+Driver:	nvme
+NUMANode:	0
+

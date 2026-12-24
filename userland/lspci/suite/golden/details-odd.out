@@ -1,0 +1,96 @@
+00:00.0 Host bridge: First Vendor Host Part
+	Flags: fast devsel
+	Capabilities: [40] MSI: Enable+ Count=1/1 Maskable- 64bit+
+	Capabilities: [50] MSI: Enable- Count=128/32 Maskable+ 64bit-
+	Capabilities: [68] Vendor Specific Information: Len=08 <?>
+	Capabilities: [70] Subsystem: Second "Quoted" Vendor [short] Device 0005
+	Capabilities: [78] Vital Product Data
+	Capabilities: [7c] SATA HBA v1.0
+	Capabilities: [8c] PCI Advanced Features
+	Capabilities: [90] Debug port: BAR=1 offset=00a0
+	Capabilities: [94] Capability ID 0x7f [1234]
+	Capabilities: [98] AGP version 2.0
+
+00:01.0 PCI bridge: First Vendor Bridge Part (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=01, subordinate=01, sec-latency=0
+	I/O behind bridge: [disabled] [32-bit]
+	Memory behind bridge: [disabled] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+
+00:02.0 PCI bridge: First Vendor Bridge Part (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=02, subordinate=02, sec-latency=0
+	I/O behind bridge: 2000-2fff [size=4K] [16-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: 10000000-1fffffff [size=256M] [32-bit]
+
+00:03.0 Old disk controller: Virtual Vendor Older Network (prog-if 09)
+	Subsystem: Virtual Vendor Device 0002
+	Flags: fast devsel
+	I/O ports at c000
+	Memory at fed00000 (64-bit, prefetchable)
+	Memory at fed00000 (32-bit, prefetchable)
+	Memory at fec00000 (type 3, non-prefetchable)
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [54] Express Legacy Endpoint, IntMsgNum 0
+	Capabilities: [68] Express Unknown type 2, IntMsgNum 0
+	Capabilities: [7c] Express Unknown type 3, IntMsgNum 0
+	Capabilities: [90] Express Root Port (Slot-), IntMsgNum 0
+	Capabilities: [a4] Express Upstream Port, IntMsgNum 0
+	Capabilities: [b8] Express Downstream Port (Slot-), IntMsgNum 0
+	Capabilities: [cc] Express PCI-Express to PCI/PCI-X Bridge, IntMsgNum 0
+
+00:04.0 Plain thing: First Vendor Device 0abc (prog-if 01)
+	Flags: fast devsel
+	Capabilities: [40] Express PCI/PCI-X to PCI-Express Bridge (Slot-), IntMsgNum 0
+	Capabilities: [54] Express Root Complex Integrated Endpoint, IntMsgNum 0
+	Capabilities: [68] Express Root Complex Event Collector, IntMsgNum 0
+	Capabilities: [7c] Express Unknown type 12, IntMsgNum 0
+	Capabilities: [90] Express Root Port (Slot+), IntMsgNum 31
+	Capabilities: [a4] Express Legacy Endpoint, IntMsgNum 0
+	Capabilities: [b8] Vendor Specific Information: Len=10 <?>
+	Capabilities: [c8] Vendor Specific Information: Len=10 <?>
+
+00:05.0 Card slot bridge: First Vendor Serial Bus Part
+	Flags: bus master, fast devsel, latency 0
+	Memory at fe000000 (32-bit, non-prefetchable)
+	Bus: primary=00, secondary=05, subordinate=06, sec-latency=176
+	Memory window 0: 40000000-43ffffff
+	Memory window 1: 44000000-47ffffff
+	I/O window 0: 00002000-000020ff
+	I/O window 1: 00002400-000024ff
+	<access denied to the rest>
+
+00:06.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	!!! Unknown header type 03
+
+00:07.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+	Expansion ROM at fb000000 [disabled]
+	Capabilities: <access denied>
+
+00:08.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: bus master, VGA palette snoop, stepping, fast Back2Back, 66MHz, user-definable features, ?? devsel, latency 0
+	Expansion ROM at fb000000
+	Capabilities: <access denied>
+
+02:00.0 Odd thing [ffff]: First Vendor Serial Bus Part
+	Flags: fast devsel
+
+80:00.0 Host bridge: First Vendor Serial Bus Part
+	Flags: fast devsel
+
+80:01.0 PCI bridge: First Vendor Bridge Part (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=80, secondary=81, subordinate=81, sec-latency=0
+	I/O behind bridge: 00003000-00004fff [size=8K] [32-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+
+81:02.3 Other helper: Second "Quoted" Vendor [short] Device 0099
+	Flags: fast devsel
+
+90:00.0 Other helper: Second "Quoted" Vendor [short] Device 0099
+	Flags: fast devsel
+

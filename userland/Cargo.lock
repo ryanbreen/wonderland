@@ -3280,7 +3280,9 @@ dependencies = [
  "bu-diag",
  "bu-mount",
  "bu-opt",
+ "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4416,7 +4418,9 @@ dependencies = [
  "bu-diag",
  "bu-holds",
  "bu-proc",
+ "bu-regex",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -5372,9 +5376,9 @@ name = "pv"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-human",
  "bu-opt",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -6502,10 +6506,10 @@ name = "tree"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-human",
  "bu-io",
  "bu-opt",
  "bu-sys",
+ "bu-time",
  "bu-walk",
 ]
 
