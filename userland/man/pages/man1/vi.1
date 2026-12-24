@@ -2,25 +2,291 @@
 .SH NAME
 vi \- edit text on a terminal screen
 .SH SYNOPSIS
-.B vi [\-R] [FILE]
+.B vi
+[\-R] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-s SCRIPT] [\-w FILE | \-W FILE] [FILE ...]
+.br
+.B vi \-r
+[FILE]
 .SH DESCRIPTION
-Start in command mode. Move with h, j, k and l. A count repeats a
-movement or edit. Press i to insert before the cursor, a to append or
-o to open a line below. Escape returns to command mode.
-.SS Changes
-Delete a line with dd. Copy one with yy and put the copy below the
-cursor with p. Select characters with v or lines with V. Use u to undo,
-Ctrl-R to redo and a period to repeat a change.
-.SS Searches
-Type / followed by a pattern and Return. Use n for the next match.
-Type :set nu to display line numbers.
-.SS Saving
-Use :w to write, :q to leave and :wq to do both. The -R option starts
-the editor in read-only mode.
-.SH EXAMPLE
-Replace a word on all lines and inspect the result before writing.
+Start in command mode, where each key is a command. The commands follow Vim's, with the
+gaps that LIMITS names. A count before a command repeats it or gives its size: 3dd
+deletes three lines, and 20G goes to line 20. Press i to insert text and Escape to
+return to command mode. A colon starts a command line, as in :w to save, :q to leave, and
+:q! to leave without saving.
+.SH OPTIONS
+.TP
+.BI \-c " COMMAND\fR, \fP" + COMMAND
+Run COMMAND as if typed after a colon once the first file is open. +LINE goes to that
+line, + alone goes to the last line, and +/PATTERN goes to the first match.
+.TP
+.B \-r
+Recover the edits of FILE that were saved when the editor or the system stopped. Without
+FILE, list the edits that can be recovered.
+.TP
+.B \-R
+Start read-only. Only :w! writes the file.
+.TP
+.BI \-s " SCRIPT"
+Type the keys in the file SCRIPT first, then read the terminal.
+.TP
+.BI \-t " TAG"
+Open the file that defines TAG, and go to the definition. The option tags names the files
+that list them.
+.TP
+.BI \-w " ROWS"
+Set the option window to a number of rows.
+.TP
+.BI \-w " FILE"
+Append each key that is typed to FILE, for a value that is not a number.
+.TP
+.BI \-W " FILE"
+Write each key that is typed to FILE, replacing what it had.
+.TP
+.B \-\-help, \-\-version
+Show a summary, or the version.
+.SH MOVING
+.TP
+.B h, j, k, l
+Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too.
+.TP
+.B 0, ^, $, g_, |
+The start of the line, its first character that is not blank, its end, its last character
+that is not blank, and the column that the count names.
+.TP
+.B w, b, e, ge
+The next word, the start of this word or the one before it, the end of this word, and the end
+of the word before it. W, B, E, and gE count everything between blanks as one word.
+.TP
+.B f, F, t, T
+Go to the next character that follows, or before the cursor with a capital. t and T stop one
+short. ; and , repeat the last one, the same way or back.
+.TP
+.B +, \-, _, Return
+The first character that is not blank of a line below, above, or here.
+.TP
+.B gg, G, go, H, M, L
+The first line, the last one or the one that the count names, a byte of the file, and
+the top, middle, and bottom of the screen.
+.TP
+.B (, ), {, }, [[, ]], [], ][
+Sentences, paragraphs, and sections.
+.TP
+.B %, [(, [{, ]), ]}
+The matching bracket, and the bracket around the cursor. With a count, % goes to that
+percentage of the file.
+.TP
+.B /, ?, n, N, *, #, g*, g#
+Search forward or backward for a pattern, repeat the search, and search for the word at
+the cursor. An offset can follow the pattern: /word/e stops at the end of the match, /word/+2
+two lines below it, and /word/;/next searches again from there.
+.TP
+.B m, \(aq, \(ga
+mx names the cursor's place x. \(aqx goes to that line, and \(gax to the exact place. \(aq\(aq and \(ga\(ga
+return to where the last jump started, \(ga. goes to the last change, and \(ga< and \(ga> to the ends of
+the last selection.
+.TP
+.B Ctrl-F, Ctrl-B, Ctrl-D, Ctrl-U, Ctrl-E, Ctrl-Y
+Scroll by a page, by half of one, or by a line, down and up.
+.TP
+.B zt, zz, zb, z Return, z., z\-, z+, z^
+Put the cursor's line at the top, in the middle, or at the bottom of the screen, and show the
+page after or before this one.
+.SH CHANGING TEXT
+An operator takes the text that a motion crosses: dw deletes to the next word, d$ to the end
+of the line, and dj this line and the next. Typed twice it takes lines, as in dd and yy. An
+operator also takes a selection or a text object. v, V, or Ctrl-V between the operator and the
+motion makes it take characters, lines, or a block.
+.TP
+.B d, c, y
+Delete, change, and copy (yank). D, C, and Y are d$, c$, and yy.
+.TP
+.B <, >, !
+Shift by the option shiftwidth, and pass lines through a command.
+.TP
+.B gu, gU, g~, g?
+Make lowercase or uppercase, swap the case, and apply ROT13. ~ swaps the case of a character.
+.TP
+.B i, a, I, A, o, O, gi, gI, R
+Insert before or after the cursor, at the start or the end of the line, on a new line below or
+above, where the last insertion ended, or in the first column. R replaces.
+.TP
+.B x, X, s, S, r, J, gJ
+Delete a character or the one before it, substitute a character or a line, replace a
+character, and join lines, with gJ without a space.
+.TP
+.B p, P, gp, gP
+Put the last text deleted or copied after or before the cursor. gp and gP leave the cursor
+after it.
+.TP
+.B u, Ctrl-R, U
+Undo, redo, and take back all changes of the last line that was changed.
+.TP
+.B .\&
+Repeat the last change.
+.TP
+.B Ctrl-A, Ctrl-X
+Add the count to the number at or after the cursor, or subtract it.
+.SS Text objects
+After an operator or in a selection, i takes the inside of an object and a takes all of it, with
+the blanks or the quotes around it: w and W are words, s a sentence, p a paragraph, b or (, B
+or {, [, and < a pair of brackets, t a pair of XML tags, and ", \(aq, and \(ga a quoted
+string. ciw changes a word, and da( deletes a pair of parentheses with its text.
+.SS Selecting
+v selects characters, V lines, and Ctrl-V a block of columns. Motions extend the selection, o
+goes to its other end, and gv selects the same text again. The operators then take the selection.
+In a block, I and A insert the text on each line, $ extends each line to its end, and r, c, and p
+work on every line. A colon starts a command line for the selected lines.
+.SS Registers
+"x before a command names a register for it, a to z, and a capital adds to it. The registers 0 to 9
+hold what was copied and deleted last, "\- a deletion within a line, "_ nothing, and "., ":,
+"/, and "% the last insertion, command, pattern, and the file's name.
+.SS Macros
+qa records keys in register a until the next q. @a types them, and @@ repeats the last one.
+.SS Inserting
+Ctrl-W and Ctrl-U erase a word and the text typed on the line, and Ctrl-T and Ctrl-D shift the
+line. Ctrl-R inserts a register, Ctrl-A the last insertion, and Ctrl-E and Ctrl-Y the character below
+or above. Ctrl-V inserts the next key as it is, or a character by its number, as in Ctrl-V u20ac.
+Ctrl-O runs one command. Text that the terminal pastes goes in as it is, without
+indentation or mappings.
+.SH COMMAND LINE
+A command takes the lines that a range names: 5, 2,8, % for all lines, . for this one, $ for the last,
+\(aqa for a mark, and /PATTERN/ for a match, each with + and \- to go further.
+.TP
+.B :w, :w!, :w FILE, :w >>FILE, :wq, :x, ZZ
+Save, also over a read-only file, to another file, or at its end, and save and leave.
+.TP
+.B :q, :q!, ZQ
+Leave, and leave without saving.
+.TP
+.B :e FILE, :e!, :e #, :r FILE, :r !COMMAND
+Edit another file, read this one again, go back to the last file, and read a file or the output of a
+command into the text.
+.TP
+.B :n, :rew, :args
+Go to the next file or the first one, and list the files.
+.TP
+.B :s/PATTERN/TEXT/FLAGS
+Replace the first match in each line, or all of them with g. c asks before each, i and I ignore or
+respect case, n only counts, and e does not mind when nothing matches. & and :& repeat it.
+.TP
+.B :g/PATTERN/COMMAND, :v/PATTERN/COMMAND
+Run COMMAND on each line that matches, or on each that does not.
+.TP
+.B :d, :y, :pu, :co, :m, :j, :>, :<
+Delete, copy to a register, put, copy, move, join, and shift lines.
+.TP
+.B :!COMMAND, :RANGE!COMMAND
+Run a command, or pass lines through one.
+.TP
+.B :map, :map!, :unmap, :ab, :una
+Map keys in command mode or insert mode, and define abbreviations.
+.TP
+.B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
+Change or show an option. :set shows the ones that were changed, and :set all shows all.
+.TP
+.B :pre, :rec, :sh, :so, :tag, :noh, :undo, :red
+Save the edits for \-r, recover them, start a shell, run commands from a file, go to a tag, end the
+highlighting, undo, and redo.
+.SH SETTINGS
+Short names are in parentheses.
+.TP
+.B Indentation
+autoindent (ai), expandtab (et), shiftround (sr), shiftwidth (sw), smartindent (si), smarttab
+(sta), softtabstop (sts), and tabstop (ts)
+.TP
+.B Searching
+hlsearch (hls), ignorecase (ic), incsearch (is), magic, smartcase (scs), and wrapscan (ws)
+.TP
+.B Screen
+list, number (nu), relativenumber (rnu), report, scroll (scr), scrolloff (so), showmatch (sm), showmode
+(smd), and window
+.TP
+.B Text
+beautify (bf), edcompatible (ed), joinspaces (js), paragraphs (para), paste, sections (sect), textwidth
+(tw), and wrapmargin (wm)
+.TP
+.B Files and commands
+autoprint (ap), autowrite (aw), directory (dir), errorbells (eb), exrc, mesg, prompt, readonly (ro),
+redraw, remap, shell (sh), slowopen (slow), taglength (tl), tags (tag), term, terse, warn, and writeany
+(wa)
+.PP
+A setting that vi always has can be named and changes nothing: backspace=2, nobackup,
+nocompatible, encoding=utf-8, fixendofline, nohidden, nomodeline, mouse=, ruler, startofline, swapfile,
+and nowrap. Any other value for these is refused.
+.SH FILES
+.TP
+.B ~/.exrc
+Commands that run at the start, unless the variable EXINIT has some. With the option exrc, the
+\&.exrc of the current directory runs too. A file that belongs to another user, or that others can
+write, is refused. A command that fails is reported with its file and line, and the rest still
+run. vi does not read ~/.vimrc.
+.TP
+.B /var/tmp
+Edits are kept here for \-r while a file has changes that are not saved. The option directory names
+another place.
+.SH LIMITS
+.IP \(bu 2
+A line longer than the screen is not folded. The screen moves sideways with the cursor.
+.IP \(bu 2
+The operators = and gq, the commands g&, ga, g8, and zf, digraphs with Ctrl-K, and the completion of
+words with Ctrl-N, Ctrl-P, and Ctrl-X are missing. Each says so.
+.IP \(bu 2
+Marks belong to one file, with capital letters too, and there are no \(ga[ and \(ga] marks.
+.IP \(bu 2
+There are no windows, tabs, buffers beyond the last two files, folds, syntax colors, plugins,
+scripts, help pages, or mouse, and no commands for them.
+.IP \(bu 2
+The ex commands :normal, :sort, :ls, :earlier, and :left are among those that are missing.
+.BR ex (1)
+lists the ones there are, and what a pattern can have.
+.IP \(bu 2
+A count is at most 100000, and a command that would make more than 1 GiB of text is refused.
+.IP \(bu 2
+Control characters show as ^[, and U+0080 to U+009F and bytes that are not UTF-8 as <9b>, in the text and in
+messages. Text cannot change the terminal.
+.IP \(bu 2
+When a command that lines pass through fails, the lines stay as they were. Vim replaces them with what
+the command wrote.
+.PP
+In a few places vi does what the text shows and Vim does not:
+.IP \(bu 2
+A text object that extends a selection, or that starts in the blanks between words, can take a
+different amount of text.
+.IP \(bu 2
+A case operator changes nothing when its motion goes nowhere. Vim changes a character.
+.IP \(bu 2
+U does nothing after a change that left the line as it was.
+.IP \(bu 2
+Repeating the change of a selection that $ extended takes the rest of each line. Vim takes as many
+characters as the first time.
+.IP \(bu 2
+A block keeps the columns that the screen shows after O, across tabs, and across wide characters.
+.IP \(bu 2
+A repeated J joins as many lines as its count asks for, also after one that reached the end of the
+text.
+.IP \(bu 2
+With smartindent, text from a register is not indented again.
+.SH EXAMPLES
+Replace a word on all lines, look at the result, and save.
 .EX
 :%s/red/blue/g
 /blue
 :wq
 .EE
+.PP
+Correct a word, then make the same change at the next match.
+.EX
+/teh
+ciwthe<Escape>
+n.
+.EE
+.PP
+Keep some settings for every session.
+.EX
+echo 'set number ignorecase smartcase' >>~/.exrc
+.EE
+.SH SEE ALSO
+.BR ex (1),
+.BR view (1),
+.BR ed (1),
+.BR nano (1)

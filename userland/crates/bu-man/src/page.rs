@@ -2,7 +2,7 @@
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, BufReader, Read},
+    io::{self, BufReader, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
@@ -86,12 +86,33 @@ fn expand(data: Vec<u8>, suffix: Option<&str>) -> io::Result<Vec<u8>> {
     }
 }
 
+/// The most text that a compressed page, or one with the files it includes,
+/// may hold. A small file can expand to more than there is memory for.
+pub const MOST: usize = 64 << 20;
+
+/// Text up to `MOST`.
+struct Bounded(Vec<u8>);
+
+impl Write for Bounded {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.0.len() + data.len() > MOST {
+            return Err(io::Error::other("The text is over 64 MiB"));
+        }
+        self.0.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn decompress(input: impl Read, suffix: Option<&str>) -> io::Result<Vec<u8>> {
     let mut input = BufReader::new(input);
-    let mut out = Vec::new();
+    let mut out = Bounded(Vec::new());
     match suffix {
         None => {
-            input.read_to_end(&mut out)?;
+            io::copy(&mut input, &mut out)?;
         }
         Some("gz") => {
             bu_flate::decode(
@@ -124,7 +145,7 @@ pub fn decompress(input: impl Read, suffix: Option<&str>) -> io::Result<Vec<u8>>
             bu_xz::decode(input, &mut out, options, &mut Default::default())?;
         }
     }
-    Ok(out)
+    Ok(out.0)
 }
 
 /// The file at `path`, or the same name with a compression suffix.

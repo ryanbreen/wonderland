@@ -121,7 +121,7 @@ fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Tro
     let mut out = Vec::new();
     match expander.expand(page.file.as_os_str(), &lines.join(&b'\n'), &mut out) {
         Ok(()) => Ok(out),
-        Err(bu_man::soelim::TooDeep) => Err(Trouble::Page("too many nested .so requests")),
+        Err(endless) => Err(Trouble::Page(endless.reason())),
     }
 }
 

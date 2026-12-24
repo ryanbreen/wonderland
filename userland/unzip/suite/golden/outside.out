@@ -1,0 +1,11 @@
+Archive:  z.zip
+warning:  skipped "../" path component(s) in ../up
+ extracting: dest/up                 
+warning:  skipped "../" path component(s) in a/../b
+ extracting: dest/a/b                
+ extracting: dest/c                  
+ extracting: dest/a/d                
+ extracting: dest/e                  
+ extracting: dest/abs/f              
+ extracting: dest/g/h                
+ extracting: dest/last               

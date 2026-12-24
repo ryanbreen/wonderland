@@ -1,0 +1,16 @@
+Usage: zipinfo [OPTION]... ARCHIVE [PATTERN]... [-x PATTERN...]
+  or:  unzip -Z[OPTION]... ARCHIVE [PATTERN]... [-x PATTERN...]
+List what a ZIP archive says about its members. Quote patterns. ARCHIVE gets
+.zip added if there is no such file, and can be a pattern too.
+
+  -1  names only                         -2  names, but heed -h, -t, and -z
+  -s  permissions, sizes, and dates      -m  the same, with the ratio
+  -l  the same, with the packed size
+  -h  show the size of the archive       -t  show totals
+  -z  show the archive's comment         -T  dates as digits, with seconds
+  -C  ignore case in patterns            -W  * and ? do not match a slash
+  -U  escape Unicode names               -UU  ignore them
+  -x  leave out the PATTERNs behind it
+
+A dash in front of a letter turns the option off, as in -s-t. The variable
+ZIPINFO, or else ZIPINFOOPT, can hold options that go first.

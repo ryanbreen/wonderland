@@ -1,0 +1,5 @@
+Archive:  z.zip
+   skipping: method                  `PPMd' method not supported
+    testing: last                     OK
+No errors detected in z.zip for the 1 file tested.
+1 file skipped because of unsupported compression or encoding.
