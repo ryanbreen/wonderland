@@ -156,11 +156,7 @@ impl Client {
         } else {
             (1, 10)
         };
-        match set_bytes(stream.as_fd(), level, option, &1i32.to_ne_bytes()) {
-            // ENOPROTOOPT: Breenix has no SO_OOBINLINE, and no other place for the mark.
-            Err(e) if level == 1 && e.raw_os_error() == Some(92) => {}
-            set => set?,
-        }
+        set_bytes(stream.as_fd(), level, option, &1i32.to_ne_bytes())?;
         stream.set_nonblocking(true)?;
         self.host = host.to_vec();
         self.session.restart();
