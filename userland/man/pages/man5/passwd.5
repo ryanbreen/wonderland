@@ -44,16 +44,18 @@ ENCRYPT_METHOD in /etc/login.defs says. A hash of another method stays as it is
 when another account or another field changes.
 .PP
 chfn, chsh, login, newgrp, passwd, sg, su, sudo, sudoedit, sulogin, and vlock
-check a typed password. They check SHA512 with their own code everywhere. SHA256
-($5$) too, though off Linux only chfn, chsh, newgrp, passwd, and sg take it.
-The salt of such a hash can have letters, digits, dots, and slashes, as passwd
-makes it. A hash with another character in its salt counts as damaged.
+check a typed password. With their own code, every build checks these methods of
+crypt(5): SHA512 ($6$), SHA256 ($5$), bcrypt ($2b$, $2a$, and $2y$), scrypt
+($7$), MD5 ($1$), the NT hash ($3$), and the three forms of DES, which are the
+traditional one, bigcrypt, and that of BSDI. Debian's su refuses the last one.
+The salt of a SHA512 or SHA256 hash can have letters, digits, dots, and slashes,
+as passwd makes it. A hash with another character in its salt counts as damaged,
+and so does an scrypt hash that asks for more than 1 GiB of memory.
 .PP
-For every other method that crypt(5) names, such as the yescrypt ($y$) that
-Debian's passwd writes, bcrypt, or MD5, they ask the system's libcrypt on Linux,
-through crypt_r(3), as Debian's own commands do. Which hashes match is then up to
-that library: the BSDI form of DES matches here, though Debian's su refuses it.
-This depends on the build:
+They have no code for yescrypt ($y$), which Debian's passwd writes, nor for
+gost\-yescrypt ($gy$), SunMD5 ($md5), SHA1 ($sha1), and the faulty bcrypt $2x$.
+For these they ask the system's libcrypt on Linux, through crypt_r(3), as
+Debian's own commands do. This depends on the build:
 .TP
 .B Linux, not static
 A build for the GNU C library loads libcrypt.so.2, or libcrypt.so.1, from the
@@ -63,7 +65,9 @@ it, the password is refused.
 .TP
 .B Linux, static
 A static build, such as each one for the musl targets, cannot load the library.
-It refuses the password.
+It refuses the password, and changes nothing. su, sudo, sulogin, chsh, and the
+others say that they cannot check it. login says for any name that some
+passwords here have such a hash, so that nobody learns which ones.
 .TP
 .B Breenix, FreeBSD, and macOS
 The password is refused.

@@ -18,7 +18,8 @@ const ROUNDS: [(u32, [usize; 16], [u32; 4]); 3] = [
     ),
 ];
 
-pub(crate) fn md4(text: &[u8]) -> [u8; 16] {
+/// The MD4 digest of a text.
+pub fn md4(text: &[u8]) -> [u8; 16] {
     let mut data = text.to_vec();
     data.push(0x80);
     data.resize(data.len().next_multiple_of(64), 0);

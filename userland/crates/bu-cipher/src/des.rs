@@ -1,6 +1,7 @@
 //! DES and Triple DES (FIPS 46-3 and NIST SP 800-67), only to open private keys
-//! that older programs locked with it. Each S-box is read as a whole, so that
-//! no key bit picks an address.
+//! that older programs locked with it, and to check passwords that crypt(3)
+//! hashed with it. Each S-box is read as a whole, so that no key bit picks an
+//! address.
 
 /// The rows of each S-box, with a hexadecimal digit for each column.
 const BOXES: [[u64; 4]; 8] = [
@@ -74,13 +75,19 @@ fn pick(x: u64, width: u8, places: impl IntoIterator<Item = u8>) -> u64 {
     let bits = places.into_iter().map(|at| (x >> (width - at)) & 1);
     bits.fold(0, |all, bit| (all << 1) | bit)
 }
-/// The function f of a half and a round key.
-fn round(half: u32, key: u64) -> u32 {
+/// The function f of a half and a round key. Each bit of `swap`, which has 24,
+/// exchanges a bit of the first half of the expanded text with the one 24
+/// places after it. It is 0 in plain DES.
+fn round(half: u32, key: u64, swap: u64) -> u32 {
     let mut out = 0;
+    // Six bits of the half for each box, of which two belong to its neighbors.
+    let wide = (0..8).fold(0, |all, i| {
+        (all << 6) | u64::from(half.rotate_left(4 * i + 5) & 63)
+    });
+    let differ = (wide ^ (wide >> 24)) & swap;
+    let mixed = wide ^ differ ^ (differ << 24) ^ key;
     for (i, rows) in (0u32..).zip(BOXES) {
-        // Six bits of the half, of which two belong to its neighbors.
-        let own = u64::from(half.rotate_left(4 * i + 5) & 63);
-        let six = own ^ ((key >> (42 - 6 * i)) & 63);
+        let six = (mixed >> (42 - 6 * i)) & 63;
         let row = ((six >> 4) & 2) | (six & 1);
         let line = (0..).zip(rows).fold(0, |line, (at, word)| {
             line | (word & ((at ^ row).wrapping_sub(1) >> 63).wrapping_neg())
@@ -104,20 +111,40 @@ impl Des {
         }))
     }
     fn run(&self, block: u64, back: bool) -> u64 {
+        self.repeat(block, back, 0, 1)
+    }
+    /// Encrypt or decrypt what the last time gave, `times` times. The last
+    /// permutation of one time and the first of the next cancel out.
+    fn repeat(&self, block: u64, back: bool, swap: u64, times: u32) -> u64 {
         let starts = [58, 60, 62, 64, 57, 59, 61, 63u8];
         let first = starts
             .into_iter()
             .flat_map(|at| (0..8).map(move |i| at - 8 * i));
         let mixed = pick(block, 64, first);
         let (mut left, mut right) = ((mixed >> 32) as u32, mixed as u32);
-        for i in 0..16 {
-            let key = self.0[if back { 15 - i } else { i }];
-            (left, right) = (right, left ^ round(right, key));
+        for _ in 0..times {
+            for i in 0..16 {
+                let key = self.0[if back { 15 - i } else { i }];
+                (left, right) = (right, left ^ round(right, key, swap));
+            }
+            (left, right) = (right, left);
         }
         let ends = [40, 8, 48, 16, 56, 24, 64, 32u8];
         let last = (0..8).flat_map(|i| ends.into_iter().map(move |at| at - i));
-        pick((u64::from(right) << 32) | u64::from(left), 64, last)
+        pick((u64::from(left) << 32) | u64::from(right), 64, last)
     }
+}
+
+/// The DES of crypt(3): `block` encrypted `times` times, one on top of the
+/// other. If bit `i` of the salt is set, counted from the lowest, bits `i` and
+/// `i + 24` of the expanded text change places. Traditional salts have 12 bits,
+/// and BSDI's have 24.
+pub fn salted(key: u64, block: u64, salt: u32, times: u32) -> u64 {
+    let swap = u64::from(salt.reverse_bits() >> 8);
+    let mut des = Des::new(&key.to_be_bytes());
+    let out = des.repeat(block, false, swap, times);
+    bu_sys::wipe(&mut des.0);
+    out
 }
 
 /// Triple DES with three keys.
