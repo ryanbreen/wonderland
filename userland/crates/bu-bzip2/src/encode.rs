@@ -59,7 +59,7 @@ impl<W: Write> Bits<W> {
         let (last, origin) = sort::transform(block);
         self.push(48, BLOCK)?;
         self.push(32, crc.into())?;
-        self.push(1, 0)?; // §2.2.3.1: never randomise.
+        self.push(1, 0)?; // §2.2.3.1: never randomize.
         self.push(24, origin as u64)?;
         let stack = self.alphabet(block)?;
         let symbols = transform(&last, &stack);

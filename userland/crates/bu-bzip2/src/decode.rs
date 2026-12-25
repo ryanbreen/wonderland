@@ -1,4 +1,4 @@
-use super::{promote, randomised, BLOCK, END, GROUP, MAX_BITS, SYMBOLS, TABLES, UNIT};
+use super::{promote, randomized, BLOCK, END, GROUP, MAX_BITS, SYMBOLS, TABLES, UNIT};
 use bu_crc::crc32_bzip2;
 use std::io::{self, BufRead, BufReader, Read, Write};
 
@@ -270,7 +270,7 @@ fn starts(bytes: impl Iterator<Item = u8>) -> [usize; 256] {
 fn expand(
     rows: &mut [u32],
     origin: usize,
-    randomised: bool,
+    randomized: bool,
     out: &mut dyn Write,
     meter: &mut Meter,
 ) -> Result<u32> {
@@ -291,8 +291,8 @@ fn expand(
         row = rows[(row >> 8) as usize];
         row as u8
     });
-    if randomised {
-        runs(randomised::restore(bytes), out, meter)
+    if randomized {
+        runs(randomized::restore(bytes), out, meter)
     } else {
         runs(bytes, out, meter)
     }
@@ -319,7 +319,7 @@ impl Packed<'_> {
 fn compact(
     rows: &mut [u16],
     origin: usize,
-    randomised: bool,
+    randomized: bool,
     out: &mut dyn Write,
     meter: &mut Meter,
 ) -> Result<u32> {
@@ -354,8 +354,8 @@ fn compact(
         row = links.get(row);
         byte as u8
     });
-    if randomised {
-        runs(randomised::restore(bytes), out, meter)
+    if randomized {
+        runs(randomized::restore(bytes), out, meter)
     } else {
         runs(bytes, out, meter)
     }
@@ -472,13 +472,13 @@ fn members<T: From<u8> + Clone>(
                     break;
                 }
                 BLOCK => {
-                    let randomised = bits.take(1)? != 0;
+                    let randomized = bits.take(1)? != 0;
                     let origin = bits.take(24)? as usize;
                     if origin >= limit {
                         return Err(Corrupt);
                     }
                     bits.block(limit, &mut rows)?;
-                    let actual = unpack(&mut rows, origin, randomised, out, bits.meter)?;
+                    let actual = unpack(&mut rows, origin, randomized, out, bits.meter)?;
                     number += 1;
                     report(Some(number), crc, actual);
                     if actual != crc {

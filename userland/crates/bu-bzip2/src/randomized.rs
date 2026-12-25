@@ -1,4 +1,4 @@
-//! Blocks that early versions of bzip2 randomised, when their data repeated too much for
+//! Blocks that early versions of bzip2 randomized, when their data repeated too much for
 //! the sort of that time. The distances were measured, not read: bunzip2 1.0.8 (Debian 13)
 //! was given blocks of known data with the flag set, and the bytes of its output that
 //! differed, always in the lowest bit, are these distances apart, over and over.
