@@ -10,8 +10,11 @@ changes nothing, but on Linux the kernel still clears the set\-user\-ID and
 set\-group\-ID bits of a program then.
 .SH OPTIONS
 .TP
-.B \-\-from=GROUP
-Change only entries currently carrying this group.
+.B \-\-from=OWNER[:GROUP]
+Change only entries that have this owner and this group. As for
+.BR chown (1),
+a name alone is an owner, and :GROUP is a group alone. With more than one of these options,
+each sets the parts that it names.
 .TP
 .B \-\-reference=FILE
 Take the new value from FILE instead of supplying it separately.

@@ -10,7 +10,8 @@ error.
 .TP
 .B \-p, \-\-parents
 Create missing ancestors and accept existing directories. A file blocking
-the path still fails.
+the path still fails. Where a directory has a default access control list, that list
+decides the permissions of what is made in it, and the umask does not count.
 .TP
 .B \-m, \-\-mode=MODE
 Set permissions on the final directory using octal or symbolic notation.

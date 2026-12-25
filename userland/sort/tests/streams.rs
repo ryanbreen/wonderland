@@ -1,7 +1,7 @@
 //! What sort reads and writes at the same time.
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -80,4 +80,32 @@ fn a_check_ends_at_the_first_disorder() {
         assert_eq!(String::from_utf8_lossy(&out.stderr), stderr);
         drop(input);
     }
+}
+
+/// Ctrl-C while the rows go over the only copy of them. The original leaves a part.
+#[test]
+fn a_signal_waits_for_a_file_sorted_onto_itself() {
+    let dir = std::env::temp_dir().join(format!("sort-signal-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let rows: Vec<String> = (0..1_000_000).map(|i| format!("{i:07}\n")).collect();
+    let file = dir.join("rows");
+    fs::write(&file, rows.concat()).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sort"))
+        .args(["-r", "-o", "rows", "rows"])
+        .current_dir(&dir)
+        .env("LC_ALL", "C")
+        .spawn()
+        .unwrap();
+    let begun = || {
+        let mut start = [0; 7];
+        let read = fs::File::open(&file).and_then(|mut file| file.read_exact(&mut start));
+        read.is_err() || start != *b"0000000"
+    };
+    while child.try_wait().unwrap().is_none() && !begun() {}
+    let _ = bu_sys::process::kill(child.id() as i32, bu_sys::Signal::INT.number());
+    child.wait().unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let sorted: String = rows.into_iter().rev().collect();
+    assert!(text == sorted, "{}", text.len());
 }

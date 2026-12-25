@@ -108,7 +108,7 @@ impl Made {
         Self { mode, named: 0o777 }
     }
     /// Whether the text needs a second step, for a bit that mkdir(2) does not take.
-    pub fn special(self) -> bool {
+    fn special(self) -> bool {
         (self.mode | self.named & 0o6000) & 0o7000 != 0
     }
     /// The mode to make the directory with. Before a second step, nobody else may

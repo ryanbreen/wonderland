@@ -43,7 +43,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage("missing operand", 1);
     }
     let mask = bu_sys::replace_umask(0);
-    let mut mode = Made::plain(0o777 & !mask);
+    let mut mode = None;
     let mut parents = false;
     let mut verbose = false;
     for o in parsed.options {
@@ -55,7 +55,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let Some(m) = s.to_str().and_then(|v| Made::new(v, 0o777, mask)) else {
                     return diag.error(format!("invalid mode {}", bu_quote::locale(s)), 1);
                 };
-                mode = m
+                mode = Some(m)
             }
             "context" if o.value.is_some() => {
                 diag.error(
@@ -79,16 +79,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             )
         }
         for p in chain.into_iter().rev() {
-            let bits = if p == path {
-                mode
-            } else {
-                Made::plain((0o777 & !mask) | 0o300)
+            // Without a mode, the system applies the umask, because it does not for a
+            // default access control list of the parent.
+            let (bits, umask) = match mode {
+                Some(mode) if p == path => (mode, 0),
+                _ if p == path => (Made::plain(0o777), mask),
+                _ => (Made::plain(0o777), mask & !0o300),
             };
+            bu_sys::replace_umask(umask);
+            let asked = mode.is_some() && p == path;
             // The second step needs the directory open for reading.
-            let read = if bits.special() { 0o400 } else { 0 };
+            let read = if asked { 0o400 } else { 0 };
             match fs::DirBuilder::new().mode(bits.first() | read).create(p) {
                 Ok(()) => {
-                    if bits.special() {
+                    if asked {
                         if let Err(e) = finish(p, bits) {
                             status = diag.error(
                                 format!(
@@ -133,8 +137,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 use chown::Made;
 use std::{fs, io, os::unix::fs::*, path::Path};
 
-/// Directory creation can discard special bits. Add them through a descriptor, so that a
-/// link put in the directory's place is not followed.
+/// Directory creation can discard special bits, and leaves out what a default access
+/// control list of the parent does not give. Add them through a descriptor, so that a link
+/// put in the directory's place is not followed.
 fn finish(path: &Path, bits: Made) -> io::Result<()> {
     const FLAGS: i32 = (bu_sys::OpenFlags::DIRECTORY | bu_sys::OpenFlags::NOFOLLOW) as i32;
     let made = fs::OpenOptions::new()

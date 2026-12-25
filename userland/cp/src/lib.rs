@@ -198,15 +198,18 @@ impl Install {
             missing.push(p);
         }
         for p in missing.into_iter().rev() {
-            fs::DirBuilder::new().mode(0o700).create(p)?;
+            // The system does not apply the umask where a default access control list
+            // decides, and one can give a parent less than its mode.
+            let parent = p != path || !self.directory;
+            let umask = bu_sys::replace_umask(0);
+            let mode = if parent { 0o755 } else { 0o700 };
+            let made = fs::DirBuilder::new().mode(mode).create(p);
+            bu_sys::replace_umask(umask);
+            made?;
             if verbose {
                 REPORTS.with_borrow_mut(|reports| {
                     reports.line(format_args!("install: creating directory {}", quote(p)))
                 })
-            }
-            if p != path || !self.directory {
-                let inherited = unix::MetadataExt::mode(&fs::metadata(p)?) & 0o2000;
-                fs::set_permissions(p, fs::Permissions::from_mode(0o755 | inherited))?
             }
         }
         if self.directory {

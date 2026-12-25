@@ -1,0 +1,1 @@
+{prog}: descend into directory 'tree'? {prog}: remove symbolic link 'tree/out'? {prog}: remove directory 'tree'? {prog}: cannot remove 'tree': Directory not empty
