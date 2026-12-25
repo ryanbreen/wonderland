@@ -76,6 +76,8 @@ pub use file_status::{fstatfs, statfs};
 #[cfg(target_os = "linux")]
 mod memfile;
 #[cfg(target_os = "linux")]
+pub mod power;
+#[cfg(target_os = "linux")]
 pub use memfile::memory_file;
 mod mode;
 mod os;

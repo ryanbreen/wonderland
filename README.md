@@ -355,7 +355,8 @@ have the rest, under Limits. A limit that the original has too is not here.
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | cannot check the system's passwords | yes |
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
-| [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md), [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
+| [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
+| [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
 | [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md), [`lsusb`](docs/commands/lsusb.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
@@ -574,12 +575,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,553 cases. bcapture records the 13,486 marked
+The suites' manifests hold 14,554 cases. bcapture records the 13,487 marked
 `"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,014 rows, for 580 commands: 13,882 name a pinned reference
+ORACLE files hold 14,015 rows, for 580 commands: 13,883 name a pinned reference
 program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 576 of 14,553
+no reference (`none`): Breenix-only cases with no reference golden. 576 of 14,554
 cases have no ORACLE row (576 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 

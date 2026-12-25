@@ -8,3 +8,4 @@ warn-after-message	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 last-action	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 shutdown	sysvinit-core 3.14-4
 halt-kinds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 shutdown	sysvinit-core 3.14-4
 zero-minutes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 shutdown	sysvinit-core 3.14-4
+no-list-of-users	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 shutdown	sysvinit-core 3.14-4

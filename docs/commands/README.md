@@ -626,7 +626,7 @@ Accounts, groups, and passwords.
 - [`reboot`](reboot.md): Restart the system
 - [`runlevel`](runlevel.md): Report the last run level change
 - [`shutdown`](shutdown.md): Announce and schedule a system transition
-- [`telinit`](telinit.md): Ask the service supervisor to change level
+- [`telinit`](telinit.md): Ask init for another run level
 
 ### GNU Accounting Utilities
 

@@ -6,26 +6,73 @@ Restart the system.
 
 Compared with **sysvinit 3.14**, the version in Debian 13, in 2 of its [3 test cases](../../userland/reboot/suite).
 
-**Where it works:** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **Limits:** The options `-h`, `-i`, `-k`, and `-m` are refused with the usage: network interfaces are not taken down first, and there is no restart through kexec and no message for the firmware.
+> **Limits:** On Breenix, macOS, and FreeBSD, the options `-h`, `-i`, `-k`, and `-m` are refused with the usage.
+
+## Examples
+
+Restart in an orderly way:
+
+```sh
+reboot
+```
+
+Restart a machine whose services no longer end:
+
+```sh
+reboot -f
+```
 
 ## Usage
 
 ```
-reboot [-fpwdn]
+reboot [-fpwdn] [-hik] [-m TEXT]
 ```
 
-Ask PID 1 to restart. Use `-p` to turn a halt into power-off. Use `-f` to skip orderly service stops. PID 1 must still reap other processes before calling the kernel.
+End the services, and then restart the machine.
 
-Use `-w` to append only the shutdown record to `/var/log/wtmp`. Use `-d` to omit the record or `-n` to omit both the user-space sync and the record. The kernel still enforces its storage barrier.
+Only root may write a record or stop the system. `-w` with `-d` or `-n` does neither, and needs no privilege. An operand or another option prints the usage on standard error and exits 1.
 
-Only root may write the record or stop the system; other callers are refused before PID 1 is asked. `-w` with `-d` or `-n` records nothing and needs no privilege. An operand or another option prints the usage on standard error and exits 1.
+## Options
+
+- **`-f`**\
+  Do it now, without an orderly end of the services.
+
+- **`-p`**\
+  It is for halt, and changes nothing here.
+
+- **`-w`**\
+  Only add the shutdown record to `/var/log/wtmp`, and leave the system running.
+
+- **`-d`**\
+  Add no record.
+
+- **`-n`**\
+  Add no record, and do not write the changes in memory to the disks first. The kernel may do that all the same.
+
+These are only for Linux. They count when this command stops the machine itself:
+
+- **`-i`**\
+  Take down each network interface that has an IPv4 address first.
+
+- **`-h`**\
+  It is for halt and poweroff, and changes nothing here.
+
+- **`-k`**\
+  Start the kernel that kexec has loaded, without the firmware. If none is loaded, restart as usual.
+
+- **`-m TEXT`**\
+  Give TEXT to the firmware, up to 255 bytes. Some boards take the name of a boot mode, such as bootloader. This does what `-f` does too.
 
 ## Systems
 
-Only the init of Breenix is asked, through `/run/breenix/svc.sock`. On Linux, macOS, and FreeBSD another init runs the system, and reboot cannot ask it: the request is refused with a message, the system keeps running, and the exit status is 1. Use the reboot of that system there. This is so with `-f` too, which never calls the kernel itself. Only `-w` writes its record there as well.
+On Linux, reboot looks at the run level. In the levels 0 and 6 init is at the end of a shutdown, and reboot is the command that stops the machine. In every other level, or in none, it runs `shutdown -r now` instead, which asks init. With `-f` or `-m` it asks nobody. In a container with processes of its own, only the container ends.
+
+On Breenix, reboot asks init, through `/run/breenix/svc.sock`, and init writes the record. With `-f`, init skips the orderly end of the services, and still waits for the processes to end.
+
+The init of macOS and of FreeBSD takes no such requests, so reboot is refused there with a message, `-f` included, and exits 1. Use the reboot of that system. Only `-w` works there.
 
 ## Related
 

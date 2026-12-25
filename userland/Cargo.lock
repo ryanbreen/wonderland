@@ -5860,6 +5860,8 @@ dependencies = [
  "bu-diag",
  "bu-initctl",
  "bu-sys",
+ "bu-utmp",
+ "shutdown",
 ]
 
 [[package]]

@@ -22,11 +22,13 @@ fn countdown() {
 #[test]
 fn action_and_warning_only() {
     let parse = |s: &str| Options::parse(s.split_whitespace().map(OsString::from)).unwrap();
-    assert_eq!(parse("-r +5").request(), Some("shutdown reboot"));
-    assert_eq!(parse("-hP now").request(), Some("shutdown poweroff"));
-    assert_eq!(parse("-h now").request(), Some("shutdown halt"));
-    assert_eq!(parse("-kr now").request(), None);
-    assert_eq!(parse("-c").request(), None);
+    assert_eq!(parse("-r +5").stop(), Some(Stop::Restart));
+    assert_eq!(parse("-hP now").stop(), Some(Stop::PowerOff));
+    assert_eq!(parse("-hH now").stop(), Some(Stop::Halt));
+    assert_eq!(parse("-h now").stop(), Some(Stop::Down));
+    assert_eq!(parse("now").stop(), Some(Stop::Maintenance));
+    assert_eq!(parse("-kr now").stop(), None);
+    assert_eq!(parse("-c").stop(), None);
 }
 
 #[test]
@@ -35,11 +37,21 @@ fn cancellation_releases_login_block() {
     std::fs::create_dir(&base).unwrap();
     let socket = base.join("cancel");
     let block = base.join("nologin");
-    let opts = Options::parse(["-r", "+5"].into_iter().map(OsString::from)).unwrap();
+    let pid = base.join("pid");
+    let opts = Options::parse(
+        ["-r", "+5", "back", "at nine"]
+            .into_iter()
+            .map(OsString::from),
+    )
+    .unwrap();
     let mut peer = None;
-    let result = wait_for_cancel(&opts, &base, &socket, &block, |left| {
+    let result = wait_for_cancel(&opts, &socket, &block, &Some(pid.clone()), |left| {
         assert_eq!(left, 5);
-        assert!(block.is_file());
+        let text = std::fs::read_to_string(&block).unwrap();
+        assert!(text.starts_with("\nThe system is going down on "));
+        assert!(text.ends_with("\n\nback at nine \n"), "{text:?}");
+        let id = std::fs::read_to_string(&pid).unwrap();
+        assert_eq!(id, format!("{}\n", std::process::id()));
         peer = Some(UnixStream::connect(&socket).unwrap());
     })
     .unwrap();
@@ -47,7 +59,7 @@ fn cancellation_releases_login_block() {
     let mut ack = [0];
     std::io::Read::read_exact(&mut peer.unwrap(), &mut ack).unwrap();
     assert_eq!(ack, *b"1");
-    assert!(!block.exists() && !socket.exists());
+    assert!(!block.exists() && !socket.exists() && !pid.exists());
     std::fs::remove_dir_all(base).unwrap();
 }
 
@@ -70,19 +82,16 @@ fn modifier_without_halt_is_a_usage_error() {
 fn options_stand_anywhere_and_the_last_action_counts() {
     let parse = |s: &str| Options::parse(s.split_whitespace().map(OsString::from));
     let warn = parse("now -k").unwrap();
-    assert!(warn.warn && warn.request().is_none());
-    assert_eq!(parse("now -r").unwrap().request(), Some("shutdown reboot"));
-    assert_eq!(parse("-rh now").unwrap().request(), Some("shutdown halt"));
-    assert_eq!(parse("-hr now").unwrap().request(), Some("shutdown reboot"));
-    assert_eq!(parse("now -- -k").unwrap().message, b"-k");
-    assert_eq!(parse("-k now -h hello").unwrap().message, b"hello");
-    for refused in ["-a", "-f", "-F", "-n", "-t5"] {
-        let words = format!("{refused} -r now");
-        assert!(parse(&words)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("not supported"));
+    assert!(warn.warn && warn.stop().is_none());
+    assert_eq!(parse("now -r").unwrap().stop(), Some(Stop::Restart));
+    assert_eq!(parse("-rh now").unwrap().stop(), Some(Stop::Down));
+    assert_eq!(parse("-hr now").unwrap().stop(), Some(Stop::Restart));
+    assert_eq!(parse("now -- -k").unwrap().message, b"-k ");
+    assert_eq!(parse("-k now -h hello").unwrap().message, b"hello ");
+    for (option, known) in [("-n", false), ("-f", LINUX), ("-F", LINUX), ("-t5", LINUX)] {
+        let error = parse(&format!("{option} -r now")).err();
+        assert_eq!(error.is_none(), known, "{option}");
+        assert!(error.is_none_or(|e| e.to_string().contains("not supported")));
     }
 }
 
@@ -91,11 +100,14 @@ fn system(name: &str, ready: fn() -> io::Result<()>) -> (System, std::sync::mpsc
     let dir = std::env::temp_dir().join(format!("shutdown-{name}-{}", std::process::id()));
     let (tx, rx) = std::sync::mpsc::channel();
     let system = System {
+        top: dir.clone(),
         nologin: dir.join("nologin"),
+        pid: None,
+        allow: dir.join("allow"),
         dir,
         root: true,
         ready,
-        send: |line| Err(io::Error::other(format!("sent {line}"))),
+        ask: |stop, seconds| Err(io::Error::other(format!("asked {stop:?} {seconds:?}"))),
         broadcast: Box::new(move |_, left| tx.send(left).unwrap()),
     };
     (system, rx)
@@ -121,7 +133,72 @@ fn nothing_is_announced_without_an_init_to_ask() {
     let (mut one, told) = system("one", || Ok(()));
     assert_eq!(
         run("-r now", &mut one).unwrap_err().to_string(),
-        "sent shutdown reboot"
+        "asked Restart None"
     );
     assert_eq!(told.try_recv(), Ok(0));
+}
+
+#[test]
+fn minutes_that_are_told() {
+    let told = |words: &str| {
+        let opts = Options::parse(words.split_whitespace().map(OsString::from)).unwrap();
+        (1..=opts.delay)
+            .rev()
+            .filter(|&left| opts.tells(left))
+            .collect::<Vec<_>>()
+    };
+    // The shutdown of sysvinit 3.14 told of these.
+    let last = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+    let hours = [360, 300, 240, 180, 150, 120, 90, 60, 45, 30, 15];
+    assert_eq!(told("+400"), [&hours[..], &last].concat());
+    assert_eq!(told("+12"), [&[12][..], &last].concat());
+    assert_eq!(told("-q +130"), [120, 60, 10, 5]);
+    assert_eq!(told("-q +14"), [14, 10, 5]);
+    assert_eq!(told("-Q +14"), [14]);
+    assert_eq!(told("-Q +15"), []);
+}
+
+#[test]
+fn text_on_the_terminals() {
+    let text = |words: &[&str], left| {
+        let opts = Options::parse(words.iter().map(OsString::from)).unwrap();
+        let text = String::from_utf8(opts.notice(left)).unwrap();
+        let (heading, rest) = text.split_once("):\r\n\r\n").unwrap();
+        assert!(heading.starts_with("\r\nBroadcast message from "));
+        rest.to_owned()
+    };
+    assert_eq!(
+        text(&["-r", "+5", "back at", "nine\x1b"], 5),
+        "back at nine^[ \r\n\rThe system is going DOWN for reboot in 5 minutes!\r\n"
+    );
+    assert_eq!(
+        text(&["-hP", "+1"], 1),
+        "\rThe system is going DOWN for system halt in 1 minute!\r\n"
+    );
+    assert_eq!(
+        text(&["now"], 0),
+        "\rThe system is going down to maintenance mode NOW!\r\n"
+    );
+    assert_eq!(text(&["-c", "never", "mind"], 0), "never mind \r\n");
+}
+
+#[test]
+fn users_who_may_shut_down() {
+    let on = |user: &str, line: &str, list: &str| {
+        let record = bu_utmp::Record {
+            kind: bu_utmp::USER,
+            user: user.into(),
+            line: line.into(),
+            ..Default::default()
+        };
+        at_console(&[record], list.as_bytes())
+    };
+    assert!(on("root", "tty1", ""));
+    assert!(on("ann", "tty2", "# operators\n\nbob\nann\n"));
+    assert!(!on("eve", "tty2", "bob\nann\n"));
+    assert!(!on("#ann", "tty2", "#ann\n"));
+    // Whoever comes over the network or a serial line is not at the console.
+    for line in ["pts/0", "ttyS0", "console"] {
+        assert!(!on("root", line, "root\n"), "{line}");
+    }
 }

@@ -1,16 +1,21 @@
-//! SysV run levels over the Breenix supervisor's authenticated control socket.
-//! init(8)'s run-level client, halt(8), reboot(8), and shutdown(8) ask the
-//! supervisor through this crate, and the supervisor records boots and level
-//! changes with it.
+//! What init is asked for, and the login records that it writes. telinit(8), halt(8),
+//! reboot(8), poweroff(8), and shutdown(8) ask init through this crate. Breenix's init
+//! answers on a socket, and Linux's reads a FIFO. Breenix's init also records boots and
+//! level changes with it.
 #![forbid(unsafe_code)]
 use bu_utmp::{self as db, Record};
-use std::{
-    ffi::OsString,
-    io::{self, BufRead, BufReader, Read, Write},
-    os::unix::net::UnixStream,
-    path::Path,
-    process::ExitCode,
-};
+use std::{ffi::OsString, io, path::Path, process::ExitCode};
+
+#[cfg(target_os = "linux")]
+mod fifo;
+#[cfg(target_os = "linux")]
+use fifo as backend;
+#[cfg(not(target_os = "linux"))]
+mod socket;
+#[cfg(not(target_os = "linux"))]
+use socket as backend;
+#[cfg(not(target_os = "linux"))]
+pub use socket::send;
 
 #[cfg(test)]
 mod tests;
@@ -70,100 +75,51 @@ impl Records<'_> {
         db::sweep(self.live, self.history, gone)
     }
     pub fn shutdown(&self) -> io::Result<()> {
-        db::append(
-            self.history,
-            &system(db::RUN_LEVEL, b"shutdown", *b"~~\0\0", 0),
-        )
+        // last(1) shows the release of the kernel, from where another host would stand.
+        let release = bu_sys::system_fields().map(|fields| fields[2].as_encoded_bytes().to_vec());
+        let record = Record {
+            line: b"~~".to_vec(),
+            host: release.unwrap_or_default(),
+            ..system(db::RUN_LEVEL, b"shutdown", *b"~~\0\0", 0)
+        };
+        db::append(self.history, &record)
     }
 }
 pub fn reap() -> io::Result<()> {
     records().sweep(bu_sys::process_gone)
 }
 
-fn request(level: &[u8]) -> io::Result<&'static str> {
-    Ok(match level {
-        b"0" => "shutdown halt",
-        b"6" => "shutdown reboot",
-        b"1" | b"s" | b"S" => "runlevel S",
-        b"2" => "runlevel 2",
-        b"3" => "runlevel 3",
-        b"4" => "runlevel 4",
-        b"5" => "runlevel 5",
-        b"q" | b"Q" => "reload",
-        _ => return Err(io::Error::other("expected a level from 0 to 6, S, or Q")),
-    })
-}
-
-#[cfg(target_os = "breenix")]
-const SOCKET: &str = libbreenix::services::SOCKET;
-#[cfg(not(target_os = "breenix"))]
-const SOCKET: &str = "/run/breenix/svc.sock";
-
-/// The init of Breenix is the only one that is asked. The error says so,
-/// because on Linux, macOS, and FreeBSD another init runs the system.
-fn connect() -> io::Result<UnixStream> {
-    UnixStream::connect(SOCKET).map_err(|error| {
-        io::Error::other(if cfg!(target_os = "breenix") {
-            format!("cannot reach init at {SOCKET}: {error}")
-        } else {
-            format!("only the init of Breenix can be asked, and none answers at {SOCKET}")
-        })
-    })
+/// How the system goes down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stop {
+    /// Halt, or turn the power off, as init is set up.
+    Down,
+    Halt,
+    PowerOff,
+    Restart,
+    /// Leave one shell, for maintenance.
+    Maintenance,
 }
 
 /// Whether an init that takes requests is there, before anything is announced.
 pub fn ready() -> io::Result<()> {
-    connect().map(drop)
+    backend::ready()
 }
 
-pub fn send(line: &str) -> io::Result<()> {
-    exchange(connect()?, line)
+/// The number of seconds that `-t` names.
+pub fn seconds(word: &[u8]) -> Option<i32> {
+    std::str::from_utf8(word)
+        .ok()
+        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))?
+        .parse()
+        .ok()
 }
 
-fn exchange(mut stream: UnixStream, line: &str) -> io::Result<()> {
-    writeln!(stream, "{line}")?;
-    let mut reply = String::new();
-    BufReader::new(stream.take(1024)).read_line(&mut reply)?;
-    if !reply.ends_with('\n') {
-        return Err(io::Error::other("incomplete reply from init"));
-    }
-    let reply = reply.trim_end();
-    let expected = if line == "reload" {
-        "ok reloaded ".to_owned()
-    } else {
-        format!(
-            "ok {} accepted",
-            line.split_whitespace()
-                .take(2)
-                .collect::<Vec<_>>()
-                .join(" ")
-        )
-    };
-    if reply == expected || (line == "reload" && reply.starts_with(&expected)) {
-        Ok(())
-    } else {
-        Err(io::Error::other(
-            reply
-                .strip_prefix("error ")
-                .unwrap_or("init refused request")
-                .to_owned(),
-        ))
-    }
-}
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     client("init", argv)
 }
 
-pub fn client(name: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
+pub fn client(name: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let level = argv.nth(1).unwrap_or_default();
-    if level == "--help" {
-        return bu_sys::finish(name,writeln!(bu_sys::stdout(),"Usage: {name} LEVEL\n0 halts, 6 restarts, and 1 or S selects maintenance mode.\n2 through 5 select multi-user service levels. Q reloads the table."));
-    }
-    let result = if argv.next().is_some() {
-        Err(io::Error::other("expected one level"))
-    } else {
-        request(level.as_encoded_bytes()).and_then(send)
-    };
-    bu_sys::finish(name, result)
+    backend::client(name, argv)
 }

@@ -1,5 +1,6 @@
 //! SysV shutdown(8). A foreground countdown owns the cancellation socket.
 #![forbid(unsafe_code)]
+use bu_initctl::Stop;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
@@ -19,7 +20,16 @@ use std::{
 #[cfg(test)]
 mod tests;
 
-const HELP:&str="Usage: shutdown [-k] [-r | -h [-H | -P]] TIME [MESSAGE...]\n       shutdown -c [MESSAGE...]\nUse now, minutes, +minutes, +hours:mm, or local hh:mm. Default to maintenance.\n-r restarts, -h halts, -H keeps power on, and -P turns it off.\n-k only broadcasts warnings. -c cancels a countdown.\n-q reduces notices and -Q leaves only the last one.";
+const HELP: &str = "\
+Usage: shutdown [-akfFqQ] [-t SECONDS] [-r | -h [-H | -P]] TIME [MESSAGE...]
+       shutdown -c [MESSAGE...]
+Use now, minutes, +minutes, +hours:mm, or local hh:mm. Default to maintenance.
+-r restarts, -h halts, -H keeps power on, and -P turns it off.
+-k only broadcasts warnings. -c cancels a countdown.
+-q reduces notices and -Q leaves only the last one.
+-a goes ahead only while root or a user in /etc/shutdown.allow is at a console.
+-f skips the file system checks of the next start, and -F asks for them.
+-t names the seconds that processes have to end before init kills them.";
 /// Where a countdown keeps its lock and the socket that cancels it. Its parent
 /// exists on every system this runs on.
 #[cfg(target_os = "breenix")]
@@ -29,6 +39,8 @@ const DIR: &str = "/run/shutdown";
 #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
 const DIR: &str = "/var/run/shutdown";
 const NOLOGIN: &str = "/run/nologin";
+/// Only the init of Linux, and the scripts it runs, know what -t, -f, and -F ask for.
+const LINUX: bool = cfg!(target_os = "linux");
 /// A refusal that the reference follows with its usage; ours follows it with
 /// the help text.
 #[derive(Debug)]
@@ -75,17 +87,21 @@ struct Options {
     power: Option<u8>,
     warn: bool,
     cancel: bool,
+    allowed: bool,
+    skip_check: bool,
+    force_check: bool,
+    seconds: Option<i32>,
     quiet: u8,
     delay: u32,
     message: Vec<u8>,
 }
 impl Options {
     /// Options may stand anywhere, so that `shutdown now -k` only warns.
-    fn parse(args: impl Iterator<Item = OsString>) -> io::Result<Self> {
+    fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Self> {
         let mut opts = Self::default();
         let mut words = Vec::new();
         let mut ended = false;
-        for arg in args {
+        while let Some(arg) = args.next() {
             let flags = match arg.as_bytes().strip_prefix(b"-") {
                 Some(flags) if !ended && !flags.is_empty() => flags,
                 _ => {
@@ -97,14 +113,30 @@ impl Options {
                 ended = true;
                 continue;
             }
-            for &f in flags {
+            for (i, &f) in flags.iter().enumerate() {
                 match f {
                     b'h' | b'r' => opts.action = Some(f),
                     b'P' | b'H' => opts.power = Some(f),
                     b'k' => opts.warn = true,
                     b'c' => opts.cancel = true,
                     b'q' | b'Q' => opts.quiet = f,
-                    b'a' | b'f' | b'F' | b'n' | b't' => {
+                    b'a' => opts.allowed = true,
+                    b'f' if LINUX => opts.skip_check = true,
+                    b'F' if LINUX => opts.force_check = true,
+                    b't' if LINUX => {
+                        let value = match &flags[i + 1..] {
+                            [] => args
+                                .next()
+                                .ok_or_else(|| usage("option requires an argument -- 't'"))?,
+                            rest => OsStr::from_bytes(rest).to_owned(),
+                        };
+                        opts.seconds = Some(
+                            bu_initctl::seconds(value.as_bytes())
+                                .ok_or_else(|| usage("invalid number of seconds"))?,
+                        );
+                        break;
+                    }
+                    b'f' | b'F' | b'n' | b't' => {
                         return Err(io::Error::other(format!(
                             "option -{} is not supported",
                             char::from(f)
@@ -127,41 +159,74 @@ impl Options {
             opts.delay = minutes(time.as_bytes(), clock).ok_or_else(|| usage("invalid time"))?;
         }
         for arg in words {
-            if !opts.message.is_empty() {
-                opts.message.push(b' ')
-            }
-            opts.message.extend_from_slice(arg.as_bytes());
+            opts.message
+                .extend(bu_utmp::message::printable(arg.as_bytes()));
+            opts.message.push(b' ');
         }
         Ok(opts)
     }
-    fn request(&self) -> Option<&'static str> {
-        if self.warn || self.cancel {
-            return None;
-        }
-        Some(match self.action {
-            Some(b'r') => "shutdown reboot",
-            Some(b'h') if self.power == Some(b'P') => "shutdown poweroff",
-            Some(b'h') => "shutdown halt",
-            _ => "runlevel S",
+    fn stop(&self) -> Option<Stop> {
+        (!self.warn && !self.cancel).then_some(match (self.action, self.power) {
+            (Some(b'r'), _) => Stop::Restart,
+            (Some(b'h'), Some(b'P')) => Stop::PowerOff,
+            (Some(b'h'), Some(b'H')) => Stop::Halt,
+            (Some(b'h'), _) => Stop::Down,
+            _ => Stop::Maintenance,
         })
     }
-    fn broadcast(&self, left: u32) {
-        let when = if self.cancel {
-            "cancelled".to_owned()
-        } else if left == 0 {
-            "now".to_owned()
-        } else {
-            format!("in {left} minutes")
+    /// What each terminal gets when `left` minutes are left.
+    fn notice(&self, left: u32) -> Vec<u8> {
+        let (sender, line) = bu_utmp::message::sender();
+        let mut out = b"\r\nBroadcast message from ".to_vec();
+        out.extend(sender);
+        // The name of a terminal, if there is one.
+        if line != b"?" {
+            out.extend([b" (".as_slice(), &line, b")"].concat());
+        }
+        out.extend(format!(" ({}):\r\n\r\n", date(0)).into_bytes());
+        if !self.message.is_empty() {
+            out.extend_from_slice(&self.message);
+            out.extend_from_slice(b"\r\n");
+        }
+        if self.cancel {
+            return out;
+        }
+        let what = match self.action {
+            Some(b'r') => "for reboot",
+            Some(_) => "for system halt",
+            None => "to maintenance mode",
         };
-        // Separate operands keep wall from treating a message as a file. wall
-        // runs in this process, so the broadcast is the same on Breenix, Linux, and macOS
-        // and does not depend on another system's wall(1) or its options.
-        let argv = ["wall", "-t", "1", "--", "System shutdown", when.as_str()]
-            .into_iter()
-            .map(OsString::from)
-            .chain([OsStr::from_bytes(&self.message).to_owned()]);
-        if wall::main(argv) != ExitCode::SUCCESS {
+        let (going, when) = match left {
+            0 => ("down", "NOW".to_owned()),
+            1 => ("DOWN", "in 1 minute".to_owned()),
+            _ => ("DOWN", format!("in {left} minutes")),
+        };
+        out.extend(format!("\rThe system is going {going} {what} {when}!\r\n").into_bytes());
+        out
+    }
+    fn broadcast(&self, left: u32) {
+        // This runs in the same process, so that the broadcast does not depend on
+        // another system's wall(1), and a terminal that is stopped holds nothing up.
+        if wall::send(&self.notice(left), Duration::from_secs(1)).is_err() {
             bu_sys::eprintln!("shutdown: could not broadcast warning")
+        }
+    }
+    /// Whether the terminals hear that `left` minutes are left.
+    fn tells(&self, left: u32) -> bool {
+        if left == self.delay && left < 15 {
+            return true;
+        }
+        match self.quiet {
+            b'Q' => false,
+            b'q' => left.is_multiple_of(60) || matches!(left, 10 | 5),
+            _ => {
+                left <= 10
+                    || left.is_multiple_of(match left {
+                        ..=60 => 15,
+                        ..=180 => 30,
+                        _ => 60,
+                    })
+            }
         }
     }
     fn run(&self, system: &mut System) -> io::Result<()> {
@@ -170,28 +235,102 @@ impl Options {
             let mut cancel = UnixStream::connect(socket)
                 .map_err(|_| io::Error::other("cannot find pid of running shutdown."))?;
             let mut ack = [0];
-            std::io::Read::read_exact(&mut cancel, &mut ack)?;
-            (system.broadcast)(self, 0);
+            io::Read::read_exact(&mut cancel, &mut ack)?;
+            if !self.message.is_empty() {
+                (system.broadcast)(self, 0);
+            }
             return Ok(());
         }
         if (!self.warn || self.delay != 0) && !system.root {
             return Err(usage("you must be root to do that!"));
         }
+        if self.allowed && !system.allows() {
+            return Err(io::Error::other("no authorized users logged in"));
+        }
         // Nobody is told about a stop that no init would carry out.
-        if self.request().is_some() {
+        let stop = self.stop();
+        if stop.is_some() {
             (system.ready)()?;
         }
+        // Until the end, so that there is one shutdown at a time.
+        let _lock = if system.root {
+            Some(lock(&system.dir)?)
+        } else {
+            None
+        };
+        let mut checks = Made::default();
+        if stop.is_some() {
+            for (asked, name) in [
+                (self.skip_check, "fastboot"),
+                (self.force_check, "forcefsck"),
+            ] {
+                if asked {
+                    checks.create(&system.top.join(name), b"")?;
+                }
+            }
+        }
         if self.delay != 0
-            && wait_for_cancel(self, &system.dir, &socket, &system.nologin, |left| {
+            && wait_for_cancel(self, &socket, &system.nologin, &system.pid, |left| {
                 (system.broadcast)(self, left)
             })?
         {
             return cancelled();
         }
         (system.broadcast)(self, 0);
-        match self.request() {
-            Some(line) => (system.send)(line),
-            None => cancelled(),
+        let Some(stop) = stop else {
+            return cancelled();
+        };
+        (system.ask)(stop, self.seconds)?;
+        checks.keep();
+        Ok(())
+    }
+}
+
+/// The local time in this many minutes, as ctime(3) writes it.
+fn date(minutes: u32) -> String {
+    let seconds = bu_utmp::now() + i64::from(minutes) * 60;
+    bu_utmp::date(&bu_utmp::zone(), seconds, "%a %b %e %H:%M:%S %Y")
+}
+
+/// Whether root or one of these users has logged in on a virtual console.
+fn at_console(records: &[bu_utmp::Record], allow: &[u8]) -> bool {
+    let console = |line: &[u8]| {
+        line.strip_prefix(b"tty")
+            .is_some_and(|n| n.first().is_some_and(u8::is_ascii_digit))
+    };
+    records.iter().any(|r| {
+        r.active()
+            && console(&r.line)
+            && (r.user == b"root"
+                || allow
+                    .split(|&b| b == b'\n')
+                    .any(|name| !name.starts_with(b"#") && name == r.user))
+    })
+}
+
+/// Files that this shutdown made, and that go away with it.
+#[derive(Default)]
+struct Made(Vec<PathBuf>);
+impl Made {
+    /// A file that is there already stays as it is, and stays afterwards.
+    fn create(&mut self, path: &Path, text: &[u8]) -> io::Result<()> {
+        match File::create_new(path) {
+            Ok(mut file) => {
+                self.0.push(path.to_owned());
+                file.write_all(text)
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+    fn keep(mut self) {
+        self.0.clear();
+    }
+}
+impl Drop for Made {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
         }
     }
 }
@@ -203,11 +342,16 @@ fn cancelled() -> io::Result<()> {
 /// What a shutdown reaches outside this process.
 struct System {
     dir: PathBuf,
+    /// Where the next start looks for fastboot and forcefsck.
+    top: PathBuf,
     nologin: PathBuf,
+    /// The file for the process ID of a countdown, where there is one.
+    pid: Option<PathBuf>,
+    allow: PathBuf,
     root: bool,
     /// Whether an init that takes requests is there.
     ready: fn() -> io::Result<()>,
-    send: fn(&str) -> io::Result<()>,
+    ask: fn(Stop, Option<i32>) -> io::Result<()>,
     broadcast: Broadcast,
 }
 type Broadcast = Box<dyn FnMut(&Options, u32)>;
@@ -215,34 +359,27 @@ impl System {
     fn this() -> Self {
         Self {
             dir: DIR.into(),
+            top: "/".into(),
             nologin: NOLOGIN.into(),
+            pid: LINUX.then(|| "/run/shutdown.pid".into()),
+            allow: "/etc/shutdown.allow".into(),
             root: bu_sys::user_ids().1 == 0,
             ready: bu_initctl::ready,
-            send: bu_initctl::send,
+            ask: Stop::ask,
             broadcast: Box::new(Options::broadcast),
+        }
+    }
+    /// Without a list of users, everybody may.
+    fn allows(&self) -> bool {
+        match fs::read(&self.allow) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+            Err(_) => false,
+            Ok(list) => bu_utmp::current(None).is_ok_and(|records| at_console(&records, &list)),
         }
     }
 }
 
-struct Countdown<'a> {
-    socket: &'a Path,
-    nologin: Option<&'a Path>,
-}
-impl Drop for Countdown<'_> {
-    fn drop(&mut self) {
-        if let Some(path) = self.nologin {
-            let _ = fs::remove_file(path);
-        }
-        let _ = fs::remove_file(self.socket);
-    }
-}
-fn wait_for_cancel(
-    opts: &Options,
-    dir: &Path,
-    socket: &Path,
-    block: &Path,
-    mut broadcast: impl FnMut(u32),
-) -> io::Result<bool> {
+fn lock(dir: &Path) -> io::Result<File> {
     match fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
         result => result?,
@@ -256,19 +393,36 @@ fn wait_for_cancel(
         io::ErrorKind::WouldBlock => io::Error::other("already running."),
         _ => error,
     })?;
+    Ok(lock)
+}
+fn wait_for_cancel(
+    opts: &Options,
+    socket: &Path,
+    block: &Path,
+    pid: &Option<PathBuf>,
+    mut broadcast: impl FnMut(u32),
+) -> io::Result<bool> {
     let _ = fs::remove_file(socket);
     let listener = UnixListener::bind(socket)?;
-    use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGTERM};
-    let signals = [SIGHUP, SIGINT, SIGTERM];
-    let mut state = Countdown {
-        socket,
-        nologin: None,
-    };
+    use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    let mut made = Made(vec![socket.to_owned()]);
+    if let Some(path) = pid {
+        // The lock is ours, so a file that is there is of a process that has ended.
+        let _ = fs::remove_file(path);
+        made.create(path, format!("{}\n", std::process::id()).as_bytes())?;
+    }
+    // The shutdown comes though its terminal is gone.
+    for sig in [SIGHUP, SIGQUIT] {
+        sigaction(sig, Some(&Sigaction::ignore()), None)?;
+    }
+    let signals = [SIGINT, SIGTERM];
     for sig in signals {
         sigaction(sig, Some(&Sigaction::counted()), None)?;
     }
     let start = Instant::now();
     let total = u64::from(opts.delay) * 60;
+    let mut told = None;
+    let mut blocked = opts.warn;
     loop {
         if signals
             .iter()
@@ -280,24 +434,19 @@ fn wait_for_cancel(
         if left == 0 {
             return Ok(false);
         }
-        if left <= 5 && state.nologin.is_none() && !opts.warn {
-            match File::create_new(block) {
-                Ok(mut f) => {
-                    state.nologin = Some(block);
-                    writeln!(f, "System shutdown pending")?;
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-                Err(e) => return Err(e),
+        if left <= 5 && !blocked {
+            let mut text = format!("\nThe system is going down on {}\n\n", date(left)).into_bytes();
+            if !opts.message.is_empty() {
+                text.extend_from_slice(&opts.message);
+                text.push(b'\n');
             }
+            made.create(block, &text)?;
+            blocked = true;
         }
-        let notice = match opts.quiet {
-            b'Q' => false,
-            b'q' => left.is_multiple_of(60) || matches!(left, 10 | 5),
-            _ => left == opts.delay || left <= 10 || left.is_multiple_of(15),
-        };
-        if notice {
+        if told != Some(left) && opts.tells(left) {
             broadcast(left)
         }
+        told = Some(left);
         if signals
             .iter()
             .any(|&sig| bu_sys::handlers::caught(sig) != 0)
@@ -313,7 +462,7 @@ fn wait_for_cancel(
         };
         if asked {
             let (mut peer, _) = listener.accept()?;
-            drop(state);
+            drop(made);
             peer.write_all(b"1")?;
             return Ok(true);
         }

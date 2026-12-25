@@ -1,7 +1,10 @@
 {prog}: -H and -P flags can only be used along with -h flag.
-Usage: shutdown [-k] [-r | -h [-H | -P]] TIME [MESSAGE...]
+Usage: shutdown [-akfFqQ] [-t SECONDS] [-r | -h [-H | -P]] TIME [MESSAGE...]
        shutdown -c [MESSAGE...]
 Use now, minutes, +minutes, +hours:mm, or local hh:mm. Default to maintenance.
 -r restarts, -h halts, -H keeps power on, and -P turns it off.
 -k only broadcasts warnings. -c cancels a countdown.
 -q reduces notices and -Q leaves only the last one.
+-a goes ahead only while root or a user in /etc/shutdown.allow is at a console.
+-f skips the file system checks of the next start, and -F asks for them.
+-t names the seconds that processes have to end before init kills them.
