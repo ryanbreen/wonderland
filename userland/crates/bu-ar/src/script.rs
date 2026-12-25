@@ -354,6 +354,9 @@ impl Options {
 
     /// Carry out the script on standard input.
     pub(super) fn script(mut self) -> Result<()> {
+        // A script writes archives with the data in them, whatever -T says. An archive it
+        // opens can have the only copy.
+        self.thin = false;
         let mut input = io::stdin().lock();
         let mut open = None;
         let mut text = Vec::new();

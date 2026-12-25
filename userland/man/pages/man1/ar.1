@@ -105,7 +105,8 @@ with a blank and a + goes on in the next one, and a * or a ; starts a comment.
 Start a new archive, or one with the members of an old one. Nothing is written yet.
 .TP
 .B SAVE
-Write the archive that was started. Without this, a script changes no archive.
+Write the archive that was started. Without this, a script changes no archive. A script
+always writes an archive with the data in it, whatever \-\-thin says, like GNU ar.
 .TP
 .B ADDMOD FILE ...
 Add files, before the other members.
