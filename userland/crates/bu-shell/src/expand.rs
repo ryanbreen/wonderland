@@ -898,8 +898,9 @@ impl Shell {
             } => {
                 let pattern = self.expand_pattern(pattern)?;
                 let pieces = self.replacement(text)?;
+                let charset = self.charset();
                 for value in values {
-                    *value = operations::replace(value, *place, &pattern, &pieces);
+                    *value = operations::replace(value, *place, &pattern, &pieces, charset);
                 }
             }
             Op::Case {
@@ -1263,9 +1264,8 @@ fn written(part: &Part) -> Bytes {
             let words: Vec<_> = list.iter().map(|parts| written_all(parts)).collect();
             [&b"{"[..], &words.join(&b','), b"}"].concat()
         }
-        Part::Brace(Brace::Numbers { first, last, .. }) => format!("{{{first}..{last}}}").into(),
-        Part::Brace(Brace::Letters { first, last, .. }) => {
-            [b"{", &[*first][..], b"..", &[*last], b"}"].concat()
+        Part::Brace(Brace::Numbers { source, .. } | Brace::Letters { source, .. }) => {
+            source.clone()
         }
     }
 }

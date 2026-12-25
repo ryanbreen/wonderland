@@ -123,6 +123,7 @@ fn sequence(pieces: &[Option<Piece>]) -> Option<Brace> {
             _ => return None,
         }
     }
+    let source = [b"{", &text[..], b"}"].concat();
     let text = String::from_utf8(text).ok()?;
     let mut ends = text.split("..");
     let (first, last, step) = (ends.next()?, ends.next()?, ends.next());
@@ -139,6 +140,7 @@ fn sequence(pieces: &[Option<Piece>]) -> Option<Brace> {
                 first: *a,
                 last: *b,
                 step,
+                source,
             });
         }
     }
@@ -156,6 +158,7 @@ fn sequence(pieces: &[Option<Piece>]) -> Option<Brace> {
         last: number(last)?,
         step,
         width,
+        source,
     })
 }
 
@@ -187,12 +190,15 @@ fn texts<E>(brace: &Brace, mut each: impl FnMut(Bytes) -> Result<(), E>) -> Resu
             last,
             step,
             width,
+            ..
         } => {
             for n in steps(first, last, step) {
                 each(format!("{n:0width$}").into())?;
             }
         }
-        Brace::Letters { first, last, step } => {
+        Brace::Letters {
+            first, last, step, ..
+        } => {
             for n in steps(first.into(), last.into(), step) {
                 each(vec![n as u8])?;
             }

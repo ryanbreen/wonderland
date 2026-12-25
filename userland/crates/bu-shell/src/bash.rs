@@ -243,9 +243,12 @@ impl Shell {
     }
 
     /// Run a command beside the shell, with a pipe to it and one from it.
-    pub fn coprocess(&mut self, name: &[u8], body: &Rc<Command>) -> Flow {
+    pub fn coprocess(&mut self, given: &[u8], body: &Rc<Command>) -> Flow {
         self.poll_jobs();
         self.drop_coprocesses();
+        // A name reference stands for the variable that it is to.
+        let (name, element) = self.follow(given);
+        let name = &name[..];
         let (from, output) = self.pipe()?;
         let (input, to) = self.pipe()?;
         let mut job = self.new_job(self.text.clone());
@@ -290,7 +293,12 @@ impl Shell {
         }
         // The coprocess runs, also where a variable cannot name it.
         let number = [name, b"_PID"].concat();
-        if self.can_change(name) {
+        if let Some(subscript) = element {
+            let element = [b"`", name, b"[", &subscript, b"]'"].concat();
+            self.error_about(&element, "not a valid identifier");
+        } else if name != given && self.variables.get(name).is_some_and(|v| v.readonly) {
+            self.error_about(given, "readonly variable");
+        } else if self.can_change(name) {
             self.put_array(name, items, false)?;
             if self.can_change(&number) {
                 self.assign(&number, pid.to_string().into())?;
@@ -531,6 +539,7 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let variable = shell.variable(&name);
     variable.make_array(false);
+    variable.reference = false;
     variable.bare = false;
     if origin.is_none() {
         variable.value = Value::List(Default::default());

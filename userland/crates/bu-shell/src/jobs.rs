@@ -891,15 +891,23 @@ impl Shell {
                 job.place = self.shown_directory();
             }
             let number = self.jobs.add(job);
-            if self.interactive {
+            if self.interactive && !(self.bash && self.from_string) {
                 let job = self.jobs.index(number).map(|i| &self.jobs.list[i]);
                 let line = job.map(|job| self.news_line(job));
                 self.error_text(&[b"\n", &line.unwrap_or_default()[..]].concat());
-            } else {
+            } else if !self.bash {
                 self.check()?;
             }
-            // The rest of the list does not run without this command.
-            return Err(Unwind::Interrupt);
+            if !self.bash {
+                // The rest of the list does not run without this command.
+                return Err(Unwind::Interrupt);
+            }
+            // The list goes on, but not a loop.
+            self.halted = true;
+            if self.interactive && self.loops > 0 {
+                return Err(Unwind::Break(self.loops));
+            }
+            return Ok(self.statuses.clone());
         } else if self.interactive {
             let trapped = self.traps.traps_interrupt();
             // Without job control the keyboard reached the shell as well.

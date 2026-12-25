@@ -641,6 +641,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let every = matches!(&subscript[..], b"@" | b"*");
         if every && is_array && !shell.is_map(&name) {
             shell.variable(&name).value = Value::List(Default::default());
+            shell.notice(&name);
             continue;
         }
         if !is_array {

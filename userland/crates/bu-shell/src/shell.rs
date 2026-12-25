@@ -259,6 +259,8 @@ pub struct Shell {
     pub toggles: Toggles,
     /// The statuses of the last pipeline, for `PIPESTATUS`.
     pub statuses: Vec<i32>,
+    /// Whether the last command stopped, which leaves `PIPESTATUS` as it was.
+    pub halted: bool,
     /// The state of `RANDOM`.
     pub random: Cell<u64>,
     /// When the shell started, and what `SECONDS` was then.
@@ -443,7 +445,8 @@ impl Shell {
             program,
             bash: program.bash,
             toggles: Toggles::default(),
-            statuses: vec![0],
+            statuses: Vec::new(),
+            halted: false,
             random: Cell::new(first_random(pid)),
             started: (Instant::now(), 0),
             born: crate::prompt::now(),

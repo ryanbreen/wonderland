@@ -42,11 +42,14 @@ pub enum Brace {
         last: i64,
         step: i64,
         width: usize,
+        /// With the braces, as it was written.
+        source: Bytes,
     },
     Letters {
         first: u8,
         last: u8,
         step: i64,
+        source: Bytes,
     },
 }
 

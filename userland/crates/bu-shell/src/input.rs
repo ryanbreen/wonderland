@@ -54,8 +54,10 @@ pub struct Mark {
     line: usize,
     aliases: Vec<Active>,
     next_alias: Option<usize>,
-    /// The length of `splices` then.
+    /// The length of `splices` then, and of `strings`.
     splices: usize,
+    strings: usize,
+    listed: usize,
 }
 
 /// A replacement in the text, to undo.
@@ -78,6 +80,10 @@ pub struct Input {
     /// Whether a backslash that ends the text has no meaning, which is so in
     /// a script and the standard input of bash.
     pub lone_ends: bool,
+    /// Whether the last line can lack its newline.
+    pub exact: bool,
+    /// Whether the text ended in such a backslash.
+    pub cut: bool,
     /// Text that the shell has shown for `set -v` already.
     seen: bool,
     /// Commands from `fc`, which go in the history like typed ones.
@@ -109,7 +115,9 @@ pub struct Input {
     /// Whether each `$((` of this command, by its place in the source, starts
     /// an arithmetic expansion.
     pub arithmetic: HashMap<usize, bool>,
-    /// Where the last string of this command ends that `bash -D` listed.
+    /// The strings for `bash -D` that were found, each with its line, and
+    /// where the last one ends.
+    pub strings: Vec<(usize, Bytes)>,
     pub listed: usize,
 }
 
@@ -124,6 +132,8 @@ impl Input {
             failed: None,
             ran: false,
             lone_ends: false,
+            exact: false,
+            cut: false,
             seen: false,
             again: false,
             saved: Vec::new(),
@@ -137,6 +147,7 @@ impl Input {
             changes: 0,
             taken: 0,
             arithmetic: HashMap::new(),
+            strings: Vec::new(),
             listed: 0,
         }
     }
@@ -198,6 +209,8 @@ impl Input {
             aliases: self.aliases.clone(),
             next_alias: self.next_alias,
             splices: self.splices.len(),
+            strings: self.strings.len(),
+            listed: self.listed,
         }
     }
 
@@ -220,6 +233,8 @@ impl Input {
         self.line = mark.line;
         self.aliases.clone_from(&mark.aliases);
         self.next_alias = mark.next_alias;
+        self.strings.truncate(mark.strings);
+        self.listed = mark.listed;
         self.keep(mark);
     }
 
@@ -331,10 +346,11 @@ impl Input {
             return false;
         };
         let slashes = line.iter().rev().take_while(|&&b| b == b'\\').count();
-        // The last line can lack its newline, unless that would continue it.
+        // The last line gets a newline, unless that would continue it.
         if self.lone_ends && slashes % 2 == 1 {
             line.pop();
-        } else if !line.ends_with(b"\n") && !line.ends_with(b"\\") {
+            self.cut = true;
+        } else if !self.exact && !line.ends_with(b"\n") && !line.ends_with(b"\\") {
             line.push(b'\n');
         }
         if !self.seen {

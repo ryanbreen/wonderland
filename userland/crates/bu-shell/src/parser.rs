@@ -419,6 +419,18 @@ impl<'a> Parser<'a> {
     /// The commands up to a newline, if the input has not ended.
     pub fn complete_command(&mut self) -> Parsed<Option<List>> {
         self.input.start_command();
+        let found = self.commands_of_line();
+        self.tell_strings();
+        found
+    }
+
+    fn tell_strings(&mut self) {
+        for (line, text) in self.input.strings.drain(..) {
+            self.host.found_string(line, &text);
+        }
+    }
+
+    fn commands_of_line(&mut self) -> Parsed<Option<List>> {
         self.skip_blank();
         if self.at(0).is_none() {
             return Ok(None);
@@ -688,6 +700,11 @@ impl<'a> Parser<'a> {
             Kind::Case { .. } => [text, b" "].concat().into(),
             _ => text.into(),
         });
+        // `LINENO` in these is where they end.
+        let line = match kind {
+            Kind::Arith(_) | Kind::Test(_) | Kind::Subshell(_) => self.input.line,
+            _ => line,
+        };
         let mut redirects = Vec::new();
         while let Some(redirect) = self.redirect()? {
             redirects.push(redirect);
@@ -1061,7 +1078,10 @@ impl<'a> Parser<'a> {
         Err(error)
     }
 
-    fn simple(&mut self, line: usize, aliased: bool) -> Parsed<Command> {
+    /// Parse a simple command. The line that it has, as for `LINENO`, is where
+    /// its first token ends, or the one after that if the first is a word.
+    fn simple(&mut self, start_line: usize, aliased: bool) -> Parsed<Command> {
+        let (mut line, mut tokens) = (start_line, 0);
         let mut simple = Simple::default();
         let mut redirects = Vec::new();
         let whole = self.input.pos;
@@ -1070,11 +1090,20 @@ impl<'a> Parser<'a> {
         let mut end = whole;
         loop {
             self.skip_blank();
+            if tokens < 2 && self.at(0).is_some() {
+                line = self.input.line;
+            }
             if let Some(redirect) = self.redirect()? {
                 redirects.push(redirect);
                 end = self.input.pos;
+                if tokens == 0 {
+                    line = self.input.line;
+                }
+                // The operator is one, and the word is another.
+                tokens += 2;
                 continue;
             }
+            tokens += 1;
             if self.input.after_alias()
                 || simple.words.is_empty()
                     && !(simple.assignments.is_empty() && redirects.is_empty())
@@ -1089,6 +1118,10 @@ impl<'a> Parser<'a> {
                         simple.words.push(Argument::Assignment(assignment.into()));
                     }
                     end = self.input.pos;
+                    if tokens < 3 {
+                        line = self.input.line;
+                        tokens = 3;
+                    }
                     continue;
                 }
             }
@@ -1098,6 +1131,9 @@ impl<'a> Parser<'a> {
                 break;
             }
             end = self.input.pos;
+            if tokens == 2 {
+                line = self.input.line;
+            }
             if simple.words.is_empty()
                 && simple.assignments.is_empty()
                 && redirects.is_empty()
@@ -1109,7 +1145,7 @@ impl<'a> Parser<'a> {
                 if !self.take(")") {
                     return self.unexpected();
                 }
-                return self.function(line, name);
+                return self.function(start_line, name);
             }
             if declares || simple.words.len() < 2 {
                 let plain = match &parts[..] {
@@ -1519,6 +1555,7 @@ impl<'a> Parser<'a> {
                     self.skip(1);
                     text.extend(self.ansi_quoted()?);
                 }
+                b'$' if self.dialect.bash && self.at(0) == Some(b'"') => {}
                 b'\\' => {
                     quoted = true;
                     if let Some(c) = self.raw(0) {
@@ -1536,12 +1573,18 @@ impl<'a> Parser<'a> {
     fn here_documents(&mut self) -> Parsed<()> {
         for pending in std::mem::take(&mut self.pending) {
             let first = self.input.line;
+            // The newline before the body ends this line.
+            let above = first.saturating_sub(1).max(pending.line);
             let mut text = Vec::new();
             let mut continued = false;
             // A line that continues with a backslash, joined, and its start.
             let (mut joined, mut start) = (Vec::new(), 0);
             loop {
-                let Some(line) = self.input.take_line(self.host) else {
+                let line = self.input.take_line(self.host);
+                let mut last = self.input.line;
+                // The end can come in the middle of a line, after a backslash.
+                let whole = line.as_ref().filter(|line| line.ends_with(b"\n"));
+                let Some(line) = whole else {
                     if self.input.again {
                         // Part of a command must not replace a file.
                         let mut message = b"here-document without its end `".to_vec();
@@ -1554,14 +1597,21 @@ impl<'a> Parser<'a> {
                             source: None,
                         });
                     }
+                    if line.is_some() || std::mem::take(&mut self.input.cut) {
+                        let line = line.unwrap_or_default();
+                        text.extend(line.strip_suffix(b"\\").unwrap_or(&line));
+                        if pending.quoted {
+                            text.extend(b"\\\n");
+                        }
+                    } else {
+                        last = last.saturating_sub(1);
+                    }
                     let mut message = format!(
-                        "warning: here-document at line {} delimited by end-of-file (wanted `",
-                        pending.line
+                        "warning: here-document at line {above} delimited by end-of-file (wanted `"
                     )
                     .into_bytes();
                     message.extend(&pending.delimiter);
                     message.extend(b"')");
-                    let last = self.input.line.saturating_sub(1);
                     self.host.warn(last.max(pending.line), &message);
                     break;
                 };
@@ -1583,9 +1633,6 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 text.extend_from_slice(line);
-                if !line.ends_with(b"\n") {
-                    text.push(b'\n');
-                }
             }
             for owner in &pending.owners {
                 let mut source = owner.borrow_mut();
@@ -1597,6 +1644,7 @@ impl<'a> Parser<'a> {
                 Part::Quoted(text)
             } else {
                 let mut input = Input::inner(text, first);
+                input.exact = true;
                 let word = Parser::new(&mut input, self.host).here_text()?;
                 let _ = pending.body.set(word);
                 continue;
@@ -1609,7 +1657,9 @@ impl<'a> Parser<'a> {
 
     /// The remaining text, as in a here-document.
     pub fn here_text(&mut self) -> Parsed<Word> {
-        Ok(Word(vec![Part::Double(self.word(Mode::Here)?)]))
+        let parts = self.word(Mode::Here)?;
+        self.tell_strings();
+        Ok(Word(vec![Part::Double(parts)]))
     }
 
     /// The text of `$'...'` up to the quote that ends the input.
@@ -1880,7 +1930,7 @@ impl<'a> Parser<'a> {
                 // Text that was read twice has its strings only once.
                 let place = self.input.place();
                 if self.dialect.lists && place.is_none_or(|place| place > self.input.listed) {
-                    self.host.found_string(line, &text);
+                    self.input.strings.push((line, text.clone()));
                     self.input.listed = place.unwrap_or(self.input.listed);
                 }
                 if self.dialect.literal {

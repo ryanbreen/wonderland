@@ -322,6 +322,9 @@ impl Shell {
 
     /// Remember the status of a command that is a pipeline of its own.
     fn alone(&mut self) {
+        if std::mem::take(&mut self.halted) {
+            return;
+        }
         self.statuses.clear();
         self.statuses.push(self.status);
     }
@@ -480,6 +483,9 @@ impl Shell {
             shell.stage(&commands[i], refused[i])
         });
         self.announced = false;
+        // The trap for ERR shows the line of the last one.
+        let counts = |command: &&Command| !matches!(command.kind, Kind::Brace(_));
+        self.line = commands.iter().rfind(counts).map_or(self.line, |c| c.line);
         job
     }
 
@@ -660,6 +666,7 @@ impl Shell {
             if !announced && !self.before(command)? {
                 return Ok(());
             }
+            self.halted = false;
             let result = self.simple(simple, &command.redirects, tail);
             if self.ends.len() > ends {
                 self.close_ends(ends);
@@ -818,7 +825,9 @@ impl Shell {
                         result => shell.iteration_of(|_| result)?,
                     };
                     if ended || (shell.status == 0) == *until {
-                        if !ended {
+                        // After `break` the status is 0, and after a command
+                        // that stopped it is not.
+                        if !ended || !until && shell.status != 0 {
                             shell.status = status;
                         }
                         return Ok(());
@@ -1835,9 +1844,16 @@ impl Shell {
 fn without_braces(parts: Vec<Part>) -> Vec<Part> {
     let mut plain = Vec::new();
     for part in parts {
-        let Part::Brace(Brace::List(list)) = part else {
-            plain.push(part);
-            continue;
+        let list = match part {
+            Part::Brace(Brace::List(list)) => list,
+            Part::Brace(Brace::Numbers { source, .. } | Brace::Letters { source, .. }) => {
+                plain.push(Part::Lit(source));
+                continue;
+            }
+            part => {
+                plain.push(part);
+                continue;
+            }
         };
         for (i, parts) in list.into_iter().enumerate() {
             plain.push(Part::Lit(if i == 0 { b"{" } else { b"," }.to_vec()));

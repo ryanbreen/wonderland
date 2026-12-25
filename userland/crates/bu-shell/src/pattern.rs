@@ -1,12 +1,14 @@
 //! Shell patterns, POSIX.1-2024 XCU 2.14. Text matches by character of the
-//! locale, and a byte that is not valid UTF-8 is a character of its own.
+//! locale. Where the pattern or the text is not valid UTF-8, it matches byte
+//! by byte.
 use crate::expand::Text;
 pub use bu_bytes::Charset;
 use bu_bytes::Unit;
 use bu_collate::Collation;
 use bu_locale::Class;
 use std::{
-    borrow::Cow, ffi::OsString, fs, ops::Range, os::unix::ffi::OsStrExt, path::Path, rc::Rc,
+    borrow::Cow, cell::OnceCell, ffi::OsString, fs, ops::Range, os::unix::ffi::OsStrExt,
+    path::Path, rc::Rc,
 };
 
 #[derive(Clone)]
@@ -59,7 +61,10 @@ impl Span {
                 let is_in = self.are_ordered(low, c) && self.are_ordered(c, high);
                 is_in && self.are_ordered(low, high)
             }
-            _ => self.low == unit,
+            (low, high, unit) => match (byte(low), byte(high), byte(unit)) {
+                (Some(low), Some(high), Some(b)) => low <= b && b <= high,
+                _ => low == unit,
+            },
         }
     }
 
@@ -72,6 +77,14 @@ impl Span {
             }
             _ => a <= b,
         }
+    }
+}
+
+/// The byte of a character that has only one.
+fn byte(unit: Unit) -> Option<u8> {
+    match unit {
+        Unit::Scalar(c) => c.is_ascii().then_some(c as u8),
+        Unit::Invalid(b) => Some(b),
     }
 }
 
@@ -380,6 +393,10 @@ pub struct Pattern {
     charset: Charset,
     /// Whether the case of letters does not matter.
     folds: bool,
+    /// The pattern as it was written, unless `own` has it.
+    source: Vec<Char>,
+    /// The same pattern for the bytes of a text.
+    bytes: OnceCell<Box<Pattern>>,
 }
 
 /// What decides which characters a range such as `a-z` has.
@@ -533,16 +550,14 @@ impl Pattern {
     }
 
     pub fn new(text: &Text, rules: Rules, collation: &dyn Fn() -> Rc<Collation>) -> Self {
-        // A whole character is not a part of another one, which a lone byte
-        // of one can be.
-        let bytes = text.bytes();
-        let whole = || rules.charset == Charset::Bytes || std::str::from_utf8(bytes).is_ok();
-        if !rules.folds && !text.is_special(b"*?[\\(") && whole() {
+        if !rules.folds && !text.is_special(b"*?[\\(") {
             return Self {
-                own: Some(bytes.to_vec()),
+                own: Some(text.bytes().to_vec()),
                 tokens: Vec::new(),
                 charset: rules.charset,
                 folds: false,
+                source: Vec::new(),
+                bytes: OnceCell::new(),
             };
         }
         Self::from_chars(marked(text, rules.charset), rules).localized(rules, collation)
@@ -557,11 +572,17 @@ impl Pattern {
         self
     }
 
-    fn from_chars(mut chars: Vec<Char>, rules: Rules) -> Self {
+    fn from_chars(source: Vec<Char>, rules: Rules) -> Self {
+        let is_invalid = |c: &Char| matches!(c.0, Unit::Invalid(_));
+        if rules.charset == Charset::Utf8 && source.iter().any(is_invalid) {
+            return Self::of_bytes(&source, rules);
+        }
         let folds = rules.folds;
+        let mut chars = Cow::from(&source);
         if folds {
             // The names of classes are in lower case already.
-            chars.iter_mut().for_each(|(unit, _)| *unit = fold(*unit));
+            let all = chars.to_mut().iter_mut();
+            all.for_each(|(unit, _)| *unit = fold(*unit));
         }
         let groups = rules.groups && chars.iter().any(|c| *c == (Unit::Scalar('('), false));
         let closings = if groups { closings(&chars) } else { Vec::new() };
@@ -570,7 +591,130 @@ impl Pattern {
             tokens: tokens(&chars, 0..chars.len(), &closings, 0),
             charset: rules.charset,
             folds,
+            source,
+            bytes: OnceCell::new(),
         }
+    }
+
+    fn of_bytes(source: &[Char], rules: Rules) -> Self {
+        let mut chars = Vec::with_capacity(source.len());
+        for &(unit, quoted) in source {
+            let mut text = bu_bytes::ByteString::default();
+            text.push_unit(unit);
+            chars.extend(Charset::Bytes.units(&text).map(|unit| (unit, quoted)));
+        }
+        let rules = Rules {
+            charset: Charset::Bytes,
+            ..rules
+        };
+        Self::from_chars(chars, rules)
+    }
+
+    /// Whether some parts of a text match byte by byte: those that are not
+    /// valid UTF-8.
+    fn is_mixed(&self, text: &[u8]) -> bool {
+        self.mixed_end(text) > 0
+    }
+
+    /// Where the last byte of the text ends that is not valid UTF-8, when the
+    /// pattern can match by character.
+    pub fn mixed_end(&self, text: &[u8]) -> usize {
+        let by_character = self.own.is_none() && self.charset == Charset::Utf8;
+        if !by_character || std::str::from_utf8(text).is_ok() {
+            return 0;
+        }
+        let units = self.charset.units(text).rev();
+        let valid = units.take_while(|unit| unit.scalar().is_some());
+        text.len() - valid.map(Unit::width).sum::<usize>()
+    }
+
+    /// How many bytes a match in a mixed text has, if there is only one
+    /// answer.
+    fn mixed_width(&self) -> Option<usize> {
+        let widths = self.tokens.iter().map(|token| match token {
+            Token::One(unit) => Some(unit.width()),
+            Token::Any | Token::Set { .. } => Some(1),
+            Token::Many | Token::Group { .. } => None,
+        });
+        widths.sum()
+    }
+
+    /// The part at one end of a text that a replacement takes.
+    pub fn replaced(&self, text: &[u8], suffix: bool) -> Option<Range<usize>> {
+        let width = self.mixed_width().filter(|_| self.is_mixed(text));
+        let len = match width {
+            Some(width) if width > text.len() => return None,
+            Some(width) => {
+                let part = if suffix {
+                    &text[text.len() - width..]
+                } else {
+                    &text[..width]
+                };
+                self.matches(part).then_some(width)?
+            }
+            None => self.part(text, suffix, true)?,
+        };
+        Some(if suffix {
+            text.len() - len..text.len()
+        } else {
+            0..len
+        })
+    }
+
+    /// The pattern for the bytes of a text that is mixed.
+    fn bytes(&self) -> &Self {
+        self.bytes.get_or_init(|| {
+            let rules = Rules {
+                groups: self.has_groups(),
+                folds: self.folds,
+                ..Rules::default()
+            };
+            Box::new(Self::of_bytes(&self.source, rules))
+        })
+    }
+
+    /// The lengths of the parts at one end of a mixed text that match. Those
+    /// that are valid match by character, and the others by byte.
+    fn mixed_parts(&self, text: &[u8], suffix: bool) -> Vec<usize> {
+        let ends = |pattern: &Self| {
+            let units = pattern.units(text);
+            let units: Vec<_> = if suffix {
+                units.rev().collect()
+            } else {
+                units.collect()
+            };
+            let start = Places::only(units.len(), 0);
+            if suffix {
+                ends(&reversed(&pattern.tokens), &units, start)
+            } else {
+                ends(&pattern.tokens, &units, start)
+            }
+        };
+        let (chars, bytes) = (ends(self), ends(self.bytes()));
+        let mut widths: Vec<_> = self.charset.units(text).collect();
+        if suffix {
+            widths.reverse();
+        }
+        let valid = widths.iter().take_while(|unit| unit.scalar().is_some());
+        let mut valid = valid.scan(0, |len, unit| {
+            *len += unit.width();
+            Some(*len)
+        });
+        let mut parts: Vec<_> = chars.has(0).then_some(0).into_iter().collect();
+        let (mut place, mut next) = (0, valid.next());
+        for len in 1..=text.len() {
+            let has = if next == Some(len) {
+                next = valid.next();
+                place += 1;
+                chars.has(place)
+            } else {
+                bytes.has(len)
+            };
+            if has {
+                parts.push(len);
+            }
+        }
+        parts
     }
 
     fn units<'a>(&self, text: &'a [u8]) -> impl DoubleEndedIterator<Item = Unit> + 'a {
@@ -673,6 +817,9 @@ impl Pattern {
         if let Some(own) = self.literal() {
             return own == text;
         }
+        if self.is_mixed(text) {
+            return self.bytes().matches(text);
+        }
         if self.has_groups() {
             let units: Vec<_> = self.units(text).collect();
             return self.matches_units(&units);
@@ -693,6 +840,11 @@ impl Pattern {
                 false => text.starts_with(own),
             };
             return matches.then_some(own.len());
+        }
+        if self.is_mixed(text) {
+            let parts = self.mixed_parts(text, suffix);
+            let end = if longest { parts.last() } else { parts.first() };
+            return end.copied();
         }
         let mut found = None;
         let accept = |len| {
@@ -777,12 +929,6 @@ impl Pattern {
         self.part(text, false, true)
     }
 
-    /// Where the longest suffix that matches starts.
-    pub fn suffix(&self, text: &[u8]) -> Option<usize> {
-        let len = self.part(text, true, true)?;
-        Some(text.len() - len)
-    }
-
     /// Whether it starts with `*`, alone or before a group.
     pub fn is_repeated(&self) -> bool {
         matches!(
@@ -791,15 +937,10 @@ impl Pattern {
         )
     }
 
-    /// The length of the first character of a text.
-    pub fn first_width(&self, text: &[u8]) -> usize {
-        self.charset.first(text)
-    }
-
     /// The first place from `start` on where the pattern matches, and where the
     /// longest match there ends. The match can be empty, but not at the end of
-    /// the text.
-    pub fn find(&self, text: &[u8], start: usize) -> Option<(usize, usize)> {
+    /// the text. In a `mixed` text, parts match byte by byte.
+    pub fn find(&self, text: &[u8], start: usize, mixed: bool) -> Option<(usize, usize)> {
         if let Some(own) = self.literal() {
             let at = find_text(&text[start..], &own)?;
             return Some((start + at, start + at + own.len()));
@@ -807,6 +948,17 @@ impl Pattern {
         // A pattern of single characters has only one length to try.
         let single = |t: &Token| !matches!(t, Token::Many | Token::Group { .. });
         let fixed = self.tokens.iter().all(single);
+        if mixed {
+            let width = self.mixed_width();
+            return (start..text.len()).find_map(|at| {
+                let rest = &text[at..];
+                let len = match width {
+                    Some(width) => rest.get(..width).filter(|part| self.matches(part))?.len(),
+                    None => self.prefix(rest)?,
+                };
+                Some((at, at + len))
+            });
+        }
         let first = self.tokens.first().filter(|token| single(token));
         let mut at = start;
         while at < text.len() {
