@@ -137,6 +137,325 @@
       ],
       "source": "gnu",
       "fixture": "zeros"
+    },
+    {
+      "id": "names",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "names-asked",
+      "argv": [
+        "-r",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "names-given",
+      "argv": [
+        "-r",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "names-quit",
+      "argv": [
+        "-r",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "spaces",
+      "argv": [
+        "-aS",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "listed",
+      "argv": [
+        "-anl",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "chains",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "chains",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "chains-kept",
+      "argv": [
+        "-rf",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "chains",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "verified",
+      "argv": [
+        "-aV",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "verbose-repair",
+      "argv": [
+        "-av",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "copies",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "copies",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "dropped",
+      "argv": [
+        "-a",
+        "-d",
+        "/SUB/DROP.TXT",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "dropped-asked",
+      "argv": [
+        "-r",
+        "-d",
+        "/KEEP.TXT",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "at-once",
+      "argv": [
+        "-aw",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "tested",
+      "argv": [
+        "-at",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "label-uppercase",
+      "argv": [
+        "-aU",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "labels",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "SOURCE_DATE_EPOCH": "1797803972"
+      }
+    },
+    {
+      "id": "label-asked",
+      "argv": [
+        "-r",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "labels",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "SOURCE_DATE_EPOCH": "1797803972"
+      }
+    },
+    {
+      "id": "code-page",
+      "argv": [
+        "-n",
+        "-c",
+        "437",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "wide",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "wide",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "wide-boot",
+      "argv": [
+        "-b",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "wide",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "no-such-table",
+      "argv": [
+        "-n",
+        "-F",
+        "3",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "undeleted",
+      "argv": [
+        "-a",
+        "-u",
+        "/EMPTY.TXT",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "dropped-missing",
+      "argv": [
+        "-a",
+        "-d",
+        "/NONE.TXT",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "atari",
+      "argv": [
+        "-aA",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gemdos",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "variant",
+      "argv": [
+        "-nv",
+        "--variant=atari",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gemdos",
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

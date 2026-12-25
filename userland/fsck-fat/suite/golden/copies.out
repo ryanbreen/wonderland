@@ -1,0 +1,7 @@
+fsck.fat 4.2 (2021-01-31)
+FATs differ but appear to be intact.
+  Using first FAT.
+
+*** Filesystem was changed ***
+Writing changes.
+disk: 2 files, 7/68 clusters

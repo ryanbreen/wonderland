@@ -1,0 +1,3 @@
+Warning: Filesystem is FAT32 according to fat_length and fat32_length fields,
+  but has only 74 clusters, less than the required minimum of 65525.
+  This may lead to problems on some systems.
