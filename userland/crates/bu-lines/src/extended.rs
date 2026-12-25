@@ -70,6 +70,11 @@ impl Editor {
         self.arguments = args;
         self.recovering = recovering;
         self.index = 0;
+        let vacant = self.name.is_empty() && self.others.is_empty() && self.buffer.is_empty();
+        if let Some(first) = self.arguments.first().filter(|_| vacant) {
+            // It is opened next, and has the first number.
+            self.name.clone_from(first);
+        }
         self.list_arguments();
     }
     pub(crate) fn show_args(&self, out: &mut dyn Write) -> Result<()> {

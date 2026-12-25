@@ -8,7 +8,7 @@ use super::{
     maps::{Side, TabCommand, WindowCommand},
     names, recovery, seen,
     settings::Local,
-    Buffer, Editor, Input, Result, MODIFIED, WRITE,
+    Buffer, Editor, Input, Result, TagStack, MODIFIED, WRITE,
 };
 use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -19,6 +19,9 @@ pub struct Jump {
     line: Spot,
     col: usize,
 }
+
+/// The ways back that a window has: where its jumps came from, and its tags.
+pub type Trail = (Vec<Jump>, TagStack);
 
 /// A line by its identity, or by its number while the text of its file is not there.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -180,6 +183,14 @@ pub(crate) struct Each {
     pub command: Vec<u8>,
 }
 
+/// The jumps of all windows.
+fn lists_of<'a>(
+    own: &'a mut Vec<Jump>,
+    trails: &'a mut BTreeMap<usize, Trail>,
+) -> impl Iterator<Item = &'a mut Vec<Jump>> {
+    std::iter::once(own).chain(trails.values_mut().map(|trail| &mut trail.0))
+}
+
 const NOT_LISTED: &str = "There is no listed buffer";
 const LAST: &str = "Cannot unload last buffer";
 const UNKNOWN: &str = "No such buffer";
@@ -323,14 +334,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// Make all arguments known files.
+    /// Make all arguments known files. The text that is here keeps its name, or has none.
     pub(crate) fn list_arguments(&mut self) {
         for name in self.arguments.clone() {
-            if self.name.is_empty() && self.others.is_empty() && self.buffer.is_empty() {
-                self.name = name;
-            } else {
-                self.expect(&name, None);
-            }
+            self.expect(&name, None);
         }
     }
     /// Put a name in the list.
@@ -585,7 +592,7 @@ impl Editor {
         let lists = || {
             self.jumps
                 .iter()
-                .chain(self.window_jumps.values().flatten())
+                .chain(self.trails.values().flat_map(|trail| &trail.0))
         };
         let own = lists().filter(|jump| jump.file == number);
         let ids = own.filter_map(|jump| match jump.line {
@@ -593,7 +600,7 @@ impl Editor {
             Spot::Row(_) => None,
         });
         let rows = self.buffer.rows_of(ids);
-        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
             list.retain_mut(|jump| match jump.line {
                 Spot::Line(id) if jump.file == number => match rows.get(&id) {
@@ -613,7 +620,7 @@ impl Editor {
         let left = std::mem::take(&mut self.left);
         self.buffer.take_back(&left);
         let (number, buffer) = (self.number, &mut self.buffer);
-        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        let lists = lists_of(&mut self.jumps, &mut self.trails);
         for jump in lists.flatten().filter(|jump| jump.file == number) {
             if let Spot::Row(row) = jump.line {
                 if let Some(id) = buffer.line_id(row.min(buffer.len())) {
@@ -1038,7 +1045,7 @@ impl Editor {
     }
     fn forget(&mut self, at: usize) {
         let number = self.others.remove(at).number;
-        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
             list.retain(|jump| jump.file != number);
         }
@@ -1180,6 +1187,14 @@ impl Editor {
             if each.list.is_some() {
                 self.went = None;
             }
+            if self.is_met() {
+                // The command waits for the answer about this file.
+                each.range.0 = at;
+                each.command = command;
+                self.later.push_back(Later::Each(each));
+                self.note = first;
+                return Ok(());
+            }
             if let Err(error) = self.execute(&command, input, out) {
                 self.checkpoint()?;
                 if self.starting {
@@ -1205,7 +1220,7 @@ impl Editor {
             if self.quit {
                 break;
             }
-            if self.asking.is_some() {
+            if self.waits() {
                 // The others wait for the answers.
                 each.range.0 = next.unwrap_or(usize::MAX);
                 each.command = command;

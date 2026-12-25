@@ -40,9 +40,9 @@ use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
-pub use buffers::Jump;
+pub use buffers::{Jump, Trail};
 pub use columns::Columns;
-pub use commands::{global_command, is_substitution, takes_text};
+pub use commands::{global_command, is_substitution, takes_text, Keys};
 pub use endings::Ending;
 pub use interrupt::{begin_work, end_work, interrupted};
 pub use maps::{
@@ -58,6 +58,7 @@ use std::{
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
+pub use tags::TagStack;
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
@@ -178,9 +179,10 @@ pub struct Editor {
     /// Where the cursor goes when the text is there, and what else waits for the text.
     place: Option<(usize, usize)>,
     left: buffers::Left,
-    /// Where jumps in the window came from, and those of the other windows by their names.
+    /// Where jumps in the window came from, and with its tags those of the other windows by
+    /// their names.
     pub jumps: Vec<Jump>,
-    pub window_jumps: BTreeMap<usize, Vec<Jump>>,
+    pub trails: BTreeMap<usize, Trail>,
     /// Whether a jump goes to another file now, which leaves no new one.
     jumping: bool,
     /// Whether the last file of the argument list was here, and for how many commands more
@@ -234,7 +236,7 @@ pub struct Editor {
     compiled: Option<(Made, Rc<Pattern>)>,
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
-    tag_stack: tags::TagStack,
+    pub tag_stack: TagStack,
     pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
     /// Whether the screen asks before each change of a substitution that wants it, and the
@@ -481,17 +483,22 @@ impl Editor {
     ) -> Result<()> {
         self.grouped(|editor| editor.execute(line, input, out))
     }
-    /// Run what is left of a command line whose substitution has its answers.
+    /// Run what is left of a command line that has its answers, up to keys, which the screen
+    /// types.
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
         let mut steps = std::mem::take(&mut self.later);
         self.grouped(|editor| {
             while let Some(step) = steps.pop_front() {
+                if matches!(step, commands::Later::Keys(_)) {
+                    steps.push_front(step);
+                    break;
+                }
                 editor.step(step, out)?;
-                if editor.quit || editor.asking.is_some() {
+                if editor.quit || editor.waits() {
                     break;
                 }
             }
-            if editor.asking.is_some() {
+            if !editor.quit {
                 editor.later.extend(steps);
             }
             Ok(())

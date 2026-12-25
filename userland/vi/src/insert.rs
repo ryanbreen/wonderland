@@ -468,7 +468,11 @@ impl Visual {
             Key::Paste(data) => self.paste(&data)?,
             Key::Backspace => self.backspace()?,
             Key::Delete if p.col < line.len() => {
-                self.erase(p, Pos::new(p.row, next(line, p.col)))?
+                self.erase(p, Pos::new(p.row, next(line, p.col)))?;
+                // The blanks that gR put after its last character come first.
+                if let Some((_, blanks)) = self.insertion.replaced.last_mut() {
+                    *blanks = blanks.saturating_sub(1);
+                }
             }
             Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
             Key::Insert => {

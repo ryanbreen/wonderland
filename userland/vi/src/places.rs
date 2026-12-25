@@ -102,14 +102,18 @@ impl Visual {
         }
     }
 
-    /// The selected text, if it is on one line. The selection ends.
+    /// The selected text, if it is on one line, and the whole line with V. The selection ends.
     fn take_selected(&mut self) -> Result<Option<Vec<u8>>> {
-        let Some((anchor, _)) = self.anchor else {
+        let Some((anchor, shape)) = self.anchor else {
             return Ok(None);
         };
         let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
         if from.row != to.row {
             return Err("Only one line can be selected for this");
+        }
+        if shape == Shape::Lines {
+            self.unselect();
+            return Ok(Some(self.line(from.row).to_vec()));
         }
         let to = self.selection_end(to);
         let text = match to.row == from.row {
@@ -143,7 +147,8 @@ impl Visual {
     ) -> Result<()> {
         let mut row = None;
         let name = match self.take_selected()? {
-            Some(name) => name,
+            // Measured: the indent of a whole line is not a part of the name.
+            Some(name) => name.trim_ascii_start().to_vec(),
             None => {
                 let line = self.line(self.pos.row);
                 let col = self.pos.col.min(line.len());
@@ -266,7 +271,7 @@ impl Visual {
             return self.run_for_key(format!("{n}pop").as_bytes(), out);
         }
         let name = match self.take_selected()? {
-            Some(name) => name,
+            Some(name) => name.trim_ascii().to_vec(),
             None => self.identifier()?,
         };
         self.locate();

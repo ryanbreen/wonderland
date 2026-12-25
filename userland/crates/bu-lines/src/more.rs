@@ -1128,19 +1128,43 @@ impl Editor {
             self.buffer.focus(row);
             self.cursor = col.unwrap_or_else(|| self.first_text());
         }
+        if range.is_some() {
+            self.typist = Some(typist);
+            return self.type_in_lines(keys, !plain, ids, out);
+        }
+        let held = self.buffer.hold(true);
+        typist.type_keys(self, keys, self.in_global, !plain, out);
+        self.buffer.hold(held);
+        self.typist = Some(typist);
+        self.typed = true;
+        self.checkpoint()
+    }
+    /// Type keys at the start of each of some lines.
+    pub(crate) fn type_in_lines(
+        &mut self,
+        keys: &[u8],
+        mapped: bool,
+        ids: Vec<u64>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         let held = self.buffer.hold(true);
         let mut hint = 0;
-        if range.is_none() {
-            typist.type_keys(self, keys, self.in_global, !plain, out);
-        }
-        for id in ids {
+        let mut ids = ids.into_iter();
+        while let Some(id) = ids.next() {
             let Some(row) = self.buffer.position_near(id, hint) else {
                 continue;
             };
             hint = row;
             self.buffer.focus(row);
-            typist.type_keys(self, keys, true, !plain, out);
+            typist.type_keys(self, keys, true, mapped, out);
             if self.quit || crate::interrupted() {
+                break;
+            }
+            if self.waits() {
+                let rest = ids.collect();
+                self.later
+                    .push_back(super::commands::Later::Normal(keys.to_vec(), mapped, rest));
                 break;
             }
         }

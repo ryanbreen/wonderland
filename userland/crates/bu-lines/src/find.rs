@@ -1,12 +1,26 @@
 //! Where a name in a text leads: the folders of the option path, and the files with tags.
 //! Vim's reference manual, gf, path, and tags-option.
-use super::{Editor, Result};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+use super::{recovery::same, Editor, Result};
+use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, path::Path};
 
 /// The folder of a file, with a slash, or nothing for the current one.
 pub(crate) fn folder(file: &[u8]) -> &[u8] {
     let own = file.iter().rposition(|&b| b == b'/');
     &file[..own.map_or(0, |at| at + 1)]
+}
+
+/// Whether ".." after a folder leads to the folder that has its name. After a link it can
+/// lead elsewhere, and after a name that is not there it leads nowhere.
+fn leads_back(folder: &[u8]) -> bool {
+    let folder = Path::new(OsStr::from_bytes(folder));
+    let above = match folder.parent() {
+        Some(above) if above != Path::new("") => above,
+        _ => Path::new("."),
+    };
+    matches!(
+        (fs::metadata(folder.join("..")), fs::metadata(above)),
+        (Ok(a), Ok(b)) if same(&a, &b)
+    )
 }
 
 /// A name without the parts that lead nowhere: "./", and a folder with ".." after it.
@@ -19,7 +33,8 @@ pub(crate) fn plain(name: &[u8]) -> Vec<u8> {
             b".."
                 if parts
                     .last()
-                    .is_some_and(|last| !matches!(*last, b"" | b"..")) =>
+                    .is_some_and(|last| !matches!(*last, b"" | b".."))
+                    && leads_back(&parts.join(&b'/')) =>
             {
                 parts.pop();
             }

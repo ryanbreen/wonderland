@@ -2,7 +2,7 @@
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::{first, Pos};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Typist, WindowCommand};
+use bu_lines::{Editor, Keys, Typist, WindowCommand};
 use bu_screen::Key;
 use std::{any::Any, io, time::Duration};
 
@@ -203,18 +203,57 @@ impl Visual {
             let skip = mapping.keys.starts_with(&bytes[..taken]);
             self.expand(&mapping.keys, 1, mapping.again, skip, out);
             if !self.failed {
-                for key in rest {
-                    self.feed(key, out);
-                }
+                self.feed_all(rest.into_iter(), out);
             }
             return;
         }
         if let Some(key) = keys.next() {
             self.raw_key(key, out);
         }
-        for key in keys {
-            self.feed(key, out);
+        self.feed_all(keys, out);
+    }
+
+    fn feed_all(&mut self, mut keys: impl Iterator<Item = Key>, out: &mut dyn io::Write) {
+        while !self.editor.is_met() {
+            match keys.next() {
+                Some(key) => self.feed(key, out),
+                None => return,
+            }
         }
+        self.defer_keys(keys, !self.literal);
+    }
+
+    /// Keep keys for when the question about a file has its answer, which they are not.
+    fn defer_keys(&mut self, keys: impl Iterator<Item = Key>, mapped: bool) {
+        let mut bytes = Vec::new();
+        keys.for_each(|key| encode(&key, &mut bytes));
+        self.editor.defer_keys(Keys {
+            bytes,
+            mapped,
+            ends: false,
+        });
+    }
+
+    /// Type the keys that waited for that. One that fails ends them.
+    pub(crate) fn type_rest(&mut self, keys: Keys, out: &mut dyn io::Write) {
+        self.expand(&keys.bytes, 1, keys.mapped, false, out);
+        if keys.ends {
+            self.end_keys(out);
+        } else if self.failed {
+            self.editor.drop_keys();
+        }
+    }
+
+    /// End the keys of :normal: a command that is not complete ends as if by Escape.
+    fn end_keys(&mut self, out: &mut dyn io::Write) {
+        self.expansion += 1;
+        self.give_up(out);
+        self.expansion -= 1;
+        while !self.idle() && !self.editor.done() {
+            self.raw_key(Key::Escape, out);
+        }
+        // One that fails ends the keys of its line, and the next line goes on.
+        self.failed = false;
     }
 
     /// Type the keys of a mapping or a register, until one of them fails. The first is
@@ -240,15 +279,21 @@ impl Visual {
             self.editor.buffer.hold(true);
         }
         self.expansion += 1;
-        'expand: for _ in 0..count {
+        'expand: for turn in 1..=count {
             if bu_lines::interrupted() {
                 self.fail("Interrupted");
                 break;
             }
-            for (i, key) in decode_all(bytes).into_iter().enumerate() {
+            let mut keys = decode_all(bytes).into_iter().enumerate();
+            while let Some((i, key)) = keys.next() {
                 self.literal = !mapped || skip && i == 0;
                 self.key(key, out);
                 if self.editor.done() || self.failed {
+                    break 'expand;
+                }
+                if self.editor.is_met() {
+                    let more = decode_all(&bytes.repeat(count - turn));
+                    self.defer_keys(keys.map(|(_, key)| key).chain(more), mapped);
                     break 'expand;
                 }
             }
@@ -284,15 +329,16 @@ impl Typist for Visual {
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         self.expand(keys, 1, mapped, false, out);
-        self.expansion += 1;
-        self.give_up(out);
-        self.expansion -= 1;
-        // A command that is not complete ends as if by Escape.
-        while !self.idle() && !self.editor.done() {
-            self.raw_key(Key::Escape, out);
+        if self.editor.is_met() {
+            // The rest of the keys wait for an answer, and so does their end.
+            self.editor.defer_keys(Keys {
+                bytes: Vec::new(),
+                mapped,
+                ends: true,
+            });
+        } else {
+            self.end_keys(out);
         }
-        // One that fails ends the keys of its line, and the next line goes on.
-        self.failed = false;
         self.keys = typed;
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);

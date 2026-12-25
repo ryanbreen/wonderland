@@ -302,15 +302,17 @@ pub fn run_with_args(
     let warning = editor.take_note();
     // A file starts at its first line on the screen, and at its last one without it.
     editor.ask = visual;
+    if let Some(tag) = tag {
+        // This comes first, because without it the first file of the list is opened next.
+        if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut io::sink()) {
+            return diag.error(e, 1);
+        }
+    }
     editor.arguments(
         files.iter().map(|s| s.as_bytes().to_vec()).collect(),
         recover,
     );
-    if let Some(tag) = tag {
-        if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut io::sink()) {
-            return diag.error(e, 1);
-        }
-    } else if let Some(file) = files.first() {
+    if let Some(file) = files.first().filter(|_| tag.is_none()) {
         let result = if recover {
             editor.recover(file.as_bytes(), true)
         } else {
@@ -459,6 +461,8 @@ fn screen(
     }
     let mut previous = Vec::<Vec<u8>>::new();
     vi.line_mode = false;
+    // What ex opened has a question only now.
+    vi.meet(Some(vi.origin_of_command()));
     vi.editor.keep_copy();
     while !vi.editor.done() && !vi.line_mode {
         // What the commands of the command line said.
@@ -501,10 +505,13 @@ fn screen(
                     // A command that ran in the terminal is done, and so is what it said.
                     screen = Some(resume()?);
                     vi.unsay();
-                    if matches!(
-                        key,
-                        Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
-                    ) {
+                    // A question that nobody has seen yet takes no key.
+                    if vi.notices.asks()
+                        || matches!(
+                            key,
+                            Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
+                        )
+                    {
                         continue;
                     }
                 }
@@ -512,13 +519,13 @@ fn screen(
                     match pager.key(key, tty.size().0) {
                         After::Stay => continue,
                         done => {
-                            if key == &Key::Byte(b':') {
+                            if key == &Key::Byte(b':') && !vi.notices.asks() {
                                 let (rows, cols) = tty.size();
                                 vi.covered = Some(pager.screen(&vi.drawn, rows, cols));
                             }
                             vi.pager = None;
                             vi.unsay();
-                            if matches!(done, After::Done) {
+                            if matches!(done, After::Done) || vi.notices.asks() {
                                 continue;
                             }
                         }

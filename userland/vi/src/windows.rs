@@ -7,7 +7,7 @@ use crate::{
     motion::Pos,
     places::Where,
 };
-use bu_lines::{Editor, Jump, Local, Size, WindowCommand};
+use bu_lines::{Editor, Local, Size, Trail, WindowCommand};
 use std::{collections::BTreeMap, io};
 
 mod tabs;
@@ -268,8 +268,7 @@ impl Visual {
             self.aim.part = (2 * self.aim.row + 1, 2 * first);
         }
         self.aim.made = true;
-        let jumps = self.editor.jumps.clone();
-        self.editor.window_jumps.insert(old, jumps);
+        self.copy_trail(old);
         self.windows.others.insert(old, own);
         self.windows.made = new;
         self.windows.before = old;
@@ -289,10 +288,10 @@ impl Visual {
             return Ok(());
         };
         let old = self.windows.current;
-        let (own, jumps) = self.leave_for(id);
+        let (own, trail) = self.leave_for(id);
         let (force, hide) = match leave {
             Leave::Open => {
-                self.editor.window_jumps.insert(old, jumps);
+                self.editor.trails.insert(old, trail);
                 self.windows.others.insert(old, own);
                 (false, false)
             }
@@ -303,14 +302,22 @@ impl Visual {
         self.arrive_in(&next, force, hide, out)
     }
 
-    /// Take what the current window has of its own, and give the editor the jumps of the
-    /// one that is entered next. Returns the jumps of the current one too.
-    fn leave_for(&mut self, next: usize) -> (Window, Vec<Jump>) {
+    /// Take what the current window has of its own, and give the editor the ways back of the
+    /// one that is entered next. Returns those of the current one too.
+    fn leave_for(&mut self, next: usize) -> (Window, Trail) {
         self.unselect();
         self.locate();
         let own = self.parked();
-        let jumps = self.editor.window_jumps.remove(&next).unwrap_or_default();
-        (own, std::mem::replace(&mut self.editor.jumps, jumps))
+        let (jumps, tags) = self.editor.trails.remove(&next).unwrap_or_default();
+        let jumps = std::mem::replace(&mut self.editor.jumps, jumps);
+        let tags = std::mem::replace(&mut self.editor.tag_stack, tags);
+        (own, (jumps, tags))
+    }
+
+    /// Give a window the ways back that the current one keeps too.
+    fn copy_trail(&mut self, to: usize) {
+        let trail = (self.editor.jumps.clone(), self.editor.tag_stack.clone());
+        self.editor.trails.insert(to, trail);
     }
 
     /// Show the text of the window that is current now.
@@ -368,7 +375,7 @@ impl Visual {
             layout.equalize(current, Some(across), LEAST_WIDTH);
         }
         let closed = self.windows.others.remove(&id);
-        self.editor.window_jumps.remove(&id);
+        self.editor.trails.remove(&id);
         self.tell_files();
         let shown = |window: &Window| self.editor.elsewhere.contains(&window.file);
         if let Some(window) = closed.filter(shown) {

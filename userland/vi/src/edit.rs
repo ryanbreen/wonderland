@@ -1053,17 +1053,30 @@ impl Visual {
                 } else {
                     self.say(note);
                 }
-                if self.editor.has_more() {
-                    return self.go_on(out);
-                }
+                return self.go_on(out);
             }
             None => self.go_to_question(),
         }
         Ok(())
     }
 
-    /// Run the rest of the command line after the last answer.
-    fn go_on(&mut self, out: &mut dyn io::Write) -> Result<()> {
+    /// Run what waited for the last answer: the rest of the command line, and the keys of a
+    /// mapping or of :normal.
+    pub(crate) fn go_on(&mut self, out: &mut dyn io::Write) -> Result<()> {
+        while self.editor.has_more()
+            && !self.editor.waits()
+            && !self.notices.asks()
+            && !self.editor.done()
+        {
+            match self.editor.next_keys() {
+                Some(keys) => self.type_rest(keys, out),
+                None => self.run_rest(out)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn run_rest(&mut self, out: &mut dyn io::Write) -> Result<()> {
         self.locate();
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let result = self.run_command(|editor| editor.go_on(out));
@@ -1465,6 +1478,7 @@ impl Visual {
         let mut headed = false;
         (self.starting, self.editor.caller) = (true, true);
         let mut commands = commands.into_iter();
+        let origin = self.origin_of_command();
         let mut alone = self.pos.row == 1;
         while let Some(line) = commands.next() {
             let from = self.pos;
@@ -1487,8 +1501,8 @@ impl Visual {
                     said.push(part.to_vec());
                 }
             }
-            if self.editor.question().is_some() {
-                // The screen asks it, and the other commands come after the answers.
+            if self.editor.waits() {
+                // The screen asks, and the other commands come after the answers.
                 for line in commands.by_ref() {
                     self.editor.defer(&line);
                 }
@@ -1498,6 +1512,7 @@ impl Visual {
             }
         }
         (self.starting, self.editor.caller) = (false, false);
+        self.meet(Some(origin));
         let said = said.join(&b'\n');
         if said.contains(&b'\n') {
             self.unseen = said;

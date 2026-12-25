@@ -87,11 +87,48 @@ recovery_question() (
     try ':q\r'
     asks_nothing
     printf 'th\n' | cmp - doc
-    test -z "$(ls -A copies)"
+    # Each copy has its own question, the newest first, and d deletes one.
+    printf 'original\n' >doc
+    try 'x:preserve\r:q!\r'
+    try 'exxx:preserve\r:q!\r'
+    try 'dr\033:x\r'
+    printf 'riginal\n' | cmp - doc
+    test "$(ls -A copies | wc -l)" -eq 1
+)
+
+# What comes after the command that opens the file waits for the answer: q drops it, and
+# with e it goes on. A key that ends "Press ENTER" is not an answer.
+recovery_waits() (
+    vi=$(dirname "$ex")/vi
+    mkdir waiting
+    export EXINIT="set directory=$PWD/waiting"
+    waits() {
+        for answer in q e
+        do
+            printf 'original\n' >doc
+            printf 'other\n' >other
+            printf "$2$answer\033:qa!\r" >inner
+            printf ":!$vi -s inner $1\r:q!\r" >outer
+            script -q /dev/null "$vi" -s outer doc >screen </dev/null
+            grep -q 'STILL RUNNING' screen
+            if test "$answer" = q
+            then printf 'original\n' | cmp - doc
+            else printf "$3\n" | cmp - doc
+            fi
+        done
+        printf "$4\n" | cmp - other
+    }
+    waits other ':e doc|%%s/orig/X/|w\r' Xinal other
+    waits other ':map Z :e doc\026\rxx:w\026\rx\rZ' iginal other
+    waits other ':normal :e doc\026\rxx:w\026\r\r' iginal other
+    waits '-o other doc' ':windo s/^/X/|w\r' Xoriginal Xother
+    waits 'other doc' ':set hidden\r:argdo s/^/X/|w\r\r' Xoriginal Xother
+    waits "-c 's/^/X/|w' doc" '' Xoriginal other
+    waits '-c n -c s/^/X/ -c w other doc' '\r' Xoriginal other
 )
 
 status=0
-for case_name in recovery_startup recovery_roundtrip recovery_question
+for case_name in recovery_startup recovery_roundtrip recovery_question recovery_waits
 do
     echo "$case_name"
     set +e

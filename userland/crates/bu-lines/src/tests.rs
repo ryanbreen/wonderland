@@ -846,6 +846,18 @@ fn a_shell_command_that_fails_to_start_leaves_the_last_one() {
 }
 
 #[test]
+fn a_g_after_a_name_that_starts_no_modifier_is_text() {
+    with_file("modifier", b"one\n", |e, dir| {
+        // Measured.
+        for ending in [":g", ":gx", ":s"] {
+            run(e, format!("w %{ending}")).unwrap();
+            let name = dir.join(format!("doc{ending}"));
+            assert_eq!(fs::read(name).unwrap(), b"one\n");
+        }
+    });
+}
+
+#[test]
 fn a_file_with_carriage_returns_keeps_them_and_so_does_its_copy() {
     with_file("dos", b"one\r\ntwo\r\n", |e, dir| {
         let path = dir.join("doc");

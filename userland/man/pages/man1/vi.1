@@ -215,7 +215,8 @@ program before the word, as the section 3 does in 3K.
 .B Ctrl-], Ctrl-T, Ctrl-W ]
 Go to the definition of the word at the cursor or of the selection, which a file of the option tags names, and back to where Ctrl-] was
 typed. Each goes as many steps back as its count. Ctrl-W ] opens a window for the definition. :tag NAME, :pop, and :tags do the same and
-list the way back, and :tn, :tp, :tfirst, and :tlast go through the definitions of a name that has several.
+list the way back, and :tn, :tp, :tfirst, and :tlast go through the definitions of a name that has several. Each window has a way back
+of its own, and a new one starts with that of the window it was opened from.
 .SS Digraphs
 Ctrl-K and two characters insert one that the keyboard lacks, as in Ctrl-K a : for \(:a, Ctrl-K E u for the Euro
 sign, and Ctrl-K \- > for an arrow. They are those of RFC 1345 and some of Vim's, in either order. Ctrl-K works on the command
@@ -526,7 +527,9 @@ takes a copy, vi says so and goes on. noswapfile keeps none.
 .SH FILES THAT ARE OPEN ELSEWHERE
 When another vi or ex has a file open, or ended without saving its edits, vi shows who has it and asks before you go on:
 o or Enter opens it only to read it, e or Escape edits it, r takes the edits of the other one, and q or a goes back to where you
-were, or leaves with status 1 at the start. When that vi has ended, d deletes its edits. Nothing is asked with \-R, with
+were, or leaves with status 1 at the start. When that vi has ended, d deletes its edits. If several ended so, each has its
+own question, the newest first. The commands after the one that opened the file, on its line, in a mapping, or for the next files of :argdo or
+:windo, wait for the answer: q and a drop them, and after the others they go on. Nothing is asked with \-R, with
 noswapfile, or for a file that you cannot write. For this each vi keeps an empty, locked file whose name starts with
 \&.bu-ex-open beside the copies for \-r.
 .SH LIMITS

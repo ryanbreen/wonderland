@@ -390,6 +390,19 @@ pub(crate) enum Later {
     /// Commands, one on each line, and whether they are those of :g.
     Lines(Vec<u8>, bool),
     Global(Vec<u64>, Vec<u8>),
+    /// The command that came with a file's name.
+    First(Vec<u8>),
+    Keys(Keys),
+    /// The keys of :normal, whether they are mapped, and the lines where they were not typed.
+    Normal(Vec<u8>, bool, Vec<u64>),
+}
+
+/// The keys of a mapping, a register, or :normal that were not typed yet.
+pub struct Keys {
+    pub bytes: Vec<u8>,
+    pub mapped: bool,
+    /// Those of :normal end here, and with them a command that is not complete.
+    pub ends: bool,
 }
 
 impl Later {
@@ -411,12 +424,43 @@ impl Editor {
             if self.quit {
                 break;
             }
-            if self.asking.is_some() {
+            if self.waits() {
                 self.defer(list);
                 break;
             }
         }
         Ok(())
+    }
+    /// Whether the commands that come next wait for an answer: to a substitution, or to the
+    /// question about a file that another editor has open.
+    pub fn waits(&mut self) -> bool {
+        self.asking.is_some() || self.is_met()
+    }
+    /// Forget what waits for the answers.
+    pub fn drop_rest(&mut self) {
+        self.later.clear();
+    }
+    /// Keep keys for when there is an answer.
+    pub fn defer_keys(&mut self, keys: Keys) {
+        if !keys.bytes.is_empty() || keys.ends {
+            self.later.push_back(Later::Keys(keys));
+        }
+    }
+    /// Forget the keys that wait, and what comes after them, up to the end of a :normal.
+    pub fn drop_keys(&mut self) {
+        let ends = |step: &Later| matches!(step, Later::Keys(Keys { ends: true, .. }));
+        let end = self.later.iter().position(ends);
+        self.later.drain(..end.unwrap_or(self.later.len()));
+    }
+    /// The keys that come next, if it is not a command that does.
+    pub fn next_keys(&mut self) -> Option<Keys> {
+        match self.later.pop_front()? {
+            Later::Keys(keys) => Some(keys),
+            other => {
+                self.later.push_front(other);
+                None
+            }
+        }
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {
@@ -448,6 +492,10 @@ impl Editor {
                 result
             }
             Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut input, out),
+            Later::First(command) => self.run_first(Some(command), &mut input, out),
+            Later::Normal(keys, mapped, ids) => self.type_in_lines(&keys, mapped, ids, out),
+            // Only the screen can type them.
+            Later::Keys(_) => Ok(()),
         }
     }
     /// Run the command that came with a file's name.
@@ -460,6 +508,10 @@ impl Editor {
         let Some(command) = command else {
             return Ok(());
         };
+        if self.waits() {
+            self.later.push_back(Later::First(command));
+            return Ok(());
+        }
         self.forced = None;
         let note = self.take_note();
         let before = (self.buffer.dot, self.went.take());
@@ -770,7 +822,7 @@ impl Editor {
                     list = &previous;
                 }
                 self.run_list(&mut list, input, out)?;
-                if self.asking.is_some() {
+                if self.waits() {
                     self.later
                         .push_back(Later::Global(ids.collect(), s.to_vec()));
                     break;
@@ -782,7 +834,7 @@ impl Editor {
             Ok(())
         })();
         self.in_global = false;
-        if self.options.ex && self.asking.is_none() {
+        if self.options.ex && !self.waits() {
             self.tell_substitutions();
         }
         result
@@ -841,7 +893,7 @@ impl Editor {
             if self.quit {
                 break;
             }
-            if self.asking.is_some() {
+            if self.waits() {
                 // A newline inside a command had a backslash.
                 let rest = next.unwrap_or_default().split(|&b| b == b'\n');
                 self.defer(&rest.collect::<Vec<_>>().join(&b"\\\n"[..]));

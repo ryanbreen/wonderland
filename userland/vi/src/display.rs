@@ -695,7 +695,10 @@ impl Visual {
             lines.splice(..rows - 1, screen.drain(screen.len() + 1 - rows..));
         }
         if let Some(sign) = self.insertion.sign().filter(|_| self.inserting) {
-            put_sign(&mut lines[cursor.0 - 1], cursor.1 - 1, &with_carets(sign));
+            // A screen of one row with tab pages has no row for the text.
+            if let Some(line) = lines.get_mut(cursor.0 - 1) {
+                put_sign(line, cursor.1 - 1, &with_carets(sign));
+            }
         }
         if let Some(pos) = self.show_match.take() {
             if (self.top..=self.bottom()).contains(&pos.row) {

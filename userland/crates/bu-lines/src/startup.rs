@@ -377,7 +377,7 @@ impl Editor {
                 Ok(()) => (),
             }
             at += count;
-            if self.asking.is_some() {
+            if self.waits() {
                 let rest = lines[at.min(lines.len())..].iter();
                 let rest: Vec<_> = rest.map(|(_, line)| line.as_slice()).collect();
                 self.defer(&rest.join(&b'\n'));

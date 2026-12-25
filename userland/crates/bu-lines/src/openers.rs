@@ -24,6 +24,8 @@ pub struct Opener {
     /// Whether it still has the file open, or else ended without saving its edits.
     pub running: bool,
     pub modified: bool,
+    /// The copy of the edits, if they were not saved.
+    copy: Option<PathBuf>,
 }
 
 /// The locked file that says that this editor has a file open.
@@ -134,10 +136,25 @@ impl Editor {
         }
     }
 
-    /// Whether another editor has the file that was read last open, or ended without saving
-    /// what it did to it. That is told once.
+    /// Whether there is a question about the file that was read last, which the screen asks
+    /// before anything else is done with the text.
+    pub fn is_met(&mut self) -> bool {
+        // Text that ex changed has no question, because an answer could lose the changes.
+        if self.ask && std::mem::take(&mut self.recovery.fresh) && !self.buffer.modified() {
+            self.recovery.opener = self.opener();
+        }
+        self.recovery.opener.is_some()
+    }
+
+    /// Who the question is about. That is told once.
     pub fn take_opener(&mut self) -> Option<Opener> {
-        if !std::mem::take(&mut self.recovery.fresh) || !self.is_shared() {
+        self.is_met();
+        self.recovery.opener.take()
+    }
+
+    /// Whether another editor has the file open, or ended without saving what it did to it.
+    fn opener(&self) -> Option<Opener> {
+        if !self.is_shared() {
             return None;
         }
         let number = number_of(&self.name).ok()?;
@@ -163,6 +180,7 @@ impl Editor {
                 process,
                 running: true,
                 modified: copies.iter().any(|copy| copy.process == Some(process)),
+                copy: None,
             });
         }
         let mut last = copies.into_iter().max_by_key(|copy| copy.time)?;
@@ -175,6 +193,7 @@ impl Editor {
             process: last.process?,
             running: false,
             modified: true,
+            copy: Some(last.path),
         })
     }
 
@@ -183,16 +202,13 @@ impl Editor {
         self.set_flag("readonly", true);
     }
 
-    /// Delete the copies that other editors left of the file that is edited.
-    pub fn delete_copies(&mut self) -> Result<()> {
-        let target = key(&self.name)?;
-        let own = std::process::id();
-        let copies: Vec<_> = self.records(&self.name).collect();
-        for copy in copies {
-            if copy.name == target && copy.process.is_some_and(|process| process != own) {
-                fs::remove_file(&copy.path).map_err(|_| "Cannot delete the copy")?;
-            }
+    /// Delete the copy that a question was about. There can be older ones, with other edits,
+    /// and each has its own question.
+    pub fn delete_copy(&mut self, opener: &Opener) -> Result<()> {
+        if let Some(copy) = &opener.copy {
+            fs::remove_file(copy).map_err(|_| "Cannot delete the copy")?;
         }
+        self.recovery.fresh = true;
         Ok(())
     }
 }

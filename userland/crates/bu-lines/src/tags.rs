@@ -3,9 +3,11 @@
 use super::{
     address::{number, Matcher},
     buffers::Leaving,
-    find, seen, Editor, Result, ADDRESS, WRITE,
+    find,
+    recovery::same,
+    seen, Editor, Result, ADDRESS, WRITE,
 };
-use std::{ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
+use std::{ffi::OsStr, fs, io::Write, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
 
 const EMPTY: &str = "Tag stack empty";
 const FIRST: &str = "At the first matching tag";
@@ -36,6 +38,7 @@ struct Definition {
 }
 
 /// A tag that was gone to, and the place that this was from.
+#[derive(Clone)]
 struct Visit {
     name: Vec<u8>,
     /// Its definitions, and which of them, from 1 on.
@@ -47,9 +50,9 @@ struct Visit {
     col: usize,
 }
 
-/// The tags that were gone to, and how many of them the way back has yet to undo.
-#[derive(Default)]
-pub(crate) struct TagStack {
+/// The tags that were gone to in a window, and how many of them the way back has yet to undo.
+#[derive(Clone, Default)]
+pub struct TagStack {
     visits: Vec<Visit>,
     at: usize,
 }
@@ -167,7 +170,7 @@ impl Editor {
     /// Open the file of a definition, and go to its line.
     fn open_tag(&mut self, to: &Definition, force: bool, out: &mut dyn Write) -> Result<()> {
         let Definition { path, address, .. } = to;
-        if self.name != *path {
+        if !self.is_here(path) {
             if self.number_of(path).is_none() && !Path::new(OsStr::from_bytes(path)).exists() {
                 return Err(self.blame(path, "No such file for a tag"));
             }
@@ -194,6 +197,13 @@ impl Editor {
         Ok(())
     }
 
+    /// Whether a name is one of the file that is edited, however it is written.
+    fn is_here(&self, path: &[u8]) -> bool {
+        let about = |name: &[u8]| fs::metadata(OsStr::from_bytes(name));
+        self.number_of(path) == Some(self.number)
+            || matches!((about(path), about(&self.name)), (Ok(a), Ok(b)) if same(&a, &b))
+    }
+
     /// The line that the pattern of a tag matches, where only ^, $, and a backslash are special.
     fn tag_row(&mut self, address: &[u8]) -> Result<usize> {
         let (&mark, rest) = address.split_first().ok_or(ADDRESS)?;
@@ -203,28 +213,31 @@ impl Editor {
         let end = super::pattern::end(rest, mark, false);
         let pattern = [b"\\M", &rest[..end]].concat();
         let ignores = std::mem::replace(&mut self.ignore_case, false);
-        let mut found = None;
+        let found = self.tag_match(&pattern, mark == b'?');
+        self.ignore_case = ignores;
+        found?.ok_or(NO_PATTERN)
+    }
+
+    /// The first line that a pattern matches, or the last one, as a search with ? finds it.
+    fn tag_match(&mut self, pattern: &[u8], last: bool) -> Result<Option<usize>> {
         for icase in [false, true] {
-            let re = self.compile(&pattern, Some(icase));
+            let re = self.compile(pattern, Some(icase));
             let Ok(re) = re.map(Rc::new).map(Matcher::Vim) else {
                 break;
             };
-            for row in 1..=self.buffer.len() {
+            let end = self.buffer.len();
+            for at in 1..=end {
                 self.checkpoint()?;
+                let row = if last { end + 1 - at } else { at };
                 if re.matches(&self.buffer, row)? {
-                    found = Some(row);
-                    break;
+                    if icase {
+                        self.note = GUESSING.into();
+                    }
+                    return Ok(Some(row));
                 }
-            }
-            if found.is_some() {
-                if icase {
-                    self.note = GUESSING.into();
-                }
-                break;
             }
         }
-        self.ignore_case = ignores;
-        found.ok_or(NO_PATTERN)
+        Ok(None)
     }
 
     /// The definitions of a name: those in this file come first, and of the others those that
@@ -269,7 +282,7 @@ impl Editor {
                 }
             }
         }
-        found.sort_by_key(|one| match (one.path == self.name, one.own) {
+        found.sort_by_cached_key(|one| match (self.is_here(&one.path), one.own) {
             (true, own) => usize::from(!own),
             (false, own) => 2 + usize::from(own),
         });

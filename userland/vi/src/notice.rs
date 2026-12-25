@@ -151,23 +151,39 @@ impl Visual {
                 said = Some("Recovery completed. Look at the text before you save it.");
                 self.ex(b"recover!", out)
             }
-            b'd' if !notice.opener.running => self.editor.delete_copies(),
-            b'q' | b'a' => return self.turn_back(notice.from, out),
+            b'd' if !notice.opener.running => {
+                let done = self.editor.delete_copy(&notice.opener);
+                self.meet(notice.from);
+                if done.is_ok() && self.notices.asks() {
+                    // There is an older copy, which can have other edits.
+                    return;
+                }
+                done
+            }
+            b'q' | b'a' => {
+                self.editor.drop_rest();
+                return self.turn_back(notice.from, out);
+            }
             _ => {
                 self.notices.current = Some(notice);
                 return;
             }
         };
-        if let Some((note, commands, first)) = self.notices.beginning.take() {
+        if let Some((note, mut commands, first)) = self.notices.beginning.take() {
+            if done.is_err() {
+                commands.clear();
+            }
             self.start(note, commands, first);
         }
         match (done, said) {
-            (Err(error), _) => {
-                let error = self.editor.explain(error);
-                self.say(error);
-            }
+            (Err(_), _) => self.editor.drop_rest(),
             (Ok(()), Some(said)) => self.say(said),
             _ => {}
+        }
+        // The commands and the keys that waited come now.
+        if let Err(error) = done.and_then(|()| self.go_on(out)) {
+            let error = self.editor.explain(error);
+            self.say(error);
         }
     }
 
@@ -185,7 +201,11 @@ impl Visual {
             _ => format!("buffer! {file}"),
         };
         let result = self.ex(back.as_bytes(), out);
-        if result.is_ok() && file != number {
+        if result.is_err() {
+            // That file or that window is gone.
+            let _ = self.ex(b"enew!", out);
+        }
+        if file != number {
             // Another window can still show it.
             let _ = self.ex(format!("bunload! {number}").as_bytes(), out);
         }

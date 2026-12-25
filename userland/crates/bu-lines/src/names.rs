@@ -244,10 +244,11 @@ impl Editor {
                 }
                 b's' | b'g' => {
                     let global = *kind == b'g';
-                    let Some((pattern, replacement, after)) =
-                        fields(&rest[2 + usize::from(global)..])
-                            .filter(|_| !global || rest.get(2) == Some(&b's'))
-                    else {
+                    let text = match global {
+                        true => rest[2..].strip_prefix(b"s"),
+                        false => Some(&rest[2..]),
+                    };
+                    let Some((pattern, replacement, after)) = text.and_then(fields) else {
                         break;
                     };
                     let pattern = self.compile_with(pattern, None, true)?;
