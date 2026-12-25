@@ -62,10 +62,11 @@ correction for its drift that /etc/adjtime has.
 .TP
 .BR \-a [\fIcount ], " \-\-adjust\fR[\fB=\fIcount\fR]"
 Compare the clocks, and set the suggested tick and frequency after the fifth comparison and
-each third one after it. With \-\-review, set those of the review.
+each third one after it. With \-\-review, set those of the review. A change of the rate by
+more than 1 percent is an error.
 .TP
 .B \-\-force\-adjust
-Let \-\-adjust change the rate by more than 1 percent.
+Let \-\-adjust change the rate by more than 1 percent, also with \-\-review.
 .TP
 .BI \-i " seconds\fR, " \-\-interval= seconds
 The time from one comparison to the next, 2 to 3599. The default is 10.
@@ -89,20 +90,23 @@ Add a line with the times of both clocks to this file, /var/log/clocks.log witho
 adjtimex shows what it knows about the time since the last line, from the boots and changes
 in /var/log/wtmp, the last correction in /etc/adjtime, and the kernel's values. Then it asks
 whether the clocks ran undisturbed, because only then does the review use that time. With
-\-\-compare, the first and the last comparison go to the log and nothing is asked. With
-\-\-adjust each one does.
+\-\-compare, the first and the last comparison go to the log before that line, and with
+\-\-adjust each one does. It asks its questions then too, so a run without a person needs the
+answers in its input.
 .TP
 .BI \-h " server\fR, " \-\-host= server
 Also log the time of this NTP server.
 .TP
 .BR \-w ", " \-\-watch
 Also log a time that you type: press Enter when a clock that you trust shows a time, type
-that time, and then how wrong it could be, in seconds.
+that time in the zone that the question names, and then how wrong it could be, in seconds.
 .TP
 .BR \-r [\fIfile ], " \-\-review\fR[\fB=\fIfile\fR]"
 Estimate from the log how wrong the rates of both clocks are, with the correction that
-hwclock(8) should make each day, and the tick and frequency for the system clock. Options
-that set values are ignored.
+hwclock(8) should make each day, and the tick and frequency for the system clock.
+.PP
+Beside these four options, those that set values are ignored, with a warning, and so is
+\-\-print.
 .SS Other options
 .TP
 .BR \-V ", " \-\-verbose
@@ -146,13 +150,16 @@ prints the range without setting anything.
 It compares clocks only for a user who may set them. This one needs only to read them.
 .IP \(bu 2
 At the end of its input it asks its questions for ever. This one ends with an error, and
-writes nothing to the log.
+does not log the line that it asked about.
 .IP \(bu 2
 It reads a time that you type as whole seconds of the system clock's day. This one counts
 a fraction, takes the closest day, and asks again when it cannot read the time.
 .IP \(bu 2
 \-\-host runs ntpdate(8) there. This one asks the server itself, and takes half of the round
-trip as the error.
+trip as the error, or half a millisecond if that is more.
+.IP \(bu 2
+\-\-review with \-\-adjust changes the rate there by more than 1 percent without
+\-\-force\-adjust, and options that set values are ignored without a warning.
 .IP \(bu 2
 It corrects a drift in /etc/adjtime that has no time of a correction since 1970. This one
 does not. Without two right times to compare, this one leaves out the estimate, and

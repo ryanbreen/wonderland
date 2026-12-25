@@ -284,6 +284,21 @@ fn adjust_needs_force_for_more_than_a_percent() {
     assert_eq!(forced.run("-a=6 -u --force-adjust", "").0, Ok(()));
     let call = "modes 0x4002 offset 0 frequency 6552698 status 0 tick 9879";
     assert_eq!(forced.calls, [call]);
+    // A review needs it too. The original sets the rate of a review whatever it is.
+    let log = "2025-01-01 03:04 1735700645.5 0.01 1735700645.250 10000 0 n 1735700645.750 n
+2025-01-02 03:04 1735787045.5 0.01 1735787045.250 10000 0 y 1735787045.750 y
+";
+    let (mut kept, mut forced) = (fake(), fake());
+    for fake in [&mut kept, &mut forced] {
+        fake.kept.tick = 10200;
+        fake.files.insert("log".into(), log.into());
+    }
+    assert_eq!(kept.run("-a --review=log", "").0, Err(error.into()));
+    assert!(kept.calls.is_empty());
+    let (done, _) = forced.run("-a --review=log --force-adjust", "");
+    assert_eq!(done, Ok(()));
+    let call = "modes 0x4002 offset 0 frequency 0 status 0 tick 10000";
+    assert_eq!(forced.calls, [call]);
 }
 
 #[test]
@@ -373,6 +388,54 @@ Are you sure that, since Tue Dec 31 22:04:00 2024,
     let error = "adjtimex: the input ended before an answer";
     assert_eq!(done, Err(error.into()));
     assert_eq!(fake.files["log"], [old, new].concat());
+}
+
+#[test]
+fn a_log_with_a_comparison_asks_about_one_more_line() {
+    let mut fake = Fake::default();
+    let (done, out) = fake.run("-c=3 -u -l=log", "n\n\n");
+    assert_eq!(done, Ok(()));
+    assert_eq!(out.matches("Are you sure").count(), 2);
+    let log = "2025-01-02 03:04 0 0 1735787045.500 10000   65536 n 1735787046.000 n
+2025-01-02 03:04 0 0 1735787065.500 10000   65536 y 1735787066.000 y
+2025-01-02 03:04 0 0 1735787065.501 10000   65536 n 1735787066.001 y
+";
+    assert_eq!(fake.files["log"], log);
+}
+
+#[test]
+fn values_beside_a_log_are_ignored_with_a_warning() {
+    let mut fake = Fake::default();
+    // The original has no warning.
+    let warning = "WARNING: options that set values are ignored with --log, --host, --watch, \
+                   and --review\n";
+    for args in ["-f 131072 -u -l=log", "-t 10001 --review=log"] {
+        let (done, out) = fake.run(args, "n\n");
+        assert_eq!((done, out.starts_with(warning)), (Ok(()), true));
+    }
+    assert!(fake.calls.is_empty());
+}
+
+#[test]
+fn a_reference_is_in_the_zone_that_the_question_names() {
+    // On both sides of the end of summer time in New York, and before its start.
+    for (system, answer, time) in [
+        (1_762_065_000.25, "01:30:00", "1762065000.0"),
+        (1_762_061_400.25, "01:30:00", "1762061400.0"),
+        (1_762_063_190.25, "02:00:02", "1762063202.0"),
+        (1_762_063_210.25, "00:59:58", "1762063198.0"),
+        (1_741_503_590.25, "03:00:05", "1741507205.0"),
+    ] {
+        let mut fake = Fake {
+            system,
+            zone: "EST5EDT,M3.2.0,M11.1.0",
+            ..Default::default()
+        };
+        let (done, _) = fake.run("-w -u -l=log", &format!("\n{answer}\n1\nn\n"));
+        assert_eq!(done, Ok(()));
+        let logged = fake.files["log"].split(' ').nth(2).map(str::to_owned);
+        assert_eq!(logged.as_deref(), Some(time));
+    }
 }
 
 #[test]

@@ -301,24 +301,13 @@ impl Adjtimex<'_> {
         }
     }
 
-    /// The moment closest to `system` at which a clock in the zone shows a time of day.
+    /// The moment closest to `system` with a time of day in the zone that the question names,
+    /// which holds also for a time on the other side of a change to or from summer time.
     fn nearest(&self, system: Moment, time: f64) -> f64 {
-        let day = |days: i64| {
-            let part = |format| self.format(system.sec, format).parse::<i64>().ok();
-            let (year, month) = (part("%Y")?, part("%m")?);
-            let day = hwclock::moment::days(year, month - 1, part("%d")? + days);
-            let told = self
-                .zone
-                .told(day * 86400 + time as i64, None, &mut 0)
-                .ok()?;
-            Some(told as f64 + time.fract())
-        };
-        let far = |t: &f64| (t - system.as_seconds()).abs();
-        [-1, 0, 1]
-            .into_iter()
-            .filter_map(day)
-            .min_by(|a, b| far(a).total_cmp(&far(b)))
-            .unwrap_or(system.as_seconds())
+        const DAY: f64 = 86400.0;
+        let shown = clock_time(&self.format(system.sec, "%H:%M:%S")).unwrap_or(time);
+        let ahead = time - shown;
+        system.sec as f64 + ahead - (ahead / DAY).round() * DAY
     }
 
     fn ask(&mut self, server: &OsStr) -> Outcome<(Moment, Reference)> {

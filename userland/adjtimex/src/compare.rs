@@ -1,5 +1,5 @@
 //! The hardware clock, and what a comparison with it suggests.
-use crate::{failed, log::Row, speed, ticks_per_second, Adjtimex, Outcome};
+use crate::{failed, log::Row, ticks_per_second, Adjtimex, Outcome};
 use hwclock::moment::{wall, Moment};
 use std::{ffi::OsStr, io, time::Duration};
 
@@ -174,7 +174,10 @@ impl Adjtimex<'_> {
             let cmos = cmos + self.drift.lost(cmos);
             let ahead = pair.system.as_seconds() - cmos;
             let mut row = format!("{:10}{ahead:15.6}", cmos as i64);
-            let error = last.map(|(time, before)| (ahead - before) / (cmos - time) * 1e6);
+            // A hardware clock that was set can show one second twice.
+            let error = last
+                .map(|(time, before)| (ahead - before) / (cmos - time) * 1e6)
+                .filter(|error| error.is_finite());
             row += &error.map_or(format!("{:11}", ""), |error| format!("{error:11.1}"));
             row += &format!("{:7}{:10}", state.tick, state.frequency);
             let better = error
@@ -202,13 +205,7 @@ impl Adjtimex<'_> {
             else {
                 continue;
             };
-            let change = speed(tick, frequency) - speed(state.tick, state.frequency);
-            if change.abs() > 10_000.0 && !self.options.force {
-                return Err("\nERROR: required correction is greater than plus/minus 1 percent \
-                            (10000 \nparts per million), quitting (use --force-adjust to override)."
-                    .into());
-            }
-            self.set_rate(tick, frequency)?;
+            self.set_rate(&state, tick, frequency)?;
         }
         Ok(())
     }

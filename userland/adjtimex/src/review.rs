@@ -178,7 +178,7 @@ impl Adjtimex<'_> {
         ))?;
         if let (true, Some((tick, frequency))) = (self.options.adjust, better) {
             self.say(format_args!("new tick = {tick:5}  freq = {frequency:7}\n"))?;
-            self.set_rate(tick, frequency)?;
+            self.set_rate(&state, tick, frequency)?;
         }
         Ok(())
     }

@@ -77,8 +77,10 @@ impl Host for Machine {
     }
     fn ask(&mut self, server: &OsStr) -> Result<(f64, f64), String> {
         let sample = rdate::ask(server, "adjtimex")?;
-        // RFC 5905, section 4: the offset is within half of the round trip.
-        Ok((sample.offset as f64 / 1e9, sample.delay as f64 / 2e9))
+        // RFC 5905, section 4: the offset is within half of the round trip. A reply can count
+        // a round trip of nothing, but the log has only milliseconds.
+        let delay = sample.delay.max(1_000_000);
+        Ok((sample.offset as f64 / 1e9, delay as f64 / 2e9))
     }
     fn append(&mut self, path: &Path, text: &str) -> io::Result<()> {
         let mut file = std::fs::File::options()
@@ -103,7 +105,7 @@ fn ticks_per_second(tick: i64) -> i64 {
 /// How much faster than usual a clock with these settings runs, in parts per million.
 fn speed(tick: i64, frequency: i64) -> f64 {
     let hz = ticks_per_second(tick);
-    ((tick - 1_000_000 / hz) * hz) as f64 + frequency as f64 / 65536.0
+    (tick as f64 - 1e6 / hz as f64) * hz as f64 + frequency as f64 / 65536.0
 }
 
 /// The digits after the point that show two digits of an error.
@@ -193,8 +195,16 @@ impl Adjtimex<'_> {
         Ok(t)
     }
 
-    /// Set the rate. The kernel may refuse the tick.
-    fn set_rate(&mut self, tick: i64, frequency: i64) -> Outcome {
+    /// Set the rate for --adjust. The kernel may refuse the tick.
+    fn set_rate(&mut self, old: &Timex, tick: i64, frequency: i64) -> Outcome {
+        let change = speed(tick, frequency) - speed(old.tick, old.frequency);
+        if change.abs() > 10_000.0 && !self.options.force {
+            return Err(
+                "\nERROR: required correction is greater than plus/minus 1 percent \
+                        (10000 \nparts per million), quitting (use --force-adjust to override)."
+                    .into(),
+            );
+        }
         let mut t = Timex {
             modes: Timex::TICK | Timex::FREQUENCY,
             tick,
@@ -267,7 +277,15 @@ impl Adjtimex<'_> {
 
     fn run(&mut self) -> Outcome {
         let (compare, log) = (self.options.compare, self.options.logging());
-        if self.options.review {
+        let review = self.options.review;
+        if (review || log) && self.options.timex.modes != 0 {
+            // The original ignores them without a word.
+            self.say(
+                "WARNING: options that set values are ignored with --log, --host, --watch, \
+                 and --review\n",
+            )?;
+        }
+        if review {
             return self.review();
         }
         if !compare && !log {
