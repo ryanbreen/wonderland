@@ -1,0 +1,6 @@
+{prog}: (3) URL rejected: Port number was not a decimal number between 0 and 65535
+{prog}: (1) Protocol "localhost" not supported
+{prog}: (3) URL rejected: Bad IPv6 address
+{prog}: (3) URL rejected: Unsupported number of slashes following scheme
+{prog}: (3) URL rejected: Port number was not a decimal number between 0 and 65535
+{prog}: (3) URL rejected: Port number was not a decimal number between 0 and 65535

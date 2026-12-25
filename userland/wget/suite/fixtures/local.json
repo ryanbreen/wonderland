@@ -2,6 +2,7 @@
   "entries": [
     {"path": "digits", "kind": "file", "text": "0123"},
     {"path": "digits.1", "kind": "file", "text": "older\n"},
+    {"path": "places", "kind": "file", "text": "127.0.0.1:29417/files/a\nfiles/b\n"},
     {"path": "dated", "kind": "file", "text": "old\n"},
     {"path": "empty", "kind": "file", "text": ""},
     {"path": "links.html", "kind": "file", "text": "<!-- one -- > <a href=\"a\">a</a> <!-- -->\n<!-- <a href=\"x\"> --><a href=b>b</a>\n<a href=\"c\">c</a>\n"},

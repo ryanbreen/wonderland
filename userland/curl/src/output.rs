@@ -98,6 +98,10 @@ impl<'a> Sink<'a> {
     /// Whether opening the output would empty this file.
     pub(crate) fn empties(&self, file: &Metadata) -> bool {
         let own = self.name.as_ref().filter(|_| self.how == How::Replace);
+        if let Some(name) = own {
+            // The way to the file can lead through a directory that --create-dirs makes.
+            let _ = directories(self.opts, name);
+        }
         let own = own.and_then(|name| std::fs::metadata(name).ok());
         file.is_file() && own.is_some_and(|own| (own.dev(), own.ino()) == (file.dev(), file.ino()))
     }
@@ -139,14 +143,20 @@ impl<'a> Sink<'a> {
         (self.name, self.how, self.out) = (Some(name), how, None);
     }
     /// Forget what an earlier try wrote to the file.
-    pub(crate) fn again(&mut self) {
+    pub(crate) fn again(&mut self) -> Result<()> {
         if let Some(Out::File(file)) = &mut self.out {
+            // Another program can cut the file short, whose first part is gone then.
+            let length = file.metadata().map_or(self.first, |meta| meta.len());
+            if self.regular && length < self.first {
+                return Err(CHANGED);
+            }
             let cut = file.set_len(self.first);
             let _ = cut.and_then(|()| file.seek(SeekFrom::Start(self.first)));
         }
         self.failed = None;
         self.before.clear();
         (self.skip, self.skipped) = (0, false);
+        Ok(())
     }
     /// Close the output. The result is the name of the file, if there is one.
     pub(crate) fn close(&mut self) -> Option<OsString> {

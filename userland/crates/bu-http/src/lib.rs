@@ -12,6 +12,7 @@ pub mod fields;
 pub mod h2;
 pub use bu_idn as idn;
 mod pace;
+mod suffixes;
 #[cfg(test)]
 mod tests;
 pub mod url;
@@ -117,6 +118,8 @@ pub struct Response {
     fields: Vec<(Vec<u8>, Vec<u8>)>,
     framing: Framing,
     lasts: bool,
+    /// How many fields can follow a chunked body.
+    rows: usize,
 }
 /// What a reply can start with.
 #[derive(Clone, Copy, PartialEq)]
@@ -171,6 +174,8 @@ pub enum Malformed {
     Size(u8),
     /// The length of a chunk has more than 16 digits.
     Digits,
+    /// These 16 digits are more than any chunk has.
+    Beyond([u8; 16]),
     /// A line after the last chunk has no colon.
     Trailer,
     /// A chunk does not end where its length says.
@@ -252,15 +257,35 @@ pub fn arrived(text: &[u8]) -> Option<Result<(&'static str, u16), Malformed>> {
     let whole = end.is_some() || blank.is_some_and(|at| row.len() > at + 4);
     whole.then(|| careless(row).map(|(version, status, _)| (version, status)))
 }
-/// The same of a first line as the standard has it.
+/// The same by the rules of wget, which needs no version and takes any number for one, and any
+/// count of blanks behind it.
+fn loose(first: &[u8]) -> Result<(&'static str, u16, &[u8]), Malformed> {
+    let number = |text: &[u8]| text.iter().take_while(|b| b.is_ascii_digit()).count();
+    let mut rest = first.strip_prefix(b"HTTP").ok_or(Malformed::Start)?;
+    let version = match rest.starts_with(b"/1.1 ") {
+        true => "1.1",
+        false => "1",
+    };
+    if let Some(name) = rest.strip_prefix(b"/") {
+        rest = &name[number(name)..];
+        if let Some(name) = rest.strip_prefix(b".") {
+            rest = &name[number(name)..];
+        }
+    }
+    rest = rest.trim_ascii_start();
+    let digits = rest.get(..3).filter(|own| number(own) == 3);
+    let status = digits.and_then(|own| std::str::from_utf8(own).ok()?.parse().ok());
+    // Nobody asked for another protocol.
+    let status = status.filter(|status| *status != 101);
+    let status = status.ok_or(Malformed::Start)?;
+    Ok((version, status, rest[3..].trim_ascii()))
+}
+/// The same of a first line as an exchange of HTTP/2 or 3 writes it.
 fn exact(first: &[u8], form: Form) -> Result<(&'static str, u16, &[u8]), Malformed> {
-    let old = form == Form::One;
     let (name, rest) = url::split(first, b' ');
     let version = match name {
         b"HTTP/3" if form == Form::Three => "3",
         b"HTTP/2" if form == Form::Two => "2",
-        b"HTTP/1.1" if old => "1.1",
-        b"HTTP/1.0" if old => "1",
         _ => return Err(Malformed::Start),
     };
     if rest.len() < 3 || rest.get(3).is_some_and(|b| *b != 32) {
@@ -437,6 +462,7 @@ impl Response {
             let (first, end) = next(input)?;
             let (version, status, reason) = match form {
                 Form::Switch => careless(&first)?,
+                Form::One => loose(&first)?,
                 _ => exact(&first, form)?,
             };
             let switched = status == 101;
@@ -511,7 +537,7 @@ impl Response {
             // The chunks count and not the length, but no other reply comes over a connection
             // whose server has both (RFC 9112 section 6.3).
             let both = length.is_some() && transfer.is_some();
-            if status < 200 && !switched {
+            if matches!(status, 100..200) && !switched {
                 continue;
             }
             let framing = if head || matches!(status, 204 | 304) {
@@ -545,6 +571,10 @@ impl Response {
                 status,
                 reason: reason.to_vec(),
                 trailer: Rc::default(),
+                rows: match form {
+                    Form::Switch => ROWS - rows,
+                    _ => usize::MAX,
+                },
                 fields,
                 framing,
             });
@@ -625,6 +655,7 @@ impl Response {
             },
             chunked: matches!(self.framing, Framing::Chunked),
             count: 0,
+            rows: self.rows,
             trailer: self.trailer,
         }
     }
@@ -694,6 +725,8 @@ pub struct Body<R> {
     state: State,
     chunked: bool,
     count: u64,
+    /// How many more fields can follow the last chunk.
+    rows: usize,
     trailer: Rc<RefCell<Vec<u8>>>,
 }
 impl<R: BufRead> Read for Body<R> {
@@ -802,6 +835,9 @@ impl<R: BufRead> Body<R> {
                     if size.len() > 16 {
                         return Err(Malformed::Digits.into());
                     }
+                    if let Some(size) = size.try_into().ok().filter(|_| size[0] > b'7') {
+                        return Err(Malformed::Beyond(size).into());
+                    }
                     self.state = match number(size, 16)? {
                         0 => {
                             let mut budget = 65536;
@@ -811,6 +847,7 @@ impl<R: BufRead> Body<R> {
                                     break;
                                 }
                                 field(&row).map_err(|_| Malformed::Trailer)?;
+                                self.rows = self.rows.checked_sub(1).ok_or(Malformed::Rows)?;
                                 let mut trailer = self.trailer.borrow_mut();
                                 trailer.extend(row);
                                 trailer.extend(b"\r\n");

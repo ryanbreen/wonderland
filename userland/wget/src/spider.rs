@@ -232,9 +232,9 @@ impl Walk {
 }
 
 /// Start the file of --rejected-log.
-pub(super) fn begin_log(opt: &Options) -> Result<()> {
-    let Some(name) = &opt.rejected_log else {
-        return Ok(());
+pub(super) fn begin_log(opt: &Options) {
+    let Some(name) = opt.rejected_log.as_ref().filter(|_| opt.walks()) else {
+        return;
     };
     let mut row = "REASON".to_string();
     let parts = "URL SCHEME HOST PORT PATH PARAMS QUERY FRAGMENT";
@@ -243,7 +243,11 @@ pub(super) fn begin_log(opt: &Options) -> Result<()> {
             row += &format!("\t{side}_{part}");
         }
     }
-    std::fs::write(name, row + "\n")
+    if let Err(error) = std::fs::write(name, row + "\n") {
+        // The files are worth more than the log.
+        let (name, why) = (Path::new(name).display(), bu_inet::reason(&error));
+        opt.note(format_args!("{name}: {why}\n"));
+    }
 }
 /// Add a line for a link that is not followed.
 fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Result<()> {
@@ -272,7 +276,11 @@ fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Re
         }
     }
     row.push(b'\n');
-    OpenOptions::new().append(true).open(name)?.write_all(&row)
+    // Without the file, its start told so.
+    match OpenOptions::new().append(true).open(name) {
+        Ok(mut file) => file.write_all(&row),
+        Err(_) => Ok(()),
+    }
 }
 
 /// A regular expression of --accept-regex or --reject-regex.

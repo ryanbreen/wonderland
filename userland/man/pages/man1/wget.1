@@ -36,7 +36,7 @@ For HTTP and HTTPS, answer a challenge with NTLM when the server offers it, then
 with Digest (MD5, SHA-256, or SHA-512-256), and otherwise with Basic. Nothing is
 sent before the server asks. Later requests to that server then
 include the login. Only the scheme, host, and port of the URL given by the
-user receive it. A redirect to another one, including HTTPS on the same host,
+user receive it, and HTTPS on the same host when a redirect from HTTP leads there. A redirect to another one
 continues without it, and a redirect or link that contains a login is refused.
 An FTP server that a redirect or a link names gets the login of ~/.netrc or an
 anonymous one, never that of the options. When
@@ -283,7 +283,11 @@ Give speeds in bits.
 .TP
 .BI "\-\-rejected\-log=" FILE
 Write a line of comma-separated values to FILE for each link that a recursive
-run leaves out, with the reason.
+run leaves out, with the reason. Without
+.B \-r
+or
+.B \-p
+there is no such file. When it cannot be written, a message says so, and the run goes on.
 .TP
 .B \-d, \-\-debug
 Also write what goes to an HTTP server and the header that comes back, the
@@ -374,7 +378,8 @@ challenge.
 .BI "\-\-header=" "NAME: VALUE"
 Send this field with each HTTP request, in place of an earlier or a usual one
 of that name. An empty argument forgets the earlier ones. Another server
-does not get a Host, Authorization, Proxy-Authorization, or Cookie field.
+does not get a Host, Authorization, Proxy-Authorization, or Cookie field, but the same host over HTTPS does when a
+redirect from HTTP leads there.
 .TP
 .BI "\-U, \-\-user\-agent=" NAME ", \-\-referer=" URL
 Set these fields. An empty NAME sends no User-Agent, and the usual one is Wget
@@ -389,7 +394,7 @@ Read each file to the end of its connection, for a server that sends a wrong
 length.
 .TP
 .B \-\-content\-on\-error
-Save what comes with an error status. The run still fails.
+Save what comes with an error status, with the time of now. The run still fails.
 .TP
 .B \-\-no\-cache
 Ask caches on the way for a new copy.
@@ -416,7 +421,10 @@ cookies are left out unless
 .B \-\-keep\-session\-cookies
 is given.
 .B \-\-no\-cookies
-turns cookies off.
+turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. Those come from
+/usr/share/publicsuffix/public_suffix_list.dat, which the package publicsuffix of Debian brings. Without that file, only a
+last label alone and the likes of co.uk and com.au count as shared, so a page of me.github.io can then set a cookie
+that you.github.io gets. GNU wget has a list of its own.
 .TP
 .BI "\-\-max\-redirect=" N
 Follow at most N redirects. The default is 20.
@@ -1030,8 +1038,8 @@ and one from an FTP server.
 Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309
 asks, and not the first, and # starts a comment anywhere. The rules say nothing about
 a query, and * stands for more only at the end of one. Cookies go by RFC 6265. So a server can set one for another
-path than that of the request, only HTTPS can set one that is for HTTPS only, and
-one that GNU wget calls a syntax error can count here.
+path than that of the request, only HTTPS or this machine can set one that is for HTTPS only,
+one that GNU wget calls a syntax error can count here, and the cookie of a shared domain itself goes back to that host alone.
 .PP
 An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave
 the login out. The record of a request still has all that was sent, and that of the

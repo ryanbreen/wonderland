@@ -418,6 +418,7 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
             };
         }
         // Replies that no HTTP server should send.
+        let many;
         let odd: &[u8] = match &request.target[..] {
             "/bare" => b"no header at all\n",
             "/short" => b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort",
@@ -433,6 +434,17 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n\
                   5\r\nchunk\r\n1\r\n\n\r\n0\r\nX-End: yes\r\n\r\n"
             }
+            "/coded/huge" => {
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nFFFFFFFFFFFFFFFF\r\nx"
+            }
+            "/coded/trailers" => {
+                let trailers = "A: b\r\n".repeat(5001);
+                many = format!(
+                    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n{trailers}\r\n"
+                );
+                many.as_bytes()
+            }
+            "/version-2" => b"HTTP/2.0  200\r\nContent-Length: 4\r\n\r\ntwo\n",
             "/coded/br" => {
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: br, chunked\r\n\r\n\
                   f\r\n\xa0\x00\x10compressed\n\x03\r\n0\r\n\r\n"

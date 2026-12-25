@@ -327,6 +327,7 @@ impl<'a> Job<'a> {
         }
         changed
     }
+    /// Let the same host over TLS have what the user gave for it.
     fn secure(&mut self, plain: &Url, url: &Url) {
         let known = self.accounts.iter().find(|own| own.auth.covers(plain));
         let next = self.accounts.iter().any(|own| own.auth.covers(url));
@@ -624,7 +625,14 @@ impl<'a> Job<'a> {
         } else {
             let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
             for line in lines.filter(|line| !line.is_empty()) {
-                let line = letters.text(line);
+                let mut line = letters.text(line);
+                if let Some(start) = start.as_ref().filter(|_| line.starts_with(b"//")) {
+                    // The rest is a whole address, which can have a login.
+                    let whole = show(start);
+                    line = [split(whole.as_bytes(), b':').0, b":", &line]
+                        .concat()
+                        .into();
+                }
                 let whole = start
                     .as_ref()
                     .and_then(|start| web::resolve(start, &line, opt).ok());
@@ -729,7 +737,7 @@ impl<'a> Job<'a> {
                 )),
             }
         }
-        spider::begin_log(opt)?;
+        spider::begin_log(opt);
         opt.open_hsts();
         let many = urls.len() != 1 || opt.walks();
         self.remembers = opt.walks() && !opt.checks() && !opt.delete;

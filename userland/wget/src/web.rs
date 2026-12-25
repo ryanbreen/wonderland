@@ -7,6 +7,7 @@ use line::{reason, send, Body, Reply, User};
 use links::Links;
 use ntlm::Handshake;
 use progress::{speed, Meter};
+use std::path::PathBuf;
 
 /// The schemes that this program speaks.
 const SCHEMES: [&str; 4] = ["http", "https", "ftp", "ftps"];
@@ -89,7 +90,8 @@ pub(super) fn resolve(base: &Url, reference: &[u8], opt: &Options) -> Result<Url
     let first = reference.split(|b| b"/?#".contains(b)).next();
     let first = first.unwrap_or_default();
     let (name, _) = split(first, b':');
-    let scheme = |b: &u8| b.is_ascii_alphanumeric() || b"+-.".contains(b);
+    // The original takes no name with a period for a scheme, so the one of a host is a path.
+    let scheme = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
     if first.contains(&b':') && (name.is_empty() || !name.iter().all(scheme)) {
         return base.resolve(&[b"./", reference].concat());
     }
@@ -498,9 +500,16 @@ struct Fetch<'j, 'w, 'a> {
 fn suffix(opt: &Options, want: &Want, url: &Url) -> &'static str {
     let listed = !opt.accept.is_empty() || !opt.reject.is_empty();
     let rejected = || listed && !spider::fits(opt, opt.file_name(url).as_bytes());
+    // A file of the user that has the name of the rules stays.
+    let mine = || {
+        let name = opt.prefix.clone().into_iter().chain(opt.folders(url));
+        name.chain([opt.file_name(url)])
+            .collect::<PathBuf>()
+            .exists()
+    };
     if opt.checks() && (want.walk || want.list) {
         ".tmp.tmp"
-    } else if opt.delete || opt.checks() && want.rules || !opt.checks() && rejected() {
+    } else if opt.delete || opt.checks() && want.rules && mine() || !opt.checks() && rejected() {
         ".tmp"
     } else {
         ""
@@ -827,7 +836,13 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.body = None;
             self.verb = b"GET".to_vec();
         }
-        self.url = self.job.bare(next);
+        let before = std::mem::replace(&mut self.url, self.job.bare(next));
+        if before.host == self.url.host {
+            if let (Scheme::Http, Scheme::Https) = (before.scheme, self.url.scheme) {
+                // Many a server sends its visitors to TLS, where what is for it is safer.
+                self.job.secure(&before, &self.url);
+            }
+        }
         if self.target.nested && self.job.remembers {
             // The page of a directory that is here already, as /p leads to /p/. In a
             // file of its own it would be there twice.
@@ -1209,7 +1224,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         if let Some(links) = &mut self.links {
             links.finish();
         }
-        self.target.stamp(self.job, time);
+        self.target.stamp(self.job, time.filter(|_| fine));
         if !fine {
             self.opt.brief(format_args!("{}:\n", show(&self.url)));
             self.error(status, &text);

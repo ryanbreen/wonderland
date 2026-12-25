@@ -44,8 +44,9 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
         talk.connection.settle(opts, this.deadline);
         let pass = match signer {
             Some(login) => {
-                let goes =
-                    |name: &[u8], _: &[u8]| request::goes(name, !this.away, this.info.proxied);
+                let goes = |name: &[u8], _: &[u8]| {
+                    request::goes(name, (!this.away, false), this.info.proxied)
+                };
                 let place = (url, &goes as &dyn Fn(&[u8], &[u8]) -> bool);
                 let login = (&login.user[..], &login.password[..]);
                 sign::pass(opts, place, login, b"OPTIONS", None, None, now())
@@ -178,7 +179,7 @@ fn header(this: &Try, count: u32, pass: Pass) -> Result<Vec<u8>> {
             b"session" => return Err((43, "Session ID cannot be set as a custom header.")),
             // The request has no body, so a length would only mislead.
             b"content-length" => continue,
-            _ if !request::goes(&name, this.trusted(), this.info.proxied) => continue,
+            _ if !request::goes(&name, (this.trusted(), false), this.info.proxied) => continue,
             _ => {}
         }
         let line = match &name[..] {

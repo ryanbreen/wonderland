@@ -27,5 +27,8 @@ bu-time = { path = "../crates/bu-time" }
 bu-uuid = { path = "../crates/bu-uuid" }
 bu-walk = { path = "../crates/bu-walk" }
 
+[dev-dependencies]
+bu-tls = { path = "../crates/bu-tls", features = ["fixture"] }
+
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true
