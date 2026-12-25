@@ -76,7 +76,6 @@ enum End {
     Signal(i32),
 }
 
-/// The text of an error, as the C library of the reference has it.
 impl Client {
     pub fn connected(&self) -> bool {
         self.link.is_some()
