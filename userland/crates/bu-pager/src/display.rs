@@ -1,7 +1,6 @@
 //! Terminal profiles from the navigate and start PTY captures. bu-screen
 //! owns signal handling and restores saved attributes when dropped.
 use super::{
-    input::Source,
     layout::{printable, Page},
     options::Options,
 };
@@ -109,7 +108,6 @@ pub(crate) struct Display {
     pub tty: Terminal,
     attrs: Termios,
     screen: Option<Screen<Output>>,
-    more: bool,
     /// -X, or -+X while less runs, counts from the next file.
     primary: bool,
     pub drawn: bool,
@@ -126,31 +124,24 @@ pub(crate) struct Display {
 
 impl Display {
     pub fn new(opt: &Options) -> io::Result<Self> {
-        let more = opt.more;
         let mut attrs = bu_sys::terminal_attributes(io::stdout().as_fd())?;
         let tty = Terminal::open_in(InputMode::Prompt)?;
-        // more(1) takes commands on the diagnostic terminal. If it has
-        // been redirected, leave the line discipline unchanged.
-        if !more || bu_sys::isatty(io::stderr().as_fd()) {
-            attrs.c_lflag &= !(screen::ICANON | screen::ECHO | screen::ECHONL);
-            attrs.c_cc[screen::VMIN] = 1;
-            attrs.c_cc[screen::VTIME] = 0;
-        }
-        if !more {
-            // Expand tabs and disable flow control, discard, and literal-next keys.
-            attrs.c_lflag &= !(screen::ECHOE | screen::ECHOK);
-            attrs.c_oflag |= screen::EXPAND_TABS;
-            for slot in [
-                screen::VSTART,
-                screen::VSTOP,
-                screen::VDISCARD,
-                screen::VLNEXT,
-                // ^Y is a command, and not a stop.
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                bu_sys::terminal::cc::VDSUSP,
-            ] {
-                attrs.c_cc[slot] = screen::DISABLED;
-            }
+        attrs.c_lflag &= !(screen::ICANON | screen::ECHO | screen::ECHONL);
+        attrs.c_cc[screen::VMIN] = 1;
+        attrs.c_cc[screen::VTIME] = 0;
+        // Expand tabs and disable flow control, discard, and literal-next keys.
+        attrs.c_lflag &= !(screen::ECHOE | screen::ECHOK);
+        attrs.c_oflag |= screen::EXPAND_TABS;
+        for slot in [
+            screen::VSTART,
+            screen::VSTOP,
+            screen::VDISCARD,
+            screen::VLNEXT,
+            // ^Y is a command, and not a stop.
+            #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+            bu_sys::terminal::cc::VDSUSP,
+        ] {
+            attrs.c_cc[slot] = screen::DISABLED;
         }
         let number = |name: &str| opt.env(name)?.to_str()?.trim().parse().ok();
         let display = Self {
@@ -159,7 +150,6 @@ impl Display {
             tty,
             attrs,
             screen: None,
-            more,
             primary: opt.primary,
             drawn: false,
             height: 0,
@@ -190,9 +180,6 @@ impl Display {
 
     /// The rows and columns of the screen.
     pub fn size(&self) -> (usize, usize) {
-        if self.more {
-            return self.tty.size();
-        }
         let window = window_size(io::stdout().as_fd()).unwrap_or_default();
         let [rows, cols, ..] = self.given;
         let size = |own: Option<isize>, window: u16, other: Option<isize>, usual: usize| {
@@ -284,9 +271,6 @@ impl Display {
     }
 
     pub fn bell(&mut self, opt: &Options, boundary: bool) -> io::Result<()> {
-        if opt.more {
-            return Ok(());
-        }
         if boundary {
             // A key that repeats at the end of the text rings once a second.
             let again = self
@@ -337,49 +321,9 @@ impl Display {
         self.say(text)
     }
 
-    pub fn show(
-        &mut self,
-        opt: &Options,
-        src: &Source,
-        page: &Page,
-        bottom: Bottom<'_>,
-    ) -> io::Result<()> {
+    pub fn show(&mut self, opt: &Options, page: &Page, bottom: Bottom<'_>) -> io::Result<()> {
         let (rows, cols) = self.size();
         self.open(opt)?;
-        if self.more {
-            let mut out = bu_sys::stdout();
-            if self.drawn {
-                out.write_all(b"\r\x1b[K")?;
-            }
-            // ECMA-48 ED, EL and CUP for more -p / -c.
-            if opt.clear {
-                out.write_all(b"\x1b[H\x1b[2J")?;
-            } else if opt.over {
-                out.write_all(b"\x1b[H")?;
-            }
-            for row in &page.rows {
-                out.write_all(row)?;
-                if opt.over && bu_screen::columns(row) < cols {
-                    out.write_all(b"\x1b[K")?;
-                }
-                out.write_all(b"\r\n")?;
-            }
-            if !(opt.quit && page.end && !page.pause) {
-                let mut label = b"--More--".to_vec();
-                if !src.pipe && src.len > 0 {
-                    let percent = page.next.byte as u128 * 100 / src.len as u128;
-                    write!(label, "({percent}%)")?;
-                }
-                if opt.hint {
-                    label.extend_from_slice(b"[Press space to continue, 'q' to quit.]");
-                }
-                out.write_all(b"\x1b[7m")?;
-                out.write_all(&label)?;
-                out.write_all(b"\x1b[m")?;
-            }
-            self.drawn = true;
-            return out.flush();
-        }
         let mut lines = page.rows.clone();
         if !page.short {
             lines.resize(rows.saturating_sub(1), opt.tilde())

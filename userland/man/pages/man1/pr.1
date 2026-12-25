@@ -26,6 +26,12 @@ Format the date using date(1) conversions.
 Allow N lines per page, including five lines at each margin.
 The default is 66. At ten lines or fewer both margins disappear.
 .TP
+.B \-d
+Leave an empty line after each line.
+.TP
+.B \-o N
+Start every line N columns to the right.
+.TP
 .B \-t
 Omit the margins and keep input form feeds.
 Use \-T to drop form feeds too.
@@ -38,18 +44,27 @@ Print only the pages from FIRST to LAST, or to the last page.
 .TP
 .B \-n[SEP[DIGITS]]
 Prefix lines with a decimal number. The defaults are a tab separator
-and a five-digit field. Use \-N N to start at N.
+and a five-digit field. Use \-N N to start at N, which can be negative.
 .TP
 .B \-COLUMNS
 Fill that many columns down each page. For example, \-3 uses three columns.
-Add \-a to fill rows across the page.
+Add \-a to fill rows across the page. Tabs of the input become spaces, unless a
+tab separates the columns. With \-b nothing changes, because the columns of a
+last page that is not full always have about the same height.
+.TP
+.B \-e[CHAR[N]]
+Turn each tab, or each CHAR, into spaces up to a stop every N columns. The usual
+stop is 8.
+.TP
+.B \-i[CHAR[N]]
+Write a tab, or CHAR, in place of blanks that reach a stop every N columns.
 .TP
 .B \-m
 Print files side by side, sharing one line number per row. Dashes given more
 than once take turns reading lines from standard input.
 .TP
-.B \-s[CHAR]
-Put CHAR, or a tab, between columns and let them take the room they need.
+.B \-s[STRING]
+Put STRING, or a tab, between columns and let them take the room they need.
 With \-w the columns keep their width.
 .TP
 .B \-S[STRING]
@@ -64,7 +79,8 @@ octal, such as \e303. With \-v control characters are in octal too.
 .TP
 .B \-w N
 Use width N for headings and multiple columns. The default is 72.
-Use \-W N to limit a single column too.
+Use \-W N to limit a single column too. A \-w after it takes that limit away, but
+not the width.
 .TP
 .B \-r
 Suppress messages for inputs that cannot be opened.
@@ -83,3 +99,6 @@ columns do not line up after such text.
 .PP
 With both \-J and \-n, a tab follows each number. The GNU program can write
 spaces there from the second column on.
+.PP
+With both \-m and \-n, a row has one number. The GNU program prints a second
+one in a row where the last line of a file has no newline.

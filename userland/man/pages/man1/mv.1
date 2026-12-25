@@ -11,6 +11,11 @@ copies data before removing the source.
 .B \-\-no\-copy
 Fail if the move cannot be done by renaming.
 .TP
+.B \-\-exchange
+Give SOURCE and DEST each other's names in one step, whatever kinds of file they are.
+Both must exist, on one file system that can do this. Use -T when DEST is a directory
+that is to change places itself.
+.TP
 .B \-i, \-n, \-f
 Prompt before overwriting, leave existing files alone or force
 replacement.
@@ -40,7 +45,6 @@ Report each operation as -v does, and add how the contents were copied. A
 move across filesystems copies with plain reads and writes, so that line always says no.
 A directory that moves is one operation, without that line.
 .SH LIMITS
-There is no --exchange.
 A move to another file system copies extended attributes and access control lists. On
 FreeBSD it does not copy the lists, and only the extended attributes of the user
 namespace go along. File flags, chflags(1), are not copied on any system.

@@ -236,6 +236,9 @@
     {"id": "preserve-context", "argv": ["--preserve=context", "out/x", "new"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "backup-for-a-directory", "argv": ["-rTb", "dir", "a"], "source": "gnu", "fixture": "conflicts", "tree": ["a", "a~"]},
     {"id": "backup-over-source-link", "argv": ["-RHT", "--backup=simple", "-S", ".bak", "app.bak", "app"], "source": "gnu", "fixture": "backups", "tree": ["app", "app.bak"]},
-    {"id": "backup-of-just-created", "argv": ["-rb", "a/x", "b/x", "dst"], "source": "gnu", "fixture": "backups", "tree": ["dst"]}
+    {"id": "backup-of-just-created", "argv": ["-rb", "a/x", "b/x", "dst"], "source": "gnu", "fixture": "backups", "tree": ["dst"]},
+    {"id": "keep-directory-symlink", "argv": ["-rvT", "--copy-contents", "--keep-directory-symlink", "tree/sub", "treelink"], "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["tree", "treelink"], "source": "gnu"},
+    {"id": "attributes-of-hard-links", "argv": ["-vL", "--preserve=links", "--attributes-only", "filelink", "tree/data", "out"], "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"], "source": "gnu"},
+    {"id": "update-onto-directory", "argv": ["-uT", "src/f", "out"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

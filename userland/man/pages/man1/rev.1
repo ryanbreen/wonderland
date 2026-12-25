@@ -7,7 +7,8 @@ rev \- reverse the characters of each input line
 Keep the lines in their original order and reverse each line
 independently. Multibyte characters stay together. Without files, read
 standard input. A dash is the name of a file. Input that is not UTF-8 ends the
-run.
+run. The locale makes no difference: in the C locale the original stops at the first
+character outside of ASCII.
 .SH OPTIONS
 .TP
 .B \-0, \-\-zero
