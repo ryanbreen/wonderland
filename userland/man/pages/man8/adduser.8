@@ -4,13 +4,15 @@ adduser \- Create a local user or group, or enroll an existing user
 .SH SYNOPSIS
 .B adduser [OPTIONS] NAME [GROUP]
 .SH DESCRIPTION
-Service accounts default to /nonexistent and /usr/sbin/nologin. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get the login shell /bin/bash (/bin/bsh on Breenix). Without a terminal on standard input, the password is read from there, twice, one line each.
+Service accounts default to /nonexistent and /usr/sbin/nologin. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get the login shell /bin/bash (/bin/bsh on Breenix). Without a terminal on standard input, the password is read from there, twice, one line each. After two that differ, or none, adduser asks whether to try again.
+.PP
+Without \-\-comment and \-\-gecos, adduser then asks an ordinary account's full name, room number, work phone, home phone, and other information, as chfn(1) does, and whether the answers are right. It asks again after an n, or when an answer cannot stand in the account files.
 .PP
 A name starts with a letter and has letters, digits, underscores, and hyphens, with a dollar sign at most at the end. The name of a service may also start with an underscore.
 .PP
-Nothing changes before there is a password. If none is given, there is no account, no home, and no mailbox, the count of failed logins stays, and adduser returns 61, which in the original's manual stands for an adduser that stopped and took back its changes. The original leaves an account without a password then, and returns 0.
+Nothing changes before all questions have their answers. If no password is given, there is no account, no home, and no mailbox, the count of failed logins stays, and adduser returns 61, which in the original's manual stands for an adduser that stopped and took back its changes. The original leaves an account without a password then, and returns 0.
 .PP
-adduser has no configuration file: /etc/adduser.conf is not read, no question is asked for the public profile, and no program runs afterwards.
+adduser has no configuration file: /etc/adduser.conf is not read, and no program runs afterwards.
 Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP

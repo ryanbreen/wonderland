@@ -58,6 +58,23 @@ fn next_line() -> Result<Secret> {
     }
 }
 
+/// The new password of an account that adduser makes. After one that failed, it
+/// asks whether to go on.
+pub(super) fn insisted() -> Result<Vec<u8>> {
+    loop {
+        let refused = match new_password(1, None, &mut answer) {
+            Ok(hash) => return Ok(hash),
+            Err(why) => why,
+        };
+        bu_sys::eprintln!("warn: wrong password given or password retyped incorrectly");
+        bu_sys::print!("Try again? [y/N] ");
+        io::stdout().flush().map_err(ioerr)?;
+        if !next_line().is_ok_and(|line| line.0.eq_ignore_ascii_case(b"y")) {
+            return Err(refused);
+        }
+    }
+}
+
 pub(super) fn verify(stored: &[u8], input: &Secret) -> Result<()> {
     let checked = bu_crypt::check(stored, &input.0);
     if checked.matches {

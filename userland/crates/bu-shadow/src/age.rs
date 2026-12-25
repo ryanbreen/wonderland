@@ -1,6 +1,9 @@
 use super::*;
 use bu_time::{Times, Timestamp, Zone};
-use std::{io, os::unix::process::CommandExt};
+use std::{
+    io,
+    os::unix::{ffi::OsStringExt, process::CommandExt},
+};
 
 fn instant(day: u32) -> Result<Timestamp> {
     Timestamp::new(i64::from(day) * 86400, 0).map_err(|_| "date out of range".into())
@@ -212,7 +215,61 @@ const FIELDS: [(&str, usize); 6] = [
     ("inactive", 6),
     ("expiredate", 7),
 ];
-pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
+/// Whether chage has to ask, because no option says what to do.
+pub fn asks(args: &Args) -> bool {
+    !args.has("list") && !FIELDS.iter().any(|(key, _)| args.has(key))
+}
+/// Ask for each field, and give the options for those that get another value.
+pub fn questions(root: &Path, args: &Args, user: &[u8]) -> Result<Vec<(&'static str, OsString)>> {
+    let db = commands::snapshot(root)?;
+    known(&db, args, user)?;
+    let row = index(&db.passwords, user).map(|i| db.passwords[i].clone());
+    let row = row.unwrap_or_else(|| empty(user));
+    let user = shown(user);
+    bu_sys::println!("Changing the aging information for {user}");
+    bu_sys::println!("Enter the new value, or press ENTER for the default\n");
+    let mut answers = vec![];
+    for (key, label) in [
+        ("mindays", "Minimum Password Age"),
+        ("maxdays", "Maximum Password Age"),
+        ("lastday", "Last Password Change (YYYY-MM-DD)"),
+        ("warndays", "Password Expiration Warning"),
+        ("inactive", "Password Inactive"),
+        ("expiredate", "Account Expiration Date (YYYY-MM-DD)"),
+    ] {
+        let day = matches!(key, "lastday" | "expiredate");
+        let field = FIELDS.iter().find(|(name, _)| *name == key).map(|(_, n)| &row[*n]);
+        let old = match field.and_then(|field| parse::id(field)) {
+            None => b"-1".to_vec(),
+            Some(n) if day => format_day(n, true, &Times::current())?,
+            Some(n) => n.to_string().into_bytes(),
+        };
+        let new = commands::profile::ask(label, &old)?;
+        if new == old {
+            continue;
+        }
+        let taken = !new.is_empty() && field_value(day, &new).is_ok();
+        if !taken {
+            return Err("error changing fields".into());
+        }
+        answers.push((key, OsString::from_vec(new)));
+    }
+    Ok(answers)
+}
+/// What a field gets from the value of an option.
+fn field_value(day: bool, value: &[u8]) -> Result<Vec<u8>> {
+    Ok(match value {
+        _ if day => edit::expiry(value)?,
+        b"-1" => Vec::new(),
+        _ => edit::typed("numeric argument", value)?.to_string().into_bytes(),
+    })
+}
+fn empty(user: &[u8]) -> Row {
+    let mut row = vec![vec![]; 9];
+    row[0] = user.to_vec();
+    row
+}
+fn known(db: &Db, args: &Args, user: &[u8]) -> Result<()> {
     if index(&db.users, user).is_none() {
         // The reference names the file it searched: with -P db, db//etc/passwd.
         let file = match args.get("prefix") {
@@ -221,11 +278,10 @@ pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
         };
         return Err(Kind::Missing.with(format!("user '{}' does not exist in {file}", shown(user))));
     }
-    let empty = |user: &[u8]| {
-        let mut row = vec![vec![]; 9];
-        row[0] = user.to_vec();
-        row
-    };
+    Ok(())
+}
+pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
+    known(db, args, user)?;
     if args.has("list") {
         excluded(args)?;
         let row = index(&db.passwords, user).map(|i| db.passwords[i].clone());
@@ -233,22 +289,10 @@ pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
     }
     let i = db.secret(user, empty)?;
     let row = &mut db.passwords[i];
-    let mut changed = false;
     for (key, n) in FIELDS {
         if let Some(v) = args.get(key) {
-            row[n] = if n == 2 || n == 7 {
-                edit::expiry(v)?
-            } else if v == b"-1" {
-                Vec::new()
-            } else {
-                edit::typed("numeric argument", v)?.to_string().into_bytes()
-            };
-            changed = true;
+            row[n] = field_value(n == 2 || n == 7, v)?;
         }
     }
-    if changed {
-        Ok(())
-    } else {
-        Err("specify an aging field or --list".into())
-    }
+    Ok(())
 }

@@ -194,7 +194,9 @@ fn deferred() -> Result<bu_sys::SignalSet> {
 fn execute(tool: &str, args: &Args) -> Result<()> {
     let (real, effective) = bu_sys::user_ids();
     // The answer must not tell the caller which files only root can see.
-    let elevated = real != effective || bu_sys::real_gid() != bu_sys::effective_gid();
+    // Root sees them all, also through Debian's set-group-ID chage.
+    let elevated = real != 0
+        && (real != effective || bu_sys::real_gid() != bu_sys::effective_gid());
     if elevated && (args.has("root") || args.has("prefix")) {
         return Err("root required".into());
     }
@@ -228,6 +230,18 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         login.as_bytes()
     };
     trusted(&root)?;
+    // No question waits for its answer under the locks.
+    let answers = match tool == "chage" && age::asks(args) {
+        true => age::questions(&root, args, target)?,
+        false => vec![],
+    };
+    let given = args.0.options.iter().map(|o| (o.name, o.value));
+    let answered = answers.iter().map(|(name, value)| (*name, Some(value.as_os_str())));
+    let options = given.chain(answered).map(|(name, value)| bu_opt::OptionValue { name, value });
+    let args = &Args(bu_opt::Parsed {
+        options: options.collect(),
+        operands: args.0.operands.clone(),
+    });
     // Defer termination through the commit, directory sync, lock release,
     // and audit. The kernel releases the POSIX lock even on abrupt exit.
     let previous = deferred()?;

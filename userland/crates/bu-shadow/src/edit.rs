@@ -263,6 +263,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     }
     let shared = a.has("non-unique");
     if tool == "groupadd" {
+        new_group(old).map_err(|_| Kind::Value.with(format!("'{}' is not a valid group name", shown(old))))?;
         if index(&db.groups, old).is_some() {
             return if a.has("force") {
                 Ok(())
@@ -271,7 +272,6 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
             };
         }
         let config = Defaults::load(root)?.keyed(a)?;
-        new_group(old).map_err(|_| Kind::Value.with(format!("'{}' is not a valid group name", shown(old))))?;
         let gid = match id {
             Some(id) if shared || free(&db.groups, id) => id,
             Some(id) if !a.has("force") => return Err(Kind::IdTaken.with(format!("GID '{id}' already exists"))),
@@ -282,9 +282,6 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     }
     let i = group_row(&db.groups, old)?;
     let gid = db.groups[i][2].clone();
-    if number(&gid)? == 0 {
-        return Err("protected group".into());
-    }
     if tool == "groupdel" {
         let primary = |r: &&Row| r[3] == gid && !a.has("force");
         if let Some(user) = db.users.iter().find(primary) {
@@ -293,8 +290,14 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
                 shown(&user[0])
             )));
         }
+        if number(&gid)? == 0 {
+            return Err("protected group".into());
+        }
         remove_group(db, i);
         return Ok(());
+    }
+    if number(&gid)? == 0 {
+        return Err("protected group".into());
     }
     group_fields(db, a, old)?;
     if let Some(new) = a.get("new-name").filter(|v| *v != old) {
@@ -938,6 +941,8 @@ impl Removal {
                 fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {}", bu_diag::file_error(&e)))
             }
             Some(Err(why)) => Err(why.clone()),
+            // Debian's deluser says nothing of it.
+            None if tool == "deluser" => Ok(()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
         };
         let (home, place) = &self.home;
@@ -1243,9 +1248,13 @@ fn rename_mailbox(root: &Path, old: &[u8], new: &[u8], uid: u32) {
     let Ok(m) = fs::symlink_metadata(&from) else {
         return;
     };
+    if m.uid() != uid {
+        let from = from.as_os_str().as_bytes();
+        return warning("usermod", &[b"warning: ", from, b" not owned by ", old]);
+    }
     let to = from.with_file_name(path(new));
     let known = fs::symlink_metadata(&to).is_ok();
-    if known || !m.is_file() || m.uid() != uid || fs::rename(&from, &to).is_err() {
+    if known || !m.is_file() || fs::rename(&from, &to).is_err() {
         warning("usermod", &[b"warning: the mailbox of ", old, b" was not renamed"]);
     }
 }

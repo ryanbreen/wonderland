@@ -90,6 +90,12 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
         }
         existing(&db.users, "user", user)?;
         existing(&db.groups, "group", name(group.as_bytes())?)?;
+        let group_row = index(&db.groups, group.as_bytes()).map(|i| &db.groups[i]);
+        if group_row.is_some_and(|row| members(&row[3]).any(|member| member == user)) {
+            let (user, group) = (shown(user), shown(group.as_bytes()));
+            bu_sys::eprintln!("warn: The user `{user}' is already a member of `{group}'.");
+            return Ok(edit::Files::default());
+        }
         let add = Args(bu_opt::Parsed {
             options: vec![option("add", Some(user))],
             operands: vec![],
@@ -255,8 +261,14 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
     })?;
     if !system && !a.has("disabled-password") && !a.has("disabled-login") {
         let n = lookup(&db.passwords, user)?;
-        let password = passwords::new_password(1, None, &mut passwords::answer);
-        db.passwords[n][1] = password.map_err(|why| Kind::Status(ABORTED).with(why))?;
+        let Ok(password) = passwords::insisted() else {
+            return fatal(ABORTED, format!("fatal: The user `{}' was not created.", shown(user)));
+        };
+        db.passwords[n][1] = password;
+    }
+    if !system && !a.has("comment") && !a.has("gecos") {
+        let n = lookup(&db.users, user)?;
+        db.users[n][4] = profile::agreed(user)?;
     }
     Ok(files)
 }

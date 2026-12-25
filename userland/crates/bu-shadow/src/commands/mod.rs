@@ -17,7 +17,7 @@ mod logins;
 pub(crate) mod passwords;
 pub(super) use locks::locked;
 mod porttime;
-mod profile;
+pub(super) mod profile;
 #[cfg(test)]
 mod tests;
 
@@ -63,7 +63,7 @@ fn target<'a>(db: &'a Db, a: &Args, uid: u32) -> Result<&'a [u8]> {
     Ok(&user[0])
 }
 
-fn snapshot(root: &Path) -> Result<Db> {
+pub(super) fn snapshot(root: &Path) -> Result<Db> {
     let _lock = ac::Lock::acquire_prefix(root)?;
     let db = Db::load(root)?;
     Ok(db)

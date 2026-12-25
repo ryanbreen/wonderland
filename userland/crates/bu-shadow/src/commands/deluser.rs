@@ -262,16 +262,18 @@ fn find(rows: &Table, a: &Args, kind: &str, name: &[u8]) -> Done<Option<usize>> 
             }
             return Ok(None);
         }
+        let word = if kind == "group" { "warn" } else { "fatal" };
         return fatal(
             MISSING,
-            format!("fatal: The {kind} {} does not exist.", quoted(name)),
+            format!("{word}: The {kind} {} does not exist.", quoted(name)),
         );
     };
     if a.has("system") && !SYSTEM.contains(&number(&rows[i][2])?) {
+        let word = if kind == "group" { "fatal" } else { "warn" };
         return fatal(
             WRONG_KIND,
             format!(
-                "warn: The {kind} {} is not a system {kind}. Exiting.",
+                "{word}: The {kind} {} is not a system {kind}. Exiting.",
                 quoted(name)
             ),
         );
@@ -359,21 +361,26 @@ fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {
             return refuse(CONFLICT, format!("--{option} takes one name"));
         }
     }
-    let absent = |kind, name| refuse(MISSING, format!("{kind} '{}' does not exist", shown(name)));
+    let absent = |kind, name| {
+        fatal(MISSING, format!("fatal: The {kind} {} does not exist.", quoted(name)))
+    };
     let Some(u) = index(&db.users, user) else {
         return absent("user", user);
     };
     let Some(g) = index(&db.groups, group) else {
         return absent("group", group);
     };
-    let of = format!("'{}' of user '{}'", shown(group), shown(user));
     if db.users[u][3] == db.groups[g][2] {
-        return refuse(PRIMARY, format!("cannot leave the primary group {of}"));
+        return fatal(
+            PRIMARY,
+            "fatal: You may not remove the user from their primary group.",
+        );
     }
     if !members(&db.groups[g][3]).any(|m| m == user) {
-        return refuse(
+        let (user, group) = (quoted(user), quoted(group));
+        return fatal(
             NOT_A_MEMBER,
-            format!("user '{}' is not in group '{}'", shown(user), shown(group)),
+            format!("fatal: The user {user} is not a member of group {group}."),
         );
     }
     let delete = Args(bu_opt::Parsed {

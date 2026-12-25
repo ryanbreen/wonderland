@@ -10,6 +10,8 @@ A DATE is a number of days since 1970, a date such as 2031-01-31, 31 Jan 2031, o
 It is a day of UTC, and a time in it does not count. A number after the name of a month and a day is a year here, where the original program takes the 2031 of
 .B Jan 1 2031
 for the time 20:31 of this year. A day that no calendar has, such as 2031-02-30, is refused. An empty DATE, and \-1, clear the field. An interval of \-1 is none.
+.PP
+Without an option that shows or sets something, chage asks for each field and shows its value, which an empty line keeps. An answer that is not valid ends the questions, and nothing changes.
 .TP
 .B \-l, \-\-list
 Show the current dates and intervals.

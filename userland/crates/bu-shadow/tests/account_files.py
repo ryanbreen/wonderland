@@ -427,7 +427,8 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             elif name == "letters":
                 put(name, b"mail", owner=(owner, 0))
             stays = tool == "userdel" and name == "letters" and owner == 0
-            says = b"not owned by linked" if stays else b"mail spool" if name == "nothing" else b""
+            absent = tool == "userdel" and name == "nothing"
+            says = b"not owned by linked" if stays else b"mail spool" if absent else b""
             run(tool, option, "linked", status=12 if stays else 0, says=says)
             assert os.path.lexists(box) == (stays or name == "nothing"), (tool, owner, name)
             assert gone(b"linked") and not (root / "home/linked").exists()
@@ -483,11 +484,17 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     # original's manual has for that.
     failures.write_bytes(b"\1" * 32 * 1300)
     before = {name: (root / "etc" / name).read_bytes() for name in ("passwd", "shadow", "group", "gshadow", "subuid")}
-    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=61, says=b"password unchanged")
+    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=61, says=b"was not created")
     assert not (root / "var/mail/y").exists() and not (root / "srv/people/y").exists()
     assert failures.read_bytes().count(0) == 0
     assert before == {name: (root / "etc" / name).read_bytes() for name in before}
     run("adduser", "--uid", "1200", "--home", "/srv/people/y", "--disabled-password", "y")
     assert ids(root / "var/mail/y") == (1200, 8) and ids(root / "srv/people/y")[0] == 1200
     assert failures.read_bytes().count(0) == 32
+    # An answer that the files cannot hold brings the questions again, and so does an n.
+    lines = [b"Z:Z", b"", b"", b"", b"", b"Z", b"1", b"", b"", b"", b"n", b"Zed", b"", b"", b"", b"x", b"y"]
+    asked = subprocess.run([bins / "adduser", "-R", root, "--disabled-password", "zed"], check=True, capture_output=True,
+                           input=b"".join(line + b"\n" for line in lines))
+    assert asked.stdout.count(b"Full Name [") == 3 and b"invalid name: 'Z:Z'" in asked.stderr, asked
+    assert b":Zed,1,,,x:/home/zed:" in (root / "etc/passwd").read_bytes()
 print("ok")

@@ -94,6 +94,8 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             ):
                 result, seen = ask("chage", *args)
                 assert result == status and said in seen, (tool, args, seen)
+        # Root can name another tree through the set-group-ID program too.
+        subprocess.run([f"{temp}/chage", "-R", "/", "-l", "asked"], check=True, stdout=subprocess.DEVNULL)
         for change, status in ((["-M", "99999"], 0), (["-d", "0"], 1), (["-d", "1", "-M", "9", "-I", "9"], 2), (["-E", "1"], 3)):
             subprocess.run([bins / "chage", *change, "asked"], check=True)
             assert ask("expiry", "-c")[0] == status, change
