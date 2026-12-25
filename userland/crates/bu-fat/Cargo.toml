@@ -11,6 +11,7 @@ bu-opt = { path = "../bu-opt" }
 bu-sys = { path = "../bu-sys" }
 bu-locale = { path = "../bu-locale" }
 bu-probe = { path = "../bu-probe" }
+bu-screen = { path = "../bu-screen" }
 bu-time = { path = "../bu-time" }
 
 

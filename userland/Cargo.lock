@@ -1128,6 +1128,7 @@ dependencies = [
  "bu-locale",
  "bu-opt",
  "bu-probe",
+ "bu-screen",
  "bu-sys",
  "bu-time",
 ]

@@ -1,0 +1,236 @@
+//! The label, which the boot sector and an entry of the root directory both have.
+use super::{short::END, tree::LABEL_BIT, Check};
+use crate::{
+    names::{self, CodePage, LABEL, NO_NAME},
+    stamp::Stamp,
+};
+use std::{ffi::OsStr, io::Result, os::unix::ffi::OsStrExt};
+
+fn show(label: &[u8; LABEL], page: &CodePage) -> String {
+    let end = label.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
+    page.decode(&label[..end])
+}
+fn is_valid(label: &[u8; LABEL]) -> bool {
+    *label != [b' '; LABEL] && names::validate(label).is_ok()
+}
+
+impl Check<'_> {
+    pub fn labels(&mut self) -> Result<()> {
+        // Older systems have no label in the boot sector.
+        let has_boot = self.volume.has_label();
+        let at = self.volume.extension() + 7;
+        let page = self.set.page;
+        let mut boot: [u8; LABEL] = std::array::from_fn(|i| self.volume.boot[at + i]);
+        // The label is in front of the end of the directory, even where files are not.
+        let slots = self.slots(0)?;
+        let end = slots.iter().position(|s| s.raw[0] == END);
+        let is_in_front = |pos: u64| {
+            slots[..end.unwrap_or(slots.len())]
+                .iter()
+                .any(|s| s.pos == pos)
+        };
+        let node = self
+            .nodes
+            .iter()
+            .skip(1)
+            .position(|n| {
+                n.parent == 0 && n.is_label() && !n.is_dir() && !n.is_gone && is_in_front(n.pos)
+            })
+            .map(|i| i as u32 + 1);
+        let mut root = node.map(|id| names::from_entry(self.nodes[id as usize].name));
+        let place = "stored in root directory";
+        if let (Some(id), Some(label)) = (node, root) {
+            let shown = show(&label, &page);
+            if !is_valid(&label) {
+                self.ask
+                    .say(&format!("Volume label '{shown}' {place} is not valid."))?;
+                let choices = ["Remove invalid label", "Set new label"];
+                if self.ask.ask(("  Auto-removing label.", 1), &choices)? == 1 {
+                    self.delete(id)?;
+                    self.set_boot_label(NO_NAME, has_boot)?;
+                    // The next one may be the label then.
+                    return self.labels();
+                } else {
+                    let new = self.new_label()?;
+                    self.rename_label(id, new)?;
+                    root = Some(new);
+                    boot = self.set_boot_label(new, has_boot)?;
+                }
+            } else if self.set.uppercase && label.iter().any(u8::is_ascii_lowercase) {
+                self.ask.say(&format!(
+                    "Volume label '{shown}' {place} contains lowercase characters."
+                ))?;
+                if let Some(new) = self.raise(&label)? {
+                    self.rename_label(id, new)?;
+                    root = Some(new);
+                    if boot == label {
+                        boot = self.set_boot_label(new, has_boot)?;
+                    }
+                }
+            }
+        }
+        if !has_boot {
+            return Ok(());
+        }
+        // One that is not valid still says that the two differ.
+        if root.is_none() {
+            boot = self.check_boot_label(boot)?;
+        }
+        self.join_labels(node, root, boot)
+    }
+    /// Ask what a label of the boot sector becomes that no volume may have.
+    fn check_boot_label(&mut self, boot: [u8; LABEL]) -> Result<[u8; LABEL]> {
+        let place = "stored in boot sector";
+        let shown = show(&boot, &self.set.page);
+        if boot != NO_NAME && !is_valid(&boot) {
+            self.ask
+                .say(&format!("Label '{shown}' {place} is not valid."))?;
+            let choices = ["Remove invalid label from boot sector", "Enter new label"];
+            let answer = self
+                .ask
+                .ask(("  Auto-removing label from boot sector.", 1), &choices)?;
+            let new = if answer == 1 {
+                NO_NAME
+            } else {
+                self.new_label()?
+            };
+            return self.set_boot_label(new, true);
+        }
+        if boot != NO_NAME && self.set.uppercase && boot.iter().any(u8::is_ascii_lowercase) {
+            self.ask.say(&format!(
+                "Label '{shown}' {place} contains lowercase characters."
+            ))?;
+            if let Some(new) = self.raise(&boot)? {
+                return self.set_boot_label(new, true);
+            }
+        }
+        Ok(boot)
+    }
+
+    /// Make the two labels one.
+    fn join_labels(
+        &mut self,
+        node: Option<u32>,
+        root: Option<[u8; LABEL]>,
+        boot: [u8; LABEL],
+    ) -> Result<()> {
+        let page = self.set.page;
+        let b = show(&boot, &page);
+        let copy_down = "Copy volume label from root directory to boot sector";
+        let copy_up = "Copy label from boot sector to root directory";
+        let auto = "  Auto-copying volume label from root directory to boot sector.";
+        match (node, root) {
+            (Some(id), Some(label)) if boot == NO_NAME && label != NO_NAME => {
+                self.ask.say(&format!(
+                    "There is no label in boot sector, but there is volume label '{}' stored in \
+                     root directory",
+                    show(&label, &page)
+                ))?;
+                let choices = [copy_down, "Remove volume label from root directory"];
+                if self.ask.ask((auto, 1), &choices)? == 1 {
+                    self.set_boot_label(label, true)?;
+                } else {
+                    self.delete(id)?;
+                }
+            }
+            (Some(id), Some(label)) if label != boot => {
+                self.ask.say(&format!(
+                    "Volume label '{}' stored in root directory and label '{b}' stored in boot \
+                     sector and different.",
+                    show(&label, &page)
+                ))?;
+                if self.ask.ask((auto, 1), &[copy_down, copy_up])? == 1 {
+                    self.set_boot_label(label, true)?;
+                } else if is_valid(&boot) {
+                    self.rename_label(id, boot)?;
+                } else {
+                    let boot = self.check_boot_label(boot)?;
+                    return self.join_labels(node, root, boot);
+                }
+            }
+            (_, None) if boot != NO_NAME => {
+                self.ask.say(&format!(
+                    "Label in boot sector is '{b}', but there is no volume label in root \
+                     directory."
+                ))?;
+                let choices = ["Remove label from boot sector", copy_up];
+                let auto = "  Auto-removing label from boot sector.";
+                if self.ask.ask((auto, 1), &choices)? == 1 {
+                    self.set_boot_label(NO_NAME, true)?;
+                } else {
+                    self.add_label(boot)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn set_boot_label(&mut self, label: [u8; LABEL], has_boot: bool) -> Result<[u8; LABEL]> {
+        let at = self.volume.extension() + 7;
+        if has_boot && self.volume.boot[at..at + LABEL] != label {
+            self.set_boot(at, &label)?;
+        }
+        Ok(label)
+    }
+    /// A label with uppercase letters, unless the user keeps the old one.
+    fn raise(&mut self, label: &[u8; LABEL]) -> Result<Option<[u8; LABEL]>> {
+        let auto = "  Auto-changing lowercase characters to uppercase";
+        let choices = ["Set new label", "Change lowercase characters to uppercase"];
+        if self.ask.is_interactive {
+            return Ok(Some(if self.ask.menu(&choices)? == 1 {
+                self.new_label()?
+            } else {
+                label.map(|b| b.to_ascii_uppercase())
+            }));
+        }
+        self.ask.say(auto)?;
+        Ok(Some(label.map(|b| b.to_ascii_uppercase())))
+    }
+    fn new_label(&mut self) -> Result<[u8; LABEL]> {
+        loop {
+            let line = self.ask.line("New label: ")?;
+            let label = names::encode(&self.set.page, OsStr::from_bytes(&line));
+            let is_low =
+                |l: &[u8; LABEL]| self.set.uppercase && l.iter().any(u8::is_ascii_lowercase);
+            match label {
+                Ok(label) if is_valid(&label) && !is_low(&label) => return Ok(label),
+                _ => self.ask.say("New label is invalid")?,
+            }
+        }
+    }
+    fn rename_label(&mut self, id: u32, label: [u8; LABEL]) -> Result<()> {
+        self.nodes[id as usize].name = names::to_entry(label);
+        self.save(id)?;
+        let new = entry(label).map_err(|line| crate::volume::fail(1, line))?;
+        self.volume
+            .write(self.nodes[id as usize].pos + 22, &new[22..26])
+    }
+    fn add_label(&mut self, label: [u8; LABEL]) -> Result<()> {
+        let mut slots = self.slots(0)?;
+        let Some(at) = self.free_slots(0, &mut slots, 1, 0)? else {
+            return self.ask.say("Root directory is full.");
+        };
+        let raw = entry(label).map_err(|line| crate::volume::fail(1, line))?;
+        self.files += 1;
+        self.put_slot(&mut slots[at], raw)
+    }
+}
+
+/// A new entry for a label.
+pub fn entry(label: [u8; LABEL]) -> std::result::Result<[u8; 32], String> {
+    let now = Stamp::now()?;
+    let mut raw = [0; 32];
+    raw[..LABEL].copy_from_slice(&names::to_entry(label));
+    raw[LABEL] = LABEL_BIT;
+    for (at, value) in [
+        (14, now.time),
+        (16, now.date),
+        (18, now.date),
+        (22, now.time),
+        (24, now.date),
+    ] {
+        crate::put(&mut raw, at, value.into());
+    }
+    Ok(raw)
+}
