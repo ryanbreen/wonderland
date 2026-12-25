@@ -220,12 +220,18 @@ class Extraction(unittest.TestCase):
         if root:
             self.assertEqual(restored([], []), modes)
             self.assertEqual(self.owner, 1)
-            self.assertEqual(restored([], ["--no-same-owner"]), modes)
-        else:
-            # Nobody but root can give a file away.
-            plain = {"program": 0o755, "group": 0o755, "both": 0o711, "shared": 0o1777}
-            foreign = ["--owner=0", "--group=0"]
+        # Nobody but root can give a file away. GNU tar 1.35 leaves the bits to the wrong owner.
+        plain = {"program": 0o755, "group": 0o755, "both": 0o711, "shared": 0o3777}
+        foreign = [] if root else ["--owner=1", "--group=1"]
+        self.assertEqual(restored(foreign, ["-p", "--no-same-owner"]), plain)
+        self.assertEqual(self.owner, os.geteuid())
+        if not root:
+            self.assertEqual(restored(foreign, ["-p"]), plain)
+            plain["shared"] = 0o1777
             self.assertEqual(restored(foreign, ["-p", "--same-owner"], status=2), plain)
+            # The group alone can be the right one.
+            mine = ["--owner=1", "--group=+%d" % self.root.stat().st_gid]
+            self.assertEqual(restored(mine, ["-p"])["both"], 0o2711)
 
 
 if __name__ == "__main__":

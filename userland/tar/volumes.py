@@ -102,6 +102,32 @@ class Volumes(unittest.TestCase):
         p = self.tar("-tM", "-fa", "-F", "cp a c; cp b a; cp c b", status=2)
         self.assertEqual(p.stdout, b"aember\nbember\naember\n")
 
+    def parts(self):
+        self.tar("-cM", "-b1", "-L10", "-fa", "-fb", "-fc", "-fd", "member")
+        return [name for name in "abcd" if (self.root / name).exists()]
+
+    def test_volumes_through_one_pipe(self):
+        parts = self.parts()
+        os.mkfifo(self.root / "p")
+        # The writer has the descriptor of the name too, so tar gets a name and not its end.
+        for volumes in (parts[1:], ["member", parts[3], *parts[1:]]):
+            # Two wrong volumes are not one volume twice.
+            with self.subTest(volumes=volumes):
+                (self.root / "list").write_text("".join(name + "\n" for name in volumes))
+                hook = ("read name <list; tail -n +2 list >rest; mv rest list; "
+                        "cat $name >p 2>/dev/null & echo p >&$TAR_FD")
+                with subprocess.Popen(["sh", "-c", "cat a >p"], cwd=self.root):
+                    p = self.tar("-xMO", "-b1", "-fp", "-F", hook)
+                self.assertEqual(p.stdout, self.data)
+
+    @unittest.skipUnless(os.path.exists("/proc/self/fd"), "needs /proc")
+    def test_volume_is_closed_before_the_script(self):
+        # So the script can unmount the disk that it was on.
+        parts = self.parts()
+        script = ("ls -l /proc/$PPID/fd | grep -q '/[a-d]$' && exit 1; "
+                  "set -- %s; shift $((TAR_VOLUME - 2)); echo $1 >&$TAR_FD" % " ".join(parts[1:]))
+        self.assertEqual(self.tar("-xMO", "-b1", "-fa", "-F", script).stdout, self.data)
+
     def test_archive_in_a_pipe_that_stays_open(self):
         (self.root / "empty").write_bytes(b"")
         self.tar("-cM", "-b1", "-L100", "-fa", "empty")

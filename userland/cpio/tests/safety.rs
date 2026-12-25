@@ -312,5 +312,14 @@ fn set_id_bits_come_back() {
     assert!(cpio(&into, &["-i"], &made.stdout).status.success());
     let mode = fs::metadata(into.join("program")).unwrap().mode();
     assert_eq!(mode & 0o7777, 0o4755);
+    // GNU cpio leaves the bits to whoever gets the file instead of its owner.
+    let owner = fs::metadata(&program).unwrap().uid();
+    let head = made.stdout.windows(6).position(|w| w == b"070701").unwrap();
+    let mut foreign = made.stdout.clone();
+    foreign[head + 22..head + 30].copy_from_slice(format!("{:08X}", owner + 1).as_bytes());
+    let out = cpio(&into, &["-iu", "--no-preserve-owner"], &foreign);
+    assert!(out.status.success(), "{out:?}");
+    let mode = fs::metadata(into.join("program")).unwrap().mode();
+    assert_eq!(mode & 0o7777, 0o755);
     fs::remove_dir_all(&dir).unwrap();
 }

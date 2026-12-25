@@ -183,7 +183,10 @@ pub fn clean(name: &[u8], strip: usize, absolute: bool) -> Result<Vec<u8>> {
 }
 struct Attr {
     mode: u32,
+    /// The owner and the group to set.
     owner: Option<(u32, u32)>,
+    /// Those in the archive, for which the set-ID bits are.
+    recorded: (u32, u32),
     time: Option<(i64, i64)>,
     /// Access control lists to set after the mode, with --acls.
     acls: Option<tar::acls::Labels>,
@@ -239,11 +242,21 @@ impl Attr {
         let mut mode = self.mode;
         if let Some((uid, gid)) = self.owner {
             let result = fchown(file, Some(uid), Some(gid));
-            if result.is_err() {
-                // The set-ID bits are for the owner that the file did not get.
-                mode &= !0o6000;
-            }
             trouble.check(|| owner_action(uid, gid), result);
+        }
+        if mode & 0o6000 != 0 {
+            // Each of these bits is for the owner or the group in the archive. The file can have
+            // others, because these could not be set or were not to be.
+            let now = file.metadata().map(|m| (m.is_dir(), m.uid(), m.gid()));
+            mode &= match now {
+                // Nobody asked for the owner of this directory, which is no program.
+                Ok((true, ..)) if self.owner.is_none() => !0,
+                Ok((_, uid, gid)) => {
+                    let differs = |now, then, bit| if now == then { 0 } else { bit };
+                    !(differs(uid, self.recorded.0, 0o4000) | differs(gid, self.recorded.1, 0o2000))
+                }
+                Err(_) => !0o6000,
+            };
         }
         // Each program sets these two in its own order.
         for step in [member.tar, !member.tar] {
@@ -847,7 +860,8 @@ impl Root {
         self.apart(e, &parent, &leaf)?;
         let mode = self.mode(o, e);
         let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
-        let owner = if o.tar && restore_owner && !o.numeric {
+        let used = restore_owner || mode & 0o6000 != 0;
+        let owner = if o.tar && used && !o.numeric {
             (
                 self.users.resolve(Table::Users, e.owners()[0], e.uid),
                 self.groups.resolve(Table::Groups, e.owners()[1], e.gid),
@@ -860,6 +874,7 @@ impl Root {
         let mut attr = Attr {
             mode,
             owner: restore_owner.then_some(owner),
+            recorded: owner,
             time: (o.tar && !o.extraction.touch || o.times).then_some(e.mtime),
             acls: o.labels.acls.then(|| e.labels.clone()),
         };

@@ -839,25 +839,35 @@ fn open(o: &Options, name: &[u8]) -> Result<(Source, Look)> {
 
 impl Reader<'_> {
     fn next(&mut self) -> Result<()> {
-        let last = std::mem::replace(&mut self.source, Source::none());
+        // The volume is closed before the script or the user puts another in its place.
+        let last = std::mem::replace(&mut self.source, Source::none()).sum;
         self.media.change()?;
         // A script could go on to copy the same volumes into place for ever.
-        if last.sum.is_some_and(|sum| !self.read.insert(sum)) {
+        if last.is_some_and(|sum| !self.read.insert(sum)) {
             return Err(bad(EXITING));
         }
         loop {
             let (err, unopened) = match open(self.media.o, &self.media.name) {
                 Err(err) => (err, true),
                 Ok((source, look)) => {
-                    // A script could give the volume that was just read for ever.
-                    if self.media.o.volume.command.is_some() && look == self.media.before {
+                    // A script could give the volume that was just read for ever. One that has
+                    // not been looked at, in a pipe, is known by its data once it has been read.
+                    let known = !look.start.is_empty();
+                    if known && look == self.media.before {
                         return Err(bad(EXITING));
                     }
                     self.source = source;
                     self.media.look = look;
                     match self.enter() {
                         Ok(()) => return Ok(()),
-                        Err(err) => (err, false),
+                        Err(err) => {
+                            // Two volumes that are refused can come through one pipe.
+                            let read = self.source.sum.filter(|_| self.media.look.start.is_empty());
+                            if let Some((len, sum)) = read {
+                                self.media.look.start = [len, sum].map(u64::to_ne_bytes).concat();
+                            }
+                            (err, false)
+                        }
                     }
                 }
             };
