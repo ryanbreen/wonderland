@@ -485,6 +485,9 @@ impl Zip {
         while let Some(rest) = bare.strip_prefix(b"./").or(bare.strip_prefix(b"/")) {
             bare = rest;
         }
+        while let Some(rest) = bare.strip_suffix(b"/").or(bare.strip_suffix(b"/.")) {
+            bare = rest;
+        }
         self.unread.push(bare.to_vec());
         Ok(())
     }
@@ -572,8 +575,11 @@ impl Zip {
             .collect();
         for name in &names {
             let p = path(name.strip_suffix(b"/").unwrap_or(name));
-            if let Ok(meta) = self.metadata(p) {
-                self.visit(p, meta, &[], false)?;
+            match self.metadata(p) {
+                Ok(meta) => self.visit(p, meta, &[], false)?,
+                // The entry matches a name that was given, and its file is not gone.
+                Err(e) if pattern.is_some() && !self.absent_name(&e) => self.blocked(&e, name)?,
+                Err(_) => {}
             }
         }
         Ok(!names.is_empty())

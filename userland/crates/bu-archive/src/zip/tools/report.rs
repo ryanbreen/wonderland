@@ -268,6 +268,8 @@ pub(super) struct Progress {
     pub added: (u64, u64),
     /// Bytes in the new archive, before and after compression.
     total: (u64, u64),
+    /// -MM: a file that cannot be read ends the work.
+    pub strict: bool,
     unreadable: Tally,
     /// Files left out whose older entries stay.
     copied: u64,
@@ -308,6 +310,7 @@ impl Progress {
             left,
             added: (0, 0),
             total: (0, 0),
+            strict: o.has("MM"),
             unreadable: Tally::default(),
             copied: 0,
             ask_entries: o.has("c"),

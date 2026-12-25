@@ -417,11 +417,21 @@ impl<W: Write> Writer<'_, W> {
             if kind == DIR && !e.name.ends_with(b"/") {
                 e.name.push(b'/')
             }
+            if let Some(old) = self.links.get(&id).filter(|_| track_link) {
+                // The target loses what the name of its member has lost.
+                let cut = if self.o.cpio.relative {
+                    self.o.unrooted(&old.first, false)?
+                } else {
+                    0
+                };
+                e.link = old.first[cut..].to_vec();
+            }
             // A name too long for a link gets the data once more.
-            let first = self.links.get(&id).filter(|_| track_link);
-            if let Some(old) = first.filter(|old| old.first.len() <= 100) {
+            if e.link.len() > 100 {
+                e.link.clear();
+            }
+            if !e.link.is_empty() {
                 e.hard = true;
-                e.link = old.first.clone();
                 (e.size, e.stored) = (0, 0);
             }
         } else {
@@ -646,6 +656,7 @@ pub(super) fn run(
         .map(File::metadata)
         .transpose()?
         .map(|m| (m.dev(), m.ino()));
+    let mut left_out = None;
     let produce = |sink: &mut dyn Write| {
         archive(
             o,
@@ -654,7 +665,7 @@ pub(super) fn run(
             o.cpio.resume.map_or(0, |(end, _)| end),
             &tar::edit::Times::default(),
             backup.as_mut(),
-            rejected,
+            &mut left_out,
         )
     };
     if o.tar && o.verify {
@@ -672,6 +683,11 @@ pub(super) fn run(
         filter::write(o, file, produce)?;
     }
     o.selection.check_position()?;
+    // The snapshot would count a file that is not in the archive.
+    if let Some(err) = left_out {
+        rejected.get_or_insert(err);
+        return Ok(());
+    }
     backup.map_or(Ok(()), |b| b.commit(o))
 }
 

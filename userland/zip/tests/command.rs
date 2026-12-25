@@ -582,6 +582,36 @@ fn synchronizing_keeps_the_entries_of_a_folder_that_cannot_be_read() {
 }
 
 #[test]
+fn synchronizing_keeps_the_entries_of_names_that_cannot_be_reached() {
+    let Some(dir) = blocked("reach") else { return };
+    let old = dir.read("old.zip");
+    dir.write("new", b"new\n");
+    for names in [
+        &["p/shut/kept"][..],
+        &["p/shut/*"],
+        &["-r", "p/shut/"],
+        &["-r", "p/shut//"],
+        &["-r", "p/shut/."],
+    ] {
+        dir.write("old.zip", &old);
+        let out = dir.zip(&[&["-FS0", "old.zip", "new"], names].concat());
+        assert_eq!(out.status.code(), Some(18), "{names:?}");
+        assert!(text(&out.stderr).contains("p/shut"), "{names:?}");
+        let archive = dir.read("old.zip");
+        assert!(
+            holds(&archive, b"kept\n") && holds(&archive, b"new\n"),
+            "{names:?}"
+        );
+        assert!(!holds(&archive, b"last\n"), "{names:?}");
+    }
+    dir.write("old.zip", &old);
+    let out = dir.zip(&["-FS0", "-MM", "old.zip", "new", "p/shut/kept"]);
+    mode(&dir, "p/shut", 0o755);
+    assert_eq!(out.status.code(), Some(18));
+    assert_eq!(dir.read("old.zip"), old);
+}
+
+#[test]
 fn what_a_quiet_archive_lacks_is_named_on_standard_error() {
     let dir = Scratch::new("lacks");
     dir.write("a", b"text\n");
@@ -596,6 +626,10 @@ fn what_a_quiet_archive_lacks_is_named_on_standard_error() {
     );
     assert!(said.contains("zip warning: s: "), "{said}");
     assert!(holds(&dir.read("a.zip"), b"text\n"));
+    // With -MM there is no archive that lacks something.
+    let out = dir.zip(&["-MM", "b.zip", "a", "s"]);
+    assert_eq!(out.status.code(), Some(18));
+    assert_eq!(dir.names(), ["a", "a.zip", "s"]);
 }
 
 #[test]

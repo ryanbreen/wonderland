@@ -230,6 +230,12 @@ to link to gets the data once more, where GNU cpio cuts the path.
 Copy-in reads the archives of tar(1), with long names, the pax format, and sparse files.
 GNU cpio cuts long names, and takes the headers that hold them for files. A hard link
 whose file is missing is reported, and the status is 2 where GNU cpio has 0.
+In a later volume of a tar backup, the rest of a file from the volume before is reported
+and left out, with status 2, and a volume label makes no file. GNU cpio replaces a file
+that has the name with that rest, or empties it.
+.PP
+In the tar formats, \-\-no\-absolute\-filenames also shortens the names that hard links lead
+to, so that they are those of members. GNU cpio leaves them whole.
 .PP
 An owner above 65535 does not fit the bin format, nor one above 262143 the odc
 format. Copy-out leaves such a file out with status 2. GNU cpio stores another owner.

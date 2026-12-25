@@ -1010,18 +1010,15 @@ impl Archive {
                 let Some(p) = &mut progress else {
                     return Err(cause);
                 };
-                match &mut out {
-                    // Take back what the archive has of the entry.
-                    Output::File(f) => {
-                        f.set_len(start)?;
-                        f.seek(SeekFrom::Start(start))?;
-                    }
-                    Output::Stream(_) if begun => {
-                        let file = item.path.as_deref().unwrap_or(path(&item.entry.name));
-                        let file = file.as_os_str().as_bytes();
-                        return Err(p.report.fail_file(&cause, NOT_FOUND, file, 18));
-                    }
-                    _ => {}
+                if p.strict || begun && matches!(out, Output::Stream(_)) {
+                    let file = item.path.as_deref().unwrap_or(path(&item.entry.name));
+                    let file = file.as_os_str().as_bytes();
+                    return Err(p.report.fail_file(&cause, NOT_FOUND, file, 18));
+                }
+                // Take back what the archive has of the entry.
+                if let Output::File(f) = &mut out {
+                    f.set_len(start)?;
+                    f.seek(SeekFrom::Start(start))?;
                 }
                 p.unreadable(item, cause)?;
                 item.path = None;

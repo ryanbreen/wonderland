@@ -130,6 +130,8 @@ pub fn member(r: &mut Input<impl Read>) -> Result<Entry> {
             }
             _ => {}
         }
+        // Neither is a whole file: the rest of one from an earlier volume, and a label.
+        e.letter = Some(h[156]).filter(|flag| matches!(flag, b'M' | b'V'));
         e.nlink = 1;
         return Ok(e);
     }

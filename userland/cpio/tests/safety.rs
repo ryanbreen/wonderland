@@ -217,3 +217,53 @@ fn tar_members_keep_their_names_and_data() {
         assert_eq!(nlink, links);
     }
 }
+
+#[test]
+fn a_part_of_a_file_does_not_replace_it() {
+    let dir = scratch("parts");
+    for name in ["member", "label"] {
+        fs::write(dir.join(name), "whole\n").unwrap();
+    }
+    // The second volume of a backup starts with its label and the rest of a file. GNU cpio
+    // empties the first of these files, and leaves only that rest in the second.
+    let archive = [
+        tar_member(b"label", b'V', b"", b""),
+        tar_member(b"member", b'M', b"", b"rest\n"),
+        tar_member(b"next", b'0', b"", b"next\n"),
+        vec![0; 1024],
+    ]
+    .concat();
+    let out = cpio(&dir, &["-iu", "--quiet"], &archive);
+    let text = "cpio: member: Cannot extract -- file is continued from another volume\n";
+    assert_eq!(String::from_utf8_lossy(&out.stderr), text);
+    assert_eq!(out.status.code(), Some(2));
+    for (name, text) in [
+        ("member", "whole\n"),
+        ("label", "whole\n"),
+        ("next", "next\n"),
+    ] {
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text);
+    }
+    let out = cpio(&dir, &["-it", "--quiet"], &archive);
+    assert_eq!(out.stdout, b"label\nmember\nnext\n");
+    assert!(out.status.success());
+}
+
+#[test]
+fn links_lose_what_the_names_of_their_members_lose() {
+    let dir = scratch("link-names");
+    for name in ["src", "work", "to"] {
+        fs::create_dir(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("src/a"), "text\n").unwrap();
+    fs::hard_link(dir.join("src/a"), dir.join("src/b")).unwrap();
+    let args = ["-o", "--quiet", "-H", "ustar", "--no-absolute-filenames"];
+    let archive = cpio(&dir.join("work"), &args, b"../src/a\n../src/b\n");
+    assert!(archive.status.success(), "{archive:?}");
+    // GNU cpio links src/b to ../src/a, which is another file here, or none.
+    let out = cpio(&dir.join("to"), &["-id", "--quiet"], &archive.stdout);
+    assert!(out.status.success(), "{out:?}");
+    let inode = |name| fs::metadata(dir.join("to/src").join(name)).unwrap();
+    let inode = |name| std::os::unix::fs::MetadataExt::ino(&inode(name));
+    assert_eq!(inode("a"), inode("b"));
+}

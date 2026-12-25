@@ -252,6 +252,10 @@ fn members<R: Read>(
                     != o.cpio.nonmatching
         };
         if o.op == b't' && selected {
+            if !o.tar {
+                // cpio lists every member of a tar archive as a file.
+                e.letter = None;
+            }
             o.preview(&mut e)?;
             if o.incremental && o.display.detailed {
                 if let Some(data) = &e.dumpdir {
@@ -401,7 +405,10 @@ fn members<R: Read>(
                     }
                     if e.letter == Some(b'M') {
                         let reason = "Cannot extract -- file is continued from another volume";
-                        return Err(extract::refused(true, &e.name, reason));
+                        return Err(extract::refused(o.tar, &e.name, reason));
+                    }
+                    if !o.tar && e.letter == Some(b'V') {
+                        return Ok(());
                     }
                     if let Some(letter) = e.letter {
                         policy::cast(o, &e.name, letter)?;

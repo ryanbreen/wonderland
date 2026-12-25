@@ -24,7 +24,8 @@ Replace entries that are older than their files. Without names, look at every en
 .TP
 .B \-FS, \-\-filesync
 Make the archive match the files: replace changed entries, and delete those without a file.
-Entries below a directory that cannot be read stay.
+The entries of files that cannot be reached stay, as do those below a directory that cannot
+be read.
 .TP
 .B \-d, \-\-delete
 Delete the entries that match the names or patterns.
@@ -243,7 +244,8 @@ Entries that are in the archive already stay as they are.
 AES is not supported.
 .PP
 The original ends with status 0 when it cannot list a directory, and with \-FS it deletes the
-entries below it. This zip ends with status 18, and keeps them.
+entries below it. This zip ends with status 18, and keeps them. It does the same for a name
+that matches an entry whose file cannot be reached.
 .PP
 All volumes go to the directory of the archive, so \-sp accepts no other directory.
 .PP

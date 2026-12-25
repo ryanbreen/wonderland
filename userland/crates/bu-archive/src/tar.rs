@@ -130,7 +130,9 @@ pub struct Pax {
     /// What cannot be read, in the original's words. Each member that the
     /// header covers reports it, and is read without it.
     faults: Vec<Vec<u8>>,
-    /// One of them is about the map of a sparse file.
+    /// Whether a keyword says that this is a sparse file.
+    sparse: bool,
+    /// One of the faults is about the map of a sparse file.
     torn: bool,
 }
 
@@ -254,6 +256,8 @@ impl Pax {
                 Err(fault) => {
                     // The rest of the header is lost. A header for all
                     // members says so once, and one for a member with it.
+                    let sparse = b"GNU.sparse.";
+                    self.torn |= b.windows(sparse.len()).any(|text| text == sparse);
                     return if member.is_some() {
                         self.faults.push(fault);
                         Ok(())
@@ -323,7 +327,9 @@ impl Pax {
                     Ok(())
                 }
             };
-            self.torn |= read.is_err() && key.starts_with(b"GNU.sparse.");
+            let sparse = key.starts_with(b"GNU.sparse.");
+            self.sparse |= sparse;
+            self.torn |= read.is_err() && sparse;
             match read {
                 Ok(()) => {}
                 Err(Wrong::Form) => self
@@ -371,7 +377,8 @@ impl Pax {
         e.mtime = self.time.unwrap_or(e.mtime);
         e.stored = self.size.unwrap_or(e.stored);
         e.size = e.stored;
-        if self.torn {
+        // A map without the size of the whole file is as bad as none.
+        if self.torn || self.sparse && self.real.is_none() {
             return Err(bad("invalid sparse map"));
         }
         if let Some(real) = self.real {
