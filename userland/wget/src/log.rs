@@ -1,6 +1,20 @@
 //! Where messages go, and which of them -q and -nv leave.
 use super::*;
-use std::{cell::Cell, fmt::Arguments, os::fd::AsFd};
+use bu_sys::{
+    handlers::caught,
+    shell::{foreground_group, own_group},
+    signal::{sigaction, Sigaction, SIG_IGN},
+    Signal, SignalSet,
+};
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    fmt::Arguments,
+    io::IsTerminal,
+    os::fd::AsFd,
+};
+
+/// How many lines of the terminal the next reader of the messages gets too.
+const RECENT: usize = 24;
 
 /// The file of -o or -a, or standard error.
 #[derive(Default)]
@@ -11,10 +25,101 @@ pub(super) struct Log {
     muted: Cell<bool>,
     /// What the messages say, for an archive.
     pub copy: Option<File>,
+    /// The mask outside a message, and the signals that wait for one.
+    held: Option<(SignalSet, SignalSet)>,
+    /// Whether `wget-log` has the messages, and whether that stays so.
+    away: Cell<bool>,
+    gone: Cell<bool>,
+    /// That file, or nothing if there cannot be one.
+    refuge: OnceCell<Option<(File, String)>>,
+    /// The last lines, for the other place, if standard error began as a
+    /// terminal, which can be gone by then.
+    recent: RefCell<String>,
+    terminal: bool,
 }
 impl Log {
     pub fn mute(&self, on: bool) {
         self.muted.set(on);
+    }
+    /// From here on a terminal that goes away does not end the run. The signals
+    /// wait for the next message, so that they interrupt no transfer.
+    pub fn outlive_the_terminal(&mut self) -> io::Result<()> {
+        let mut held = SignalSet::default();
+        for signal in [Signal::HUP, Signal::USR1] {
+            let mut old = Sigaction::default();
+            sigaction(signal.number(), None, Some(&mut old))?;
+            // nohup(1) asks for this too.
+            if old.handler != SIG_IGN {
+                sigaction(signal.number(), Some(&Sigaction::counted()), None)?;
+                held.insert(signal);
+            }
+        }
+        self.terminal = io::stderr().is_terminal();
+        self.held = Some((held.block()?, held));
+        Ok(())
+    }
+    /// The signal that says to leave the terminal, if one came.
+    fn dismissed(&self) -> Option<&'static str> {
+        let (usual, held) = self.held?;
+        // One that waits comes in between the two.
+        let _ = usual.restore().and_then(|()| held.block());
+        let came = |signal: &Signal| caught(signal.number()) > 0;
+        let signal = [Signal::HUP, Signal::USR1].into_iter().find(came)?;
+        Some(signal.name())
+    }
+    /// Move the messages between standard error and `wget-log`. A job in the
+    /// background does not write to the terminal it was started from.
+    fn settle(&self) {
+        if self.file.is_some() || self.gone.get() {
+            return;
+        }
+        let signal = self.dismissed();
+        let group = foreground_group(0);
+        let away = signal.is_some() || group > 0 && group != own_group();
+        self.gone.set(signal.is_some());
+        if self.away.replace(away) == away {
+            return;
+        }
+        // Nobody may be there to read this.
+        let say = |text: String| io::stderr().lock().write_all(text.as_bytes());
+        if away {
+            let reason = signal.map_or(String::new(), |name| format!("{name} received.\n"));
+            let _ = say(format!("\n{reason}"));
+        }
+        let refuge = self.refuge.get_or_init(|| {
+            let refused = |e| say(format!("{e}, so the log stays here.\n"));
+            numbered().map_err(refused).ok()
+        });
+        let Some((_, name)) = refuge else {
+            return;
+        };
+        if away {
+            let name = bu_quote::locale(OsStr::new(name));
+            let _ = say(format!("Redirecting output to {name}.\n"));
+        }
+        if self.terminal {
+            let _ = self.put(self.recent.borrow().as_bytes());
+        }
+    }
+    fn put(&self, text: &[u8]) -> io::Result<()> {
+        let refuge = || Some(&self.refuge.get()?.as_ref()?.0);
+        let away = self.away.get().then(refuge).flatten();
+        match self.file.as_ref().or(away) {
+            Some(mut file) => file.write_all(text),
+            None => io::stderr().lock().write_all(text),
+        }
+    }
+    /// Keep the last lines, but not the rows that a bar draws again and again.
+    fn remember(&self, text: &str) {
+        if !self.terminal || text.starts_with('\r') {
+            return;
+        }
+        let mut recent = self.recent.borrow_mut();
+        recent.push_str(text);
+        let ends = recent.rmatch_indices('\n').map(|(at, _)| at + 1);
+        if let Some(start) = ends.skip(1).nth(RECENT - 1) {
+            recent.drain(..start);
+        }
     }
     /// The columns of the terminal that the messages go to.
     pub fn columns(&self) -> Option<u16> {
@@ -24,6 +129,24 @@ impl Log {
         };
         columns.map(|n| if n == 0 { 80 } else { n })
     }
+}
+/// Create `wget-log`, or the first name with a number that is free.
+fn numbered() -> io::Result<(File, String)> {
+    let mut name = "wget-log".to_owned();
+    for index in 1u32.. {
+        // A link of that name does not get to say where the log goes.
+        match OpenOptions::new().write(true).create_new(true).open(&name) {
+            Ok(file) => return Ok((file, name)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                name = format!("wget-log.{index}");
+            }
+            Err(e) => {
+                let reason = bu_inet::reason(&e);
+                return Err(io::Error::new(e.kind(), format!("{name}: {reason}")));
+            }
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
 }
 /// Text of a server without anything that a terminal obeys.
 pub(super) fn plain(text: &[u8]) -> String {
@@ -59,15 +182,18 @@ impl Options {
         if self.log.muted.get() {
             return;
         }
-        let text = text.as_bytes();
         if let Some(mut copy) = self.log.copy.as_ref() {
-            let _ = copy.write_all(text);
+            let _ = copy.write_all(text.as_bytes());
         }
-        let result = match &self.log.file {
-            Some(file) => (&*file).write_all(text),
-            None => io::stderr().lock().write_all(text),
-        };
-        if result.is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe) {
+        if !self.quiet {
+            self.log.settle();
+            self.log.remember(text);
+        }
+        if self
+            .log
+            .put(text.as_bytes())
+            .is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+        {
             std::process::exit(1)
         }
     }
@@ -98,6 +224,13 @@ impl Options {
     pub fn columns(&self) -> Option<u16> {
         self.log.columns()
     }
+    /// Say that HTTP has no patterns for a URL that looks like one.
+    pub fn patterns(&self, url: &Url) {
+        let pattern = url.path().iter().any(|b| b"*[]".contains(b));
+        if pattern && !self.no_glob && !url.scheme.is_ftp() {
+            self.say(format_args!("Warning: wildcards not supported in HTTP.\n"));
+        }
+    }
     /// The first line about a request.
     pub fn head(&self, url: &Url, tries: u64) {
         let turn = match tries {
@@ -113,24 +246,9 @@ impl Options {
     /// Open the file that -o or -a names, or `wget-log` for -b.
     pub fn open_log(&mut self) -> Result<()> {
         if self.log_name.is_none() && self.background && !self.quiet {
-            for index in 0u32.. {
-                let name = match index {
-                    0 => "wget-log".into(),
-                    _ => format!("wget-log.{index}"),
-                };
-                // A link of that name does not get to say where the log goes.
-                let file = OpenOptions::new().write(true).create_new(true).open(&name);
-                match file {
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => {
-                        let reason = bu_inet::reason(&e);
-                        return Err(io::Error::new(e.kind(), format!("{name}: {reason}")));
-                    }
-                    Ok(file) => self.log.file = Some(file),
-                }
-                self.log.chosen = Some(name.into());
-                break;
-            }
+            let (file, name) = numbered()?;
+            self.log.file = Some(file);
+            self.log.chosen = Some(name.into());
         }
         let Some((name, append)) = self.log_name.clone() else {
             return Ok(());
