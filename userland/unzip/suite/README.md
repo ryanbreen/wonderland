@@ -40,6 +40,7 @@ most of what they test:
 | old-damaged | a tree and a code of such members, changed, and a good member |
 | damaged, unsupported, locked | bad data, checksums, methods, and passwords, each before a good member |
 | methods | every method number and its flags |
+| pages | a directory with mode 0700, a link into it, and files for a second screenful |
 | systems, cases, set-id | permissions, owners, and names as other systems write them |
 | names, outside, unicode | control characters, versions, parent directories, absolute paths, and Unicode names |
 | comments, front, short-directory, void, several | comments, bytes in front of the archive, a cut directory, no archive, and two archives |
@@ -59,7 +60,7 @@ The `aes` and `split` rows go further than the reference, which opens neither. T
 ran in the pinned image on a terminal, and the reference shows the same lines there. `dos-names-kept` has names
 that the reference makes unreadable.
 The `cve-` rows among them are the ones where ours is stricter on purpose, as the LIMITS of
-[unzip(1)](../../man/pages/man1/unzip.1) say. The `option-` and `help` rows have our own words,
+[unzip(1)](../../man/pages/man1/unzip.1) say. So is `pager-quits`, where q at the prompt of -M comes before the links are made. The `option-` and `help` rows have our own words,
 because the reference answers with its usage text.
 
 Run the independent Zip64, descriptor, and hostile extraction checks

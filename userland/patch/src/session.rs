@@ -679,7 +679,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 None => take(old)?,
             };
             let again = |old: &PathBuf| {
-                !old.exists() && later.touches(old) || moves == Move::Rename && later.edits(old)
+                (!old.exists() || later.strays(old)) && later.touches(old)
+                    || moves == Move::Rename && later.edits(old)
             };
             if new.as_ref().is_some_and(|new| later.makes(new)) || old.as_ref().is_some_and(again) {
                 later.flush()?;

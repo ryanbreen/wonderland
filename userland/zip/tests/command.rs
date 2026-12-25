@@ -716,3 +716,25 @@ fn synchronizing_compares_names_in_one_form() {
     }
     mode(&dir, "p/shut", 0o755);
 }
+
+/// Without a directory, the local header alone says how strong the encryption is, and which
+/// name in Unicode the entry has. The reference writes other bytes in their place.
+#[test]
+fn a_new_directory_keeps_what_a_reader_needs() {
+    let scratch = Scratch::new("salvage-fields");
+    let needed = b"\x01\x99\x07\x00\x02\x00AE\x03\x08\x00up\x06\x00\x01\x00\x00\x00\x00s";
+    let times = b"UT\x05\x00\x01\x00\x00\x00\x00";
+    let mut entry = b"PK\x03\x04\x33\x00\x01\x00\x63\x00\x00\x00\x21\x28\x00\x00\x00\x00".to_vec();
+    entry.extend(b"\x20\x00\x00\x00\x04\x00\x00\x00\x01\x00");
+    entry.extend(((times.len() + needed.len()) as u16).to_le_bytes());
+    entry.extend([&b"s"[..], times, needed, &[7; 32]].concat());
+    scratch.write("cut.zip", &entry);
+    let out = scratch.answer(&["-FF", "cut.zip", "--out", "o.zip"], "y\n");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let made = scratch.read("o.zip");
+    assert!(made.starts_with(&entry));
+    let central = &made[entry.len()..];
+    assert!(central.starts_with(b"PK\x01\x02"));
+    assert_eq!(central[30..32], [needed.len() as u8, 0]);
+    assert_eq!(central[47..47 + needed.len()], needed[..]);
+}

@@ -299,6 +299,20 @@ fn central_entry(data: &mut &[u8], starts: &[u64]) -> Result<Member> {
     })
 }
 
+/// The fields of a local header that a reader needs in the directory, where they have the
+/// same form: the name in Unicode, §4.6.9, and what WinZip's AES needs beside the password.
+fn shared(mut fields: &[u8]) -> Result<Vec<u8>> {
+    let mut kept = Vec::new();
+    while !fields.is_empty() {
+        let head = take(&mut fields, 4)?;
+        let value = take(&mut fields, short(head, 2) as usize)?;
+        if matches!(short(head, 0), 0x7075 | 0x9901) {
+            kept.extend([head, value].concat());
+        }
+    }
+    Ok(kept)
+}
+
 /// The CRC and the size behind data of a known length. The marker is optional.
 fn described(r: &mut (impl Read + Seek), end: u64, packed: u64, big: bool) -> Option<(u32, u64)> {
     let mut data = Vec::new();
@@ -396,7 +410,7 @@ impl Member {
             needed: short(&h, 4),
             attr: 0,
             external: 0,
-            extra: Vec::new(),
+            extra: shared(&fields)?,
             local_extra: (extra_at, fields.len() as u16),
             name,
             comment: Vec::new(),

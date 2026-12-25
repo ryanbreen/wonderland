@@ -111,4 +111,5 @@ held	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unz
 split-last	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 option-pager	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 pager-terminal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+pager-quits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip manual: the reference leaves a plain file of 4 bytes in the place of the link dest/l, which ours makes; the rest is as captured	unzip 6.0-29+deb13u1
 acorn	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
