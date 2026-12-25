@@ -1135,7 +1135,7 @@ Several coprocesses can run at once without a warning.
 What a function does to NAME after
 .B "local \-n NAME=NAME"
 reaches the variable outside, also where that is a reference to another one. The original
-can lose the value.
+then reads the name of the other one, and can lose a value that is assigned.
 .IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"

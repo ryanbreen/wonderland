@@ -19,4 +19,9 @@ global
 1 3
 declare -a a=([0]="1" [2]="3")
 declare -A m=([y]="2" )
+declare -n d="real"
+declare -- real="newer"
+declare -n d1="d"
+declare -n d="real"
+declare -- real="deep"
 declare -a v=([0]="a" [2]="c")

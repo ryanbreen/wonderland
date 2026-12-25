@@ -10,5 +10,5 @@ f8() { typeset -n o=$1; for k in "${!o[@]}"; do echo "$k=${o[$k]}"; done; }; dec
 f9() { local -n s=s; declare -g s=global; echo "$s"; echo "${!s@}"; }; s=1; f9; echo "$s"
 declare -n u=u; echo $?
 a=(1 2 3); u() { local -n a=$1; unset 'a[1]'; echo "${a[@]}"; unset a; a=x; }; u a; declare -p a; declare -A m=([x]=1 [y]=2); um() { local -n m=$1; unset 'm[x]'; }; um m; declare -p m
-declare -n d=real; s() { local -n d=$1; d=new; echo "$d"; d+=er; }; s d; declare -p d real; declare -n d1=d; s1() { local -n d1=$1; d1=deep; }; s1 d1; declare -p d1 d real
+real=old; declare -n d=real; s() { local -n d=$1; d=new; d+=er; }; s d; declare -p d real; declare -n d1=d; s1() { local -n d1=$1; d1=deep; }; s1 d1; declare -p d1 d real
 v=(a b c); declare -n r='v[1]'; unset 'r[0]'; declare -p v

@@ -55,8 +55,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `"${x:+$"text"}"` in a here-document has the text, which the reference drops.
 - A name reference to its own name, as after `local -n x=x`, gives one warning for each use.
   What a command does to it, it does to the variable outside, also where that is a
-  reference itself. The reference then loses the value of `read`, `printf -v`, `((...))`,
-  and `${x:=word}`, and turns that reference into an array for `x[1]=word`.
+  reference itself. There the original reads the name of the third variable in place of its
+  value, loses the value of `read`, `printf -v`, `((...))`, and `${x:=word}`, and also of
+  `x=word` if the third variable is not set, and for `x[1]=word` turns the outer reference
+  into an array.
 - A read-only variable with the name of a coprocess and `_PID` stays when the coprocess has
   ended. The reference unsets it.
 - `bash -p -l` that runs as another user than the real one runs no logout files. The

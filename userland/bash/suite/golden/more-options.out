@@ -81,10 +81,10 @@ b braceexpand:hashall:interactive-comments:keyword
 5
 5
 = ignored
-.a c env lib2 s
+.a .bashrc c env lib2 s
 b.x c env lib2 s
-.a b.x c env lib2 s
-.a c env lib2 s
+.a .bashrc b.x c env lib2 s
+.a .bashrc c env lib2 s
 = listed
 "m"
 "m"

@@ -15,7 +15,7 @@ lines \"q\""' > s; bash -D s; echo $?; bash --dump-po-strings s; bash -Dc 'echo 
 echo "= keyword"
 set -k
 bash -c 'echo "a=$a $*"' x a=1 b; g() { echo "$* a=$a"; }; g a=1 x; echo "[$a]"; echo a\=1 'a=1' a+=2 "$x"a=1 1a=2; x=1 echo x=2; [ a=1 ]; echo $?; b=2 c=3; echo $b $c; let i=5; echo $-; set +k; echo a=1; bash -k -c 'echo a=1 b $SHELLOPTS'
-echo "= levels"; echo 'echo rc' > .bashrc; for o in +p -p -r; do HOME=$PWD SSH_CLIENT=x SHLVL=4 bash $o -c 'echo $SHLVL'; done; rm .bashrc
+echo "= levels"; echo 'echo rc' > .bashrc; for o in +p -p -r; do HOME=$PWD SSH_CLIENT=x SHLVL=4 bash $o -c 'echo $SHLVL'; done
 echo "= ignored"; GLOBIGNORE=('*.x' s); echo *; unset 'GLOBIGNORE[0]'; echo *; unset GLOBIGNORE; l() { local GLOBIGNORE=zz; declare -g GLOBIGNORE='*.x'; echo *; }; l; echo *; unset GLOBIGNORE
 echo "= listed"; for o in '-D +n' '+n -D' '--dump-strings +n'; do bash $o -c 'echo $"m"; echo ran'; done; bash -D -c 'labels=([$"H"]=$"v" $"w"); echo a[$"k"]'
 set -k; v=blue; c() { echo "$color"; }; c color={$v,x{1,"$v"}}; set +k
