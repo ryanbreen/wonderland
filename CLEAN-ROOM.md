@@ -3,7 +3,7 @@
 Wonderland was developed in the Breenix repository up to commit
 `e06739edccea6a7ce45b5af9dfafafaf80095038`, made on 2026-12-21.
 [PROVENANCE.md](PROVENANCE.md) lists the Breenix pull requests behind each command and
-crate. Contributions here follow the clean-room rule below, and each pull request
+crate. Work here follows the clean-room rule below, and each pull request
 attests to it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## The rule
