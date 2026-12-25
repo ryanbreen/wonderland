@@ -37,14 +37,24 @@ pub mod number {
 use number::*;
 
 const VERSION: &[u8] = b"SSH-2.0-Wonderland";
+/// The extension of a client that lets the server say again which signatures it takes, once it
+/// knows the user. OpenSSH 10.0 shows it with -vvv, with its value 0.
+const RETOLD: &[u8] = b"ext-info-in-auth@openssh.com";
+/// The extension that names those signatures (RFC 8308 section 3.1).
+pub(crate) const SIGNATURES: &[u8] = b"server-sig-algs";
 /// The signs of strict key exchange, from a client and from a server. The names
 /// with an address are what servers had before the draft.
 const STRICT: [[&str; 2]; 2] = [
     ["kex-strict-c", "kex-strict-c-v00@openssh.com"],
     ["kex-strict-s", "kex-strict-s-v00@openssh.com"],
 ];
+/// The signs of one that takes messages about extensions, in the same order.
+const INFORMED: [&str; 2] = ["ext-info-c", "ext-info-s"];
 /// When new keys are due (RFC 4253 section 9).
 const KEYS_LAST: u64 = 1 << 30;
+/// The same in packets, whatever the limit in bytes is. The nonce of ChaCha20 is the number of a
+/// packet, which has 32 bits, and must not come again under the same keys.
+const PACKETS_LAST: u32 = 1 << 31;
 /// What waits at most before it goes out.
 const FULL: usize = 256 * 1024;
 /// What the other side can send at most between our lists for new keys and its own.
@@ -124,8 +134,10 @@ pub(crate) struct Transport<S> {
     pub(crate) own: Vec<Own>,
     /// Whether this is that side.
     pub(crate) serves: bool,
-    /// Whether the client takes messages about extensions (RFC 8308 section 2.1).
+    /// Whether the other side takes messages about extensions (RFC 8308 section 2.1).
     pub(crate) informed: bool,
+    /// Whether the client takes one in the middle of the login too.
+    pub(crate) retold: bool,
     /// What `held` can have at most.
     pub(crate) most: usize,
     /// What came while this side was waiting for new keys.
@@ -145,6 +157,9 @@ impl<S: Read + Write> Unproven<S> {
         let mut this = Transport::new(stream, offer);
         this.greet()?;
         this.exchange(None)?;
+        if this.informed {
+            this.inform(RETOLD, b"0")?;
+        }
         Ok(Self(this))
     }
     /// The public key of the host, in the form of SSH.
@@ -180,6 +195,7 @@ impl<S: Read + Write> Transport<S> {
             own: Vec::new(),
             serves: false,
             informed: false,
+            retold: false,
             most: HELD,
             held: VecDeque::new(),
             signatures: None,
@@ -318,14 +334,23 @@ impl<S: Read + Write> Transport<S> {
                 let mut fields = Fields(&packet[1..]);
                 for _ in 0..fields.number()? {
                     let (name, value) = (fields.string()?, fields.string()?);
-                    if name == b"server-sig-algs" {
+                    if name == SIGNATURES {
                         self.signatures = Some(value.to_vec());
                     }
+                    self.retold |= name == RETOLD;
                 }
                 Ok(None)
             }
             _ => Ok(Some(packet)),
         }
+    }
+    /// Tell the other side about one extension.
+    pub(crate) fn inform(&mut self, name: &[u8], value: &[u8]) -> Result<()> {
+        let mut message = vec![EXT_INFO];
+        message.number(1);
+        message.string(name);
+        message.string(value);
+        self.say(&message)
     }
     /// The next message for the layers above, of those that have come.
     pub(crate) fn come(&mut self) -> Result<Option<Vec<u8>>> {
@@ -380,7 +405,9 @@ impl<S: Read + Write> Transport<S> {
     }
     /// Whether the keys have done enough.
     pub(crate) fn due(&self) -> bool {
-        self.sends.spent.max(self.gets.spent) > self.offer.limit
+        let ways = [&self.sends, &self.gets];
+        ways.iter()
+            .any(|way| way.spent > self.offer.limit || way.packets() >= PACKETS_LAST)
     }
     pub(crate) fn say(&mut self, message: &[u8]) -> Result<()> {
         match &mut self.packs {
@@ -425,8 +452,8 @@ impl<S: Read + Write> Transport<S> {
         if first {
             exchanges.extend(STRICT[usize::from(self.serves)]);
         }
-        if first && !self.serves {
-            exchanges.push("ext-info-c");
+        if first {
+            exchanges.push(INFORMED[usize::from(self.serves)]);
         }
         let hosts = self.hosts();
         let packed = self.packings();
@@ -516,7 +543,7 @@ impl<S: Read + Write> Transport<S> {
             let other = &STRICT[usize::from(!self.serves)];
             let has = |name: &str| names(their.lists[0]).any(|one| one == name.as_bytes());
             self.strict = other.iter().any(|name| has(name));
-            self.informed = has("ext-info-c");
+            self.informed = has(INFORMED[usize::from(!self.serves)]);
             // Nothing may come ahead of the lists then.
             if self.strict && self.gets.number() != 1 {
                 return Err(Error::Wrong("something ahead of the exchange"));

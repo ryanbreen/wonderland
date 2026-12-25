@@ -180,6 +180,11 @@ impl Channel {
             && self.room > 0
             && self.most > 0
     }
+    /// Whether it can be silent for too long. One that the other side has yet to agree to, or that
+    /// is closed here, cannot.
+    fn runs(&self) -> bool {
+        matches!(self.state, State::Open) && !self.closed
+    }
     /// Whether the program has ended, and all that it wrote is on its way.
     fn over(&self) -> bool {
         let silent = self.outputs.iter().all(Option::is_none);
@@ -279,6 +284,8 @@ impl<'a> Connection<'a> {
         let ended = signal::Sigaction::counted();
         signal::sigaction(signal::SIGCHLD, Some(&ended), None)?;
         loop {
+            // New keys can bring messages with them, which must not lie there during the wait.
+            self.time()?;
             while self.line.waiting() < FULL {
                 let Some(message) = self.line.come()? else {
                     break;
@@ -288,7 +295,6 @@ impl<'a> Connection<'a> {
             self.reap();
             self.drain()?;
             self.settle()?;
-            self.time()?;
             self.line.push()?;
             self.wait()?;
         }
@@ -535,7 +541,7 @@ impl<'a> Connection<'a> {
                 }
                 // One socket does for all sessions of the connection, and stays as long as that.
                 if self.agent.is_none() {
-                    match forward::agent(&visit.account) {
+                    match forward::agent(visit) {
                         Ok((ear, path)) => {
                             self.ears.push(ear);
                             self.agent = Some(path);
@@ -695,11 +701,9 @@ impl<'a> Connection<'a> {
         if self.idle.is_some_and(|since| past(since, self.unused)) {
             return self.leave("terminating inactive connection");
         }
-        let last = self.channels.values().map(|channel| channel.at).max();
-        let all = last.is_some_and(|last| past(last, self.limit));
+        let all = self.last().is_some_and(|last| past(last, self.limit));
         for (own, channel) in &mut self.channels {
-            let open = matches!(channel.state, State::Open) && !channel.closed;
-            if open && (all || past(channel.at, channel.limit)) {
+            if channel.runs() && (all || past(channel.at, channel.limit)) {
                 let user = &self.visit.account.name;
                 bu_sys::eprintln!("sshd: closed channel {own} of '{user}': nothing came or went");
                 self.line.say(&channel.message(CLOSE))?;
@@ -713,6 +717,11 @@ impl<'a> Connection<'a> {
         bu_sys::eprintln!("sshd: {why}");
         Err(Error::Cut)
     }
+    /// When something last came or went in any channel.
+    fn last(&self) -> Option<Instant> {
+        let runs = self.channels.values().filter(|channel| channel.runs());
+        runs.map(|channel| channel.at).max()
+    }
     /// How long nothing is due.
     fn left(&self) -> Option<Duration> {
         let now = Instant::now();
@@ -721,9 +730,9 @@ impl<'a> Connection<'a> {
         };
         let mut all = vec![after(self.keyed, self.renew), self.pulse.left(now)];
         all.push(self.idle.and_then(|since| after(since, self.unused)));
-        for channel in self.channels.values().filter(|channel| !channel.closed) {
+        all.push(self.last().and_then(|last| after(last, self.limit)));
+        for channel in self.channels.values().filter(|channel| channel.runs()) {
             all.push(after(channel.at, channel.limit));
-            all.push(after(channel.at, self.limit));
             if channel
                 .session
                 .as_ref()

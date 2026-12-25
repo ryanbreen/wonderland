@@ -324,7 +324,6 @@ fn serve_client(
     if limit > 0 {
         line.limit(limit);
     }
-    let target_first = line.peer().starts_with(b"SSH-2.0-OpenSSH_");
     let visit = Visit {
         config,
         to,
@@ -332,7 +331,6 @@ fn serve_client(
         account,
         grant,
         own,
-        target_first,
     };
     match Connection::new(line, &visit).run() {
         Err(Error::Cut | Error::Left(_)) | Ok(()) => 0,

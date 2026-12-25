@@ -41,8 +41,6 @@ pub struct Visit<'a> {
     pub grant: Grant,
     /// This program, which is the SFTP server of a session too.
     pub own: &'a Path,
-    /// Whether the client gives the target of a symbolic link first.
-    pub target_first: bool,
 }
 impl Visit<'_> {
     pub fn says_yes(&self, name: &str) -> bool {
@@ -56,7 +54,7 @@ impl Visit<'_> {
     }
     /// The directory of ChrootDirectory, where only root can change what the
     /// account finds.
-    fn confinement(&self) -> Result<Option<PathBuf>, String> {
+    pub fn confinement(&self) -> Result<Option<PathBuf>, String> {
         let Some(text) = self.config.given("chrootdirectory", Some(&self.to)) else {
             return Ok(None);
         };
@@ -70,6 +68,9 @@ impl Visit<'_> {
         };
         let path = owner.path(text)?;
         access::check_path(&path, [0, 0], true)?;
+        if bu_sys::user_ids().1 != 0 {
+            return Err("only a server of root's can do what ChrootDirectory asks for".into());
+        }
         Ok(Some(path))
     }
     /// The command of a subsystem.
@@ -82,8 +83,13 @@ impl Visit<'_> {
         own.map(|values| values[1].clone())
     }
     /// The variables of a session, in which those of the server count for more than those of
-    /// the client.
-    fn environment(&self, client: &[Vec<u8>], more: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    /// the client. SetEnv counts for more than all but `last` and the ends of the connection.
+    fn environment(
+        &self,
+        client: &[Vec<u8>],
+        more: Vec<Vec<u8>>,
+        last: Vec<Vec<u8>>,
+    ) -> Vec<Vec<u8>> {
         let mut found = client.to_vec();
         let mut base = session::login_environment(&self.account, None);
         base.push(format!("MAIL=/var/mail/{}", self.account.name));
@@ -96,9 +102,10 @@ impl Visit<'_> {
             format!("SSH_CONNECTION={ip} {port} {} {here}", local.ip()),
         ];
         let set = self.config.values("setenv", Some(&self.to));
-        let own = base.into_iter().chain(ends).map(String::into_bytes);
-        let own = own.chain(more.iter().cloned());
-        for entry in own.chain(set.into_iter().flatten().cloned()) {
+        let own = base.into_iter().map(String::into_bytes).chain(more);
+        let own = own.chain(set.into_iter().flatten().cloned());
+        let ends = ends.into_iter().map(String::into_bytes);
+        for entry in own.chain(ends).chain(last) {
             visit::put(&mut found, entry);
         }
         found
@@ -183,12 +190,12 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     let rule = rule.or(visit.grant.command.as_deref());
     forced |= rule.is_some();
     let (program, original) = visit::program(rule, asked);
-    let mut more = Vec::new();
+    let (mut more, mut last) = (Vec::new(), Vec::new());
     if let Some(original) = original {
-        more.push([b"SSH_ORIGINAL_COMMAND=", &original[..]].concat());
+        last.push([b"SSH_ORIGINAL_COMMAND=", &original[..]].concat());
     }
     if let Some(terminal) = &setting.terminal {
-        more.push(format!("SSH_TTY=/dev/{}", terminal.name).into_bytes());
+        last.push(format!("SSH_TTY=/dev/{}", terminal.name).into_bytes());
         if !terminal.term.is_empty() {
             more.push(format!("TERM={}", terminal.term).into_bytes());
         }
@@ -196,7 +203,14 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     if let Some(path) = setting.agent {
         more.push([b"SSH_AUTH_SOCK=", path.as_os_str().as_bytes()].concat());
     }
-    let environment = variables(&visit.environment(setting.variables, &more));
+    // The server's own SFTP server gets no variable of the client's. With ChrootDirectory it begins
+    // as root, and without it may be all that the user can run: one such as LD_PRELOAD would bring
+    // the user's code into it.
+    let client = match program {
+        Program::Sftp(_) => &[],
+        _ => setting.variables,
+    };
+    let environment = variables(&visit.environment(client, more, last));
     let confinement = visit.confinement()?;
     let plan = Plan::new(visit, program, confinement)?;
 
@@ -251,7 +265,8 @@ enum Theirs {
     Terminal(File),
     Pipes([OwnedFd; 3]),
 }
-/// What a subsystem writes to its standard error is for the log, as in the original.
+/// What a subsystem writes to its standard error goes nowhere, as in the original. It must not
+/// have the log of the server, in which it could write what it likes, or which it could empty.
 fn pipes(client_reads_errors: bool) -> io::Result<(Ours, Theirs)> {
     let (input, ours) = io::pipe()?;
     let (out, output) = io::pipe()?;
@@ -264,7 +279,8 @@ fn pipes(client_reads_errors: bool) -> io::Result<(Ours, Theirs)> {
         bu_sys::nonblocking(err.as_fd())?;
         (Some(File::from(err)), error.into())
     } else {
-        (None, io::stderr().as_fd().try_clone_to_owned()?)
+        let null = File::options().write(true).open("/dev/null")?;
+        (None, null.into())
     };
     Ok((
         Ours(ours.into(), [Some(out.into()), err]),
@@ -323,21 +339,14 @@ impl<'a> Plan<'a> {
                 (b"/bin/sh".to_vec(), words, "exec request")
             }
             Program::Sftp(_) => {
-                let order: &[u8] = if visit.target_first {
-                    b"openssh"
-                } else {
-                    b"draft"
-                };
-                let words = match (&confinement, visit.target_first) {
-                    (Some(dir), _) => vec![
+                let words = match &confinement {
+                    Some(dir) => vec![
                         b"sshd".to_vec(),
                         b"--confined-sftp-server".to_vec(),
                         dir.as_os_str().as_bytes().to_vec(),
                         visit.account.name.as_bytes().to_vec(),
-                        order.to_vec(),
                     ],
-                    (None, true) => vec![b"sshd".to_vec(), b"--sftp-server-openssh".to_vec()],
-                    (None, false) => vec![b"sshd".to_vec(), b"--sftp-server".to_vec()],
+                    None => vec![b"sshd".to_vec(), b"--sftp-server".to_vec()],
                 };
                 let later = confinement.is_some();
                 return Ok(Self {
@@ -465,7 +474,7 @@ fn fresh_signals() {
 }
 
 /// Become the account, within the directory of ChrootDirectory, and enter its home.
-fn enter(account: &Account, confinement: Option<&Path>) -> Result<(), String> {
+pub fn enter(account: &Account, confinement: Option<&Path>) -> Result<(), String> {
     let root = Path::new("/");
     let mask = LoginDefs::read(root).session_umask(root, account, 0o022);
     if let Some(dir) = confinement {
@@ -491,11 +500,11 @@ fn enter(account: &Account, confinement: Option<&Path>) -> Result<(), String> {
 }
 
 /// The SFTP worker of a session with a ChrootDirectory: the arguments after
-/// the first are the directory, the account, and `openssh` for its order of
-/// link names. The server starts it as root, because the program is not in the
-/// directory, and it gives root up before it reads a request.
+/// the first are the directory and the account. The server starts it as root,
+/// because the program is not in the directory, and it gives root up before it
+/// reads a request.
 pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
-    let [_, dir, user, order] = args else {
+    let [_, dir, user] = args else {
         return ExitCode::FAILURE;
     };
     let dir = Path::new(OsStr::from_bytes(dir));
@@ -504,7 +513,7 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
         .and_then(|()| session::validate(Path::new("/"), &user))
         .and_then(|entry| enter(&entry.account, Some(dir)));
     match entered {
-        Ok(()) => crate::sftp_worker(order == b"openssh"),
+        Ok(()) => crate::sftp_worker(),
         Err(why) => {
             bu_sys::eprintln!("sshd: session for {user:?} refused: {why}");
             ExitCode::FAILURE
@@ -515,12 +524,10 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
+    use std::{io::Read, os::unix::fs::PermissionsExt};
 
-    /// This program ignores SIGPIPE, as every one in Rust does. A program of a session must not,
-    /// or `yes | head -1` complains.
-    #[test]
-    fn a_program_begins_with_the_usual_signals() {
+    /// What the program of a session writes, with a variable of the client's.
+    fn output(asked: Asked, server: &Path) -> String {
         let settings = crate::config::tests::settings(&[], "");
         let (uid, gid) = (
             bu_sys::user_ids().0,
@@ -544,15 +551,13 @@ mod tests {
                 groups: vec![gid],
             },
             grant: Grant::default(),
-            own: Path::new("/none"),
-            target_first: true,
+            own: server,
         };
         let setting = Setting {
-            variables: &[],
+            variables: &[b"LD_NONE=x".to_vec()],
             terminal: None,
             agent: None,
         };
-        let asked = Asked::Command(b"grep -E '^Sig(Blk|Ign)' /proc/self/status".to_vec());
         let started = start(&visit, asked, setting).unwrap();
         let (_, status) = shell::wait(started.pid, true, false).unwrap().unwrap();
         let [Some(mut out), _] = started.outputs else {
@@ -560,8 +565,33 @@ mod tests {
         };
         let mut text = String::new();
         out.read_to_string(&mut text).unwrap();
-        let none = "0000000000000000";
-        assert_eq!(text, format!("SigBlk:\t{none}\nSigIgn:\t{none}\n"));
         assert!(status.success());
+        text
+    }
+
+    /// This program ignores SIGPIPE, as every one in Rust does. A program of a session must not,
+    /// or `yes | head -1` complains.
+    #[test]
+    fn a_program_begins_with_the_usual_signals() {
+        let asked = Asked::Command(b"grep -E '^Sig(Blk|Ign)' /proc/self/status".to_vec());
+        let none = "0000000000000000";
+        let text = output(asked, Path::new("/none"));
+        assert_eq!(text, format!("SigBlk:\t{none}\nSigIgn:\t{none}\n"));
+    }
+
+    /// The SFTP server begins as root when there is a ChrootDirectory, and a variable for the
+    /// loader would bring code of the user's into it. No subsystem has the log of the server.
+    #[test]
+    fn the_sftp_server_gets_neither_variables_nor_the_log() {
+        let script = b"echo ${LD_NONE-none}; readlink /proc/self/fd/2";
+        let asked = Asked::Command(script.to_vec());
+        let text = output(asked, Path::new("/none"));
+        assert!(text.starts_with("x\npipe:"), "{text}");
+        let own = std::env::temp_dir().join(format!("sshd-own-{}", std::process::id()));
+        std::fs::write(&own, [b"#!/bin/sh\n", &script[..]].concat()).unwrap();
+        std::fs::set_permissions(&own, PermissionsExt::from_mode(0o755)).unwrap();
+        let text = output(Asked::Subsystem(b"sftp".to_vec()), &own);
+        std::fs::remove_file(own).unwrap();
+        assert_eq!(text, "none\n/dev/null\n");
     }
 }

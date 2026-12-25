@@ -39,9 +39,13 @@ impl Line {
             _ => Ok(()),
         }
     }
-    /// Go on with `call` until it has done something.
+    /// Go on with `call` until it has done something. A client that always has more is no reason
+    /// to go on after the end.
     fn insist(&self, read: bool, mut call: impl FnMut() -> io::Result<usize>) -> io::Result<usize> {
         loop {
+            if self.end.get().is_some_and(|end| end <= Instant::now()) {
+                return Err(ErrorKind::TimedOut.into());
+            }
             match call() {
                 Err(e) if e.kind() == ErrorKind::WouldBlock => self.wait(read)?,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}

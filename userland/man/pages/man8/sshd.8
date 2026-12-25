@@ -64,7 +64,9 @@ The SFTP server is part of sshd, and serves version 3 of the protocol. Of the
 extensions that sftp(1) and scp(1) of OpenSSH use, it has posix\-rename, which
 replaces a file, statvfs, fstatvfs, hardlink, fsync, lsetstat, limits,
 expand\-path, copy\-data, home\-directory, and users\-groups\-by\-id. The long
-name of a file has the form of a line of ls \-l.
+name of a file has the form of a line of ls \-l. A request for a symbolic link has
+the target first, as with OpenSSH's server, and not the link, as the draft of the
+protocol has it.
 .SS Forwarding
 sshd connects to hosts, ports, and Unix sockets for the client (ssh \-L, \-D, and
 \-W), listens on ports and Unix sockets for it (ssh \-R), and leads programs to
@@ -95,7 +97,9 @@ again.
 .TP
 .BR permitopen="HOST:PORT" ", " permitlisten="[HOST:]PORT"
 The only places that a forwarding may lead to, or listen on. Each can be
-there several times. They count beside PermitOpen and PermitListen.
+there several times. They count beside PermitOpen and PermitListen. A key with
+permitopen connects to no Unix socket, and one with permitlisten listens on none.
+OpenSSH does the same for permitopen only.
 .PP
 no\-user\-rc, no\-X11\-forwarding, user\-rc, and X11\-forwarding change nothing,
 because sshd has neither, and so do no\-touch\-required, verify\-required,

@@ -5,8 +5,8 @@ use super::{
     host::{self, Kind},
     kex,
     transport::{
-        number::{EXT_INFO, GROUP, GROUP_INIT, GROUP_REQUEST, KEX_INIT, UNIMPLEMENTED},
-        Agreed, Made, Offer, Own, Transport,
+        number::{GROUP, GROUP_INIT, GROUP_REQUEST, KEX_INIT, UNIMPLEMENTED},
+        Agreed, Made, Offer, Own, Transport, SIGNATURES,
     },
     wire::{Fields, Put},
     Error, Key, Result,
@@ -90,24 +90,24 @@ impl<S: Stream> Server<S> {
         line.greet()?;
         line.exchange(None)?;
         if line.informed {
-            let mut message = vec![EXT_INFO];
-            message.number(1);
-            message.string(b"server-sig-algs");
-            message.string(terms.signatures.as_bytes());
-            line.say(&message)?;
+            line.inform(SIGNATURES, terms.signatures.as_bytes())?;
         }
         Ok(Self(line))
     }
     pub fn stream(&self) -> &S {
         &self.0.stream
     }
+    /// Say which signatures the server takes from the user who logs in, if the client wants to
+    /// know.
+    pub fn takes(&mut self, signatures: &[u8]) -> Result<()> {
+        match self.0.retold {
+            true => self.0.inform(SIGNATURES, signatures),
+            false => Ok(()),
+        }
+    }
     /// The hash that names this session, which a login signs.
     pub fn session(&self) -> &[u8] {
         &self.0.session
-    }
-    /// The name that the client gave itself.
-    pub fn peer(&self) -> &[u8] {
-        self.0.peer()
     }
 
     /// Wait for the next message, after what is to go out is out.

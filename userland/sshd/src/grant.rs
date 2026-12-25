@@ -96,9 +96,10 @@ impl Grant {
         let fits = |place: &Place| place.fits(listens, host, port);
         self.forwards && (places.is_empty() || places.iter().any(fits))
     }
-    /// Whether nothing limits the places that a forwarding may go to.
-    pub fn anywhere(&self) -> bool {
-        self.forwards && self.opens.is_empty()
+    /// Whether nothing limits the places that a forwarding may go to, or listen on.
+    pub fn anywhere(&self, listens: bool) -> bool {
+        let places = if listens { &self.listens } else { &self.opens };
+        self.forwards && places.is_empty()
     }
     /// Why the key is not good for a client at this address now. `now` tells the time as 14
     /// digits, in UTC or in the zone of the system.

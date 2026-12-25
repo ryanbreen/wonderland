@@ -123,7 +123,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let line = bu_diag::version_line("sshd", env!("CARGO_PKG_VERSION"));
             return print(format!("{line}\n").as_bytes());
         }
-        Ok(config::Request::Sftp { target_first }) => return sftp_worker(target_first),
+        Ok(config::Request::Sftp) => return sftp_worker(),
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Ok(config::Request::ConfinedSftp(args)) => return session::confined_sftp(&args),
         Err(Exit(status)) => return ExitCode::from(status),
@@ -191,7 +191,7 @@ fn serve(_: Settings, _: keys::Loaded) -> Result<(), Exit> {
 
 /// The SFTP worker, which the server runs as the account for each "sftp"
 /// subsystem request. It refuses to run with root's identity.
-fn sftp_worker(target_first: bool) -> ExitCode {
+fn sftp_worker() -> ExitCode {
     let (real, effective) = bu_sys::user_ids();
     if real == 0 || effective == 0 {
         return ExitCode::FAILURE;
@@ -206,7 +206,7 @@ fn sftp_worker(target_first: bool) -> ExitCode {
         input: io::stdin().lock(),
         output: std::fs::File::from(output),
     };
-    match sftp::serve(&mut stream, target_first) {
+    match sftp::serve(&mut stream) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }

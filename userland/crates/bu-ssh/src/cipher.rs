@@ -70,8 +70,9 @@ enum Way {
 /// The keys of one direction.
 pub(crate) struct Cipher {
     way: Way,
-    /// The number of the next packet.
+    /// The number of the next packet, and that of the first one with these keys.
     seq: u32,
+    first: u32,
     /// The bytes since these keys began.
     pub(crate) spent: u64,
     /// The length of the packet that is coming, once it is known.
@@ -87,6 +88,7 @@ impl Cipher {
         Self {
             way: Way::Plain,
             seq: 0,
+            first: 0,
             spent: 0,
             coming: None,
         }
@@ -119,12 +121,17 @@ impl Cipher {
         Self {
             way,
             seq,
+            first: seq,
             spent: 0,
             coming: None,
         }
     }
     pub(crate) fn number(&self) -> u32 {
         self.seq
+    }
+    /// The packets since these keys began.
+    pub(crate) fn packets(&self) -> u32 {
+        self.seq.wrapping_sub(self.first)
     }
     /// Whether the names say that a MAC is a part of the cipher.
     pub(crate) fn whole(name: &str) -> bool {

@@ -178,6 +178,7 @@ impl<'a> Gate<'a> {
                     self.user = Some(user);
                     return Err(Failed::Refused);
                 }
+                line.takes(self.config.word("pubkeyacceptedalgorithms", Some(&to)))?;
                 self.greet(line, &to)?;
             }
             // The client asks with this what there is.

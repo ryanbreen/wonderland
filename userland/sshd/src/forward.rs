@@ -1,25 +1,31 @@
 //! The places that a client reaches through its connection (RFC 4254 section 7): connections that
 //! this side makes, and sockets on which it listens for the client. The user makes all of them,
 //! and not the server.
-use crate::{door::listen, grant, session::Visit};
+use crate::{
+    door::listen,
+    grant,
+    session::{self, Visit},
+};
 use bu_accounts::Account;
 use bu_ssh::wire::{Fields, Put};
 use bu_sys::{
     privilege,
     process::{setgroups, setresgid, setresuid, take_account_groups},
+    shell::{self, Fork},
     socket::{self, Kind},
 };
 use std::{
     fs, io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
     os::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::{
             fs::{DirBuilderExt, FileTypeExt},
-            net::{UnixListener, UnixStream},
+            net::UnixListener,
         },
     },
     path::{Path, PathBuf},
+    process::exit,
 };
 
 pub const TO_TCP: &str = "direct-tcpip";
@@ -34,7 +40,7 @@ pub const AGENT: &str = "agent-connection";
 pub fn as_user<T>(account: &Account, what: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     /// It leaves an ID as it is.
     const SAME: u32 = u32::MAX;
-    let (_, own) = bu_sys::user_ids();
+    let (real, own) = bu_sys::user_ids();
     if own != 0 {
         return what();
     }
@@ -42,9 +48,10 @@ pub fn as_user<T>(account: &Account, what: impl FnOnce() -> io::Result<T>) -> io
     let groups = privilege::groups()?;
     let taken = take_account_groups(account.name.as_bytes(), account.gid, &account.groups)
         .and_then(|()| setresgid(SAME, account.gid, SAME))
-        .and_then(|()| setresuid(SAME, account.uid, SAME));
+        // kill(2) looks at the real ID too.
+        .and_then(|()| setresuid(account.uid, account.uid, SAME));
     let done = taken.and_then(|()| what());
-    let back = setresuid(SAME, own, SAME)
+    let back = setresuid(real, own, SAME)
         .and_then(|()| setresgid(SAME, group, SAME))
         .and_then(|()| setgroups(&groups));
     if back.is_err() || bu_sys::user_ids().1 != own {
@@ -52,6 +59,79 @@ pub fn as_user<T>(account: &Account, what: impl FnOnce() -> io::Result<T>) -> io
     }
     done
 }
+
+/// The paths of the file system as a user has them, from the directory of ChrootDirectory on if
+/// there is one.
+struct Reach {
+    account: Account,
+    root: Option<PathBuf>,
+}
+impl Reach {
+    fn new(visit: &Visit) -> io::Result<Self> {
+        let root = visit.confinement().map_err(|why| {
+            bu_sys::eprintln!(
+                "sshd: forwarding for '{}' refused: {why}",
+                visit.account.name
+            );
+            io::Error::from(io::ErrorKind::PermissionDenied)
+        })?;
+        Ok(Self {
+            account: visit.account.clone(),
+            root,
+        })
+    }
+    /// Do something with paths as the user. Nobody leaves a root directory again, so that another
+    /// process enters it. What that one does to a socket of ours is done for us too.
+    fn act(&self, what: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        let Some(root) = &self.root else {
+            return as_user(&self.account, what);
+        };
+        let pid = match shell::fork()? {
+            Fork::Parent(pid) => pid,
+            Fork::Child => exit(match session::enter(&self.account, Some(root)) {
+                Ok(()) => match what() {
+                    Ok(()) => 0,
+                    Err(error) => error.raw_os_error().unwrap_or(FAULT),
+                },
+                Err(why) => {
+                    bu_sys::eprintln!("sshd: {why}");
+                    FAULT
+                }
+            }),
+        };
+        loop {
+            return match shell::wait(pid, true, false) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => Err(e),
+                Ok(Some((_, status))) if status.success() => Ok(()),
+                Ok(status) => {
+                    let code = status.and_then(|(_, status)| status.code());
+                    Err(io::Error::from_raw_os_error(code.unwrap_or(FAULT)))
+                }
+            };
+        }
+    }
+    /// Listen on a path, with this mask for the mode of its file, after `first`.
+    fn listen(
+        &self,
+        path: &Path,
+        mask: u32,
+        first: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<UnixListener> {
+        let socket = socket::create_local()?;
+        self.act(|| {
+            first()?;
+            let before = bu_sys::replace_umask(mask);
+            let made = socket::bind_local(socket.as_fd(), path);
+            bu_sys::replace_umask(before);
+            made?;
+            socket::set_listening(socket.as_fd(), 128)
+        })?;
+        Ok(socket.into())
+    }
+}
+/// EINVAL, for an error that has no number, such as that of a path with a NUL byte.
+const FAULT: i32 = 22;
 
 /// Whether forwarding of a kind is allowed, in the direction from the client or to it.
 fn allowed(visit: &Visit, name: &str, local: bool) -> bool {
@@ -155,17 +235,21 @@ pub fn to_unix(visit: &Visit, mut fields: Fields) -> bu_ssh::Result<Result<Reach
     if !allowed(visit, "allowstreamlocalforwarding", true)
         || !allowed(visit, "allowtcpforwarding", true)
         || list.is_some_and(|list| list[..] != [b"any"])
-        || !visit.grant.anywhere()
+        || !visit.grant.anywhere(false)
     {
         refused(visit, "connect", path, None);
         return Ok(Err(prohibited()));
     }
-    let made = as_user(&visit.account, || {
-        let socket = UnixStream::connect(bu_sys::os_str(path))?;
-        socket.set_nonblocking(true).map(|()| socket)
+    // One whose listener has no room for another connection now is out of reach, as in the
+    // original: a wait would hold up the other channels.
+    let made = Reach::new(visit).and_then(|reach| {
+        let socket = socket::create_local()?;
+        let path = Path::new(bu_sys::os_str(path));
+        reach.act(|| socket::connect_local(socket.as_fd(), path))?;
+        Ok(socket)
     });
     Ok(match made {
-        Ok(socket) => Ok(Reached::Now(socket.into())),
+        Ok(socket) => Ok(Reached::Now(socket)),
         Err(_) => Err((UNREACHED, "open failed".into())),
     })
 }
@@ -184,9 +268,8 @@ pub struct Ear {
     place: Vec<u8>,
     port: u32,
     pub kind: &'static str,
-    /// The files that go away with it.
-    files: Vec<PathBuf>,
-    account: Account,
+    /// The file and its directory that go away with it.
+    files: Option<(Reach, [PathBuf; 2])>,
 }
 enum Heard {
     Tcp(TcpListener),
@@ -202,15 +285,9 @@ impl AsFd for Ear {
 }
 impl Drop for Ear {
     fn drop(&mut self) {
-        let _ = as_user(&self.account, || {
-            for file in &self.files {
-                let _ = match file.is_dir() {
-                    true => fs::remove_dir(file),
-                    false => fs::remove_file(file),
-                };
-            }
-            Ok(())
-        });
+        if let Some((reach, [path, dir])) = &self.files {
+            let _ = reach.act(|| fs::remove_file(path).and_then(|()| fs::remove_dir(dir)));
+        }
     }
 }
 impl Ear {
@@ -284,8 +361,7 @@ pub fn from_tcp(
         place: host.to_vec(),
         port: port.into(),
         kind: FROM_TCP,
-        files: Vec::new(),
-        account: visit.account.clone(),
+        files: None,
     }));
     let mut reply = Vec::new();
     if asked == 0 {
@@ -293,18 +369,16 @@ pub fn from_tcp(
     }
     Ok(Some(reply))
 }
-/// The addresses for a host that the client names, as GatewayPorts says.
-fn addresses(gateway: &[u8], host: &[u8]) -> io::Result<Vec<IpAddr>> {
-    let near = [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()];
-    let all = [Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
+/// The addresses for a host that the client names, as GatewayPorts says, without a port.
+fn addresses(gateway: &[u8], host: &[u8]) -> io::Result<Vec<SocketAddr>> {
+    let both = |four: Ipv4Addr, six: Ipv6Addr| [(four, 0).into(), (six, 0).into()];
+    let near = both(Ipv4Addr::LOCALHOST, Ipv6Addr::LOCALHOST);
+    let all = both(Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED);
     Ok(match (gateway, host) {
         (b"yes", _) => all.to_vec(),
         (b"clientspecified", b"" | b"*") => all.to_vec(),
         (b"clientspecified", b"localhost") => near.to_vec(),
-        (b"clientspecified", host) => {
-            let found = bu_inet::endpoints(host, 0)?;
-            found.iter().map(SocketAddr::ip).collect()
-        }
+        (b"clientspecified", host) => bu_inet::endpoints(host, 0)?,
         (_, b"127.0.0.1") => near[..1].to_vec(),
         (_, b"::1") => near[1..].to_vec(),
         _ => near.to_vec(),
@@ -314,8 +388,8 @@ fn addresses(gateway: &[u8], host: &[u8]) -> io::Result<Vec<IpAddr>> {
 fn listeners(visit: &Visit, host: &[u8], mut port: u16) -> io::Result<Vec<TcpListener>> {
     let mut found = Vec::new();
     let mut last = io::Error::from_raw_os_error(NOT_KNOWN);
-    for address in addresses(visit.word("gatewayports"), host)? {
-        let address = SocketAddr::new(address, port);
+    for mut address in addresses(visit.word("gatewayports"), host)? {
+        address.set_port(port);
         if !visit.config.has_family(&address) {
             continue;
         }
@@ -339,8 +413,13 @@ pub fn from_unix(
     ears: &mut Vec<Ear>,
 ) -> bu_ssh::Result<Option<Vec<u8>>> {
     let place = fields.string()?;
+    // A path is no host and port either. The original goes on here, but whoever has a list of the
+    // places for listeners gets no others.
+    let list = visit.config.values("permitlisten", Some(&visit.to));
     if !allowed(visit, "allowstreamlocalforwarding", false)
         || !allowed(visit, "allowtcpforwarding", false)
+        || list.is_some_and(|list| list[..] != [b"any"])
+        || !visit.grant.anywhere(true)
     {
         refused(visit, "listen", place, None);
         return Ok(None);
@@ -349,12 +428,14 @@ pub fn from_unix(
     let mask = std::str::from_utf8(visit.word("streamlocalbindmask")).ok();
     let mask = mask.and_then(|mask| u32::from_str_radix(mask, 8).ok());
     let unlink = visit.says_yes("streamlocalbindunlink");
-    let made = as_user(&visit.account, || {
-        let old = path.symlink_metadata();
-        if unlink && old.is_ok_and(|old| old.file_type().is_socket()) {
-            fs::remove_file(path)?;
-        }
-        bind(path, mask.unwrap_or(0o177))
+    let made = Reach::new(visit).and_then(|reach| {
+        reach.listen(path, mask.unwrap_or(0o177), || {
+            let old = path.symlink_metadata();
+            match unlink && old.is_ok_and(|old| old.file_type().is_socket()) {
+                true => fs::remove_file(path),
+                false => Ok(()),
+            }
+        })
     });
     match made {
         Ok(socket) => {
@@ -364,8 +445,7 @@ pub fn from_unix(
                 port: 0,
                 kind: FROM_UNIX,
                 // As in the original, the file stays, for StreamLocalBindUnlink of the next one.
-                files: Vec::new(),
-                account: visit.account.clone(),
+                files: None,
             });
             Ok(Some(Vec::new()))
         }
@@ -376,16 +456,9 @@ pub fn from_unix(
         }
     }
 }
-fn bind(path: &Path, mask: u32) -> io::Result<UnixListener> {
-    let before = bu_sys::replace_umask(mask);
-    let made = UnixListener::bind(path);
-    bu_sys::replace_umask(before);
-    let socket = made?;
-    socket.set_nonblocking(true).map(|()| socket)
-}
 
 /// A socket that programs of the user find in SSH_AUTH_SOCK. Its directory is the user's alone.
-pub fn agent(account: &Account) -> io::Result<(Ear, PathBuf)> {
+pub fn agent(visit: &Visit) -> io::Result<(Ear, PathBuf)> {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let mut name = String::from("/tmp/ssh-");
     for byte in bu_cipher::random::<12>()? {
@@ -393,17 +466,19 @@ pub fn agent(account: &Account) -> io::Result<(Ear, PathBuf)> {
     }
     let dir = PathBuf::from(name);
     let path = dir.join(format!("agent.{}", std::process::id()));
-    let made = as_user(account, || {
-        fs::DirBuilder::new().mode(0o700).create(&dir)?;
-        bind(&path, 0o177).inspect_err(|_| drop(fs::remove_dir(&dir)))
+    let reach = Reach::new(visit)?;
+    let made = reach.listen(&path, 0o177, || {
+        fs::DirBuilder::new().mode(0o700).create(&dir)
     });
+    if made.is_err() {
+        let _ = reach.act(|| fs::remove_dir(&dir));
+    }
     let ear = Ear {
         socket: Heard::Unix(made?),
         place: Vec::new(),
         port: 0,
         kind: AGENT,
-        files: vec![path.clone(), dir],
-        account: account.clone(),
+        files: Some((reach, [path.clone(), dir])),
     };
     Ok((ear, path))
 }
@@ -416,7 +491,7 @@ mod tests {
     fn gateway_ports_says_where_listeners_are() {
         let shown = |gateway: &str, host: &str| {
             let found = addresses(gateway.as_bytes(), host.as_bytes()).unwrap();
-            let found: Vec<String> = found.iter().map(IpAddr::to_string).collect();
+            let found: Vec<String> = found.iter().map(|a| a.ip().to_string()).collect();
             found.join(" ")
         };
         assert_eq!(shown("no", "10.0.0.1"), "127.0.0.1 ::1");
@@ -425,5 +500,8 @@ mod tests {
         assert_eq!(shown("clientspecified", "10.0.0.1"), "10.0.0.1");
         assert_eq!(shown("clientspecified", ""), "0.0.0.0 ::");
         assert_eq!(shown("clientspecified", "localhost"), "127.0.0.1 ::1");
+        // An address that is good for one interface only keeps it.
+        let near = addresses(b"clientspecified", b"fe80::1%1").unwrap();
+        assert!(matches!(near[..], [SocketAddr::V6(near)] if near.scope_id() == 1));
     }
 }

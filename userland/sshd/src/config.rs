@@ -207,9 +207,7 @@ pub enum Request {
     Serve(Box<Settings>),
     Help,
     Version,
-    Sftp {
-        target_first: bool,
-    },
+    Sftp,
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     ConfinedSftp(Vec<Vec<u8>>),
 }
@@ -257,14 +255,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     match args.first().map(Vec::as_slice) {
         Some(b"--help") if args.len() == 1 => return Ok(Request::Help),
         Some(b"--version") if args.len() == 1 => return Ok(Request::Version),
-        Some(b"--sftp-server") if args.len() == 1 => {
-            return Ok(Request::Sftp {
-                target_first: false,
-            })
-        }
-        Some(b"--sftp-server-openssh") if args.len() == 1 => {
-            return Ok(Request::Sftp { target_first: true })
-        }
+        Some(b"--sftp-server") if args.len() == 1 => return Ok(Request::Sftp),
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Some(b"--confined-sftp-server") => return Ok(Request::ConfinedSftp(args)),
         _ => {}

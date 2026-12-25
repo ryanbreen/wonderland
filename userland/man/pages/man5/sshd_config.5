@@ -54,7 +54,9 @@ Those with an asterisk may be in a Match block.
 .B AcceptEnv PATTERN ... *
 The variables that a client may set for its sessions, with * and ? in their names
 (default none). Those that sshd sets itself, such as HOME and PATH, stay as they
-are.
+are. The server's own SFTP server gets none of them. Allow no name that changes how
+programs start, such as LD_PRELOAD, where ForceCommand or the options of a key limit
+what a user can run.
 .TP
 .B AddressFamily any|inet|inet6
 Use all addresses, IPv4 ones only, or IPv6 ones only (default any), to listen, and
@@ -104,7 +106,8 @@ channels once all of them have been silent for this long.
 Make DIRECTORY the root directory of the sessions (default none). Each part
 of the path must belong to root and be writable by no one else, or the session
 does not start. A shell or command must be there with what it needs.
-SFTP needs nothing there.
+SFTP needs nothing there. The paths of forwarded Unix sockets, and the socket of the
+client's agent, are in DIRECTORY too. The server must run as root.
 .TP
 .BR ClientAliveInterval " TIME *, " ClientAliveCountMax " N *"
 Ask a client that has been silent for this long for an answer, and end the
@@ -174,7 +177,7 @@ and 32, for one address).
 .B PermitListen [HOST:]PORT ... *
 The ports on which sshd may listen for the client (default any). HOST is a
 pattern for the address as the client names it, * stands for every port, and none
-allows none.
+allows none. A list leaves Unix sockets out, which OpenSSH goes on to allow.
 .TP
 .B PermitOpen HOST:PORT ... *
 The places that a forwarding may lead to (default any), as the client names
@@ -204,7 +207,7 @@ End the connection once it is known who logs in.
 .TP
 .B RekeyLimit BYTES [TIME] *
 Agree on new keys after so many bytes, with K, M, or G behind the number, or after
-this time (defaults 1G and none).
+this time (defaults 1G and none). They are also due after 2147483648 packets.
 .TP
 .B RequiredRSASize BITS *
 Refuse smaller RSA keys, of users and of the host (default 1024).
@@ -215,7 +218,8 @@ not a key, every key is refused.
 .TP
 .B SetEnv NAME=VALUE ... *
 Variables for the sessions. They take the place of others with
-the same name, but for SSH_TTY and SSH_ORIGINAL_COMMAND.
+the same name, but for SSH_CLIENT, SSH_CONNECTION, SSH_TTY, and
+SSH_ORIGINAL_COMMAND.
 .TP
 .B StreamLocalBindMask MODE *
 The bits that the file of a forwarded Unix socket does not have (default 0177).
@@ -227,7 +231,8 @@ Whether a Unix socket takes the place of an old one (default no).
 A program for a subsystem, which the account's shell runs. When COMMAND is
 internal\-sftp or a program whose name is sftp\-server, the server's own SFTP
 server runs in its place. Quotes keep a path with spaces together, and then
-the arguments stand after the quoted path. Subsystem lines in a Match block take
+the arguments stand after the quoted path. What the program writes to its standard error
+goes nowhere. Subsystem lines in a Match block take
 the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH
 does not.
 .TP

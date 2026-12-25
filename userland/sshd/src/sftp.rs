@@ -50,8 +50,7 @@ impl Write for Stdio<'_> {
 }
 
 /// Serve sequential requests over the single SSH channel byte stream.
-/// `target_first` selects the SYMLINK operand order used by OpenSSH clients.
-pub fn serve(stream: &mut (impl Read + Write), target_first: bool) -> io::Result<()> {
+pub fn serve(stream: &mut (impl Read + Write)) -> io::Result<()> {
     let Some(init) = codec::read_frame(stream)? else {
         return Ok(());
     };
@@ -61,7 +60,6 @@ pub fn serve(stream: &mut (impl Read + Write), target_first: bool) -> io::Result
         owners: Owners::default(),
         handles: BTreeMap::new(),
         next_handle: 1,
-        target_first,
     };
     while let Some(frame) = codec::read_frame(stream)? {
         let (kind, id, fields) = codec::request_header(&frame)?;
@@ -106,7 +104,6 @@ impl Owners {
 struct Session {
     handles: BTreeMap<u64, Handle>,
     next_handle: u64,
-    target_first: bool,
     owners: Owners,
 }
 
@@ -206,12 +203,9 @@ impl Session {
                 Ok(Reply::Status(Status::Ok))
             }
             Request::Readlink(name) => Ok(path_reply(&fs::read_link(path(name))?)),
-            Request::Symlink(first, second) => {
-                let (target, link) = if self.target_first {
-                    (first, second)
-                } else {
-                    (second, first)
-                };
+            // The draft has the link first. The servers of OpenSSH have the target first, whoever
+            // the client is, and clients go by the name of the server, which begins like theirs.
+            Request::Symlink(target, link) => {
                 unix::symlink(OsStr::from_bytes(target), path(link))?;
                 Ok(Reply::Status(Status::Ok))
             }

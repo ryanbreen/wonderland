@@ -77,12 +77,12 @@ fn request(kind: u8, id: u32, fields: &[&[u8]]) -> Vec<u8> {
     frame(kind, &[&u32_field(id), &fields.concat()])
 }
 
-fn replies(input: Vec<u8>, target_first: bool) -> (io::Result<()>, Vec<Vec<u8>>) {
+fn replies(input: Vec<u8>) -> (io::Result<()>, Vec<Vec<u8>>) {
     let mut wire = Wire {
         input: Cursor::new(input),
         ..Wire::default()
     };
-    let result = super::serve(&mut wire, target_first);
+    let result = super::serve(&mut wire);
     let mut frames = Vec::new();
     let mut output = wire.output.as_slice();
     while !output.is_empty() {
@@ -104,9 +104,9 @@ fn offers(output: &[Vec<u8>]) {
     assert!(version[5..].starts_with(&first));
 }
 
-fn session(requests: &[Vec<u8>], target_first: bool) -> Vec<Vec<u8>> {
+fn session(requests: &[Vec<u8>]) -> Vec<Vec<u8>> {
     let init = frame(1, &[&u32_field(3)]);
-    let (result, mut output) = replies([init, requests.concat()].concat(), target_first);
+    let (result, mut output) = replies([init, requests.concat()].concat());
     result.unwrap();
     offers(&output[..1]);
     output.remove(0);
@@ -162,13 +162,13 @@ fn attributes(response: &[u8], size: u64, mode: u32, times: (u32, u32)) {
 #[test]
 fn negotiates_v3_and_bounds_packet_lengths() {
     let init = frame(1, &[&u32_field(7), &string(b"vendor"), &string(b"data")]);
-    let (result, output) = replies(init, false);
+    let (result, output) = replies(init);
     result.unwrap();
     offers(&output);
 
     let extension = string(b"test");
     let padding = vec![0; MAX_BODY - 5 - extension.len()];
-    let output = session(&[request(200, 1, &[&extension, &padding])], false);
+    let output = session(&[request(200, 1, &[&extension, &padding])]);
     status(&output[0], OP_UNSUPPORTED);
 
     let init = frame(1, &[&u32_field(3)]);
@@ -181,7 +181,7 @@ fn negotiates_v3_and_bounds_packet_lengths() {
         frame(3, &[]),
         frame(1, &[&u32_field(3)]),
     ] {
-        let (result, output) = replies([init.clone(), malformed].concat(), false);
+        let (result, output) = replies([init.clone(), malformed].concat());
         assert!(result.is_err());
         offers(&output);
     }
@@ -192,7 +192,7 @@ fn negotiates_v3_and_bounds_packet_lengths() {
         frame(1, &[&u32_field(3), &string(b"missing extension data")]),
         frame(1, &[&u32_field(2)]),
     ] {
-        let (result, output) = replies(malformed_init, false);
+        let (result, output) = replies(malformed_init);
         assert!(result.is_err());
         assert!(output.is_empty());
     }
@@ -215,7 +215,7 @@ fn answers_malformed_requests_with_id_and_continues() {
         request(201, 9, &[]),
         request(16, 10, &[&string(b"")]),
     ];
-    let output = session(&requests, false);
+    let output = session(&requests);
     for response in &output[..9] {
         status(response, BAD_MESSAGE);
     }
@@ -234,7 +234,7 @@ fn reports_unknown_request_types_as_unsupported() {
         request(43, 2, &[]),
         request(16, 3, &[&string(b".")]),
     ];
-    let output = session(&requests, false);
+    let output = session(&requests);
     status(&output[0], OP_UNSUPPORTED);
     status(&output[1], OP_UNSUPPORTED);
     name(&output[2]);
@@ -260,7 +260,7 @@ fn truncates_existing_file_before_appending() {
         ),
         request(4, 4, &[&file_handle]),
     ];
-    let output = session(&requests, false);
+    let output = session(&requests);
     assert_eq!(reply_payload(&output[0], 102), file_handle);
     for response in &output[1..] {
         status(response, OK);
@@ -310,7 +310,7 @@ fn transfers_data_and_updates_attributes_by_handle_and_path() {
         request(17, 16, &[&file]),
         request(7, 17, &[&path(&scratch.path("missing"))]),
     ];
-    let output = session(&requests, false);
+    let output = session(&requests);
     assert_eq!(reply_payload(&output[0], 102), first);
     status(&output[1], OK);
     assert_eq!(reply_payload(&output[2], 103), string(b"abc"));
@@ -353,7 +353,7 @@ fn lists_renames_and_removes_without_overwriting() {
         request(18, 9, &[&directory, &original]),
         request(15, 10, &[&original]),
     ];
-    let output = session(&requests, false);
+    let output = session(&requests);
     status(&output[0], OK);
     status(&output[1], FAILURE);
     status(&output[2], OK);
@@ -378,7 +378,7 @@ fn lists_renames_and_removes_without_overwriting() {
 }
 
 #[test]
-fn resolves_symlinks_in_both_wire_orders_and_preserves_path_bytes() {
+fn a_link_has_its_target_first_and_keeps_the_bytes_of_paths() {
     let scratch = Scratch::new("symlink");
     let filename = std::ffi::OsStr::new("file-é");
     let file = scratch.0.join(filename);
@@ -387,13 +387,13 @@ fn resolves_symlinks_in_both_wire_orders_and_preserves_path_bytes() {
     let target = string(filename.as_bytes());
 
     let requests = [
-        request(20, 1, &[&link, &target]),
+        request(20, 1, &[&target, &link]),
         request(19, 2, &[&link]),
         request(7, 3, &[&link]),
         request(17, 4, &[&link]),
         request(16, 5, &[&link]),
     ];
-    let output = session(&requests, false);
+    let output = session(&requests);
     status(&output[0], OK);
     assert_eq!(name(&output[1]).0, filename.as_bytes());
     let mode =
@@ -407,13 +407,10 @@ fn resolves_symlinks_in_both_wire_orders_and_preserves_path_bytes() {
 
     let other = path(&scratch.path("other"));
     let raw_target = string(b"file-\xff");
-    let output = session(
-        &[
-            request(20, 6, &[&raw_target, &other]),
-            request(19, 7, &[&other]),
-        ],
-        true,
-    );
+    let output = session(&[
+        request(20, 6, &[&raw_target, &other]),
+        request(19, 7, &[&other]),
+    ]);
     status(&output[0], OK);
     assert_eq!(name(&output[1]).0, b"file-\xff");
 }
@@ -430,10 +427,7 @@ fn kernel_denies_write_access_to_another_users_file_through_symlink() {
     );
     let link = scratch.path("protected");
     unix::symlink(other_users_file, &link).unwrap();
-    let output = session(
-        &[request(3, 1, &[&path(&link), &u32_field(2), &u32_field(0)])],
-        false,
-    );
+    let output = session(&[request(3, 1, &[&path(&link), &u32_field(2), &u32_field(0)])]);
     status(&output[0], PERMISSION_DENIED);
 }
 
@@ -479,40 +473,37 @@ fn extensions_answer_as_clients_expect() {
     let times = [u32_field(8), u32_field(5), u32_field(6)].concat();
     let mode = [u32_field(4), u32_field(0o600)].concat();
     let ids = string(&[u32_field(0), u32_field(u32::MAX - 7)].concat());
-    let output = session(
-        &[
-            more(1, "posix-rename@openssh.com", &[&file("b"), &file("a")]),
-            more(2, "hardlink@openssh.com", &[&file("a"), &file("c")]),
-            more(3, "hardlink@openssh.com", &[&file("a"), &file("c")]),
-            more(4, "lsetstat@openssh.com", &[&file("ln"), &times]),
-            more(5, "lsetstat@openssh.com", &[&file("ln"), &mode]),
-            more(6, "limits@openssh.com", &[]),
-            more(7, "statvfs@openssh.com", &[&file("")]),
-            more(8, "expand-path@openssh.com", &[&string(b"~no-such-user/x")]),
-            more(9, "expand-path@openssh.com", &[&string(b"~//new")]),
-            more(10, "expand-path@openssh.com", &[&file("none/new")]),
-            more(
-                11,
-                "users-groups-by-id@openssh.com",
-                &[&ids, &string(&u32_field(0))],
-            ),
-            request(3, 12, &[&file("a"), &u32_field(1), &u32_field(0)]),
-            request(3, 13, &[&file("new"), &u32_field(0x0a), &u32_field(0)]),
-            more(
-                14,
-                "copy-data",
-                &[&handle(1), &one, &three, &handle(2), &one],
-            ),
-            more(
-                15,
-                "copy-data",
-                &[&handle(1), &zero, &zero, &handle(1), &zero],
-            ),
-            more(16, "fsync@openssh.com", &[&handle(2)]),
-            more(17, "fsync@openssh.com", &[&handle(2), &zero]),
-        ],
-        true,
-    );
+    let output = session(&[
+        more(1, "posix-rename@openssh.com", &[&file("b"), &file("a")]),
+        more(2, "hardlink@openssh.com", &[&file("a"), &file("c")]),
+        more(3, "hardlink@openssh.com", &[&file("a"), &file("c")]),
+        more(4, "lsetstat@openssh.com", &[&file("ln"), &times]),
+        more(5, "lsetstat@openssh.com", &[&file("ln"), &mode]),
+        more(6, "limits@openssh.com", &[]),
+        more(7, "statvfs@openssh.com", &[&file("")]),
+        more(8, "expand-path@openssh.com", &[&string(b"~no-such-user/x")]),
+        more(9, "expand-path@openssh.com", &[&string(b"~//new")]),
+        more(10, "expand-path@openssh.com", &[&file("none/new")]),
+        more(
+            11,
+            "users-groups-by-id@openssh.com",
+            &[&ids, &string(&u32_field(0))],
+        ),
+        request(3, 12, &[&file("a"), &u32_field(1), &u32_field(0)]),
+        request(3, 13, &[&file("new"), &u32_field(0x0a), &u32_field(0)]),
+        more(
+            14,
+            "copy-data",
+            &[&handle(1), &one, &three, &handle(2), &one],
+        ),
+        more(
+            15,
+            "copy-data",
+            &[&handle(1), &zero, &zero, &handle(1), &zero],
+        ),
+        more(16, "fsync@openssh.com", &[&handle(2)]),
+        more(17, "fsync@openssh.com", &[&handle(2), &zero]),
+    ]);
     let codes = [OK, OK, FAILURE, OK, FAILURE];
     for (response, code) in output.iter().zip(codes) {
         status(response, code);
