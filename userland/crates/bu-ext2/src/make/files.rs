@@ -1,20 +1,19 @@
 //! Putting the files of a source on a filesystem that is laid out. Which inodes and
 //! blocks they get is as in images that Debian 13's mke2fs made with -d.
 use super::grow::Grown;
-use super::source::{Item, Source, What};
+use super::source::{Item, Original, Source, What};
 use super::*;
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 /// The most links that ext4 counts, and the size of a link that fits in an inode.
 const LINKS: usize = 65000;
 const SHORT: usize = 60;
 const ATTRIBUTES: usize = 0xea02_0000;
 
-/// Where a part of a file goes: the first byte of it, its place on the disk, and how
-/// many bytes that is.
+/// Where a part of a file goes: which file it is, the first byte of it, its place on the
+/// disk, and how many bytes that is.
 pub(super) struct Part {
-    pub path: usize,
+    pub file: usize,
     pub from: usize,
     pub at: usize,
     pub len: usize,
@@ -22,9 +21,10 @@ pub(super) struct Part {
 /// Files whose contents are copied when the filesystem is written.
 #[derive(Default)]
 pub(super) struct Copied {
-    /// With how long they are.
-    pub paths: Vec<(PathBuf, usize)>,
+    pub from: Vec<Original>,
     pub parts: Vec<Part>,
+    /// Whether attributes stay behind, as they do without the feature for them.
+    pub plain: bool,
 }
 
 struct Block {
@@ -44,7 +44,7 @@ struct Directory {
     first: [usize; 67],
 }
 
-fn too_large(item: &Item, what: &str) -> Error {
+fn refused(item: &Item, what: &str) -> Error {
     Error::other(format!("{}: {what}", item.path.display()))
 }
 
@@ -54,6 +54,7 @@ impl Plan<'_> {
         let mut next = self.first_inodes() + 1;
         let mut inodes: Vec<Inode> = Vec::new();
         let mut links = HashMap::new();
+        self.copied.plain = source.plain || self.opt.compat & EXT_ATTR == 0;
         let mut root = self.reopen(ROOT)?;
         self.put(
             &source.items,
@@ -233,8 +234,8 @@ impl Plan<'_> {
             }
         };
         // A block of attributes is counted already.
-        let held = if known { long(bytes, 28) } else { 0 };
-        put32(bytes, 28, held + blocks * (size / 512));
+        let held = if known { sectors(bytes) } else { 0 };
+        put_sectors(bytes, held + blocks * (size / 512));
         put32(bytes, 4, count * size);
         put(bytes, 26, links);
         bytes[40..100].copy_from_slice(&body);
@@ -252,11 +253,13 @@ impl Plan<'_> {
     ) -> Result<()> {
         for item in items {
             if item.name.len() > 255 {
-                return Err(too_large(item, "the name is too long"));
+                return Err(refused(item, "the name is too long"));
             }
-            if let (What::Folder(items), ROOT, b"lost+found") =
-                (&item.what, dir.number, &item.name[..])
-            {
+            if (dir.number, &item.name[..]) == (ROOT, b"lost+found") {
+                let What::Folder(items) = &item.what else {
+                    let text = "the new filesystem has a folder with this name";
+                    return Err(refused(item, text));
+                };
                 let mut lost = self.reopen(LOST_FOUND)?;
                 self.put(items, &mut lost, (&mut *next, &mut *inodes), links)?;
                 self.close(lost, None);
@@ -277,7 +280,7 @@ impl Plan<'_> {
                 let bytes = &mut inodes[place].bytes;
                 let count = word(bytes, 26) + 1;
                 if count > LINKS {
-                    return Err(too_large(item, "too many links"));
+                    return Err(refused(item, "too many links"));
                 }
                 put(bytes, 26, count);
                 self.enter(dir, &item.name, number, kind)?;
@@ -330,7 +333,7 @@ impl Plan<'_> {
                     self.enter(&mut new, b"..", dir.number, 2)?;
                     dir.folders += 1;
                     if dir.folders > LINKS - 2 && self.opt.restrict & DIR_NLINK == 0 {
-                        return Err(too_large(item, "too many folders in one"));
+                        return Err(refused(item, "too many folders in one"));
                     }
                     self.put(items, &mut new, (&mut *next, &mut *inodes), links)?;
                     self.describe(&mut bytes, item, new.blocks[0].at)?;
@@ -353,7 +356,7 @@ impl Plan<'_> {
                         let at = at.ok_or_else(|| no_room("the files"))?.start;
                         let mut block = target.clone();
                         if block.len() >= self.opt.size {
-                            return Err(too_large(item, "the link is too long"));
+                            return Err(refused(item, "the link is too long"));
                         }
                         block.resize(self.opt.size, 0);
                         self.contents.push((at, block));
@@ -403,21 +406,27 @@ impl Plan<'_> {
             }
         }
         inode[40..100].copy_from_slice(&map);
-        put32(inode, 28, blocks.len() * (self.opt.size / 512));
+        put_sectors(inode, blocks.len() * (self.opt.size / 512));
     }
 
     /// Give a file its blocks, and leave holes where it has only zeros.
     fn place(&mut self, inode: &mut [u8], number: usize, item: &Item, len: usize) -> Result<()> {
         let size = self.opt.size;
-        put32(inode, 4, len);
-        put32(inode, 108, len >> 32);
         if len == 0 {
             return Ok(());
         }
-        let runs = source::runs(&item.path, size)?;
+        let mut from = Original {
+            path: item.path.clone(),
+            id: item.id,
+            len,
+        };
+        let runs = source::runs(&mut from, size)?;
+        let len = from.len;
+        put32(inode, 4, len);
+        put32(inode, 108, len >> 32);
         let end = len.div_ceil(size);
         if end > Grown::most(self.has_extents(), size) {
-            return Err(too_large(item, "the file is too large for this filesystem"));
+            return Err(refused(item, "the file is too large for this filesystem"));
         }
         if len >> 31 > 0 && self.opt.restrict & LARGE_FILE == 0 {
             self.opt.restrict |= LARGE_FILE;
@@ -429,8 +438,8 @@ impl Plan<'_> {
             self.near(number)
         };
         let mut map = Grown::new(self.has_extents(), size, goal);
-        let path = self.copied.paths.len();
-        self.copied.paths.push((item.path.clone(), len));
+        let file = self.copied.from.len();
+        self.copied.from.push(from);
         for run in runs {
             // It can have grown since its length was read.
             for logical in run.start..run.end.min(end) {
@@ -438,12 +447,12 @@ impl Plan<'_> {
                 let at = at.ok_or_else(|| no_room("the files"))? * size;
                 let from = logical * size;
                 let part = self.copied.parts.last_mut().filter(|part| {
-                    part.path == path && part.from + part.len == from && part.at + part.len == at
+                    part.file == file && part.from + part.len == from && part.at + part.len == at
                 });
                 match part {
                     Some(part) => part.len += size,
                     None => self.copied.parts.push(Part {
-                        path,
+                        file,
                         from,
                         at,
                         len: size,
@@ -455,7 +464,18 @@ impl Plan<'_> {
         let (body, index) = map.finish(self.opt.sums().then(|| self.seed(number)));
         self.contents.extend(index);
         inode[40..100].copy_from_slice(&body);
-        put32(inode, 28, count * (size / 512));
+        self.count(inode, item, count)
+    }
+
+    /// Add blocks to those that an inode counts.
+    pub(super) fn count(&self, inode: &mut [u8], item: &Item, blocks: usize) -> Result<()> {
+        let sum = sectors(inode) + blocks * (self.opt.size / 512);
+        // The higher half counts only with the feature.
+        if sum >> 32 > 0 && self.opt.restrict & HUGE_FILE == 0 {
+            let text = "the file is too large for a filesystem without huge_file";
+            return Err(refused(item, text));
+        }
+        put_sectors(inode, sum);
         Ok(())
     }
 
@@ -490,6 +510,9 @@ impl Plan<'_> {
     fn attach(&mut self, inode: &mut [u8], item: &Item, goal: usize) -> Result<()> {
         // Behind the fields that the inode has, and a word that says what follows.
         const START: usize = 128 + 32 + 4;
+        if self.copied.plain {
+            return Ok(());
+        }
         let (mut at, mut end) = (START, inode.len());
         let mut others = Vec::new();
         if inode.len() > START && !item.attributes.is_empty() {
@@ -524,10 +547,7 @@ impl Plan<'_> {
             let entry = (16 + name.len()).next_multiple_of(4);
             let room = value.len().next_multiple_of(4);
             if at + entry + 4 + room > end {
-                return Err(too_large(
-                    item,
-                    "too many extended attributes for one block",
-                ));
+                return Err(refused(item, "too many extended attributes for one block"));
             }
             end -= room;
             entry_at(&mut block[at..], *number, name, end, value.len());
@@ -545,9 +565,7 @@ impl Plan<'_> {
         self.contents.push((place, block));
         put32(inode, 104, place);
         put(inode, 118, place >> 32);
-        let held = long(inode, 28);
-        put32(inode, 28, held + size / 512);
-        Ok(())
+        self.count(inode, item, 1)
     }
 }
 

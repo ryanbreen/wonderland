@@ -22,6 +22,8 @@ pub struct Extended {
     pub orphans: Option<usize>,
     /// What the files of quota count.
     pub quotas: Option<[bool; 3]>,
+    /// Whether the files of -d leave their extended attributes behind.
+    pub plain: bool,
     pub owner: Option<(u32, u32)>,
     pub permissions: Option<usize>,
     pub seed: Option<Uuid>,
@@ -31,7 +33,7 @@ pub struct Extended {
     pub lazy_tables: Option<bool>,
     pub lazy_journal: Option<bool>,
 }
-/// Whether the files of -d leave their extended attributes behind.
+/// Whether lists say that already, before all of them are known.
 pub fn is_plain(lists: &[&str]) -> bool {
     let mut words = lists.iter().flat_map(|list| list.split(','));
     words.any(|word| word == "no_copy_xattrs")
@@ -142,7 +144,7 @@ pub fn parse(lists: &[&str], blocks: usize, size: usize) -> Result<Extended> {
                 }
             }
             "test_fs" => e.test = true,
-            "no_copy_xattrs" => {}
+            "no_copy_xattrs" => e.plain = true,
             "discard" => e.discard = Some(true),
             "nodiscard" => e.discard = Some(false),
             "lazy_itable_init"

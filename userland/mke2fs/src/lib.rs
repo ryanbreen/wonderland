@@ -263,7 +263,7 @@ fn run<'a>(
     let target = Target::find(name, p, settings.unit())?;
     let image = Path::new(target.path);
     let known = std::fs::metadata(image).ok();
-    let source = settings.source(known.map(|meta| (meta.dev(), meta.ino())))?;
+    let mut source = settings.source(known.map(|meta| (meta.dev(), meta.ino())))?;
     if target.fresh {
         if dry {
             // The reference makes no file for a trial either, and then has
@@ -292,16 +292,26 @@ fn run<'a>(
     if bytes > rest && !file.metadata()?.is_file() {
         return Err(Error::other("the size is larger than the device"));
     }
-    let known = !target.fresh
-        && io::stdin().is_terminal()
-        && bu_ext2::contents(out, &mut file, target.path)?;
-    if known && !force {
-        proceed(out, &conf)?;
+    let asks = !target.fresh && io::stdin().is_terminal();
+    if asks {
+        // Whatever starts with the disk can reach past the offset.
+        let mut known = bu_ext2::contents(out, &mut file, 0, target.path)?;
+        if start > 0 {
+            known |= bu_ext2::contents(out, &mut file, start, target.path)?;
+        }
+        if known && !force {
+            proceed(out, &conf)?;
+        }
     }
     settings.choose(target.path, conf, bytes, out, force)?;
     let sector = bu_probe::sector(&file)? as usize;
     let format = settings.format((target.asked, there), sector, quiet, out, force)?;
+    let looked = start;
     let start = settings.offset();
+    // The type can have an offset of its own.
+    if asks && start != looked && bu_ext2::contents(out, &mut file, start, target.path)? && !force {
+        proceed(out, &settings.conf)?;
+    }
     // Work the layout out first, so that a bad one changes nothing.
     let discard = settings.discard()?;
     let mut plan = format.clone().plan().map_err(|e| match e.kind() {
@@ -312,7 +322,8 @@ fn run<'a>(
         _ => e,
     })?;
     let stats = plan.stats();
-    if let Some(source) = &source {
+    if let Some(source) = &mut source {
+        source.plain |= settings.is_plain();
         plan.fill(source)?;
     }
     if stats.small {
@@ -350,10 +361,10 @@ fn run<'a>(
             how.text()
         )));
     }
+    let mut log = undo(&settings, (target.path, start), target.fresh, out)?;
     if end > there {
         file.set_len(end as u64)?;
     }
-    let mut log = undo(&settings, (target.path, start), out)?;
     let mut medium = if target.fresh {
         Medium::Fresh
     } else {
@@ -439,20 +450,26 @@ fn run<'a>(
 fn undo(
     settings: &Settings<'_>,
     disk: (&OsStr, usize),
+    fresh: bool,
     out: &mut impl Write,
 ) -> Result<Option<Undo>> {
     let (folder, force) = settings.undo_folder()?;
     let log = settings.undo.unwrap_or_default();
+    let is_none = |folder: Option<&OsStr>| folder == Some(OsStr::new("none"));
+    let folder = folder.map(OsStr::new);
+    let named = std::env::var_os("E2FSPROGS_UNDO_DIR").filter(|named| !named.is_empty());
+    let named = named.as_deref();
     let wanted = match settings.undo {
-        Some(log) => !log.is_empty() || folder != Some("none"),
-        None => force && folder != Some("none"),
+        // The folder of the environment comes before that of mke2fs.conf.
+        Some(log) => !log.is_empty() || !is_none(named.or(folder)),
+        None => force && !is_none(named) && !is_none(folder),
     };
     if !wanted {
         return Ok(None);
     }
-    match Undo::begin_new(log, folder.map(OsStr::new), disk, out) {
-        // Nobody asked for it this time.
-        Err(e) if settings.undo.is_none() => {
+    match Undo::begin_new(log, folder, disk, out) {
+        // Nobody asked for it this time, and there is nothing to lose.
+        Err(e) if settings.undo.is_none() && fresh => {
             writeln!(bu_sys::messages(), "Warning: no undo file: {e}")?;
             Ok(None)
         }

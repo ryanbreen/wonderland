@@ -85,7 +85,7 @@ pub struct Settings<'a> {
     uuid: Option<&'a OsStr>,
     verbose: bool,
     path: &'a OsStr,
-    conf: Conf,
+    pub conf: Conf,
     more: Extended,
 }
 
@@ -296,7 +296,12 @@ impl<'a> Settings<'a> {
         }
         Source::read(folder, !extended::is_plain(&self.extended), image).map(Some)
     }
-    /// The byte of the disk that the filesystem starts at.
+    /// Whether an option of the type or one of -E keeps attributes out.
+    pub fn is_plain(&self) -> bool {
+        self.more.plain
+    }
+    /// The byte of the disk that the filesystem starts at. The type can have one too,
+    /// which counts from `format` on.
     pub fn offset(&self) -> usize {
         self.more
             .offset

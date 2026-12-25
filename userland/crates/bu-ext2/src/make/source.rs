@@ -3,10 +3,11 @@
 use super::*;
 use std::{
     collections::HashSet,
-    fs::{self, Metadata},
+    ffi::OsStr,
+    fs::Metadata,
     os::unix::{
-        ffi::OsStringExt,
-        fs::{FileExt, FileTypeExt, MetadataExt},
+        ffi::{OsStrExt, OsStringExt},
+        fs::{FileExt, MetadataExt},
     },
     path::{Path, PathBuf},
 };
@@ -20,11 +21,15 @@ pub(super) enum What {
     /// Its type in the mode, and the number of a device.
     Node(usize, (u64, u64)),
 }
+/// What tells a file from others that get its name: the device, the number of its inode,
+/// and its owner, because a number is given again.
+pub(super) type Id = (u64, u64, u32);
 /// The number for the start of the name, the rest of the name, and the value.
 type Attribute = (u8, Vec<u8>, Vec<u8>);
 pub(super) struct Item {
     pub name: Vec<u8>,
     pub path: PathBuf,
+    pub id: Id,
     pub what: What,
     pub permissions: usize,
     pub owner: (u32, u32),
@@ -38,12 +43,58 @@ pub(super) struct Item {
 /// A folder whose files go on a new filesystem.
 pub struct Source {
     pub(super) items: Vec<Item>,
+    /// Whether the extended attributes of the files stay behind.
+    pub plain: bool,
+}
+/// A file whose contents are read again, after its folder was.
+pub(super) struct Original {
+    pub path: PathBuf,
+    pub id: Id,
+    /// How long it is.
+    pub len: usize,
 }
 
 /// An error, with the file that it is about.
 fn about(path: &Path, e: &Error) -> Error {
     let text = format!("{}: {}", path.display(), bu_diag::file_error(e));
     Error::new(e.kind(), text)
+}
+
+/// Refuse an open file that is not the one that had its name when its folder was read.
+fn same(path: &Path, meta: &Metadata, id: Id) -> Result<()> {
+    if (meta.dev(), meta.ino(), meta.uid()) == id {
+        return Ok(());
+    }
+    Err(replaced(path))
+}
+fn replaced(path: &Path) -> Error {
+    let text = "the file was replaced since its folder was read";
+    Error::other(format!("{}: {text}", path.display()))
+}
+impl Original {
+    /// Open it, and nothing else. By now its name, or that of a folder above it, can be a
+    /// link to what only root may read, and the copy would have the owner and the
+    /// permissions of the first file.
+    pub fn open(&self) -> Result<File> {
+        let failed = |e| about(&self.path, &e);
+        let entry = bu_sys::Entry {
+            parent: None,
+            name: &self.path,
+        };
+        let file = entry
+            .open_read_nofollow()
+            .map_err(|e| match e.raw_os_error() {
+                Some(bu_sys::errno::ELOOP) => replaced(&self.path),
+                _ => failed(e),
+            })?;
+        let meta = file.metadata().map_err(failed)?;
+        same(&self.path, &meta, self.id)?;
+        // The number of a file that is gone can be that of a pipe.
+        if !meta.is_file() {
+            return Err(replaced(&self.path));
+        }
+        Ok(file)
+    }
 }
 
 impl Source {
@@ -55,7 +106,8 @@ impl Source {
             seen: HashSet::new(),
         };
         Ok(Self {
-            items: reader.folder(folder)?,
+            items: reader.folder(folder, None)?,
+            plain: !attributes,
         })
     }
 }
@@ -64,54 +116,69 @@ struct Reader {
     attributes: bool,
     image: Option<(u64, u64)>,
     /// The folders that lead to this one, which a mount can bring back.
-    seen: HashSet<(u64, u64)>,
+    seen: HashSet<Id>,
 }
 impl Reader {
-    fn folder(&mut self, path: &Path) -> Result<Vec<Item>> {
+    /// What a folder holds. One that was found in another has to be the same still.
+    fn folder(&mut self, path: &Path, id: Option<Id>) -> Result<Vec<Item>> {
         let failed = |e| about(path, &e);
-        let mut names = Vec::new();
-        for entry in fs::read_dir(path).map_err(failed)? {
-            names.push(entry.map_err(failed)?.file_name());
-        }
+        let entry = bu_sys::Entry {
+            parent: None,
+            name: path,
+        };
+        let folder = match id {
+            None => entry.open_read(true, true).map_err(failed)?,
+            Some(id) => {
+                let folder = entry.open_directory().map_err(failed)?;
+                same(path, &folder.metadata().map_err(failed)?, id)?;
+                folder
+            }
+        };
+        let mut names = bu_sys::directory_names(&folder).map_err(failed)?;
         names.sort_unstable();
-        names
+        let items = names
             .into_iter()
-            .map(|name| self.item(path.join(&name), name.into_vec()))
-            .collect()
+            .map(|name| self.item(&folder, path.join(&name), name.into_vec()));
+        let mut items = items.collect::<Result<Vec<_>>>()?;
+        // One folder is open at a time, however deep they are.
+        drop(folder);
+        for item in &mut items {
+            if let What::Folder(held) = &mut item.what {
+                if !self.seen.insert(item.id) {
+                    let text = format!("{}: the folder holds itself", item.path.display());
+                    return Err(Error::other(text));
+                }
+                *held = self.folder(&item.path, Some(item.id))?;
+                self.seen.remove(&item.id);
+            }
+        }
+        Ok(items)
     }
-    fn item(&mut self, path: PathBuf, name: Vec<u8>) -> Result<Item> {
+    /// What an open folder has by a name. What a folder holds comes later.
+    fn item(&mut self, folder: &File, path: PathBuf, name: Vec<u8>) -> Result<Item> {
         let failed = |e| about(&path, &e);
-        let meta = fs::symlink_metadata(&path).map_err(failed)?;
-        let id = (meta.dev(), meta.ino());
+        let entry = bu_sys::Entry {
+            parent: Some(folder),
+            name: Path::new(OsStr::from_bytes(&name)),
+        };
+        let meta = entry.status().map_err(failed)?;
+        let id = (meta.st_dev, meta.st_ino);
         if self.image == Some(id) {
             let text = format!("{}: the image cannot hold itself", path.display());
             return Err(Error::other(text));
         }
-        let kind = meta.file_type();
-        let mode = meta.mode() as usize;
-        let what = if kind.is_file() {
-            What::File(meta.len() as usize)
-        } else if kind.is_dir() {
-            if !self.seen.insert(id) {
-                let text = format!("{}: the folder holds itself", path.display());
-                return Err(Error::other(text));
+        let mode = meta.st_mode as usize;
+        let what = match mode & 0o170000 {
+            0o100000 => What::File(meta.st_size as usize),
+            0o040000 => What::Folder(Vec::new()),
+            0o120000 => {
+                // No system has longer ones.
+                let mut target = entry.read_link(4096).map_err(failed)?;
+                target.shrink_to_fit();
+                What::Link(target)
             }
-            let items = self.folder(&path)?;
-            self.seen.remove(&id);
-            What::Folder(items)
-        } else if kind.is_symlink() {
-            What::Link(
-                fs::read_link(&path)
-                    .map_err(failed)?
-                    .into_os_string()
-                    .into_vec(),
-            )
-        } else {
-            let device = kind.is_block_device() || kind.is_char_device();
-            What::Node(
-                mode & 0o170000,
-                if device { device_number(&meta) } else { (0, 0) },
-            )
+            kind @ (0o020000 | 0o060000) => What::Node(kind, device_number(meta.st_rdev)),
+            kind => What::Node(kind, (0, 0)),
         };
         let attributes = if self.attributes {
             attributes(&path).map_err(failed)?
@@ -119,21 +186,21 @@ impl Reader {
             Vec::new()
         };
         Ok(Item {
+            shared: (meta.st_nlink > 1 && !meta.is_dir()).then_some(id),
             name,
+            id: (meta.st_dev, meta.st_ino, meta.st_uid),
             what,
             permissions: mode & 0o7777,
-            owner: (meta.uid(), meta.gid()),
-            times: [meta.atime(), meta.mtime(), meta.ctime()],
+            owner: (meta.st_uid, meta.st_gid),
+            times: [meta.st_atime, meta.st_mtime, meta.st_ctime],
             attributes,
-            shared: (meta.nlink() > 1 && !kind.is_dir()).then_some(id),
             path,
         })
     }
 }
 
 /// The major and the minor number of a device.
-fn device_number(meta: &Metadata) -> (u64, u64) {
-    let n = meta.rdev();
+fn device_number(n: u64) -> (u64, u64) {
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     return (bu_sys::device::major(n), bu_sys::device::minor(n));
     #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
@@ -202,10 +269,11 @@ fn access_list(list: &[u8]) -> Option<Vec<u8>> {
     Some(short)
 }
 
-/// Which blocks of a file hold more than zeros, as runs. The others can be holes.
-pub(super) fn runs(path: &Path, size: usize) -> Result<Vec<Range<usize>>> {
-    let failed = |e| about(path, &e);
-    let file = File::open(path).map_err(failed)?;
+/// Which blocks of a file hold more than zeros, as runs. The others can be holes. If the
+/// file got shorter since its folder was read, it is taken as it is now.
+pub(super) fn runs(from: &mut Original, size: usize) -> Result<Vec<Range<usize>>> {
+    let file = from.open()?;
+    let failed = |e| about(&from.path, &e);
     let mut buffer = vec![0; (1 << 20).max(size)];
     let mut runs: Vec<Range<usize>> = Vec::new();
     let mut at = 0;
@@ -235,6 +303,8 @@ pub(super) fn runs(path: &Path, size: usize) -> Result<Vec<Range<usize>>> {
             break;
         }
     }
+    let now = file.metadata().map_err(failed)?.len() as usize;
+    from.len = from.len.min(now);
     Ok(runs)
 }
 /// Read as much as there is, up to the size of the buffer.
@@ -249,4 +319,96 @@ pub(super) fn fill(file: &File, buffer: &mut [u8], at: usize) -> Result<usize> {
         }
     }
     Ok(len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    fn plan(restrict: usize) -> Plan<'static> {
+        let format = Format {
+            blocks: 4096,
+            restrict,
+            ..Format::default()
+        };
+        format.plan().unwrap()
+    }
+    fn failure(result: Result<impl Sized>) -> String {
+        result.err().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_file_that_is_another_by_now_is_not_copied() {
+        let top = std::env::temp_dir().join(format!("bu-ext2-swapped-{}", std::process::id()));
+        let (folder, secret) = (top.join("folder"), top.join("secret"));
+        for folder in [folder.join("deep"), secret.clone()] {
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("x"), "x").unwrap();
+        }
+        let (x, deep) = (folder.join("x"), folder.join("deep"));
+        fs::write(&x, "mine").unwrap();
+        let replaced = "the file was replaced since its folder was read";
+        // Before its place is laid out, and before it is written.
+        let source = Source::read(&folder, false, None).unwrap();
+        let mut laid = plan(0);
+        laid.fill(&source).unwrap();
+        fs::remove_file(&x).unwrap();
+        symlink(secret.join("x"), &x).unwrap();
+        let text = format!("{}: {replaced}", x.display());
+        assert_eq!(failure(plan(0).fill(&source)), text);
+        let mut image = fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(top.join("image"))
+            .unwrap();
+        image.set_len(4 << 20).unwrap();
+        assert_eq!(failure(laid.write(Ground::fresh(&mut image))), text);
+        // A folder above it, for what was read already and for what is yet to be.
+        fs::remove_file(&x).unwrap();
+        let source = Source::read(&folder, false, None).unwrap();
+        let id = source.items[0].id;
+        fs::rename(&deep, top.join("old")).unwrap();
+        symlink(&secret, &deep).unwrap();
+        let text = format!("{}: {replaced}", deep.join("x").display());
+        assert_eq!(failure(plan(0).fill(&source)), text);
+        let mut reader = Reader {
+            attributes: false,
+            image: None,
+            seen: HashSet::new(),
+        };
+        assert!(reader.folder(&deep, Some(id)).is_err());
+        fs::remove_file(&deep).unwrap();
+        fs::create_dir(&deep).unwrap();
+        let text = format!("{}: {replaced}", deep.display());
+        assert_eq!(failure(reader.folder(&deep, Some(id))), text);
+        fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
+    fn files_are_taken_as_they_are_or_not_at_all() {
+        let folder = std::env::temp_dir().join(format!("bu-ext2-taken-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("x"), "a line").unwrap();
+        let source = Source::read(&folder, false, None).unwrap();
+        fs::write(folder.join("x"), "").unwrap();
+        let mut empty = plan(0);
+        empty.fill(&source).unwrap();
+        let last = empty.last_inode;
+        let inode = empty.inodes.iter().find(|inode| inode.number == last);
+        let mut inode = inode.unwrap().bytes.clone();
+        assert_eq!((long(&inode, 4), sectors(&inode)), (0, 0));
+        // More than 2 TiB, in sectors of 512 bytes.
+        let (item, most) = (&source.items[0], 1 << 31);
+        assert!(empty.count(&mut inode, item, most).is_err());
+        let huge = plan(HUGE_FILE);
+        huge.count(&mut inode, item, most + 1).unwrap();
+        assert_eq!((long(&inode, 28), word(&inode, 116)), (2, 1));
+        // The new filesystem has a folder of this name.
+        fs::rename(folder.join("x"), folder.join("lost+found")).unwrap();
+        let source = Source::read(&folder, false, None).unwrap();
+        assert!(plan(0).fill(&source).is_err());
+        fs::remove_dir_all(folder).unwrap();
+    }
 }

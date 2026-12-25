@@ -107,7 +107,7 @@ Use this UUID, or random, time, or clear. A time UUID is a random one, which doe
 Show more of the layout
 .TP
 .B \-z FILE
-Keep what is overwritten in FILE, which must not exist yet, so that e2undo(8) can bring it back. An empty word stands for mke2fs\-IMAGE.e2undo in the folder that E2FSPROGS_UNDO_DIR or undo_dir in mke2fs.conf names, or else in /var/lib/e2fsprogs. An earlier file of that name is replaced. With an undo file, the blocks of the device are not discarded
+Keep what is overwritten in FILE, which must not exist yet, so that e2undo(8) can bring it back. An empty word stands for mke2fs\-IMAGE.e2undo in the folder that E2FSPROGS_UNDO_DIR or undo_dir in mke2fs.conf names, or else in /var/lib/e2fsprogs. The variable comes first, and the word none there stands for no undo file. An earlier file of that name is replaced. With an undo file, the blocks of the device are not discarded
 .TP
 .B \-\-help
 Show this guide
@@ -147,7 +147,7 @@ Leave the extended attributes of the files of \-d behind
 With sparse_super2, keep this many copies of the superblock (default 2)
 .TP
 .B offset=BYTES
-Start the file system at this byte of IMAGE, and leave what is before it as it is
+Start the file system at this byte of IMAGE, and leave what is before it as it is. On a terminal, mke2fs asks before it replaces what is known at the start of IMAGE or at this byte
 .TP
 .B orphan_file_size=SIZE
 Set the size of the orphan file, in blocks, or in bytes with a unit
@@ -234,7 +234,19 @@ list counts.
 .PP
 \-d copies the attributes whose names start with user, trusted, security, or
 system. Those of another system, such as macOS, stay behind. An image that is
-itself in DIR is refused. With quota, the files of \-d count from the start,
+itself in DIR is refused, and so is a file or a link named lost+found at the top
+of DIR, because the new file system has a folder with that name. Without
+ext_attr, no attributes are copied. With quota, the files of \-d count from the start,
 where the reference leaves that to e2fsck.
+.PP
+A file of DIR that is replaced by another, or by a link, after its folder was
+read is not copied, and mke2fs stops. One that got shorter before anything was
+written is copied as it is then. If it gets shorter later, zeros follow, and
+mke2fs says so and exits with 1. A file with 2 TiB or more of data needs
+huge_file.
+.PP
+The reference does not ask before it writes at an offset, over whatever is
+there. When force_undo in mke2fs.conf asks for an undo file that cannot be made,
+the reference goes on without one. Here that is an error, unless IMAGE is new.
 .SH SEE ALSO
 mkfs.ext2(1), mkfs.ext3(1), mkfs.ext4(1), e2fsck(1), dumpe2fs(8), tune2fs(8)

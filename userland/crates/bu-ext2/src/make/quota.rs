@@ -89,10 +89,9 @@ impl Plan<'_> {
                     1 => word(b, 24) | word(b, 122) << 16,
                     _ => 0,
                 };
-                let blocks = long(b, 28) | word(b, 116) << 32;
                 let (inodes, bytes) = usage.entry(owner).or_insert((0, 0));
                 *inodes += 1;
-                *bytes += blocks * 512;
+                *bytes += sectors(b) * 512;
             }
             self.make_quota(kind, number, &pieces(mark, &usage))?;
         }

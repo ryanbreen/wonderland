@@ -251,6 +251,15 @@ struct Map {
     body: [u8; 60],
 }
 
+/// The sectors of 512 bytes that an inode counts, in two halves.
+fn sectors(inode: &[u8]) -> usize {
+    long(inode, 28) | word(inode, 116) << 32
+}
+fn put_sectors(inode: &mut [u8], count: usize) {
+    put32(inode, 28, count);
+    put(inode, 116, count >> 32);
+}
+
 /// Errors of this kind are about the disk, and those of others about the format.
 fn too_small() -> Error {
     let text = "Not enough space to build proposed filesystem";
@@ -715,7 +724,7 @@ impl Plan<'_> {
         }
         put(&mut inode, 26, links);
         let blocks = (map.blocks.len() + map.index.len()) * (self.opt.size / 512);
-        put32(&mut inode, 28, blocks);
+        put_sectors(&mut inode, blocks);
         inode[40..100].copy_from_slice(&map.body);
         put32(&mut inode, 108, bytes >> 32);
         if inode.len() > 128 {
@@ -1116,8 +1125,8 @@ impl<'a> Ground<'a> {
 enum Step<'a> {
     Zero(usize, usize),
     Write(usize, &'a [u8]),
-    /// A part of a file, which has this name and length.
-    Copy(&'a files::Part, &'a (PathBuf, usize)),
+    /// A part of a file.
+    Copy(&'a files::Part, &'a source::Original),
     /// All that came before has to be on the disk.
     Settle,
 }
@@ -1155,19 +1164,19 @@ impl Plan<'_> {
         self.steps(medium, &mut |step| match step {
             Step::Zero(at, len) => erase::zero(file, start + at, len),
             Step::Write(at, data) => write(file, start + at, data),
-            Step::Copy(part, (path, whole)) => {
+            Step::Copy(part, original) => {
                 let from = match &open {
-                    Some((number, from)) if *number == part.path => from,
-                    _ => &open.insert((part.path, File::open(path)?)).1,
+                    Some((number, from)) if *number == part.file => from,
+                    _ => &open.insert((part.file, original.open()?)).1,
                 };
                 buffer.resize(1 << 20, 0);
                 for done in (0..part.len).step_by(buffer.len()) {
                     let len = buffer.len().min(part.len - done);
                     let there = source::fill(from, &mut buffer[..len], part.from + done)?;
                     buffer[there..len].fill(0);
-                    let due = whole.saturating_sub(part.from + done).min(len);
-                    if there < due && shorter.last() != Some(path) {
-                        shorter.push(path.clone());
+                    let due = original.len.saturating_sub(part.from + done).min(len);
+                    if there < due && shorter.last() != Some(&original.path) {
+                        shorter.push(original.path.clone());
                     }
                     write(file, start + part.at + done, &buffer[..len])?;
                 }
@@ -1203,7 +1212,7 @@ impl Plan<'_> {
             take(Step::Write(at * size, block))?;
         }
         for part in &self.copied.parts {
-            take(Step::Copy(part, &self.copied.paths[part.path]))?;
+            take(Step::Copy(part, &self.copied.from[part.file]))?;
         }
         let mut inodes: Vec<_> = self.inodes.iter().collect();
         inodes.sort_unstable_by_key(|inode| inode.number);
