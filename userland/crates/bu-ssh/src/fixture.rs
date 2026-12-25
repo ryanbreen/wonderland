@@ -53,6 +53,8 @@ pub struct Site {
     pub disk: Mutex<Disk>,
     /// Whether the server tells about a path, and not only about an open file.
     pub paths: bool,
+    /// Whether it tells about an open file.
+    pub handles: bool,
     /// Whether it tells the sizes of files.
     pub sizes: bool,
     pub offer: fn() -> Offer,
@@ -69,6 +71,7 @@ impl Site {
             home: b"home/user".to_vec(),
             disk: Mutex::default(),
             paths: true,
+            handles: true,
             sizes: true,
             offer: Offer::default,
         };
@@ -546,6 +549,7 @@ impl<'a> Files<'a> {
                 Said::Status(if there { 0 } else { FAILED })
             }
             STAT | LSTAT if !site.paths => Said::Status(3),
+            FSTAT if !site.handles => Said::Status(8),
             STAT | LSTAT | FSTAT => {
                 let path = match kind {
                     STAT => whole(&disk),

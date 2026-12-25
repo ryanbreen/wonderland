@@ -42,6 +42,9 @@ const STRICT: [[&str; 2]; 2] = [
 const KEYS_LAST: u64 = 1 << 30;
 /// What waits at most before it goes out.
 const FULL: usize = 256 * 1024;
+/// What the other side can send at most between our lists for new keys and its own.
+/// The windows allow half of it, and each message counts for what it takes here.
+const HELD: usize = 16 << 20;
 
 /// What a client asks for.
 pub struct Offer {
@@ -270,15 +273,10 @@ impl<S: Read + Write> Transport<S> {
             match packet[0] {
                 DISCONNECT => {
                     let mut fields = Fields(&packet[5.min(packet.len())..]);
-                    let why = fields.string().unwrap_or_default();
-                    let shown = |b: &u8| {
-                        if b.is_ascii_control() {
-                            '?'
-                        } else {
-                            char::from(*b)
-                        }
-                    };
-                    return Err(Error::Left(why.iter().take(300).map(shown).collect()));
+                    let why = String::from_utf8_lossy(fields.string().unwrap_or_default());
+                    // It is for a terminal, which some letters would do more to.
+                    let shown = |c: char| if c.is_control() { '?' } else { c };
+                    return Err(Error::Left(why.chars().take(300).map(shown).collect()));
                 }
                 IGNORE | UNIMPLEMENTED | DEBUG | EXT_INFO if bare => {
                     return Err(Error::Wrong("a message that has no place in the exchange"));
@@ -424,6 +422,7 @@ impl<S: Read + Write> Transport<S> {
     }
     /// How the other side begins an exchange that we began.
     fn begun(&mut self) -> Result<Vec<u8>> {
+        let mut size = 0;
         loop {
             let packet = self.next(false)?;
             match packet[0] {
@@ -432,7 +431,13 @@ impl<S: Read + Write> Transport<S> {
                     return Err(Error::Wrong("something ahead of the exchange"));
                 }
                 // It was on its way when we began.
-                _ => self.held.push_back(packet),
+                _ => {
+                    size += packet.len() + 64;
+                    if size > HELD {
+                        return Err(Error::Wrong("too much instead of its new keys"));
+                    }
+                    self.held.push_back(packet);
+                }
             }
         }
     }

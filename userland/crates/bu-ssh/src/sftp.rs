@@ -77,6 +77,8 @@ const PIECE: usize = 32 << 10;
 const AHEAD: usize = 128;
 /// The most that a message can have.
 const MOST: usize = 1 << 20;
+/// The most that answers ahead of their turn can have together.
+const EARLY: usize = 2 * AHEAD * PIECE;
 
 /// Why a request failed.
 #[derive(Debug)]
@@ -233,6 +235,8 @@ pub struct Sftp<S> {
     last: u32,
     /// The answers that came ahead of the one that something waits for.
     early: HashMap<u32, Answer>,
+    /// The bytes of these.
+    waiting: usize,
     /// Whether the server takes the names of a new link the other way round than the
     /// draft has them, which those of OpenSSH do.
     swapped: bool,
@@ -252,6 +256,7 @@ impl<S: Read + Write> Sftp<S> {
             session,
             last: 0,
             early: HashMap::new(),
+            waiting: 0,
             swapped,
             spacious: false,
         };
@@ -297,6 +302,7 @@ impl<S: Read + Write> Sftp<S> {
     }
     fn answer(&mut self, id: u32) -> Result<Answer> {
         if let Some(answer) = self.early.remove(&id) {
+            self.waiting -= answer.0.len();
             return Ok(answer);
         }
         loop {
@@ -305,11 +311,12 @@ impl<S: Read + Write> Sftp<S> {
             if number == id {
                 return Ok(Answer(message));
             }
-            // No more can be early than are on their way.
-            if self.early.len() > 2 * AHEAD {
+            // No more can be early than are on their way, and none comes twice.
+            self.waiting += message.len();
+            let much = self.early.len() > 2 * AHEAD || self.waiting > EARLY;
+            if much || self.early.insert(number, Answer(message)).is_some() {
                 return Err(WRONG.into());
             }
-            self.early.insert(number, Answer(message));
         }
     }
     fn ask(&mut self, kind: u8, fill: impl FnOnce(&mut Vec<u8>)) -> Result<Answer> {
@@ -330,17 +337,22 @@ impl<S: Read + Write> Sftp<S> {
         let handle = answer.of(HANDLE)?.string()?.to_vec();
         Ok(Handle(handle))
     }
-    /// What the server tells about an open file, which can be nothing. Its path can
-    /// lead to another file by now.
-    pub fn known(&mut self, handle: &Handle) -> Result<Attributes> {
+    /// What the server tells about an open file, which can be nothing. The path of it
+    /// can lead to another file by now, and counts only when the server tells about
+    /// no open file. The second value says whether it did.
+    pub fn known(&mut self, handle: &Handle, path: &[u8]) -> Result<(Attributes, bool)> {
         let id = self.send(FSTAT, |message| message.string(&handle.0))?;
-        self.told(id)
+        self.told(id, path)
     }
-    fn told(&mut self, id: u32) -> Result<Attributes> {
+    fn told(&mut self, id: u32, path: &[u8]) -> Result<(Attributes, bool)> {
         match self.answer(id)?.of(ATTRS) {
-            Ok(mut fields) => Ok(Attributes::read(&mut fields)?),
-            Err(Error::Status(_)) => Ok(Attributes::default()),
-            Err(error) => Err(error),
+            Ok(mut fields) => return Ok((Attributes::read(&mut fields)?, false)),
+            Err(Error::Status(_)) => {}
+            Err(error) => return Err(error),
+        }
+        match self.stat(path, true) {
+            Err(Error::Status(_)) => Ok((Attributes::default(), true)),
+            known => Ok((known?, true)),
         }
     }
     pub fn open_dir(&mut self, path: &[u8]) -> Result<Handle> {
@@ -451,9 +463,11 @@ impl<S: Read + Write> Sftp<S> {
             asked: VecDeque::new(),
             ahead: 1,
             over: false,
+            guessed: false,
         };
         file.request(from, PIECE, false)?;
-        let known = file.sftp.told(id)?;
+        let (known, guessed) = file.sftp.told(id, path)?;
+        file.guessed = guessed;
         Ok((file, known))
     }
     /// Write a file from here on.
@@ -500,6 +514,9 @@ pub struct Download<'a, S> {
     /// How many can be, which grows as the answers come.
     ahead: usize,
     over: bool,
+    /// Whether what is known of the file is that of its path, where another one can be
+    /// by now.
+    pub guessed: bool,
 }
 impl<S: Read + Write> Download<'_, S> {
     fn request(&mut self, from: u64, size: usize, first: bool) -> Result<()> {

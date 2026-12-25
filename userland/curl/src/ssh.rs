@@ -41,6 +41,10 @@ const REVOKED: Error = (
 const UNSENT: Error = (25, "failed to send file");
 const UNSIZED: Error = (25, "SCP requires a known file size for upload");
 const UNRECEIVED: Error = (78, "Failed to recv file");
+const LINES: Error = (
+    3,
+    "A line end in the path of scp:// is not safe with each shell. Use sftp://",
+);
 const RANGELESS: Error = (
     33,
     "The server does not tell the size of the file, and this range needs it",
@@ -511,6 +515,10 @@ fn agent(this: &Try, login: &mut Login<Cable>) -> Result<()> {
 pub(crate) fn ssh(this: &mut Try, url: &Url, name: &str) -> Result<()> {
     /// The most sessions that wait for another transfer.
     const MOST: usize = 5;
+    if name == "scp" && decode(url.path()).contains(&b'\n') {
+        // No quotes keep all shells from taking what follows for another command.
+        return Err(LINES);
+    }
     let (mut kept, again) = found(this, url, name)?;
     this.info.reached = true;
     (this.info.remote, this.info.local) = kept.line.ends();
@@ -857,6 +865,7 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
         let text = format!("Offset ({offset}) was beyond file size ({size})");
         Err(message(36, text))
     };
+    let guessed = file.guessed;
     if let Some(text) = text {
         let Some(part) = range(text, size) else {
             // An empty file has no bytes to choose from.
@@ -877,6 +886,11 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     }
     // Without a size, no one knows whether there is as much as was asked for.
     let expected = most.filter(|_| size.is_some());
+    let ends = text.is_none_or(|text| text.ends_with(b"-"));
+    if guessed && ends && most != Some(0) {
+        // The open file can be longer than the one that is at its path now.
+        most = None;
+    }
     this.info.expected = expected;
     meter::expect(expected);
     if most == Some(0) {
@@ -1000,8 +1014,8 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
         How::Resume(offset) => offset,
         _ => 0,
     };
+    const WHAT: &str = "Could not learn how much of the upload the server has";
     if asks {
-        const WHAT: &str = "Could not learn how much of the upload the server has";
         // The rest goes behind what the server has. Starting over is only for a
         // file that is not there, as another one could lose what it has.
         offset = match sftp.stat(path, true) {
@@ -1047,8 +1061,13 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
     })?;
     let rest = if asks {
         // Another file can have come to this path since then.
-        let known = sftp.known(&handle).map_err(halted)?;
-        offset = known.size.unwrap_or(offset);
+        let (known, _) = sftp.known(&handle, path).map_err(halted)?;
+        offset = match known.size {
+            Some(size) => size,
+            None if offset == 0 => 0,
+            // The server told it before.
+            None => return Err(message(LAYER.0, format!("{WHAT}: no size"))),
+        };
         body.behind(offset)
     } else {
         body.after(offset)

@@ -924,7 +924,9 @@ and
 .B \-Q
 mean nothing to it, nor does
 .B \-C
-for a download. It has to know the size of an upload, so standard input and a pipe end with status 25.
+for a download. It has to know the size of an upload, so standard input and a pipe end with status 25. A path with a line end in it
+ends with status 3, because a server whose shell is csh would take what follows for another command, as it does with the original.
+sftp takes such a path.
 .SS The key of the server
 Before the login, the server has to prove that it has a key that the file ~/.ssh/known_hosts lists for it. A key that is not there,
 or that is another one, ends the transfer with status 60, and nothing about the user goes out. Without that file,
@@ -932,7 +934,8 @@ the status is 2. The file is only read, and ssh(1) can add a server to it.
 .PP
 A line there has the names of a host, separated by commas, the kind of the key, and the key in Base64. A name can be hashed,
 have a port as in [host]:2222, or hold the patterns * and ?, and one after an exclamation mark takes a host out again. A name without a port
-stands for each port, as in the original. A line that starts with @revoked ends any transfer from a server with its key,
+stands for each port but those that have a line of their own. The original takes the key of either line then. A line that starts with
+@revoked ends any transfer from a server with its key,
 also when another line lists that key, where the original goes on then. Lines with @cert\-authority do not count.
 .PP
 The keys can be Ed25519, ECDSA with P-256, P-384, or P-521, or RSA of 1024 to 8192 bits with SHA-256 or SHA-512.
@@ -1391,7 +1394,8 @@ the file on the server. An upload that is there in whole sends nothing, and one 
 no length starts over. Over SFTP, only a file that is not there starts over. When the server does not tell the length, or refuses to, the
 status is 79 or 9, and the file there keeps what it has, where the original empties it first. With
 .BR \-\-crlf ,
-the length counts the bytes as they went out, with both bytes at the end of a line. The original takes it for a place in the
+the length counts the bytes as they went out, with both bytes at the end of a line. Over SFTP, the length is that of the open file. A
+server that tells only about paths can name that of another file, if one took its place in between. The original takes the length for a place in the
 input, and leaves out a part of that. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
 with status 18. When standard input or a pipe ends before OFFSET, the status is 26, or 31 over FTP. With
 .BR \-B ,
