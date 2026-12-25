@@ -317,7 +317,8 @@ fn wait_su(terminal: &File, message: &[u8], user: &str) -> Result<(), String> {
             }
         }
         let status = Command::new("/bin/su")
-            .args(["-s", "/bin/true", "--", user])
+            // For a user with a restricted shell su takes that one, which gets the -c.
+            .args(["-s", "/bin/true", "-c", "true", "--", user])
             .status()
             .map_err(|e| format!("/bin/su: {}", bu_diag::file_error(&e)))?;
         if status.success() {
