@@ -1,7 +1,11 @@
 //! The messages that wait for another attempt. Each has two files: df and its ID hold
 //! the message, and qf and its ID the envelope. The message counts from the moment that
 //! the second one has its name, and whoever works on it holds a lock on the first.
-use crate::{address::Recipient, saved::Saved};
+use crate::{
+    address::{Found, Recipient},
+    relay::Reply,
+    saved::Saved,
+};
 use std::{
     ffi::OsStr,
     fs::{self, DirBuilder, File, OpenOptions},
@@ -21,9 +25,8 @@ pub const DIRECTORY: &str = "/var/spool/mqueue-client";
 const FIRST: &[u8] = b"Wonderland sendmail 1";
 /// The largest envelope. The recipients of a message fill a fourth of a MiB, and the
 /// lists that an alias includes can have more.
-const LIMIT: u64 = 8 << 20;
-/// The room that an envelope gets for what a delivery adds to it: the reason of a delay,
-/// and the members of an alias in place of the alias.
+pub const LIMIT: u64 = 8 << 20;
+/// The room that an envelope gets for the reason of a delay.
 const ROOM: usize = 16 << 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +36,8 @@ pub struct Envelope {
     pub created: i64,
     pub sender: Vec<u8>,
     pub recipients: Vec<Recipient>,
+    /// The addresses that have the message, while an alias waits that can lead to them.
+    pub had: Vec<Vec<u8>>,
     /// -N, as RFC 3461 writes it.
     pub notify: Option<String>,
     /// -R: whether a report holds only the header.
@@ -50,6 +55,15 @@ fn wrong(text: &str) -> io::Error {
 }
 
 impl Envelope {
+    /// The size that it can grow to when it is tried, and leads to `found`.
+    pub fn room(&self, found: &Found) -> usize {
+        let line = |(to, _): &(Recipient, _)| {
+            let failed = to.failed.as_ref();
+            to.address.len() + 2 + failed.map_or(0, |r| r.to_string().len() + 2)
+        };
+        self.encode().len() + found.iter().map(line).sum::<usize>() + ROOM
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         let mut line = |key: u8, value: &[u8]| {
@@ -61,10 +75,17 @@ impl Envelope {
         line(b'T', self.created.to_string().as_bytes());
         line(b'S', &self.sender);
         for recipient in &self.recipients {
+            // It belongs to the recipient of the next line.
+            if let Some(reply) = &recipient.failed {
+                line(b'F', reply.to_string().as_bytes());
+            }
             line(
                 if recipient.direct { b'D' } else { b'R' },
                 &recipient.address,
             );
+        }
+        for address in &self.had {
+            line(b'A', address);
         }
         if let Some(notify) = &self.notify {
             line(b'N', notify.as_bytes());
@@ -89,6 +110,7 @@ impl Envelope {
             created: 0,
             sender: Vec::new(),
             recipients: Vec::new(),
+            had: Vec::new(),
             notify: None,
             headers: None,
             key: Vec::new(),
@@ -96,6 +118,7 @@ impl Envelope {
             reason: String::new(),
         };
         let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
+        let mut failed = None;
         for line in lines {
             let Some((key, value)) = line.split_first() else {
                 break;
@@ -106,9 +129,20 @@ impl Envelope {
                 }
                 b'S' => envelope.sender = value.to_vec(),
                 b'R' | b'D' => envelope.recipients.push(Recipient {
-                    address: value.to_vec(),
-                    direct: *key == b'D',
+                    failed: failed.take(),
+                    ..Recipient::new(value.to_vec(), *key == b'D')
                 }),
+                b'F' => {
+                    let text = string(value);
+                    let (code, text) = text.split_once(' ').unwrap_or((&text, ""));
+                    let code = code.parse().map_err(|_| wrong("a wrong line"))?;
+                    failed = Some(Reply {
+                        code,
+                        text: text.replace(char::is_control, " "),
+                        remote: false,
+                    });
+                }
+                b'A' => envelope.had.push(value.to_vec()),
                 b'N' => envelope.notify = Some(string(value)),
                 b'H' => envelope.headers = Some(value == b"1"),
                 b'V' => envelope.key = value.to_vec(),
@@ -225,10 +259,11 @@ impl Queue {
 
     /// Take the room for a new envelope before a message is delivered. When the disk is
     /// full or cannot be written, nobody can note who has the message, and each run of
-    /// the queue would send it again.
-    pub fn reserve(&self, envelope: &Envelope) -> io::Result<File> {
+    /// the queue would send it again. The largest envelope that can follow has all of
+    /// `found`, in place of the aliases that led there.
+    pub fn reserve(&self, envelope: &Envelope, found: &Found) -> io::Result<File> {
         let mut file = self.begin(&envelope.id)?;
-        let room = vec![b'\n'; envelope.encode().len() + ROOM];
+        let room = vec![b'\n'; envelope.room(found)];
         file.write_all(&room)
             .and_then(|()| file.sync_all())
             .inspect_err(|_| self.forget(&envelope.id))?;
@@ -332,6 +367,7 @@ pub fn has(text: &[u8], part: &OsStr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::address::Place;
 
     #[test]
     fn an_envelope_survives_and_a_foreign_file_does_not() {
@@ -340,15 +376,17 @@ mod tests {
         let queue = Queue {
             directory: directory.clone(),
         };
-        let to = |address: &str, direct| Recipient {
-            address: address.into(),
-            direct,
+        let to = |address: &str, direct| Recipient::new(address.into(), direct);
+        let failed = Recipient {
+            failed: Some(Reply::ours(554, "5.2.4 /a \"b\": no")),
+            ..to("two@b", true)
         };
         let envelope = Envelope {
             id: id(1_798_170_731).unwrap(),
             created: 1_798_170_731,
             sender: b"me@here".to_vec(),
-            recipients: vec![to("one@a", false), to("two@b", true)],
+            recipients: vec![to("one@a", false), failed, to("two@b", true)],
+            had: vec![b"three@c".to_vec()],
             notify: Some("NEVER".into()),
             headers: Some(true),
             key: b"k".to_vec(),
@@ -371,9 +409,14 @@ mod tests {
         );
         assert_eq!(saved.size, 17);
         assert!(queue.take(&envelope.id).unwrap().is_none(), "taken twice");
-        let file = queue.reserve(&envelope).unwrap();
-        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 2);
-        read.recipients.pop();
+        // A list of an alias can be longer than all that was there before.
+        let member = |i| (to(&format!("member{i}@far.example"), true), Ok(Place::Away));
+        let found: Vec<_> = (0..5000).map(member).collect();
+        let file = queue.reserve(&envelope, &found).unwrap();
+        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 3);
+        read.recipients = found.into_iter().map(|(r, _)| r).collect();
+        read.reason = "Deferred".into();
+        assert!(file.metadata().unwrap().len() as usize >= read.encode().len());
         queue.replace(file, &read).unwrap();
         assert_eq!(queue.envelope(&envelope.id).unwrap(), read);
         drop((saved, held));

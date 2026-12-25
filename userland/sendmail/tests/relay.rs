@@ -29,6 +29,12 @@ fn submit_to(offers: &str, args: &[&str], verdict: &str, input: &[u8]) -> (Optio
         .spawn()
         .unwrap();
     child.stdin.take().unwrap().write_all(input).unwrap();
+    let got = serve(&relay, offers, verdict);
+    (child.wait().unwrap().code(), got)
+}
+
+/// Be the relay of one connection.
+fn serve(relay: &TcpListener, offers: &str, verdict: &str) -> Vec<u8> {
     let (stream, _) = relay.accept().unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -69,7 +75,7 @@ fn submit_to(offers: &str, args: &[&str], verdict: &str, input: &[u8]) -> (Optio
             }
         };
     }
-    (child.wait().unwrap().code(), got)
+    got
 }
 
 fn count(text: &[u8], part: &[u8]) -> usize {
@@ -203,6 +209,90 @@ fn a_queue_that_cannot_be_written_sends_nothing() {
     assert!(relay.accept().is_err());
     assert_eq!(std::fs::read_dir(&queue).unwrap().count(), 2);
     std::fs::remove_dir_all(queue).unwrap();
+}
+
+/// The folder with a queue and aliases, a relay, and a run of the queue. The relay's name
+/// is not that of this host, which would do without our aliases.
+struct Post {
+    folder: std::path::PathBuf,
+    relay: TcpListener,
+}
+impl Post {
+    fn new(name: &str, aliases: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("sendmail-{name}-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::create_dir(folder.join("queue")).unwrap();
+        let aliases = aliases.replace("LIST", &folder.join("list").display().to_string());
+        std::fs::write(folder.join("aliases"), aliases).unwrap();
+        let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        Self { folder, relay }
+    }
+    /// What the relay got from this command, which gives it one connection.
+    fn send(&self, args: &[&str], input: &[u8]) -> Vec<u8> {
+        let port = self.relay.local_addr().unwrap().port();
+        let mut child = sendmail(&self.folder.join("queue"), port, args)
+            .arg(format!("-oA{}", self.folder.join("aliases").display()))
+            .env("SMTPHOST", "0.0.0.0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let got = serve(&self.relay, "250 here", "250 OK");
+        child.wait().unwrap();
+        got
+    }
+    fn waiting(&self) -> usize {
+        std::fs::read_dir(self.folder.join("queue"))
+            .unwrap()
+            .count()
+    }
+}
+impl Drop for Post {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// An alias that waits for its list leads to somebody who has the message already.
+#[test]
+fn a_list_that_comes_back_sends_nobody_a_second_copy() {
+    let post = Post::new("twice", "team: one@example.invalid, :include:LIST\n");
+    let list = post.folder.join("list");
+    std::os::unix::fs::symlink(&list, &list).unwrap();
+    let args = ["-i", "-f<>", "one@example.invalid", "team"];
+    let got = post.send(&args, b"Subject: s\n\nbody\n");
+    assert_eq!(count(&got, b"RCPT TO:"), 1);
+    assert_eq!(post.waiting(), 2);
+    std::fs::remove_file(&list).unwrap();
+    std::fs::write(&list, "two@example.invalid\n").unwrap();
+    let got = post.send(&["-q"], b"");
+    assert_eq!(count(&got, b"RCPT TO:<two@"), 1);
+    assert_eq!(count(&got, b"RCPT TO:"), 1, "{}", got.escape_ascii());
+    assert_eq!(post.waiting(), 0);
+}
+
+/// The sender, postmaster, and root refuse the report.
+#[test]
+fn a_message_that_nobody_takes_back_ends_when_it_is_old() {
+    let aliases = "postmaster: 5a@example.invalid\nroot: 5b@example.invalid\n";
+    let post = Post::new("old", aliases);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    for (sender, errors) in [("", 'r'), ("5me@example.invalid", 'p')] {
+        for (days, left) in [(4, 2), (6, 0)] {
+            let created = now.as_ref().unwrap().as_secs() - days * 24 * 60 * 60;
+            let queue = post.folder.join("queue");
+            let text = format!(
+                "Wonderland sendmail 1\nT{created}\nS{sender}\nD5@example.invalid\nV\nE{errors}\nM\n.\n"
+            );
+            std::fs::write(queue.join("qfX1"), text).unwrap();
+            std::fs::write(queue.join("dfX1"), "Subject: s\n\nbody\n").unwrap();
+            let got = post.send(&["-q"], b"");
+            assert_eq!(count(&got, b"RCPT TO:<5b@"), 1, "{}", got.escape_ascii());
+            assert_eq!(post.waiting(), left, "{sender} after {days} days");
+        }
+    }
 }
 
 #[test]
