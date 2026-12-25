@@ -1,9 +1,9 @@
 //! The terminal, which the screen and the question about a file that another editor has open
 //! share: a command that opens a file asks in the middle of its work, and goes on with the
 //! answer.
-use crate::notice;
+use crate::{display::one_row, notice};
 use bu_lines::{Answer, Asks, Opener};
-use bu_screen::{Decoder, Event, Input, InputMode, Screen, Terminal};
+use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal};
 use bu_sys::signal::{SIGINT, SIGQUIT};
 use std::{
     cell::{RefCell, RefMut},
@@ -20,8 +20,58 @@ pub(crate) struct Parts {
     pub screen: Option<Display>,
     pub tty: Terminal,
     pub decoder: Decoder,
+    /// What the screen shows.
+    pub drawn: Vec<Vec<u8>>,
+    pub title: Title,
     /// What ends the program, though a question was open.
     pub signal: Option<i32>,
+}
+
+/// How long an Escape waits where nothing says how long.
+const ESCAPE: Duration = Duration::from_millis(50);
+
+/// The name that the terminal has from the editor. It gets its own one back at the end.
+#[derive(Default)]
+pub(crate) struct Title(Option<Vec<u8>>);
+
+impl Title {
+    /// Give the terminal a name, or its own one back. xterm's control sequences: 22 and 23
+    /// keep a title and bring it back, and OSC 2 sets it.
+    pub fn set(&mut self, name: Option<Vec<u8>>) -> io::Result<()> {
+        if self.0 == name {
+            return Ok(());
+        }
+        let mut stdout = io::stdout().lock();
+        if self.0.is_none() {
+            stdout.write_all(b"\x1b[22;2t")?;
+        }
+        match &name {
+            Some(name) => {
+                stdout.write_all(b"\x1b]2;")?;
+                stdout.write_all(&bu_lines::without_controls(name))?;
+                stdout.write_all(b"\x07")?;
+            }
+            None => stdout.write_all(b"\x1b[23;2t")?,
+        }
+        self.0 = name;
+        stdout.flush()
+    }
+}
+
+impl Drop for Title {
+    fn drop(&mut self) {
+        let _ = self.set(None);
+    }
+}
+
+/// Turn the colors of the whole screen around for a moment, for visualbell.
+pub(crate) fn flash() -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(b"\x1b[?5h")?;
+    stdout.flush()?;
+    std::thread::sleep(Duration::from_millis(100));
+    stdout.write_all(b"\x1b[?5l")?;
+    stdout.flush()
 }
 
 pub(crate) struct Console {
@@ -60,6 +110,8 @@ impl Console {
                 Parts {
                     screen: Some(enter()?),
                     tty,
+                    drawn: Vec::new(),
+                    title: Title::default(),
                     decoder,
                     signal: None,
                 }
@@ -83,14 +135,68 @@ impl Console {
         }
     }
 
-    /// The next key, or what else comes, for as long as `limit` says.
-    pub fn input(&self, parts: &mut Parts, limit: Duration) -> io::Result<Input> {
+    /// The next key, or what else comes, for as long as `limit` says. An Escape waits for
+    /// `escape`, because it can be the start of the bytes of another key.
+    pub fn input(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
+        if self.record.is_none() && escape == ESCAPE {
+            return parts.decoder.read_distinct_lf(&mut parts.tty, limit);
+        }
         read_input(
             &mut parts.decoder,
             &mut parts.tty,
             self.record.as_ref(),
             limit,
+            escape,
         )
+    }
+
+    /// Ask something on the last rows of the screen. Vim's reference manual, :confirm.
+    fn pick(&self, question: &[u8], keys: &str, letters: &[u8]) -> io::Result<Option<u8>> {
+        let mut parts = self.parts()?;
+        parts.tty.raw()?;
+        parts.tty.discard_input()?;
+        loop {
+            parts.resume()?;
+            let (rows, cols) = parts.tty.size();
+            let mut lines = parts.drawn.clone();
+            lines.resize(rows, Vec::new());
+            lines.extend(
+                question
+                    .split(|&b| b == b'\n')
+                    .map(|line| one_row(line, 0, cols)),
+            );
+            lines.push(one_row(keys.as_bytes(), 0, cols));
+            lines.drain(..lines.len() - rows);
+            let col = (keys.len() + 1).min(cols);
+            if let Some(screen) = &mut parts.screen {
+                screen.draw_at(rows, cols, &lines, rows, col)?;
+            }
+            let key = match self.input(&mut parts, Duration::MAX, ESCAPE)? {
+                Input::Key(key) => key,
+                Input::Signal(SIGINT | SIGQUIT) => {
+                    parts.tty.raw()?;
+                    return Ok(None);
+                }
+                Input::Signal(signal) => {
+                    parts.signal = Some(signal);
+                    return Ok(None);
+                }
+                Input::Suspend => {
+                    parts.suspend()?;
+                    continue;
+                }
+                Input::Eof => return Ok(None),
+                Input::Resize | Input::Timeout => continue,
+            };
+            match key {
+                Key::Escape | Key::Byte(3) => return Ok(None),
+                Key::Enter => return Ok(letters.first().copied()),
+                Key::Byte(b) if letters.contains(&b.to_ascii_lowercase()) => {
+                    return Ok(Some(b.to_ascii_lowercase()));
+                }
+                _ => {}
+            }
+        }
     }
 
     fn question(&self, long: bool, name: &[u8], opener: &Opener) -> io::Result<Answer> {
@@ -107,7 +213,7 @@ impl Console {
             if let Some(screen) = &mut parts.screen {
                 screen.draw_at(rows, cols, &lines, row, col)?;
             }
-            match self.input(&mut parts, Duration::MAX)? {
+            match self.input(&mut parts, Duration::MAX, ESCAPE)? {
                 Input::Key(key) => {
                     if let Some(answer) = notice::answer(&key, opener) {
                         return Ok(answer);
@@ -133,6 +239,9 @@ impl Asks for Console {
     fn ask(&self, name: &[u8], opener: &Opener) -> Answer {
         // Nobody can say yes where there is no terminal.
         bu_lines::rest(|long| self.question(long, name, opener)).unwrap_or(Answer::Abort)
+    }
+    fn choose(&self, question: &[u8], keys: &str, letters: &[u8]) -> Option<u8> {
+        bu_lines::rest(|_| self.pick(question, keys, letters)).unwrap_or(None)
     }
 }
 
@@ -188,30 +297,25 @@ impl Write for ExOutput<'_> {
 }
 
 // With -w FILE or -W FILE, each byte read from the terminal is also written
-// to the script output before it is decoded. The 50 ms Escape wait matches
-// Decoder::read.
+// to the script output before it is decoded.
 fn read_input(
     decoder: &mut Decoder,
     tty: &mut Terminal,
     record: Option<&File>,
     limit: Duration,
+    escape: Duration,
 ) -> io::Result<Input> {
-    let Some(mut file) = record else {
-        return decoder.read_distinct_lf(tty, limit);
-    };
     let mut expired = false;
     loop {
         if let Some(key) = decoder.take_distinct_lf(expired) {
             return Ok(Input::Key(key));
         }
-        let wait = if decoder.is_waiting() {
-            Duration::from_millis(50)
-        } else {
-            limit
-        };
+        let wait = if decoder.is_waiting() { escape } else { limit };
         match tty.wait(wait)? {
             Event::Key(b) => {
-                file.write_all(&[b])?;
+                if let Some(mut file) = record {
+                    file.write_all(&[b])?;
+                }
                 decoder.push(&[b]);
                 expired = false;
             }

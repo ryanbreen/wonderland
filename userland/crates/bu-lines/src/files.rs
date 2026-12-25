@@ -231,14 +231,14 @@ impl Editor {
         }
         Ok(())
     }
+    /// Whether a command that leaves the text writes it.
+    pub(crate) fn writes_first(&self) -> bool {
+        self.flag("autowrite") || self.flag("autowriteall")
+    }
     fn shell(&mut self, cmd: &[u8], out: &mut dyn Write) -> Result<Command> {
         if self.options.ex {
-            if self.buffer.modified() && self.flag("autowrite") {
-                // What ++ff= asks for is for the command, and not for this file.
-                let forced = std::mem::take(&mut self.forced);
-                let written = self.file_command(b'w', None, b"", false, out);
-                self.forced = forced;
-                written?;
+            if self.buffer.modified() && self.writes_first() {
+                self.save(out)?;
             }
             out.flush().map_err(|_| WRITE)?;
             return self.ex_shell(cmd);
@@ -464,7 +464,7 @@ impl Editor {
             return Ok(());
         }
         let warn = self.options.ex && !self.options.script && self.flag("warn");
-        if warn && self.buffer.modified() && !self.flag("autowrite") {
+        if warn && self.buffer.modified() && !self.writes_first() {
             writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
         }
         let status = self
@@ -567,7 +567,7 @@ impl Editor {
             self.options.readonly |= !can_write(name);
         }
         if self.options.readonly && startup {
-            flags.push("[readonly]");
+            flags.push("[RO]");
         }
         let (form, said, size) = self.decode(&mut data, startup);
         flags.push(&said);
@@ -877,7 +877,7 @@ impl Editor {
                 }
                 let lines = buffer::split(&reading.data);
                 if let Some(flags) = reading.flags {
-                    self.tell_file(&name, &flags, (lines.len(), reading.size), "");
+                    self.tell_file(&name, &flags, (lines.len(), reading.size), " read");
                 }
                 let count = lines.len();
                 // Measured: ex takes a file into an empty text without the empty line.
@@ -920,7 +920,12 @@ impl Editor {
                 let adds = self.options.ex && cmd == b'W';
                 if self.options.ex && !force && !pipe {
                     if self.options.readonly {
-                        return Err("File is read-only");
+                        let start = b"'readonly' option is set for \"";
+                        let end = b"\".\nDo you wish to write anyway?";
+                        let question = [&start[..], &name, end].concat();
+                        if !self.asks_whether(&question, false)? {
+                            return Err("File is read-only");
+                        }
                     }
                     let exists = path.try_exists().map_err(|_| "Cannot check output file")?;
                     if exists && !adds {
@@ -928,10 +933,15 @@ impl Editor {
                             true => self.disk.refusal(Disk::now(&name)),
                             false => Some(EXISTS),
                         };
-                        if let Some(error) = refusal.filter(|_| !self.flag("writeany")) {
+                        let refusal = refusal.filter(|_| !self.flag("writeany"));
+                        let question = [b"Overwrite existing file \"", &name[..], b"\"?"].concat();
+                        let asked =
+                            refusal == Some(EXISTS) && self.asks_whether(&question, false)?;
+                        if let Some(error) = refusal.filter(|_| !asked) {
                             return Err(error);
                         }
-                        if !full {
+                        let question = b"Write partial file?";
+                        if !full && !asked && !self.asks_whether(question, false)? {
                             return Err("Partial write requires !");
                         }
                     }
@@ -989,6 +999,10 @@ impl Editor {
                             .open(path)
                             .and_then(|mut f| f.write_all(&bytes))
                     } else {
+                        if self.options.ex {
+                            let kept = self.back_up(path);
+                            kept.or_else(|why| if force { Ok(()) } else { Err(why) })?;
+                        }
                         file::replace(path, |f| f.write_all(&bytes))
                     };
                     result.map_err(|e| {
@@ -1039,6 +1053,9 @@ impl Editor {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                        if force && current && !self.compatible {
+                            self.options.readonly = false;
+                        }
                     } else if adopts {
                         self.disk = Disk::Foreign;
                     }

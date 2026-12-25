@@ -441,6 +441,9 @@ impl bu_lines::Asks for Always {
     fn ask(&self, _: &[u8], _: &bu_lines::Opener) -> bu_lines::Answer {
         self.0
     }
+    fn choose(&self, _: &[u8], _: &str, _: &[u8]) -> Option<u8> {
+        None
+    }
 }
 
 /// Measured with Vim, for files a, b, c, and d that have their name on two lines, when other

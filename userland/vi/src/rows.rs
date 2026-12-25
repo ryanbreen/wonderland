@@ -245,10 +245,18 @@ impl Rows {
 }
 
 impl Visual {
-    /// The columns of the numbers beside the text.
-    /// The columns before the text: the sign of a command line, and the line's number.
+    /// The columns before the text: the sign of a command line, those of signcolumn, and the
+    /// line's number.
     pub(crate) fn margin(&self) -> usize {
-        usize::from(self.line_sign().is_some()) + self.number_width()
+        usize::from(self.line_sign().is_some()) + self.sign_width() + self.number_width()
+    }
+
+    /// The columns of signcolumn, where nothing shows because nothing here has signs.
+    pub(crate) fn sign_width(&self) -> usize {
+        match self.editor.value("signcolumn") {
+            b"yes" => 2.min(self.width() - 1),
+            _ => 0,
+        }
     }
 
     pub(crate) fn number_width(&self) -> usize {
@@ -257,7 +265,8 @@ impl Visual {
         }
         let least = self.editor.num("numberwidth");
         let digits = self.end().to_string().len();
-        (digits + 1).max(least).min(self.width() - 1)
+        let room = self.width() - 1 - self.sign_width();
+        (digits + 1).max(least).min(room)
     }
 
     pub(crate) fn rows(&self) -> Rows {
@@ -701,9 +710,43 @@ impl Visual {
         }
         match std::mem::take(&mut self.middle) {
             true => self.top = self.centered(here.row, false, end, false),
-            false => self.uncover(here),
+            false => {
+                let top = self.top;
+                self.uncover(here);
+                self.scroll_more(top, here);
+            }
         }
         self.settled = Some(self.view(here.row));
+    }
+
+    /// Scroll as far as scrolljump wants, where the cursor made the text move a little.
+    fn scroll_more(&mut self, before: usize, here: Pos) {
+        let least = self.editor.num("scrolljump") as isize;
+        let least = match usize::try_from(least) {
+            Ok(rows) => rows,
+            // Below 0 it is a part of the window in percent.
+            Err(_) => self.height * least.unsigned_abs().min(100) / 100,
+        };
+        if least < 2 || self.top == before {
+            return;
+        }
+        let around = self.around();
+        // Measured: half of the rows, or all of them on the way up, come beyond the cursor.
+        if self.top > before {
+            let beyond = around.max((least - 1) / 2).min(self.height - 1);
+            let last = self.under(self.end() + 1, self.height);
+            let most = self.under(here.row, self.height / 2).min(last);
+            let next = self.under(here.row + 1, self.height - beyond);
+            self.top = next.max(before + least).min(most).max(self.top);
+        } else {
+            let most = self.over(here.row + 1, around);
+            let most = self.under(most, self.height).max(1);
+            let next = self.under(here.row, around.max(least - 1));
+            self.top = next
+                .min(before.saturating_sub(least))
+                .max(most)
+                .min(self.top);
+        }
     }
 
     /// What decides which line is at the top of the screen.
@@ -1039,7 +1082,7 @@ impl Visual {
             _ => (self.top..before).any(folded),
         };
         self.said |= stays;
-        Ok(Pos::new(row, first(self.line(row))))
+        Ok(Pos::new(row, self.landing(row)))
     }
 
     /// How many rows Ctrl-F and Ctrl-B go. Two lines of the old page stay in view, or one or

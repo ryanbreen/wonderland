@@ -193,6 +193,8 @@ fn lists_of<'a>(
     std::iter::once(own).chain(trails.values_mut().map(|trail| &mut trail.0))
 }
 
+/// The place at the start of a text.
+const TOP: Option<(usize, usize)> = Some((1, 0));
 const NOT_LISTED: &str = "There is no listed buffer";
 const LAST: &str = "Cannot unload last buffer";
 const UNKNOWN: &str = "No such buffer";
@@ -336,6 +338,17 @@ impl Editor {
         }
         Ok(())
     }
+    /// Go to the folder of the file, as autochdir wants it.
+    pub fn follow_folder(&mut self) {
+        if !self.flag("autochdir") || self.name.is_empty() {
+            return;
+        }
+        if let Ok(whole) = recovery::key(&self.name) {
+            let folder = std::path::Path::new(OsStr::from_bytes(&whole)).parent();
+            // A folder that is not there stays where it is not.
+            let _ = folder.map(|folder| self.change_folder(folder.as_os_str(), true));
+        }
+    }
     /// Make all arguments known files. The text that is here keeps its name, or has none.
     pub(crate) fn list_arguments(&mut self) {
         for name in self.arguments.clone() {
@@ -373,14 +386,14 @@ impl Editor {
         if how.force || !self.buffer.modified() {
             return Ok(());
         }
-        if !how.write || !self.flag("autowrite") {
-            return Err(MODIFIED);
+        let writes = how.write && self.flag("autowrite") || self.flag("autowriteall");
+        if writes && !self.name.is_empty() {
+            return self.save(&mut std::io::sink());
         }
-        // The format that the command names is the one of the next file.
-        let forced = std::mem::take(&mut self.forced);
-        let result = self.file_command(b'w', None, b"", false, &mut std::io::sink());
-        self.forced = forced;
-        result
+        match self.asks_to_save(&mut std::io::sink())? {
+            true => Ok(()),
+            false => Err(MODIFIED),
+        }
     }
     /// Whether there is nothing here yet, so that the next file takes this one's number.
     fn is_vacant(&self) -> bool {
@@ -407,13 +420,21 @@ impl Editor {
         self.unlisted = false;
         Ok(())
     }
-    /// Go to a file by its number.
+    /// Go to a file by its number, also to the very start of its text.
     pub(crate) fn go_to_buffer(
         &mut self,
         number: usize,
         how: Leaving,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.turn_to(number, how, out)?;
+        if self.place == TOP {
+            self.arrive_at((1, 0));
+        }
+        Ok(())
+    }
+
+    fn turn_to(&mut self, number: usize, how: Leaving, out: &mut dyn Write) -> Result<()> {
         if number == self.number {
             return Ok(());
         }
@@ -431,6 +452,7 @@ impl Editor {
             .is_some_and(|other| other.text.is_some());
         if there {
             self.make_room(number, name, keep);
+            self.follow_folder();
             self.loaded = true;
             // Another window that shows the file has its own place there.
             let own = self.place.filter(|_| !self.elsewhere.contains(&number));
@@ -463,8 +485,8 @@ impl Editor {
             None => Answer::Edit,
         };
         if let Some(flags) = reading.as_mut().and_then(|reading| reading.flags.as_mut()) {
-            if answer == Answer::OnlyRead && !flags.starts_with(" [readonly]") {
-                flags.insert_str(0, " [readonly]");
+            if answer == Answer::OnlyRead && !flags.starts_with(" [RO]") {
+                flags.insert_str(0, " [RO]");
             }
         }
         let again = number == self.number && self.here().is_some();
@@ -491,6 +513,8 @@ impl Editor {
             self.buffer.follow(past);
         }
         self.disk = disk;
+        self.follow_folder();
+        let name = &self.name.clone()[..];
         if let Some(Reading {
             size,
             flags: Some(flags),
@@ -499,7 +523,8 @@ impl Editor {
         {
             self.tell_file(name, &flags, (self.buffer.len(), size), "");
         }
-        match self.place.filter(|_| !self.silent()) {
+        // Measured: the very start of a text is no place to go back to, but for :buffer.
+        match self.place.filter(|_| !self.silent() && self.place != TOP) {
             Some(place) => self.arrive_at(place),
             // POSIX ex: without a screen the last line is the current one.
             None if !self.ask => {
@@ -748,7 +773,7 @@ impl Editor {
             write: true,
             ..Default::default()
         };
-        let result = self.go_to_buffer(file, how, out);
+        let result = self.turn_to(file, how, out);
         self.jumping = false;
         result?;
         if let Some(place) = place {
@@ -1008,7 +1033,8 @@ impl Editor {
         // Going to another file that goes away too is no use.
         numbers.sort_by_key(|&n| n == self.number);
         for number in numbers {
-            if !force && self.is_unsaved(number) {
+            let here = number == self.number && self.buffer.modified();
+            if !force && self.is_unsaved(number) && !(here && self.asks_to_save(out)?) {
                 let text = number.to_string();
                 return Err(self.blame(text.as_bytes(), "Buffer not saved"));
             }
@@ -1081,6 +1107,7 @@ impl Editor {
     }
     fn forget(&mut self, at: usize) {
         let number = self.others.remove(at).number;
+        self.maps.forget(number);
         let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
             list.retain(|jump| jump.file != number);
@@ -1115,6 +1142,9 @@ impl Editor {
             Some(next) => {
                 let name = self.name_of(next).unwrap_or_default().to_vec();
                 self.enter(next, &name, false, out)?;
+                if self.place == TOP {
+                    self.arrive_at((1, 0));
+                }
             }
         }
         if let Some(at) = self.others.iter().position(|other| other.number == old) {
@@ -1441,7 +1471,11 @@ impl Editor {
     }
 
     /// Do something in another file, and come back. Its text has to be here.
-    fn within<T>(&mut self, number: usize, run: impl FnOnce(&mut Self) -> T) -> Option<T> {
+    pub(crate) fn within<T>(
+        &mut self,
+        number: usize,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
         let at = self.others.iter().position(|o| o.number == number)?;
         self.others[at].text.as_ref()?;
         let next = self.others.remove(at);
@@ -1482,7 +1516,7 @@ impl Editor {
         home
     }
     /// The files with unsaved text that are not edited now.
-    fn unsaved(&self) -> Vec<usize> {
+    pub(crate) fn unsaved(&self) -> Vec<usize> {
         let others = self.others.iter().filter(|other| other.is_modified());
         others.map(|other| other.number).collect()
     }
@@ -1508,16 +1542,30 @@ impl Editor {
             return Ok(());
         };
         let name = self.name_of(number).unwrap_or_default().to_vec();
-        if self.aside.is_some() {
-            // The text that is not saved can be seen when this one is closed.
-        } else if !self.elsewhere.contains(&number)
-            || !self.window_command(WindowCommand::Find(number), out)?
-        {
-            self.enter(number, &name, true, out)?;
-        }
+        self.go_to_unsaved(number, &name, out)?;
         self.note.clear();
         Err(self.blame_file(&name))
     }
+
+    /// Show text that is not saved, which keeps the editor from ending.
+    pub(crate) fn go_to_unsaved(
+        &mut self,
+        number: usize,
+        name: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        // Text that a window shows for a moment covers the other, which is seen after it.
+        if number == self.number || self.aside.is_some() {
+            return Ok(());
+        }
+        if !self.elsewhere.contains(&number)
+            || !self.window_command(WindowCommand::Find(number), out)?
+        {
+            self.enter(number, name, true, out)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn blame_file(&mut self, name: &[u8]) -> &'static str {
         let name = if name.is_empty() { b"[No Name]" } else { name };
         self.blame(name, UNSAVED)

@@ -414,7 +414,8 @@ Run a command, or pass lines through one.
 .B :map, :map!, :unmap, :ab, :una
 Map keys in command mode or insert mode, and define abbreviations. :nmap, :vmap, :omap, :imap, and :cmap
 do so for one mode, :noremap and its relatives map to keys as they are without mappings, and :mapc
-forgets all. Special keys have names such as <CR>, <Esc>, <Space>, <C-W>, <F2>, and <Leader>,
+forgets all. <buffer> in front of the keys makes a mapping for this file only, which goes before one for all files, <unique>
+refuses one that is there already, and <silent> shows nothing of its command line. Special keys have names such as <CR>, <Esc>, <Space>, <C-W>, <F2>, and <Leader>,
 which :let mapleader sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
@@ -428,6 +429,10 @@ Open a file from the folders of the option path, or go to a tag, here, in a new 
 Save the edits for \-r, recover them, start a shell, run commands from a file, end the
 highlighting, undo, and redo. All that a command line did is one change, except that the answers
 to a :s that asks make one for each line.
+.TP
+.B :conf COMMAND, :bro COMMAND
+Run a command and ask, where it would fail for a text with changes or for a file that exists. y saves or replaces, n goes on
+without that, and c, or Escape, does not run the command. For several texts, a saves all, and d saves none. :browse runs a command as it is.
 .TP
 .B :sil COMMAND, :sil! COMMAND
 Run a command and show nothing that it says or prints. An error still shows, except with !, and then the
@@ -504,7 +509,38 @@ gdefault (gd), hlsearch (hls), ignorecase (ic), incsearch (is), magic, smartcase
 .TP
 .B Screen
 list, listchars (lcs), number (nu), numberwidth (nuw), relativenumber (rnu), report, ruler (ru), scroll
-(scr), scrolloff (so), showcmd (sc), showmatch (sm), showmode (smd), and window
+(scr), scrolljump (sj), scrolloff (so), showcmd (sc), showmatch (sm), showmode (smd), signcolumn (scl), cursorline (cul), title,
+visualbell (vb), t_vb, more, and window. cursorline underlines the line with the cursor. matchpairs (mps) has the characters that %
+and showmatch go between, as in (:),<:>, and matchtime (mat) is how many tenths of a second showmatch shows one. scrolljump is the
+least number of rows to scroll, or below 0 a percentage of the window. title puts the name of the file in the title of the
+terminal's window, if the terminal is one that can have a title. signcolumn=yes leaves two empty columns at the left.
+visualbell flashes the screen for a beep, and not even that with an empty t_vb. With nomore, long output does not stop.
+.TP
+.B Messages
+shortmess (shm) has a letter for each thing that messages leave out or make shorter: l and w what is said of the size of a file and
+that it was written, i, m, n, r, and x the words [noeol], [+], [New], [RO], and [dos], f the place in the argument list,
+a all of these, W what follows the size when a file is written, F what is said of a file that is opened, s that a
+search went around the end of the text, S which match of how many a search found, and A the question about a file that is
+open elsewhere. The other letters of Vim change nothing.
+.TP
+.B Moving
+startofline (sol) puts the cursor on the first text of a line after commands such as G, Ctrl-D, dd, and :20, and nostartofline
+keeps its column. whichwrap (ww) names the keys that go on to the next line or the one before: b and s for Backspace and
+the space bar, h, l, <, and > for the arrows, ~, and [ and ] for the arrows while text is inserted. tildeop (top) makes ~
+wait for a motion, as g~ does.
+.TP
+.B Saving
+confirm (cf) asks what to do about a text with changes where a command would fail, and whether to replace a file, as
+:confirm does for one command. autowrite (aw) saves a text with changes when :n, Ctrl-^, a tag, or :! leaves it, and autowriteall
+(awa) when any command does, such as :e and :q. backup (bk) keeps the file as it was before it is saved, with
+backupext (bex) after its name, in the first folder of backupdir (bdir) that takes it, where the dot is the folder of the file
+and two slashes at the end of a folder put the whole path in the copy's name. Without a copy nothing is saved. backupskip (bsk)
+has patterns of files that need none. autochdir (acd) makes the folder of the file the current one.
+.TP
+.B Keys
+timeout (to) and timeoutlen (tm) say how many thousandths of a second a key waits for the rest of a mapping, and ttimeout and
+ttimeoutlen (ttm) how long Escape waits for the rest of an arrow or another special key. pastetoggle (pt) is a key
+that turns paste on and off, such as <F2>.
 .TP
 .B Long lines
 wrap folds a line that is longer than the screen, and with nowrap the screen moves sideways, as sidescroll (ss) and
@@ -544,15 +580,17 @@ undone and no text is kept for it. undoreload (ur) is the number of lines up to 
 \-1 for any number.
 .TP
 .B Files and commands
-autoprint (ap), autowrite (aw), belloff (bo), binary (bin), bomb, buflisted (bl), directory (dir), endofline (eol),
+autoprint (ap), belloff (bo), binary (bin), bomb, buflisted (bl), directory (dir), endofline (eol),
 errorbells (eb), exrc, fileencoding (fenc), fileencodings (fencs), fileformat (ff), fileformats (ffs), fixendofline (fixeol),
-modifiable (ma), without which no text changes, write, without which no file is written, history (hi), which is how many command lines and searches are kept, keywordprg (kp), mesg, path (pa), prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
-term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
+modifiable (ma), without which no text changes, write, without which no file is written, history (hi), which is how many command lines and searches are kept, keywordprg (kp), mesg, path (pa), whose folders can have * for any folder in one and ** for all folders below it, 30 deep or as deep as a number after the ** says, prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
+term, terse, warn, and writeany (wa)
 .PP
-A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
-nocompatible, nocursorline, encoding=utf-8,
-nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast, noundofile, and
-novisualbell, winminheight=1, and winminwidth=1. Any other value for these is refused. belloff can be empty or all,
+A setting that vi always has can be named and changes nothing: noautoread, backspace=2 or indent,eol,start, nobreakindent, cmdheight=1,
+nocompatible, nocopyindent, encoding=utf-8, nomodeline, mouse=, selection=inclusive, nospell, noundofile,
+viminfo=, virtualedit=, winminheight=1, and winminwidth=1, and others of this kind, which :set OPTION? shows. Any other value for these is
+refused. lazyredraw, ttyfast, updatetime, and writebackup can have any value, and it changes nothing that you see: the edits are
+kept for \-r within about a second, and a save never leaves half of a file. The options of Vim's windows on a desktop, such as
+guifont, clipboard, and mousehide, do nothing, as in a Vim for the terminal. belloff can be empty or all,
 and nrformats takes only the kinds above.
 .SH STATUS LINE
 statusline is what the line below each window shows, or with :setl the line of one window. rulerformat is for the ruler, and
@@ -638,7 +676,7 @@ function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t,
 included are looked for in the folders of the option path.
 .IP \(bu 2
 The registers "+ and "* are missing, and so are g Ctrl-], :tselect, and :tag /PATTERN. Each says so. A tag that has several definitions goes to
-the first one, and :tn to the next. path refuses * and ;. gf opens no address of the web and no folder, and gd knows the comments of C and of
+the first one, and :tn to the next. path refuses ;, which looks in the folders above. gf opens no address of the web and no folder, and gd knows the comments of C and of
 common scripts, whatever the file is.
 .IP \(bu 2
 In the window of command lines, Tab completes nothing. ZZ closes it.
@@ -659,7 +697,21 @@ kept, where Vim drops it and the rest.
 A number in front of :clo, :hid, :on, and :q can only be the one of the window with the cursor. After Q, :sp and the other
 commands that open a window are refused. A range that goes backwards is refused, where Vim asks to turn it around.
 .IP \(bu 2
-A mapping takes no <buffer>, <unique>, or <script>, and one that maps to itself stops after 32 steps.
+A mapping takes no <script>, and one that maps to itself stops after 32 steps.
+.IP \(bu 2
+These options of Vim are not here, and each says so: autoread, breakindent, cmdheight other than 1, comments, commentstring, copyindent, define,
+errorformat, fillchars, formatoptions, grepprg, helpheight, include, iskeyword, makeprg, modeline, mouse, preserveindent, previewheight,
+secure, selection other than inclusive, sessionoptions, spell and what belongs to it, suffixesadd, switchbuf, undodir, undofile,
+updatecount, viewoptions, viminfo, virtualedit, and others that are named less often. So are those for folds, for colors, among them background,
+colorcolumn, and t_Co, for plug-ins, and for the script language, each with its reason.
+.IP \(bu 2
+backupcopy is refused, because a save always puts a new file in the place of the old one. t_vb can only be empty or what it is.
+signcolumn takes auto, no, and yes, and there are no signs. While something is selected, cursorline shows nothing.
+With ttimeoutlen below 0, Escape waits a twentieth of a second, and not as long as timeoutlen.
+.IP \(bu 2
+After the answer to a question of confirm, no key has to be pressed to go on. :only does not ask, and :confirm for a text without a name says
+that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also
+without the letter T in shortmess.
 .IP \(bu 2
 Encodings other than those that ENCODINGS names are refused, and so is ++edit for :r. Where bytes are no characters, Vim shows ?
 and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi loses

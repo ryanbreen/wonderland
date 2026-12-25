@@ -5,7 +5,7 @@ use crate::edit::{word, Result, Text, Visual, ESCAPE, EXPRESSION, NO_CHARACTER};
 use crate::motion::{blank, next, prev, Keys, Pos};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
-use bu_lines::RegisterShape;
+use bu_lines::{settings::pairs, RegisterShape};
 use bu_screen::Key;
 
 /// What an insertion remembers until Escape.
@@ -461,7 +461,11 @@ impl Visual {
                 }
                 self.type_character(character)?;
                 self.indent_for(&key, false)?;
-                if matches!(b, b')' | b'}' | b']') && self.editor.flag("showmatch") {
+                let closes = || {
+                    let pairs = pairs(self.editor.value("matchpairs")).unwrap_or_default();
+                    pairs.iter().any(|pair| pair.1 == character)
+                };
+                if self.editor.flag("showmatch") && closes() {
                     let after = self.pos;
                     self.pos.col = prev(self.line(after.row), after.col);
                     self.show_match = self.motion((0, b'%'), 0, None).ok().map(|m| m.0);
@@ -487,6 +491,21 @@ impl Visual {
                 self.insertion.cells = false;
             }
             Key::Left | Key::Right | Key::Home | Key::End => {
+                let edge = match key {
+                    Key::Left if p.col == 0 && self.wraps(b'[') => p.row > 1,
+                    Key::Right if p.col == line.len() && self.wraps(b']') => p.row < self.end(),
+                    _ => false,
+                };
+                if edge {
+                    self.pause();
+                    self.pos = match key {
+                        Key::Left => Pos::new(p.row - 1, self.line(p.row - 1).len()),
+                        _ => Pos::new(p.row + 1, 0),
+                    };
+                    self.insertion.start = self.pos;
+                    self.goal = None;
+                    return Ok(());
+                }
                 let col = match key {
                     Key::Left => prev(line, p.col),
                     Key::Right => next(line, p.col),

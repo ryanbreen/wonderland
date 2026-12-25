@@ -519,23 +519,34 @@ impl Editor {
     fn leave_text(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
         let shown = self.elsewhere.contains(&self.number);
         let modified = !force && self.buffer.modified() && !shown;
-        if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
-            return Err(MODIFIED);
+        let mut settled = false;
+        if modified && self.flag("autowriteall") && !self.name.is_empty() {
+            self.save(out)?;
+            settled = true;
+        } else if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
+            settled = self.asks_to_save(out)?;
+            if !settled {
+                return Err(MODIFIED);
+            }
         }
+        // What nobody wants to save goes without another question.
+        let force = force || settled;
         let close = WindowCommand::Close { force, hide: false };
         if self.window_command(close, out)? {
             return Ok(());
         }
-        if !force {
+        if !force || settled {
             self.check_arguments()?;
         }
-        if modified && self.options.ex {
+        if modified && !settled && self.options.ex && !self.asks_to_save(out)? {
             // Hidden text stays when a window closes, but not when the editor ends.
             let name = self.name.clone();
             return Err(self.blame_file(&name));
         }
         // Text that is not to be saved does not go with the text of other files.
-        self.check_others(out)?;
+        if self.unsaved().is_empty() || !self.asks_to_save_all(false, out)? {
+            self.check_others(out)?;
+        }
         self.quit = true;
         Ok(())
     }

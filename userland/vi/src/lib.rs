@@ -440,6 +440,7 @@ fn acknowledge() -> io::Result<()> {
 
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
+    let mut ring = false;
     vi.line_mode = false;
     vi.editor.keep_copy();
     while !vi.editor.done() && !vi.line_mode {
@@ -469,21 +470,32 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             } else {
                 previous.clear();
             }
-            if std::mem::take(&mut vi.alert) {
+            ring |= std::mem::take(&mut vi.alert);
+            if ring && !vi.editor.flag("visualbell") {
                 active.bell();
             }
             if bu_lines::end_work() {
                 parts.tty.raw()?;
             }
             active.draw_at(rows, cols, &lines, row, col)?;
+            if ring && vi.editor.flag("visualbell") && !vi.editor.value("t_vb").is_empty() {
+                console::flash()?;
+            }
+            ring = false;
+            parts.drawn = lines;
+            parts.title.set(vi.title())?;
         }
-        match console.input(parts, vi.patience())? {
+        match console.input(parts, vi.patience(), vi.key_patience())? {
             // A mapping that could have been longer runs without another key.
             input @ (Input::Key(_) | Input::Timeout) => {
                 let key = match input {
                     Input::Key(key) => Some(key),
                     _ => None,
                 };
+                if key.is_none() && vi.matched {
+                    // The cursor comes back from the match that it showed.
+                    continue;
+                }
                 if parts.screen.is_none() {
                     // A command that ran in the terminal is done, and so is what it said.
                     parts.resume()?;
@@ -583,9 +595,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     active.invalidate();
                     // What it interrupted has said so.
                     if vi.inserting || vi.message != b"Interrupted" {
-                        if !vi.inserting {
-                            active.bell();
-                        }
+                        ring = !vi.inserting;
                         drop(own);
                         vi.key(Key::Byte(3), &mut io::sink());
                     }

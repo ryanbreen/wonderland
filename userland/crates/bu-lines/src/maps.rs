@@ -192,15 +192,50 @@ type Table = BTreeMap<Vec<u8>, Mapping>;
 /// line.
 const MODES: &[u8] = b"nvoic";
 
+pub(crate) const KNOWN_KEYS: &str = "Mapping already exists for";
+pub(crate) const KNOWN_SHORT: &str = "Abbreviation already exists for";
+pub(crate) const GLOBAL_KEYS: &str = "Global mapping already exists for";
+pub(crate) const GLOBAL_SHORT: &str = "Global abbreviation already exists for";
+
+/// What :map and :abbreviate made, for all files or for one.
 #[derive(Default)]
-pub(crate) struct Maps {
-    tables: [Table; MODES.len()],
+struct Tables {
+    maps: [Table; MODES.len()],
     /// Abbreviations of insert mode and of the command line.
     short: [Table; 2],
+}
+
+impl Tables {
+    fn of(&self, short: bool) -> &[Table] {
+        match short {
+            true => &self.short,
+            false => &self.maps,
+        }
+    }
+    fn of_mut(&mut self, short: bool) -> &mut [Table] {
+        match short {
+            true => &mut self.short,
+            false => &mut self.maps,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Maps {
+    all: Tables,
+    /// Those with <buffer>, by the number of the file.
+    own: BTreeMap<usize, Tables>,
     /// What <Leader> and <LocalLeader> stand for.
     leaders: [Option<Vec<u8>>; 2],
     /// How many mappings were ever made.
     made: usize,
+}
+
+impl Maps {
+    /// A file is gone, and its mappings go with it.
+    pub(crate) fn forget(&mut self, number: usize) {
+        self.own.remove(&number);
+    }
 }
 
 /// Special keys in the form in which Vim's registers show one: the byte 0x80 and the key's
@@ -471,21 +506,34 @@ impl Editor {
         let Some(table) = MODES.iter().position(|&m| m == mode) else {
             return (false, None);
         };
-        let table = &self.maps.tables[table];
-        let longer = table
-            .range(keys.to_vec()..)
-            .take_while(|(from, _)| from.starts_with(keys))
-            .any(|(from, _)| from.len() > keys.len());
+        // One for the file that is edited comes before one for all.
+        let own = self.maps.own.get(&self.number);
+        let tables = || own.into_iter().chain([&self.maps.all]);
+        let tables = || tables().map(|tables| &tables.maps[table]);
+        let longer = tables().any(|table| {
+            let from = table.range(keys.to_vec()..);
+            let mut from = from.take_while(|(from, _)| from.starts_with(keys));
+            from.any(|(from, _)| from.len() > keys.len())
+        });
         let ends = (1..=keys.len()).rev();
-        let found = ends
-            .filter(|&n| whole(keys, n))
-            .find_map(|n| Some((n, table.get(&keys[..n])?.clone())));
+        let found = ends.filter(|&n| whole(keys, n)).find_map(|n| {
+            let mapping = tables().find_map(|table| table.get(&keys[..n]))?;
+            Some((n, mapping.clone()))
+        });
         (longer, found)
+    }
+
+    /// Whether a key is the one of pastetoggle.
+    pub fn is_paste_key(&self, key: &[u8]) -> bool {
+        let value = self.value("pastetoggle");
+        !value.is_empty() && self.maps.keys(value) == key
     }
 
     /// What a word is short for: in insert mode, or on the command line.
     pub fn abbreviation(&self, command: bool, word: &[u8]) -> Option<Mapping> {
-        self.maps.short[usize::from(command)].get(word).cloned()
+        let own = self.maps.own.get(&self.number);
+        let mut tables = own.into_iter().chain([&self.maps.all]);
+        tables.find_map(|tables| tables.short[usize::from(command)].get(word).cloned())
     }
 
     pub(crate) fn map_command(
@@ -496,16 +544,20 @@ impl Editor {
     ) -> Result<()> {
         const TABLE: &str = "No such mode";
         let mut s = args.trim_ascii_start();
-        let mut silent = false;
-        while s.starts_with(b"<") && !how.short {
+        let (mut silent, mut own, mut unique) = (false, false, false);
+        while s.starts_with(b"<") {
             let end = s.iter().position(|&b| b == b'>').map_or(0, |at| at + 1);
             let argument = s[..end].to_ascii_lowercase();
             silent |= argument == b"<silent>";
+            own |= argument == b"<buffer>";
+            unique |= argument == b"<unique>";
             match &argument[..] {
-                b"<silent>" | b"<nowait>" | b"<special>" => s = s[end..].trim_ascii_start(),
+                b"<silent>" | b"<nowait>" | b"<special>" | b"<buffer>" | b"<unique>" => {
+                    s = s[end..].trim_ascii_start();
+                }
                 b"<expr>" => return Err("<expr> needs Vim's script language, which is not here"),
-                b"<buffer>" | b"<unique>" | b"<script>" => {
-                    return Err("<buffer>, <unique>, and <script> are not available");
+                b"<script>" => {
+                    return Err("<script> needs Vim's script language, which is not here")
                 }
                 _ => break,
             }
@@ -520,6 +572,7 @@ impl Editor {
         let places: Vec<usize> = how.modes.iter().filter_map(place).collect();
         let end = s.iter().position(|b| matches!(b, b' ' | b'\t'));
         let (from, to) = s.split_at(end.unwrap_or(s.len()));
+        let typed = from;
         let (from, to) = (self.maps.keys(from), to.trim_ascii_start());
         let keys = Mapping {
             keys: self.maps.keys(to),
@@ -528,11 +581,13 @@ impl Editor {
             made: self.maps.made,
         };
         self.maps.made += 1;
-        let tables = if how.short {
-            &mut self.maps.short[..]
-        } else {
-            &mut self.maps.tables[..]
+        let number = self.number;
+        let whole = self.maps.keys(s.trim_ascii_end());
+        let tables = match own {
+            true => self.maps.own.entry(number).or_default(),
+            false => &mut self.maps.all,
         };
+        let tables = tables.of_mut(how.short);
         if how.clear {
             for place in places {
                 tables[place].clear();
@@ -540,11 +595,6 @@ impl Editor {
             return Ok(());
         }
         if how.remove {
-            let whole = self.maps.keys(s.trim_ascii_end());
-            let tables = match how.short {
-                true => &mut self.maps.short[..],
-                false => &mut self.maps.tables[..],
-            };
             let mut known = false;
             for &place in &places {
                 let table = tables.get_mut(place).ok_or(TABLE)?;
@@ -565,8 +615,21 @@ impl Editor {
             };
         }
         if to.is_empty() {
-            return self.show_maps(how, &places, &from, out);
+            return self.show_maps(how, own, &places, &from, out);
         }
+        let has = |tables: &[Table]| places.iter().any(|&at| tables[at].contains_key(&from));
+        if unique && has(&tables[..]) {
+            return Err(self.blame(typed, if how.short { KNOWN_SHORT } else { KNOWN_KEYS }));
+        }
+        if unique && own && has(&self.maps.all.of(how.short)[..]) {
+            let known = if how.short { GLOBAL_SHORT } else { GLOBAL_KEYS };
+            return Err(self.blame(typed, known));
+        }
+        let tables = match own {
+            true => self.maps.own.entry(number).or_default(),
+            false => &mut self.maps.all,
+        };
+        let tables = tables.of_mut(how.short);
         for place in places.iter().copied() {
             // Measured: it takes the place of an older one only in all of that one's modes.
             let old = tables[place].get(&from).map(|old| old.made);
@@ -589,55 +652,27 @@ impl Editor {
     fn show_maps(
         &self,
         how: MapCommand,
+        own: bool,
         places: &[usize],
         start: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let tables = if how.short {
-            &self.maps.short[..]
+        let mut found = false;
+        if let Some(tables) = self.maps.own.get(&self.number) {
+            found = show_tables(how, tables.of(how.short), b'@', places, start, out)?;
+        }
+        if !own {
+            found |= show_tables(how, self.maps.all.of(how.short), b' ', places, start, out)?;
+        }
+        if found {
+            return Ok(());
+        }
+        let what: &[u8] = if how.short {
+            b"No abbreviation found\n"
         } else {
-            &self.maps.tables[..]
+            b"No mapping found\n"
         };
-        let names = if how.short { &b"ic"[..] } else { MODES };
-        // Measured: the newest comes first, of all abbreviations, or of the mappings with one
-        // first key.
-        let mut lines: BTreeMap<_, Vec<u8>> = BTreeMap::new();
-        for (place, table) in tables.iter().enumerate() {
-            for (from, to) in table {
-                // One command made all that have its number, and is listed for all its modes.
-                let listed = places.iter().filter_map(|&place| tables[place].get(from));
-                if from.starts_with(start) && listed.into_iter().any(|one| one.made == to.made) {
-                    let first = from.first().filter(|_| !how.short);
-                    let key = (first, Reverse(to.made), &from[..], to.shown(), to.again);
-                    lines.entry(key).or_default().push(names[place]);
-                }
-            }
-        }
-        if lines.is_empty() {
-            let what: &[u8] = if how.short {
-                b"No abbreviation found\n"
-            } else {
-                b"No mapping found\n"
-            };
-            return out.write_all(what).map_err(|_| WRITE);
-        }
-        for ((_, _, from, to, again), modes) in lines {
-            let modes = match &modes[..] {
-                b"nvo" => &b""[..],
-                b"vo" => &b"ov"[..],
-                b"ic" => &b"!"[..],
-                modes => modes,
-            };
-            let mut line = modes.to_vec();
-            line.resize(3, b' ');
-            line.extend(shown(from));
-            line.resize(line.len().max(15), b' ');
-            line.extend(if again { b"  " } else { b"* " });
-            line.extend(to);
-            line.push(b'\n');
-            out.write_all(&seen(&line)).map_err(|_| WRITE)?;
-        }
-        Ok(())
+        out.write_all(what).map_err(|_| WRITE)
     }
 
     /// :let, which sets what <Leader> stands for and nothing else.
@@ -690,4 +725,48 @@ fn whole(keys: &[u8], at: usize) -> bool {
         end += if keys[end] == 0x80 { 3 } else { 1 };
     }
     end == at
+}
+
+/// List what some of the tables have. Returns whether that was anything.
+fn show_tables(
+    how: MapCommand,
+    tables: &[Table],
+    mark: u8,
+    places: &[usize],
+    start: &[u8],
+    out: &mut dyn Write,
+) -> Result<bool> {
+    let names = if how.short { &b"ic"[..] } else { MODES };
+    // Measured: the newest comes first, of all abbreviations, or of the mappings with one
+    // first key.
+    let mut lines: BTreeMap<_, Vec<u8>> = BTreeMap::new();
+    for (place, table) in tables.iter().enumerate() {
+        for (from, to) in table {
+            // One command made all that have its number, and is listed for all its modes.
+            let listed = places.iter().filter_map(|&place| tables[place].get(from));
+            if from.starts_with(start) && listed.into_iter().any(|one| one.made == to.made) {
+                let first = from.first().filter(|_| !how.short);
+                let key = (first, Reverse(to.made), &from[..], to.shown(), to.again);
+                lines.entry(key).or_default().push(names[place]);
+            }
+        }
+    }
+    let any = !lines.is_empty();
+    for ((_, _, from, to, again), modes) in lines {
+        let modes = match &modes[..] {
+            b"nvo" => &b""[..],
+            b"vo" => &b"ov"[..],
+            b"ic" => &b"!"[..],
+            modes => modes,
+        };
+        let mut line = modes.to_vec();
+        line.resize(3, b' ');
+        line.extend(shown(from));
+        line.resize(line.len().max(15), b' ');
+        line.extend([if again { b' ' } else { b'*' }, mark]);
+        line.extend(to);
+        line.push(b'\n');
+        out.write_all(&seen(&line)).map_err(|_| WRITE)?;
+    }
+    Ok(any)
 }

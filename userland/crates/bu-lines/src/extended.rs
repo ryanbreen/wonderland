@@ -179,10 +179,12 @@ impl Editor {
         // Only the next command can end the editor all the same.
         self.asked_more = 2;
         let s = if more == 1 { "" } else { "s" };
-        Err(self.blame(
-            format!("{more} more file{s} to edit").as_bytes(),
-            "More files",
-        ))
+        let left = format!("{more} more file{s} to edit");
+        let question = format!("{left}.  Quit anyway?");
+        match self.asks_whether(question.as_bytes(), true)? {
+            true => Ok(()),
+            false => Err(self.blame(left.as_bytes(), "More files")),
+        }
     }
     pub fn current_name(&self) -> &[u8] {
         &self.name

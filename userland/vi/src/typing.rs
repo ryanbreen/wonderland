@@ -1,6 +1,6 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
-use crate::motion::{first, Pos};
+use crate::motion::Pos;
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
@@ -100,7 +100,10 @@ impl Visual {
             self.end() != before.end && before.top <= self.pos.row && shown
         };
         let gone = read || filtered;
-        if !self.said && (!same || scrolled) || self.typed && scrolled || gone {
+        if !self.said && (!same || scrolled)
+            || self.typed && scrolled && self.counted.is_empty()
+            || gone
+        {
             self.message.clear();
         }
     }
@@ -142,6 +145,11 @@ impl Visual {
             self.raw_key(key, out);
             return;
         }
+        let plain = !self.literal && !self.is_taking_a_character() && self.asking.is_none();
+        if plain && self.waiting.is_empty() && self.editor.is_paste_key(&bytes) {
+            self.editor.turn_paste();
+            return;
+        }
         if self.map_mode().is_none() && self.waiting.is_empty() {
             self.raw_key(key, out);
             return;
@@ -153,10 +161,25 @@ impl Visual {
     /// How long to wait for the next key: until it comes, unless the keys so far can be a
     /// mapping whose rest may not come.
     pub fn patience(&self) -> Duration {
+        if self.waiting.is_empty() && self.matched {
+            // The cursor comes back from the match: Vim's reference manual, matchtime.
+            return Duration::from_millis(self.editor.num("matchtime") as u64 * 100);
+        }
         if self.waiting.is_empty() || !self.editor.flag("timeout") {
             return Duration::MAX;
         }
         Duration::from_millis(self.editor.num("timeoutlen") as u64)
+    }
+
+    /// How long an Escape waits for the rest of the bytes that some keys send: Vim's
+    /// reference manual, ttimeoutlen. Below 0 it is as short as people do not notice.
+    pub fn key_patience(&self) -> Duration {
+        let long = self.editor.num("ttimeoutlen") as isize;
+        match u64::try_from(long) {
+            Ok(_) if !self.editor.flag("ttimeout") && !self.editor.flag("timeout") => Duration::MAX,
+            Ok(long) => Duration::from_millis(long),
+            Err(_) => Duration::from_millis(50),
+        }
     }
 
     /// Give up on a longer mapping, after some time without a key.
@@ -384,7 +407,11 @@ impl Visual {
     pub(crate) fn go(&mut self, (row, col): (usize, Option<usize>)) {
         let there = row.clamp(1, self.end());
         let col = col.filter(|_| there == row);
-        self.pos = Pos::new(there, col.unwrap_or_else(|| first(self.line(there))));
+        let col = match col {
+            Some(col) => col,
+            None => self.landing(there),
+        };
+        self.pos = Pos::new(there, col);
         self.goal = None;
     }
 }

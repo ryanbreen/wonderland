@@ -10,6 +10,7 @@ pub mod classes;
 mod columns;
 pub mod command_line;
 mod commands;
+mod confirm;
 mod digraphs;
 pub mod display;
 mod encoding;
@@ -28,7 +29,7 @@ mod openers;
 pub mod pattern;
 mod recovery;
 mod replace;
-mod settings;
+pub mod settings;
 mod sources;
 mod startup;
 pub mod status;
@@ -199,6 +200,8 @@ pub struct Editor {
     pub table: bool,
     /// Whether the last command ran one that says nothing.
     pub hushed: bool,
+    /// Whether the command that runs is one of :confirm.
+    confirming: bool,
     /// Whether it asked for the screen to be drawn.
     pub redrawn: bool,
     arguments: Vec<Vec<u8>>,
@@ -268,6 +271,8 @@ pub struct Editor {
     pub last_insertion: Vec<u8>,
     /// What the last error was about, and what the command had to say before it failed.
     detail: Vec<u8>,
+    /// The letter that an option does not take.
+    letter: Option<u8>,
     ahead: String,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,

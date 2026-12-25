@@ -194,6 +194,10 @@ pub struct Visual {
     pub alert: bool,
     pub cols: usize,
     pub show_match: Option<Pos>,
+    /// Which of the matches the last search went to, where shortmess wants that.
+    pub counted: String,
+    /// The cursor is at that place now.
+    pub matched: bool,
     /// :noh keeps hlsearch quiet until the next search.
     pub(crate) unlit: bool,
     /// Lines that are put get the indent of the cursor's line.
@@ -382,6 +386,7 @@ impl Visual {
     /// Put something on the message line.
     pub(crate) fn say(&mut self, text: impl Into<Vec<u8>>) {
         self.message = text.into();
+        self.counted.clear();
         (self.said, self.typed, self.cut) = (true, false, Cut::Usual);
     }
 
@@ -1106,9 +1111,17 @@ impl Visual {
         let k = keys.1;
         self.selected_to_end = self.anchor.is_some() && self.goal == Some(usize::MAX);
         let selects = keys.0 == 0 && matches!(k, b'v' | b'V' | 22);
-        if !selects && !matches!(k, b'j' | b'k' | 10 | 14 | 16 | 5 | 25 | 1 | 24) {
+        let keeps = !self.editor.flag("startofline")
+            && matches!(
+                k,
+                b'g' | b'G' | b'H' | b'M' | b'L' | b'%' | b'd' | b'<' | b'>'
+            )
+            || matches!(k, b'j' | b'k' | 10 | 14 | 16 | 5 | 25 | 1 | 24);
+        if !selects && !keeps {
             self.goal = None
         }
+        // Vim's reference manual, tildeop: ~ waits for a motion.
+        let turns = keys == (0, b'~') && self.anchor.is_none() && self.editor.flag("tildeop");
         if self.op.is_some() && keys.0 == 0 {
             // The shape that an operator takes can be named before its motion.
             self.force = match k {
@@ -1131,6 +1144,7 @@ impl Visual {
             || self.op.is_some_and(|(op, _)| op == k)
             || self.anchor.is_none()
                 && (matches!(keys, (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>' | b'='))
+                    || turns
                     || matches!(keys, (0, b'D' | b'Y' | b'C' | b'S'))
                     || matches!(keys, (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w')));
         let inserts = matches!(keys, (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R'))
@@ -1241,6 +1255,10 @@ impl Visual {
                 };
                 self.anchor = Some((self.pos, shape));
             }
+            (0, b'~') if self.editor.flag("tildeop") => {
+                self.op = Some((k, count));
+                self.origin = self.pos;
+            }
             (b'g', b'v') => self.select_again()?,
             (b'g', b't' | b'T' | 9) => {
                 self.page_key(k, (count > 0).then_some(count), out)?;
@@ -1319,16 +1337,29 @@ impl Visual {
             }
             (0, b'~') => {
                 let line = self.line(self.pos.row);
-                if line.is_empty() {
+                if line.is_empty() && !self.wraps(b'~') {
                     return Err("No character");
                 }
                 let mut end = self.pos;
-                for _ in 0..n.min(line.len()) {
-                    end.col = next(line, end.col);
+                for _ in 0..n {
+                    end.col = next(self.line(end.row), end.col);
+                    if end.col < self.line(end.row).len() {
+                        continue;
+                    }
+                    if !self.wraps(b'~') || end.row == self.end() {
+                        break;
+                    }
+                    end = Pos::new(end.row + 1, 0);
                 }
-                self.change_case(self.pos, end, b'~')?;
+                let last = match end {
+                    Pos { row, col: 0 } if row > self.pos.row => {
+                        Pos::new(row - 1, self.line(row - 1).len())
+                    }
+                    _ => end,
+                };
+                self.change_case(self.pos, last, b'~')?;
                 self.editor.buffer.touch(self.pos.row);
-                self.span(self.pos, end);
+                self.span(self.pos, last);
                 self.pos = end;
             }
             (0, 1 | 24) => self.add(n, k == 24)?,
@@ -1512,7 +1543,14 @@ impl Visual {
             }
             // Measured: what is said of a file that was read or written takes the place of the
             // messages before it, but not of what a command printed.
-            let sized = [&b"B"[..], b"B written", b"[New]"];
+            let sized = [
+                &b"B"[..],
+                b"B written",
+                b"[New]",
+                b"[w]",
+                b"bytes",
+                b"bytes written",
+            ];
             let sized = sized.iter().any(|end| self.message.ends_with(end));
             if sized && self.message.starts_with(b"\"") && !printed {
                 said.clear();
@@ -1705,7 +1743,9 @@ impl Visual {
         } else if self.editor.moved
             || old != (self.editor.buffer.current(), self.editor.buffer.revision())
         {
-            self.sync()
+            let row = self.editor.buffer.current().clamp(1, self.end());
+            self.pos = Pos::new(row, self.landing(row));
+            self.goal = None;
         }
         self.editor.take_visual();
         self.go_to_question();

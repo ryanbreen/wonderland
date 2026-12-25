@@ -228,12 +228,16 @@ fn in_class(pattern: &[u8], text: &[u8]) -> Option<(usize, bool)> {
 impl Editor {
     /// Which files names on a command line can stand for.
     pub(crate) fn file_rules(&self) -> Rules {
+        self.file_rules_of("wildignore")
+    }
+    /// The same where another option has the patterns.
+    pub(crate) fn file_rules_of(&self, option: &str) -> Rules {
         let parts = |name| {
             let parts = self.value(name).split(|&b| b == b',');
             parts.filter(|part| !part.is_empty()).map(<[u8]>::to_vec)
         };
         Rules {
-            ignored: parts("wildignore").collect(),
+            ignored: parts(option).collect(),
             any_case: self.flag("wildignorecase"),
             last: parts("suffixes").collect(),
         }

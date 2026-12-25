@@ -213,6 +213,11 @@
 =	text 200	漢b\n
 =	text 201	漢\n
 =	text 202	a\tb\n
+=	text 203	one two\nthree\n\nfour\n
+=	text 204	  one two\n three\n\n    four\n
+=	text 205	f(a <b <c>> d)\n
+=	text 206	f=a; g=(b;c);\n
+=	text 207	a b\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1292,6 +1297,24 @@ text 193	1	1		:normal Vj\rd	three\nfour\nfive\n	1	1	one\ntwo\n
 text 200	1	1		gRx́y\x08\e	x́b\n	1	1	
 text 201	1	1		gRx́\x0fx\x08\x08\e	\n	1	1	x́
 text 202	1	1		gRx́y\e	x́y\tb\n	1	4	
+text 203	1	1	ww=b,s,l,h	$llx	one two\ntree\n\nfour\n	2	2	h
+text 203	1	1	ww=b,s,l,h	jhhx	one to\nthree\n\nfour\n	1	6	w
+text 203	1	1		$5 x3\x08ix\e	one two\nxthre\n\nfour\n	2	1	e
+text 203	1	1	ww=l,h	$dljhdh	one tw\nthee\n\nfour\n	2	3	r
+text 203	1	1	ww=l	$vlld	one twhree\n\nfour\n	1	7	o\nt
+text 203	1	1	ww+=~	$~~~	one twO\nTHree\n\nfour\n	2	3	
+text 203	1	1	ww=	$lhx	one to\nthree\n\nfour\n	1	6	w
+text 203	1	1	top	~wx	NE two\nthree\n\nfour\n	1	1	O
+text 203	1	1	top	~~g~iw	one TWO\nthree\n\nfour\n	1	1	
+text 204	1	1	nosol	5lGx	  one two\n three\n\n    fur\n	4	6	o
+text 204	1	1	nosol	5l:4\rx	  one two\n three\n\n    fur\n	4	6	o
+text 204	1	1	nosol	$ddp>>x	 three\n  one two\n\n    four\n	2	1	\t
+text 204	1	1	nosol	6lyypx\x06x	  one two\n  ne two\n three\n\n   four\n	5	3	 
+text 205	1	1	mps+=<:>	%f<%x	fa <b <c>> d)\n	1	2	(
+text 205	1	1	mps=<:>	fci(\e0f<d%	f(a  d)\n	1	5	<b <(c>>
+text 206	1	1	mps+==:;	%x	f=a g=(b;c);\n	1	4	;
+text 207	1	1		:nn <buffer> x dd\ryyp:nn x P\rx	=	1	1	a b\n
+text 207	1	1		:nn <buffer> x dd\ryyp:nun <buffer> x\rx	a b\n b\n	2	1	a
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

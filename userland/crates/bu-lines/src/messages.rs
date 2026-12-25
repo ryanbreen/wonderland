@@ -19,6 +19,12 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         true,
     ),
     (super::settings::INVALID, "E474: Invalid argument", true),
+    (
+        super::settings::UNSUPPORTED,
+        "E519: Option not supported",
+        true,
+    ),
+    (super::settings::ONE_VALUE, super::settings::ONE_VALUE, true),
     ("Expected a number", "E521: Number required after =", true),
     (
         "Expected positive number",
@@ -163,6 +169,26 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ("At the last line", "E501: At end-of-file", false),
     (super::EMPTY, "E749: Empty buffer", false),
     ("Empty \\%[]", "E70: Empty \\%[]", false),
+    (
+        super::maps::KNOWN_KEYS,
+        "E227: Mapping already exists for",
+        true,
+    ),
+    (
+        super::maps::GLOBAL_KEYS,
+        "E225: Global mapping already exists for",
+        true,
+    ),
+    (
+        super::maps::GLOBAL_SHORT,
+        "E224: Global abbreviation already exists for",
+        true,
+    ),
+    (
+        super::maps::KNOWN_SHORT,
+        "E226: Abbreviation already exists for",
+        true,
+    ),
     ("File exists", "E13: File exists (add ! to override)", false),
     (
         super::files::CHANGED,
@@ -359,6 +385,10 @@ impl Editor {
                 E162: No write since last change for buffer \"";
             return [&start[..], &detail, b"\""].concat();
         }
+        if error == super::confirm::NO_BACKUP {
+            let end = b"\" E510: Can't make backup file (add ! to write anyway)";
+            return [b"\"", &detail[..], end].concat();
+        }
         if error == "Cannot open output file" {
             return [b"\"", &detail[..], b"\" E212: Can't open file for writing"].concat();
         }
@@ -368,6 +398,13 @@ impl Editor {
             .map_or((error, false), |&(_, text, named)| (text, named));
         let mut text = text.as_bytes().to_vec();
         let detail = &detail[..];
+        let letter = self
+            .letter
+            .take()
+            .filter(|_| error == super::status::ILLEGAL);
+        if let Some(letter) = letter {
+            text.extend([b' ', b'<', letter, b'>']);
+        }
         text = match error {
             "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),
             "No such argument" => [b"E480: No match: ", detail].concat(),
@@ -397,7 +434,11 @@ impl Editor {
             // These name a thing, and the others quote what was typed.
             let quiet = matches!(
                 error,
-                "Cannot open command file"
+                super::maps::KNOWN_KEYS
+                    | super::maps::KNOWN_SHORT
+                    | super::maps::GLOBAL_KEYS
+                    | super::maps::GLOBAL_SHORT
+                    | "Cannot open command file"
                     | "Cannot open input file"
                     | "Nothing in the register"
                     | "More than one match"
@@ -511,20 +552,68 @@ impl Editor {
         format!("\"{}\"", String::from_utf8_lossy(&name))
     }
 
+    /// Whether shortmess has a letter: a stands for the ones that make a message shorter.
+    pub(crate) fn shortens(&self, letter: u8) -> bool {
+        let letters = self.value("shortmess");
+        letters.contains(&letter) || letters.contains(&b'a') && b"filmnrwx".contains(&letter)
+    }
+
+    /// What a message says of a file in brackets, in the words that shortmess has.
+    fn worded(&self, flags: &str) -> String {
+        let mut flags = flags.to_owned();
+        for (letter, brief, long) in [
+            (b'i', "[noeol]", "[Incomplete last line]"),
+            (b'm', "[+]", "[Modified]"),
+            (b'n', "[New]", "[New File]"),
+            (b'r', "[RO]", "[readonly]"),
+            (b'x', "[dos]", "[dos format]"),
+            (b'x', "[mac]", "[mac format]"),
+            (b'x', "[unix]", "[unix format]"),
+        ] {
+            if !self.shortens(letter) {
+                flags = flags.replace(brief, long);
+            }
+        }
+        flags
+    }
+
     /// Say what was read from a file, or written to it.
     pub(crate) fn tell_file(&mut self, name: &[u8], flags: &str, size: (usize, usize), done: &str) {
         let (lines, bytes) = size;
         let name = Self::quoted(name);
-        self.note = format!("{name}{flags} {lines}L, {bytes}B{done}");
+        let short = |letter| self.shortens(letter);
+        if done.is_empty() && short(b'F') {
+            // What is said of a file that is opened stays away.
+            return;
+        }
+        let done = match done {
+            " read" => "",
+            _ if short(b'W') => "",
+            " written" if short(b'w') => " [w]",
+            " appended" if short(b'w') => " [a]",
+            done => done,
+        };
+        let flags = self.worded(flags);
+        let size = match (short(b'l'), lines, bytes) {
+            (true, ..) => format!("{lines}L, {bytes}B"),
+            (_, 1, 1) => "1 line, 1 byte".to_owned(),
+            (_, 1, _) => format!("1 line, {bytes} bytes"),
+            (_, _, 1) => format!("{lines} lines, 1 byte"),
+            _ => format!("{lines} lines, {bytes} bytes"),
+        };
+        self.note = format!("{name}{flags} {size}{done}");
     }
 
     /// Say that a file does not exist yet.
     pub(crate) fn tell_new(&mut self, name: &[u8]) {
+        if self.shortens(b'F') {
+            return;
+        }
         let folder = Path::new(OsStr::from_bytes(name)).parent();
         let folder = folder.filter(|folder| !folder.as_os_str().is_empty());
         let new = match folder.is_some_and(|folder| !folder.exists()) {
-            true => "[New DIRECTORY]",
-            false => "[New]",
+            true => "[New DIRECTORY]".to_owned(),
+            false => self.worded("[New]"),
         };
         self.note = format!("{} {new}", Self::quoted(name));
     }
@@ -536,15 +625,18 @@ impl Editor {
         } else {
             Self::quoted(&self.name)
         };
-        let mut text = name;
+        let mut flags = String::new();
         for (on, flag) in [
-            (self.buffer.modified(), " [Modified]"),
-            (self.disk == Disk::Foreign, " [Not edited]"),
-            (self.options.readonly, " [readonly]"),
+            (self.buffer.modified(), "[+]"),
+            (self.disk == Disk::Foreign, "[Not edited]"),
+            (self.disk == Disk::Missing, "[New]"),
+            (self.options.readonly, "[RO]"),
         ] {
-            if on {
-                text += flag;
-            }
+            flags += if on { flag } else { "" };
+        }
+        let mut text = name;
+        if !flags.is_empty() {
+            text = text + " " + &self.worded(&flags);
         }
         text = match self.buffer.len() {
             0 => text + " --No lines in buffer--",
@@ -554,7 +646,11 @@ impl Editor {
                 format!("{text} {lines} line{s} --{part}%--")
             }
         };
-        text + &self.argument_place()
+        let place = self.argument_place();
+        match place.strip_prefix(" (") {
+            Some(place) if !self.shortens(b'f') => text + " (file " + place,
+            _ => text + &place,
+        }
     }
     /// Which file of an argument list of several the text is.
     pub fn argument_place(&self) -> String {
@@ -567,6 +663,11 @@ impl Editor {
     }
 
     /// Fail with what the error is about.
+    /// Fail for a letter that an option does not take.
+    pub(crate) fn blame_letter(&mut self, letter: u8) -> &'static str {
+        self.letter = Some(letter);
+        super::status::ILLEGAL
+    }
     pub fn blame(&mut self, detail: &[u8], error: &'static str) -> &'static str {
         self.detail = detail.trim_ascii().to_vec();
         error

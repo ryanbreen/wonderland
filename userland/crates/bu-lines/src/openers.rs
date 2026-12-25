@@ -45,6 +45,9 @@ pub enum Answer {
 /// Who puts the question to the user. The command that opens the file waits for the answer.
 pub trait Asks {
     fn ask(&self, name: &[u8], opener: &Opener) -> Answer;
+    /// Ask something whose answers are letters, the first of them for Enter. None is for
+    /// Escape.
+    fn choose(&self, question: &[u8], keys: &str, letters: &[u8]) -> Option<u8>;
 }
 
 /// A file was not opened because the user said so. Nothing has to be said about it.
@@ -174,6 +177,10 @@ impl Editor {
             return Ok(Answer::Edit);
         }
         while let Some(opener) = self.opener(name, text) {
+            if opener.running && self.value("shortmess").contains(&b'A') {
+                // Vim's reference manual, shortmess: nobody wants to know of it.
+                return Ok(Answer::Edit);
+            }
             self.asked += 1;
             match asker.ask(name, &opener) {
                 Answer::Delete => delete_copy(&opener)?,

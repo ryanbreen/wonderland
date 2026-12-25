@@ -43,7 +43,7 @@ while s:next < len(s:cases)
     silent %bwipeout!
     set wrap nolinebreak showbreak= nolist listchars=eol:$ so=0 siso=0 nonumber norelativenumber
     set complete& completeopt& pumheight=0 pumwidth=15 noignorecase
-    set display= laststatus=1 ruler noequalalways equalalways nosplitbelow nosplitright nohidden
+    set scrolljump=1 signcolumn=auto display= laststatus=1 ruler noequalalways equalalways nosplitbelow nosplitright nohidden
     clearjumps
     execute 'silent edit' s:case[0]
     if s:case[1] !=# ''
@@ -135,6 +135,9 @@ CASES = [
     ("f", "", [":sp\r", "5Gdd", "\x17j", "G"]),
     ("f", "so=5", [":sp\r", "G", "dd"]),
     ("f", "so=5", ["Gzt"]),
+    *[("f", f"sj={least} so={around}", [keys]) for least, around in [(6, 0), (6, 2), (-50, 0)]
+      for keys in ["14jj", "19j", "22j", "40Gztk", "40Gzt4k"]],
+    ("f", "scl=yes nu", ["3j", ":sp g\r", ":setl scl=no\r"]),
     ("f", "", ["20G", ":sp\r", "ggOnew\x1b"]),
     ("f", "", [":vs\r", ":windo set nu\r"]),
     ("f", "", [":vs\r", ":set nowrap\r", "3zl", "\x17l"]),

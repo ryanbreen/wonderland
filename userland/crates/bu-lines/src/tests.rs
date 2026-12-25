@@ -1077,3 +1077,200 @@ fn undo_keeps_as_many_changes_as_undolevels_says() {
         assert_eq!(now.trim_end(), *text, "undolevels={levels} {keys}");
     }
 }
+
+/// Gives the answers of a list, one after the other, and keeps the questions.
+struct Script {
+    answers: std::cell::RefCell<Vec<u8>>,
+    asked: std::cell::RefCell<Vec<u8>>,
+}
+
+impl Asks for Script {
+    fn ask(&self, _: &[u8], _: &Opener) -> Answer {
+        Answer::Edit
+    }
+    fn choose(&self, question: &[u8], _: &str, letters: &[u8]) -> Option<u8> {
+        self.asked.borrow_mut().extend(question);
+        let answer = self.answers.borrow_mut().remove(0);
+        assert!(answer == b'E' || letters.contains(&answer));
+        Some(answer).filter(|answer| *answer != b'E')
+    }
+}
+
+#[test]
+fn a_question_decides_what_happens_to_unsaved_text() {
+    // Measured in Vim: a command, the answers with E for Escape, what is asked about, the file
+    // that has the cursor or - after the editor has ended, and what the files a and b hold.
+    const RUNS: &[(&str, &str, &str, &str, &str)] = &[
+        ("e @/b", "y", "a", "b", "Xa b"),
+        ("e @/b", "n", "a", "b", "a b"),
+        ("e @/b", "E", "a", "a", "a b"),
+        ("qa", "y", "a", "-", "Xa b"),
+        ("qa", "n", "a", "-", "a b"),
+        ("qa", "E", "a", "a", "a b"),
+        ("w @/b", "y", "b", "a", "a Xa"),
+        ("w @/b", "n", "b", "a", "a b"),
+        ("hide e @/b | s/^/X/ | qa", "yy", "ba", "-", "Xa Xb"),
+        ("hide e @/b | s/^/X/ | qa", "nn", "ba", "-", "a b"),
+        ("hide e @/b | s/^/X/ | qa", "nE", "ba", "a", "a b"),
+        ("hide e @/b | s/^/X/ | qa", "a", "b", "-", "Xa Xb"),
+        ("hide e @/b | s/^/X/ | qa", "d", "b", "-", "a b"),
+    ];
+    for (command, answers, asked, at, texts) in RUNS {
+        with_file("questions", b"", |e, dir| {
+            for name in ["a", "b"] {
+                fs::write(dir.join(name), format!("{name}\n")).unwrap();
+            }
+            let script = std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(answers.as_bytes().to_vec()),
+                asked: Default::default(),
+            });
+            e.asker = Some(script.clone());
+            e.ask = true;
+            let folder = dir.to_str().unwrap();
+            for line in ["set confirm", "e @/a", "s/^/X/", command] {
+                let _ = run(e, line.replace('@', folder));
+            }
+            let questions = script.asked.borrow();
+            let questions = String::from_utf8_lossy(&questions);
+            let names: String = questions
+                .split(&format!("{folder}/"))
+                .skip(1)
+                .filter_map(|rest| rest.chars().next())
+                .collect();
+            let name = match e.quit {
+                true => "-".to_owned(),
+                false => String::from_utf8_lossy(&e.name[folder.len() + 1..]).into_owned(),
+            };
+            let read = |name| fs::read_to_string(dir.join(name)).unwrap();
+            let held = format!("{} {}", read("a").trim_end(), read("b").trim_end());
+            assert_eq!(
+                (&names[..], &name[..], &held[..]),
+                (*asked, *at, *texts),
+                "{command} {answers}"
+            );
+        });
+    }
+}
+
+#[test]
+fn a_backup_is_a_file_of_its_own() {
+    with_file("backup", b"old\n", |e, dir| {
+        fs::write(dir.join("other"), "other\n").unwrap();
+        fs::create_dir(dir.join("held")).unwrap();
+        // The copy takes the place of a link and leaves the file that it leads to.
+        std::os::unix::fs::symlink(dir.join("other"), dir.join("doc~")).unwrap();
+        run(e, "set backup backupskip=").unwrap();
+        run(e, "s/old/new/").unwrap();
+        run(e, "w").unwrap();
+        let read = |name: &str| {
+            fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+        };
+        assert_eq!(
+            (&read("doc~")[..], &read("other")[..]),
+            ("old\n", "other\n")
+        );
+        let held = dir.join("held").display().to_string();
+        run(e, format!("set backupdir={held}// backupext=.old")).unwrap();
+        run(e, "w").unwrap();
+        let name = dir.join("doc").display().to_string().replace('/', "%");
+        assert_eq!(read(&format!("held/{name}.old")), "new\n");
+        // Without a backup nothing is written.
+        run(e, "s/new/newer/").unwrap();
+        run(e, format!("set backupdir={}", dir.join("none").display())).unwrap();
+        assert_eq!(run(e, "w"), Err(confirm::NO_BACKUP));
+        assert_eq!(read("doc"), "new\n");
+        run(e, "set backupskip=doc").unwrap();
+        run(e, "w").unwrap();
+        assert_eq!(read("doc"), "newer\n");
+    });
+}
+
+#[test]
+fn find_looks_below_folders_as_deep_as_the_path_says() {
+    with_file("deep", b"", |e, dir| {
+        fs::create_dir_all(dir.join("one/two/three")).unwrap();
+        for name in ["top", "one/first", "one/two/second", "one/two/three/third"] {
+            fs::write(dir.join(name), "").unwrap();
+        }
+        // A link to a folder above must not make the search endless.
+        std::os::unix::fs::symlink(dir, dir.join("one/again")).unwrap();
+        for (path, name, found) in [
+            ("@/**", "third", true),
+            ("@/**", "top", true),
+            ("@/**2", "second", true),
+            ("@/**2", "third", false),
+            ("@/*", "first", true),
+            ("@/*", "second", false),
+            ("@/one/**", "third", true),
+        ] {
+            run(
+                e,
+                format!("set path={}", path.replace('@', dir.to_str().unwrap())),
+            )
+            .unwrap();
+            assert_eq!(
+                run(e, format!("find {name}")).is_ok(),
+                found,
+                "{path} {name}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_mapping_of_one_file_hides_the_one_for_all() {
+    with_file("own-maps", b"", |e, _| {
+        run(e, "nmap x P").unwrap();
+        run(e, "nmap <buffer> x dd").unwrap();
+        assert_eq!(
+            printed(e, "nmap x"),
+            "n  x            @dd\nn  x             P\n"
+        );
+        for (line, error) in [
+            ("nmap <unique> x yy", maps::KNOWN_KEYS),
+            ("nmap <buffer> <unique> x yy", maps::KNOWN_KEYS),
+        ] {
+            assert_eq!(run(e, line), Err(error), "{line}");
+        }
+        run(e, "nunmap <buffer> x").unwrap();
+        assert_eq!(
+            run(e, "nmap <buffer> <unique> x yy"),
+            Err(maps::GLOBAL_KEYS)
+        );
+        assert_eq!(printed(e, "nmap <buffer>"), "No mapping found\n");
+        assert_eq!(printed(e, "nmap x"), "n  x             P\n");
+    });
+}
+
+#[test]
+fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    for (line, message) in [
+        ("set nosuch", "E518: Unknown option: nosuch"),
+        ("set foldenable", "Folds are not here"),
+        ("set background=dark", "Syntax colors are not here"),
+        ("set loadplugins", "Plug-ins and file types are not here"),
+        (
+            "set makeprg=ninja",
+            "E519: Option not supported: makeprg=ninja",
+        ),
+        (
+            "set mouse=a",
+            "This option has one value here, and it cannot change: mouse=a",
+        ),
+        (
+            "set shortmess=y",
+            "E539: Illegal character <y>: shortmess=y",
+        ),
+        ("set matchpairs=ab", "E474: Invalid argument: matchpairs=ab"),
+    ] {
+        let error = run(&mut e, line).unwrap_err();
+        let said = e.explain(error);
+        assert_eq!(String::from_utf8_lossy(&said), message);
+    }
+    // The one value that an option has can be set.
+    run(&mut e, "set mouse= nomodeline nospell").unwrap();
+}

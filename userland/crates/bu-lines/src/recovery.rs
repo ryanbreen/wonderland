@@ -221,9 +221,9 @@ fn safe_folder(dir: &Path) -> Option<PathBuf> {
 }
 
 /// The names in the option directory: Vim's reference manual, options.txt. A comma ends
-/// one, unless a backslash is before it. A slash at the end asks Vim for the whole path in
-/// a copy's name, which each copy here has inside.
-fn folders(value: &[u8]) -> Vec<Vec<u8>> {
+/// one, unless a backslash is before it. Two slashes at the end ask for the whole path in a
+/// copy's name, which each recovery copy has inside.
+pub(crate) fn folders(value: &[u8]) -> Vec<Vec<u8>> {
     let mut all = vec![Vec::new()];
     let mut rest = value;
     while let Some((&b, tail)) = rest.split_first() {
@@ -237,11 +237,6 @@ fn folders(value: &[u8]) -> Vec<Vec<u8>> {
             }
             (_, Some(name)) => name.push(b),
             _ => {}
-        }
-    }
-    for name in &mut all {
-        while name.len() > 1 && name.ends_with(b"/") {
-            name.pop();
         }
     }
     all.retain(|name| !name.is_empty());

@@ -487,6 +487,8 @@ impl Visual {
         let found = self.found_on_screen(height, here);
         let typing = self.typed_search().is_some();
         let number = self.number_width();
+        // Vim's reference manual, cursorline: a selection can be seen better without it.
+        let underlined = self.editor.flag("cursorline") && self.anchor.is_none();
         let block = self.block();
         let chars = self.list_chars();
         let list = Some(&chars).filter(|_| self.editor.flag("list"));
@@ -566,10 +568,24 @@ impl Visual {
                     line.cells += number;
                 }
             }
+            let signs = self.sign_width();
+            for line in painted.iter_mut().filter(|_| signs > 0) {
+                line.text.splice(0..0, vec![b' '; signs]);
+                line.cells += signs;
+            }
             if let Some(sign) = self.line_sign() {
                 for line in &mut painted {
                     line.text.insert(0, sign);
                     line.cells += 1;
+                }
+            }
+            if underlined && row == here.row {
+                for line in &mut painted {
+                    let left = self.width().saturating_sub(line.cells);
+                    line.text.resize(line.text.len() + left, b' ');
+                    line.text.splice(0..0, *b"\x1b[4m");
+                    line.text.extend(b"\x1b[24m");
+                    line.cells += left;
                 }
             }
             if row == here.row {
@@ -712,7 +728,9 @@ impl Visual {
                 put_sign(line, cursor.1 - 1, &with_carets(sign));
             }
         }
-        if let Some(pos) = self.show_match.take() {
+        let shown = self.show_match.take();
+        self.matched = shown.is_some();
+        if let Some(pos) = shown {
             if (self.top..=self.bottom()).contains(&pos.row) {
                 let (row, col) = self.text_rows(pos, true).1;
                 cursor = (corner.0 + row, corner.1 + col);
@@ -722,6 +740,56 @@ impl Visual {
             cursor = at;
         }
         (lines, cursor.0, cursor.1)
+    }
+
+    /// The name for the terminal's window: the file, what is special about it, and its folder.
+    /// Vim's reference manual, title.
+    pub(crate) fn title(&self) -> Option<Vec<u8>> {
+        const NAMED: [&str; 8] = [
+            "xterm",
+            "screen",
+            "tmux",
+            "rxvt",
+            "alacritty",
+            "foot",
+            "kitty",
+            "konsole",
+        ];
+        let term = self.editor.value("term");
+        let known = NAMED.iter().any(|name| term.starts_with(name.as_bytes()));
+        if !self.editor.flag("title") || !known {
+            return None;
+        }
+        let name = self.editor.current_name();
+        let mut title = match name {
+            b"" => b"[No Name]".to_vec(),
+            _ => name[name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1)..].to_vec(),
+        };
+        let locked = !self.editor.flag("modifiable");
+        title.extend(
+            match (self.editor.buffer.modified(), self.editor.readonly()) {
+                (true, _) if locked => &b" -+"[..],
+                (true, _) => b" +",
+                _ if locked => b" -",
+                (false, true) => b" =",
+                (false, false) => b"",
+            },
+        );
+        if !name.is_empty() {
+            let whole = bu_lines::absolute(name);
+            let folder = &whole[..whole.iter().rposition(|&b| b == b'/').unwrap_or(0)];
+            let home = std::env::var_os("HOME")
+                .unwrap_or_default()
+                .into_encoded_bytes();
+            let below = folder.strip_prefix(&home[..]).filter(|_| home.len() > 1);
+            let folder = match below {
+                Some(rest) if rest.is_empty() || rest.starts_with(b"/") => [b"~", rest].concat(),
+                _ => folder.to_vec(),
+            };
+            title.extend([b" (", &folder[..], b")"].concat());
+        }
+        title.extend(b" - vi");
+        Some(title)
     }
 
     /// Fill the last line of the screen. Returns where the cursor is if it is there.
@@ -769,6 +837,15 @@ impl Visual {
             (_, false) => self.short_message(),
         };
         *status = one_row(&with_carets(&msg), 0, cols);
+        if !self.counted.is_empty() && question.is_none() && !self.message.is_empty() {
+            // Which match it is comes at the right end of the room for messages.
+            let room = ruler.as_ref().map_or(cols, |ruler| ruler.start(cols) + 1);
+            let end = room.saturating_sub(13);
+            let start = end.saturating_sub(self.counted.len());
+            *status = one_row(status, 0, start);
+            status.resize(status.len() + start - PLAIN.width(status), b' ');
+            status.extend(self.counted.bytes());
+        }
         let cursor = question
             .is_some()
             .then_some((rows, PLAIN.width(&msg).min(cols - 1) + 1));

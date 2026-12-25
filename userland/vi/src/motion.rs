@@ -4,7 +4,8 @@
 use crate::display::PLAIN;
 use crate::edit::{Result, Visual, NOT_HERE};
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::{classes::class, Pattern};
+use bu_lines::{classes::class, settings::pairs, Pattern};
+use bu_screen::Key;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Pos {
@@ -150,16 +151,16 @@ fn terminator(mut text: &[u8]) -> bool {
 }
 
 /// The other delimiter of a pair.
-fn partner(b: u8) -> u8 {
+fn partner(b: u8) -> &'static [u8] {
     match b {
-        b'(' => b')',
-        b')' => b'(',
-        b'[' => b']',
-        b']' => b'[',
-        b'{' => b'}',
-        b'}' => b'{',
-        b'<' => b'>',
-        _ => b'<',
+        b'(' => b")",
+        b')' => b"(",
+        b'[' => b"]",
+        b']' => b"[",
+        b'{' => b"}",
+        b'}' => b"{",
+        b'<' => b">",
+        _ => b"<",
     }
 }
 
@@ -169,6 +170,23 @@ impl Visual {
     }
     pub fn end(&self) -> usize {
         self.editor.buffer.len().max(1)
+    }
+    /// The column where a command that goes to a line puts the cursor: Vim's reference
+    /// manual, startofline.
+    pub(crate) fn landing(&mut self, row: usize) -> usize {
+        if self.editor.flag("startofline") {
+            return first(self.line(row));
+        }
+        let rows = self.rows();
+        let column = || rows.column(self.line(self.pos.row), self.pos.col);
+        let goal = self.goal.unwrap_or_else(column);
+        let col = rows.at_column(self.line(row), goal);
+        self.goal = Some(goal);
+        col
+    }
+    /// Whether whichwrap lets a key go on in the line before or after.
+    pub(crate) fn wraps(&self, key: u8) -> bool {
+        self.editor.value("whichwrap").contains(&key)
     }
     pub fn clamp(&self, p: Pos, insert: bool) -> Pos {
         let row = p.row.clamp(1, self.end());
@@ -349,40 +367,50 @@ impl Visual {
     fn matching(&self) -> Result<Pos> {
         let mut p = self.pos;
         let line = self.line(p.row);
-        p.col += line[p.col..]
-            .iter()
-            .position(|b| b"()[]{}".contains(b))
-            .ok_or("No delimiter")?;
-        let start = line[p.col];
-        let back = matches!(start, b')' | b']' | b'}');
-        self.unmatched(p, partner(start), back, 1)
-            .ok_or("No matching delimiter")
+        let pairs = pairs(self.editor.value("matchpairs")).unwrap_or_default();
+        let found = line[p.col..].unit_indices().find_map(|(at, unit)| {
+            let mark = &line[p.col + at..][..unit.width()];
+            let opens = pairs.iter().find(|pair| pair.0 == mark);
+            let closes = || pairs.iter().find(|pair| pair.1 == mark);
+            let pair = opens.map(|pair| (at, *pair, false));
+            pair.or_else(|| closes().map(|pair| (at, (pair.1, pair.0), true)))
+        });
+        let (at, pair, back) = found.ok_or("No delimiter")?;
+        p.col += at;
+        let found = self.outermost(p, pair.1, pair.0, back, 1);
+        found.map(|found| found.0).ok_or("No matching delimiter")
     }
 
     /// The nth delimiter in a direction that has no partner between it and here.
     pub fn unmatched(&self, p: Pos, wanted: u8, back: bool, n: usize) -> Option<Pos> {
-        self.outermost(p, wanted, back, n)
+        self.outermost(p, &[wanted], partner(wanted), back, n)
             .and_then(|(p, left)| (left == 0).then_some(p))
     }
 
     /// The last of up to n delimiters that have no partner between them and here, and how
     /// many are missing.
-    fn outermost(&self, mut p: Pos, wanted: u8, back: bool, n: usize) -> Option<(Pos, usize)> {
-        let other = partner(wanted);
+    fn outermost(
+        &self,
+        mut p: Pos,
+        wanted: &[u8],
+        other: &[u8],
+        back: bool,
+        n: usize,
+    ) -> Option<(Pos, usize)> {
         let mut depth = 0;
         let mut found = None;
         let mut left = n;
         while left > 0 {
             let Some(q) = self.step(p, back) else { break };
             p = q;
-            match self.line(p.row).get(p.col) {
-                Some(&b) if b == other => depth += 1,
-                Some(&b) if b == wanted && depth > 0 => depth -= 1,
-                Some(&b) if b == wanted => {
-                    left -= 1;
-                    found = Some(p);
-                }
-                _ => (),
+            let here = &self.line(p.row)[p.col..];
+            if here.starts_with(other) {
+                depth += 1;
+            } else if here.starts_with(wanted) && depth > 0 {
+                depth -= 1;
+            } else if here.starts_with(wanted) {
+                left -= 1;
+                found = Some(p);
             }
         }
         found.map(|p| (p, left))
@@ -563,6 +591,15 @@ impl Visual {
         let n = count.max(1);
         let line = self.line(p.row);
         let mut shape = Exclusive;
+        // Those that whichwrap lets go on in the next line, as Backspace and Space do.
+        let arrow = matches!(self.keys.last(), Some(Key::Left | Key::Right));
+        let keys = match keys {
+            (0, b'h') if self.wraps(if arrow { b'<' } else { b'h' }) => (0, 8),
+            (0, b'l') if self.wraps(if arrow { b'>' } else { b'l' }) => (0, b' '),
+            (0, 8) if !self.wraps(b'b') => (0, b'h'),
+            (0, b' ') if !self.wraps(b's') => (0, b'l'),
+            keys => keys,
+        };
         match keys {
             (0, b'0') => p.col = 0,
             (b'g', b'0' | b'^' | b'm') => p = self.move_in_rows(keys.1, 1, false)?,
@@ -587,7 +624,7 @@ impl Visual {
                     return Err("No such percentage");
                 }
                 p.row = (self.end() * count).div_ceil(100);
-                p.col = first(self.line(p.row));
+                p.col = self.landing(p.row);
                 shape = Lines;
             }
             (0, b'%') => {
@@ -596,7 +633,7 @@ impl Visual {
             }
             (b'[', b'(' | b'{') | (b']', b')' | b'}') => {
                 // With fewer than n around the cursor, the outermost.
-                let found = self.outermost(p, keys.1, keys.0 == b'[', n);
+                let found = self.outermost(p, &[keys.1], partner(keys.1), keys.0 == b'[', n);
                 p = found.ok_or("No matching delimiter")?.0;
             }
             (b'[' | b']', b'[' | b']') => (p, shape) = self.sections(keys, n, op)?,
@@ -664,7 +701,8 @@ impl Visual {
                 for i in 0..n {
                     let line = self.line(p.row);
                     let after = next(line, p.col);
-                    if after < line.len() || op.is_some() && p.col < line.len() {
+                    let ends = op.is_some() || self.anchor.is_some();
+                    if after < line.len() || ends && p.col < line.len() {
                         p.col = after;
                     } else if p.row < self.end() {
                         p = Pos::new(p.row + 1, 0);
@@ -764,7 +802,9 @@ impl Visual {
                     _ => p.row.saturating_add(n),
                 }
                 .clamp(1, self.end());
-                if keys.1 != b'_' || op != Some(b'y') {
+                if matches!(keys.1, b'g' | b'G' | b'H' | b'M' | b'L') {
+                    p.col = self.landing(p.row);
+                } else if keys.1 != b'_' || op != Some(b'y') {
                     p.col = first(self.line(p.row));
                 }
             }
@@ -963,7 +1003,11 @@ impl Visual {
             }
         }
         let found = self.search_with(&re, from, back, ends, n)?;
+        let short = |letter| self.editor.value("shortmess").contains(&letter);
+        let silent = short(b's');
+        let counts = !short(b'S') && !self.silent && self.message.starts_with(&[sign]);
         match back {
+            _ if silent || counts => {}
             true if found > from || found == from && !ends => {
                 self.say("search hit TOP, continuing at BOTTOM");
             }
@@ -971,6 +1015,12 @@ impl Visual {
                 self.say("search hit BOTTOM, continuing at TOP");
             }
             _ => {}
+        }
+        if counts {
+            // A W tells that the search went around the end of the text to another match.
+            let around = (found < from) != back && found != from && !silent;
+            let around = if around { "W " } else { "" };
+            self.counted = around.to_owned() + &self.count_matches(&re, found);
         }
         Ok(match offset {
             Offset::Start(n) => (self.shifted(found, n), Exclusive),
@@ -1057,6 +1107,36 @@ impl Visual {
             Pos::new(end.row, prev(line, end.col.min(line.len()))).max(at)
         };
         Ok(Some((at, to, after)))
+    }
+
+    /// Which match a search went to, and of how many: Vim's reference manual, shortmess.
+    fn count_matches(&self, re: &Pattern, here: Pos) -> String {
+        const MOST: usize = 99;
+        let start = std::time::Instant::now();
+        let (mut all, mut own) = (0, 0);
+        for row in 1..=self.end() {
+            let mut offset = 0;
+            while let Ok(Some((at, _, after))) = self.match_in(re, row, offset, false) {
+                all += 1;
+                own += usize::from(at <= here);
+                offset = after;
+                if all > MOST || offset > self.line(row).len() {
+                    break;
+                }
+            }
+            if all > MOST {
+                break;
+            }
+            // Nobody waits for the count of a long text.
+            if row % 64 == 0 && start.elapsed().as_millis() > 20 {
+                return "[?/??]".to_owned();
+            }
+        }
+        match (own, all) {
+            (MOST.., _) if own > MOST => format!("[>{MOST}/>{MOST}]"),
+            (_, MOST..) if all > MOST => format!("[{own}/>{MOST}]"),
+            _ => format!("[{own}/{all}]"),
+        }
     }
 
     /// Where the nth match of a pattern in a direction starts. With `ends` its last

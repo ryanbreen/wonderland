@@ -89,6 +89,9 @@ pub(crate) enum More {
     Messages,
     /// Run a command without what it says, or with ! without its errors too.
     Silent,
+    Confirm,
+    Browse,
+    Encoding,
     Redraw,
     History,
     Directory,
@@ -100,7 +103,7 @@ pub(crate) enum More {
 
 pub(crate) const SCRIPT: &str = "Vim's script language is not here";
 pub(crate) const COLORS: &str = "Syntax colors are not here";
-const PLUGINS: &str = "Plug-ins and file types are not here";
+pub(crate) const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
 
 /// A command's name, how short it can be, and what it is.
@@ -161,6 +164,8 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("let", 3, More::Let),
     ("messages", 3, More::Messages),
     ("silent", 3, More::Silent),
+    ("confirm", 4, More::Confirm),
+    ("browse", 3, More::Browse),
     ("redraw", 4, More::Redraw),
     ("redrawstatus", 7, More::Nothing),
     ("redrawtabline", 7, More::Nothing),
@@ -200,7 +205,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("catch", 3, More::Refused(SCRIPT)),
     ("finally", 4, More::Refused(SCRIPT)),
     ("endtry", 4, More::Refused(SCRIPT)),
-    ("scriptencoding", 7, More::Refused(SCRIPT)),
+    ("scriptencoding", 7, More::Encoding),
     ("python3", 3, More::Refused(SCRIPT)),
     ("perl", 2, More::Refused(SCRIPT)),
     ("lua", 3, More::Refused(SCRIPT)),
@@ -555,6 +560,9 @@ impl More {
             | More::Let
             | More::Messages
             | More::Silent
+            | More::Confirm
+            | More::Browse
+            | More::Encoding
             | More::Redraw
             | More::History
             | More::Directory
@@ -889,6 +897,10 @@ impl Editor {
                 self.quit = true;
             }
             More::QuitAll => {
+                if !bang && self.flag("autowriteall") {
+                    self.write_all(false, out)?;
+                }
+                let bang = bang || self.asks_to_save_all(true, out)?;
                 if !bang && self.buffer.modified() {
                     let name = self.name.clone();
                     return Err(self.blame_file(&name));
@@ -1165,6 +1177,16 @@ impl Editor {
                     false => result,
                 };
             }
+            More::Confirm => {
+                let before = std::mem::replace(&mut self.confirming, true);
+                let result = self.execute(args, input, out);
+                self.confirming = before;
+                return result;
+            }
+            // It opens a window of a desktop where there is one, and changes nothing here.
+            More::Browse => return self.execute(args, input, out),
+            More::Encoding if matches!(args, b"" | b"utf-8" | b"utf8") => {}
+            More::Encoding => return Err(super::settings::ONE_VALUE),
             More::Redraw => self.redrawn = true,
             More::History => {
                 let given = args;
