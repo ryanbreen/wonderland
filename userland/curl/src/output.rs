@@ -101,7 +101,9 @@ impl<'a> Sink<'a> {
     /// Whether a header without its body would replace what a file holds, or go behind a part
     /// of a body.
     pub(crate) fn harms(&self) -> bool {
-        let new = self.out.is_some() || matches!(self.how, How::New { .. });
+        // An earlier try leaves the file open, with the part that was there before.
+        let opened = self.out.is_some() && self.first == 0;
+        let new = opened || matches!(self.how, How::New { .. });
         let own = self.name.as_ref().filter(|_| !new);
         let own = own.and_then(|name| std::fs::metadata(name).ok());
         own.is_some_and(|own| own.is_file() && own.len() > 0)

@@ -4387,6 +4387,152 @@
       }
     },
     {
+      "id": "smb-files",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "WG/ann:pw",
+        "-w",
+        "%{scheme} %{size_download} %{num_connects} %{method}\\n",
+        "smb://127.0.0.1:29489/pub/a.txt",
+        "smb://127.0.0.1:29489/my%20share/in%20here/a.txt?q",
+        "smb://127.0.0.1:29489/pub/empty",
+        "-o",
+        "-",
+        "-o",
+        "-",
+        "-o",
+        "empty",
+        "-o",
+        "large",
+        "smb://127.0.0.1:29489/pub%5Clarge"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "empty",
+        "large"
+      ]
+    },
+    {
+      "id": "smb-upload",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "-T",
+        "up.txt",
+        "-w",
+        "%{size_upload}\\n",
+        "smb://127.0.0.1:29489/pub/",
+        "-T",
+        "up.txt",
+        "smb://127.0.0.1:29489/pub/new/x%20y",
+        "--next",
+        "--no-progress-meter",
+        "smb://ann:pw@127.0.0.1:29489/pub/told"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{exitcode} %{errormsg}\\n",
+        "smb://ann:no@127.0.0.1:29489/pub/a.txt",
+        "smb://ann:pw@127.0.0.1:29489/none/a.txt",
+        "smb://ann:pw@127.0.0.1:29489/pub/none",
+        "smb://ann:pw@127.0.0.1:29489/pub/secret",
+        "smb://ann:pw@127.0.0.1:29489/pub/folder",
+        "smb://ann:pw@127.0.0.1:29489/pub",
+        "smb://ann:pw@127.0.0.1:29489/pub/a%0Ab",
+        "smb://127.0.0.1:29489/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "smb://ann:pw@127.0.0.1:29489/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-upload-size",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "-T",
+        "-",
+        "smb://127.0.0.1:29489/pub/new"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-upload-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "-T",
+        "up.txt",
+        "smb://127.0.0.1:29489/pub/full"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-modern",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "smb://127.0.0.1:29489/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smbs-file",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-w",
+        "%{scheme}\\n",
+        "smbs://127.0.0.1:29490/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "mqtt-no",
       "argv": [
         "--no-progress-meter",
@@ -8084,6 +8230,33 @@
         "e",
         "http://127.0.0.1:29416/tag",
         "http://127.0.0.1:29416/tag"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-unchanged-header",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-H",
+        "If-None-Match: \"v2\"",
+        "-o",
+        "tag",
+        "http://127.0.0.1:29416/tag",
+        "-o",
+        "new",
+        "http://127.0.0.1:29416/tag",
+        "-w",
+        "%{http_code}\\n"
+      ],
+      "tree": [
+        "tag",
+        "new"
       ],
       "fixture": "options",
       "source": "gnu",

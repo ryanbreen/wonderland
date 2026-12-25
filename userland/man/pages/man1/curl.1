@@ -7,7 +7,7 @@ curl \- transfer data to or from a URL
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
 schemes are http, https, ftp, ftps, sftp, scp, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
-ws, wss, dict, gopher, gophers, ldap, ldaps, telnet, mqtt, rtsp, file, ipfs, and ipns. A URL
+ws, wss, dict, gopher, gophers, ldap, ldaps, telnet, mqtt, rtsp, smb, smbs, file, ipfs, and ipns. A URL
 without one uses HTTP, or DICT, FTP, IMAP, LDAP, POP3, or SMTP when the first name of its host is
 dict, ftp, imap, ldap, pop3, or smtp.
 .PP
@@ -181,7 +181,7 @@ Send binary data with JSON request and response media types.
 Append the data to the query instead of sending a body.
 .TP
 .B \-T, \-\-upload-file FILE
-Send FILE, or standard input for a dash, with PUT, STOR, SFTP, scp, or a TFTP write.
+Send FILE, or standard input for a dash, with PUT, STOR, SFTP, scp, SMB, or a TFTP write.
 A URL that ends in a slash gets the name of the file.
 The name can be a pattern, as in {one,two}. A dot sends standard input too. The length of a
 file goes ahead of it, and one that gets shorter on the way ends the transfer with status 26.
@@ -198,7 +198,8 @@ With the first of these alone, the request has both chunks and a length, as in t
 disagree about its end. HTTP/1.0, HTTP/1.1 with only the second, a server that wants a Digest over the body (auth\-int),
 and MQTT get nothing before the command has read all of the
 input. For HTTP/1.0 the original ends with status 25, for that field it sends an empty body, and its Digest is always
-that of an empty body. An IMAP server has to know the length of a mail, so the input ends with status 25 there.
+that of an empty body. An IMAP server has to know the length of a mail, so the input ends with status 25 there, and
+an upload over SMB with status 55.
 .IP
 A read error ends the transfer with status 26, and no server hears that the upload is complete, except over
 FTP and SFTP, which have no way to say so: there, the server keeps what came before the error. A directory is refused before anything
@@ -1365,6 +1366,48 @@ first. A reply to another request than this one ends
 with status 85, and so does a field CSeq of
 .BR \-H ,
 which numbers the requests.
+.SH SMB
+.B smb://HOST/SHARE/FILE
+names a file in a share of a server of Windows or Samba on port 445, and FILE can have folders in front of its
+name. smbs is the same inside TLS, on the same port, which only a server behind a TLS proxy has. A space in a name is %20 in the URL.
+.BR \-u ,
+the URL, or
+.B \-n
+has to give a login, which can be
+.I DOMAIN/USER
+or
+.IR DOMAIN\eUSER ,
+and without a domain, the host of the URL stands for it. \-u : asks for what a guest can have.
+.PP
+A download writes the file, and
+.B \-R
+gives it the time that it has on the server.
+.B \-T
+makes a file or takes the place of one. It has to know the length ahead, so standard input
+and a pipe end with status 55. There are no listings, and nothing makes a folder or deletes a file.
+.PP
+The status is 3 for a URL without a share, 7 for a server that does not speak this dialect, 67 without a login or for a wrong one, 78 for a share or
+a file that is not there, 9 for a file that the user may not open, 56 for a folder, 25 for an upload that the server does not take, and 18
+for a file that ends before the length that the server gave, where the original reports success.
+.B \-I
+ends with status 8, as in the original.
+.PP
+As in the original,
+.B \-r
+does nothing here, and the whole file comes.
+.B \-C
+leaves out the first bytes of a download, while the original appends the whole file to the part that is there. For an
+upload, it does nothing, as in the original, and the whole file goes out.
+.B \-\-limit\-rate
+and
+.B \-\-speed\-limit
+count, and in the original they do not.
+.PP
+.B Warning:
+the dialect is NT LM 0.12 of SMB 1, the only one that the original has. It dates from 1996, and nothing in it is secret but the password.
+Whoever hears the login can find the password, and whoever is on the path can change the
+file. Servers of today refuse the dialect until someone allows it: Samba needs both "server min protocol = NT1" and
+"ntlm auth = ntlmv1\-permitted". Use sftp where you can.
 .SH HOSTS
 A host in a URL can have letters that are not ASCII, in UTF\-8 whatever the locale is, and DNS gets
 the name in its ASCII form (RFC 3492), after the changes that UTS 46 has for Unicode 17. The case of the
@@ -1415,8 +1458,12 @@ use the name that the server gives in Content-Disposition, without any
 directory. A file that already has that name stays, and the transfer fails, unless there is
 .BR \-\-clobber .
 Even then, it stays when the server says that there is nothing newer, as with
-.BR \-z ,
-where the original empties it.
+.B \-z
+or a field If\-None\-Match of
+.BR \-H ,
+where the original empties it. With
+.BR \-i ,
+the original writes the header of such a reply over the file.
 This does not combine with \-C and a dash. With \-C and an offset, a server that gives a name ends
 the transfer with status 23.
 .TP
@@ -1514,8 +1561,8 @@ successive URLs. A dash selects standard output.
 .B \-f, \-\-fail, \-\-fail\-with\-body
 Exit 22 for HTTP status 400 or above, without the body, or with it for the second
 option. If a redirect chain ends in an HTTP error, leave the output file
-untouched. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second or
-without either.
+untouched. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second,
+without either, or when the proxy speaks HTTP/2.
 .TP
 .B \-s, \-\-silent, \-S, \-\-show\-error
 Show no progress meter, errors, or warnings. The second restores the errors.
@@ -1733,8 +1780,16 @@ carriage return counts, and is not a part of the output. In the parameters of an
 .B \-v
 shows a dot for each control character.
 .PP
-The original has more protocols: rtmp, smb, and smbs. A URL
+The original has more protocols: rtmp and its relatives. A URL
 with one of them ends with status 1.
+.PP
+SMB has no dialect after SMB 1 here, as in the original. A server that would take the password itself, without
+a challenge, does not get it. The older one of the two answers to a challenge, which is the easiest to break,
+does not go out: its place has the newer one. A name with letters that are not ASCII goes out in UTF\-16, so the server
+finds it, where the original sends its bytes and ends with status 78 for most servers. An upload with
+.B \-\-crlf
+arrives in whole, where the original leaves out a byte at the end for each line. When the server goes away in the middle of a file, the
+status is 56, where the original waits for ever.
 .PP
 When an LDAP server names another server that has more, the output goes on with the next entry, where the
 original loses all that come after that and ends with status 0. No URL or part of one leads to that other
@@ -1836,6 +1891,6 @@ RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, 
 RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 3961, RFC 3962, RFC 4120, RFC 4121, RFC 4178, RFC 4217, RFC 4251, RFC 4252, RFC 4253, RFC 4254, RFC 4256, RFC 4266, RFC 4344, RFC 4422, RFC 4511,
 RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4559, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5647, RFC 5656, RFC 5865, RFC 5929, RFC 6066, RFC 6455, RFC 6668, RFC 6761, RFC 6806, RFC 6960, RFC 7292, RFC 7366, RFC 7468, RFC 7541, RFC 7628, RFC 7838,
 RFC 7914, RFC 7932, RFC 8009, RFC 8018, RFC 8305, RFC 8308, RFC 8332, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8709, RFC 8731, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, RFC 9987, RFC 10042, the drafts draft\-ietf\-secsh\-filexfer\-02, draft\-ietf\-sshm\-strict\-kex, and draft\-ietf\-sshm\-chacha20\-poly1305 of the IETF, the OASIS standard MQTT 3.1.1, and Microsoft's
-MS-NLMP.
+MS-CIFS, MS-NLMP, and MS-SMB.
 .SH SEE ALSO
 .BR wget (1)

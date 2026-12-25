@@ -1,0 +1,6 @@
+text in a file
+smb 15 1 GET
+text in a file
+smb 15 1 GET
+smb 0 1 GET
+smb 40000 1 GET
