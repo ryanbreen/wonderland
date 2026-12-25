@@ -271,11 +271,11 @@ impl Volume<'_> {
         if hole > 0 && hole * self.disk.size >= long(&inode, 4) {
             return Ok(());
         }
-        self.say(&format!(
+        self.told(&format!(
             "Orphan file (inode {n}) contains hole at block {hole}."
         ))?;
         let problem = Problem::new("Failed to initialize orphan file.");
-        let problem = problem.line().recreate();
+        let problem = problem.line().verb("Recreate", "WILL RECREATE");
         if self.tally.hidden && !self.looks() {
             // Which blocks are free is not known.
             return self.leave(problem);
@@ -308,7 +308,7 @@ impl Volume<'_> {
                 self.empty_list(n, &inode, at);
             }
         }
-        self.say(&format!("Creating orphan file ({count} blocks):  Done.\n"))
+        self.say(&format!("Creating orphan file ({count} blocks):  Done."))
     }
 
     /// Whether the volume can have the file that lists orphans which it names. A

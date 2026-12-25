@@ -519,6 +519,10 @@ impl Volume<'_> {
                 changed = true;
             }
         }
+        // It is asked about again when the directory is known that has this one.
+        if let Some(i) = self.folder(dir).filter(|_| up) {
+            self.folders[i].above = n;
+        }
         let named = Named { dir, name: &name };
         if !own && !up && matches!(&name[..], b"." | b"..") {
             // What it stands for is an inode without a name, if it is one at all.
@@ -547,9 +551,6 @@ impl Volume<'_> {
                 put32(b, at, 0);
                 return Ok(true);
             }
-            if let Some(i) = self.folder(dir).filter(|_| up) {
-                self.folders[i].above = n;
-            }
             state = kind(&self.inode(n)?);
         } else if state & ODD != 0 {
             let (kept, good) = self.odd(&named, n)?;
@@ -571,11 +572,7 @@ impl Volume<'_> {
         if state & USED == 0 {
             return Ok(changed);
         }
-        if up {
-            if let Some(i) = self.folder(dir) {
-                self.folders[i].above = n;
-            }
-        } else if !own {
+        if !own && !up {
             if n == dir {
                 let text = self.about(&named, "is a link to '.'");
                 let gone = self.ask(Problem::new(text).clear().stop())?;
@@ -659,7 +656,18 @@ impl Volume<'_> {
         dots: bool,
     ) -> Result<bool> {
         let was = b[at + 7];
-        if self.disk.incompat() & FILETYPE == 0 || was == kind {
+        if self.disk.incompat() & FILETYPE == 0 {
+            if was == 0 {
+                return Ok(false);
+            }
+            let text = self.about(named, "has filetype set.");
+            let gone = self.ask(Problem::new(text).line().clear())?;
+            if gone {
+                b[at + 7] = 0;
+            }
+            return Ok(gone);
+        }
+        if was == kind {
             return Ok(false);
         }
         if was == 0 {

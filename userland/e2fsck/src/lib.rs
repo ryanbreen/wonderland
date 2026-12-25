@@ -2,7 +2,7 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Error, ErrorKind, Result, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
@@ -79,7 +79,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
         return diag.usage("expected one image", 16);
     }
     let mut out = io::stdout().lock();
-    match run(&parsed, &mut out, name).and_then(|code| {
+    match run(&parsed, &mut out, &prog, name).and_then(|code| {
         out.flush()?;
         Ok(code)
     }) {
@@ -100,7 +100,11 @@ is corrupt, and you might try running e2fsck with an alternate superblock:
  or
     e2fsck -b 32768 <device>
 ";
-fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
+fn number(text: &str) -> Option<usize> {
+    let digits = text.bytes().all(|c| c.is_ascii_digit());
+    text.parse().ok().filter(|_| digits)
+}
+fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result<u8> {
     let (mut force, mut verbose) = (false, false);
     let mut mode = Mode::Ask;
     let (mut superblock, mut size) = (None, None);
@@ -115,27 +119,22 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 continue;
             }
             "r" => continue,
-            "b" | "B" => {
+            "b" => {
                 let text = o.value.unwrap_or_default().to_string_lossy();
-                let number = Some(&*text).filter(|t| t.bytes().all(|c| c.is_ascii_digit()));
-                let Some(number) = number.and_then(|t| t.parse::<usize>().ok()) else {
+                let Some(number) = number(&text) else {
                     let mut err = io::stderr().lock();
-                    let name = o.name;
-                    writeln!(
-                        err,
-                        "\nInvalid non-numeric argument to -{name} (\"{text}\")\n"
-                    )?;
+                    writeln!(err, "\nInvalid non-numeric argument to -b (\"{text}\")\n")?;
                     return Ok(1);
                 };
-                if o.name == "b" {
-                    superblock = Some(number);
-                } else if number.is_power_of_two() && (1024..=1 << 16).contains(&number) {
-                    size = Some(number);
-                } else {
-                    return Err(Error::other(format!(
-                        "no filesystem has blocks of {number} bytes"
-                    )));
-                }
+                superblock = Some(number);
+                continue;
+            }
+            "B" => {
+                let text = o.value.unwrap_or_default().to_string_lossy();
+                let sizes = |n: &usize| n.is_power_of_two() && (1024..=1 << 16).contains(n);
+                size = Some(number(&text).filter(sizes).ok_or_else(|| {
+                    Error::other(format!("no filesystem has blocks of {text} bytes"))
+                })?);
                 continue;
             }
             "n" => Mode::Read,
@@ -263,6 +262,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 return Ok(true);
             }
             Event::Line(text) => {
+                // What is said about copies begins with the name as it was called.
+                let text = match text.strip_prefix("e2fsck") {
+                    Some(rest) => {
+                        out.write_all(prog.as_bytes())?;
+                        rest
+                    }
+                    None => text,
+                };
                 writeln!(out, "{text}")?;
                 return Ok(true);
             }

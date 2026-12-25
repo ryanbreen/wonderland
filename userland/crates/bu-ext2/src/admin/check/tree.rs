@@ -31,9 +31,6 @@ impl Volume<'_> {
         }
         self.counted = true;
         self.reached = self.folders.iter().map(|d| d.node == 2).collect();
-        if self.lost.is_none() && !self.looks() {
-            self.make_lost_found()?;
-        }
         for i in 0..self.folders.len() {
             let n = self.folders[i].node;
             self.connect_folder(i)?;
@@ -60,11 +57,15 @@ impl Volume<'_> {
                 self.move_up(i, parent)?;
             }
         }
+        if self.lost.is_none() && !self.looks() {
+            self.make_lost_found()?;
+        }
         Ok(())
     }
     fn place_of(&mut self, n: usize) -> String {
         match n {
             0 => "<The NULL inode>".into(),
+            _ if n > self.inodes() => "???".into(),
             _ if self.folder(n).is_none() => format!("<{n}>"),
             _ => self.path_down(n),
         }
@@ -161,12 +162,17 @@ impl Volume<'_> {
         if self.folder(above).is_some() {
             self.nodes.unlink(above);
             self.relink(above, -1)?;
-        } else if above != 0 {
-            // It led to a file, which never counted it.
+        } else if (1..=self.inodes()).contains(&above) {
+            // It led to a file, which never counted it. The original counts it out
+            // there too, and so asks about that file.
             self.nodes.unlink(above);
+            let said = self.nodes.said(above).saturating_sub(1);
+            self.nodes.say(above, said);
         }
         self.nodes.link(parent);
-        self.relink(parent, 1)?;
+        if above != 0 {
+            self.relink(parent, 1)?;
+        }
         self.folders[i].above = parent;
         Ok(())
     }

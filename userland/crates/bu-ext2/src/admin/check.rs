@@ -377,7 +377,7 @@ pub fn check(
         errors: volume.tally.errors,
         modified: volume.tally.modified,
         repaired: volume.tally.repaired,
-        fragmented: volume.fragmented,
+        fragmented: volume.in_pieces.unwrap_or(volume.fragmented),
         census: std::mem::take(&mut volume.census),
         halted,
         label: std::mem::take(&mut volume.label),

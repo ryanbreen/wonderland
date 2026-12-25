@@ -117,6 +117,8 @@ pub(super) struct Volume<'a> {
     /// A file is longer than the first ext2 allows.
     pub large: bool,
     pub fragmented: usize,
+    /// How many there were before some of them got copies of blocks.
+    pub in_pieces: Option<usize>,
     pub census: Census,
 }
 impl<'a> Volume<'a> {
@@ -166,6 +168,7 @@ impl<'a> Volume<'a> {
             reached: Vec::new(),
             large: false,
             fragmented: 0,
+            in_pieces: None,
             census: Census::default(),
             was: disk.sb.clone(),
             f,

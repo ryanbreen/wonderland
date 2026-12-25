@@ -391,6 +391,7 @@ impl Volume<'_> {
         }
         self.remake(n, &data, pool, true)?;
         self.redo = true;
+        self.in_pieces.get_or_insert(self.fragmented);
         Ok(())
     }
 

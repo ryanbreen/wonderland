@@ -638,9 +638,11 @@ impl Volume<'_> {
     fn content(&mut self, n: usize, mut inode: Vec<u8>, resize: bool) -> Result<()> {
         let before = inode.clone();
         if n >= self.first_inode() && self.orphan_file() != Some(n) && !self.looks() {
-            let mut gone = self
-                .is_junk(&inode)
-                .then(|| format!("Inode {n} is in use, but holds nothing that can be true."));
+            // The names can still say that it is a pipe or a device.
+            let special = matches!(kind(&inode), 3..=6);
+            let junk = self.is_junk(&inode) && !(special && self.confirmed(n, kind(&inode))?);
+            let mut gone =
+                junk.then(|| format!("Inode {n} is in use, but holds nothing that can be true."));
             if gone.is_none() && self.is_doubtful(n, &inode)? {
                 match self.better_type(n, &inode)? {
                     Some(right) => {
@@ -785,6 +787,8 @@ impl Volume<'_> {
         if walk.mended && !walk.broken {
             self.mend.push(n);
         }
+        // One as long as a group has to be in pieces.
+        walk.scattered &= walk.count < self.disk.per;
         if walk.scattered && n != 7 {
             self.fragmented += 1;
         }
@@ -1528,16 +1532,28 @@ impl Volume<'_> {
     }
     /// Check an extent, which `later` ones follow at their places in the file.
     fn extent(&mut self, n: usize, entry: &[u8], later: &[usize], walk: &mut Walk) -> Result<()> {
-        let (first, length) = (long(entry, 0), word(entry, 4));
+        let (first, said) = (long(entry, 0), word(entry, 4));
         let block = long(entry, 8) | word(entry, 6) << 32;
         // More than 32768 stands for an extent that was never written.
-        let unwritten = length > 0x8000;
-        let mut count = if unwritten { length - 0x8000 } else { length };
+        let mut unwritten = said > 0x8000;
+        let mut count = if unwritten { said - 0x8000 } else { said };
+        if unwritten && self.is_folder(n) {
+            let text =
+                format!("Directory inode {n} has extent marked uninitialized at block {first}.");
+            if walk.quiet || self.ask(Problem::new(text))? {
+                (unwritten, walk.mended) = (false, true);
+            }
+        }
         // One that reaches past the end of the disk, or over more than one other, is
         // longer than it was.
         let mut most = count.min(self.disk.blocks.saturating_sub(block));
-        if later.len() > 1 && later[1] > later[0] && later[1] < first + count {
-            most = most.min(later[0].saturating_sub(first));
+        if let Some(&next) = later.first().filter(|&&next| next < first + count) {
+            let size = length(&self.inode(n)?).div_ceil(self.disk.size);
+            if later.get(1).is_some_and(|&b| b > next && b < first + count)
+                || next > first && next < size && size < first + count
+            {
+                most = most.min(next.saturating_sub(first));
+            }
         }
         let wrong = if count == 0 {
             Some(format!(

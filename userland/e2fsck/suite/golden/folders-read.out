@@ -1,0 +1,13 @@
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Entry 'lost+found' in / (2) has deleted/unused inode 11.  Clear? no
+
+Entry 'lost+found' in / (2) has an incorrect filetype (was 2, should be 0).
+Fix? no
+
+Directory inode 12, block #0, offset 0: directory corrupted
+Salvage? no
+
+
+disk: ********** WARNING: Filesystem still has errors **********
+
