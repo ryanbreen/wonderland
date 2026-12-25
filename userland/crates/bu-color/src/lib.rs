@@ -94,13 +94,6 @@ pub struct Colors {
 }
 impl Colors {
     pub fn parse(spec: &str) -> Result<Self, Error> {
-        Self::read(spec, false)
-    }
-    /// The same without an error for a key that nobody knows.
-    pub fn parse_known(spec: &str) -> Result<Self, Error> {
-        Self::read(spec, true)
-    }
-    fn read(spec: &str, skips: bool) -> Result<Self, Error> {
         let mut codes = BTreeMap::new();
         for (key, value) in [
             ("lc", "\x1b["),
@@ -139,7 +132,7 @@ impl Colors {
                 )
             {
                 codes.insert(key, value);
-            } else if !skips {
+            } else {
                 return Err(Error::UnknownKey);
             }
         }
@@ -155,12 +148,6 @@ impl Colors {
     }
     pub fn link_target(&self) -> bool {
         self.get("ln") == Some(b"target")
-    }
-    /// The color of the last suffix that ends a name, in the same case.
-    pub fn for_suffix(&self, name: &[u8]) -> Option<&[u8]> {
-        let mut found = self.suffixes.iter().rev();
-        let found = found.find(|(suffix, _)| name.ends_with(suffix));
-        found.map(|(_, color)| color.as_slice())
     }
     /// Last matching suffix wins. Different colors for case variants request
     /// case-sensitive matching for that suffix.

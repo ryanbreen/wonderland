@@ -25,12 +25,12 @@ pub struct Shown {
 
 impl Paint {
     /// Nothing is painted if both variables are off, or if `LS_COLORS` has a
-    /// part that is no color.
+    /// part that ls(1) does not know either.
     pub fn new(value: &[u8], prefix: bool, kinds: bool) -> Option<Self> {
         if !prefix && !kinds {
             return None;
         }
-        let colors = Colors::parse_known(&String::from_utf8_lossy(value)).ok()?;
+        let colors = Colors::parse(&String::from_utf8_lossy(value)).ok()?;
         Some(Self {
             colors,
             prefix,
@@ -51,7 +51,9 @@ impl Paint {
         let (start, rest) = name.split_at(shared.min(name.len()));
         let mut out = Vec::new();
         if !start.is_empty() {
-            let own = self.colors.for_suffix(PREFIX);
+            // Without the extension this is the color of a plain file.
+            let own = self.colors.for_name("fi", PREFIX);
+            let own = own.filter(|own| Some(*own) != self.colors.get("fi"));
             self.start(own.or_else(|| self.colors.get("so")), &mut out);
             out.extend(crate::keys::visible(start));
             self.end(&mut out);
@@ -68,12 +70,10 @@ impl Paint {
 
     fn color(&self, kinds: &[&str], file: &[u8]) -> Option<&[u8]> {
         kinds.iter().find_map(|&kind| {
-            if kind == "fi" {
-                if let Some(color) = self.colors.for_suffix(file) {
-                    return Some(color);
-                }
-            }
-            let color = self.colors.get(kind)?;
+            let color = match kind {
+                "fi" => self.colors.for_name(kind, file)?,
+                _ => self.colors.get(kind)?,
+            };
             (shows(color) || !OPTIONAL.contains(&kind)).then_some(color)
         })
     }
