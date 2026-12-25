@@ -28,9 +28,9 @@ A block count goes to standard error.
 Write the named files to the archive.
 .TP
 .B \-i, \-\-extract
-Restore selected members. Copy-in clears the set-user-ID and set-group-ID
-bits of files even for the superuser. This differs from GNU cpio. A directory keeps
-its set-group-ID bit when an ordinary user restores it.
+Restore selected members, with the set-user-ID, set-group-ID, and sticky bits.
+A file whose owner cannot be restored gets no set-ID bits, because they would be those of another user.
+GNU cpio sets them.
 .TP
 .B \-p, \-\-pass\-through
 Copy the named files below a directory without an archive.

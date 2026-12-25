@@ -134,11 +134,11 @@ Drop N leading path components on extraction. Skip names with no component left.
 A dot counts as a component, and repeated slashes count as one.
 .TP
 .B \-p, \-\-same\-permissions
-Restore permission bits irrespective of umask. Only privileged extraction
-with this flag retains the set-ID bits of a file. An ordinary user keeps the
-set-group-ID bit of a directory with this flag. Without it, an ordinary user also
-gets no sticky bit from the archive, and a directory keeps the special bits
-that it has.
+Restore permission bits irrespective of umask, and with them the set-user-ID, set-group-ID, and sticky bits.
+The superuser needs no flag for this. Without it, an ordinary user gets none of these bits from the archive,
+and a directory keeps those that it has.
+The owner is restored first. When that fails, as without the right to change owners, the file gets no
+set-ID bits, because they would be those of another user. GNU tar sets them.
 .TP
 .B \-\-numeric\-owner
 Use numeric ownership in headers, listings, and privileged extraction.

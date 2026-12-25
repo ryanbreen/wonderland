@@ -297,3 +297,20 @@ fn links_lose_what_the_names_of_their_members_lose() {
     let inode = |name| std::os::unix::fs::MetadataExt::ino(&inode(name));
     assert_eq!(inode("a"), inode("b"));
 }
+
+#[test]
+fn set_id_bits_come_back() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = scratch("set-id");
+    let (from, into) = (dir.join("from"), dir.join("into"));
+    fs::create_dir(&from).unwrap();
+    fs::create_dir(&into).unwrap();
+    let program = from.join("program");
+    fs::write(&program, b"data").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o4755)).unwrap();
+    let made = cpio(&from, &["-o", "-H", "newc"], b"program\n");
+    assert!(cpio(&into, &["-i"], &made.stdout).status.success());
+    let mode = fs::metadata(into.join("program")).unwrap().mode();
+    assert_eq!(mode & 0o7777, 0o4755);
+    fs::remove_dir_all(&dir).unwrap();
+}

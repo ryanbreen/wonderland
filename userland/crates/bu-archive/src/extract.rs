@@ -240,7 +240,7 @@ impl Attr {
         if let Some((uid, gid)) = self.owner {
             let result = fchown(file, Some(uid), Some(gid));
             if result.is_err() {
-                // Never activate set-ID bits under a different owner.
+                // The set-ID bits are for the owner that the file did not get.
                 mode &= !0o6000;
             }
             trouble.check(|| owner_action(uid, gid), result);
@@ -724,16 +724,12 @@ impl Root {
     }
     /// The permissions a member gets.
     fn mode(&self, o: &Options, e: &Entry) -> u32 {
-        let mut mode = e.mode & 0o7777;
-        if !self.privileged || !o.preserve || o.no_owner {
-            // The files made in a shared directory get its group. That runs nothing.
-            let shared = e.kind() == DIR && !self.privileged;
-            mode &= if shared { !0o4000 } else { !0o6000 }
-        }
+        let mode = e.mode & 0o7777;
         if self.masked(o) {
-            mode &= 0o777 & !self.mask
+            mode & 0o777 & !self.mask
+        } else {
+            mode
         }
-        mode
     }
     /// Whether tar leaves the special bits out, and applies the umask.
     fn masked(&self, o: &Options) -> bool {

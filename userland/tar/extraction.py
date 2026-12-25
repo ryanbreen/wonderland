@@ -193,6 +193,40 @@ class Extraction(unittest.TestCase):
         self.assertIn(b"'--unlink-first' cannot be used with '--skip-old-files'", p.stderr)
         self.assertFalse(self.file.exists())
 
+    def test_special_bits_and_their_owner(self):
+        root = os.geteuid() == 0
+        source = self.root / "source"
+        source.mkdir()
+        modes = {"program": 0o4755, "group": 0o2755, "both": 0o6711, "shared": 0o3777}
+        for name, mode in modes.items():
+            made = source / name
+            if name == "shared":
+                made.mkdir()
+            else:
+                made.write_text(name)
+            if root:
+                os.chown(made, 1, 1)
+            made.chmod(mode)
+
+        def restored(create, extract, status=0):
+            archive = subprocess.run([TAR, "-cf", "-", *create, *modes], cwd=source, capture_output=True, check=True)
+            into = Path(tempfile.mkdtemp(dir=self.root))
+            p = subprocess.run([TAR, "-xf", "-", *extract], input=archive.stdout, cwd=into, capture_output=True)
+            self.assertEqual(p.returncode, status, p.stderr)
+            self.owner = (into / "both").stat().st_uid
+            return {name: (into / name).stat().st_mode & 0o7777 for name in modes}
+
+        self.assertEqual(restored([], ["-p"]), modes)
+        if root:
+            self.assertEqual(restored([], []), modes)
+            self.assertEqual(self.owner, 1)
+            self.assertEqual(restored([], ["--no-same-owner"]), modes)
+        else:
+            # Nobody but root can give a file away.
+            plain = {"program": 0o755, "group": 0o755, "both": 0o711, "shared": 0o1777}
+            foreign = ["--owner=0", "--group=0"]
+            self.assertEqual(restored(foreign, ["-p", "--same-owner"], status=2), plain)
+
 
 if __name__ == "__main__":
     unittest.main()
