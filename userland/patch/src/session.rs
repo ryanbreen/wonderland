@@ -2,7 +2,7 @@
 use crate::headers::{Git, Kind, Move, Unusable, epoch, git, header, hunks, named, sections};
 use crate::later::{Change, Keeper, Later, What, same_entry};
 use crate::write::{Look, contents, same_file, text_of, writable, write_output};
-use crate::{GARBAGE, invalid};
+use crate::{GARBAGE, indent, invalid};
 use bu_diff::{Outcome, PatchError, PatchOptions, Style, apply_defined};
 use bu_opt::Parsed;
 use bu_time::{Timestamp, Zone};
@@ -414,6 +414,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     if data.is_empty() {
         return Ok(0);
     }
+    let sent = data;
+    let plain = indent::plain(&sent);
+    let (data, indents) = match &plain {
+        Some(plain) => (&plain.data[..], &plain.moved[..]),
+        None => (&sent[..], &[][..]),
+    };
     // The last of these options wins.
     let loud = p
         .options
@@ -437,7 +443,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     let backs_up =
         has("backup") || has("backup-if-mismatch") || !has("no-backup-if-mismatch") && !posix;
     let mut lines_read = Lines {
-        data: &data,
+        data,
         at: 0,
         seen: 0,
     };
@@ -446,7 +452,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     let mut combined: Option<Vec<u8>> = None;
     // The files that were left alone. If -o names one of them, it stays.
     let mut refused_files: Vec<PathBuf> = vec![];
-    let chunks = sections(&data)?;
+    let chunks = sections(data)?;
     // Bytes of the input that earlier hunks and their headers have used.
     let mut used = 0;
     let garbage = |s: &Session| {
@@ -630,7 +636,16 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             rest.by_ref().take(rows).map(<[u8]>::len).sum::<usize>()
         });
         let start = begin + prefix + skip;
-        let leading = &data[used.min(start)..start];
+        let mut leading = &data[used.min(start)..start];
+        // It is shown as it was sent.
+        if plain.is_some() {
+            let rows = |to: usize| data[..to].iter().filter(|&&c| c == b'\n').count();
+            let mut rest = sent.split_inclusive(|&c| c == b'\n');
+            let (first, last) = (rows(used.min(start)), rows(start));
+            let mut bytes = |rows| rest.by_ref().take(rows).map(<[u8]>::len).sum::<usize>();
+            let from = bytes(first);
+            leading = &sent[from..from + bytes(last - first)];
+        }
         let first_line = lines_read.number(begin + prefix);
         let malformed = |e: PatchError| match e.explain(delta, first_line) {
             Some(text) => invalid(String::from_utf8_lossy(&text)),
@@ -676,6 +691,11 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             kind.as_bytes(),
             b" to me...",
         ])?;
+        let within = |&&(at, _): &&(usize, usize)| (begin..begin + chunk.len()).contains(&at);
+        if let Some((_, width)) = indents.iter().find(within) {
+            let text = format!("(Patch is indented {width} space{}.)", plural(*width));
+            s.progress(&[text.as_bytes()])?;
+        }
         let follow = has("follow-symlinks");
         // Pass over a patch that has no file, and count its hunks.
         let ignore = |s: &Session| {
