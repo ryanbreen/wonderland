@@ -1,0 +1,28 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 1 visible true
+1|Archive:  z.zip
+2|Zip file size: 2952 bytes, number of entries: 34
+3|-rw-r--r--  3.0 unx        5 b- stor 20-Feb-03 04:05 m0
+4|-rw-r--r--  3.0 unx        5 b- shrk 20-Feb-03 04:05 m1
+5|-rw-r--r--  3.0 unx        5 b- re:1 20-Feb-03 04:05 m2
+6|-rw-r--r--  3.0 unx        5 b- re:2 20-Feb-03 04:05 m3
+7|-rw-r--r--  3.0 unx        5 b- re:3 20-Feb-03 04:05 m4
+8|-rw-r--r--  3.0 unx        5 b- re:4 20-Feb-03 04:05 m5
+9|-rw-r--r--  3.0 unx        5 b- i4:2 20-Feb-03 04:05 m6
+10|-rw-r--r--  3.0 unx        5 b- i8:2 20-Feb-03 04:05 m6
+11|-rw-r--r--  3.0 unx        5 b- i4:3 20-Feb-03 04:05 m6
+12|-rw-r--r--  3.0 unx        5 b- i8:3 20-Feb-03 04:05 m6
+13|-rw-r--r--  3.0 unx        5 b- tokn 20-Feb-03 04:05 m7
+14|-rw-r--r--  3.0 unx        5 b- defN 20-Feb-03 04:05 m8
+15|-rw-r--r--  3.0 unx        5 b- defX 20-Feb-03 04:05 m8
+16|-rw-r--r--  3.0 unx        5 b- defF 20-Feb-03 04:05 m8
+17|-rw-r--r--  3.0 unx        5 b- defS 20-Feb-03 04:05 m8
+18|-rw-r--r--  3.0 unx        5 b- d64N 20-Feb-03 04:05 m9
+19|-rw-r--r--  3.0 unx        5 b- d64X 20-Feb-03 04:05 m9
+20|-rw-r--r--  3.0 unx        5 b- d64F 20-Feb-03 04:05 m9
+21|-rw-r--r--  3.0 unx        5 b- d64S 20-Feb-03 04:05 m9
+22|-rw-r--r--  3.0 unx        5 b- dcli 20-Feb-03 04:05 m10
+23|-rw-r--r--  3.0 unx        5 b- u011 20-Feb-03 04:05 m11
