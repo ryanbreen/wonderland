@@ -947,6 +947,8 @@
     {"id": "locale-time", "argv": ["f", "-printf", "%Ta %TA %Tb %TB|%Tc|%Tx|%TX|%Tr|%Tp\n"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
     {"id": "record-of-a-deleted-file", "argv": ["root/sub", "-type", "f", "-delete", "-fprintf", "log", "%p\n", "-printf", "%p %y %d\n"], "source": "gnu", "fixture": "tree"},
     {"id": "no-part-of-a-record", "argv": ["root/sub", "-type", "f", "-delete", "-printf", "%p\t%s\n"], "source": "gnu", "fixture": "tree"},
-    {"id": "no-part-of-a-lost-record", "argv": ["root/sub", "-ignore_readdir_race", "-type", "f", "-delete", "-printf", "%p\t%s\n"], "source": "gnu", "fixture": "tree"}
+    {"id": "no-part-of-a-lost-record", "argv": ["root/sub", "-ignore_readdir_race", "-type", "f", "-delete", "-printf", "%p\t%s\n"], "source": "gnu", "fixture": "tree"},
+    {"id": "range-places", "argv": ["names/a", "names/Á", "names/B", "names/bb", "names/C", "names/d", "names/é", "names/z", "-name", "[a-c]*", "-printf", "n %f\\n", "-o", "-iname", "[A-b]*", "-printf", "i %f\\n", "-o", "-regex", "names/[d-é]", "-printf", "r %f\\n"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-reversed", "argv": ["names", "-regex", "names/[c-aB]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

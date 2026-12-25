@@ -10,6 +10,7 @@ pub mod letters;
 pub mod numbers;
 pub mod times;
 
+use bu_locale::places::Places;
 use find::Locales;
 use format::{Category, File, CATEGORIES};
 pub use letters::Letters;
@@ -17,7 +18,9 @@ pub use numbers::Numbers;
 use std::borrow::Cow;
 use std::env;
 use std::ffi::{OsStr, OsString};
+use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 pub use times::{Era, Times};
 
 /// A value of a locale, in its character set.
@@ -152,15 +155,29 @@ pub enum Reader {
     Shell,
 }
 
+/// The elements of LC_COLLATE that compare bytes, a quarter of all, and the table
+/// that has the place of each character.
+const WEIGHTS: Range<usize> = 0..6;
+const PLACES: Range<usize> = 17..18;
+
 /// The values of a category, or nothing if they are those of the C locale.
 fn values(get: &Variables, category: &str, reader: Reader) -> Option<Values> {
+    values_of(get, category, reader, WEIGHTS)
+}
+
+fn values_of(
+    get: &Variables,
+    category: &str,
+    reader: Reader,
+    part: Range<usize>,
+) -> Option<Values> {
     let (name, _) = current_in(get, category);
     if is_plain(&name) {
         return None;
     }
     let system = System {
         get,
-        locales: Locales::of(get("LOCPATH")).lean(),
+        locales: Locales::of(get("LOCPATH")).reading(part),
     };
     let category = Category::named(category.as_bytes())?;
     let own = system.load(&name, category);
@@ -189,12 +206,28 @@ pub fn order(get: &Variables, reader: Reader) -> Option<Order> {
     }
 }
 
+/// The places of the characters in the order of LC_COLLATE, for ranges in patterns.
+/// Only compiled locales have them.
+pub fn places(get: &Variables, reader: Reader) -> Option<Arc<Places>> {
+    match values_of(get, "LC_COLLATE", reader, PLACES)? {
+        Values::Compiled(file) => Places::new(file.words(PLACES.start).collect()).map(Arc::new),
+        _ => None,
+    }
+}
+
+/// `places` for the environment of this program, which reads them only once.
+pub fn own_places() -> Option<Arc<Places>> {
+    static OWN: OnceLock<Option<Arc<Places>>> = OnceLock::new();
+    let read = || places(&|key| env::var_os(key), Reader::Program);
+    OWN.get_or_init(read).clone()
+}
+
 /// Whether every category of the environment names a locale that is there.
 pub fn is_installed() -> bool {
     let get = |key: &str| env::var_os(key);
     let system = System {
         get: &get,
-        locales: Locales::of(get("LOCPATH")).lean(),
+        locales: Locales::of(get("LOCPATH")).reading(WEIGHTS),
     };
     // Other systems have only these.
     let count = match cfg!(target_os = "linux") {

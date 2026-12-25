@@ -3,6 +3,7 @@ use crate::archive;
 use crate::format::{Category, File, CATEGORIES};
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
+use std::ops::Range;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -121,8 +122,8 @@ pub fn aliases(text: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
 pub struct Locales {
     archive: Option<fs::File>,
     path: Option<Vec<PathBuf>>,
-    /// Whether only what compares text is read of LC_COLLATE.
-    is_lean: bool,
+    /// The elements that are read of LC_COLLATE, or else all of it.
+    part: Option<Range<usize>>,
 }
 
 /// Why a locale cannot be used.
@@ -161,14 +162,14 @@ impl Locales {
         Self {
             archive,
             path,
-            is_lean: false,
+            part: None,
         }
     }
 
-    /// The same, which read only the weights of bytes in LC_COLLATE.
-    pub(crate) fn lean(self) -> Self {
+    /// The same, which read only these elements of LC_COLLATE.
+    pub(crate) fn reading(self, part: Range<usize>) -> Self {
         Self {
-            is_lean: true,
+            part: Some(part),
             ..self
         }
     }
@@ -244,8 +245,8 @@ impl Locales {
 
     /// Read a compiled category that is a part of a file.
     fn parse(&self, file: &fs::File, place: archive::Place, category: Category) -> Option<File> {
-        if self.is_lean && category.name == "LC_COLLATE" {
-            return File::weights(category, place.1, |at, size| {
+        if let Some(part) = self.part.clone().filter(|_| category.name == "LC_COLLATE") {
+            return File::part(category, place.1, part, |at, size| {
                 archive::part(file, (place.0.checked_add(at)?, size)).ok()
             });
         }

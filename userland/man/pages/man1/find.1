@@ -102,6 +102,12 @@ and have no case.
 Otherwise text is UTF-8, also under a name that the original does not find
 installed and reads as C.
 .TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose sequence says what is in a range
+such as [a\-c], as
+.BR grep (1)
+says, but [0\-9] also has the other digits and fractions that are between those two there.
+.TP
 .BR LC_ALL ", " LC_TIME ", " LANG
 The first one that is not empty names the locale, and its language is that of
 the names and formats of dates that
@@ -117,6 +123,9 @@ A test that cannot look at a file ends the expression for that file. In the
 original the test is false, so that ! makes it true. It also takes every file
 for one without an owner if the accounts cannot be read, so that \-nouser
 \-delete removes them all.
+.PP
+An equivalence class such as [[=a=]] has its one character alone. In the locale of a
+language, the original also takes that letter in the other case and with accents.
 .SH EXAMPLE
 .EX
 find . -type f -name '*.rs' -print

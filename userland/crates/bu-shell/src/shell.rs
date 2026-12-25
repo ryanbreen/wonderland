@@ -2,6 +2,7 @@
 pub use crate::variables::{Value, Variable};
 use crate::{
     ast::{Bytes, Command},
+    condition::Expression,
     edit::Editing,
     history::Past,
     input::Host,
@@ -18,6 +19,7 @@ use crate::{
     Program,
 };
 use bu_collate::Collation;
+use bu_locale::places::Places;
 use bu_nls::{Numbers, Reader, Times};
 use bu_sys::{
     handlers::time_limit::TimeLimit,
@@ -32,6 +34,7 @@ use std::{
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -267,6 +270,7 @@ pub struct Shell {
     numbers: RefCell<Localized<Numbers>>,
     times: RefCell<Localized<Times>>,
     collation: RefCell<Localized<Collation>>,
+    places: RefCell<Localized<Option<Arc<Places>>>>,
     pub saved: Vec<Saved>,
     /// The files that commands come from, the innermost last.
     pub scripts: Vec<Script>,
@@ -311,8 +315,8 @@ pub struct Shell {
     pub captured: bool,
     /// How many turns of loops and commands of scripts there were.
     pub turns: u64,
-    /// The last regular expression of `[[`, with whether case matters.
-    pub regex: Option<((Bytes, Charset, bool), bu_regex::Regex)>,
+    /// The last regular expression of `[[`.
+    pub regex: Option<(Expression, bu_regex::Regex)>,
     /// The `OPTIND` that `getopts` left, and its place within a word.
     pub getopts: (Bytes, usize),
     stack: (usize, usize),
@@ -387,6 +391,7 @@ impl Shell {
             hashed: BTreeMap::new(),
             numbers: Default::default(),
             collation: Default::default(),
+            places: Default::default(),
             times: Default::default(),
             saved: Vec::new(),
             scripts: Vec::new(),
@@ -671,6 +676,11 @@ impl Shell {
     /// How texts are ordered.
     pub fn collation(&self) -> Rc<Collation> {
         self.localized(&self.collation, "LC_COLLATE", Collation::of)
+    }
+
+    /// Where the characters are for the ranges of a regular expression.
+    pub fn places(&self) -> Rc<Option<Arc<Places>>> {
+        self.localized(&self.places, "LC_COLLATE", bu_nls::places)
     }
 
     /// What a character is, by the variables of the shell itself.

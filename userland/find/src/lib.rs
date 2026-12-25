@@ -348,7 +348,8 @@ impl Expr {
                     }
                     _ => e.path.as_os_str(),
                 };
-                bu_walk::matches_with_case(pat, text, *fold)
+                let (pat, text) = (pat.as_bytes(), text.as_bytes());
+                bu_walk::matches_in_locale(pat, text, *fold, bu_nls::own_places)
             }
             Self::Regex(r) => {
                 let path = e.path.as_os_str().as_bytes();

@@ -194,7 +194,9 @@ keeps the locale before it.
 .PP
 .B LC_COLLATE
 names the locale whose order the names from a pathname pattern have, and which < and > in
-[[ ]] go by, in the same way. The built-in test goes by bytes.
+[[ ]] go by, in the same way. The built-in test goes by bytes. The locale also says what
+is in a range such as [a\-c] in the expression after =~, as in
+.BR expr (1).
 .BR sort (1)
 says what that order is, and which systems have the files for it.
 .SH EXPANSIONS
@@ -760,8 +762,7 @@ gives other numbers for the same seed.
 .IP \(bu 2
 An associative array lists its subscripts in the order in which they came.
 .IP \(bu 2
-A range in the expression after =~ goes by the numbers of the characters in every
-locale.
+In the expression after =~, an equivalence class such as [[=a=]] has its one character alone.
 .IP \(bu 2
 .B "declare \-f"
 shows a command substitution as it was written.

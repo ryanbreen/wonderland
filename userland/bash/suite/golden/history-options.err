@@ -3,4 +3,4 @@
 {prog}: line 36: history: x: numeric argument required
 {prog}: line 37: history: too many arguments
 {prog}: line 38: history: cannot use more than one of -anrw
-{prog}: line 67: history: missing/file: cannot create: No such file or directory
+{prog}: line 68: history: missing/file: cannot create: No such file or directory

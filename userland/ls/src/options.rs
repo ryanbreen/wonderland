@@ -258,12 +258,16 @@ impl Options {
     }
     pub fn visible(&self, name: &std::ffi::OsStr) -> bool {
         let is_hidden = name.as_encoded_bytes().starts_with(b".");
+        let is_match = |pattern: &[u8]| {
+            let name = name.as_encoded_bytes();
+            bu_walk::matches_in_locale(pattern, name, false, bu_nls::own_places)
+        };
         // As in the shell, only a period stands for one at the front.
         let is_in = |patterns: &[std::ffi::OsString]| {
             patterns.iter().any(|p| {
                 let start = p.as_encoded_bytes();
                 let has_period = start.starts_with(b".") || start.starts_with(b"\\.");
-                (!is_hidden || has_period) && bu_walk::matches(p, name)
+                (!is_hidden || has_period) && is_match(start)
             })
         };
         (self.all || self.almost || !is_hidden && !is_in(&self.hide)) && !is_in(&self.ignore)
