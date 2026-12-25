@@ -1818,7 +1818,7 @@ impl Try<'_, '_> {
             out: counted,
             three,
         };
-        let mut paced = Paced::new(tended, rate, self.deadline);
+        let mut paced = Paced::new(tended, rate, self.deadline).since(self.info.start);
         let result = if raw {
             let mut body = reply.body(&mut tap);
             let mut held = vec![0; 1 << 16];

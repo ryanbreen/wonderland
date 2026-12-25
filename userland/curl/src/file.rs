@@ -170,7 +170,8 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
     let mut input = file.take(count);
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
-    let mut out = Paced::new(counted, opts.size("limit-rate"), this.deadline);
+    let mut out =
+        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
     let mut held = vec![0; 1 << 16];
     loop {
         let n = input.read(&mut held).map_err(|_| UNREAD)?;

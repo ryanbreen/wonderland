@@ -496,7 +496,8 @@ Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
 for SECONDS (default 30).
 .TP
 .B \-\-limit-rate SPEED
-Keep the average at or below SPEED bytes a second. The suffixes k, m, and g
+Keep the average at or below SPEED bytes a second. It counts from the start of the transfer, so data that
+follow an upload or a wait can come faster. The suffixes k, m, and g
 stand for powers of 1024. TFTP has no limit. With
 .BR \-\-tls\-earlydata ,
 the bytes of the first second go out at once.

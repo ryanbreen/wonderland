@@ -827,7 +827,8 @@ fn receive(this: &mut Try, mut piece: impl FnMut() -> Result<Vec<u8>>) -> Result
     let opts = this.opts;
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
-    let mut paced = Paced::new(counted, opts.size("limit-rate"), this.deadline);
+    let mut paced =
+        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
     let result = loop {
         let bytes = match piece() {
             Ok(bytes) if bytes.is_empty() => break Ok(()),
@@ -977,7 +978,8 @@ fn send(
     let own = Cell::new(None);
     let sending = |error| own.take().unwrap_or_else(|| sending(error));
     let out = Out(write, &own);
-    let mut paced = Paced::new(out, this.opts.size("limit-rate"), this.deadline);
+    let mut paced =
+        Paced::new(out, this.opts.size("limit-rate"), this.deadline).since(this.info.start);
     loop {
         if let Some(flow) = source.awaits() {
             paced.flush().map_err(sending)?;
