@@ -476,6 +476,8 @@ impl Troff<'_> {
                 let margin = self.man_state().margin;
                 self.env.indent = margin + wide;
                 self.env.temporary = Some(margin);
+                // A tag without an indent of its own takes that of the last.
+                self.man_state().tag = wide;
                 self.insert(&[&line], "");
             }
             "OP" => {

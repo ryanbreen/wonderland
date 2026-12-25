@@ -785,7 +785,8 @@ impl Troff<'_> {
                 self.break_line(false);
                 then = "doc-break";
             }
-            "Nm" if synopsis => {
+            // With no name before another macro it goes on where it is.
+            "Nm" if synopsis && !args.first().is_some_and(|a| callable(&plain(a)).is_some()) => {
                 let first = args.first().filter(|a| !closing(&plain(a)));
                 if let Some(name) = first.cloned().or_else(|| doc.name.clone()) {
                     let wide = width(&self.nodes_of(&[&text("\\f[B]"), &name[..]].concat()));

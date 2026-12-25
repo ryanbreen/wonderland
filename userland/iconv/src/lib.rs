@@ -241,7 +241,9 @@ fn illegal(pos: u64) -> io::Error {
     io::Error::other(format!("illegal input sequence at position {pos}"))
 }
 
-fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<File> {
+/// The output, and whether it is one of the inputs too, which are to be read to
+/// their end before it changes.
+fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<(File, bool)> {
     // Check the opened file before truncating it. A redirected stdin can
     // refer to the same inode even when no input path was supplied.
     let file = File::options()
@@ -253,17 +255,18 @@ fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<File> {
     if dest.is_file() {
         for name in inputs {
             let src = if *name == "-" {
-                File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()?
+                File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
             } else {
-                std::fs::metadata(name)?
+                std::fs::metadata(name)
             };
-            if src.dev() == dest.dev() && src.ino() == dest.ino() {
-                return Err(io::Error::other("input and output are the same file"));
+            // One that is not there is reported when its turn comes.
+            if src.is_ok_and(|src| src.dev() == dest.dev() && src.ino() == dest.ino()) {
+                return Ok((file, true));
             }
         }
         file.set_len(0)?;
     }
-    Ok(file)
+    Ok((file, false))
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -372,7 +375,20 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let result = match val("output") {
         Some(path) => match output(path, &p.operands) {
-            Ok(file) => bu_io::buffered(bu_diag::Labeled::new(WRITING, file), |out| run(out)),
+            Ok((file, false)) => {
+                bu_io::buffered(bu_diag::Labeled::new(WRITING, file), |out| run(out))
+            }
+            Ok((mut file, true)) => {
+                let mut text = Vec::new();
+                let mut write = |text: &[u8]| {
+                    file.write_all(text)?;
+                    file.set_len(text.len() as u64)
+                };
+                // The original writes what comes before an error, and the rest
+                // of the file is lost.
+                run(&mut text)
+                    .and_then(|()| write(&text).map_err(|e| bu_diag::labeled(WRITING, e)))
+            }
             Err(e) => return diag.operand(path, bu_diag::file_error(&e)),
         },
         None => bu_diag::stdout(|out| run(out)),

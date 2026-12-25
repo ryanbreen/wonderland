@@ -1,0 +1,14 @@
+.Dd May 1, 2024
+.Dt CP 1
+.Os Linux
+.Sh NAME
+.Nm cp
+.Nd copy
+.Sh SYNOPSIS
+.Nm
+.Op Fl a
+.Ar b
+.Nm Fl r
+.Ar c
+.Nm cp
+.Ar d

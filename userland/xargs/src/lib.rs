@@ -745,8 +745,8 @@ fn run(o: &Options) -> io::Result<u8> {
         lines: 0,
         seen: false,
     };
-    let result = batch.read(input);
-    if result.is_err()
+    let wrong = batch.read(input).err().map(|e| DIAG.error(e, 1));
+    if wrong.is_some()
         && !batch.words.ends.is_empty()
         && !o.strict
         && !matches!(o.group, Group::Lines(_))
@@ -756,7 +756,11 @@ fn run(o: &Options) -> io::Result<u8> {
     while !jobs.children.is_empty() {
         jobs.reap(true, true)?;
     }
-    result.map(|()| jobs.status)
+    // What a command returned counts for more than wrong input.
+    Ok(match jobs.status {
+        0 => u8::from(wrong.is_some()),
+        status => status,
+    })
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();

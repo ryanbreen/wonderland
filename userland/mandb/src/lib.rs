@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_man::{
     command::{self, Command, Values},
-    config::{self, Combined, Config},
+    config::{self, Config},
     update::{Options, Updater},
 };
 use bu_opt::{Arg::*, Spec};
@@ -31,7 +31,7 @@ Create or update the manual page index of each hierarchy in MANPATH.
   -s, --no-straycats       do not index formatted pages without a source
   -t, --test               report pages with errors, and write nothing
   -u, --user-db            leave the system's indexes alone
-  -?, --help               show this help and exit
+  -?, -h, --help           show this help and exit
       --usage              show the synopsis and exit
   -V, --version            show the version and exit
 ",
@@ -46,6 +46,7 @@ Create or update the manual page index of each hierarchy in MANPATH.
         Spec::new("test", Some('t'), Flag),
         Spec::new("user-db", Some('u'), Flag),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],
@@ -91,6 +92,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let (paths, how) = match parsed.operands.first() {
         Some(list) => (config::split(list), None),
+        // The system's indexes cover every configured hierarchy, whatever
+        // MANPATH and PATH the administrator has.
+        None if !user && !config.global().is_empty() => (config.global(), None),
         None => config::search_path(
             &config,
             env::var_os("MANPATH").as_deref(),
@@ -99,16 +103,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     if let Some(how) = how.filter(|_| !silent) {
         command::report(NAME, how.warning().as_bytes());
-    }
-    // The system's indexes cover every configured hierarchy, whatever PATH
-    // the administrator has.
-    let mut paths = paths;
-    if !user && parsed.operands.is_empty() && how != Some(Combined::Ignoring) {
-        for path in config.global() {
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
     }
     let mut wanted: Vec<PathBuf> = Vec::new();
     for path in paths {

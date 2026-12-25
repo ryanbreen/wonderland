@@ -33,7 +33,9 @@ Continue past illegal input and unrepresentable characters without a
 diagnostic. The exit status still indicates lost data.
 .TP
 .B \-o OUTPUT, \-\-output=OUTPUT
-Write to OUTPUT. An input file cannot also be the output.
+Write to OUTPUT, which can be one of the input files: it changes after all of them
+were read. When the conversion then stops at an error, OUTPUT stays as it was, where
+the original keeps only what came before the error.
 .TP
 .B \-l, \-\-list
 List every name of every encoding, in the order of their bytes. Several names can
