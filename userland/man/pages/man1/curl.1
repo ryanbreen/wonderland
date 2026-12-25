@@ -1758,7 +1758,7 @@ out in parts of 64 KiB, even with \-N.
 .PP
 A reply whose first line has HTTP in small letters, or a version such as HTTP/2.0, counts as one of HTTP/1.0 with the
 status that the line gives. The original reports status 200 for it, whatever it says. Two lengths that differ in one
-header end the transfer with status 8, where the original takes the last one. A header that breaks off gives status 18,
+header, or a length such as 2x, end the transfer with status 8, where the original goes on. A header that breaks off gives status 18,
 where the original reports success. The header of a reply over HTTP/1 can have up to 300 KiB.
 .PP
 Up to five connections of HTTP/1.1, as many of the later versions, as many of FTP, and as many of SSH stay open for later requests. One that
