@@ -435,6 +435,8 @@ fn run(args: &[OsString], proc: &Proc, out: &mut dyn Write) -> Result<(), Failur
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
+    // What the caller left open is not a use of the file by lsfd.
+    let _ = bu_sys::accounts::session::close_from(3);
     let args: Vec<_> = argv.skip(1).collect();
     let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::Stdout);
     let result = run(&args, &Proc::new("/"), &mut out);

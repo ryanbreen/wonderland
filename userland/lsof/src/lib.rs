@@ -537,6 +537,8 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     bu_sys::quiet_sigpipe();
+    // What the caller left open is not a use of the file by lsof.
+    let _ = bu_sys::accounts::session::close_from(3);
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args.iter().map(|a| a.as_bytes()).collect::<Vec<_>>();
     let mut err = bu_sys::messages().lock();

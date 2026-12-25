@@ -121,6 +121,7 @@
     {"id": "pidfile-missing", "argv": ["-F", "nosuch"], "source": "gnu"},
     {"id": "unknown-user", "argv": ["-u", "nosuch"], "source": "gnu"},
     {"id": "two-patterns", "argv": ["a", "b"], "source": "gnu"},
-    {"id": "long-pattern", "argv": ["-c", "averyveryverylongprogram"], "source": "gnu"}
+    {"id": "long-pattern", "argv": ["-c", "averyveryverylongprogram"], "source": "gnu"},
+    {"id": "nothing-to-repeat", "argv": ["*sleep"], "source": "gnu"}
   ]
 }

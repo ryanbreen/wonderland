@@ -124,10 +124,11 @@ fn regex(pattern: &[u8], icase: bool) -> io::Result<Regex> {
         pattern,
         Options {
             icase,
+            sed: true,
             ..Options::default()
         },
     )
-    .map_err(|_| syntax("invalid regular expression"))
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("regex error: {}", e.regcomp(pattern))))
 }
 
 fn matches(re: &Regex, subject: &[u8], exact: bool) -> io::Result<bool> {

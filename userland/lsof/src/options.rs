@@ -51,7 +51,10 @@ impl Command {
             let Some(end) = rest.iter().rposition(|&b| b == b'/') else {
                 return refuse(format!("regexp doesn't end with '/': {}", text(raw)));
             };
-            let mut options = bu_regex::Options::default();
+            let mut options = bu_regex::Options {
+                sed: true,
+                ..Default::default()
+            };
             for flag in &rest[end + 1..] {
                 match flag {
                     b'b' => options.extended = false,
@@ -62,9 +65,9 @@ impl Command {
             }
             match Regex::new_bytes(&rest[..end], options) {
                 Ok(regex) => pattern = Some(regex),
-                Err(_) => {
-                    let raw = text(raw);
-                    return refuse(format!("regexp error: {raw}: Invalid regular expression"));
+                Err(e) => {
+                    let (raw, why) = (text(raw), e.regcomp(&rest[..end]));
+                    return refuse(format!("regexp error: {raw}: {why}"));
                 }
             }
         } else if raw.len() > SYSTEM_NAME {

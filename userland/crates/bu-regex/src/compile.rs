@@ -124,6 +124,21 @@ fn ere_braces_require_a_complete_interval() {
 }
 
 #[test]
+fn regcomp_refuses_a_repetition_of_nothing() {
+    let strict = Options {
+        sed: true,
+        ..Options::default()
+    };
+    for pattern in ["*a", "+a", "?a", "{2}a", "(*a)", "z|*a", "(z|+a)", "^*a"] {
+        let error = parse(pattern.as_bytes(), strict, false).err();
+        assert_eq!(error, Some(Error::Repetition), "{pattern}");
+    }
+    for pattern in ["a**", "()a", "|a", "[*]a", "\\*a"] {
+        assert!(parse(pattern.as_bytes(), strict, false).is_ok(), "{pattern}");
+    }
+}
+
+#[test]
 fn a_quantifier_after_an_interval_applies_to_all_of_it() {
     for (pattern, text, span) in [
         ("a{1,2}?", "aaa", 0..2),
@@ -515,12 +530,12 @@ impl Parser<'_> {
                 self.emit(Inst::Assert(Assert::LineEnd))?;
                 Ok(false)
             }
-            b'*' if first || !self.ere => {
+            b'*' if !self.ere || first && !self.sed => {
                 self.literal(b'*')?;
                 Ok(true)
             }
             b'{' if self.ere && self.sed => Err(Error::Repetition),
-            b'+' | b'?' | b'{' if self.ere && first => {
+            b'+' | b'?' | b'{' if self.ere && first && !self.sed => {
                 self.literal(c)?;
                 Ok(true)
             }

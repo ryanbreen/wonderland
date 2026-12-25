@@ -116,7 +116,13 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
     for arg in &args.operands {
         let name = arg.as_bytes();
         targets.push(if has("regexp") {
-            Target::Pattern(regex(name, icase)?)
+            Target::Pattern(regex(name, icase).map_err(|_| {
+                let name = arg.to_string_lossy();
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("Bad regular expression: {name}"),
+                )
+            })?)
         } else if name.contains(&b'/') {
             let m = fs::metadata(arg)?;
             Target::File(m.dev(), m.ino())
