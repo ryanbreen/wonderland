@@ -15,7 +15,7 @@ use bu_http::{
     url::{decode, Url},
     Paced,
 };
-use std::{cell::Cell, io, io::Write};
+use std::{cell::Cell, io, io::Write, time::Instant};
 
 /// Types of values: the universal ones, and those of the messages.
 const FLAG: u8 = 0x01;
@@ -739,6 +739,9 @@ impl sasl::Channel for Exchange<'_, '_, '_, '_> {
     }
     fn answer(&mut self, text: &[u8]) -> Result<Turn> {
         self.step(Some(text))
+    }
+    fn limit(&self) -> Option<Instant> {
+        self.session.talk.limit()
     }
 }
 impl Exchange<'_, '_, '_, '_> {

@@ -100,7 +100,7 @@ fn resolve(versions: &Versions, host: &[u8], port: u16) -> Result<Vec<SocketAddr
         text: format!("getaddrinfo(\"{}\", \"{port}\"): {reason}", show(name)).into_bytes(),
         status: 255,
     };
-    let mut list = look_up(name, port).map_err(|_| failure("Name or service not known"))?;
+    let mut list = look_up(name, port).map_err(|e| failure(bu_inet::lookup_reason(&e)))?;
     let four = |a: &SocketAddr| a.is_ipv4();
     match versions {
         Versions::Only(family) => {

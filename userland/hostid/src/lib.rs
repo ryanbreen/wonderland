@@ -41,7 +41,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 use std::{
     io::{Read, Write},
-    net::{IpAddr, Ipv4Addr, ToSocketAddrs},
+    net::{IpAddr, Ipv4Addr},
     os::unix::ffi::OsStrExt,
 };
 
@@ -87,10 +87,11 @@ fn identifier() -> u32 {
     let Some(name) = fields[1].to_str() else {
         return 0;
     };
-    let Ok(mut addresses) = (name, 0).to_socket_addrs() else {
+    let Ok(addresses) = bu_inet::endpoints(name.as_bytes(), 0) else {
         return 0;
     };
     addresses
+        .iter()
         .find_map(|a| match a.ip() {
             IpAddr::V4(ip) => Some(ipv4_id(ip)),
             IpAddr::V6(_) => None,

@@ -235,27 +235,29 @@ fn file_host(data: &[u8], key: &[u8], out: &mut impl Write) -> io::Result<bool> 
 }
 
 fn lookup(db: &str, data: &[u8], keys: &[&[u8]], out: &mut impl Write) -> io::Result<u8> {
-    lookup_with_dns(db, data, keys, out, &[])
+    lookup_with_dns(db, data, keys, out, &bu_dns::Resolver::default())
 }
 fn dns_host(
     key: &[u8],
-    servers: &[std::net::SocketAddr],
+    resolver: &bu_dns::Resolver,
     out: &mut impl Write,
 ) -> io::Result<bool> {
+    let servers = &resolver.servers;
     let Some(&server) = servers.first() else {
         return Ok(false);
     };
     let mut client = bu_dns::Client {
         server,
-        timeout: std::time::Duration::from_secs(2),
+        timeout: std::time::Duration::from_secs(resolver.timeout.unwrap_or(5).clamp(1, 30)),
         tcp: false,
         edns: false,
     };
+    let attempts = resolver.attempts.unwrap_or(2).min(5);
     let ip = bu_inet::parse_ip(key);
     let name = ip.map(bu_dns::reverse).unwrap_or_else(|| key.to_vec());
     let types: &[u16] = if ip.is_some() { &[12] } else { &[28, 1] };
     for &ty in types {
-        let Ok(reply) = client.ask_servers(servers, &name, ty, true) else {
+        let Ok(reply) = client.ask_servers(attempts, servers, &name, ty, true) else {
             continue;
         };
         if reply.flags & 15 != 0 {
@@ -298,7 +300,7 @@ fn lookup_with_dns(
     data: &[u8],
     keys: &[&[u8]],
     out: &mut impl Write,
-    servers: &[std::net::SocketAddr],
+    resolver: &bu_dns::Resolver,
 ) -> io::Result<u8> {
     let lines = data.split(|b| *b == 10);
     if keys.is_empty() {
@@ -317,7 +319,7 @@ fn lookup_with_dns(
         if db == "hosts" {
             found = match numbers(key) {
                 Some(ip) => print_host(ip.into(), &[key], out).map(|()| true)?,
-                None => file_host(data, key, out)? || dns_host(key, servers, out)?,
+                None => file_host(data, key, out)? || dns_host(key, resolver, out)?,
             };
         } else {
             for line in lines.clone() {
@@ -446,7 +448,7 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
     };
     if db == "hosts" && !keys.is_empty() && service.is_none_or(|s| s == b"dns") {
         let resolver = bu_dns::Resolver::load(53);
-        lookup_with_dns(db, &data, &keys, out, &resolver.servers)
+        lookup_with_dns(db, &data, &keys, out, &resolver)
     } else {
         lookup(db, &data, &keys, out)
     }
@@ -505,8 +507,9 @@ mod tests {
         });
         let mut out = Vec::new();
         let addr = ip.to_string();
+        let resolver = bu_dns::Resolver { servers: vec![server], ..Default::default() };
         assert_eq!(
-            lookup_with_dns("hosts", b"", &[b"ns", addr.as_bytes()], &mut out, &[server]).unwrap(),
+            lookup_with_dns("hosts", b"", &[b"ns", addr.as_bytes()], &mut out, &resolver).unwrap(),
             0
         );
         peer.join().unwrap();

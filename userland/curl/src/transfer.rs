@@ -1612,7 +1612,8 @@ impl Try<'_, '_> {
             {
                 return Err(LARGE);
             }
-            let old = since.is_some_and(|since| since.excludes(status, self.info.modified));
+            let part = offset > 0 || opts.has("range");
+            let old = since.is_some_and(|since| since.unwanted(status, self.info.modified, part));
             let unwanted = old || status == 304 && tag.is_some();
             // A server can ignore the date, or not know it for this resource. What a script asks
             // for with %{http_code} is the same either way. A 412 is an answer about the date.

@@ -14,7 +14,7 @@ use bu_sys::{
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    net::Ipv4Addr,
+    net::{Ipv4Addr, SocketAddr},
     os::fd::AsFd,
     path::Path,
     process::ExitCode,
@@ -669,6 +669,21 @@ fn all(o: &Options, first: Ipv4Addr) -> Result<ExitCode, OsString> {
     })
 }
 
+enum Host {
+    Four(Ipv4Addr),
+    /// Its addresses are all IPv6 ones.
+    Six,
+}
+/// Look a host up, once when it is not there.
+fn find(host: &OsStr) -> Option<Host> {
+    let found = bu_inet::endpoints(host.as_encoded_bytes(), 0).ok()?;
+    let four = found.iter().find_map(|address| match address {
+        SocketAddr::V4(address) => Some(Host::Four(*address.ip())),
+        SocketAddr::V6(_) => None,
+    });
+    four.or_else(|| six::has_address(host).then_some(Host::Six))
+}
+
 /// The form of a command line that does not ask for IPv6.
 enum Form<'a> {
     Version,
@@ -682,17 +697,17 @@ impl<'a> Form<'a> {
         let o = match Options::parse(args) {
             Ok(o) => o,
             Err(e) => {
-                let only_six = |host: &&OsStr| destination(host).is_err() && six::has_address(host);
+                let only_six = |host: &&OsStr| matches!(find(host), Some(Host::Six));
                 return six::operand(args).filter(only_six).map(|_| Self::Six).ok_or(e);
             }
         };
         if o.version {
             return Ok(Self::Version);
         }
-        match destination(o.hosts[0]) {
-            Ok(ip) => Ok(Self::Four(o, ip)),
-            Err(_) if !o.ipv4 && six::has_address(o.hosts[0]) => Ok(Self::Six),
-            Err(_) => Err(UNKNOWN.into()),
+        match find(o.hosts[0]) {
+            Some(Host::Four(ip)) => Ok(Self::Four(o, ip)),
+            Some(Host::Six) if !o.ipv4 => Ok(Self::Six),
+            _ => Err(UNKNOWN.into()),
         }
     }
 }
