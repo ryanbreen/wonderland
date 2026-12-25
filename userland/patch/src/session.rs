@@ -1235,40 +1235,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         // No link leads to nothing.
         let goes = link || has("remove-empty-files") || dest_null && removes;
         let vanishes = bytes.is_empty() && goes && !failed;
-        if dry {
-            // The parts that follow find what this one would do.
-            if output.is_none() && !skipped {
-                let edits = from.is_none();
-                let renews = !edits || !exists && !failed;
-                let old = from.filter(|_| moves == Some(Move::Rename));
-                let mut push = |target, what, old| {
-                    let over = None;
-                    let change = Change {
-                        target,
-                        what,
-                        old,
-                        over,
-                    };
-                    later.push(change, edits);
-                };
-                if vanishes {
-                    for name in [Some(target), old].into_iter().flatten() {
-                        push(name, What::Remove, None);
-                    }
-                } else if renews {
-                    let look = Look {
-                        link,
-                        ..Look::default()
-                    };
-                    let bytes = vec![];
-                    push(target, What::Write { bytes, look }, old);
-                }
-            }
-            continue;
-        }
         if output.is_some() {
             // A file that is not there gives no text, unless the patch makes it.
-            if !refused && (exists || creating || !bytes.is_empty()) {
+            if !dry && !refused && (exists || creating || !bytes.is_empty()) {
                 combined.get_or_insert_default().extend(bytes);
             }
             continue;
@@ -1282,7 +1251,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let was = exists.then_some(kind);
         let keeper = later.keeper.as_mut().expect("made above");
         if let Some(old) = &from {
-            let apart = !same_entry(old, &target)?;
+            // Two spellings are told apart by a file in the directory, which a check does not make.
+            let apart = if dry {
+                *old != target
+            } else {
+                !same_entry(old, &target)?
+            };
             let there = if target.is_symlink() && !follow {
                 Some(Kind::Link)
             } else {
@@ -1302,6 +1276,35 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             }
         } else if (exists || creating && !failed) && imperfect {
             keeper.keep(&target, &source, was, false)?;
+        }
+        if dry {
+            // The parts that follow find what this one would do.
+            let edits = from.is_none();
+            let renews = !edits || !exists && !failed;
+            let old = from.filter(|_| moves == Some(Move::Rename));
+            let mut push = |target, what, old| {
+                let over = None;
+                let change = Change {
+                    target,
+                    what,
+                    old,
+                    over,
+                };
+                later.push(change, edits);
+            };
+            if vanishes {
+                for name in [Some(target), old].into_iter().flatten() {
+                    push(name, What::Remove, None);
+                }
+            } else if renews {
+                let look = Look {
+                    link,
+                    ..Look::default()
+                };
+                let bytes = vec![];
+                push(target, What::Write { bytes, look }, old);
+            }
+            continue;
         }
         // The mode comes with the direction that was applied, which may not be the one
         // asked for. One hunk is enough for it, but unlike the reference, a file that

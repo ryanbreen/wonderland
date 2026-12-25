@@ -947,3 +947,32 @@ fn a_name_that_goes_is_free_for_the_parts_that_follow() {
     assert!(text("d/f.rej").ends_with("-wrong\n+new\n"));
     assert_eq!(fs::read_dir(tree.0.join("other")).unwrap().count(), 1);
 }
+
+/// A name below a link that goes is not a name of the file that the link leads to.
+#[test]
+fn a_new_file_below_a_link_that_goes_ends_no_chain_of_renames() {
+    let tree = Tree::new("chain", &[("a", "A\n"), ("src/b", "B\n")]);
+    std::os::unix::fs::symlink("src", tree.0.join("d")).unwrap();
+    let (old, new) = ("--- /dev/null\n+++ b/d", "--- a/d\n+++ /dev/null");
+    let gone = link("d", "src").replace("new file", "deleted file");
+    let gone = gone
+        .replace(old, new)
+        .replace("-0,0 +1 @@\n+", "-1 +0,0 @@\n-");
+    let delta = rename("a", "src/b") + &gone + &whole("d/b", "new", true) + &rename("src/b", "c");
+    let (status, said) = tree.patch(&delta, &["--no-backup-if-mismatch"]);
+    assert_eq!(status, Some(0), "{said}");
+    for (name, text) in [("c", "B\n"), ("src/b", "A\n"), ("d/b", "new\n")] {
+        assert_eq!(fs::read_to_string(tree.0.join(name)).unwrap(), text);
+    }
+}
+/// The backup of d/f keeps the directory d, so a file d cannot be made.
+#[test]
+fn a_dry_run_counts_the_backups() {
+    let tree = Tree::new("dry-backup", &[("d/f", "one\n")]);
+    let delta = whole("d/f", "one", false) + &whole("d", "two", true);
+    for args in [&["-b", "--dry-run"][..], &["-b"]] {
+        let (status, said) = tree.patch(&delta, args);
+        assert_eq!(status, Some(1), "{said}");
+        assert!(said.contains("File d is not a regular file"), "{said}");
+    }
+}

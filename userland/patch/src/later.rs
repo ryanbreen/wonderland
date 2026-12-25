@@ -550,7 +550,11 @@ impl Later<'_> {
     }
     /// The same, or whether one changes the file that is there.
     pub fn touches(&self, path: &Path) -> bool {
-        self.makes(path) || only_id(path).is_some_and(|id| self.ids.contains(&id))
+        // What a link that goes leads to is another file than the one the name gets.
+        let lost = |dir: &Path| dir.is_symlink() && self.goes(dir) && !self.links.contains(dir);
+        self.makes(path)
+            || only_id(path).is_some_and(|id| self.ids.contains(&id))
+                && !path.ancestors().skip(1).any(lost)
     }
     /// Whether the changes that wait leave no file at `path`: the name goes, or that of a
     /// directory above it, or all that is in a directory there.
@@ -621,9 +625,14 @@ impl Later<'_> {
         }
         self.gone.0.clear();
         self.ids.clear();
-        let Some(keeper) = self.keeper.as_mut().filter(|_| !self.dry) else {
+        let Some(keeper) = self.keeper.as_mut() else {
             return Ok(());
         };
+        if self.dry {
+            keeper.waiting.clear();
+            keeper.saved.clear();
+            return Ok(());
+        }
         let mut room = Room::default();
         let backups = match make(&changes, keeper, &mut room) {
             Ok(backups) => backups,

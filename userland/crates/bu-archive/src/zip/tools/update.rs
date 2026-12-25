@@ -82,11 +82,6 @@ fn plain(name: &[u8]) -> Vec<u8> {
     }
     plain
 }
-/// Whether the file at `p` can be read, as far as that can be told without a wait.
-fn opens(p: &Path) -> bool {
-    fs::symlink_metadata(p)
-        .is_ok_and(|m| m.is_dir() || m.is_symlink() || m.is_file() && File::open(p).is_ok())
-}
 
 /// The archive and the choices made so far.
 pub(super) struct Zip {
@@ -545,7 +540,7 @@ impl Zip {
                 let name = plain(&self.archive.items[i].entry.name);
                 // Another entry can have the file already. This one is then an old copy,
                 // unless the file can't be read.
-                if files.get(&name).is_none_or(|p| opens(p)) && !self.unknown(&name) {
+                if files.get(&name).is_none_or(|p| self.opens(p)) && !self.unknown(&name) {
                     self.archive.items[i].verb = Verb::Delete;
                 }
             }
@@ -580,6 +575,11 @@ impl Zip {
         use io::ErrorKind::{InvalidFilename, NotADirectory, NotFound};
         matches!(e.kind(), InvalidFilename | NotADirectory | NotFound)
             || e.raw_os_error() == Some(bu_sys::errno::ELOOP)
+    }
+    /// Whether the file at `p` can be read, as far as that can be told without a wait.
+    fn opens(&self, p: &Path) -> bool {
+        let meta = self.metadata(p);
+        meta.is_ok_and(|m| m.is_dir() || m.is_symlink() || m.is_file() && File::open(p).is_ok())
     }
     fn metadata(&self, p: &Path) -> Result<fs::Metadata> {
         if self.o.has("y") {

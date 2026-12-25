@@ -611,6 +611,28 @@ fn synchronizing_keeps_the_entries_of_names_that_cannot_be_reached() {
     assert_eq!(dir.read("old.zip"), old);
 }
 
+/// Two entries can have one name. The second is no old copy while the file can't be read.
+#[test]
+fn synchronizing_keeps_both_entries_of_a_linked_file_that_cannot_be_read() {
+    let Some(dir) = blocked("twice") else { return };
+    mode(&dir, "p/shut", 0o755);
+    dir.write("xa", b"first\n");
+    dir.write("xb", b"second\n");
+    assert!(dir.zip(&["-q0", "two.zip", "xa", "xb"]).status.success());
+    let mut two = dir.read("two.zip");
+    for i in 1..two.len() {
+        if two[i - 1..=i] == *b"xb" {
+            two[i] = b'a';
+        }
+    }
+    fs::remove_file(dir.0.join("xa")).unwrap();
+    std::os::unix::fs::symlink("xb", dir.0.join("xa")).unwrap();
+    mode(&dir, "xb", 0);
+    dir.write("two.zip", &two);
+    dir.zip(&["-FS", "two.zip", "xa"]);
+    assert_eq!(dir.read("two.zip"), two);
+}
+
 #[test]
 fn what_a_quiet_archive_lacks_is_named_on_standard_error() {
     let dir = Scratch::new("lacks");
