@@ -3,8 +3,11 @@
 #![forbid(unsafe_code)]
 pub mod charset;
 mod east_asian;
+mod korean;
 pub mod places;
+mod single_byte;
 mod tables;
+mod utf7;
 mod width;
 use core::cmp::Ordering;
 use width::{WIDTHS, ZEROS};

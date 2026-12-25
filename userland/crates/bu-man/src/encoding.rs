@@ -152,10 +152,7 @@ fn encode(text: &str, code: &str, to: Charset, missing: Missing) -> Result<Vec<u
     let mut out = Vec::with_capacity(text.len());
     let mut encoder = Encoder::new(to);
     // iconv(1): the names without a byte order write a mark first.
-    if ["UTF-16", "UTF16", "UTF-32", "UTF32"]
-        .iter()
-        .any(|n| n.eq_ignore_ascii_case(base(code)))
-    {
+    if bu_locale::charset::has_mark(base(code)) {
         encoder.push('\u{feff}', &mut out);
     }
     for c in text.chars() {

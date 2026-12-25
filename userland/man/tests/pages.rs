@@ -120,6 +120,7 @@ fn an_old_page_is_in_the_set_of_its_language() {
         ("ru", "Имя", b"\xe9\xcd\xd1"),
         ("ru_RU.CP1251", "Имя", b"\xc8\xec\xff"),
         ("de", "Größe", b"Gr\xf6\xdfe"),
+        ("vi", "tiếng Việt", b"ti\xd5ng Vi\xd6t"),
     ] {
         let page = [b".TH X 1\n.SH NAME\nx \\- ", text, b"\n"].concat();
         let file = tree.0.join(folder).join("man1/x.1");

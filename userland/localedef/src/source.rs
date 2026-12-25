@@ -41,14 +41,13 @@ pub fn read(mut from: impl Read) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
-/// Read a file by its path when the name has a slash, and else from the
-/// `kind` folder of each directory of I18NPATH and of the system.
+/// Read a file by its path. A name without a slash that is not in the current directory
+/// is then looked for in the `kind` folder of each directory of I18NPATH and of the system.
 pub fn find(name: &[u8], kind: &str) -> io::Result<(PathBuf, Vec<u8>)> {
     let name = OsStr::from_bytes(name);
-    let mut paths = Vec::new();
-    if name.as_bytes().contains(&b'/') {
-        paths.push(PathBuf::from(name));
-    } else {
+    let mut paths = vec![PathBuf::from(name)];
+    let is_path = name.as_bytes().contains(&b'/');
+    if !is_path {
         for dir in std::env::var_os("I18NPATH")
             .iter()
             .flat_map(std::env::split_paths)
@@ -68,6 +67,7 @@ pub fn find(name: &[u8], kind: &str) -> io::Result<(PathBuf, Vec<u8>)> {
         match std::fs::File::open(&path).and_then(read) {
             Ok(data) => return Ok((path, data)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == io::ErrorKind::IsADirectory && !is_path => {}
             Err(e) => result = Err(e),
         }
     }

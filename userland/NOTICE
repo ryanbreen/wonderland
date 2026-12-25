@@ -93,6 +93,20 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
+Character sets of one byte
+--------------------------
+
+The files in crates/bu-locale/src/single_byte are made by
+crates/bu-locale/generate_single_byte.py. single_byte.tsv beside it names the source
+of each set: the Unicode Consortium's mapping files at
+https://www.unicode.org/Public/MAPPINGS/, RFC 1345, RFC 1456, the registration of PTCP154 at
+https://www.iana.org/assignments/charset-reg/, and the charts of code pages that IBM publishes
+at https://public.dhe.ibm.com/software/globalization/gcoc/. composed.bin holds decompositions of
+the Unicode Character Database. The Unicode License V3 applies to the Unicode data. Where the
+iconv program of the GNU C Library was seen to give another character, single_byte.tsv says so,
+and that one is there. The names are those that this program lists. No source or data file of
+that library was read or copied.
+
 Encoding Standard
 -----------------
 

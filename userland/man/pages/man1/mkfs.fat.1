@@ -63,7 +63,9 @@ Describe the disk as one partition that covers it, in the boot sector: y for yes
 Label of the volume, up to 11 characters
 .TP
 .B \-\-codepage=N
-DOS code page of the label: 437, 737, 775, 850, 852, 855, 857, 858, 860 through 863, 865, 866, 869, 874, or a Windows page (850)
+DOS code page of the label (850): a number for which
+.BR iconv (1)
+lists the name CP with that number, such as 437, 852, 858, 866, and 932
 .TP
 .B \-r COUNT
 Entries that the root directory of FAT12 or FAT16 has room for, at least. The number is
@@ -129,7 +131,7 @@ makes room for an offset in the sectors that \-A chooses.
 .IP \(bu 2
 \-r is at most 32768.
 .PP
-The label on the command line is UTF\-8 in every locale. Code page 864 is refused.
+The label on the command line is UTF\-8 in every locale.
 .PP
 A volume that is mounted, or whose image file is behind a loop device in use, is
 refused with every option. The kernel tells of partitions through /sys. Where /sys

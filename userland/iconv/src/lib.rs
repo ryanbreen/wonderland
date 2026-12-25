@@ -44,12 +44,6 @@ Convert each FILE, or standard input for a dash or no operands.
   -V, --version           print the release
 ";
 
-fn bom(name: &str) -> bool {
-    ["UTF16", "UTF-16", "UTF32", "UTF-32"]
-        .iter()
-        .any(|s| s.eq_ignore_ascii_case(name))
-}
-
 /// How the bytes of one file ended.
 #[derive(Debug)]
 enum End {
@@ -82,8 +76,8 @@ impl Converter {
         Some(Self {
             from: Decoder::new(Charset::parse(from)?),
             to: Encoder::new(Charset::parse(name)?),
-            detect: bom(from),
-            mark: bom(name),
+            detect: charset::has_mark(from),
+            mark: charset::has_mark(name),
             discard: false,
             ignore: has("IGNORE"),
             translit: has("TRANSLIT").then(locale::replacements),
@@ -121,8 +115,9 @@ impl Converter {
                 let width = self.from.charset.unit_size();
                 let starts = |set| Decoder::new(set).next(bytes) == Ok((Some('\u{feff}'), width));
                 // A file without a mark has the order of the one before it.
-                let orders = match width {
-                    2 => [Charset::Utf16(false), Charset::Utf16(true)],
+                let orders = match self.from.charset {
+                    Charset::Ucs2(_) => [Charset::Ucs2(false), Charset::Ucs2(true)],
+                    Charset::Utf16(_) => [Charset::Utf16(false), Charset::Utf16(true)],
                     _ => [Charset::Utf32(false), Charset::Utf32(true)],
                 };
                 if let Some(order) = orders.into_iter().find(|&set| starts(set)) {
@@ -135,6 +130,11 @@ impl Converter {
                 let mut width;
                 let before = self.from.clone();
                 let taken = match self.from.next(bytes) {
+                    Ok((Some(c), length))
+                        if length == bytes.len() && count > 0 && self.from.goes_on(c) =>
+                    {
+                        break;
+                    }
                     Ok((Some(c), length)) => {
                         width = length;
                         if self.mark {
@@ -195,6 +195,9 @@ impl Converter {
             out.write_all(text)?;
             text.clear();
             if count == 0 {
+                if self.from.is_cut() {
+                    return Ok(End::Short);
+                }
                 // The reference does not say where it passed over something if
                 // it replaced something too.
                 self.discarded |= skipped;
@@ -297,8 +300,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if has("list") {
         return diag.finish(
             bu_diag::stdout(|out| {
-                for name in charset::names().chain(charset::aliases()) {
-                    writeln!(out, "{name}//")?;
+                let mut names: Vec<_> = charset::names().chain(charset::aliases()).collect();
+                names.sort_unstable();
+                // Those with a slash in them have one at their end already.
+                for name in names {
+                    let end = if name.ends_with('/') { "" } else { "//" };
+                    writeln!(out, "{name}{end}")?;
                 }
                 Ok(())
             }),

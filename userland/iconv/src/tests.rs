@@ -63,3 +63,21 @@ fn a_replaced_character_does_not_wait_for_more_input() {
     cv.convert(input, &mut Seen(&seen)).unwrap();
     assert_eq!(seen.borrow()[..], *b"caf?\n?");
 }
+
+#[test]
+fn a_mark_in_the_next_read_joins_its_letter() {
+    let mut cv = Converter::new("CP1258", "UTF-8").unwrap();
+    let mut result = Vec::new();
+    let input = [&b"a"[..], b"\xecb", b"a"].map(io::Cursor::new);
+    let [first, second, third] = input;
+    cv.convert(first.chain(second).chain(third), &mut result)
+        .unwrap();
+    assert_eq!(result, "\u{e1}ba".as_bytes());
+}
+
+#[test]
+fn half_a_character_of_utf_7_is_not_lost_in_silence() {
+    let mut cv = Converter::new("UTF-7", "UTF-8").unwrap();
+    let end = cv.convert(&b"+2D0"[..], &mut Vec::new()).unwrap();
+    assert!(matches!(end, End::Short));
+}
