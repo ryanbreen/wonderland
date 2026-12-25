@@ -1,193 +1,270 @@
+//! What resize2fs(8) says and refuses. `check::resize` changes the size of a volume,
+//! or the kernel does where it is mounted.
+use super::check::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
+use super::layout::*;
 use super::*;
+use std::os::fd::AsFd;
 
-fn blocks(arg: &OsStr, size: usize) -> Result<usize> {
-    let bytes = arg.as_bytes();
-    let Some((&last, rest)) = bytes.split_last() else {
-        return Err(bad());
+const USAGE: &str = "Usage: resize2fs [-d debug_flags] [-f] [-F] [-M] [-P] [-p] device [-b|-s|new_size] [-S RAID-stride] [-z undo_file]\n\n";
+
+/// A number as strtoull(3) reads it with base 0, and what follows.
+fn whole(text: &[u8]) -> (usize, &[u8]) {
+    let text = text.trim_ascii_start();
+    let (base, digits) = match text {
+        [b'0', b'x' | b'X', rest @ ..] if rest.first().is_some_and(u8::is_ascii_hexdigit) => {
+            (16, rest)
+        }
+        [b'0', ..] => (8, text),
+        _ => (10, text),
     };
-    let unit = match last {
-        b's' => 512,
-        b'K' | b'k' => 1024,
-        b'M' | b'm' => 1 << 20,
-        b'G' | b'g' => 1 << 30,
-        b'T' | b't' => 1usize << 40,
-        _ => return number(arg),
+    let value = |b: &u8| char::from(*b).to_digit(base);
+    let end = digits.iter().take_while(|b| value(b).is_some()).count();
+    let number = digits[..end].iter().filter_map(value).fold(0, |n, digit| {
+        usize::saturating_add(usize::saturating_mul(n, base as usize), digit as usize)
+    });
+    (number, &digits[end..])
+}
+/// The size that an argument asks for, in blocks.
+fn blocks(arg: &OsStr, size: usize) -> Option<usize> {
+    let (n, unit) = whole(arg.as_bytes());
+    let blocks = match unit {
+        [] => n,
+        [b's'] => n / (size / 512),
+        [b'K' | b'k'] => n / (size / 1024),
+        [unit] => {
+            let log = match unit {
+                b'M' | b'm' => 20,
+                b'G' | b'g' => 30,
+                b'T' | b't' => 40,
+                _ => return None,
+            };
+            n.saturating_mul((1 << log) / size)
+        }
+        _ => return None,
     };
-    number(OsStr::from_bytes(rest))?
-        .checked_mul(unit)
-        .map(|n| n / size)
-        .ok_or_else(bad)
+    (blocks > 0).then_some(blocks)
 }
 
-pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
-    // Keep every existing group's metadata and every allocated block at its
-    // current address. No relocation is safe without updating inode pointers.
-    let g = d.count - 1;
-    let start = d.base(g);
-    let mut desc = d.descriptor(f, g)?;
-    let bm = long(&desc, 0);
-    let im = long(&desc, 4);
-    let table = long(&desc, 8);
-    let desc_blocks = (d.count * 32).div_ceil(d.size);
-    let first = start
-        + if d.backup(g) {
-            1 + desc_blocks + word(&d.sb, 206)
-        } else {
-            0
-        };
-    if bm < first
-        || im < first
-        || table < first
-        || bm == im
-        || (table..table + d.table).contains(&bm)
-        || (table..table + d.table).contains(&im)
-    {
-        return Err(bad());
+/// The text with the name of the volume in its place, whatever bytes it has.
+fn about(before: &str, path: &OsStr, after: &str) -> Vec<u8> {
+    [before.as_bytes(), path.as_bytes(), after.as_bytes()].concat()
+}
+fn refused(text: impl Into<Vec<u8>>) -> Error {
+    reported(text.into(), 1)
+}
+fn unchecked(path: &OsStr) -> Error {
+    refused(about("Please run 'e2fsck -f ", path, "' first.\n\n"))
+}
+
+pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
+    if args.first().is_some_and(|a| a == "--help") {
+        return out.write_all(USAGE.trim_end().as_bytes()).and_then(|()| {
+            writeln!(
+                out,
+                "\nChange the size of an ext2, ext3, or ext4 filesystem, or estimate the smallest (-P)."
+            )
+        });
     }
-    let mut map = d.block(f, bm)?;
-    let used = d.blocks - start;
-    let free = (0..used).filter(|&i| !bit(&map, i)).count();
-    if free != word(&desc, 12)
-        || free > long(&d.sb, 12)
-        || (used..d.size * 8).any(|i| !bit(&map, i))
-    {
-        return Err(bad());
-    }
-    let high = (0..used)
-        .rfind(|&i| bit(&map, i))
-        .map_or(start, |i| start + i + 1);
-    let limit = high.max(bm + 1).max(im + 1).max(table + d.table);
-    // Binary captures with varying file sizes put the 50-block minimum
-    // data area after the group's metadata. Occupied data counts toward it.
-    let metadata_end = first + 2 + d.table;
-    let minimum = limit.max(metadata_end + 50).min(d.blocks);
-    if flag(p, "P") {
-        return writeln!(out, "Estimated minimum size of the filesystem: {minimum}");
-    }
-    if word(&d.sb, 58) != 1 || long(&d.sb, 92) & 4 != 0 {
-        return Err(Error::other("check the offline filesystem first"));
-    }
-    let held = bu_probe::size(f)? as usize / d.size;
-    let device = !f.metadata()?.is_file();
-    let target = if flag(p, "M") {
-        minimum
-    } else if let Some(arg) = p.operands.get(1) {
-        blocks(arg, d.size)?
-    } else {
-        held
+    writeln!(io::stderr(), "resize2fs {VERSION}")?;
+    let short = |keys: &'static str, arg: Arg| {
+        keys.char_indices()
+            .map(move |(i, c)| Spec::new(&keys[i..i + 1], Some(c), arg))
     };
-    if device && target > held {
-        let k = d.size / 1024;
-        return Err(Error::other(format!(
-            "The containing partition (or device) is only {held} ({k}k) blocks.\nYou requested a new size of {target} blocks.\n"
+    let specs: Vec<_> = short("fFpMPbsh", Arg::Flag)
+        .chain(short("dSz", Arg::Required))
+        .collect();
+    let p = bu_opt::getopt_native(&specs, args)
+        .map_err(|e| refused(format!("resize2fs: {}\n{USAGE}", spelled(e.as_bytes()))))?;
+    let path = match p.operands.as_slice() {
+        [path] | [path, _] if !flag(&p, "h") => *path,
+        _ => return Err(refused(USAGE)),
+    };
+    if let Some(o) = p.options.iter().find(|o| "bsd".contains(o.name)) {
+        return Err(Error::other(format!("option -{} is not supported", o.name)));
+    }
+    let looks = flag(&p, "P");
+    let mounted = bu_probe::mount_point(Path::new(path));
+    let opened = match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => Err(io::ErrorKind::IsADirectory.into()),
+        _ if looks || mounted.is_some() => File::open(path),
+        _ => bu_probe::image(Path::new(path), true),
+    };
+    let mut f = opened.map_err(|e| {
+        let why = bu_diag::file_error(&e);
+        refused(about(&format!("open: {why} while opening "), path, "\n"))
+    })?;
+    if flag(&p, "F") {
+        let flushed = bu_sys::disk::Block::Flush.apply(f.as_fd());
+        flushed.map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            refused(about(
+                &format!("resize2fs: {why} while trying to flush "),
+                path,
+                "\n",
+            ))
+        })?;
+    }
+    let disk = match Disk::open(&mut f, How::default()).and_then(|d| d.writable().map(|()| d)) {
+        Ok(disk) => disk,
+        Err(e) => return Err(open_failure("resize2fs", (path, None), e, out)),
+    };
+    let sb = &disk.sb;
+    let checked = word(sb, 58) & 3 == 1
+        && long(sb, 64) >= long(sb, 44)
+        && disk.incompat() & NEEDS_RECOVERY == 0;
+    if mounted.is_none() {
+        // The journal can hold anything, so that not even -f passes over it.
+        let must = disk.incompat() & NEEDS_RECOVERY != 0 && !looks;
+        if !checked && (must || !flag(&p, "f")) {
+            return Err(unchecked(path));
+        }
+    }
+    let least = estimate(&disk);
+    if looks {
+        return writeln!(out, "Estimated minimum size of the filesystem: {least}");
+    }
+    let size = disk.size;
+    let held = bu_probe::size(&f)? as usize / 4096 * 4096 / size;
+    let mut asked = match p.operands.get(1) {
+        _ if flag(&p, "M") => least,
+        Some(arg) => blocks(arg, size)
+            .ok_or_else(|| refused(about("resize2fs: Invalid new size: ", arg, "\n\n")))?,
+        None => held,
+    };
+    let no = |text: String| Err(refused(format!("resize2fs: {text}\n\n")));
+    if asked > 1 << 32 && disk.incompat() & WIDE == 0 {
+        return no("New size too large to be expressed in 32 bits".into());
+    }
+    asked = match usable(&disk, asked) {
+        Err(e) if Fault::of(&e) == Some(TOO_MANY) => return no(TOO_MANY.to_string()),
+        Err(_) | Ok(0) => 0,
+        Ok(blocks) => blocks,
+    };
+    if asked < least && !flag(&p, "f") || asked <= disk.first {
+        return no(format!("New size smaller than minimum ({least})"));
+    }
+    let k = size / 1024;
+    let device = !f.metadata()?.is_file();
+    // What follows the first number does not count, as in the original.
+    let stride = value(&p, "S").map(|arg| {
+        let digits = arg.as_bytes().trim_ascii_start();
+        let end = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+        let digits = digits[..end].iter().map(|b| usize::from(b - b'0'));
+        digits.fold(0, |n, digit| (n * 10 + digit) & 0xffff)
+    });
+    let time = now()?;
+    let free = mounted.is_none();
+    let already = |f: &mut File| {
+        let blocks = disk.blocks;
+        let text =
+            format!("The filesystem is already {blocks} ({k}k) blocks long.  Nothing to do!");
+        writeln!(io::stderr(), "{text}\n")?;
+        if !free {
+            return Ok(());
+        }
+        let mut sb = disk.sb.clone();
+        put32(&mut sb, 48, time);
+        if let Some(stride) = stride {
+            put(&mut sb, 0x164, stride);
+        }
+        if disk.has_sums() {
+            let sum = superblock_sum(&sb);
+            put32(&mut sb, 1020, sum);
+        }
+        write(f, 1024, &sb)?;
+        f.sync_all()
+    };
+    if asked == disk.blocks {
+        return already(&mut f);
+    }
+    if asked > held && (device || mounted.is_some()) {
+        return Err(refused(format!(
+            "The containing partition (or device) is only {held} ({k}k) blocks.\nYou requested a new size of {asked} blocks.\n\n"
         )));
     }
-    if target < minimum && !flag(p, "f") {
-        return Err(Error::other(format!(
-            "New size smaller than minimum ({minimum})\n"
-        )));
+    let done = |blocks: usize| {
+        let after = format!(" is now {blocks} ({k}k) blocks long.\n\n");
+        about("The filesystem on ", path, &after)
+    };
+    if let Some(at) = mounted {
+        grow_mounted(&disk, asked, (path, &at), out)?;
+        return out.write_all(&done(asked));
     }
-    if target < limit
-        || target > start + d.per
-        || target > u32::MAX as usize
-        || target > usize::MAX / d.size
-    {
-        return Err(Error::other(
-            "resize requires moving allocated blocks or changing the group count",
-        ));
+    let trusted = checked && long(&disk.sb, 232) == 0 && disk.restrict() & ORPHANS == 0;
+    let size_to = |f: &mut File, blocks: usize, shown: usize, out: &mut dyn Write| {
+        let after = format!(" to {shown} ({k}k) blocks.\n");
+        let title = about("Resizing the filesystem on ", path, &after);
+        let mut save = |f: &mut File, size, changes: &undo::Changes, after: &[u8]| {
+            value(&p, "z").map_or(Ok(()), |log| undo::save(log, f, size, changes, after))
+        };
+        let order = Order {
+            blocks,
+            trusted,
+            stride,
+            time,
+            bars: flag(&p, "p"),
+            title: if shown > 0 { &title } else { b"" },
+            log: flag(&p, "z").then_some(&mut save),
+        };
+        resize(f, order, out)
+    };
+    let full = |e: &Error| Fault::of(e) == Some(NO_ROOM);
+    let mut result = size_to(&mut f, asked, asked, out);
+    let mut step = ((disk.blocks.saturating_sub(asked)) / 64).max(50);
+    while flag(&p, "M") && result.as_ref().is_err_and(full) && asked + step < disk.blocks {
+        // The estimate does not know where everything lies.
+        asked = usable(&disk, asked + step)?;
+        step *= 2;
+        result = size_to(&mut f, asked, asked, out);
     }
-    if flag(p, "F") {
-        f.sync_all()?
-    }
-    let k = d.size / 1024;
-    let same = target == d.blocks;
-    if same {
-        writeln!(
-            io::stderr(),
-            "The filesystem is already {target} ({k}k) blocks long.  Nothing to do!\n"
-        )?;
-    } else {
-        write!(out, "Resizing the filesystem on ")?;
-        out.write_all(p.operands[0].as_bytes())?;
-        writeln!(out, " to {target} ({k}k) blocks.")?;
-    }
-    let mut changes = undo::Changes::new();
-    let old = d.blocks;
-    let new_free = long(&d.sb, 12) + target - old;
-    let reserved = long(&d.sb, 8).min(old) * target / old;
-    put32(&mut d.sb, 4, target);
-    put32(&mut d.sb, 8, reserved);
-    put32(&mut d.sb, 12, new_free);
-    put32(&mut d.sb, 48, now()?);
-    if let Some(arg) = value(p, "S") {
-        let stride = number(arg)?;
-        if stride > 65535 {
-            return Err(bad());
-        }
-        put(&mut d.sb, 356, stride)
-    }
-    if !same {
-        for i in (old.min(target) - start)..(old.max(target) - start) {
-            if target < old {
-                mark(&mut map, i)
-            } else {
-                map[i / 8] &= !(1 << (i % 8))
-            }
-        }
-        put(&mut desc, 12, free + target - old);
-        changes.insert(bm, map);
-    }
-    for group in 0..d.count {
-        if !d.backup(group) {
-            continue;
-        }
-        let base = d.base(group);
-        let mut sb = d.block(f, base)?;
-        let at = if group == 0 { 1024 % d.size } else { 0 };
-        let slice = &mut sb[at..at + 1024];
-        if word(slice, 56) != 0xef53 || long(slice, 4) != old || slice[104..120] != d.sb[104..120] {
-            return Err(bad());
-        }
-        for r in [4..16, 48..52, 356..358] {
-            slice[r.clone()].copy_from_slice(&d.sb[r])
-        }
-        changes.insert(base, sb);
-        if !same {
-            let block = base + 1 + g * 32 / d.size;
-            let mut descriptors = d.block(f, block)?;
-            let pos = g * 32 % d.size;
-            if descriptors[pos..pos + 12] != desc[..12] {
-                return Err(bad());
-            }
-            descriptors[pos..pos + 32].copy_from_slice(&desc);
-            changes.insert(block, descriptors);
+    if let Some(first) = unmoved(&disk).filter(|&first| first < asked && !flag(&p, "z")) {
+        if result.as_ref().is_err_and(full) {
+            // A full volume gets room for what must move first.
+            result =
+                size_to(&mut f, first, asked, out).and_then(|()| size_to(&mut f, asked, 0, out));
         }
     }
-    if let Some(path) = value(p, "z") {
-        if target < old {
-            return Err(Error::other("cannot log a truncated image"));
+    match result {
+        Err(e) if flag(&p, "M") && full(&e) => already(&mut f),
+        Ok(()) => out.write_all(&done(asked)),
+        Err(e) if Fault::of(&e) == Some(DAMAGED) => Err(unchecked(path)),
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
+            Err(refused(format!("resize2fs: {e}\n")))
         }
-        undo::save(path, f, d.size, &changes, &d.sb)?
-    }
-    if !device && target > held {
-        f.set_len((target * d.size) as u64)?
-    }
-    let total = changes.len();
-    for (i, (block, data)) in changes.into_iter().rev().enumerate() {
-        write(f, block * d.size, &data)?;
-        if flag(p, "p") && !same {
-            writeln!(io::stderr(), "Updating metadata: {}/{total}", i + 1)?;
+        Err(e) => {
+            let before = format!("resize2fs: {} while trying to resize ", reason(&e));
+            Err(refused(about(&before, path, "\n")))
         }
     }
-    f.sync_all()?;
-    if !device && target < old {
-        f.set_len((target * d.size) as u64)?;
-        f.sync_all()?
+}
+/// Have the kernel give more blocks to a volume that it has mounted.
+fn grow_mounted(
+    disk: &Disk,
+    blocks: usize,
+    (path, at): (&OsStr, &OsStr),
+    out: &mut impl Write,
+) -> Result<()> {
+    let place = [
+        b" is mounted on ",
+        at.as_bytes(),
+        b"; on-line resizing required\n",
+    ]
+    .concat();
+    let place = [b"Filesystem at ", path.as_bytes(), &place].concat();
+    if blocks < disk.blocks {
+        out.write_all(&place)?;
+        return Err(refused("resize2fs: On-line shrinking not supported\n"));
     }
-    if !same {
-        write!(out, "The filesystem on ")?;
-        out.write_all(p.operands[0].as_bytes())?;
-        writeln!(out, " is now {target} ({k}k) blocks long.\n")?;
-    }
-    Ok(())
+    out.write_all(&place)?;
+    let table = |count: usize| (count * disk.desc).div_ceil(disk.size);
+    let count = (blocks - disk.first).div_ceil(disk.per);
+    let (old, new) = (table(disk.count), table(count));
+    writeln!(out, "old_desc_blocks = {old}, new_desc_blocks = {new}")?;
+    let grown = File::open(at).and_then(|dir| bu_sys::disk::grow_ext4(dir.as_fd(), blocks as u64));
+    grown.map_err(|e| {
+        let why = bu_diag::file_error(&e);
+        refused(format!(
+            "resize2fs: {why} While checking for on-line resizing support\n"
+        ))
+    })
 }

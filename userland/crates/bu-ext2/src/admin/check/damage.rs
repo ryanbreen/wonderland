@@ -3,7 +3,7 @@
 use super::super::layout::*;
 use super::super::*;
 use super::tests::{asks, image, repair};
-use super::{check, Event, Mode, Request};
+use super::{check, estimate, resize, Event, Mode, Order, Request};
 use crate::Format;
 
 const BLOCK: usize = 1024;
@@ -401,6 +401,49 @@ fn files_that_share_a_block_get_copies_or_stay() {
     // The superblock keeps that errors were left, and when that was seen.
     after[BLOCK..2 * BLOCK].copy_from_slice(&before[BLOCK..2 * BLOCK]);
     assert!(after == before);
+}
+
+#[test]
+fn files_outlive_another_size_of_their_volume() {
+    let mut f = made("size");
+    // The inode of a file in the folder is one of the last.
+    let (n, last) = (FOLDER + 1, 128);
+    let from = inode_at(&mut f, n);
+    let to = inode_at(&mut f, last);
+    let inode = read(&mut f, from, 256).unwrap();
+    write(&mut f, to, &inode).unwrap();
+    write(&mut f, from, &[0; 256]).unwrap();
+    let mut names = vec![(FOLDER, ".".to_string(), 2), (2, "..".into(), 2)];
+    names.push((last, name(n), 1));
+    let others = FILES.filter(|other| other % 2 == 1 && *other != n);
+    names.extend(others.map(|other| (other, name(other), 1)));
+    write(&mut f, place(FOLDER) * BLOCK, &page(&names)).unwrap();
+    repair(&mut f).unwrap();
+    let least = estimate(&Disk::open(&mut f, How::default()).unwrap());
+    // Below where the files are, longer than its room for more groups, and back.
+    for blocks in [least, 1 << 20, 4096] {
+        let order = Order {
+            blocks,
+            trusted: true,
+            stride: None,
+            time: 1_700_000_000,
+            bars: false,
+            title: b"",
+            log: None,
+        };
+        resize(&mut f, order, &mut io::sink()).unwrap();
+        assert!(!repair(&mut f).unwrap().repaired);
+        assert_eq!(f.metadata().unwrap().len() as usize, blocks * BLOCK);
+        let disk = Disk::open(&mut f, How::default()).unwrap();
+        assert_eq!(disk.blocks, blocks);
+        let now = disk.find(&mut f, FOLDER, name(n).as_bytes()).unwrap();
+        assert!(now.is_some_and(|now| now != last));
+        let inode = disk.inode(&mut f, now.unwrap()).unwrap();
+        let at = disk.map(&mut f, n, &inode).unwrap()[0].block;
+        let len = data(n).len();
+        assert_eq!(read(&mut f, at * BLOCK, len).unwrap(), data(n));
+        assert_eq!(whole(&mut f)[1..], FILES.collect::<Vec<_>>()[1..]);
+    }
 }
 
 #[test]

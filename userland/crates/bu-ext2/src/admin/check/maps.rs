@@ -175,6 +175,24 @@ impl Blocks {
             (at < end).then_some(base + at..base + last)
         })
     }
+    /// Take the blocks of a range out.
+    pub fn remove(&mut self, range: Range<usize>) {
+        for run in self.within(range) {
+            for g in (run.start - self.first) / self.per..=(run.end - 1 - self.first) / self.per {
+                let base = self.first + g * self.per;
+                let (a, b) = (run.start.max(base) - base, (run.end - base).min(self.per));
+                match &mut self.groups[g] {
+                    Set::Runs(runs) => {
+                        let low = runs.partition_point(|r| r.1 as usize <= a);
+                        let high = runs.partition_point(|r| (r.0 as usize) < b);
+                        let left = [(runs[low].0, a as u32), (b as u32, runs[high - 1].1)];
+                        runs.splice(low..high, left.into_iter().filter(|r| r.0 < r.1));
+                    }
+                    Set::Bits(bits) => (a..b).for_each(|i| bits[i / 8] &= !(1 << (i % 8))),
+                }
+            }
+        }
+    }
     /// Take a block out.
     pub fn release(&mut self, block: usize) {
         let at = block - self.first;
@@ -335,6 +353,18 @@ fn claimed_blocks_are_told_from_free_ones() {
     blocks.release(1000);
     assert!(!blocks.has(101) && blocks.has(102) && !blocks.has(1000));
     assert_eq!(blocks.within(990..1010), [995..1000, 1001..1005]);
+    blocks.remove(600..1002);
+    assert_eq!(
+        blocks.within(590..1010),
+        [590..591, 592..593, 594..595, 596..597, 598..599, 1002..1005]
+    );
+    blocks.claim(1010, 20, |_| {});
+    blocks.remove(1012..1014);
+    blocks.remove(1004..1011);
+    assert_eq!(
+        blocks.within(1000..2000),
+        [1002..1004, 1011..1012, 1014..1030]
+    );
 }
 #[test]
 fn many_links_are_counted() {

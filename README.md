@@ -272,7 +272,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2, ext3,
   and ext4, but does not look for bad blocks or show progress, and takes a damaged index of a
-  directory away instead of making it again. `resize2fs` and `debugfs` change only ext2.
+  directory away instead of making it again. `debugfs` changes only ext2.
   `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
   AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
   connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.

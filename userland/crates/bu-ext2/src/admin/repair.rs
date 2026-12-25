@@ -16,9 +16,11 @@ pub(super) fn run(
     args: &[OsString],
     out: &mut impl Write,
 ) -> Result<()> {
+    if name == "resize2fs" {
+        return resize::run(args, out);
+    }
     let (usage,flags,values)=match name {
         "debugfs"=>("[-cnw] [-b BYTES] [-R REQUEST | -f SCRIPT] [-z LOG] IMAGE\nInspect inodes and directories, or edit image metadata with -w.","Vwcn","bRfz"),
-        "resize2fs"=>("[-fFpMP] [-S STRIDE] [-z LOG] IMAGE [BLOCKS]\nResize an offline filesystem or estimate its minimum with -P.","fFpMP","Sz"),
         "e2image"=>("[-r [-a] [-cnp]] IMAGE DEST\nSave compact metadata, a sparse raw image (-r), or allocated blocks (-ra).","rafcnp","B"),
         "e2undo"=>("[-fnv] [-o OFFSET] [-z LOG] UNDO IMAGE\nCheck and replay a saved set of blocks. Use -n to check only.","fnv","oz"),
         _=>return Err(bad())
@@ -57,7 +59,7 @@ pub(super) fn run(
         .operands
         .first()
         .ok_or_else(|| Error::other("expected an image"))?;
-    let modify = flag(&p, "w") && !flag(&p, "c") || name == "resize2fs" && !flag(&p, "P");
+    let modify = flag(&p, "w") && !flag(&p, "c");
     let opened = if modify {
         bu_probe::image(Path::new(path), true)
     } else {
@@ -88,7 +90,6 @@ pub(super) fn run(
             0 => Ok(()),
             status => Err(reported(Vec::new(), status)),
         },
-        "resize2fs" if p.operands.len() <= 2 => resize::run(&mut disk, &mut f, &p, out),
         "e2image" if p.operands.len() == 2 => image::run(&disk, &mut f, &p, out),
         _ => Err(Error::other("wrong number of operands")),
     }

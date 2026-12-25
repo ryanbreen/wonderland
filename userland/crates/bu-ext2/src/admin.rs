@@ -126,7 +126,9 @@ fn open_failure(
     text.push(b'\n');
     let mut said = Ok(());
     if name == "dumpe2fs" || name == "resize2fs" {
-        said = writeln!(out, "Couldn't find valid filesystem superblock.");
+        said = io::stderr()
+            .write_all(&std::mem::take(&mut text))
+            .and_then(|()| writeln!(out, "Couldn't find valid filesystem superblock."));
     } else if !magic && name != "debugfs" {
         text.extend_from_slice(b"Couldn't find valid filesystem superblock.\n");
     }

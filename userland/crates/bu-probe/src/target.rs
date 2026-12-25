@@ -1,14 +1,14 @@
 //! Open the image file or block device that a file system or partitioning
 //! command works on, and tell whether it is in use.
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs::{self, File, FileType, Metadata, OpenOptions},
     io::{self, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     },
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// Whether block devices are accepted. Elsewhere the kernel gives no way to
@@ -64,7 +64,11 @@ fn open(
     let accepted = |meta: &Metadata| meta.is_file() || device(meta.file_type());
     let reject = |meta: &Metadata| {
         let disk = meta.file_type().is_block_device() || meta.file_type().is_char_device();
-        let text = if !DEVICES && disk { NO_DEVICES } else { "expected a device or an image file" };
+        let text = if !DEVICES && disk {
+            NO_DEVICES
+        } else {
+            "expected a device or an image file"
+        };
         io::Error::new(io::ErrorKind::InvalidInput, text)
     };
     let before = fs::metadata(path)?;
@@ -208,10 +212,26 @@ fn is_same_device(name: &OsStr, dev: Number) -> bool {
 }
 
 fn mounted(dev: Number) -> bool {
-    bu_mount::mounts().is_ok_and(|rows| {
-        rows.iter()
-            .any(|m| m.device == Some(dev) || is_same_device(&m.source, dev))
-    })
+    mounted_on(dev).is_some()
+}
+fn mounted_on(dev: Number) -> Option<OsString> {
+    let mut rows = bu_mount::mounts().ok()?.into_iter();
+    rows.find(|m| m.device == Some(dev) || is_same_device(&m.source, dev))
+        .map(|m| m.target)
+}
+
+/// Where a device, or the loop device over an image file, is mounted.
+pub fn mount_point(path: &Path) -> Option<OsString> {
+    let meta = fs::metadata(path).ok()?;
+    if is_device(meta.file_type()) {
+        return mounted_on(bu_mount::device(meta.rdev()));
+    }
+    let over = if meta.is_file() {
+        loops_over(&meta)
+    } else {
+        Vec::new()
+    };
+    over.into_iter().find_map(|over| mounted_on(over.whole))
 }
 
 fn swapped(dev: Number) -> bool {
@@ -226,16 +246,24 @@ fn swapped(dev: Number) -> bool {
     })
 }
 
-/// How a loop device over this file is in use, or a partition of one. sysfs
-/// lists every loop device, and its partitions below it. Where sysfs is not
-/// mounted, /dev has the devices, and a claim on one covers its partitions.
-fn behind_loop(file: &Metadata) -> Option<Use> {
+/// A loop device over a file.
+struct Loop {
+    /// What sysfs has of it.
+    dir: PathBuf,
+    /// The device, if it is there.
+    node: Option<PathBuf>,
+    whole: Number,
+}
+/// The loop devices over a file. sysfs lists every one, and /dev has them where
+/// sysfs is not mounted.
+fn loops_over(file: &Metadata) -> Vec<Loop> {
+    let mut found = Vec::new();
     if !DEVICES {
-        return None;
+        return found;
     }
-    let mut busy = None;
     let all = fs::read_dir("/sys/block").or_else(|_| fs::read_dir("/dev"));
-    for name in all.ok()?.flatten().map(|entry| entry.file_name()) {
+    let all = all.into_iter().flatten().flatten();
+    for name in all.map(|entry| entry.file_name()) {
         if !name.as_bytes().starts_with(b"loop") {
             continue;
         }
@@ -260,9 +288,21 @@ fn behind_loop(file: &Metadata) -> Option<Use> {
                     .is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()))
             }),
         };
-        if !same {
-            continue;
+        if same {
+            found.push(Loop {
+                dir,
+                node: known.then_some(node),
+                whole,
+            });
         }
+    }
+    found
+}
+/// How a loop device over this file is in use, or a partition of one, which sysfs
+/// has below it. Where sysfs is not mounted, a claim on the device covers them.
+fn behind_loop(file: &Metadata) -> Option<Use> {
+    let mut busy = None;
+    for Loop { dir, node, whole } in loops_over(file) {
         let parts = fs::read_dir(&dir)
             .into_iter()
             .flatten()
@@ -276,7 +316,7 @@ fn behind_loop(file: &Metadata) -> Option<Use> {
         {
             return Some(Use::Mounted);
         }
-        if known && claimed(&node) {
+        if node.is_some_and(|node| claimed(&node)) {
             busy = Some(Use::Busy);
         }
     }
