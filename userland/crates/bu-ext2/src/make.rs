@@ -13,6 +13,7 @@ pub(crate) use erase::discard;
 mod files;
 mod grow;
 mod lifetime;
+mod quota;
 mod source;
 mod space;
 pub use erase::{erase, Erased};
@@ -48,6 +49,7 @@ pub mod feature {
     pub const GROUP_SUMS: usize = 1 << 4;
     pub const DIR_NLINK: usize = 1 << 5;
     pub const EXTRA_ISIZE: usize = 1 << 6;
+    pub const QUOTA: usize = 1 << 8;
     pub const METADATA_SUMS: usize = 1 << 10;
     pub const PROJECT: usize = 1 << 13;
     pub const VERITY: usize = 1 << 15;
@@ -111,6 +113,8 @@ pub struct Format<'a> {
     pub fast: Option<usize>,
     /// The encoding of names whose case does not count, and its flags.
     pub encoding: (usize, usize),
+    /// Whether the files of quota count users, groups, and projects.
+    pub quotas: [bool; 3],
     /// How many seconds pass between the signs of life of a host that has it mounted,
     /// if not five, and the names of this host and of the disk.
     pub interval: Option<usize>,
@@ -161,6 +165,7 @@ impl Default for Format<'_> {
             orphans: None,
             fast: None,
             encoding: (0, 0),
+            quotas: [true, true, false],
             interval: None,
             host: Vec::new(),
             disk: Vec::new(),
@@ -226,6 +231,8 @@ pub struct Plan<'a> {
     contents: Vec<(usize, Vec<u8>)>,
     copied: files::Copied,
     journal: Vec<usize>,
+    /// The blocks of the quota files, and whether their maps have blocks too.
+    quotas: [(Vec<Option<usize>>, bool); 3],
     /// The block that tells whether another host has it mounted.
     sign: usize,
     /// The last inode that is in use.
@@ -457,6 +464,7 @@ impl<'a> Format<'a> {
             contents: Vec::new(),
             copied: files::Copied::default(),
             journal: Vec::new(),
+            quotas: Default::default(),
             sign: 0,
             last_inode: 0,
             overhead: 0,
@@ -671,6 +679,7 @@ impl Plan<'_> {
         if self.opt.incompat & MMP != 0 {
             self.make_sign()?;
         }
+        self.make_quotas()?;
         if self.opt.compat & ORPHAN_FILE != 0 {
             self.make_orphan_file()?;
         }
@@ -922,14 +931,15 @@ impl Plan<'_> {
         let size = self.opt.size;
         let usual = orphan_blocks(self.opt.blocks);
         let count = self.opt.orphans.unwrap_or(usual);
+        let number = self.orphans();
         let map = self
-            .map(ORPHANS, 0, count)
+            .map(number, 0, count)
             .ok_or_else(|| no_room("the orphan file"))?;
         for &at in &map.blocks {
             let mut block = vec![0; size];
             put32(&mut block, size - 8, 0x0b10_ca04);
             if self.opt.sums() {
-                let state = crc32c(self.seed(ORPHANS), &(at as u64).to_le_bytes());
+                let state = crc32c(self.seed(number), &(at as u64).to_le_bytes());
                 let sum = crc32c(state, &block[..size - 8]);
                 put32(&mut block, size - 4, sum as usize);
             }
@@ -937,7 +947,7 @@ impl Plan<'_> {
         }
         let inode = self.make_inode(0o100600, 1, count * size, &map);
         self.contents.extend(map.index);
-        self.keep_inode(ORPHANS, inode);
+        self.keep_inode(number, inode);
         Ok(())
     }
 
@@ -1240,12 +1250,12 @@ impl Plan<'_> {
         }
         take(Step::Settle)
     }
+    /// The inode of the file of orphans, after that of the projects if there is one.
+    fn orphans(&self) -> usize {
+        ORPHANS + usize::from(self.counts(2))
+    }
     fn first_inodes(&self) -> usize {
-        if self.opt.compat & ORPHAN_FILE != 0 {
-            ORPHANS
-        } else {
-            LOST_FOUND
-        }
+        self.orphans() - usize::from(self.opt.compat & ORPHAN_FILE == 0)
     }
     /// How many of the inodes in use are in a group.
     fn used_inodes(&self, g: usize) -> usize {
@@ -1448,7 +1458,10 @@ impl Plan<'_> {
             }
         }
         if opt.compat & ORPHAN_FILE != 0 {
-            put32(&mut sb, 0x280, ORPHANS);
+            put32(&mut sb, 0x280, self.orphans());
+        }
+        for (at, number) in self.quota_files() {
+            put32(&mut sb, at, number);
         }
         sb
     }

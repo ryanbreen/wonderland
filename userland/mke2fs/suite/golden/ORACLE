@@ -44,3 +44,4 @@ most-inodes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 earlier-offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mke2fs manual: with both lists in one -E; the original forgets every -E but the last, and would write from the start of the disk	e2fsprogs 1.47.2-3+b12
 two-copies	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mke2fs	e2fsprogs 1.47.2-3+b12
 undo	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mke2fs	e2fsprogs 1.47.2-3+b12
+quota	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mke2fs	e2fsprogs 1.47.2-3+b12

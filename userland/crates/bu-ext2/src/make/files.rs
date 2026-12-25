@@ -65,6 +65,7 @@ impl Plan<'_> {
         for inode in inodes {
             self.keep_inode(inode.number, inode.bytes);
         }
+        self.make_quotas()?;
         self.last_inode = next - 1;
         self.written = lifetime::kilobytes(self);
         Ok(())
@@ -91,7 +92,8 @@ impl Plan<'_> {
         if !self.has_extents() {
             places.extend((0..count).map(|i| long(bytes, 40 + i * 4)));
         }
-        let mut map = Grown::new(self.has_extents(), size);
+        let goal = self.near(number);
+        let mut map = Grown::new(self.has_extents(), size, goal);
         let mut blocks = Vec::new();
         for (i, &at) in places.iter().enumerate() {
             map.list(&mut self.space, i, at).ok_or_else(bad)?;
@@ -174,6 +176,27 @@ impl Plan<'_> {
         (block.last, block.used) = (at, need);
         Ok(())
     }
+    /// The start of the groups that keep their tables together with that of an inode.
+    fn near(&self, number: usize) -> usize {
+        let group = (number - 1) / self.ipg;
+        self.base(group - group % self.flex())
+    }
+    /// The first block of a file, after which its attributes go, or else that place.
+    fn after(&self, number: usize, inode: &[u8]) -> usize {
+        let extents = long(inode, 32) & EXTENTS_FLAG != 0;
+        let first = match (extents, word(inode, 42), word(inode, 46)) {
+            (false, _, _) => long(inode, 40),
+            (_, 0, _) => 0,
+            (_, _, 0) => long(inode, 60),
+            _ => long(inode, 56),
+        };
+        if first == 0 {
+            self.near(number)
+        } else {
+            first
+        }
+    }
+
     /// Keep the blocks of a directory that has all its entries, and what its inode says
     /// about them. An inode that is not kept yet is given.
     fn close(&mut self, dir: Directory, inode: Option<&mut Vec<u8>>) {
@@ -242,7 +265,8 @@ impl Plan<'_> {
                     .iter()
                     .position(|kept| kept.number == LOST_FOUND);
                 let mut bytes = self.inodes.swap_remove(kept.ok_or_else(bad)?).bytes;
-                self.describe(&mut bytes, item)?;
+                let goal = self.after(LOST_FOUND, &bytes);
+                self.describe(&mut bytes, item, goal)?;
                 self.keep_inode(LOST_FOUND, bytes);
                 continue;
             }
@@ -296,7 +320,7 @@ impl Plan<'_> {
                     let mut new = Directory {
                         number,
                         blocks: Vec::new(),
-                        map: Grown::new(self.has_extents(), self.opt.size),
+                        map: Grown::new(self.has_extents(), self.opt.size, self.near(number)),
                         folders: 0,
                         first: [0; 67],
                     };
@@ -309,17 +333,19 @@ impl Plan<'_> {
                         return Err(too_large(item, "too many folders in one"));
                     }
                     self.put(items, &mut new, (&mut *next, &mut *inodes), links)?;
-                    self.describe(&mut bytes, item)?;
+                    self.describe(&mut bytes, item, new.blocks[0].at)?;
                     self.close(new, Some(&mut bytes));
                 }
                 What::File(len) => {
                     self.enter(dir, &item.name, number, kind)?;
                     self.set_map(&mut bytes, &[]);
                     self.place(&mut bytes, number, item, *len)?;
-                    self.describe(&mut bytes, item)?;
+                    let goal = self.after(number, &bytes);
+                    self.describe(&mut bytes, item, goal)?;
                 }
                 What::Link(target) => {
                     self.enter(dir, &item.name, number, kind)?;
+                    let mut goal = self.near(number);
                     if target.len() < SHORT {
                         bytes[40..40 + target.len()].copy_from_slice(target);
                     } else {
@@ -332,9 +358,10 @@ impl Plan<'_> {
                         block.resize(self.opt.size, 0);
                         self.contents.push((at, block));
                         self.set_map(&mut bytes, &[at]);
+                        goal = at;
                     }
                     put32(&mut bytes, 4, target.len());
-                    self.describe(&mut bytes, item)?;
+                    self.describe(&mut bytes, item, goal)?;
                 }
                 What::Node(_, (major, minor)) => {
                     let (major, minor) = (*major as usize, *minor as usize);
@@ -345,7 +372,9 @@ impl Plan<'_> {
                         put32(&mut bytes, 44, new);
                     }
                     self.enter(dir, &item.name, number, kind)?;
-                    self.describe(&mut bytes, item)?;
+                    // The original takes the number of a device for a block.
+                    let goal = self.after(number, &bytes);
+                    self.describe(&mut bytes, item, goal)?;
                 }
             }
             inodes[place].bytes = bytes;
@@ -393,7 +422,13 @@ impl Plan<'_> {
         if len >> 31 > 0 && self.opt.restrict & LARGE_FILE == 0 {
             self.opt.restrict |= LARGE_FILE;
         }
-        let mut map = Grown::new(self.has_extents(), size);
+        // With extents, a file takes the first blocks that are free.
+        let goal = if self.has_extents() {
+            0
+        } else {
+            self.near(number)
+        };
+        let mut map = Grown::new(self.has_extents(), size, goal);
         let path = self.copied.paths.len();
         self.copied.paths.push((item.path.clone(), len));
         for run in runs {
@@ -426,7 +461,7 @@ impl Plan<'_> {
 
     /// Give an inode the owner, the permissions, the times, and the attributes that the
     /// file has in the source.
-    fn describe(&mut self, inode: &mut [u8], item: &Item) -> Result<()> {
+    fn describe(&mut self, inode: &mut [u8], item: &Item, goal: usize) -> Result<()> {
         let mode = word(inode, 0) & !0o7777 | item.permissions;
         put(inode, 0, mode);
         for (value, low, high) in [(item.owner.0, 2, 120), (item.owner.1, 24, 122)] {
@@ -448,11 +483,11 @@ impl Plan<'_> {
                 put32(inode, high, epoch as usize);
             }
         }
-        self.attach(inode, item)
+        self.attach(inode, item, goal)
     }
 
     /// Keep attributes: in the inode as long as there is room, and in a block after that.
-    fn attach(&mut self, inode: &mut [u8], item: &Item) -> Result<()> {
+    fn attach(&mut self, inode: &mut [u8], item: &Item, goal: usize) -> Result<()> {
         // Behind the fields that the inode has, and a word that says what follows.
         const START: usize = 128 + 32 + 4;
         let (mut at, mut end) = (START, inode.len());
@@ -500,7 +535,7 @@ impl Plan<'_> {
             block[end..end + value.len()].copy_from_slice(value);
             at += entry;
         }
-        let place = self.space.take_run(0, 1);
+        let place = self.space.take_run(goal, 1);
         let place = place.ok_or_else(|| no_room("the files"))?.start;
         if self.opt.sums() {
             let state = crc32c(self.opt.state(), &(place as u64).to_le_bytes());

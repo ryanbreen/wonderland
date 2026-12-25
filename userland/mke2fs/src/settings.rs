@@ -32,6 +32,7 @@ fn edit(words: &mut [usize; 3], list: &str) -> Result<()> {
             | features::DIR_NLINK
             | features::EXTRA_ISIZE
             | features::METADATA_SUMS
+            | features::QUOTA
             | features::PROJECT
             | features::VERITY,
     ];
@@ -521,7 +522,7 @@ impl<'a> Settings<'a> {
             None => there.saturating_sub(start) / size,
         };
         let creator = self.system()?;
-        let [compat, mut incompat, restrict] = self.features(creator == 1, quiet, out)?;
+        let [compat, mut incompat, mut restrict] = self.features(creator == 1, quiet, out)?;
         self.more = extended::parse(&lists, blocks, size)?;
         if asked.is_none() && self.more.offset.is_some() {
             if start >= there {
@@ -559,6 +560,11 @@ impl<'a> Settings<'a> {
                 )))
             }
         };
+        let mut quotas = self.more.quotas.unwrap_or([true, true, false]);
+        if quotas[2] {
+            restrict |= features::PROJECT;
+        }
+        quotas[2] = restrict & features::PROJECT != 0;
         if inode == 128 && restrict & features::PROJECT != 0 {
             let text = "128 byte inodes are too small for project quota";
             return Err(Error::other(text));
@@ -701,6 +707,7 @@ impl<'a> Settings<'a> {
             fast,
             // The one that there is, by its number.
             encoding: (usize::from(folds), usize::from(more.strict == Some(true))),
+            quotas,
             interval: more.interval,
             host: bu_sys::system_fields()?[1].as_bytes().to_vec(),
             disk: self.path.as_bytes().to_vec(),

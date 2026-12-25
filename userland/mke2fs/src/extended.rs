@@ -20,6 +20,8 @@ pub struct Extended {
     pub encoding: bool,
     pub strict: Option<bool>,
     pub orphans: Option<usize>,
+    /// What the files of quota count.
+    pub quotas: Option<[bool; 3]>,
     pub owner: Option<(u32, u32)>,
     pub permissions: Option<usize>,
     pub seed: Option<Uuid>,
@@ -35,6 +37,7 @@ pub fn is_plain(lists: &[&str]) -> bool {
     words.any(|word| word == "no_copy_xattrs")
 }
 
+const QUOTAS: [&str; 3] = ["usrquota", "grpquota", "prjquota"];
 const KNOWN: &str = "
 Extended options are separated by commas, and may take an argument which
 \tis set off by an equals ('=') sign.
@@ -59,6 +62,7 @@ Valid extended options are:
 \tnodiscard
 \tencoding=<encoding>
 \tencoding_flags=<flags>
+\tquotatype=<quota type(s) to be enabled>
 \tassume_storage_prezeroed=<0 to disable, 1 to enable>
 ";
 
@@ -170,9 +174,19 @@ pub fn parse(lists: &[&str], blocks: usize, size: usize) -> Result<Extended> {
             },
             // What this asks for is how it is without it.
             "revision" if text == "1" => {}
-            "revision" | "quotatype" => {
-                let text = format!("the extended option {name} is not supported");
+            "revision" => {
+                let text = format!("the extended option {word} is not supported");
                 return Err(Error::other(text));
+            }
+            "quotatype" if value.is_some() => {
+                let mut quotas = [false; 3];
+                for kind in text.split(':').filter(|kind| !kind.is_empty()) {
+                    match QUOTAS.iter().position(|known| *known == kind) {
+                        Some(kind) => quotas[kind] = true,
+                        None => fault(format!("Failed to parse quota type at {kind}")),
+                    }
+                }
+                e.quotas = Some(quotas);
             }
             _ => unknown.push(word),
         }

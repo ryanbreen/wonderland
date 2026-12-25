@@ -4,3 +4,4 @@ conf-type	golden	x86_64
 conf-device	golden	x86_64
 earlier-offset	golden	x86_64
 two-copies	golden	x86_64
+quota	golden	x86_64

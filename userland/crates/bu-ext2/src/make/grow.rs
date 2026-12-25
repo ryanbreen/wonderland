@@ -139,11 +139,13 @@ enum Kind {
 pub(super) struct Grown {
     kind: Kind,
     size: usize,
+    /// Where the search for a free block begins.
+    goal: usize,
     /// How many blocks the file has, without those of the map.
     blocks: usize,
 }
 impl Grown {
-    pub fn new(extents: bool, size: usize) -> Self {
+    pub fn new(extents: bool, size: usize, goal: usize) -> Self {
         let kind = if extents {
             let root = Node {
                 at: 0,
@@ -167,6 +169,7 @@ impl Grown {
         Self {
             kind,
             size,
+            goal,
             blocks: 0,
         }
     }
@@ -185,7 +188,7 @@ impl Grown {
         match &mut self.kind {
             Kind::Extents(extents) => extents.push(space, logical, at),
             Kind::Numbers(numbers) => numbers
-                .list(space, self.size, logical, Some(at))
+                .list((space, self.goal), self.size, logical, Some(at))
                 .map(|_| ()),
         }
     }
@@ -194,11 +197,11 @@ impl Grown {
         self.blocks += 1;
         match &mut self.kind {
             Kind::Extents(extents) => {
-                let at = space.take_run(0, 1)?.start;
+                let at = space.take_run(self.goal, 1)?.start;
                 extents.push(space, logical, at)?;
                 Some(at)
             }
-            Kind::Numbers(numbers) => numbers.list(space, self.size, logical, None),
+            Kind::Numbers(numbers) => numbers.list((space, self.goal), self.size, logical, None),
         }
     }
     /// The blocks that the file and its map take.
@@ -237,12 +240,12 @@ impl Numbers {
     /// blocks of numbers that this needs come before it.
     fn list(
         &mut self,
-        space: &mut Space,
+        (space, goal): (&mut Space, usize),
         size: usize,
         logical: usize,
         at: Option<usize>,
     ) -> Option<usize> {
-        let mut new = || space.take_run(0, 1).map(|run| run.start);
+        let mut new = || space.take_run(goal, 1).map(|run| run.start);
         let each = size / 4;
         if logical < 12 {
             let at = at.or_else(new)?;

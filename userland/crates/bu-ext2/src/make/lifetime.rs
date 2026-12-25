@@ -59,9 +59,13 @@ pub(super) fn kilobytes(plan: &Plan<'_>) -> usize {
         }
         cache.change(place(JOURNAL_INODE));
     }
+    for (_, number) in plan.quota_files() {
+        cache.pass(CACHE, None);
+        cache.change(place(number));
+    }
     if opt.compat & ORPHAN_FILE != 0 {
-        cache.pass(CACHE, plan.has_extents().then(|| place(ORPHANS)));
-        cache.change(place(ORPHANS));
+        cache.pass(CACHE, plan.has_extents().then(|| place(plan.orphans())));
+        cache.change(place(plan.orphans()));
     }
     let mut blocks = cache.count + cache.waiting.len() + plan.contents.len();
     let copied = plan.copied.parts.iter().map(|part| part.len);

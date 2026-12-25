@@ -155,6 +155,9 @@ Set the size of the orphan file, in blocks, or in bytes with a unit
 .B packed_meta_blocks[=0|1]
 Put the bitmaps and the inode tables of all groups at the start (default 0). This needs flex_bg
 .TP
+.B quotatype=TYPES
+With quota, what is counted: usrquota, grpquota, and prjquota, separated by colons (default usrquota:grpquota, and prjquota with project). prjquota adds project
+.TP
 .B resize=BLOCKS
 Leave room for the group descriptors of a file system that grows to this size (default 1024 times the size). This adds resize_inode, and is refused with meta_bg, which needs no such room
 .TP
@@ -173,11 +176,11 @@ Mark the file system as one for tests of the kernel
 64bit, casefold, dir_index, dir_nlink, ea_inode, encrypt, ext_attr, extent,
 extra_isize, fast_commit, filetype, flex_bg, has_journal, huge_file, large_dir,
 large_file, meta_bg, metadata_csum, metadata_csum_seed, mmp, orphan_file,
-project, resize_inode, sparse_super, sparse_super2, stable_inodes, uninit_bg,
+project, quota, resize_inode, sparse_super, sparse_super2, stable_inodes, uninit_bg,
 and verity.
 .PP
 The e2fsck here refuses a file system with casefold, ea_inode, encrypt, mmp,
-project, stable_inodes, or verity, because it cannot check what they add. The
+project, quota, stable_inodes, or verity, because it cannot check what they add. The
 kernel and Debian's e2fsck take them.
 .SH ENVIRONMENT
 .TP
@@ -211,9 +214,9 @@ every block
 .IP \(bu 2
 an archive for \-d, which takes a folder
 .IP \(bu 2
-the features bigalloc, inline_data, journal_dev, and quota
+the features bigalloc, inline_data, and journal_dev
 .IP \(bu 2
-the extended options quotatype and revision=0
+the extended option revision=0
 .IP \(bu 2
 the journal options device and location
 .IP \(bu 2
@@ -231,6 +234,7 @@ list counts.
 .PP
 \-d copies the attributes whose names start with user, trusted, security, or
 system. Those of another system, such as macOS, stay behind. An image that is
-itself in DIR is refused.
+itself in DIR is refused. With quota, the files of \-d count from the start,
+where the reference leaves that to e2fsck.
 .SH SEE ALSO
 mke2fs(1), e2fsck(1), dumpe2fs(8), tune2fs(8)
