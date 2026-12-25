@@ -16,7 +16,7 @@ use super::{
     pop3,
     quic::Tended,
     reason,
-    report::Report,
+    report::{unfolded, Report},
     request::{self, Ask},
     route, rtsp,
     sample::{Case, Depth, Sample},
@@ -27,14 +27,16 @@ use super::{
     tls::{self, Sessions},
     trace, ws, Error, Payload, Result, BAD,
 };
-use crate::connect::{failure, Again, Found, Line, Load, Place, Pool, Speech, OLDER, VERSIONS};
+use crate::connect::{
+    failure, Again, Found, Line, Load, Place, Pool, Speech, HALT, OLDER, VERSIONS,
+};
 use crate::mux::Trunks;
 use bu_http::{
     auth::Login,
     cookies::{Dialect, Jar},
     date, h2,
     url::{Scheme, Url},
-    Paced, Response, Undecoded,
+    Malformed, Paced, Response, Undecoded,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -92,6 +94,17 @@ pub(crate) fn transport(e: io::Error) -> Error {
     }
     if let Some(broken) = body::short(&e).or_else(|| super::shown::broken(&e)) {
         return broken;
+    }
+    if bu_http::Cut::is(&e) {
+        return (18, "transfer closed with outstanding read data remaining");
+    }
+    if let Some(broken) = Malformed::of(&e) {
+        return match broken {
+            Malformed::Start => (1, "Unsupported HTTP/1 subversion in response"),
+            Malformed::Colon => (8, "Header without colon"),
+            Malformed::Null => (8, "Nul byte in header"),
+            Malformed::Length => (8, "Invalid Content-Length: value"),
+        };
     }
     if let Some(coded) = undecoded(&e) {
         let status = match coded {
@@ -154,8 +167,6 @@ pub(crate) struct Shared {
     pub(crate) sessions: Arc<Sessions>,
     /// The connections of HTTP/2 and HTTP/3.
     pub(crate) trunks: Arc<Trunks>,
-    /// A transfer failed, and --fail-early ends the others.
-    pub(crate) stop: AtomicBool,
     /// An upload cannot be read, which ends the command.
     pub(crate) over: AtomicBool,
     /// Whether a transfer began, and whether one was left out.
@@ -205,7 +216,7 @@ impl Shared {
             let text = read(name).ok();
             let text = text.as_ref().and_then(|(text, _)| text.whole().ok());
             let text = text.unwrap_or_default();
-            let ends = |line: &&[u8]| line.split(|b| *b == b'\t').nth(4) == Some(b"0");
+            let ends = |line: &&[u8]| Jar::ends(line);
             let lines = text.split_inclusive(|b| *b == b'\n');
             let kept = lines.filter(|line| if ends(line) { session } else { lasting });
             let kept: Vec<_> = kept.collect();
@@ -229,9 +240,16 @@ impl Shared {
             held(&self.services).load(&text);
         }
     }
-    /// Write the files of -c, --hsts, and --alt-svc. The transfers are done, so a failure
-    /// is only a warning.
+    /// Write the files of -c, --hsts, and --alt-svc after each transfer, as one that takes long
+    /// or never ends can follow. A failure is only a warning, and one is enough.
     pub(crate) fn save(&self, opts: &Options) {
+        let unsaved = |what: &str, name: &[u8], done: io::Result<()>| {
+            if let Err(error) = done {
+                if held(&self.loaded).insert(("unsaved", name.to_vec())) {
+                    unsaved(what, name, &error);
+                }
+            }
+        };
         if let (Some(name), Some(jar)) = (opts.get("cookie-jar"), &*held(&self.jar)) {
             let mut text = b"# Netscape HTTP Cookie File\n\
                   # https://curl.se/docs/http-cookies.html\n\
@@ -252,16 +270,16 @@ impl Shared {
             }
         }
         if let Some(name) = opts.get("alt-svc").filter(|name| !name.is_empty()) {
-            let text = held(&self.services).text(now());
-            unsaved("", name, store::replace(name, text.as_ref()));
+            // As above, no one else can write a newer text before this one is in the file.
+            let services = held(&self.services);
+            let done = store::replace(name, services.text(now()).as_ref());
+            unsaved("", name, done);
         }
     }
 }
-fn unsaved(what: &str, name: &[u8], done: io::Result<()>) {
-    if let Err(error) = done {
-        let (name, why) = (String::from_utf8_lossy(name), reason(&error));
-        console::warn(&format!("failed to save {what}{name}: {why}"));
-    }
+fn unsaved(what: &str, name: &[u8], error: &io::Error) {
+    let (name, why) = (String::from_utf8_lossy(name), reason(error));
+    console::warn(&format!("failed to save {what}{name}: {why}"));
 }
 
 /// The bytes of a file, or of standard input for "-" and ".", and whether their
@@ -299,7 +317,7 @@ pub(crate) fn metered(job: &Job) -> bool {
 pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&Board>) -> u8 {
     let opts = &job.plan.opts;
     trace::transfer(job.id);
-    if shared.stop.load(Relaxed) {
+    if HALT.is.load(Relaxed) {
         console::complain(STOPPED);
         return STOPPED.0;
     }
@@ -402,7 +420,10 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         let mut result = this.run();
         info.total = info.start.elapsed();
         if let Err(error) = &mut result {
-            *error = timed(*error, &info);
+            *error = match HALT.is.load(Relaxed) {
+                true => STOPPED,
+                false => timed(*error, &info),
+            };
             // The reference tells no reason for these.
             let mute = [
                 "",
@@ -449,7 +470,8 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         if bar {
             console::say(b"\n");
         }
-        let why = Some(()).filter(|()| left > 0);
+        // Another try would only meet the same end.
+        let why = Some(()).filter(|()| left > 0 && info.failure != Some(STOPPED));
         let spent = || body.is_some_and(|body| body.bytes.flow().is_some_and(Flow::spent));
         if why.is_some() && transient(opts, &info).is_some() && spent() {
             // The original sends an empty body then, which can replace the file at the server.
@@ -479,7 +501,11 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
                 console::warn(&format!(
                     "Problem {why}. Will retry in {seconds} second{plural}. {left} {word} left."
                 ));
-                std::thread::sleep(wait);
+                if !HALT.pause(wait) {
+                    console::complain(STOPPED);
+                    info.failure = Some(STOPPED);
+                    break;
+                }
                 // Each pause is twice the last, up to ten minutes.
                 pause = (pause * 2).min(600);
                 left -= 1;
@@ -672,7 +698,7 @@ fn remote(opts: &Options, text: &[u8]) -> Vec<u8> {
         _ => parts.path,
     };
     let part = clean.rsplit(|b| *b == b'/').find(|part| !part.is_empty());
-    match part {
+    match part.filter(|part| !matches!(*part, b"." | b"..")) {
         Some(part) => {
             // An escape stays as the user wrote it.
             let typed = split(split(text, b'#').0, b'?').0;
@@ -1048,7 +1074,8 @@ impl Try<'_, '_> {
         // The login for the server of this request.
         let mut known = login.clone();
         let asked = |known: &Option<Login>| known.clone().filter(|_| !signs);
-        let mut door = Door::server(opts, &origin, asked(&known), trusted);
+        let end = self.deadline;
+        let mut door = Door::server(opts, &origin, asked(&known), trusted).until(end);
         // The login of a proxy that has to ask.
         let mut gate: Option<Door> = None;
         let mut speech = match web {
@@ -1088,7 +1115,7 @@ impl Try<'_, '_> {
         };
         let mut waiting = Vec::new();
         loop {
-            if self.shared.stop.load(Relaxed) {
+            if HALT.is.load(Relaxed) {
                 return Err(STOPPED);
             }
             self.info.url = Some(url.clone());
@@ -1134,7 +1161,7 @@ impl Try<'_, '_> {
                 let ntlm = Ways::proxy(opts).has(Way::Ntlm);
                 self.pool.take(&place, whose.as_ref(), ntlm)
             };
-            gate = gate.or_else(|| place.path.reader()?.door(opts));
+            gate = gate.or_else(|| Some(place.path.reader()?.door(opts)?.until(end)));
             let binds = door.binds(&url) || gate.as_ref().is_some_and(|gate| gate.binds(&url));
             // Others can have such a connection for the same place.
             let (kept, maker) = match kept {
@@ -1169,16 +1196,23 @@ impl Try<'_, '_> {
                     ));
                     line
                 }
-                None => Line::open(
-                    opts,
-                    self.shared,
-                    &url,
-                    place,
-                    spoken,
-                    self.deadline,
-                    &mut early,
-                    self.info,
-                )?,
+                None => {
+                    let opened = Line::open(
+                        opts,
+                        self.shared,
+                        &url,
+                        place,
+                        spoken,
+                        self.deadline,
+                        &mut early,
+                        self.info,
+                    );
+                    if opened.is_err() && !opts.has("suppress-connect-headers") {
+                        // What a proxy said tells the reason.
+                        self.early(&early, include)?;
+                    }
+                    opened?
+                }
             };
             drop(maker);
             self.info.reached = true;
@@ -1247,7 +1281,7 @@ impl Try<'_, '_> {
                 None if signs => Pass::default(),
                 None => door.pass(&mut line.login, &url, what)?,
             };
-            if door.binds(&url) {
+            if door.binds(&url) || door.signs(&url) {
                 line.owner = door.owner(&url);
             }
             let ask = Ask {
@@ -1323,9 +1357,9 @@ impl Try<'_, '_> {
                     continue;
                 }
                 Err((_, error)) => {
-                    let end = headers.windows(4).rposition(|w| w == b"\r\n\r\n");
-                    if let Some(end) = end {
-                        self.interim(&headers[..end + 4], &early, include)?;
+                    let end = connect::behind(&headers);
+                    if end > 0 {
+                        self.interim(&headers[..end], &early, include)?;
                     }
                     return Err(error);
                 }
@@ -1353,7 +1387,7 @@ impl Try<'_, '_> {
                 written.and_then(|()| file.flush()).map_err(|_| FULL)?;
             }
             let follows = web && (opts.has("location") || opts.has("location-trusted"));
-            let moved = matches!(status, 301 | 302 | 303 | 307 | 308);
+            let moved = (300..400).contains(&status);
             let location = reply
                 .header(b"location")
                 .filter(|to| moved && !to.is_empty());
@@ -1363,16 +1397,26 @@ impl Try<'_, '_> {
             }
             let next = next.filter(|_| follows);
             let mut again = false;
+            let mut proven = Ok(());
             match status {
                 401 if !signs => again = door.refused(&mut line.login, &url, &reply, reply.lasts()),
-                _ => line.login.passed(),
+                _ => {
+                    line.login.passed();
+                    proven = proven.and(door.proven(&url, &reply));
+                }
             }
             match (status, &mut *gate) {
                 (407, Some(gate)) => {
                     again = gate.refused(&mut line.entry, &url, &reply, reply.lasts())
                 }
-                _ => line.entry.passed(),
+                (_, gate) => {
+                    line.entry.passed();
+                    if let Some(gate) = gate {
+                        proven = proven.and(gate.proven(&url, &reply));
+                    }
+                }
             }
+            proven?;
             let refused = status == 417 && asks && request::expects(&req);
             // No one asks for the login, so the body is still to be sent.
             // Behind a proxy, the reference forgets it, so an empty one goes
@@ -1491,7 +1535,7 @@ impl Try<'_, '_> {
                     } else {
                         login::beyond(opts, &next)?
                     };
-                    door = Door::server(opts, &next, asked(&known), trusted);
+                    door = Door::server(opts, &next, asked(&known), trusted).until(end);
                 }
                 if auto {
                     referer = Some(from(moves));
@@ -1508,8 +1552,6 @@ impl Try<'_, '_> {
                     gate.turn();
                 }
                 self.over(line, reply, body, false)?;
-                // As in the reference, what went out is that of the last request.
-                self.info.uploaded = 0;
                 continue;
             }
 
@@ -1560,16 +1602,21 @@ impl Try<'_, '_> {
             if (200..400).contains(&status) {
                 self.info.tag = store::take_tag(opts, &reply);
             }
-            // -J takes the name the server gives, but replaces no file for it.
+            // -J takes the name the server gives, but replaces no file for it by itself.
             if self.sink.waits {
                 self.sink.waits = false;
                 if let Some(name) = offered {
-                    self.sink.rename(within(opts, &name));
-                    let opened = self.sink.open(offered_by(&headers));
-                    opened.map_err(|_| self.sink.cause(FULL))?;
+                    // Some servers use the other quotation marks.
+                    let inside = name.strip_prefix(b"'").and_then(|n| n.strip_suffix(b"'"));
+                    let name = inside.filter(|n| !n.is_empty()).unwrap_or(&name);
+                    self.sink.rename(within(opts, name));
+                    if head || !unwanted || !self.sink.harms() {
+                        let opened = self.sink.open(offered_by(&headers));
+                        opened.map_err(|_| self.sink.cause(FULL))?;
+                    }
                 }
             }
-            if !waiting.is_empty() {
+            if !waiting.is_empty() && (head || !unwanted || !self.sink.harms()) {
                 self.put(&waiting)?;
             }
             if unwanted && !head {
@@ -1671,8 +1718,10 @@ impl Try<'_, '_> {
     /// Take what a reply says about itself.
     pub(crate) fn note(&mut self, reply: &Response, headers: &[u8]) {
         let info = &mut *self.info;
-        info.status = reply.status;
-        info.version = reply.version;
+        // As in the reference, a reply of HTTP/0.9 has neither.
+        let old = reply.version == "0.9";
+        info.status = if old { 0 } else { reply.status };
+        info.version = if old { "0" } else { reply.version };
         info.content_type = reply.header(b"content-type").map(<[u8]>::to_vec);
         info.modified = reply.header(b"last-modified").and_then(date::parse);
         info.answered += headers.len() as u64;
@@ -1681,9 +1730,8 @@ impl Try<'_, '_> {
             .length()
             .filter(|_| !self.opts.has("ignore-content-length"));
         // An earlier reply such as 100 ends at an empty line too.
-        let text = headers.strip_suffix(b"\r\n\r\n").unwrap_or(headers);
-        let start = text.windows(4).rposition(|w| w == b"\r\n\r\n");
-        info.header = headers[start.map_or(0, |at| at + 4)..].to_vec();
+        let start = connect::behind(headers.strip_suffix(b"\n").unwrap_or(headers));
+        info.header = unfolded(&headers[start..]);
         let named = |line: &[u8]| {
             let (name, value) = split(line, b':');
             let own = name.eq_ignore_ascii_case(b"content-length");
@@ -1698,8 +1746,7 @@ impl Try<'_, '_> {
     /// all that there is.
     fn interim(&mut self, headers: &[u8], early: &[u8], include: bool) -> Result<()> {
         let info = &mut *self.info;
-        let mut last = headers[..headers.len() - 4].windows(4);
-        let last = last.rposition(|w| w == b"\r\n\r\n").map_or(0, |at| at + 4);
+        let last = connect::behind(&headers[..headers.len() - 1]);
         info.header = headers[last..].to_vec();
         let (version, status) = split(&info.header, b' ');
         info.version = match version {
@@ -1713,12 +1760,16 @@ impl Try<'_, '_> {
         info.status = status.unwrap_or(0);
         info.answered += headers.len() as u64;
         self.tell(headers, (false, false), false);
-        let text = [early, headers].concat();
+        self.early(&[early, headers].concat(), include)
+    }
+    /// The same for what a proxy said when it opened no tunnel. Unlike in the reference, a
+    /// file keeps what it holds, as this is not what the user asked for.
+    fn early(&mut self, headers: &[u8], include: bool) -> Result<()> {
         if let Some(file) = &mut *held(&self.job.plan.dump) {
-            file.write_all(&text).map_err(|_| FULL)?;
+            file.write_all(headers).map_err(|_| FULL)?;
         }
-        match include && self.sink.name.is_none() && !self.sink.waits {
-            true => self.put(&[early, &self.styled(headers)].concat()),
+        match include && !headers.is_empty() && !self.sink.waits && !self.sink.harms() {
+            true => self.put(&self.styled(headers)),
             false => Ok(()),
         }
     }
@@ -1813,7 +1864,6 @@ impl Try<'_, '_> {
             kept: raw.then_some(&kept),
             count: &consumed,
             metered: decoded,
-            stop: &self.shared.stop,
         };
         let written = Cell::new(0);
         let mut counted = Counted::new(&mut *self.sink, opts, &written);
@@ -1851,7 +1901,7 @@ impl Try<'_, '_> {
             Err(_) => length.map_or(written.get(), |all| consumed.min(all)),
         };
         result.map(drop).map_err(|error| {
-            if self.shared.stop.load(Relaxed) {
+            if HALT.is.load(Relaxed) {
                 return STOPPED;
             }
             let cut = error.kind() == io::ErrorKind::UnexpectedEof;
@@ -1883,7 +1933,6 @@ struct Tap<'a> {
     kept: Option<&'a RefCell<Vec<u8>>>,
     count: &'a Cell<u64>,
     metered: bool,
-    stop: &'a AtomicBool,
 }
 impl Read for Tap<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -1896,9 +1945,7 @@ impl Read for Tap<'_> {
 }
 impl BufRead for Tap<'_> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        if self.stop.load(Relaxed) {
-            return Err(io::Error::other("stopped"));
-        }
+        HALT.check()?;
         self.line.fill_buf()
     }
     fn consume(&mut self, n: usize) {

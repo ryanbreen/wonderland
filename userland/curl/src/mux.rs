@@ -1275,6 +1275,46 @@ fn what_waits_for_the_network_wakes_the_one_that_sends_it() {
     });
 }
 
+/// Another transfer has much to read, so one that sends its input as it comes lets it
+/// go first. No one else sees that there is new input meanwhile.
+#[test]
+fn a_transfer_that_lets_others_go_first_sees_its_input() {
+    let (near, mut far) = UnixStream::pair().unwrap();
+    let limit = Duration::from_secs(5);
+    let socket = Connection::shared(near, Some(Instant::now() + limit));
+    let trunks = Arc::new(Trunks::default());
+    trunks.prepare(false);
+    let core = Core::Two(Box::new(h2::Mux::new(Box::new(socket.clone()) as Wire)));
+    let hub = Hub::new(core, socket.clone(), None, &trunks);
+    let (reads, sends) = (hub.now(ask), hub.now(ask));
+    let mut out = Vec::new();
+    h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+    // The end of the header, and `:status: 200`.
+    h2::frame(&mut out, h2::HEADERS, 4, reads as u32, &[0x88]);
+    const PARTS: usize = (AHEAD >> 14) + 1;
+    for _ in 0..PARTS {
+        h2::frame(&mut out, h2::DATA, 0, reads as u32, &[0; 1 << 14]);
+    }
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            far.set_write_timeout(Some(limit)).unwrap();
+            far.write_all(&out).unwrap();
+        });
+        let look = |state: &mut State| (state.core.unread() >= PARTS << 14).then_some(Ok(()));
+        hub.until(&socket, Want::Reply(reads), look).unwrap();
+        // The other transfer is on its way here.
+        hub.knocks.fetch_add(1, Relaxed);
+        let mut input = false;
+        let look = |_: &mut State| std::mem::replace(&mut input, true).then_some(Ok(()));
+        let source = std::fs::File::open("/dev/null").unwrap();
+        let source = Some(source.as_fd());
+        let began = Instant::now();
+        let result = hub.until_fed(&socket, Want::Reply(sends), source, look);
+        result.unwrap();
+        assert!(began.elapsed() < limit / 2);
+    });
+}
+
 /// The server says nothing, and no byte waits for the network when a write
 /// fails. The transfer that waits must hear of it all the same.
 #[test]

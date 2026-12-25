@@ -882,11 +882,12 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     } else if offset > 0 {
         (from, most) = (offset, size.map(|size| size.saturating_sub(offset)));
     }
-    if let Some(size) = size.filter(|size| from > *size) {
+    let past = size.filter(|size| from > *size);
+    if let Some(size) = past.filter(|_| !guessed) {
         return file.close().map_err(halted).and(beyond(from, size));
     }
     // Without a size, no one knows whether there is as much as was asked for.
-    let expected = most.filter(|_| size.is_some());
+    let expected = most.filter(|_| size.is_some() && past.is_none());
     if let Some(size) = size.filter(|_| guessed) {
         // The open file can be longer than the one that is at its path now, so what was
         // asked for counts, and not where that one ends.
@@ -913,8 +914,11 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     file.choose(from, most).map_err(halted)?;
     let count = receive(this, || file.piece().map_err(halted))?;
     file.close().map_err(halted)?;
-    if known.size == Some(0) && count == 0 && offset > 0 {
-        return beyond(offset, 0);
+    if count == 0 {
+        let empty = known.size.filter(|size| *size == 0 && offset > 0);
+        if let Some(size) = past.or(empty) {
+            return beyond(from.max(offset), size);
+        }
     }
     if let Some(left) = expected
         .and_then(|all| all.checked_sub(count))

@@ -7,6 +7,7 @@ use bu_http::{
     auth,
     h2::{self, hpack, Frame},
 };
+use bu_krb5::{crypt::Kind, fixture as kerberos};
 use bu_ntlm::{flags, Challenge, Login};
 use bu_tls::{
     fixture::{self, Local, Staple},
@@ -14,8 +15,10 @@ use bu_tls::{
 };
 use std::{
     io::{self, Read, Write},
-    net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream},
+    net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream, UdpSocket},
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
     thread,
+    time::Duration,
 };
 
 trait Stream: Local {
@@ -164,6 +167,8 @@ struct Request {
     wants: Option<String>,
     /// The messages of NTLM for the server and for the proxy.
     ntlm: [Vec<u8>; 2],
+    /// The answers to the tokens of Kerberos that were good.
+    tickets: [Option<Vec<u8>>; 2],
 }
 impl Request {
     fn new(first: String, fields: impl Iterator<Item = (String, String)>) -> io::Result<Self> {
@@ -178,6 +183,7 @@ impl Request {
             upgrade: false,
             wants: None,
             ntlm: Default::default(),
+            tickets: Default::default(),
         };
         for (name, value) in fields {
             let value = match &name.to_ascii_lowercase()[..] {
@@ -196,6 +202,12 @@ impl Request {
                 }
                 name @ ("authorization" | "proxy-authorization") => {
                     let place = usize::from(name.starts_with("proxy"));
+                    if let Some(token) = value.strip_prefix("Negotiate ") {
+                        let (shown, answer) = ticket(token);
+                        request.tickets[place] = answer;
+                        request.text += &format!("{name}: Negotiate {shown}\n");
+                        continue;
+                    }
                     let token = value.strip_prefix("NTLM ").map(str::as_bytes);
                     let message = token.and_then(auth::unbase64).unwrap_or_default();
                     let shown = answer(&message, b"p").map_or(value, |answer| answer.1);
@@ -210,6 +222,62 @@ impl Request {
         }
         Ok(request)
     }
+}
+
+/// The realm of the cases with Kerberos. The cache of its user alice is in their files.
+fn known() -> kerberos::Realm {
+    let services = [
+        ("HTTP/www.example.test", Kind::Aes256Sha1),
+        ("HTTP/proxy.example.test", Kind::Aes128Sha1),
+        ("HTTP/localhost", Kind::Aes256Sha2),
+        ("other/www.example.test", Kind::Aes128Sha2),
+    ];
+    kerberos::Realm {
+        name: "EXAMPLE.TEST".into(),
+        services: services.map(|(name, kind)| (name.into(), kind)).into(),
+        others: Vec::new(),
+    }
+}
+/// Give out tickets until the case is over.
+pub(super) fn realm(socket: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
+    let realm = known();
+    socket.set_read_timeout(Some(Duration::from_millis(100)))?;
+    let mut question = vec![0; 1 << 16];
+    while !over.load(Relaxed) {
+        if let Ok((size, client)) = socket.recv_from(&mut question) {
+            socket.send_to(&realm.answer(&question[..size]), client)?;
+        }
+    }
+    Ok(())
+}
+/// What to show of a token, which is another one each time, and the answer to a good one.
+fn ticket(token: &str) -> (String, Option<Vec<u8>>) {
+    let end = bu_tls::endpoint(&fixture::identity()).unwrap_or_default();
+    let binding = [b"tls-server-end-point:", &end[..]].concat();
+    let token = auth::unbase64(token.as_bytes()).unwrap_or_default();
+    let Some((guest, answer)) = kerberos::accept(&token, &binding) else {
+        return ("wrong".into(), None);
+    };
+    let mut shown = format!("{} for {}", guest.client, guest.server);
+    for (more, yes) in [(", bound to the certificate", guest.bound), (", with a ticket", guest.gave)] {
+        shown += if yes { more } else { "" };
+    }
+    (shown, Some(answer))
+}
+/// What a server or a proxy with Negotiate says, and whether it knows the client. The word
+/// that names it tells whether it takes a login of another kind too, or has a false proof.
+fn negotiate(request: &Request, front: bool) -> Option<(bool, String)> {
+    let mut words = request.target.split(['/', '.', ':']);
+    let kind = words.find(|word| word.starts_with("negotiate"))?;
+    let Some(mut answer) = request.tickets[usize::from(front)].clone() else {
+        let more = if kind == "negotiate-any" { ", Basic realm=\"r\"" } else { "" };
+        return Some((false, format!("Negotiate{more}")));
+    };
+    if let Some(last) = answer.last_mut().filter(|_| kind == "negotiate-false") {
+        *last ^= 1;
+    }
+    let answer = auth::base64(&answer);
+    Some((true, format!("Negotiate {}", String::from_utf8_lossy(&answer))))
 }
 
 /// The number and the facts in the server's challenge.
@@ -568,12 +636,14 @@ fn names(request: &Request, body: &[u8]) -> Reply {
 fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<Reply>> {
     way.requests += 1;
     let front = request.target.starts_with("http:");
-    if let Some(ask) = ntlm(request, way, front) {
-        let (status, name) = if front {
-            (407, "Proxy-Authenticate")
-        } else {
-            (401, "WWW-Authenticate")
-        };
+    let (status, name) = if front {
+        (407, "Proxy-Authenticate")
+    } else {
+        (401, "WWW-Authenticate")
+    };
+    let ticket = negotiate(request, front);
+    let stranger = ticket.as_ref().filter(|(known, _)| !known);
+    if let Some(ask) = stranger.map(|(_, ask)| ask.clone()).or_else(|| ntlm(request, way, front)) {
         return Ok(Some(Reply {
             status,
             last: ask.len() > 32 && request.target.ends_with("-last"),
@@ -596,7 +666,7 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
     }
     let mut reply = Reply {
         status: 200,
-        asks: None,
+        asks: ticket.map(|(_, answer)| (name, answer)),
         location: "",
         kind: "",
         body: (std::mem::take(&mut way.before)
@@ -665,7 +735,9 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
     }
     let body = bytes(stream, request.length)?;
     if request.verb == "CONNECT" {
-        if let Some(ask) = ntlm(&request, way, true) {
+        let ticket = negotiate(&request, true);
+        let stranger = ticket.as_ref().filter(|(known, _)| !known);
+        if let Some(ask) = stranger.map(|(_, ask)| ask.clone()).or_else(|| ntlm(&request, way, true)) {
             let reply = format!(
                 "HTTP/1.1 407 Reply\r\nProxy-Authenticate: {ask}\r\nContent-Length: 4\r\n\r\nnot\n"
             );
@@ -686,7 +758,9 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
             fields.truncate(at + "Proxy-Authorization: Digest".len());
         }
         way.text += &format!(", tunnel by {fields}");
-        stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n")?;
+        let answer = ticket.map(|(_, answer)| format!("Proxy-Authenticate: {answer}\r\n"));
+        let answer = answer.unwrap_or_default();
+        stream.write_all(format!("HTTP/1.1 200 OK\r\n{answer}\r\n").as_bytes())?;
         if request.target.ends_with(":25") {
             return mail(stream).map(|()| Next::End);
         }

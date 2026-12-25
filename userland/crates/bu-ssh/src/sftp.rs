@@ -553,7 +553,11 @@ impl<S: Read + Write> Download<'_, S> {
                 message.long(from);
                 message.number(1);
             })?;
-            if there != (answer.status()? != Some(END)) {
+            let more = match answer.status()? {
+                Some(END) => false,
+                _ => answer.of(DATA).map(|_| true)?,
+            };
+            if there != more {
                 return Ok(false);
             }
         }

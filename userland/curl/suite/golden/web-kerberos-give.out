@@ -1,0 +1,6 @@
+connection 1, request 1
+GET /negotiate HTTP/1.1
+Host: www.example.test:29433
+authorization: Negotiate alice@EXAMPLE.TEST for other/www.example.test@EXAMPLE.TEST, with a ticket
+Accept: */*
+

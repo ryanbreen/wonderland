@@ -368,6 +368,13 @@ fn named(met: &Met, host: &[u8]) -> Result<()> {
 }
 
 const LOST: Error = (35, "TLS connect error: the connection ended");
+/// What ties a login to a connection whose server showed these certificates (RFC 5929).
+pub(crate) fn binding(certificates: &[Vec<u8>]) -> Vec<u8> {
+    let own = certificates.first().and_then(|own| bu_tls::endpoint(own));
+    own.map_or(Vec::new(), |own| {
+        [b"tls-server-end-point:", &own[..]].concat()
+    })
+}
 /// The issuer does not know the certificate.
 pub(crate) const UNKNOWN: Error = (91, "SSL server certificate status verification FAILED");
 /// Refuse a certificate whose issuer does not vouch for it, for --cert-status.
