@@ -1,35 +1,173 @@
-use super::{config::Personal, *};
+use super::{
+    fields::{Process, Shared, Value},
+    keys::Action,
+    sample::{Frame, History},
+    *,
+};
 use bu_proc::Proc;
-use std::{collections::BTreeMap, fs, path::PathBuf, rc::Rc};
+use bu_screen::{Decoder, Key};
+use std::{fs, path::PathBuf, rc::Rc};
 
-fn own(path: &Option<PathBuf>) -> Personal {
-    Personal {
-        own: path.clone(),
-        reference: None,
-    }
+fn options(args: &[&str]) -> Options {
+    let args: Vec<_> = args.iter().map(|s| s.as_bytes()).collect();
+    parse(&args).unwrap()
+}
+fn error(args: &[&str]) -> String {
+    let args: Vec<_> = args.iter().map(|s| s.as_bytes()).collect();
+    String::from_utf8(parse(&args).err().unwrap()).unwrap()
 }
 
-fn options(args: &[&[u8]]) -> Options {
-    parse(args).unwrap()
+/// A small system of two processes, one of them with two threads.
+struct System {
+    root: PathBuf,
+    p: Proc,
+}
+impl Drop for System {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+impl System {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("top-{}-{name}", std::process::id()));
+        let new = Self {
+            p: Proc::new(&root),
+            root,
+        };
+        new.write("etc/passwd", "ann:x:34:0::/:/bin/sh\n");
+        new.write("etc/group", "staff:x:2:\n");
+        new.write(
+            "proc/meminfo",
+            "MemTotal: 4000 kB\nMemFree: 500 kB\nMemAvailable: 1000 kB\nBuffers: 100 kB\n\
+             Cached: 200 kB\nSReclaimable: 10 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+        );
+        new.write("proc/uptime", "600.00 20.00\n");
+        new.write("proc/loadavg", "1.25 0.50 0.25 1/2 9\n");
+        new.at(0, 1);
+        new
+    }
+    fn write(&self, name: &str, text: impl AsRef<[u8]>) {
+        let path = self.root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    /// Two seconds for each step, of which process 7 has 40 ticks.
+    fn at(&self, step: u32, start: u32) {
+        let (busy, idle) = (50 * step, 150 * step);
+        self.write(
+            "proc/stat",
+            format!(
+                "cpu {} 0 20 {} 0 0 0 0 10 0\ncpu0 {} 0 10 50 0 0 0 0 0 0\n\
+                 cpu1 40 0 10 {} 0 0 0 0 0 0\nctxt 100\n",
+                80 + busy,
+                100 + idle,
+                40 + busy,
+                50 + idle
+            ),
+        );
+        for (pid, tid, ticks, rss) in [(7, 7, 10 + 40 * step, 10), (7, 8, 5, 10), (9, 9, 20, 100)] {
+            let stat = format!(
+                "{tid} (worker {tid}) S 1 1 1 0 0 0 0 0 0 0 {ticks} 0 0 0 20 0 2 0 {start} \
+                 1048576 {rss}\n"
+            );
+            if pid == tid {
+                self.write(&format!("proc/{pid}/stat"), &stat);
+                self.write(&format!("proc/{pid}/cmdline"), b"run\0\xff\x1b[2J\n\0");
+                let status = format!("Name:\tw\nPid:\t{pid}\nUid:\t12 34 34 34\n");
+                self.write(&format!("proc/{pid}/status"), status);
+            }
+            self.write(&format!("proc/{pid}/task/{tid}/stat"), stat);
+        }
+    }
+    fn top(&self, args: &[&str]) -> Top {
+        self.with(options(args))
+    }
+    fn with(&self, mut o: Options) -> Top {
+        // Sampling looks for the files where a replay would, one level down.
+        o.readonly = false;
+        let mut history = History::new(Proc::new(&self.root));
+        let frame = history.read(&o).unwrap();
+        Top { o, history, frame }
+    }
+}
+/// The program, without its terminal.
+struct Top {
+    o: Options,
+    history: History,
+    frame: Frame,
+}
+impl Top {
+    fn next(&mut self) {
+        self.frame = self.history.read(&self.o).unwrap();
+    }
+    fn lines(&mut self, width: usize) -> Vec<Vec<u8>> {
+        self.frame.lines(&mut self.o, width)
+    }
+    fn screen(&mut self) -> Vec<String> {
+        let view = self.frame.view(&mut self.o, 24, 100);
+        view.lines.iter().map(|line| plain(line)).collect()
+    }
+    /// The first word of each task.
+    fn tasks(&mut self) -> Vec<String> {
+        let lines = self.lines(400);
+        let first = |line: &Vec<u8>| plain(line).split_whitespace().next().unwrap().to_owned();
+        lines[7..].iter().map(first).collect()
+    }
+    fn press(&mut self, key: Key) -> Action {
+        self.frame.view(&mut self.o, 24, 100);
+        self.o.key(key, &self.frame, (24, 100))
+    }
+    /// What the last key does.
+    fn keys(&mut self, raw: &[u8]) -> Action {
+        let mut decoder = Decoder::default();
+        decoder.push(raw);
+        let mut last = Action::Draw;
+        while let Some(key) = decoder.take(true) {
+            last = self.press(key);
+        }
+        last
+    }
+}
+/// A line without its SGR.
+fn plain(line: &[u8]) -> String {
+    let text = String::from_utf8_lossy(line);
+    let mut parts = text.split('\x1b');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str(part.split_once('m').map_or("", |(_, rest)| rest));
+    }
+    out
+}
+fn said(text: &str) -> Action {
+    Action::Say(text.into())
 }
 
 #[test]
-fn linux_errors() {
-    for (id, value) in [
-        ("delay", "-dxyz"),
-        ("iterations", "-n0"),
-        ("pid", "-pbad"),
-        ("sort", "-oBAD"),
+fn diagnostics_are_those_of_the_reference() {
+    for (id, args) in [
+        ("delay", &["-dxyz"][..]),
+        ("iterations", &["-n0"]),
+        ("pid", &["-pbad"]),
+        ("sort", &["-oBAD"]),
         (
             "limit",
-            "-p1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21",
+            &["-p1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21"],
         ),
+        ("short", &["-Z"]),
+        ("long", &["--foo"]),
+        ("operand", &["-b", "x"]),
+        ("missing", &["-b", "-n"]),
+        ("negative", &["-d", "-1"]),
+        ("empty", &["-p", ""]),
+        ("lower", &["-opid"]),
+        ("secure", &["-bsd0"]),
+        ("conflict", &["-p1", "-u0"]),
+        ("dirty", &["-onDRT", "-n0"]),
+        ("eq", &["-n=1", "-oBAD"]),
+        ("spaced", &["--iterations", "=", "1", "-oBAD"]),
     ] {
-        let error = parse(&[b"-b", value.as_bytes()]).err().unwrap();
-        assert_eq!(
-            [b"{prog}: ".as_slice(), &error, b"\n"].concat(),
-            fs::read(format!("suite/golden/{id}.err")).unwrap()
-        );
+        let golden = fs::read_to_string(format!("suite/golden/{id}.err")).unwrap();
+        assert_eq!(format!("{{prog}}: {}\n", error(args)), golden, "{id}");
     }
     assert_eq!(
         parse(&[b"-o\xff"]).err().unwrap(),
@@ -38,373 +176,287 @@ fn linux_errors() {
 }
 
 #[test]
-fn combined_options() {
-    for flag in [b"--batch-mode".as_slice(), b"--batch"] {
-        let long = options(&[flag, b"--iter=1"]);
+fn options_combine() {
+    for flag in ["--batch-mode", "--batch"] {
+        let long = options(&[flag, "--iter=1", "--"]);
         assert!(long.batch);
         assert_eq!(long.frames, Some(1));
     }
-    let o = options(&[
-        b"-bHn2",
-        b"--delay=.25",
-        b"-p0,9",
-        b"--pid",
-        b"7",
-        b"-o",
-        b"-%MEM",
-    ]);
-    assert!(o.batch && o.threads);
+    let o = options(&["-bHn2", "--delay=.25", "-p0,9", "--pid", "7", "-o", "-%MEM"]);
+    assert!(o.batch && o.threads && o.ascending);
     assert_eq!(o.frames, Some(2));
     assert_eq!(o.delay.as_millis(), 250);
     assert_eq!(o.pids, [std::process::id(), 9, 7]);
-}
-
-fn fixture(name: &str) -> Proc {
-    let root = std::env::temp_dir().join(format!("top-{}-{name}", std::process::id()));
-    let p = Proc::new(root);
-    let dir = p.procfs();
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("meminfo"),"MemTotal: 4000 kB\nMemFree: 500 kB\nMemAvailable: 1000 kB\nBuffers: 100 kB\nCached: 200 kB\nSReclaimable: 10 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n").unwrap();
-    fs::write(dir.join("uptime"), "600.00 20.00\n").unwrap();
-    fs::write(dir.join("loadavg"), "1.25 0.50 0.25 1/2 9\n").unwrap();
-    sample(&p, 0, 1);
-    p
-}
-fn sample(p: &Proc, step: u32, start: u32) {
-    fs::write(p.procfs().join("stat"),format!("cpu {} 0 20 {} 0 0 0 0 10 0\ncpu0 {} 0 10 50 0 0 0 0 0 0\ncpu1 40 0 10 {} 0 0 0 0 0 0\nctxt 100\n",80+50*step,100+150*step,40+50*step,50+150*step)).unwrap();
-    for (pid, tid, ticks, rss) in [(7, 7, 10 + 40 * step, 10), (7, 8, 5, 10), (9, 9, 20, 100)] {
-        let dir = p.process(pid);
-        let task = dir.join(format!("task/{tid}"));
-        fs::create_dir_all(&task).unwrap();
-        let stat=format!("{tid} (worker {tid}) S 1 1 1 0 0 0 0 0 0 0 {ticks} 0 0 0 20 0 1 0 {start} 1048576 {rss}\n");
-        fs::write(task.join("stat"), &stat).unwrap();
-        if pid == tid {
-            fs::write(dir.join("stat"), stat).unwrap();
-            fs::write(dir.join("cmdline"), b"run\0\xff\x1b[2J\n\0").unwrap();
-            fs::write(dir.join("status"), "Name:\tw\nPid:\t7\nUid:\t12 34 34 34\n").unwrap();
-        }
-    }
-}
-#[test]
-fn deltas_sort_and_reuse() {
-    let p = fixture("deltas");
-    let mut o = options(&[b"-o", "-%MEM".as_bytes()]);
-    let mut history = History::default();
-    let mut f = history.read(&p, &o).unwrap();
-    assert_eq!(
-        f.lines(&o, 160)
-            .last()
-            .unwrap()
-            .trim_ascii_start()
-            .split(|b| *b == 32)
-            .next()
-            .unwrap(),
-        b"9"
-    );
-    sample(&p, 1, 1);
-    f = history.read(&p, &o).unwrap();
-    o.key(b'P');
-    let lines = f.lines(&o, 160);
-    assert!(lines[2].windows(7).any(|s| s == b"25.0 us"));
-    assert!(lines[lines.len() - 2].windows(4).any(|s| s == b"40.0"));
-    o.key(b'M');
-    assert!(f.lines(&o, 160).last().unwrap().ends_with(b"worker 7"));
-    sample(&p, 2, 60100);
-    let mut f = history.read(&p, &o).unwrap();
-    assert!(f
-        .lines(&o, 160)
-        .last()
-        .unwrap()
-        .windows(4)
-        .any(|s| s == b"90.0"));
-    assert!(!f.lines(&o, 160).concat().windows(4).any(|s| s == b"40.0"));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-#[test]
-fn thread_group_and_bytes() {
-    let p = fixture("threads");
-    let mut o = options(&[b"-H", b"-p7"]);
-    o.key(b'1');
-    o.key(b'c');
-    let mut f = History::default().read(&p, &o).unwrap();
-    let lines = f.lines(&o, 160);
-    assert!(lines[1].starts_with(b"Threads:") && lines[3].starts_with(b"%Cpu1"));
-    let rows = &lines[lines.len() - 2..];
-    assert_eq!(rows[0].trim_ascii_start()[0], b'7');
-    assert_eq!(rows[1].trim_ascii_start()[0], b'8');
-    assert!(rows
-        .iter()
-        .all(|r| r.contains(&255) && !r.contains(&27) && !r.contains(&10)));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-#[test]
-fn a_thread_shows_what_it_has_of_its_own() {
-    let p = fixture("own");
-    let ns = |at: &str, id: u32| {
-        let dir = p.process(7).join(at);
-        fs::create_dir_all(&dir).unwrap();
-        std::os::unix::fs::symlink(format!("net:[{id}]"), dir.join("net")).unwrap();
-    };
-    ns("ns", 100);
-    ns("task/7/ns", 100);
-    ns("task/8/ns", 200);
-    fs::write(p.process(7).join("task/8/status"), "Uid:\t12 56 56 56\n").unwrap();
-    let shared = Rc::new(fields::Shared::read(&p, 7));
-    let seen = [None, Some(7), Some(8)].map(|tid| {
-        let process = fields::Process::read(&p, &shared, tid, &mut BTreeMap::new());
-        process.own(&p).namespace(7, "net").unwrap()
-    });
-    assert_eq!(seen, [100, 100, 200]);
-    let o = options(&[b"-H", b"-u56"]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    let last = f.lines(&o, 160).pop().unwrap();
-    assert_eq!(last.trim_ascii_start()[0], b'8');
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-#[test]
-fn renice_cancel_and_default_target() {
-    let mut o = options(&[]);
-    o.first = Some(99);
-    for b in b"r\n\n" {
-        assert_eq!(o.key(*b), None);
-    }
-    for b in b"k-1\nTERM" {
-        o.key(*b);
-    }
-    assert_eq!(o.key(b'\n'), Some(Action::Kill(99, b"TERM".to_vec())));
-}
-#[test]
-fn prompt_actions() {
-    let mut o = options(&[]);
-    assert_eq!(o.key(b'k'), None);
-    assert!(o.prompt().is_some());
-    for b in b"42\n" {
-        o.key(*b);
-    }
-    assert_eq!(o.key(b'\n'), Some(Action::Kill(42, Vec::new())));
-    for b in b"r7\n-1" {
-        o.key(*b);
-    }
-    assert_eq!(o.key(b'\n'), Some(Action::Nice(7, -1)));
-    for b in b"k0\n" {
-        assert_eq!(o.key(*b), None);
-    }
-    assert_eq!(o.key(b'q'), Some(Action::Quit));
-    o.monitor_pid = Some(73);
-    for b in b"k0\n9" {
-        o.key(*b);
-    }
-    assert_eq!(o.key(b'\n'), Some(Action::Kill(73, b"9".to_vec())));
+    // A width is optional, and the next option is not one.
+    let o = options(&["-w", "-c"]);
+    assert!(o.args && o.width == Some(0));
+    assert_eq!(options(&["-w120"]).dimensions(30, 90), (30, 90));
+    assert_eq!(options(&["-w", "60"]).dimensions(30, 90), (30, 60));
 }
 
 #[test]
-fn first_frame_uses_recent_activity() {
-    let p = fixture("first");
+fn shares_and_order_follow_the_samples() {
+    let system = System::new("deltas");
+    let mut top = system.top(&["-o", "-%MEM"]);
+    assert_eq!(top.tasks(), ["7", "9"]);
+    system.at(1, 1);
+    top.next();
+    top.keys(b"P");
+    let lines = top.lines(160);
+    assert!(plain(&lines[2]).contains("25.0 us"));
+    assert!(plain(&lines[8]).contains(" 40.0 "));
+    top.keys(b"R");
+    assert_eq!(top.tasks(), ["7", "9"]);
+    // Another process with the same number starts from nothing.
+    system.at(2, 60100);
+    top.next();
+    let all = plain(&top.lines(160).concat());
+    assert!(all.contains(" 90.0 ") && !all.contains(" 40.0 "));
+}
+
+#[test]
+fn the_first_frame_is_of_recent_activity() {
+    let system = System::new("first");
     let o = options(&[]);
-    let mut history = History::start(&p, &o, |delay| {
-        assert_eq!(delay, 200_000_000);
-        sample(&p, 1, 1);
-        Ok(())
-    })
-    .unwrap();
-    let lines = history.read(&p, &o).unwrap().lines(&o, 160);
-    assert!(lines[2].windows(7).any(|s| s == b"25.0 us"));
-    assert!(lines[7].windows(4).any(|s| s == b"40.0"));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn large_memory_and_fifo_keep_columns_aligned() {
-    let p = fixture("wide");
-    let dir = p.process(7);
-    fs::write(
-        dir.join("stat"),
-        "7 (big) R 1 1 1 0 0 0 0 0 0 0 10 0 0 0 -100 0 1 0 1 12884901888 602931\n",
-    )
-    .unwrap();
-    fs::write(dir.join("statm"), "3145728 602931 262144\n").unwrap();
-    fs::write(p.procfs().join("meminfo"), "MemTotal: 8000000 kB\n").unwrap();
-    let o = options(&[b"-p7"]);
-    let lines = History::default().read(&p, &o).unwrap().lines(&o, 160);
-    let row = std::str::from_utf8(&lines[7]).unwrap();
-    assert_eq!(&row[17..48], " rt   0   12.0g   2.3g   1.0g R");
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn sort_by_proc_fields_and_distinguish_unavailable_data() {
-    let p = fixture("fields");
-    fs::write(
-        p.process(9).join("stat"),
-        "9 (worker 9) S 1 9 9 4 9 0 42 0 6 0 20 0 0 0 20 0 3 0 1 1048576 100\n",
-    )
-    .unwrap();
-    fs::write(
-        p.process(9).join("status"),
-        "Uid:\t99 34 34 34\nGid:\t1 2 3 4\n",
-    )
-    .unwrap();
-    let etc = p.procfs().parent().unwrap().join("etc");
-    fs::create_dir_all(&etc).unwrap();
-    fs::write(etc.join("group"), "staff:x:2:\n").unwrap();
-    for field in [
-        "GROUP", "nTH", "PGRP", "SID", "TTY", "nMin", "nMaj", "GID", "RUID",
-    ] {
-        let o = options(&[b"-o", field.as_bytes()]);
-        let mut frame = History::default().read(&p, &o).unwrap();
-        frame.lines(&o, 160);
-        assert_eq!(frame.first(), Some(9), "{field}");
-    }
-    assert_eq!(
-        parse(&[b"-oDocker"]).err().unwrap(),
-        b"unsupported field name 'Docker'"
-    );
-    assert_eq!(
-        parse(&[b"-oNLWP"]).err().unwrap(),
-        b"unrecognized field name 'NLWP'"
-    );
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn wave_options_and_keys() {
-    let p = fixture("wave");
-    let mut o = options(&[b"-bc1Si".as_slice(), b"-Eg", b"-em", b"-U12", b"-w120"]);
-    let mut h = History::start(&p, &o, |_| {
-        sample(&p, 1, 1);
-        Ok(())
-    })
-    .unwrap();
-    let mut f = h.read(&p, &o).unwrap();
-    let lines = f.lines(&o, 120);
-    assert_eq!(lines.len(), 9);
-    assert!(lines[4].starts_with(b"GiB Mem"));
-    assert!(lines[8].windows(4).any(|s| s == b"1.0m") && lines[8].contains(&255));
-    for key in b"ic1NR" {
-        o.key(*key);
-    }
-    assert!(f.lines(&o, 120)[7].ends_with(b"worker 7"));
-    for user in [b"-u12".as_slice(), b"-U!12", b"-u!34"] {
-        let o = options(&[user]);
-        assert_eq!(
-            History::default()
-                .read(&p, &o)
-                .unwrap()
-                .lines(&o, 120)
-                .len(),
-            7
-        );
-    }
-    let mut secure = options(&[b"-s".as_slice()]);
-    for key in b"krds" {
-        secure.key(*key);
-        assert!(secure.prompt().is_none());
-    }
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn reference_diagnostics() {
-    for (id, args) in [
-        ("short", &[b"-Z".as_slice()][..]),
-        ("long", &[b"--foo".as_slice()][..]),
-        ("operand", &[b"-b".as_slice(), b"x"][..]),
-        ("missing", &[b"-b".as_slice(), b"-n"][..]),
-        ("negative", &[b"-d".as_slice(), b"-1"][..]),
-        ("empty", &[b"-p".as_slice(), b""][..]),
-        ("lower", &[b"-opid".as_slice()][..]),
-        ("secure", &[b"-bsd0".as_slice()][..]),
-        ("conflict", &[b"-p1".as_slice(), b"-u0"][..]),
-    ] {
-        let e = parse(args).err().unwrap();
-        assert_eq!(
-            [b"{prog}: ".as_slice(), &e, b"\n"].concat(),
-            fs::read(format!("suite/golden/{id}.err")).unwrap(),
-            "{id}"
-        );
-    }
-}
-
-#[test]
-fn interactive_task_navigation() {
-    let p = fixture("keys");
-    fs::write(
-        p.process(9).join("stat"),
-        "9 (child) S 7 1 1 0 0 0 0 0 0 0 20 0 150 0 20 0 1 0 1 1048576 100\n",
-    )
-    .unwrap();
-    let mut o = options(&[b"-o%CUU", b"-S"]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    assert!(f.interactive_lines(&mut o, 120)[7]
-        .windows(7)
-        .any(|s| s == b"0:01.70"));
-    o.key(b'V');
-    let lines = f.interactive_lines(&mut o, 120);
-    assert!(lines[7].ends_with(b"worker 7") && lines[8].ends_with(b"  `- child"));
-    o.key(b'V');
-    for b in b"Lworker\n" {
-        o.key(*b);
-    }
-    assert_eq!(f.interactive_lines(&mut o, 120).len(), 8);
-    assert_eq!(f.first(), Some(7));
-    for b in b"\x1b[HoPID=9\n" {
-        o.key(*b);
-    }
-    assert_eq!(f.interactive_lines(&mut o, 120).len(), 8);
-    assert_eq!(f.first(), Some(9));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn field_selection_and_width() {
-    let p = fixture("columns");
-    let mut o = options(&[]);
-    let mut frame = History::default().read(&p, &o).unwrap();
-    assert!(frame.lines(&o, 60)[6].ends_with(b"%CPU"));
-    // top(1) section 3b: space and d both toggle the selected field.
-    for b in b"f dq" {
-        o.key(*b);
-    }
-    assert!(frame.lines(&o, 150)[6].starts_with(b"    PID USER"));
-    for b in b"fdq" {
-        o.key(*b);
-    }
-    let lines = frame.lines(&o, 150);
-    assert!(lines[6].starts_with(b"USER"));
-    assert!(lines[7].starts_with(b"34"));
-    assert_eq!(options(&[b"-w120"]).dimensions(30, 90), (30, 90));
-    assert_eq!(options(&[b"-b"]).dimensions(30, 150).1, 150);
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn changed_selection_restarts_sampling() {
-    let p = fixture("selection");
-    for (args, keys) in [
-        (b"-p7".as_slice(), b"=".as_slice()),
-        (b"-u12", b"u34\n"),
-        (b"-b", b"H"),
-    ] {
-        let mut o = options(&[args]);
-        sample(&p, 0, 1);
-        let mut h = History::default();
-        h.read(&p, &o).unwrap();
-        let action = keys.iter().find_map(|&key| o.key(key));
-        assert_eq!(action, Some(Action::Resample));
-        h.resample(&p, &o, |_| {
-            sample(&p, 1, 1);
+    let mut history = History::new(Proc::new(&system.root));
+    history
+        .resample(&o, |delay| {
+            assert_eq!(delay, 200_000_000);
+            system.at(1, 1);
             Ok(())
         })
         .unwrap();
-        let lines = h.read(&p, &o).unwrap().lines(&o, 120);
-        assert_eq!(lines[7][49..54].trim_ascii(), b"40.0");
-        assert_eq!(lines[8][49..54].trim_ascii(), b"0.0");
-    }
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
+    let mut top = Top {
+        frame: history.read(&o).unwrap(),
+        history,
+        o,
+    };
+    let lines = top.lines(160);
+    assert!(plain(&lines[2]).contains("25.0 us"));
+    assert!(plain(&lines[7]).contains(" 40.0 "));
 }
 
 #[test]
-fn ordered_filters_compare_displayed_numbers() {
+fn keys_that_add_tasks_ask_for_a_new_baseline() {
+    let system = System::new("selection");
+    for (args, key) in [(&["-p7"][..], b"="), (&[], b"H")] {
+        assert_eq!(system.top(args).keys(key), Action::Resample);
+    }
+    // The tasks of other users are there already.
+    let mut top = system.top(&["-u12"]);
+    assert!(top.tasks().is_empty());
+    top.keys(b"u34\n");
+    assert_eq!(top.tasks().len(), 2);
+}
+
+#[test]
+fn threads_have_rows_and_own_files() {
+    let system = System::new("threads");
+    let mut top = system.top(&["-H1c", "-p7"]);
+    let lines = top.lines(160);
+    assert!(lines[1].starts_with(b"Threads:") && lines[3].starts_with(b"%Cpu1"));
+    let rows = &lines[8..];
+    let ids = [0, 1].map(|i| {
+        plain(&rows[i])
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_owned()
+    });
+    assert_eq!(ids, ["7", "8"]);
+    // Bytes that are no character are kept, and controls are not.
+    assert!(rows
+        .iter()
+        .all(|r| r.contains(&255) && !r.contains(&27) && !r.contains(&10)));
+
+    for (at, id) in [("ns", 100), ("task/7/ns", 100), ("task/8/ns", 200)] {
+        let dir = system.p.process(7).join(at);
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(format!("net:[{id}]"), dir.join("net")).unwrap();
+    }
+    let shared = Rc::new(Shared::new(7));
+    let seen = [None, Some(7), Some(8)].map(|tid| {
+        let process = Process::new(&system.p, &shared, tid);
+        process.own(&system.p).namespace(7, "net").unwrap()
+    });
+    assert_eq!(seen, [100, 100, 200]);
+    system.write("proc/7/task/8/status", "Uid:\t12 56 56 56\n");
+    assert_eq!(system.top(&["-H", "-u56"]).tasks(), ["8"]);
+}
+
+#[test]
+fn a_name_cannot_stand_for_the_lines_of_status() {
+    let system = System::new("names");
+    system.write(
+        "proc/9/status",
+        "Name:\tw\nUid:\t0 0 0 0\nPid:\t9\nUid:\t12 56 56 56\n",
+    );
+    assert_eq!(system.top(&["-u56"]).tasks(), ["9"]);
+    assert!(system.top(&["-u0"]).tasks().is_empty());
+}
+
+#[test]
+fn large_numbers_stay_in_their_columns() {
+    let system = System::new("wide");
+    let stat = "7 (big) R 1 1 1 0 0 0 0 0 0 0 10 0 0 0 -100 0 1 0 1 12884901888 602931\n";
+    system.write("proc/7/stat", stat);
+    system.write("proc/7/statm", "3145728 602931 262144\n");
+    system.write("proc/meminfo", "MemTotal: 8000000 kB\n");
+    let row = plain(&system.top(&["-p7"]).lines(160)[7]);
+    assert_eq!(&row[17..48], " rt   0   12.0g   2.3g   1.0g R");
+    let o = options(&[]);
+    for (name, n, expected) in [
+        ("ioW", 532_480_000, "507.8m"),
+        ("ioR", 5_324_800, "5.1m"),
+        ("ioWop", 130_000, "127k"),
+        ("ioRop", 999, "999"),
+        ("nMin", 21_232, "21k"),
+        ("nMaj", u64::MAX as i128, "16e"),
+    ] {
+        let field = columns::index(name);
+        let text = Value::Number(n).format(field, 6, &o, 0, 1);
+        assert_eq!(text, expected.as_bytes(), "{name}");
+    }
+}
+
+#[test]
+fn every_field_with_a_number_sorts_by_it() {
+    let system = System::new("fields");
+    for (pid, n) in [(7, 1), (9, 2)] {
+        let file = |name: &str, text: String| system.write(&format!("proc/{pid}/{name}"), text);
+        let stat = format!(
+            "{pid} (w) S 1 {n} {n} {n} 9 0 {n} 0 {n} 0 20 0 0 0 20 0 {n} 0 1 1048576 100{} {n}\n",
+            " 0".repeat(14)
+        );
+        file("stat", stat);
+        file(
+            "status",
+            format!("Uid:\t{n} {n} {n} {n}\nGid:\t1 {n} 3 4\n"),
+        );
+        file("statm", format!("100 20 3 {n} 0 {n} 0\n"));
+        file(
+            "io",
+            format!("read_bytes: {n}\nsyscr: {n}\nwrite_bytes: {n}\nsyscw: {n}\n"),
+        );
+        let mut smaps = String::new();
+        for (i, kind) in [
+            "rw-p 0 00:00 0 [heap]",
+            "r-xp 0 00:01 1 /app",
+            "rw-s 0 00:00 0",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let anon = if i == 1 { 0 } else { n };
+            smaps.push_str(&format!(
+                "{0:x}000-{1:x}000 {kind}\nRss: {n} kB\nPss: {n} kB\nAnonymous: {anon} kB\n\
+                 Swap: {n} kB\nPrivate_Clean: {n} kB\nPrivate_Dirty: 0 kB\n",
+                i + 1,
+                i + 2
+            ));
+        }
+        file("smaps", smaps);
+    }
+    for name in [
+        "PGRP", "SID", "TTY", "nMin", "nMaj", "nTH", "UID", "GID", "RUID", "CODE", "DATA", "SWAP",
+        "USED", "RSan", "RSfd", "RSsh", "PSan", "PSfd", "PSsh", "RSS", "PSS", "USS", "ioR", "ioW",
+        "ioRop", "ioWop",
+    ] {
+        for (sign, order) in [("+", ["9", "7"]), ("-", ["7", "9"])] {
+            let mut top = system.top(&["-o", &format!("{sign}{name}")]);
+            assert_eq!(top.tasks(), order, "{sign}{name}");
+        }
+    }
+}
+
+#[test]
+fn questions_about_a_task() {
+    let system = System::new("questions");
+    let mut top = system.top(&["-o-PID"]);
+    // No answer is the first task, and then SIGTERM.
+    assert_eq!(top.keys(b"k\n\n"), Action::Kill(7, 15));
+    assert_eq!(top.keys(b"k42\nhup\n"), Action::Kill(42, 1));
+    assert_eq!(top.keys(b"k9\n0\n"), Action::Draw);
+    assert_eq!(top.keys(b"k9\nbad\n"), said("Invalid signal"));
+    assert_eq!(top.keys(b"kx\n"), said("Unacceptable integer"));
+    assert_eq!(top.keys(b"k0\n9\n"), Action::Kill(std::process::id(), 9));
+    assert_eq!(top.keys(b"r7\n-1\n"), Action::Nice(7, -1));
+    // Nothing for the value leaves it, and Escape leaves the question.
+    assert_eq!(top.keys(b"r\n\n"), Action::Draw);
+    top.keys(b"k9");
+    assert_eq!(top.press(Key::Escape), Action::Draw);
+    assert!(top.o.question().is_none());
+    assert_eq!(
+        top.keys(b"Y12\n"),
+        said("unable to inspect, pid 12 not found")
+    );
+    assert_eq!(top.keys(b"q"), Action::Quit);
+}
+
+#[test]
+fn secure_mode_refuses_what_changes_a_task() {
+    let system = System::new("secure");
+    let mut top = system.top(&["-s"]);
+    for key in *b"krds\x12" {
+        assert_eq!(
+            top.press(Key::Byte(key)),
+            said("Unavailable in secure mode")
+        );
+        assert!(top.o.question().is_none());
+    }
+    // proc_sys(5): the administrator can set it for all others.
+    let etc = system.root.join("etc");
+    system.write(
+        "etc/toprc",
+        "s    # secure mode switch\n5.0  # delay in seconds\n",
+    );
+    let load = |args: &[&[u8]], root| Options::load(args, None, &etc, root);
+    let o = load(&[], false).unwrap();
+    assert!(o.secure && o.delay == Duration::from_secs(5));
+    assert_eq!(
+        load(&[b"-d1"], false).err().unwrap(),
+        br#"-d disallowed in "secure" mode"#
+    );
+    assert!(!load(&[b"-d1"], true).unwrap().secure);
+}
+
+#[test]
+fn a_command_says_what_is_wrong_with_it() {
+    let system = System::new("messages");
+    let mut top = system.top(&[]);
+    for (keys, text) in [
+        (&b"\x01"[..], "Unknown command - try 'h' for help"),
+        (b"%", "Unknown command - try 'h' for help"),
+        (b"n-1\n", "Invalid maximum"),
+        (b"dx\n", "Unacceptable floating point"),
+        (b"unosuch\n", "Invalid user"),
+        (b"Lnowhere\n", "\"nowhere\" not found"),
+        (b"&", "\"nowhere\" not found"),
+    ] {
+        assert_eq!(top.keys(keys), said(text), "{keys:?}");
+    }
+}
+
+#[test]
+fn the_tree_folds_and_keeps_its_place() {
+    let system = System::new("tree");
+    let stat = "9 (child) S 7 1 1 0 0 0 0 0 0 0 20 0 150 0 20 0 1 0 1 1048576 100\n";
+    system.write("proc/9/stat", stat);
+    let mut top = system.top(&["-o%CUU", "-S"]);
+    assert!(plain(&top.lines(120)[7]).contains("0:01.70"));
+    top.keys(b"V");
+    let lines = top.lines(120);
+    assert!(lines[7].ends_with(b"worker 7") && lines[8].ends_with(b" `- child"));
+    top.keys(b"v");
+    assert_eq!(top.tasks(), ["7"]);
+    top.keys(b"vV");
+    assert_eq!(top.tasks().len(), 2);
+    top.keys(b"Lworker\n");
+    assert_eq!(top.o.offset, 1);
+}
+
+#[test]
+fn filters_compare_the_text_of_the_field() {
     for (query, field, expected) in [
         ("PID>9", "10", true),
         ("RES>5000", "13356", true),
@@ -422,385 +474,192 @@ fn ordered_filters_compare_displayed_numbers() {
             assert_eq!(p.accepts(field.as_bytes()), expected, "{query}");
         }
     }
+    // One for a field that is out of view waits until it is shown.
+    let system = System::new("filters");
+    let mut top = system.top(&["-o-PID"]);
+    top.keys(b"oPPID=99999\n");
+    assert_eq!(top.tasks().len(), 2);
+    top.keys(b"oPID=9\n");
+    assert_eq!(top.tasks(), ["9"]);
+    top.keys(b"=");
+    assert_eq!(top.tasks().len(), 2);
 }
 
 #[test]
-fn missed_locate_keeps_view() {
-    let p = fixture("miss");
-    let mut o = options(&[b"-oPID"]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    for keys in [b"Lmissing\n".as_slice(), b"Lworker 7\n&"] {
-        for &key in &keys[..keys.len() - 1] {
-            o.key(key);
-        }
-        let before = f.interactive_lines(&mut o, 120);
-        o.key(*keys.last().unwrap());
-        let after = f.interactive_lines(&mut o, 120);
-        assert_eq!(after.len(), before.len());
-        assert_eq!(after[7..], before[7..]);
-        assert!(after[5].ends_with(b"not found"));
-    }
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
+fn fields_are_shown_moved_and_sorted_by() {
+    let system = System::new("move");
+    let mut top = system.top(&[]);
+    // The mark starts on the field that sorts. Move PID, the first one, below USER.
+    top.keys(b"f");
+    top.press(Key::Home);
+    top.press(Key::Right);
+    top.press(Key::Down);
+    top.press(Key::Left);
+    top.keys(b"sq");
+    let heading = plain(&top.lines(100)[6]);
+    assert!(heading.starts_with("USER"), "{heading}");
+    assert!(heading[..20].contains("PID"), "{heading}");
+    assert_eq!(top.o.order, columns::index("PID"));
+    assert_eq!(top.tasks(), ["ann", "ann"]);
 
-fn keys(o: &mut Options, raw: &[u8]) {
-    for &b in raw {
-        o.key(b);
-    }
+    // The last column needs room for its name and a space.
+    let mut top = system.top(&["-b"]);
+    let mut ends =
+        |width: usize, name: &str| plain(&top.lines(width)[6]).trim_end().ends_with(name);
+    assert!(ends(78, "TIME+") && ends(79, "COMMAND"));
 }
 
 #[test]
-fn rest_linux_arguments() {
-    let mut failures = Vec::new();
-    for (id, args) in [
-        ("dirty", &[b"-onDRT".as_slice(), b"-n0"][..]),
-        ("eq", &[b"-n=1".as_slice(), b"-oBAD"][..]),
-        (
-            "spaced",
-            &[b"--iterations".as_slice(), b"=", b"1", b"-oBAD"][..],
-        ),
+fn colors_are_as_many_as_the_terminal_has() {
+    let system = System::new("colors");
+    let mut top = system.top(&[]);
+    top.keys(b"ZT0");
+    top.press(Key::Down);
+    let last = top.o.colors[window::TASK];
+    assert!(last >= 7);
+    top.press(Key::Up);
+    assert_eq!(top.o.colors[window::TASK], 0);
+    for (color, sgr) in [
+        (3, "\x1b[0;33m"),
+        (12, "\x1b[0;94m"),
+        (200, "\x1b[0;38;5;200m"),
     ] {
-        let error = parse(args).err().unwrap();
-        if [b"{prog}: ".as_slice(), &error, b"\n"].concat()
-            != fs::read(format!("suite/golden/{id}.err")).unwrap()
-        {
-            failures.push(id);
-        }
+        top.o.colors[window::TASK] = color;
+        let screen = top.frame.view(&mut top.o, 24, 100).lines.concat();
+        assert!(String::from_utf8_lossy(&screen).contains(sgr), "{color}");
     }
-    assert!(failures.is_empty(), "{failures:?}");
+    top.press(Key::Escape);
+    assert!(!top.o.color);
 }
 
 #[test]
-fn rest_sort_measurements() {
-    let p = fixture("measurements");
-    for (pid, n) in [(7, 1), (9, 2)] {
-        let dir = p.process(pid);
-        let stat = fs::read_to_string(dir.join("stat")).unwrap();
-        fs::write(
-            dir.join("stat"),
-            format!("{}{} {n}\n", stat.trim_end(), " 0".repeat(16)),
-        )
-        .unwrap();
-        fs::write(dir.join("statm"), format!("100 20 3 1 0 {n} 0\n")).unwrap();
-        fs::write(
-            dir.join("io"),
-            format!("read_bytes: {n}\nsyscr: {n}\nwrite_bytes: {n}\nsyscw: {n}\n"),
-        )
-        .unwrap();
-        let records = [
-            "rw-p 0 00:00 0 [heap]",
-            "r-xp 0 00:01 1 /app",
-            "rw-s 0 00:00 0",
-        ];
-        let mut smaps = String::new();
-        for (i, desc) in records.iter().enumerate() {
-            let anon = if i == 1 { 0 } else { n };
-            smaps.push_str(&format!(
-                "{:x}000-{:x}000 {desc}\nRss: {n} kB\nPss: {n} kB\nAnonymous: {anon} kB\n\
-                 Swap: {n} kB\nPrivate_Clean: {n} kB\nPrivate_Dirty: 0 kB\n",
-                i + 1,
-                i + 2
-            ));
-        }
-        fs::write(dir.join("smaps"), smaps).unwrap();
+fn each_window_keeps_its_own_settings() {
+    let system = System::new("windows");
+    let mut top = system.top(&[]);
+    top.keys(b"AaGabcd\n");
+    let screen = top.screen();
+    assert!(screen[0].starts_with("2:abc - "));
+    let numbers = ["1  ", "2  ", "3  ", "4  "];
+    let headings = screen.iter().filter(|l| l.contains(" PID "));
+    for (line, number) in headings.zip(numbers) {
+        assert!(line.starts_with(number), "{line}");
     }
-    let mut failures = Vec::new();
-    for name in [
-        "CLS", "DATA", "SWAP", "USED", "RSan", "RSfd", "RSsh", "PSan", "PSfd", "PSsh", "RSS",
-        "PSS", "USS", "ioR", "ioW", "ioRop", "ioWop",
-    ] {
-        for (sign, first) in [("+", 9), ("-", 7)] {
-            let Ok(o) = parse(&[b"-o", format!("{sign}{name}").as_bytes()]) else {
-                failures.push(name);
-                continue;
-            };
-            let mut f = History::default().read(&p, &o).unwrap();
-            f.lines(&o, 120);
-            if f.first() != Some(first) {
-                failures.push(name);
-            }
-        }
-    }
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-    assert!(failures.is_empty(), "{failures:?}");
+    top.keys(b"-wA");
+    let screen = top.screen();
+    assert!(screen[0].starts_with("top - ") && screen[6].starts_with("    PID USER"));
 }
 
 #[test]
-fn rest_fields_move_and_filter() {
-    let p = fixture("move");
-    let mut o = options(&[]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    keys(&mut o, b"f\x1b[C\x1b[B\nq");
-    assert!(f.lines(&o, 100)[6].starts_with(b"USER"));
-    keys(&mut o, b"f");
-    let menu = o.field_menu();
-    let pos = menu
-        .iter()
-        .position(|line| line.split(u8::is_ascii_whitespace).any(|s| s == b"PPID"))
-        .unwrap()
-        - 1;
-    keys(&mut o, &b"\x1b[B".repeat(pos));
-    keys(&mut o, b"d\x1b[C\x1b[H\nqoPPID=2\n");
-    let lines = f.lines(&o, 100);
-    assert!(lines[6].trim_ascii_start().starts_with(b"PPID"));
-    assert_eq!(lines.len(), 7);
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
+fn processors_are_added_up_and_marked_by_kind() {
+    let system = System::new("topology");
+    system.write(
+        "proc/cpuinfo",
+        "processor : 0\nphysical id : 0\ncore id : 3\n\nprocessor : 1\nphysical id : 0\n\
+         core id : 3\n\nprocessor : 2\nphysical id : 0\ncore id : 4\n",
+    );
+    system.write(
+        "proc/stat",
+        "cpu 20 0 0 10 0 0 0 0\ncpu0 10 0 0 0 0 0 0 0\ncpu1 0 0 0 10 0 0 0 0\n\
+         cpu2 10 0 0 0 0 0 0 0\n",
+    );
+    let mut top = system.top(&["-1"]);
+    top.keys(b"!");
+    let screen = top.screen();
+    assert!(
+        screen[2].starts_with("0-1    :") && screen[2].contains(" 50.0 us"),
+        "{screen:#?}"
+    );
+    assert!(screen[4].starts_with("MiB"));
+    top.keys(b"!!555");
+    let screen = top.screen();
+    assert!(screen[2].starts_with("%CpE2") && screen[3].starts_with("MiB"));
 }
 
 #[test]
-fn rest_windows_keep_independent_settings() {
-    let p = fixture("windows");
-    let mut o = options(&[]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    keys(&mut o, b"AaGJobs\nN");
-    let lines = f.interactive_lines(&mut o, 110);
-    assert!(lines.iter().any(|s| s.windows(4).any(|t| t == b"Jobs")));
-    assert!(lines.len() >= 18);
-    keys(&mut o, b"-wA");
-    assert!(f.interactive_lines(&mut o, 110)[6].starts_with(b"    PID USER"));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn rest_palette_and_cpu() {
-    let p = fixture("palette");
-    let mut o = options(&[]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    keys(&mut o, b"zZT1\n!");
-    let lines = f.interactive_lines(&mut o, 110);
-    assert!(lines[2].windows(3).any(|s| s == b"0-1"));
-    assert!(lines.last().unwrap().starts_with(b"\x1b[31m"));
-    keys(&mut o, b"ZT4q4");
-    let lines = f.interactive_lines(&mut o, 110);
-    assert!(lines[2].windows(5).any(|s| s == b"%Cpu1"));
-    assert!(lines.last().unwrap().starts_with(b"\x1b[31m"));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn rest_panels_follow_selection() {
-    let p = fixture("panels");
-    fs::write(p.process(7).join("environ"), b"K=\xff\0").unwrap();
-    let mut o = options(&[b"-oPID"]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    keys(&mut o, b"\x1b[B\x0e");
-    let lines = f.interactive_lines(&mut o, 100);
-    assert!(lines.last().unwrap().windows(3).any(|s| s == b"K=\xff"));
-    keys(&mut o, b"\x0eY7\n");
-    assert!(f.interactive_lines(&mut o, 100)[0].starts_with(b"Inspect"));
-    keys(&mut o, b"\n/Uid\n");
-    let inspect = f.screen(&mut o, 100, 24);
-    assert!(inspect[2].starts_with(b"Uid:"));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn rest_write_configuration() {
-    let mut o = options(&[]);
-    let p = fixture("config");
-    let procdir = p.procfs();
-    let etc = procdir.parent().unwrap();
-    let path = Some(etc.join("toprc-personal"));
-    o.path = path.clone();
-    keys(&mut o, b"Ag3\nc1SiGMem\xff\nOPID>5\n");
-    assert!(o.key(b'W').is_some());
-    o.save().unwrap();
-    let loaded = Options::load(&[b"-c1Si"], own(&path), etc, false).unwrap();
-    assert!(loaded.alternate && loaded.current == 2 && loaded.name == b"Mem\xff");
-    assert!(!loaded.args && !loaded.cores && !loaded.active && !loaded.cumulative);
-    assert_eq!(loaded.predicates[0].raw(), b"PID>5");
-    fs::write(etc.join("toprc"), b"s\n1.2\n").unwrap();
-    let clean = Options::load(&[b"-A"], own(&path), etc, false).unwrap();
-    assert!(clean.secure && !clean.alternate && clean.delay.as_millis() == 1200);
-    fs::remove_dir_all(etc).unwrap();
-}
-
-#[test]
-fn rest_physical_and_mixed_cores() {
-    let p = fixture("topology");
-    fs::write(p.procfs().join("cpuinfo"),b"processor : 0\nphysical id : 0\ncore id : 3\n\nprocessor : 1\nphysical id : 0\ncore id : 3\n\nprocessor : 2\nphysical id : 0\ncore id : 4\n").unwrap();
-    fs::write(p.procfs().join("stat"),b"cpu 20 0 0 10 0 0 0 0\ncpu0 10 0 0 0 0 0 0 0\ncpu1 0 0 0 10 0 0 0 0\ncpu2 10 0 0 0 0 0 0 0\n").unwrap();
-    let mut o = options(&[b"-1"]);
-    let mut frame = History::default().read(&p, &o).unwrap();
-    o.key(b'^');
-    let grouped = frame.interactive_lines(&mut o, 100);
-    assert!(grouped[2].windows(7).any(|s| s == b"50.0 us") && grouped[4].starts_with(b"MiB"));
-    keys(&mut o, b"^555");
-    let mixed = frame.interactive_lines(&mut o, 100);
-    assert!(mixed[2].starts_with(b"%CpE2") && mixed[3].starts_with(b"MiB"));
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn panel_tabs_keep_argument_and_variable_boundaries() {
-    let p = fixture("elements");
-    fs::write(p.process(9).join("environ"), b"ONE=two words\0TWO=\xff\0").unwrap();
-    fs::write(p.process(9).join("cmdline"), b"one two\0three\0").unwrap();
-    let mut o = options(&[b"-oPID"]);
-    let mut f = History::default().read(&p, &o).unwrap();
+fn panels_show_the_first_task_and_mark_its_elements() {
+    let system = System::new("panels");
+    system.write("proc/9/environ", b"ONE=two words\0TWO=\xff\0");
+    system.write("proc/9/cmdline", b"one two\0three\0");
+    let mut top = system.top(&["-oPID"]);
+    let picked = |top: &mut Top| {
+        let lines = top.frame.view(&mut top.o, 24, 80).lines.concat();
+        let mark = b"\x1b[0;7m";
+        let at = lines.windows(6).rposition(|s| s == mark).unwrap() + 6;
+        lines[at..].split(|&b| b == 27).next().unwrap().to_vec()
+    };
     for (key, first, next) in [
-        (14, b"ONE=two words".as_slice(), b"TWO=\xff".as_slice()),
+        (14, &b"ONE=two words"[..], &b"TWO=\xff"[..]),
         (11, b"one two", b"three"),
     ] {
-        o.key(key);
-        let lines = f.screen(&mut o, 80, 24);
-        assert!(lines
-            .iter()
-            .any(|l| l.windows(first.len()).any(|s| s == first)));
-        o.key(b'\t');
-        let lines = f.screen(&mut o, 80, 24);
-        assert!(lines
-            .last()
-            .unwrap()
-            .starts_with(&[b"\x1b[7m".as_slice(), next].concat()));
+        top.press(Key::Byte(key));
+        assert!(top.screen().iter().any(|l| l.contains("for pid 9")));
+        top.keys(b"\t");
+        assert_eq!(picked(&mut top), first);
+        top.keys(b"\t");
+        assert_eq!(picked(&mut top), next);
+        // Shift goes back, and around from the first.
+        top.keys(b"\x1b[Z");
+        assert_eq!(picked(&mut top), first);
+        top.keys(b"\x1b[Z");
+        assert_eq!(picked(&mut top), next);
+        top.press(Key::Byte(key));
+        assert!(!top.screen().iter().any(|l| l.contains("for pid 9")));
     }
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
 }
 
 #[test]
-fn commented_restrictions_apply_to_unprivileged_users() {
-    let p = fixture("restrictions");
-    let dir = p.procfs();
-    let etc = dir.parent().unwrap();
-    fs::write(
-        etc.join("toprc"),
-        b"s    # secure mode switch\n5.0  # delay in seconds\n",
-    )
-    .unwrap();
-    let mut o = Options::load(&[], Personal::default(), etc, false).unwrap();
-    assert!(o.secure);
-    assert_eq!(o.delay, Duration::from_secs(5));
-    o.key(b'k');
-    assert!(o.prompt().is_none());
+fn a_file_can_be_read_and_searched() {
+    let system = System::new("inspect");
+    let mut top = system.top(&["-o-PID"]);
+    top.o.entries = vec![b"file\tStatus\t/proc/%d/status".to_vec()];
+    top.keys(b"Y9\n\n");
+    let screen = top.screen();
+    assert!(screen[0].starts_with("Inspection View at pid: 9, running worker 9."));
+    assert!(screen[3].starts_with("Status: 1-3 lines,   1-100 columns, 32 bytes read"));
+    assert_eq!(top.keys(b"L34\n"), Action::Draw);
+    assert!(top.screen()[4].starts_with("34 34 34"));
+    assert_eq!(top.keys(b"Lnone\n"), said("\"none\" not found"));
+    top.keys(b"q");
+    assert!(top.screen()[0].starts_with("top - "));
+}
+
+#[test]
+fn settings_are_read_as_they_were_saved() {
+    let system = System::new("settings");
+    let etc = system.root.join("etc");
+    let path = system.root.join("home/toprc");
+    let load = |args: &[&[u8]]| Options::load(args, Some(path.clone()), &etc, true);
+    load(&[]).unwrap().save().unwrap();
+    let theirs = fs::read(&path).unwrap();
+    load(&[]).unwrap().save().unwrap();
     assert_eq!(
-        Options::load(&[b"-d1"], Personal::default(), etc, false)
-            .err()
-            .unwrap(),
-        br#"-d disallowed in "secure" mode"#
+        fs::read_to_string(&path).unwrap(),
+        String::from_utf8(theirs.clone()).unwrap()
     );
-    assert!(
-        !Options::load(&[b"-d1"], Personal::default(), etc, true)
-            .unwrap()
-            .secure
-    );
-    fs::remove_dir_all(etc).unwrap();
-}
 
-#[test]
-fn bad_inspect_lines_do_not_discard_settings_or_other_entries() {
-    let p = fixture("entries");
-    let dir = p.procfs();
-    let etc = dir.parent().unwrap();
-    let path = etc.join("topdefaultrc");
-    let mut saved = options(&[b"-d2"]);
-    saved.path = Some(path.clone());
-    saved.save().unwrap();
-    let mut bytes = fs::read(&path).unwrap();
-    bytes.extend(b"pipe\tonlyname\ngarbage\npipe\tA\techo\tx\nfile\tB\t/proc/%d/io\n");
-    fs::write(&path, bytes).unwrap();
-    let o = Options::load(&[b"-b"], Personal::default(), etc, false).unwrap();
-    assert_eq!(o.delay, Duration::from_secs(2));
+    // What the options say is not what was saved, and lines written by hand stay.
+    let by_hand = b"\n# mine\npipe\tA\techo\tx\ngarbage\n";
+    fs::write(&path, [&theirs, &by_hand[..]].concat()).unwrap();
+    let mut top = system.with(load(&[]).unwrap());
+    top.keys(b"Ag3\nc1SiGMe\n");
+    top.keys(b"OPID>5\n");
+    assert_eq!(top.keys(b"W"), Action::Save);
+    top.o.save().unwrap();
+    assert!(fs::read(&path).unwrap().ends_with(by_hand));
+    let again = load(&[]).unwrap();
+    assert!(again.alternate && again.current == 2 && again.name == b"Me");
+    assert_eq!(again.predicates[0].raw, b"PID>5");
+    let before = again.windows.iter().map(|w| w.args).collect::<Vec<_>>();
+    let after = load(&[b"-c"]).unwrap();
+    assert_ne!(before[2], after.windows[2].args);
+
+    // -A does without the file.
+    assert!(!load(&[b"-A"]).unwrap().alternate);
+    fs::write(&path, "another\nprogram\n").unwrap();
+    let error = String::from_utf8(load(&[]).err().unwrap()).unwrap();
+    let name = path.display();
     assert_eq!(
-        o.entries,
-        [b"pipe\tA\techo\tx".as_slice(), b"file\tB\t/proc/%d/io"]
+        error,
+        format!("incompatible rcfile, you should delete '{name}'")
     );
-    fs::write(&path, b"Wonderland top 1\nbad settings\n").unwrap();
-    let error = Options::load(&[], Personal::default(), etc, false)
-        .err()
-        .unwrap();
-    assert!(error.ends_with(path.as_os_str().as_encoded_bytes()));
-    fs::remove_dir_all(etc).unwrap();
-}
-
-#[test]
-fn the_file_of_the_reference_is_read_but_never_written() {
-    let p = fixture("reference");
-    let dir = p.procfs();
-    let etc = dir.parent().unwrap();
-    let [reference, own] = ["procps", "wonderland"].map(|name| etc.join(name).join("toprc"));
-    let theirs: &[u8] = b"top's Config File\nId:k, Mode_altscr=0\npipe\tLog\ttail log\n";
-    fs::create_dir_all(reference.parent().unwrap()).unwrap();
-    fs::write(&reference, theirs).unwrap();
-    let files = || Personal {
-        own: Some(own.clone()),
-        reference: Some(reference.clone()),
-    };
-    let mut o = Options::load(&[], files(), etc, false).unwrap();
-    assert_eq!(o.entries, [b"pipe\tLog\ttail log"]);
-    keys(&mut o, b"c");
-    assert_eq!(o.save().unwrap(), own);
-    assert_eq!(fs::read(&reference).unwrap(), theirs);
-    // From then on our own file counts, with the entry in it.
-    fs::write(&reference, b"file\tOther\t/dev/null\n").unwrap();
-    let again = Options::load(&[], files(), etc, false).unwrap();
-    assert!(again.args);
-    assert_eq!(again.entries, o.entries);
-    fs::remove_dir_all(etc).unwrap();
-}
-
-#[test]
-fn keys_without_a_command_say_so() {
-    let mut o = options(&[]);
-    for (key, reason) in [
-        (1, "Unknown command - try 'h' for help"),
-        (b'%', "Unknown command - try 'h' for help"),
-        (b'2', "sorry, NUMA extensions unavailable"),
-    ] {
-        assert_eq!(o.key(key), Some(Action::Refuse(reason)));
-    }
-}
-
-#[test]
-fn saved_styles_stay_interactive() {
-    let p = fixture("batch-styles");
-    let dir = p.procfs();
-    let etc = dir.parent().unwrap();
-    let stat = p.process(7).join("stat");
-    let running = fs::read_to_string(&stat).unwrap().replace(") S ", ") R ");
-    fs::write(stat, running).unwrap();
-    let mut o = options(&[]);
-    o.path = Some(etc.join("settings"));
-    keys(&mut o, b"zxybAazxyb");
-    o.save().unwrap();
-    let mut f = History::default().read(&p, &o).unwrap();
-    let batch = Options::load(&[b"-bn1"], own(&o.path), etc, false).unwrap();
-    assert!(!f.lines(&batch, 120).concat().contains(&27));
-    let live = Options::load(&[], own(&o.path), etc, false).unwrap();
-    assert!(f.lines(&live, 120).concat().contains(&27));
-    fs::remove_dir_all(etc).unwrap();
-}
-
-#[test]
-fn filters_apply_only_while_the_column_is_in_view() {
-    let p = fixture("visible-filter");
-    let mut o = options(&[]);
-    let mut f = History::default().read(&p, &o).unwrap();
-    keys(&mut o, b"oPPID=99999\n");
-    assert_eq!(f.lines(&o, 120).len(), 9);
-    keys(&mut o, b"oPID=99999\n");
-    assert_eq!(f.lines(&o, 120).len(), 7);
-    keys(&mut o, b"\x1b[C");
-    assert_eq!(f.lines(&o, 120).len(), 9);
-    keys(&mut o, b"\x1b[D");
-    assert_eq!(f.lines(&o, 120).len(), 7);
-    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
-}
-
-#[test]
-fn large_io_and_fault_counters_keep_their_magnitude() {
-    let o = options(&[]);
-    for (name, n, expected) in [
-        ("ioW", 532_480_000, "507.8m"),
-        ("ioR", 5_324_800, "5.1m"),
-        ("ioWop", 130_000, "127k"),
-        ("ioRop", 999, "999"),
-        ("nMin", 21_232, "21k"),
-        ("nMaj", u64::MAX as i128, "16e"),
-    ] {
-        assert_eq!(
-            fields::Value::Number(n).format(name, 6, &o, 0, 1),
-            expected.as_bytes(),
-            "{name}"
-        );
-    }
 }

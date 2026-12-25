@@ -1,0 +1,121 @@
+//! top(1) §2: the rows of the screen, from the summary to the last window.
+use super::{
+    fields::Row,
+    keys::Place,
+    line::{Line, Look},
+    sample::Frame,
+    table::Tasks,
+    Options,
+};
+
+/// The rows, and the one for a question or a message.
+pub(super) struct View {
+    pub lines: Vec<Vec<u8>>,
+    pub message: usize,
+}
+
+impl Frame {
+    pub(super) fn view(&self, o: &mut Options, height: usize, width: usize) -> View {
+        let lines = match &o.session.place {
+            Place::Tasks => return self.tasks(o, height, width),
+            Place::Help(second) => o.help(*second, width, height),
+            Place::Fields(fields) => fields.draw(o, width, height),
+            Place::Palette(palette) => palette.draw(o, width, height),
+            Place::Inspect(inspect) => {
+                let row = self.rows.iter().find(|r| r.stat.pid == inspect.pid);
+                let name = row.map_or(&b"?"[..], |r| r.stat.comm.as_slice());
+                let (lines, message) = inspect.screen(o, name, height, width);
+                return View { lines, message };
+            }
+        };
+        View { lines, message: 0 }
+    }
+
+    fn tasks(&self, o: &mut Options, height: usize, width: usize) -> View {
+        let mut lines = self.summary(o, width);
+        let message = lines.len();
+        lines.push(Vec::new());
+        let current = Tasks::new(self, o, o, width);
+        let count = current.len();
+        let offset = o.offset.min(count.saturating_sub(1));
+        let first: Option<&Row> = current.at(offset);
+        if o.coordinates {
+            let mut text = format!(
+                "  scroll coordinates: y = {}/{count} (tasks), x = {}/{} (fields)",
+                offset + 1,
+                o.column + 1,
+                o.visible().count()
+            );
+            if o.shift > 0 {
+                text.push_str(&format!(" + {}", o.shift));
+            }
+            lines[message] = Line::new(width).put(Look::default(), text).done();
+        }
+        let (panel, element) = match o.session.panel {
+            Some(panel) => panel.draw(&self.source, first, o, width, height),
+            None => (Vec::new(), None),
+        };
+        let height = height.saturating_sub(panel.len());
+        let mut page = 0;
+        let mut remaining = if o.alternate {
+            o.windows.iter().filter(|w| !w.off).count()
+        } else {
+            1
+        };
+        for (i, w) in o.windows.iter().enumerate() {
+            let now = i == o.current;
+            if if o.alternate { w.off } else { !now } {
+                continue;
+            }
+            let room = height.saturating_sub(lines.len()) / remaining;
+            remaining -= 1;
+            if room == 0 {
+                continue;
+            }
+            let other;
+            let tasks = if now {
+                &current
+            } else {
+                other = Tasks::new(self, o, w, width);
+                &other
+            };
+            lines.push(tasks.heading(i + 1));
+            let limit = match w.limit {
+                0 => room - 1,
+                n => n.min(room - 1),
+            };
+            if now {
+                page = limit;
+            }
+            let start = w.offset.min(tasks.len().saturating_sub(1));
+            // A process can end between the sample and its first line.
+            lines.extend(
+                (start..tasks.len())
+                    .filter(|&at| {
+                        tasks
+                            .at(at)
+                            .is_some_and(|r| !r.process.gone(&self.source.proc))
+                    })
+                    .take(limit)
+                    .map(|at| tasks.line(at)),
+            );
+        }
+        if !panel.is_empty() {
+            lines.resize(height.max(lines.len()), Vec::new());
+            lines.extend(panel);
+        }
+        let first = first.map(|r| r.stat.pid);
+        drop(current);
+        o.offset = offset;
+        o.session.first = first;
+        o.session.element = element;
+        o.session.page = page;
+        o.session.count = count;
+        View { lines, message }
+    }
+
+    /// What a pipe or a file gets.
+    pub(super) fn lines(&self, o: &mut Options, width: usize) -> Vec<Vec<u8>> {
+        self.view(o, usize::MAX, width).lines
+    }
+}

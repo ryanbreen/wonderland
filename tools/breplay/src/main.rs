@@ -420,7 +420,9 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
             && matches!(program, "script" | "scriptlive" | "resize" | "socat");
         // which checks executable metadata without launching the result.
         let lookup = program == "which" && key == "PATH" && value == ".:/bin";
-        (!shell && !lookup).then_some(value)
+        // An absolute name for the case's own directory, for settings that take no other.
+        let own = cfg!(target_os = "linux") && value.as_bytes().starts_with(b"/proc/self/cwd/");
+        (!shell && !lookup && !own).then_some(value)
     });
     let args = case.argv.iter().filter(|arg| {
         // mktemp rejects an absolute template with --tmpdir before creation.
