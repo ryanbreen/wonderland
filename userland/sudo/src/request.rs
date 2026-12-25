@@ -27,6 +27,8 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
   -C, --close-from=NUM         close the descriptors from NUM up, if allowed, and
                                  not those from the policy's limit up
   -D, --chdir=DIRECTORY        run COMMAND in DIRECTORY, if allowed
+  -R, --chroot=DIRECTORY       run COMMAND with the root directory DIRECTORY, if
+                                 allowed
   -T, --command-timeout=TIME   end COMMAND after TIME, if allowed: a number of
                                  seconds, or numbers with the units d, h, m,
                                  and s, as in 1h30m
@@ -50,7 +52,7 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
       --                       end the options
 ";
 pub const USAGE: &str = "\
-usage: sudo [-BbEHnPS] [-kN] [-C num] [-D directory] [-g group] [-p prompt] [-T timeout] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo [-BbEHnPS] [-kN] [-C num] [-D directory] [-g group] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
 usage: sudo -e [-BkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
 usage: sudo -l [-BkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
 usage: sudo -v [-BkNnS] [-p prompt] | -h | -K | -k | -V
@@ -181,6 +183,8 @@ pub struct Request {
     pub close_from: Option<u32>,
     /// -D
     pub directory: Option<OsString>,
+    /// -R
+    pub chroot: Option<OsString>,
     /// -T, in seconds.
     pub timeout: Option<u32>,
     pub background: bool,
@@ -382,6 +386,12 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
             },
         },
         directory: value("chdir")?,
+        chroot: match value("chroot")? {
+            Some(root) if root.is_empty() => {
+                return usage("the --chroot option needs a directory");
+            }
+            root => root,
+        },
         timeout: match value("command-timeout")? {
             None => None,
             Some(text) => match text.to_str().and_then(bu_sudoers::seconds) {
@@ -403,17 +413,12 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
         bare: mode == Mode::Run && !runs,
         command,
     };
-    let with = if mode == Mode::Edit {
-        " with sudoedit"
-    } else {
-        ""
-    };
     if has("askpass") {
         return Err(Refusal::Option("no askpass program is available".into()));
     }
     for (name, letter) in [("chdir", 'D'), ("chroot", 'R')] {
-        if has(name) && (name == "chroot" || mode == Mode::Edit) {
-            let why = format!("you are not permitted to use the -{letter} option{with}");
+        if has(name) && mode == Mode::Edit {
+            let why = format!("you are not permitted to use the -{letter} option with sudoedit");
             return Err(Refusal::Option(why));
         }
     }

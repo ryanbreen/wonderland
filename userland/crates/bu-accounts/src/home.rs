@@ -122,9 +122,10 @@ impl Made {
         Ok(())
     }
 
-    /// Move a home. The old one stays as well when that takes a copy, until
-    /// `leave_old_home`.
-    pub fn move_home(&mut self, from: PathBuf, to: PathBuf) -> Result<()> {
+    /// Move a home, under a journal that knows of it. The old one stays as well when
+    /// that takes a copy, until `leave_old_home`.
+    pub fn move_home(&mut self, root: &Path, from: PathBuf, to: PathBuf) -> Result<()> {
+        crate::journal::moving(root, &from, &to)?;
         match fs::rename(&from, &to) {
             Err(e) if e.kind() == ErrorKind::CrossesDevices => {
                 self.empty_home(&to)?;
@@ -168,40 +169,11 @@ impl Made {
 /// The user and the group of an account.
 pub type Ids = (u32, u32);
 
-/// A directory that is root's alone until everything in it is done.
-struct Frozen {
+/// An open directory of a home, and the names in it that are still to do.
+struct Level {
     dir: File,
     path: PathBuf,
-    /// What it was before.
-    was: fs::Metadata,
     names: Vec<OsString>,
-}
-impl Frozen {
-    /// Take a directory from everyone else, and only then list it.
-    fn new(dir: File, path: PathBuf) -> std::io::Result<Self> {
-        let was = dir.metadata()?;
-        fchown(&dir, Some(owner()), None)?;
-        let list = || {
-            dir.set_permissions(fs::Permissions::from_mode(0o700))?;
-            bu_sys::directory_names(&dir)
-        };
-        match list() {
-            Ok(names) => Ok(Self {
-                dir,
-                path,
-                was,
-                names,
-            }),
-            Err(why) => {
-                give_back(&dir, &was, (was.uid(), was.gid()))?;
-                Err(why)
-            }
-        }
-    }
-}
-fn give_back(dir: &File, was: &fs::Metadata, (user, group): Ids) -> std::io::Result<()> {
-    dir.set_permissions(fs::Permissions::from_mode(was.mode() & 0o7777))?;
-    fchown(dir, Some(user), Some(group))
 }
 
 /// Give a home directory and what is in it from the old user and group of its
@@ -210,11 +182,11 @@ fn give_back(dir: &File, was: &fs::Metadata, (user, group): Ids) -> std::io::Res
 /// answer is what could not be changed; the rest is.
 ///
 /// The user may have running processes, and may even own the directory above the
-/// home. So each file is addressed from the open directory that has it, and each
-/// directory belongs to root alone from before it is listed until everything in
-/// it is done, and those above it in the home do too. Nobody can then put another
-/// file, or a link, in the place of one that is about to change, not even a
-/// process that has the directory open.
+/// home. So each file is addressed from the open directory that has it, and
+/// `Entry::give` looks at the very file that it changes: another file, or a link,
+/// that comes in the place of one keeps its owner. A directory changes before it is
+/// listed. The loss of this process at any point leaves a home that opens, with
+/// some files that still have the old numbers.
 pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String>> {
     let Some(found) = Home::find(root, home)?.filter(|found| found.uid == old.0) else {
         return Ok(vec![]);
@@ -228,24 +200,26 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
     if was.uid() != old.0 {
         return Ok(vec![]);
     }
-    let ids = |user: u32, group: u32| {
-        let user = if user == old.0 { new.0 } else { user };
-        let group = if group == old.1 { new.1 } else { group };
-        (user, group)
+    let changed = |now, old, new| if now == old && old != new { new } else { u32::MAX };
+    let ids = |user, group| (changed(user, old.0, new.0), changed(group, old.1, new.1));
+    let level = |dir: File, path: PathBuf| {
+        let m = dir.metadata()?;
+        let (user, group) = ids(m.uid(), m.gid());
+        if (user, group) != (u32::MAX, u32::MAX) {
+            fchown(&dir, Some(user), Some(group))?;
+        }
+        let names = bu_sys::directory_names(&dir)?;
+        std::io::Result::Ok(Level { dir, path, names })
     };
     let mut failed = Vec::new();
     let mut note = |path: &Path, why| failed.push(format!("{}: {}", path.display(), bu_sys::errno::reason(&why)));
     let mut open = Vec::new();
-    match top.try_clone().and_then(|dir| Frozen::new(dir, path.clone())) {
+    match top.try_clone().and_then(|dir| level(dir, path.clone())) {
         Ok(dir) => open.push(dir),
         Err(why) => note(&path, why),
     }
     while let Some(outer) = open.last_mut() {
         let Some(name) = outer.names.pop() else {
-            let ids = ids(outer.was.uid(), outer.was.gid());
-            if let Err(why) = give_back(&outer.dir, &outer.was, ids) {
-                note(&outer.path, why);
-            }
             open.pop();
             continue;
         };
@@ -255,18 +229,15 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
             name: Path::new(&name),
         };
         let change = || {
-            let m = entry.status()?;
-            if m.is_dir() {
-                return Frozen::new(entry.open_directory()?, path.clone()).map(Some);
+            if entry.status()?.is_dir() {
+                return level(entry.open_directory()?, path.clone()).map(Some);
             }
-            let (user, group) = ids(m.st_uid, m.st_gid);
-            if (user, group) != (m.st_uid, m.st_gid) {
-                entry.set_owner_nofollow(user, group)?;
-            }
-            Ok(None)
+            entry.give(ids).map(|()| None)
         };
         match change() {
             Ok(inner) => open.extend(inner),
+            // The user can have removed it meanwhile.
+            Err(why) if why.kind() == ErrorKind::NotFound => {}
             Err(why) => note(&path, why),
         }
     }

@@ -22,7 +22,10 @@ Select compression, the default.
 Replace an existing output after success, even if the input has other
 hard links. Other names for the input keep their original data. Of a symbolic
 link, convert the file that it leads to, write the result beside the link, and
-remove the link. Without \-f, a link is refused.
+remove the link. Without \-f, a link is refused. With \-k too, so is a link that
+leads to the place of its own result: the reference loses that file.
+When two files would get the same name in one run, the first keeps it, and the second is an
+error and stays as it is, where the reference loses the first. With \-k, the second replaces it.
 When decompressing, copy input with a bad signature unchanged.
 A damaged stream with a valid header still fails. Testing always checks the header.
 .TP
@@ -71,7 +74,8 @@ the last selection of operation or level wins.
 Use \-\- before a file name that begins with a dash.
 .SH EXIT STATUS
 Exit 0 on success, 1 for an option or file error, and 2 for invalid
-compressed data. Legacy randomised blocks are unsupported.
+compressed data. Damaged data, except with \-t, and an error in reading or writing end the
+work, with a count of the files that are left. The randomized blocks of old versions of bzip2 are read too.
 .PP
 When a hangup, Ctrl\-C, or a termination signal comes while a file is converted or
 tested, bzip2 removes the unfinished output, says so, and exits 1. With \-c, or

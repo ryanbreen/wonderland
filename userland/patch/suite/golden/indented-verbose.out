@@ -1,0 +1,24 @@
+Hmm...  Looks like a unified diff to me...
+(Patch is indented 4 spaces.)
+The text leading up to this was:
+--------------------------
+|Please apply these.
+|
+|    --- a/f	2024-03-01
+|    +++ b/f	2024-03-01
+--------------------------
+patching file f
+Hunk #1 succeeded at 1.
+Hmm...  The next patch looks like a new-style context diff to me...
+(Patch is indented 8 spaces.)
+The text leading up to this was:
+--------------------------
+|
+|The other file:
+|	*** a/g	2024-03-01
+|	--- b/g	2024-03-01
+--------------------------
+patching file g
+Hunk #1 succeeded at 1.
+Hmm...  Ignoring the trailing garbage.
+done

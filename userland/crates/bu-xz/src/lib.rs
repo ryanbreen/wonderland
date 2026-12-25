@@ -255,11 +255,13 @@ pub fn encode(input: impl Read, output: impl Write, opt: Options) -> io::Result<
 }
 /// Refuse options that `encode_blocks` cannot take, as `check_decode` does.
 pub fn check_encode(opt: Options, blocks: &[(usize, Options)]) -> io::Result<()> {
+    // The format and the check are those of the whole file.
+    if opt.format == Format::Lzip || !matches!(opt.check, 0 | 1 | 4 | 10) {
+        return Err(error(UNSUPPORTED));
+    }
     let one = blocks.is_empty().then_some(opt);
     for opt in blocks.iter().map(|b| b.1).chain(one) {
         if opt.level > 9
-            || opt.format == Format::Lzip
-            || !matches!(opt.check, 0 | 1 | 4 | 10)
             || !(4096..=1536 * MIB).contains(&opt.dict())
             || opt.search.nice > model::MAX_LEN
             || opt.search.nice == 1

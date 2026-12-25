@@ -59,6 +59,8 @@ Select compression effort. This has no effect when decoding.
 .TP
 .B \-f, \-\-force
 Permit replacement, inputs with multiple hard links, and terminal I/O.
+When two files would get the same name in one run, the first keeps it, and the second stays
+as it is, with a warning. gzip 1.13 loses the first.
 When decoding to standard output, copy unrecognized data unchanged.
 Known formats still undergo integrity checks.
 .TP

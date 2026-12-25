@@ -60,11 +60,14 @@ Close the descriptors from NUM up before COMMAND runs, and not those from the po
 .B \-D, \-\-chdir=DIRECTORY
 Run COMMAND in DIRECTORY, an absolute path, or one that starts with ~ or ~USER. The rule has to have CWD=*, or the policy the setting runcwd=*. If COMMAND cannot get into DIRECTORY, it does not run.
 .TP
+.B \-R, \-\-chroot=DIRECTORY
+Run COMMAND with the root directory DIRECTORY, an absolute path, or one that starts with ~ or ~USER. The rule has to have CHROOT=*, or the policy the setting runchroot=*. COMMAND is looked for in there, by an absolute path or in PATH, and starts in the top of it, or in the DIRECTORY of \-D there. With \-l and no COMMAND, and with \-v, only the setting counts. If the settings for single commands give COMMAND no single root directory, sudo refuses it, also with \-l.
+.TP
 .B \-T, \-\-command\-timeout=TIME
 End COMMAND after TIME, a number of seconds, or numbers with the units d, h, m, and s, as in 1h30m. The policy has to have the user_command_timeouts setting, and a shorter time of the policy counts. COMMAND gets SIGHUP and SIGTERM, and two seconds later SIGKILL. On a terminal of its own, the programs of its process group get them too. Without one, only COMMAND itself does, as in the original, so a program that a script started can go on and keep a pipe open.
 .TP
 .B \-e, \-\-edit
-Edit each FILE instead of running a command. sudoedit(8) does the same and describes it. \-b, \-D, \-E, \-H, \-i, \-P, \-s, and VAR=VALUE do not go with it.
+Edit each FILE instead of running a command. sudoedit(8) does the same and describes it. \-b, \-D, \-E, \-H, \-i, \-P, \-R, \-s, and VAR=VALUE do not go with it.
 .TP
 .B \-l, \-\-list
 List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. \-l without a COMMAND shows such a rule. \-ll gives each rule in a longer form.
@@ -110,7 +113,7 @@ End the options. A word behind it that has an equals sign is a command.
 .PP
 \-b, \-D, \-E, \-\-preserve\-env=LIST, \-H, and \-P are errors with \-l or \-v, and with \-k when no command follows.
 .PP
-sudo refuses \-A (askpass), because no such program can be named here, and \-R (chroot), because no policy can allow it here. \-r (role) and \-t (type) are for SELinux, and are not options here.
+sudo refuses \-A (askpass), because no such program can be named here. \-r (role) and \-t (type) are for SELinux, and are not options here.
 .SH TERMINALS
 With the policy's use_pty setting, and when the caller has a terminal, the command runs on a new pseudo\-terminal that belongs to the target user. It starts with the size and the modes of the caller's terminal, and follows a change of the size. Its standard streams that were terminals are the new one. A pipe or a file goes to the command as it is.
 .PP

@@ -13,7 +13,8 @@ FTP uses passive binary transfers, and FTPS is FTP over TLS. Cookies that a repl
 site in later requests of the same run.
 .PP
 Settings come from /etc/wgetrc, then from the file that WGETRC names or
-~/.wgetrc, and then from the options. A line of such a file has the form
+~/.wgetrc, and then from the options. With POSIXLY_CORRECT set, the options end
+at the first URL. A line of such a file has the form
 .IR "NAME = VALUE" ,
 and a name is that of an option, with or without hyphens and underscores. The
 variables http_proxy, https_proxy, ftp_proxy, ftps_proxy, and no_proxy name
@@ -131,7 +132,9 @@ FILE.2, up to N. A file that
 continues stays where it is, where GNU wget moves it and saves only the rest.
 A directory never moves. When one has the name of FILE, or is in the way of a
 file that has to move, the download fails and nothing moves. GNU wget loses the
-older FILE when a directory has the name of FILE.1.
+older FILE when a directory has the name of FILE.1. A file that this run writes itself,
+such as its log, does not move or make room either, and the download fails with status 3.
+GNU wget moves it.
 .TP
 .B \-\-unlink
 Remove a file that exists before writing it again, as
@@ -209,7 +212,7 @@ Leave new files with the current time.
 .TP
 .B \-\-xattr
 Note the URL, without a login, and the URL that a redirect came from, in the
-extended attributes of a file. On Breenix, this only says that it cannot.
+extended attributes of a file.
 .TP
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
@@ -298,8 +301,11 @@ If the server ignores the offset, replace the file.
 Use this only when the local prefix belongs to the remote file. A local file
 that is as long as that of the server, or longer, counts as complete and stays
 as it is, even when the server has a shorter one now. What comes with an error
-status is never a part of the file. A part that ends before the file does is an error, where
-GNU wget keeps it and reports success. A header that an earlier run saved with
+status is never a part of the file. When a server sends only a part of the rest,
+another try asks for what comes next, until the file is whole or the tries of
+.B \-\-tries
+are used up. GNU wget keeps the first part there and reports success. A header that an
+earlier run saved with
 .B \-\-save\-headers
 counts as a part of the file.
 .IP
@@ -322,6 +328,14 @@ For HTTP, send If-Modified-Since when a local copy exists. With
 a HEAD request asks for the time and the size instead. A recursive run follows the links
 of a page that is here already in either case. GNU wget does so only with that option.
 A combined output file disables timestamping.
+.IP
+A symbolic link to a file is compared as the file that it leads to, and so is a file
+with other names. When the server has a newer one, the download fails and changes
+nothing, unless
+.B \-\-unlink
+is there to put a file of its own in that place. GNU wget writes through the link.
+A file from an FTP server takes the place of a link in either case, and what the link
+leads to stays, as in GNU wget.
 .TP
 .BI "\-\-user=" NAME ", \-\-password=" WORD
 Log in to HTTP and FTP servers with this name and password.
@@ -447,8 +461,9 @@ Look a name up again for each connection.
 .BI "\-t, \-\-tries=" N
 Try each file up to N times when a connection breaks or times out. Use 0 or
 inf for no limit. The default is 20. Another try asks for the rest of the file.
-If that rest does not end where the first reply said that the file does, the
-download fails, where GNU wget reports success.
+If the server then tells another size than in the first reply, another ETag, or another
+time, the file changed in between. The download then fails and keeps only the first part,
+where GNU wget can put the two together and report success.
 .IP
 Standard output, a pipe, and a character device take nothing back, so another
 try asks for the rest of the file. From a server that sends all of it again,
@@ -494,11 +509,15 @@ k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 .TP
 .B \-r, \-\-recursive
 Follow same-origin links to depth five and create directories under
-the server name. Scan href, src, and CSS url() references.
+the server name. Scan href, src, and CSS url() references. An escape in a reference of a style
+sheet, such as "a\e20 b" or "a\e(b", is the character that it stands for, where GNU wget asks for a name
+with the backslash.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
 What came already is not asked for again, also when a redirect led to it.
 A reply without a media type counts as an HTML page.
-For FTP, walk Unix-style listings.
+For FTP, walk listings in the form of ls \-l or of Windows. Any other form, such as that
+of VMS, OS/400, or EPLF, is an error with status 8. An entry whose name has a slash is
+left out.
 .IP
 When a page shares its name with a directory, as /docs and /docs/intro do,
 store the page as docs/index.html. If the download already stored another
@@ -529,6 +548,13 @@ address that a form is sent to, which no download follows, and a link inside the
 page itself. The base of the page becomes empty.
 .B \-\-convert\-file\-only
 changes only the name of the file in a link, and leaves the way to it alone.
+A later run with
+.B \-N
+or
+.B \-m
+gets each page again and changes its links anew, unless
+.B \-K
+kept what came. GNU wget ends at a page that the server has no newer one of.
 .TP
 .B \-K, \-\-backup\-converted
 With
@@ -598,7 +624,13 @@ End an HTML comment as SGML does, where each \-\- starts or ends one inside
 <! and >. Without it a comment ends at the first \-\->.
 .TP
 .B \-\-follow\-ftp
-Follow links from HTML pages to FTP servers.
+Follow links from HTML pages to FTP servers, also those of other hosts, unless
+.B \-D
+or another option rules them out. As in GNU wget,
+.B \-L
+and
+.B \-np
+do not: they are about the links that lead to other pages over HTTP.
 .TP
 .B \-\-delete\-after
 Remove each file once it is complete and its links are known. It has a name of
@@ -617,6 +649,9 @@ Save all files in one directory, and number those with the same name.
 Make directories for a single file too. A file with the same name is replaced
 and gets no number, as with
 .BR \-r .
+A file that this run writes itself, such as its log or its cookies, is not replaced:
+the download fails with status 3. GNU wget loses one of the two. Where files get numbers,
+such a download takes the next one.
 .TP
 .B \-nH, \-\-no\-host\-directories
 Do not start with a directory for the host.
@@ -651,7 +686,8 @@ Let the FTP server open the data connection.
 .TP
 .B \-\-no\-glob
 Take *, ?, and [ in an FTP file name as they are. Otherwise they stand for the
-files of the directory that match.
+files of the directory that match. A question mark is a part of the name in a URL of
+FTP, which has no query.
 .TP
 .B \-\-no\-remove\-listing
 Keep the listing of each FTP directory as .listing.
@@ -663,9 +699,27 @@ listing it is not retrieved. A file that
 .B \-nc
 keeps takes none, where GNU wget asks for it first.
 .TP
+.B \-\-no\-retr\-symlinks
+Make the symbolic links that a listing of an FTP server has, in a recursive run or for a
+pattern, and do not get what they lead to. A server can name any file of this system in
+one, so take care with what opens them later. This program never writes through them.
+A link does not take the place of a file that this run writes itself, which is the output of
+.BR \-O ,
+a log, cookies, the known hosts of HSTS, or an archive. The run goes on without it, and
+ends with status 3. The same holds for the directories on the way to such a file, also when
+nothing is there yet, and for the name of a backup that
+.B \-\-backups
+would make. GNU wget loses the output then, or writes it where the server says. With
+.B \-\-backups
+an older file of that name gets a number first, where GNU wget loses it too.
+Neither
+.B \-\-spider
+nor
+.B \-\-delete\-after
+makes any.
+.TP
 .B \-\-retr\-symlinks
-Get the files that links on an FTP server lead to. A recursive run otherwise
-makes the same links here.
+Get the files that links on an FTP server lead to, which is how a run begins.
 .TP
 .B \-\-ftps\-implicit
 For an ftps:// URL, begin with TLS at once, on port 990 unless the URL has
@@ -909,6 +963,12 @@ keeps does not get the time that the server has for it, and
 .B \-\-spider
 finds a file in the first directory of a server too.
 .PP
+A file that a listing has and that the server
+does not send gives a run with
+.B \-r
+or a pattern status 8, unless it is a link that leads nowhere. GNU wget calls that
+a success. The login of an FTP URL goes to the proxy that fetches it.
+.PP
 There is no login with Negotiate. A server that offers nothing that is known here
 gets no answer, and the run ends with status 6, as in GNU wget.
 .PP
@@ -926,16 +986,20 @@ no request.
 The log is that of GNU wget 1.25.0, with these differences. With
 .B \-d
 it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
-password of a URL or an option, and the page that an FTP directory becomes leaves
+password of a URL or an option, also where a request has it for a proxy or for a login
+with Basic, and the page that an FTP directory becomes leaves
 the login out. Control characters from a server show as escapes, such as \e033, and
-so does a byte outside UTF-8 in the name of a file. A header that has one other than
-a tab or a carriage return ends the download. A download over FTP that goes on
+so does a byte outside UTF-8 in the name of a file. That is so with
+.B \-d
+too, where GNU wget sends them to the terminal. A download over FTP that goes on
 from a part of a file, and whose size the server does not give, shows no percentage.
 An address
 that has not answered when the next one starts gets the words "no answer yet." A
 Digest answer has its fields in another order. A
 .B \-k
-run does not touch a page that an earlier run converted and that is still
+run with
+.B \-K
+does not touch a page that an earlier run converted and that is still
 current. The first base of a page counts, as in browsers, and not the last one, and a
 URL in quotes in a refresh has no quotes. A link in the text of a script does not
 count, and a converted link has %XX for each byte that a URL cannot have, and keeps
@@ -951,7 +1015,8 @@ own name too, where a link to it opens robots.txt after GNU wget. A symbolic lin
 refused unless
 .B \-\-unlink
 is given, except for the file of
-.BR \-O .
+.B \-O
+and one from an FTP server.
 .PP
 Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309
 asks, and not the first, and # starts a comment anywhere. The rules say nothing about
@@ -960,7 +1025,9 @@ path than that of the request, only HTTPS can set one that is for HTTPS only, an
 one that GNU wget calls a syntax error can count here.
 .PP
 An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave
-the login out. The record of a repetition has the digest of what it holds. The
+the login out. The record of a request still has all that was sent, and that of the
+arguments all that was typed, so both can hold a password, as with GNU wget.
+The record of a repetition has the digest of what it holds. The
 record of the arguments has no other text after them, and with
 .B \-\-no\-warc\-digests
 no record has a field for a digest.

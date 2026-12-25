@@ -31,6 +31,7 @@ pub(crate) mod number {
     pub const SETNS: usize = 308;
     pub const KCMP: usize = 312;
     pub const SECCOMP: usize = 317;
+    pub const GETRANDOM: usize = 318;
     pub const EXECVEAT: usize = 322;
 }
 
@@ -60,6 +61,7 @@ pub(crate) mod number {
     pub const SETNS: usize = 268;
     pub const KCMP: usize = 272;
     pub const SECCOMP: usize = 277;
+    pub const GETRANDOM: usize = 278;
     pub const EXECVEAT: usize = 281;
 }
 

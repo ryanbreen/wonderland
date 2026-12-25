@@ -1127,6 +1127,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-flate",
+ "bu-lz4",
  "bu-lzo",
  "bu-sys",
  "bu-xz",
@@ -1141,6 +1142,7 @@ name = "bu-ext2"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-mount",
  "bu-opt",
  "bu-probe",
  "bu-sys",
@@ -1381,6 +1383,10 @@ dependencies = [
  "bu-mount",
  "bu-sys",
 ]
+
+[[package]]
+name = "bu-lz4"
+version = "0.1.0"
 
 [[package]]
 name = "bu-lzo"
@@ -3455,6 +3461,7 @@ dependencies = [
  "bu-flate",
  "bu-io",
  "bu-locale",
+ "bu-lz4",
  "bu-lzw",
  "bu-magic",
  "bu-mount",
@@ -6452,10 +6459,14 @@ name = "sshd"
 version = "0.1.2"
 dependencies = [
  "bu-accounts",
+ "bu-cipher",
  "bu-diag",
  "bu-inet",
+ "bu-login",
  "bu-netcfg",
+ "bu-ssh",
  "bu-sys",
+ "bu-time",
  "bu-utmp",
  "libbreenix",
 ]
@@ -7760,6 +7771,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-flate",
+ "bu-lz4",
  "bu-sys",
  "bu-xz",
  "bu-zstd",

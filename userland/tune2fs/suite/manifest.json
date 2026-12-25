@@ -443,6 +443,26 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "undo",
+      "argv": [
+        "-z",
+        "log",
+        "-l",
+        "-L",
+        "NEW",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

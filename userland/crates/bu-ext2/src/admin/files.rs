@@ -230,7 +230,7 @@ impl Disk {
         // A block ends with a checksum after the last entry it has room for.
         let end = 12 + 12 * room;
         let level = below.map_or(0, |(_, level)| level);
-        if word(node, 0) != 0xf30a
+        if word(node, 0) != EXTENT_NODE
             || count > room
             || end > node.len()
             || below.map_or(depth > 5, |(expected, _)| depth != expected)
@@ -698,7 +698,7 @@ impl Disk {
 #[test]
 fn damaged_extents_are_refused() {
     let (mut f, _, _) = super::check::tests::volume("extents");
-    let disk = Disk::load(&mut f).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
     let header = |count, room, depth| {
         let mut b = vec![0; 12];
         for (at, value) in [(0, 0xf30a), (2, count), (4, room), (6, depth)] {
@@ -741,7 +741,7 @@ fn damaged_extents_are_refused() {
 #[test]
 fn a_file_is_no_larger_than_its_image() {
     let (mut f, node, _) = super::check::tests::volume("held");
-    let mut disk = Disk::load(&mut f).unwrap();
+    let mut disk = Disk::open(&mut f, How::default()).unwrap();
     let inode = read(&mut f, node, 128).unwrap();
     let mut whole = |disk: &Disk| disk.contents(&mut f, 12, &inode, |_, _| Ok(())).is_ok();
     assert!(whole(&disk));
@@ -751,7 +751,7 @@ fn a_file_is_no_larger_than_its_image() {
 #[test]
 fn an_inline_file_with_damaged_attributes_is_refused() {
     let (mut f, _, _) = super::check::tests::volume("inline");
-    let disk = Disk::load(&mut f).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
     let mut inode = vec![b's'; 256];
     put(&mut inode, 0, 0o100644);
     put32(&mut inode, 4, 101);
@@ -773,7 +773,7 @@ fn an_inline_file_with_damaged_attributes_is_refused() {
 #[test]
 fn a_bitmap_without_a_place_is_refused() {
     let (mut f, _, _) = super::check::tests::volume("bitmap");
-    let disk = Disk::load(&mut f).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
     let mut group = disk.group(&mut f, 0).unwrap();
     assert!(disk.block_map(&mut f, 0, &group).is_ok());
     group.block_map = 0;

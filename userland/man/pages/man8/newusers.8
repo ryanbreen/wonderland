@@ -8,10 +8,14 @@ Supply seven colon-separated fields per row for login, password, user ID, group,
 .PP
 A login that exists keeps its user ID and its group, whatever the row says, and
 its comment, home, and shell where the row leaves them empty.
+.PP
+A login that has no subordinate user and group IDs gets a range of each, as useradd(8)
+describes, if /etc/subuid and /etc/subgid exist. If there is no free range, no row
+is applied.
 .SH OPTIONS
 .TP
 .B \-r, \-\-system
-Allocate system IDs and omit aging limits.
+Allocate system IDs, and omit aging limits and subordinate IDs.
 .TP
 .B \-b, \-\-badname
 Accept user and group names that new accounts do not get otherwise, and say

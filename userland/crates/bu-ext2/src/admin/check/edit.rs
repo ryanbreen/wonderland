@@ -29,16 +29,18 @@ pub(in crate::admin) struct Editor<'a> {
     refused: Option<String>,
     /// The blocks in use were read from the bitmaps.
     loaded: bool,
-    /// Nothing at all is written before the end, for a file that can undo it and
-    /// has room for so many bytes.
-    pub held_back: Option<usize>,
     /// Nothing else used the image when this change began, so that the contents of
     /// files can be written.
     ours: bool,
 }
 impl<'a> Editor<'a> {
     /// Take a volume that was opened. Without `write`, it can only be looked at.
-    pub fn new(f: &'a mut File, disk: Disk, write: bool) -> Result<Self> {
+    pub fn new(
+        f: &'a mut File,
+        disk: Disk,
+        write: bool,
+        log: Option<&'a mut Undo>,
+    ) -> Result<Self> {
         let mut refused = None;
         let mut table = Vec::new();
         if write {
@@ -53,7 +55,10 @@ impl<'a> Editor<'a> {
             copy: None,
             old: false,
         };
-        let request = Request::new(Mode::Yes, now()?);
+        let request = Request {
+            log,
+            ..Request::new(Mode::Yes, now()?)
+        };
         let mut v = Volume::new(
             f,
             loaded,
@@ -69,7 +74,6 @@ impl<'a> Editor<'a> {
             v,
             refused,
             loaded: false,
-            held_back: None,
             ours: false,
         })
     }
@@ -101,7 +105,7 @@ impl<'a> Editor<'a> {
         let sb = self.v.disk.sb.clone();
         let (table, changed) = (self.v.table.clone(), self.v.changed.clone());
         self.v.replaced = Some(BTreeMap::new());
-        let done = act(self).and_then(|done| self.undoable(0).map(|()| done));
+        let done = act(self);
         let replaced = self.v.replaced.take().unwrap_or_default();
         if done.is_err() {
             for (n, block) in replaced {
@@ -115,19 +119,6 @@ impl<'a> Editor<'a> {
         }
         self.v.disk.given = Some(self.v.table.clone());
         done
-    }
-    /// Refuse what the file that can undo the session has no room for, with so many
-    /// blocks more. The descriptors and the superblock go there at the end.
-    fn undoable(&self, more: usize) -> Result<()> {
-        let Some(room) = self.held_back else {
-            return Ok(());
-        };
-        let size = self.v.disk.size;
-        let last = self.v.table.len().div_ceil(size) + 2;
-        if self.v.disk.staged.len() + more + last > room / size {
-            return refuse("the session changes more than e2undo can bring back");
-        }
-        Ok(())
     }
     /// Learn from the bitmaps which blocks are in use. After a crash they may not
     /// tell, and what they call free may belong to a file.
@@ -397,8 +388,7 @@ impl<'a> Editor<'a> {
     fn put(&mut self, at: usize, data: &[u8]) -> Result<()> {
         let size = self.v.disk.size;
         let count = data.len() / size;
-        if self.held_back.is_some() || (at..at + count).any(|n| self.v.spared.has(n)) {
-            self.undoable(count)?;
+        if (at..at + count).any(|n| self.v.spared.has(n)) {
             for (i, block) in data.chunks_exact(size).enumerate() {
                 self.v.stage(at + i, block.to_vec());
             }
@@ -408,6 +398,7 @@ impl<'a> Editor<'a> {
             self.v.is_ours()?;
             self.ours = true;
         }
+        self.v.keep([at..at + count])?;
         write(self.v.f, at * size, data)
     }
     /// Have an inode and its blocks be free. What it says of them stays, so that it
@@ -541,46 +532,14 @@ impl<'a> Editor<'a> {
         self.v.stage_page(at, b, seed);
         Ok(())
     }
-    /// Write all changes. `save` gets them first, by blocks, with the superblock
-    /// that is there afterwards.
-    pub fn finish(mut self, save: Option<&mut Save>) -> Result<()> {
+    /// Write all changes.
+    pub fn finish(mut self) -> Result<()> {
         if self.refused.is_some() {
             return Ok(());
         }
-        let Some(save) = save else {
-            return self.v.commit(End::Skipped);
-        };
-        if !self.v.is_changed() {
-            return Ok(());
-        }
-        self.v.is_ours()?;
-        self.v.time = now()?;
-        let size = self.v.disk.size;
-        for g in std::mem::take(&mut self.v.changed) {
-            let at = self.v.disk.descriptor_offset(g);
-            let mut block = self.v.block(at / size)?;
-            let len = self.v.disk.desc;
-            block[at % size..at % size + len].copy_from_slice(&self.v.table[g * len..][..len]);
-            self.v.stage(at / size, block);
-        }
-        self.v.written = self.v.disk.staged.len() * size / 1024;
-        self.v.stamp();
-        self.v.seal();
-        let sb = self.v.disk.sb.clone();
-        let mut block = self.v.block(1024 / size)?;
-        block[1024 % size..][..1024].copy_from_slice(&sb);
-        self.v.stage(1024 / size, block);
-        let blocks = std::mem::take(&mut self.v.disk.staged);
-        save(self.v.f, size, &blocks, &sb)?;
-        // The superblock comes last.
-        for (at, data) in blocks.into_iter().rev() {
-            write(self.v.f, at * size, &data)?;
-        }
-        self.v.f.sync_all()
+        self.v.commit(End::Skipped)
     }
 }
-pub(in crate::admin) type Save<'a> =
-    dyn FnMut(&mut File, usize, &BTreeMap<usize, Vec<u8>>, &[u8]) -> Result<()> + 'a;
 
 /// The descriptors of a volume that can be changed as it is.
 fn changeable(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
@@ -603,27 +562,4 @@ fn changeable(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
         }
     }
     Ok(table)
-}
-
-#[test]
-fn a_session_stays_within_what_can_be_undone() {
-    let (mut f, _, _) = super::tests::volume("undoable");
-    let disk = Disk::load(&mut f).unwrap();
-    let mut ed = Editor::new(&mut f, disk, true).unwrap();
-    ed.held_back = Some(64 << 10);
-    let mut make = |name: &[u8], size| {
-        let data = vec![b'x'; size];
-        ed.change(|ed| ed.make_file(2, name, 0o100644, &mut &data[..]))
-            .is_ok()
-    };
-    assert!(make(b"one", 30 << 10));
-    assert!(!make(b"two", 30 << 10));
-    assert!(make(b"three", 10 << 10));
-    let mut saved = 0;
-    let mut save = |_: &mut File, size, blocks: &BTreeMap<_, _>, _: &[u8]| {
-        saved = size * blocks.len();
-        Ok(())
-    };
-    ed.finish(Some(&mut save)).unwrap();
-    assert!((40 << 10..=64 << 10).contains(&saved));
 }

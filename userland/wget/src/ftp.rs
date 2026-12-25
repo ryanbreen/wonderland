@@ -27,18 +27,21 @@ enum Kind {
     File,
     Directory,
     Link(Vec<u8>),
+    /// A device, a pipe, or something else that no one can get.
+    Other,
 }
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-/// Read a line in the form of `ls -l`.
+/// Read a line in the form of `ls -l`, or in that of Windows.
 fn item(line: &[u8]) -> Option<Item> {
-    let line = line.trim_ascii_end();
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
     let kind = match line.first()? {
         b'-' => Kind::File,
         b'd' => Kind::Directory,
         b'l' => Kind::Link(Vec::new()),
-        _ => return None,
+        b'0'..=b'9' => return windows(line),
+        _ => Kind::Other,
     };
     let mut words = Vec::new();
     let mut at = 0;
@@ -59,7 +62,7 @@ fn item(line: &[u8]) -> Option<Item> {
     // The columns before the date differ. The size stands right before it.
     let date = (2..words.len()).find(|&at| {
         let next = |step: usize| words.get(at + step).map_or("", |word| word.1);
-        MONTHS.contains(&words[at].1)
+        MONTHS.iter().any(|m| m.eq_ignore_ascii_case(words[at].1))
             && next(1).parse::<u8>().is_ok()
             && (next(2).contains(':') || next(2).parse::<u16>().is_ok())
     })?;
@@ -72,7 +75,17 @@ fn item(line: &[u8]) -> Option<Item> {
             *to = name.split_off(at)[4..].to_vec();
         }
     }
-    if matches!(&name[..], b"" | b"." | b"..") || name.iter().any(|b| matches!(b, b'/' | 0)) {
+    // Some servers add the marks of `ls -F`.
+    let mark = match kind {
+        Kind::File if mode & 0o111 != 0 => b'*',
+        Kind::Directory => b'/',
+        Kind::Link(_) => b'@',
+        _ => 0,
+    };
+    if name.len() > 1 && name.last() == Some(&mark) {
+        name.pop();
+    }
+    if name.is_empty() {
         return None;
     }
     Some(Item {
@@ -82,6 +95,66 @@ fn item(line: &[u8]) -> Option<Item> {
         time: moment(words[date].1, words[date + 1].1, last),
         mode,
     })
+}
+/// Read a line as `10-23-12  10:05AM  <DIR>  name`. The time can be one of 24 hours,
+/// and a year with four digits can come first.
+fn windows(line: &[u8]) -> Option<Item> {
+    let mut rest = line;
+    let mut word = || {
+        let text = rest.trim_ascii_start();
+        let size = text.iter().take_while(|b| !b.is_ascii_whitespace()).count();
+        let (word, more) = text.split_at(size);
+        rest = more;
+        std::str::from_utf8(word).ok()
+    };
+    let (date, clock, size) = (word()?, word()?, word()?);
+    let name = rest.trim_ascii_start().to_vec();
+    let mut parts = date.split(['-', '/', '.']).map(str::parse::<usize>);
+    let mut part = || parts.next()?.ok();
+    let (a, b, c) = (part()?, part()?, part()?);
+    let (year, month, day) = if a > 31 { (a, b, c) } else { (c, a, b) };
+    let clock = clock.to_ascii_uppercase();
+    let half = clock.strip_suffix("AM").or(clock.strip_suffix("PM"));
+    let (hour, minute) = half.unwrap_or(&clock).split_once(':')?;
+    let mut hour: u8 = hour.parse().ok()?;
+    if half.is_some() {
+        hour = hour % 12 + if clock.ends_with("PM") { 12 } else { 0 };
+    }
+    let month = MONTHS.get(month.checked_sub(1)?)?;
+    let time = format!("{day} {month} {year:02} {hour}:{minute}");
+    let kind = match size {
+        size if size.starts_with('<') => Kind::Directory,
+        _ => Kind::File,
+    };
+    (!name.is_empty()).then(|| Item {
+        name,
+        size: size.replace(',', "").parse().ok(),
+        time: bu_http::date::parse(time.as_bytes()).and_then(instant),
+        mode: if kind == Kind::File { 0o644 } else { 0o755 },
+        kind,
+    })
+}
+/// The lines of a listing, or none if it has a form that is not known.
+fn items(text: &[u8]) -> Option<Vec<Item>> {
+    let lines = || text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
+    let items = text.split(|b| *b == b'\n').filter_map(item);
+    let items = Vec::from_iter(items);
+    let known = |line: &[u8]| line.is_empty() || line.starts_with(b"total ");
+    (!items.is_empty() || lines().all(known)).then_some(items)
+}
+/// The URL of something in the directory of another one.
+fn below(url: &Url, item: &Item) -> Url {
+    let end: &[u8] = match item.kind {
+        Kind::Directory => b"/",
+        _ => b"",
+    };
+    let mut next = url.clone();
+    next.target = [url.dir(), &quoted(&item.name), end].concat();
+    next
+}
+/// Whether a name of a listing can be one of the directory.
+fn proper(item: &Item) -> bool {
+    !matches!(&item.name[..], b"." | b"..") && !item.name.iter().any(|b| matches!(b, b'/' | 0))
 }
 /// The time of a line. One without a year is of the last twelve months.
 fn moment(month: &str, day: &str, last: &str) -> Option<SystemTime> {
@@ -99,7 +172,7 @@ fn moment(month: &str, day: &str, last: &str) -> Option<SystemTime> {
     } else {
         read(last.parse().ok()?, "00:00")?
     };
-    UNIX_EPOCH.checked_add(Duration::from_secs(seconds.try_into().ok()?))
+    instant(seconds)
 }
 
 /// A name as a URL has it, where every character that means something in one is
@@ -117,15 +190,16 @@ fn quoted(name: &[u8]) -> Vec<u8> {
 
 /// A page with links to what a directory has.
 fn index(url: &Url, items: &[Item]) -> Vec<u8> {
+    // A name need not be UTF-8.
     let text = |bytes: &[u8]| {
-        let mut out = String::new();
-        for c in String::from_utf8_lossy(bytes).chars() {
+        let mut out = Vec::new();
+        for &c in bytes {
             match c {
-                '&' => out += "&amp;",
-                '<' => out += "&lt;",
-                '>' => out += "&gt;",
-                '"' => out += "&quot;",
-                ' ' => out += "&#32;",
+                b'&' => out.extend(b"&amp;"),
+                b'<' => out.extend(b"&lt;"),
+                b'>' => out.extend(b"&gt;"),
+                b'"' => out.extend(b"&quot;"),
+                b' ' => out.extend(b"&#32;"),
                 c => out.push(c),
             }
         }
@@ -138,19 +212,15 @@ fn index(url: &Url, items: &[Item]) -> Vec<u8> {
         b"" => b"/",
         dir => dir,
     };
-    let title = format!("Index of {} on {place}", text(dir));
-    let mut page = format!(
-        "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html>\n<head>\n\
-         <title>{title}</title>\n</head>\n<body>\n<h1>{title}</h1>\n<hr>\n<pre>\n"
-    );
+    let title = [b"Index of ", &*text(dir), b" on ", place.as_bytes()].concat();
+    let mut page = b"<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html>\n<head>\n\
+        <title>"
+        .to_vec();
+    page.extend([&title[..], b"</title>\n</head>\n<body>\n<h1>", &title].concat());
+    page.extend(b"</h1>\n<hr>\n<pre>\n");
     for item in items {
         let time = item.time.and_then(|time| {
-            let time = time
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_secs()
-                .try_into()
-                .ok()?;
+            let time = seconds(time)?;
             let form = if time % 86400 == 0 {
                 "%Y %b %d"
             } else {
@@ -167,23 +237,33 @@ fn index(url: &Url, items: &[Item]) -> Vec<u8> {
             Kind::File => "File",
             Kind::Directory => "Directory",
             Kind::Link(_) => "Link",
+            Kind::Other => "Not sure",
         };
         let link = String::from_utf8_lossy(&quoted(&item.name)).into_owned();
         let dir = String::from_utf8_lossy(url.dir());
-        page += &format!(
-            "  {:17}  {word:11} <a href=\"{kind}://{place}{}{link}{slash}\">{}{slash}</a> ",
+        let row = format!(
+            "  {:17}  {word:11} <a href=\"{kind}://{place}{}{link}{slash}\">",
             time.unwrap_or("time unknown".into()),
             dir.replace('"', "%22"),
-            text(&item.name),
+        );
+        page.extend(
+            [
+                row.as_bytes(),
+                &text(&item.name),
+                slash.as_bytes(),
+                b"</a> ",
+            ]
+            .concat(),
         );
         match (&item.kind, item.size) {
-            (Kind::File, Some(size)) => page += &format!(" ({size} bytes)"),
-            (Kind::Link(to), _) => page += &format!("-> {}", text(to)),
+            (Kind::File, Some(size)) => page.extend(format!(" ({size} bytes)").bytes()),
+            (Kind::Link(to), _) => page.extend([b"-> ", &*text(to)].concat()),
             _ => {}
         }
-        page.push('\n');
+        page.push(b'\n');
     }
-    (page + "</pre>\n</body>\n</html>\n").into_bytes()
+    page.extend(b"</pre>\n</body>\n</html>\n");
+    page
 }
 
 /// What the options say about FTP over TLS.
@@ -272,13 +352,17 @@ struct Session<'a> {
     doubt: Cell<Doubts>,
     /// Data connections have TLS too.
     private: bool,
+    /// The server is not one of Unix, so LIST may not know -a. That is not settled yet.
+    odd: bool,
+    /// What LIST gets.
+    all: &'static [u8],
     /// The directory that the login led to, and the one it is in now.
     home: Vec<u8>,
     here: Option<Vec<u8>>,
 }
 /// What an FTP server gets from a user without a password.
 pub(super) const PASSWORD: &str = "-wget@";
-/// What a reply means that is not what was hoped for.
+/// A start of a connection that is none.
 fn broken(opt: &Options) -> io::Error {
     opt.note(format_args!("Error in server response. Closing.\n"));
     retry(4)
@@ -302,6 +386,8 @@ impl<'a> Session<'a> {
             tickets: Arc::default(),
             doubt: Cell::default(),
             private: false,
+            odd: false,
+            all: b"-a",
             home: b"/".to_vec(),
             here: None,
         };
@@ -313,7 +399,7 @@ impl<'a> Session<'a> {
                 ));
             })?;
         }
-        let greeting = own.receive()?;
+        let greeting = own.reply().map_err(|_| broken(opt))?;
         if !greeting.starts_with(b"2") {
             return Err(broken(opt));
         }
@@ -336,13 +422,17 @@ impl<'a> Session<'a> {
             opt.always(format_args!("\n"));
         }
         let mut answer = own.send("USER", &user)?;
-        if answer.starts_with(b"331") {
+        if !answer.starts_with(b"2") && !answer.starts_with(b"3") {
+            // It can have too many users now.
+            opt.say(format_args!("\n"));
+            opt.note(format_args!("The server refuses login.\n"));
+            return Err(retry(4));
+        }
+        if answer.starts_with(b"3") {
             answer = own.send("PASS", &password)?;
         }
         if !answer.starts_with(b"2") {
-            if !opt.show {
-                opt.say(format_args!("\n"));
-            }
+            opt.say(format_args!("\n"));
             opt.note(format_args!("Login incorrect.\n"));
             return Err(told(6));
         }
@@ -351,11 +441,12 @@ impl<'a> Session<'a> {
             own.protect()?;
         }
         own.step(format_args!("==> SYST ... "));
-        own.send("SYST", b"")?;
+        let system = own.send("SYST", b"")?;
+        own.odd = !system.windows(4).any(|w| w.eq_ignore_ascii_case(b"unix"));
         own.step(format_args!("done.    ==> PWD ... "));
         let answer = own.send("PWD", b"")?;
         let quoted = answer.split(|b| *b == b'"').nth(1);
-        if let Some(home) = quoted.filter(|home| home.starts_with(b"/")) {
+        if let Some(home) = quoted.filter(|home| !home.is_empty()) {
             own.home = home.to_vec();
         }
         let kind = [kind.to_ascii_uppercase()];
@@ -452,7 +543,15 @@ impl<'a> Session<'a> {
         }
     }
     fn receive(&mut self) -> Result<Vec<u8>> {
-        self.reply().map_err(|_| broken(self.opt))
+        self.reply().map_err(|_| self.broken())
+    }
+    /// A reply that says nothing of the file. The next try has a new connection.
+    fn broken(&self) -> io::Error {
+        self.step(format_args!("\n"));
+        self.opt.note(format_args!(
+            "Error in server response, closing control connection.\n"
+        ));
+        retry(4)
     }
     /// What the server says of a transfer that ended. `known` is what the line
     /// about it begins with.
@@ -508,12 +607,17 @@ impl<'a> Session<'a> {
     fn enter(&mut self, url: &Url) -> Result<()> {
         let dir = url::decode(url.dir());
         let dir = dir.strip_prefix(b"/").unwrap_or(&dir);
-        let dir = match dir.strip_suffix(b"/").unwrap_or(dir) {
+        let own = dir.strip_suffix(b"/").unwrap_or(dir);
+        let dir = match own {
             b"" => self.home.clone(),
             dir if dir.starts_with(b"/") || self.home == b"/" => {
                 [b"/", dir.strip_prefix(b"/").unwrap_or(dir)].concat()
             }
-            dir => [&self.home[..], b"/", dir].concat(),
+            dir => {
+                // On Windows this can be C:\ftp or C:/.
+                let home = self.home.strip_suffix(b"/").unwrap_or(&self.home);
+                [home, b"/", dir].concat()
+            }
         };
         let fresh = self.here.is_none();
         if self.here.as_ref() == Some(&dir) {
@@ -527,9 +631,12 @@ impl<'a> Session<'a> {
         }
         let shown = log::plain(&dir);
         self.step(format_args!("==> CWD (1) {shown} ... "));
-        if !self.send("CWD", &dir)?.starts_with(b"2") {
-            let name = dir.strip_prefix(b"/").unwrap_or(&dir);
-            let name = bu_quote::locale(OsStr::from_bytes(name));
+        let answer = self.send("CWD", &dir)?;
+        if !answer.starts_with(b"2") {
+            if !answer.starts_with(b"5") {
+                return Err(self.broken());
+            }
+            let name = bu_quote::locale(OsStr::from_bytes(own));
             self.opt.say(format_args!("\n"));
             self.opt.note(format_args!("No such directory {name}.\n\n"));
             return Err(told(8));
@@ -548,13 +655,10 @@ impl<'a> Session<'a> {
             (false, false) => "EPSV",
         };
         self.step(format_args!("==> {verb} ... "));
-        let failed = |own: &Self| {
-            if !own.opt.show {
-                own.opt.say(format_args!("\n"));
-            }
-            own.opt
-                .note(format_args!("Cannot initiate {verb} transfer.\n"));
-            told(8)
+        let failed = |own: &Self, text: Arguments<'_>, error| {
+            own.step(format_args!("\n"));
+            own.opt.note(format_args!("{text}.\n"));
+            error
         };
         let data = if self.opt.active {
             let address = self.tcp.local_addr()?.ip();
@@ -568,13 +672,18 @@ impl<'a> Session<'a> {
                 address => format!("|2|{address}|{port}|"),
             };
             if !self.send(verb, arg.as_bytes())?.starts_with(b"2") {
-                return Err(failed(self));
+                return Err(failed(self, format_args!("Invalid PORT"), retry(4)));
             }
             Data::Waits(listener, peer.ip())
         } else {
             let answer = self.send(verb, b"")?;
+            if !answer.starts_with(b"2") {
+                let text = format_args!("Cannot initiate {verb} transfer");
+                return Err(failed(self, text, told(8)));
+            }
             let Ok(port) = bu_ftp::passive_port(&answer) else {
-                return Err(failed(self));
+                let text = format_args!("Cannot parse {verb} response");
+                return Err(failed(self, text, retry(4)));
             };
             let mut address = peer;
             address.set_port(port);
@@ -687,23 +796,33 @@ struct Visit<'j, 'a> {
     /// The caller reads the file, and removes it if it does not stay.
     lent: bool,
 }
+/// The last part of a URL as it is written.
+fn last(url: &Url) -> &[u8] {
+    url.target.rsplit(|b| *b == b'/').next().unwrap_or_default()
+}
 /// Whether a name is a pattern.
 fn wild(name: &[u8]) -> bool {
     name.iter().any(|b| b"*?[".contains(b))
 }
-/// Take the `;type=` off a URL (RFC 1738 section 3.2.2).
+/// Take the `;type=` off a URL (RFC 1738 section 3.2.2). There is no query in one of
+/// FTP, so a question mark is a part of the path.
 fn typed(url: &Url) -> (Url, u8) {
     let mut url = url.clone();
     let end = url.target.len().saturating_sub(7);
     let kind = url.target[end..].to_ascii_lowercase();
-    match kind.strip_prefix(b";type=") {
+    let kind = match kind.strip_prefix(b";type=") {
         Some([kind @ (b'a' | b'i' | b'd')]) => {
-            let kind = *kind;
             url.target.truncate(end);
-            (url, kind)
+            if *kind == b'd' && !url.target.ends_with(b"/") {
+                url.target.push(b'/');
+            }
+            *kind
         }
-        _ => (url, b'i'),
-    }
+        _ => b'i',
+    };
+    let parts = Vec::from_iter(url.target.split(|b| *b == b'?'));
+    url.target = parts.join(&b"%3F"[..]);
+    (url, kind)
 }
 
 /// Get what an operand or a line of a list leads to. `own` tells whether it is
@@ -738,11 +857,11 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
     };
     let path = plain.path().to_vec();
     let name = url::decode(&path[plain.dir().len()..]);
-    let pattern = !opt.no_glob && wild(&path[plain.dir().len()..]);
+    let pattern = !opt.no_glob && wild(last(url));
     if deep || pattern || opt.timestamp && !name.is_empty() {
-        return visit.tree(&plain, &name, pattern, deep, 0);
+        return visit.tree(&plain, url, &name, pattern, deep, 0);
     }
-    if name.is_empty() || kind == b'd' {
+    if name.is_empty() {
         let mut target = Target::new(visit.job, &plain, "")?;
         return visit.directory(&plain, &mut target);
     }
@@ -764,7 +883,7 @@ pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target, own: bool
         own,
         lent: true,
     };
-    if plain.path().ends_with(b"/") || kind == b'd' {
+    if plain.path().ends_with(b"/") {
         return visit.directory(&plain, target);
     }
     visit.single(&plain, url, target)
@@ -921,32 +1040,52 @@ impl<'a> Visit<'_, 'a> {
     }
     fn listing(&mut self, url: &Url, shown: &Url, name: &Name, tries: u64) -> Result<Vec<u8>> {
         let opt = self.opt;
-        let session = self.session(url)?;
-        let data = session.data()?;
+        let mut session = self.session(url)?;
+        let mut data = session.data()?;
         session.step(format_args!("==> LIST ... "));
-        let answer = session.send("LIST", b"-a")?;
-        if !answer.starts_with(b"1") {
-            if !opt.show {
-                opt.say(format_args!("\n"));
+        let mut answer = session.send("LIST", session.all)?;
+        if session.odd && !answer.starts_with(b"1") {
+            answer = session.send("LIST", b"")?;
+            if answer.starts_with(b"1") {
+                // That settles it for the directories that follow too.
+                (session.odd, session.all) = (false, b"");
             }
-            opt.note(format_args!(
-                "No such file or directory {}.\n\n",
-                bu_quote::locale(".")
-            ));
-            return Err(told(8));
+        }
+        if !answer.starts_with(b"1") {
+            return Err(self.unlisted(&answer));
         }
         session.step(format_args!("done.\n"));
         let mut text = Bounded(Vec::new());
         let mut failed = None;
-        let feed = self.feed(data)?;
-        let (size, spent) = self.copy(feed, &mut text, name, 0, None, &mut failed)?;
-        if failed.is_some() {
-            opt.note(format_args!("wget: the listing is too long\n"));
-            return Err(told(4));
-        }
-        let session = self.session.as_mut().expect("the transfer used it");
-        if !session.receive()?.starts_with(b"2") {
-            return Err(broken(opt));
+        let (mut size, mut spent);
+        loop {
+            let feed = self.feed(data)?;
+            (size, spent) = self.copy(feed, &mut text, name, 0, None, &mut failed)?;
+            if failed.is_some() {
+                opt.note(format_args!("wget: the listing is too long\n"));
+                return Err(told(4));
+            }
+            session = self.session.as_mut().expect("the transfer used it");
+            let speed = speed(size, spent, opt.progress.bits);
+            let known = format!("{} ({speed}) - ", clock());
+            if !session.verdict(&known)?.starts_with(b"2") {
+                opt.note(format_args!("{known}Data transfer aborted.\n"));
+                self.steady = true;
+                return Err(retry(4));
+            }
+            if !std::mem::take(&mut session.odd) || !text.0.is_empty() {
+                break;
+            }
+            session.all = b"";
+            // Such a server can take -a for the name of a file.
+            data = session.data()?;
+            session.step(format_args!("==> LIST ... "));
+            let answer = session.send("LIST", b"")?;
+            if !answer.starts_with(b"1") {
+                // The empty list before says nothing of this directory.
+                return Err(self.unlisted(&answer));
+            }
+            session.step(format_args!("done.\n"));
         }
         if opt.show {
             let rows = String::from_utf8_lossy(&text.0).replace('\r', "");
@@ -962,6 +1101,23 @@ impl<'a> Visit<'_, 'a> {
             ));
         }
         Ok(text.0)
+    }
+    /// What to make of a refusal to list a directory.
+    fn unlisted(&mut self, answer: &[u8]) -> io::Error {
+        let opt = self.opt;
+        if !answer.starts_with(b"5") {
+            let session = self.session.as_ref().expect("the caller has one");
+            return session.broken();
+        }
+        self.steady = true;
+        if !opt.show {
+            opt.say(format_args!("\n"));
+        }
+        opt.note(format_args!(
+            "No such file or directory {}.\n\n",
+            bu_quote::locale(".")
+        ));
+        told(8)
     }
     /// The last line about a file.
     fn finish(&self, shown: &str, name: &Name, size: u64, came: u64, spent: Duration, tries: u64) {
@@ -990,7 +1146,8 @@ impl<'a> Visit<'_, 'a> {
         if opt.no_index || opt.checks() {
             return Ok(());
         }
-        let items: Vec<Item> = text.split(|b| *b == b'\n').filter_map(item).collect();
+        let mut items = self.items(&text)?;
+        items.retain(proper);
         let page = index(&self.place(url), &items);
         target.open(self.job, url, false)?;
         let name = target.shown(opt);
@@ -1004,28 +1161,43 @@ impl<'a> Visit<'_, 'a> {
         Ok(())
     }
 
+    /// What a listing has. One in a form that is not known must not pass for that of
+    /// an empty directory.
+    fn items(&self, text: &[u8]) -> Result<Vec<Item>> {
+        items(text).ok_or_else(|| {
+            self.opt.note(format_args!(
+                "wget: the server lists files in an unknown form\n"
+            ));
+            told(8)
+        })
+    }
     /// Get the files of a directory that fit a name, and with `deep` what is
-    /// below it.
+    /// below it. `shown` is the URL that the log has for it.
+    #[allow(clippy::too_many_arguments)]
     fn tree(
         &mut self,
         url: &Url,
+        shown: &Url,
         name: &[u8],
         pattern: bool,
         deep: bool,
         depth: usize,
     ) -> Result<()> {
         let opt = self.opt;
-        let text = self.list(url, url)?;
+        // Below the root of the server, the files go to work/a and not to %2Fwork/a.
+        let mut url = url.clone();
+        if let [b'/', b'%', b'2', b'F' | b'f', rest @ ..] = &url.target[..] {
+            url.target = [b"//", rest].concat();
+        }
+        let url = &url;
+        let text = self.list(url, shown)?;
         Target::apart(self.job, url, ".listing".into())?.enter(self.job, url)?;
         let url = &self.place(url);
-        let items = text.split(|b| *b == b'\n').filter_map(item);
-        let items: Vec<Item> = items
-            .filter(|item| match name {
-                b"" => true,
-                _ if pattern => bu_walk::matches_bytes(name, &item.name, opt.ignore_case),
-                _ => item.name == name,
-            })
-            .collect();
+        let items = match name.is_empty() || pattern {
+            true => self.items(&text)?,
+            false => items(&text).unwrap_or_default(),
+        };
+        let items = self.chosen(items, url, name, pattern);
         if items.is_empty() && !name.is_empty() {
             let shown = bu_quote::locale(OsStr::from_bytes(name));
             if pattern {
@@ -1039,28 +1211,42 @@ impl<'a> Visit<'_, 'a> {
             let mut target = Target::new(self.job, url, suffix(opt))?;
             return self.file(url, url, &mut target, None);
         }
-        let below = |name: &[u8], end: &str| {
-            let mut next = url.clone();
-            next.target = [url.dir(), &quoted(name), end.as_bytes()].concat();
-            next
-        };
-        for item in items.iter().filter(|item| item.kind != Kind::Directory) {
+        for item in &items {
             if self.job.over() {
                 self.job.status = 1;
                 return Ok(());
             }
-            if !spider::fits(opt, &item.name) {
-                continue;
+            let shown = bu_quote::locale(OsStr::from_bytes(&item.name));
+            match item.kind {
+                Kind::Directory if deep => continue,
+                Kind::Directory => {
+                    opt.note(format_args!("Skipping directory {shown}.\n"));
+                    continue;
+                }
+                Kind::Other => {
+                    opt.note(format_args!("{shown}: unknown/unsupported file type.\n"));
+                    continue;
+                }
+                _ => {}
             }
-            if matches!(item.kind, Kind::Link(_)) && opt.keep_symlinks {
-                let name = bu_quote::locale(OsStr::from_bytes(&item.name));
-                opt.note(format_args!("Skipping symlink {name}.\n"));
-                continue;
-            }
-            let next = below(&item.name, "");
-            let mut target = Target::new(self.job, &next, suffix(opt))?;
-            if let Err(error) = self.file(&next, &next, &mut target, Some(item)) {
-                self.job.fail(&error);
+            let next = below(url, item);
+            let link = matches!(item.kind, Kind::Link(_));
+            let result = match &item.kind {
+                Kind::Link(to) if opt.keep_symlinks => {
+                    let name = opt.file_name(&next);
+                    Target::apart(self.job, &next, name)?.link(self.job, &next, to)
+                }
+                _ => {
+                    let mut target = Target::new(self.job, &next, suffix(opt))?;
+                    self.file(&next, &next, &mut target, Some(item))
+                }
+            };
+            if let Err(error) = result {
+                // A link can well lead to a directory, or to nothing.
+                let lost = verdict(&error).is_some_and(|told| told.code == 8);
+                if !(link && lost && (deep || pattern)) {
+                    self.job.fail(&error);
+                }
             }
         }
         let level = opt.level.unwrap_or(5);
@@ -1072,15 +1258,65 @@ impl<'a> Visit<'_, 'a> {
                 self.job.status = 1;
                 return Ok(());
             }
-            let next = below(&item.name, "/");
+            let next = below(url, item);
             if !spider::inside(opt, &next) {
+                let path = url::decode(next.path());
+                let path = path.strip_prefix(b"/").unwrap_or(&path);
+                let path = path.strip_suffix(b"/").unwrap_or(path);
+                opt.say(format_args!(
+                    "Not descending to {} as it is excluded/not-included.\n",
+                    bu_quote::locale(OsStr::from_bytes(path))
+                ));
                 continue;
             }
-            if let Err(error) = self.tree(&next, b"", false, true, depth + 1) {
+            if let Err(error) = self.tree(&next, &next, b"", false, true, depth + 1) {
                 self.job.fail(&error);
             }
         }
         Ok(())
+    }
+
+    /// The items of a listing that the run wants. Of several with one name the last
+    /// counts, and a link only if it has the name for itself.
+    fn chosen(&self, items: Vec<Item>, url: &Url, name: &[u8], pattern: bool) -> Vec<Item> {
+        let opt = self.opt;
+        let mut last: HashMap<Vec<u8>, usize> = HashMap::new();
+        for (index, item) in items.iter().enumerate() {
+            let own = last.entry(item.name.clone()).or_insert(index);
+            if !matches!(item.kind, Kind::Link(_)) || matches!(items[*own].kind, Kind::Link(_)) {
+                *own = index;
+            }
+        }
+        let wanted = |(index, item): &(usize, Item)| {
+            let fits = match name {
+                b"" => true,
+                _ if pattern => bu_walk::matches_bytes(name, &item.name, opt.ignore_case),
+                _ => item.name == name,
+            };
+            let shown = || bu_quote::locale(OsStr::from_bytes(&item.name));
+            if !fits || matches!(&item.name[..], b"." | b"..") {
+                return false;
+            }
+            if !proper(item) || last[&item.name] != *index {
+                opt.say(format_args!("Rejecting {} (Invalid Entry).\n", shown()));
+                return false;
+            }
+            if item.kind != Kind::Directory && !spider::fits(opt, &item.name) {
+                opt.say(format_args!("Rejecting {}.\n", shown()));
+                return false;
+            }
+            let next = below(url, item);
+            if !name.is_empty() && !pattern || spider::matches(opt, &next) {
+                return true;
+            }
+            opt.say(format_args!(
+                "{} is excluded/not-included through regex.\n",
+                show(&next)
+            ));
+            false
+        };
+        let items = items.into_iter().enumerate().filter(wanted);
+        items.map(|(_, item)| item).collect()
     }
 
     /// Whether -nc keeps the local file.
@@ -1091,10 +1327,11 @@ impl<'a> Visit<'_, 'a> {
     /// Get the file of a URL that names it. Only a listing has its permissions.
     fn single(&mut self, url: &Url, shown: &Url, target: &mut Target) -> Result<()> {
         let mut item = None;
-        if self.opt.keep_mode && !self.opt.checks() && !self.keeps(target) {
+        let opt = self.opt;
+        if (opt.keep_mode || opt.timestamp) && !opt.checks() && !self.keeps(target) {
             let name = url::decode(&url.path()[url.dir().len()..]);
             let text = self.list(url, shown)?;
-            let mut items = text.split(|b| *b == b'\n').filter_map(self::item);
+            let mut items = items(&text).unwrap_or_default().into_iter();
             item = items.find(|item| item.name == name && item.kind != Kind::Directory);
         }
         self.file(url, shown, target, item.as_ref())
@@ -1198,7 +1435,9 @@ impl<'a> Visit<'_, 'a> {
         if let (Some(archive), Some(spool)) = (&self.opt.archive, spool.take()) {
             let mut bare = self.place(url);
             bare.login = None;
-            archive.resource(self.opt, &show(&bare), spool);
+            let session = self.session.as_ref();
+            let peer = session.and_then(|own| own.tcp.peer_addr().ok());
+            archive.resource(self.opt, &show(&bare), peer.map(|own| own.ip()), spool);
         }
     }
     /// Ask for the file once. `spool` has what earlier tries got of it, for the
@@ -1243,24 +1482,22 @@ impl<'a> Visit<'_, 'a> {
                 self.session.as_mut().expect("opened above").here = None;
             }
             let text = self.list(url, shown)?;
-            let mut items = text.split(|b| *b == b'\n').filter_map(item);
+            let mut items = items(&text).unwrap_or_default().into_iter();
             opt.say(format_args!("\n"));
             if !items.any(|item| item.name == name) {
                 opt.note(format_args!("No such file {named}.\n"));
                 return Err(told(8));
             }
             opt.note(format_args!("File {named} exists.\n"));
-            opt.brief(format_args!(
-                "{} URL: {} [0] -> \"{}\" [{tries}]\n",
-                clock(),
-                self.show(shown),
-                target.shown(opt)
-            ));
             return Ok(());
         }
         let session = self.session.as_mut().expect("opened above");
         let had = target.offset;
-        target.same(size, [None, None])?;
+        // An output that takes nothing back has its part in any case, and a file whose
+        // size is that of the part counts as complete below.
+        if target.onward || size == Some(had) {
+            target.same(size, [None, None], true)?;
+        }
         // A file that this run began to write is whole at its very size alone.
         if had > 0 && size.is_some_and(|size| size == had || size < had && !target.written) {
             opt.say(format_args!("File has already been retrieved.\n"));
@@ -1282,9 +1519,14 @@ impl<'a> Visit<'_, 'a> {
                 session.step(format_args!("\nREST failed, starting from scratch.\n\n"));
             }
         }
+        target.same(size, [None, None], append)?;
         session.step(format_args!("==> RETR {label} ... "));
         let answer = session.send("RETR", &name)?;
         if !answer.starts_with(b"1") {
+            if !answer.starts_with(b"5") {
+                return Err(session.broken());
+            }
+            self.steady = true;
             if !opt.show {
                 opt.say(format_args!("\n"));
             }
@@ -1412,11 +1654,27 @@ fn listing_lines() {
     // No group, and a time in place of the year.
     let recent = read("drwxr-xr-x 2 user 4096 Mar 3 12:30 sub").unwrap();
     assert!(recent.kind == Kind::Directory && recent.time <= Some(SystemTime::now()));
-    for line in [
-        "total 8",
-        "-rw-r--r-- 1 0 0 6 Jan 01 2025 a/b",
-        "drwx 1 0 0 6 Jan 01 2025 ..",
+    // The marks of ls -F are no part of a name, and spaces at its end are.
+    for (line, name) in [
+        ("drwxr-xr-x 2 0 0 9 JAN 01 2025 sub/", "sub"),
+        ("-rwxr-xr-x 1 0 0 9 jan 01 2025 run*", "run"),
+        ("-rw-r--r-- 1 0 0 9 Jan 01 2025 a  ", "a  "),
+        ("01-01-25  12:00AM       <DIR>          a b", "a b"),
+        ("01-01-2025  00:00            1,234 c", "c"),
     ] {
-        assert!(read(line).is_none(), "{line}");
+        let found = read(line).unwrap();
+        assert_eq!(found.name, name.as_bytes(), "{line}");
+        assert_eq!(found.time, Some(start), "{line}");
     }
+    let row = read("01-01-25  03:04PM  1,234 c").unwrap();
+    assert!(row.size == Some(1234) && row.kind == Kind::File);
+    assert_eq!(row.time, Some(start + Duration::from_secs(54_240)));
+    assert!(read("total 8").is_none());
+    // Such an entry can be there, and is nothing to get.
+    for name in ["a/b", "..", "."] {
+        let line = format!("-rw-r--r-- 1 0 0 6 Jan 01 2025 {name}");
+        assert!(read(&line).is_none_or(|item| !proper(&item)), "{name}");
+    }
+    assert!(items(b"").is_some_and(|items| items.is_empty()));
+    assert!(items(b"+i8388621.48594,m825718503,r,s280,\tdjb.html\r\n").is_none());
 }

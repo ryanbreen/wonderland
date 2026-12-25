@@ -56,7 +56,7 @@ whole run stay:
 and the ones about traces, messages, the progress meter, and the rate.
 .TP
 .B \-\-url URL
-Fetch this URL. With @FILE, fetch each URL that a line of FILE holds.
+Fetch this URL. With @FILE, also without the option, fetch each URL that a line of FILE holds.
 .TP
 .B \-\-variable NAME=TEXT, \-\-variable NAME@FILE, \-\-variable %NAME, \-\-expand\-OPTION VALUE
 Set a variable to TEXT, to the content of FILE, or to a variable of the
@@ -66,9 +66,10 @@ follows \-\-expand\-, {{NAME}} stands for the value. Functions can follow the na
 each after a colon: trim, json, url, b64, and 64dec. A backslash before the
 braces keeps them.
 .TP
-.B \-h, \-\-help [OPTION]
-Show a summary, or what this page says about an option such as \-X. A category, such as all or http, gives the summary too, where
-the original lists each option of the category.
+.B \-h, \-\-help [OPTION|CATEGORY]
+Show a summary, or what this page says about an option such as \-X. A category, such as
+http or tls, lists its options with a few words about each, all lists every option, and
+category lists the categories.
 .TP
 .B \-M, \-\-manual
 Show this page.
@@ -137,6 +138,7 @@ sign, add it as it is.
 .B \-H, \-\-header FIELD
 Add a header or replace a default. Use a name followed by a colon
 to omit that field. End the name with a semicolon to send an empty value. An argument starting with @ reads lines from a file.
+Each line of FIELD is a header of its own.
 A name with a blank or another character that no name of a field has ends the command with status 43, where the original
 sends it. A Cookie field takes the place of the text of
 .BR \-b ,
@@ -503,11 +505,12 @@ the request and the name in the certificate. Abstract names exist only on Linux.
 .TP
 .B \-\-noproxy LIST
 Use no proxy for these hosts, the names below them, and addresses in ranges
-such as 127.0.0.0/8 and fd00::/8. A dot at the start or the end of a name makes no difference. Commas separate them, and * is every host. This replaces
+such as 127.0.0.0/8 and fd00::/8. A dot at the start or the end of a name makes no difference. Commas separate them, not blanks alone, and * is every host. This replaces
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit the time for the lookup of the name, TCP, and TLS, or total transfer time, respectively. For FTP and
+Limit the time for the lookup of the name, TCP, and TLS, or total transfer time, respectively. A
+fraction can follow the number, and what comes after that does not count, so 5m means five seconds. For FTP and
 mail, the setup lasts until the server knows the user. With FTP over TLS, the
 handshake on each data connection then has as much time once more. A TFTP server has that time
 to answer the request, which goes out again now and then. A handshake
@@ -537,7 +540,8 @@ same place share one connection of HTTP/2 or HTTP/3, for up to 100 of them or as
 allows. The others wait until the first one knows whether its connection is such a one, and over
 HTTP/1.1 each has its own. What is more than the server allows at that time goes over another connection.
 With the last option, none of them waits, so each can open a connection.
-A transfer that fails leaves the others and the connection as they are. When a server leaves, those that it did not
+A transfer that fails leaves the others and the connection as they are, and the last one to end gives the
+status, which can hide a failure before it. When a server leaves, those that it did not
 look at move to another connection. The meter shows one line for all.
 .TP
 .B \-\-fail\-early
@@ -1503,8 +1507,8 @@ has that, or the memory if it is less than 1 MiB or the folder takes no file. Th
 the upload ends with status 26 if some of it was still to go out.
 .TP
 .B \-O, \-\-remote\-name, \-\-remote\-name\-all
-Use the final path component of the original URL. The second does so for each
-URL that has no
+Use the final path component of the original URL. The last one does so for each
+URL that comes after it and has no
 .B \-o
 of its own. A URL without such a component gives the name curl_response.
 .TP
@@ -1565,11 +1569,13 @@ warns, and its status stays the same.
 .TP
 .B \-\-xattr
 Note the URL, the type, and the referring URL in extended attributes of the file.
-On Breenix, this only warns that it cannot.
 .TP
 .B \-\-create-dirs
 Create missing parent directories with mode 0750, subject to the
-umask, when opening the output file.
+umask, when opening the output file or the ones of
+.B \-D
+and
+.BR \-\-etag\-save .
 .TP
 .B \-C, \-\-continue-at OFFSET
 Skip OFFSET bytes of the source, and append the rest to the output. With a
@@ -1742,13 +1748,19 @@ tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
 for a server without TLS, 65 for an upload that cannot start over, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2,
 95 for HTTP/3, 96 for QUIC over a Unix socket, 97 for a SOCKS proxy, and 100 for a request header of 1 MiB
-or more.
+or more, or for a line of 100 KiB or more in the header of a reply.
 .SH LIMITS
 Compressed data that end too early give status 18, though the body has the length
 that the server named. The original curl reports success, and what is missing
 goes unseen. A gzip body can have several members, as gzip(1) writes them, where the
 original stops after the first one with status 23. Data with two compressions, one inside the other, go
 out in parts of 64 KiB, even with \-N.
+.PP
+A reply whose first line has HTTP in small letters, or a version such as HTTP/2.0, counts as one of HTTP/1.0 with the
+status that the line gives. The original reports status 200 for it, whatever it says, so that a 100 in small
+letters ends the transfer there, where the body goes out here. Two lengths that differ in one
+header, or a length such as 2x, end the transfer with status 8, where the original goes on. A header that breaks off gives status 18,
+where the original reports success. The header of a reply over HTTP/1 can have up to 300 KiB.
 .PP
 Up to five connections of HTTP/1.1, as many of the later versions, as many of FTP, and as many of SSH stay open for later requests. One that
 holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have

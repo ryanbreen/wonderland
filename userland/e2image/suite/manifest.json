@@ -53,6 +53,54 @@
         "E2FSPROGS_FAKE_TIME": "1700000000",
         "TZ": "UTC"
       }
+    },
+    {
+      "id": "ext4",
+      "argv": [
+        "-r",
+        "disk",
+        "raw"
+      ],
+      "source": "gnu",
+      "tree": [
+        "raw"
+      ],
+      "fixture": "ext4",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "ext4-dry",
+      "argv": [
+        "-rn",
+        "disk",
+        "preview"
+      ],
+      "source": "gnu",
+      "tree": [
+        "preview"
+      ],
+      "fixture": "ext4",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "unfit",
+      "argv": [
+        "-a",
+        "disk",
+        "packed"
+      ],
+      "source": "gnu",
+      "fixture": "ext4",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      }
     }
   ]
 }

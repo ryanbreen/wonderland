@@ -48,7 +48,8 @@ pub enum Report {
 }
 
 struct Job {
-    pid: u32,
+    /// A checker that is only shown has none.
+    pid: Option<u32>,
     volume: Volume,
     start: Instant,
     shows: bool,
@@ -128,8 +129,8 @@ impl<'a, W: Write> Runner<'a, W> {
     fn heed(&mut self) -> bool {
         if !self.canceled && caught(SIGINT) + caught(SIGTERM) > 0 {
             self.canceled = true;
-            for job in &self.jobs {
-                let _ = kill(job.pid as i32, SIGTERM);
+            for pid in self.jobs.iter().filter_map(|job| job.pid) {
+                let _ = kill(pid as i32, SIGTERM);
             }
         }
         self.canceled
@@ -194,7 +195,7 @@ impl<'a, W: Write> Runner<'a, W> {
             .then(|| "--".into());
         let last = end.into_iter().chain([volume.path.clone()]);
         let start = Instant::now();
-        let mut pid = 0;
+        let mut pid = None;
         if self.way.preview {
             // It takes its place among the jobs, which decides the number of the next.
         } else if volume.built_in() {
@@ -225,10 +226,12 @@ impl<'a, W: Write> Runner<'a, W> {
                     return Ok(());
                 }
             };
-            pid = child.id();
+            let own = child.id();
+            pid = Some(own);
             let ends = self.ends.0.clone();
             thread::spawn(move || {
                 let end = reap(child);
+                let pid = own;
                 let _ = ends.send(Done { pid, end });
             });
         }
@@ -256,7 +259,7 @@ impl<'a, W: Write> Runner<'a, W> {
             self.heed();
             self.pass_on();
         };
-        let Some(at) = self.jobs.iter().position(|job| job.pid == done.pid) else {
+        let Some(at) = self.jobs.iter().position(|job| job.pid == Some(done.pid)) else {
             return Ok(());
         };
         let job = self.jobs.remove(at);
@@ -300,7 +303,7 @@ impl<'a, W: Write> Runner<'a, W> {
         }
         let next = self.jobs.iter_mut().find(|job| job.volume.shows());
         if let Some(job) = next.filter(|job| job.start.elapsed() >= SETTLED) {
-            job.shows = kill(job.pid as i32, SIGUSR1).is_ok();
+            job.shows = job.pid.is_some_and(|pid| kill(pid as i32, SIGUSR1).is_ok());
         }
     }
     fn report(
@@ -335,8 +338,12 @@ impl<'a, W: Write> Runner<'a, W> {
             return Ok(None);
         };
         name.push(".lock");
-        let path = Path::new(LOCKS).join(name);
-        let opened = fs::create_dir_all(LOCKS)
+        self.hold(Path::new(LOCKS).join(name))
+    }
+    /// Wait until no other run holds this lock. There is none for a run that was
+    /// ended meanwhile, also when the lock came free just then.
+    fn hold(&mut self, path: PathBuf) -> Result<Option<Lock>> {
+        let opened = fs::create_dir_all(path.parent().unwrap_or(&path))
             .and_then(|()| File::options().create(true).append(true).open(&path));
         let file = opened.map_err(|e| {
             let text = bu_diag::file_error(&e);
@@ -347,16 +354,19 @@ impl<'a, W: Write> Runner<'a, W> {
             self.out.flush()?;
         }
         let mut waits = false;
-        while let Err(e) = file.try_lock() {
-            if let TryLockError::Error(e) = e {
-                return Err(e);
+        loop {
+            let locked = file.try_lock();
+            if self.heed() {
+                return Ok(None);
+            }
+            match locked {
+                Ok(()) => break,
+                Err(TryLockError::Error(e)) => return Err(e),
+                Err(TryLockError::WouldBlock) => {}
             }
             if self.way.verbose && !std::mem::replace(&mut waits, true) {
                 write!(self.out, "(waiting) ")?;
                 self.out.flush()?;
-            }
-            if self.heed() {
-                return Ok(None);
             }
             thread::sleep(LOOK);
         }
@@ -366,4 +376,31 @@ impl<'a, W: Write> Runner<'a, W> {
         }
         Ok(Some(Lock { path, _file: file }))
     }
+}
+
+#[test]
+fn a_lock_that_comes_free_after_the_run_was_ended_starts_nothing() {
+    let way = Way {
+        words: Vec::new(),
+        preview: false,
+        verbose: false,
+        serial: false,
+        progress: None,
+        report: None,
+        lock: true,
+    };
+    let path = std::env::temp_dir().join(format!("fsck-lock-{}", std::process::id()));
+    let other = File::create(&path).unwrap();
+    other.lock().unwrap();
+    let mut out = Vec::new();
+    let mut runner = Runner::new(&way, &mut out).unwrap();
+    let ends = thread::spawn(move || {
+        // Between two looks at the lock.
+        thread::sleep(LOOK / 4);
+        kill(std::process::id() as i32, SIGTERM).unwrap();
+        drop(other);
+    });
+    assert!(runner.hold(path.clone()).unwrap().is_none());
+    ends.join().unwrap();
+    fs::remove_file(path).unwrap();
 }

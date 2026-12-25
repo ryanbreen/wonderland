@@ -223,9 +223,8 @@ pub(super) fn descriptors(f: &mut File, disk: &Disk, copy: Option<usize>) -> Res
     }
     Ok(table)
 }
-/// What descriptors place outside of the volume, or over something else that the
-/// volume needs.
-pub(super) fn flaw(disk: &Disk, table: &[u8]) -> Option<&'static str> {
+/// The blocks for the superblock, the descriptors, and their copies.
+pub(super) fn needs(disk: &Disk) -> Blocks {
     let mut used = Blocks::new(disk.first, disk.per, disk.count);
     for g in 0..disk.count {
         let copies = disk.copies(g);
@@ -237,6 +236,12 @@ pub(super) fn flaw(disk: &Disk, table: &[u8]) -> Option<&'static str> {
             used.claim(start, end - start, |_| {});
         }
     }
+    used
+}
+/// What descriptors place outside of the volume, or over something else that the
+/// volume needs.
+pub(super) fn flaw(disk: &Disk, table: &[u8]) -> Option<&'static str> {
+    let mut used = needs(disk);
     for (g, bytes) in table.chunks_exact(disk.desc).enumerate() {
         let group = disk.described(g, bytes);
         for (what, at, count) in [
@@ -308,7 +313,7 @@ fn places(disk: &Disk, g: usize, d: &[u8]) -> (usize, usize, usize) {
     (group.block_map, group.inode_map, group.table)
 }
 /// Whether a descriptor has no wrong checksum, and leads to where it can.
-fn is_sound(disk: &Disk, g: usize, d: &[u8]) -> bool {
+pub(super) fn is_sound(disk: &Disk, g: usize, d: &[u8]) -> bool {
     let group = disk.described(g, d);
     group.expected.is_none_or(|sum| sum == group.sum)
         && disk.places(g, group.block_map, 1)

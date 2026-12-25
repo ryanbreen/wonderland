@@ -89,6 +89,9 @@ pub fn decode(
             );
         }
     });
-    bu_sys::eprint!("\n    ");
+    // The line about bytes after the end comes next.
+    if !matches!(result, Ok(true)) {
+        bu_sys::eprint!("\n    ");
+    }
     result
 }

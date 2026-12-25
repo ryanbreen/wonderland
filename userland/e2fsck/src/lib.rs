@@ -14,7 +14,7 @@ use std::{
     process::ExitCode,
 };
 const HELP: &str = "Usage: e2fsck [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS]
-              [-l|-L FILE] DEVICE
+              [-l|-L FILE] [-z FILE] DEVICE
 Check ext2, ext3, or ext4 on a device or in an image. Without a repair mode, ask
 before changes. LABEL=NAME and UUID=ID name a device as well.
   -b BLOCK Go by the copy of the superblock in this block
@@ -32,6 +32,7 @@ before changes. LABEL=NAME and UUID=ID name a device as well.
   -t       Show the time and the memory that it took, with -tt for each pass
   -y       Accept proposed repairs
   -v       Count the files by their types at the end
+  -z FILE  Keep what is written over in a new file, for e2undo
   -V       Show the version of the original that this check follows
   --help   Show this guide
   --version Show the package version
@@ -61,6 +62,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("a", Some('a'), Arg::Flag),
     Spec::new("v", Some('v'), Arg::Flag),
     Spec::new("V", Some('V'), Arg::Flag),
+    Spec::new("z", Some('z'), Arg::Required),
     // It did something in the original once.
     Spec::new("r", Some('r'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
@@ -109,7 +111,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     }
 }
 
-use bu_ext2::{Damaged, Event, Halt, Mode, Problem, Request};
+use bu_ext2::{Damaged, Event, Halt, Mode, Problem, Request, Undo};
 use progress::{Answer, Progress};
 use std::io::IsTerminal;
 use usage::Since;
@@ -214,6 +216,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
             out.flush()?;
             return unopened(&bu_diag::file_error(&e));
         }
+    };
+    let mut log = match &asked.log {
+        Some(log) => Some(Undo::begin("e2fsck", log, path, out)?),
+        None => None,
     };
     let now = std::env::var("E2FSCK_TIME")
         .ok()
@@ -421,9 +427,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         pack: asked.pack,
         convert: asked.extended.convert,
         discard: asked.extended.discard,
+        log: log.as_mut(),
         ..Request::new(mode, now)
     };
     let checked = bu_ext2::check(&mut f, request, tell);
+    let kept = log.map_or(Ok(()), |log| log.finish(&mut f));
+    let checked = checked.and_then(|report| kept.map(|()| report));
     progress.clear(out)?;
     if let Some((last, since)) = running {
         since.tell(out, &format!("Pass {last}: "))?;

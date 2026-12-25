@@ -8,7 +8,7 @@ zcat \- write decompressed files to standard output
 Read the named streams in order and send the expanded bytes to standard
 output, like
 .BR "gzip \-dc" .
-A suffix is optional. Files remain in place. A later error can leave
+A suffix is optional. Files remain in place. Damaged data ends the work, and leaves
 a valid prefix on standard output.
 .PP
 An omitted file list or a single dash selects standard input and

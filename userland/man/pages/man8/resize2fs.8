@@ -47,9 +47,11 @@ Store the stride of a RAID array, in blocks, and place the bitmaps of new groups
 by it.
 .TP
 .BI \-z " UNDO"
-Save each block that will change to a new file, for e2undo(8). The image file
-keeps its new length when that is undone. This works only while the filesystem
-grows and nothing has to move, and for up to 4 GiB of blocks.
+Save each block that will change to a new file, for e2undo(8). An empty word stands for
+resize2fs\-DEVICE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
+/var/lib/e2fsprogs. An image file keeps its new length when that is undone, and with this
+option it is not made shorter, because its end is part of what comes back. The original cuts
+it off. A mounted filesystem is refused with this option.
 .SH INTERRUPTIONS
 When this is cut short, the filesystem has its old size or its new one, and is
 marked for a check. Run e2fsck \-f. First, everything in the way is copied to

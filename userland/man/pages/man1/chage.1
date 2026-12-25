@@ -4,7 +4,7 @@ chage \- display or set account aging dates
 .SH SYNOPSIS
 .B chage [OPTIONS] LOGIN
 .SH DESCRIPTION
-The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, chage changes nothing and its exit status is 1. A lock file that names a process that is gone is replaced, if the file system can exchange two names. The next update puts back a set of files that a killed one left in part.
+The live database requires root. Another user can see the dates of the own account with \-l where chage is set\-user\-ID root, which it gives up once it has read the files. To be set\-group\-ID shadow, as Debian's chage is, is not enough for this one. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, chage changes nothing and its exit status is 1. A lock file that names a process that is gone is replaced, if the file system can exchange two names. The next update puts back a set of files that a killed one left in part. The old contents of a file that changes stay beside it with \- at the end of the name, as passwd(5) describes.
 Dates are UTC calendar dates (YYYY-MM-DD) or day counts since 1970. Use -1 to clear an interval or date.
 .TP
 .B \-l, \-\-list

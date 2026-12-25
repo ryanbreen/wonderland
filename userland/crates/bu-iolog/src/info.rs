@@ -14,6 +14,8 @@ pub struct Info {
     pub tty: Option<Vec<u8>>,
     pub lines: u16,
     pub columns: u16,
+    /// The root directory of the command, if it was another one.
+    pub root: Option<Vec<u8>>,
     pub dir: Option<Vec<u8>>,
     pub command: Vec<u8>,
     /// Its words, the first of them its own name for itself. `log` alone does not
@@ -83,6 +85,9 @@ impl Info {
         if let Some(group) = &self.group {
             put("rungroup", quoted(group));
         }
+        if let Some(root) = &self.root {
+            put("runchroot", quoted(root));
+        }
         if let Some(tty) = &self.tty {
             put("ttyname", quoted(tty));
         }
@@ -134,6 +139,7 @@ impl Info {
             tty: text("ttyname"),
             lines: size("lines", 24),
             columns: size("columns", 80),
+            root: text("runchroot"),
             dir: text("submitcwd"),
             command: need("command")?,
             words: list("runargv").unwrap_or_default(),
@@ -182,6 +188,7 @@ fn both_files_say_the_same() {
         tty: Some(b"/dev/pts/0".to_vec()),
         lines: 30,
         columns: 100,
+        root: Some(b"/jail".to_vec()),
         dir: Some(b"/work".to_vec()),
         command: b"/usr/bin/printf".to_vec(),
         words: [&b"printf"[..], b"a b", b"i\x1bj"].map(<[u8]>::to_vec).to_vec(),

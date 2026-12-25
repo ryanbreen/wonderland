@@ -1,0 +1,12 @@
+can't find file to patch at input line 4
+Perhaps you used the wrong -p or --strip option?
+The text leading up to this was:
+--------------------------
+|diff --git a/new file b/new file
+|new file mode 100644
+|index 0000000..e69de29
+--------------------------
+File to patch: 
+Skip this patch? [y] 
+Skipping patch.
+patching file f

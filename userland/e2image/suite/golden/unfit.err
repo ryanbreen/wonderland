@@ -1,0 +1,2 @@
+e2image 1.47.2 (1-Jan-2025)
+{prog}: -a option can only be used with raw or QCOW2 images.

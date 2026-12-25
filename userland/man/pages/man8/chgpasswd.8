@@ -4,20 +4,20 @@ chgpasswd \- set group passwords in one batch
 .SH SYNOPSIS
 .B chgpasswd [OPTIONS]
 .SH DESCRIPTION
-Supply group:password records on standard input. The entire batch must validate before publication. Plain passwords use the same SHA512 policy as passwd.
+Supply group:password records on standard input. The entire batch must validate before publication. A plain password has 1 to 1024 bytes.
 .SH OPTIONS
 .TP
 .B \-c, \-\-crypt\-method METHOD
-Select SHA512. Other methods are unavailable.
+Use METHOD, which is SHA512, SHA256, MD5, or DES. The default is SHA512, whatever ENCRYPT_METHOD in /etc/login.defs says, where Debian's default is yescrypt. MD5 and DES are weak, and DES uses only the first eight bytes of a password. YESCRYPT and NONE of the original, and every name that it does not know, are an error, and the exit status is 2. NONE would store the password itself.
 .TP
 .B \-e, \-\-encrypted
 Import stored fields directly.
 .TP
 .B \-m, \-\-md5
-Request MD5, which chgpasswd refuses.
+The same as \-c MD5.
 .TP
 .B \-s, \-\-sha\-rounds COUNT
-Set the SHA512 cost within the login policy. This needs \-c.
+Set the iteration count of SHA512 or SHA256. The default, also for 0, is 500000, where that of the original is 5000. A number below 1000 counts as 1000, and one above 999999999 as that. MD5 and DES ignore it. This needs \-c.
 .TP
 .B \-R, \-\-root DIR
 Select an offline account tree owned by the caller.

@@ -617,6 +617,27 @@ fn capture(head: &[u8]) -> Option<Match> {
     Some(Match::new(out, "application/vnd.tcpdump.pcap"))
 }
 
+/// localedef(1) writes a file for each category of locale(7). The number at the start of
+/// one holds the date of its format and that of the category in <locale.h>.
+fn locale(number: u32) -> Option<&'static str> {
+    Some(match number {
+        0x2009_0720 => "CTYPE",
+        0x2005_1017 => "COLLATE",
+        0x2003_1110 => "MESSAGES",
+        0x2003_1111 => "MONETARY",
+        0x2003_1112 => "PAPER",
+        0x2003_1113 => "ALL",
+        0x2003_1114 => "NUMERIC",
+        0x2003_1117 => "TIME",
+        0x2003_1119 => "IDENTIFICATION",
+        0x2003_111c => "ADDRESS",
+        0x2003_111d => "NAME",
+        0x2003_111e => "MEASUREMENT",
+        0x2003_111f => "TELEPHONE",
+        _ => return None,
+    })
+}
+
 /// NumPy, "numpy.lib.format", and the Apache Avro Specification, "Object
 /// Container Files".
 fn numbers(head: &[u8]) -> Option<Match> {
@@ -635,6 +656,9 @@ fn numbers(head: &[u8]) -> Option<Match> {
 /// The gettext manual, "The Format of GNU MO Files". The first two messages
 /// tell what the catalog is for.
 fn messages(head: &[u8]) -> Option<Match> {
+    if let Some(name) = locale(le32(head, 0)?) {
+        return Some(Match::new(format!("glibc locale file LC_{name}"), ""));
+    }
     let little = match head.first_chunk()? {
         b"\xde\x12\x04\x95" => true,
         b"\x95\x04\x12\xde" => false,

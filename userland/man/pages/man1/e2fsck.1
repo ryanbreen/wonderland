@@ -2,7 +2,7 @@
 .SH NAME
 e2fsck \- check or repair an ext2, ext3, or ext4 file system
 .SH SYNOPSIS
-.B e2fsck [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-l|\-L FILE] DEVICE
+.B e2fsck [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-l|\-L FILE] [\-z FILE] DEVICE
 .SH DESCRIPTION
 Check an ext2, ext3, or ext4 file system on a block device or in an image file.
 LABEL=NAME, UUID=ID, and the like name the device that has them.
@@ -138,6 +138,16 @@ Show the version of the original whose words this check uses, and stop
 .B \-r
 Nothing. It has no effect in the original either.
 .TP
+.BI \-z " FILE"
+Keep what blocks hold before they are written in the new file FILE, from which
+e2undo(8) brings it back. The command for that is printed. When FILE is an empty word, the file
+is e2fsck\-DEVICE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
+/var/lib/e2fsprogs. FILE must not be there yet, where the original adds to an older one, and
+when it cannot be made, nothing is changed, where the original goes on without it.
+What was kept is on the disk before anything is written over, so that it also
+serves after a check that was cut short, as e2undo \-f. This option cannot stand with
+\-E discard.
+.TP
 .B \-\-help
 Show this guide
 .TP
@@ -245,6 +255,14 @@ first ones still count where their checksums are right, and a copy with a wrong 
 does not count. Without checksums, the places of the bitmaps and the inodes are those that
 most of the first one and up to 8 copies give. When as many say something else, nothing
 is changed, and the status is 4.
+.PP
+When the descriptor of a group is damaged with every copy of it, its bitmaps and inodes
+are looked for where the descriptors of other groups, or the layout of a new volume, let
+them be. What lies there counts when the inodes have the right checksums, or, without
+checksums, when those in use are the ones that the bitmap names. A group without any
+files counts only when the superblock says that so many inodes are free. The original
+gives the group a new and empty table, and loses the files. A group that is not found,
+as can be after a volume has grown, is told and left, with status 4.
 .SH "SHARED BLOCKS"
 Each file gets a copy of its own of the blocks that another one claims too, or that the
 volume needs for itself. The files are listed with their times, because at most one of
@@ -336,7 +354,7 @@ an inode with data and an impossible type, or whose type and names disagree, whe
 nothing else says which of them is right
 .IP \(bu 2
 bitmaps and inode tables in impossible places that every copy of the descriptors gives
-too
+too, when the group is not found without them
 .IP \(bu 2
 an inode that keeps its data in itself on a volume without that feature
 .PP
@@ -356,10 +374,9 @@ again. The original clears the attributes.
 The options
 .BR \-d ,
 .BR \-F ,
-.BR \-j ,
 and
-.B \-z
-are missing, and are refused: what is changed is not kept for e2undo(8). So are the words
+.B \-j
+are missing, and are refused. So are the words
 fragcheck, optimize_extents, and ea_ver=1 of
 .BR \-E .
 .PP

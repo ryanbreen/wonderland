@@ -1,4 +1,4 @@
-use super::{promote, BLOCK, END, GROUP, MAX_BITS, SYMBOLS, TABLES, UNIT};
+use super::{promote, randomized, BLOCK, END, GROUP, MAX_BITS, SYMBOLS, TABLES, UNIT};
 use bu_crc::crc32_bzip2;
 use std::io::{self, BufRead, BufReader, Read, Write};
 
@@ -8,7 +8,6 @@ pub enum DecodeError {
     Magic,
     Truncated,
     Corrupt,
-    Randomised,
     Limit,
 }
 use DecodeError::*;
@@ -268,7 +267,13 @@ fn starts(bytes: impl Iterator<Item = u8>) -> [usize; 256] {
     next
 }
 
-fn expand(rows: &mut [u32], origin: usize, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
+fn expand(
+    rows: &mut [u32],
+    origin: usize,
+    randomized: bool,
+    out: &mut dyn Write,
+    meter: &mut Meter,
+) -> Result<u32> {
     if origin >= rows.len() {
         return Err(Corrupt);
     }
@@ -282,14 +287,15 @@ fn expand(rows: &mut [u32], origin: usize, out: &mut dyn Write, meter: &mut Mete
         *pos += 1;
     }
     let mut row = rows[origin];
-    runs(
-        (0..rows.len()).map(|_| {
-            row = rows[(row >> 8) as usize];
-            row as u8
-        }),
-        out,
-        meter,
-    )
+    let bytes = (0..rows.len()).map(|_| {
+        row = rows[(row >> 8) as usize];
+        row as u8
+    });
+    if randomized {
+        runs(randomized::restore(bytes), out, meter)
+    } else {
+        runs(bytes, out, meter)
+    }
 }
 
 // bzip2 manual §2.4, -s. Store just a 20-bit permutation (900,000
@@ -310,7 +316,13 @@ impl Packed<'_> {
         *slot = (*slot & !(15 << shift)) | (((n >> 16) as u8) << shift);
     }
 }
-fn compact(rows: &mut [u16], origin: usize, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
+fn compact(
+    rows: &mut [u16],
+    origin: usize,
+    randomized: bool,
+    out: &mut dyn Write,
+    meter: &mut Meter,
+) -> Result<u32> {
     let n = rows.len();
     if origin >= n {
         return Err(Corrupt);
@@ -337,15 +349,16 @@ fn compact(rows: &mut [u16], origin: usize, out: &mut dyn Write, meter: &mut Met
     }
     links.set(origin, prev);
     // The sorted first column is implicit in the cumulative counts.
-    runs(
-        (0..n).map(|_| {
-            let byte = ends.partition_point(|&end| end <= row);
-            row = links.get(row);
-            byte as u8
-        }),
-        out,
-        meter,
-    )
+    let bytes = (0..n).map(|_| {
+        let byte = ends.partition_point(|&end| end <= row);
+        row = links.get(row);
+        byte as u8
+    });
+    if randomized {
+        runs(randomized::restore(bytes), out, meter)
+    } else {
+        runs(bytes, out, meter)
+    }
 }
 
 fn runs(bytes: impl Iterator<Item = u8>, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
@@ -418,7 +431,7 @@ fn members<T: From<u8> + Clone>(
     input: &mut dyn Read,
     out: &mut dyn Write,
     meter: &mut Meter,
-    unpack: impl Fn(&mut [T], usize, &mut dyn Write, &mut Meter) -> Result<u32>,
+    unpack: impl Fn(&mut [T], usize, bool, &mut dyn Write, &mut Meter) -> Result<u32>,
     report: Report,
 ) -> Result<bool> {
     let mut bits = Bits {
@@ -459,15 +472,13 @@ fn members<T: From<u8> + Clone>(
                     break;
                 }
                 BLOCK => {
-                    if bits.take(1)? != 0 {
-                        return Err(Randomised);
-                    }
+                    let randomized = bits.take(1)? != 0;
                     let origin = bits.take(24)? as usize;
                     if origin >= limit {
                         return Err(Corrupt);
                     }
                     bits.block(limit, &mut rows)?;
-                    let actual = unpack(&mut rows, origin, out, bits.meter)?;
+                    let actual = unpack(&mut rows, origin, randomized, out, bits.meter)?;
                     number += 1;
                     report(Some(number), crc, actual);
                     if actual != crc {

@@ -8,7 +8,7 @@ use bu_cipher::{aes::Aes, chacha, ct_eq, gcm::Gcm, poly1305::Poly1305};
 /// The most that a packet can have here. Section 6.1 asks for 35000 bytes.
 pub(crate) const MOST: usize = 256 * 1024;
 
-pub(crate) const CIPHERS: [&str; 6] = [
+pub const CIPHERS: [&str; 6] = [
     "chacha20-poly1305@openssh.com",
     "aes128-gcm@openssh.com",
     "aes256-gcm@openssh.com",
@@ -16,7 +16,7 @@ pub(crate) const CIPHERS: [&str; 6] = [
     "aes192-ctr",
     "aes256-ctr",
 ];
-pub(crate) const MACS: [&str; 4] = [
+pub const MACS: [&str; 4] = [
     "hmac-sha2-256-etm@openssh.com",
     "hmac-sha2-512-etm@openssh.com",
     "hmac-sha2-256",
@@ -70,8 +70,9 @@ enum Way {
 /// The keys of one direction.
 pub(crate) struct Cipher {
     way: Way,
-    /// The number of the next packet.
+    /// The number of the next packet, and that of the first one with these keys.
     seq: u32,
+    first: u32,
     /// The bytes since these keys began.
     pub(crate) spent: u64,
     /// The length of the packet that is coming, once it is known.
@@ -87,6 +88,7 @@ impl Cipher {
         Self {
             way: Way::Plain,
             seq: 0,
+            first: 0,
             spent: 0,
             coming: None,
         }
@@ -119,12 +121,17 @@ impl Cipher {
         Self {
             way,
             seq,
+            first: seq,
             spent: 0,
             coming: None,
         }
     }
     pub(crate) fn number(&self) -> u32 {
         self.seq
+    }
+    /// The packets since these keys began.
+    pub(crate) fn packets(&self) -> u32 {
+        self.seq.wrapping_sub(self.first)
     }
     /// Whether the names say that a MAC is a part of the cipher.
     pub(crate) fn whole(name: &str) -> bool {
