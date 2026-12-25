@@ -64,7 +64,7 @@ pub(crate) fn run(
     });
     if let Err(e) = done {
         let mut err = io::stderr().lock();
-        err.write_all(&super::told(shell.as_bytes()))?;
+        err.write_all(&super::told(shell.as_bytes(), io::stderr()))?;
         writeln!(err, ": {}", bu_diag::file_error(&e))?;
     }
     display.enter()
@@ -103,7 +103,7 @@ pub(crate) fn question(
         display.ask(text)?;
     } else {
         let mut out = io::stdout().lock();
-        out.write_all(&super::told(text))?;
+        out.write_all(&super::told(text, io::stdout()))?;
         out.flush()?;
     }
     loop {

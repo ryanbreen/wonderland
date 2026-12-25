@@ -476,7 +476,7 @@ impl Options {
     fn report(&self) -> io::Result<()> {
         let mut err = io::stderr().lock();
         for notice in &self.notices {
-            err.write_all(&super::told(notice))?;
+            err.write_all(&super::told(notice, io::stderr()))?;
             writeln!(err)?;
         }
         Ok(())

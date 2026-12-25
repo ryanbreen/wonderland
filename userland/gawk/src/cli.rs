@@ -3,7 +3,7 @@
 //! User's Guide, sections 2.2, 2.5.1 and 2.7.
 use super::{
     inplace, modules,
-    parser::{unescape, KEYWORDS, NEW},
+    parser::{own_word, unescape, KEYWORDS},
     raw, syntax,
     value::set_point,
     ByteSlice, OsStr, OsStrExt, OsStringExt,
@@ -241,10 +241,8 @@ pub fn assignment(word: &[u8], cfg: &Config) -> Option<(String, Vec<u8>)> {
 pub fn reserved(word: &[u8], cfg: &Config) -> bool {
     let name = word.split(|&b| b == b'=').next().unwrap_or_default();
     std::str::from_utf8(name).is_ok_and(|name| {
-        let old = !NEW.contains(&name)
-            && !matches!(name, "default" | "eval" | "include" | "load" | "namespace");
         (KEYWORDS.contains(&name) || crate::code::builtin(name).is_some())
-            && (old || !cfg.traditional)
+            && (own_word(name) || !cfg.traditional)
             && !(cfg.posix && name == "func")
     })
 }

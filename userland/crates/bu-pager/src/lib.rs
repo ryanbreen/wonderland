@@ -235,9 +235,9 @@ fn tag_trouble(error: &io::Error) -> &'static str {
     }
 }
 
-/// A message for standard error. A name in it must not send the terminal commands.
-fn told(text: &[u8]) -> Cow<'_, [u8]> {
-    if bu_sys::isatty(io::stderr().as_fd()) {
+/// A message for standard error or output. A name in it must not send the terminal commands.
+fn told(text: &[u8], out: impl AsFd) -> Cow<'_, [u8]> {
+    if bu_sys::isatty(out.as_fd()) {
         layout::printable(text).into()
     } else {
         text.into()
@@ -249,6 +249,13 @@ fn told(text: &[u8]) -> Cow<'_, [u8]> {
 /// does (suite cases `missing` and `directory`). more names itself on stderr.
 fn report_open(mode: Mode, interactive: bool, name: &OsStr, error: &io::Error) -> io::Result<()> {
     let more = mode == Mode::More;
+    if more && error.kind() == io::ErrorKind::IsADirectory {
+        let mut out = io::stdout().lock();
+        out.write_all(b"\n*** ")?;
+        out.write_all(&told(name.as_bytes(), io::stdout()))?;
+        out.write_all(b": directory ***\n\n")?;
+        return out.flush();
+    }
     let mut msg = Vec::new();
     if more {
         // util-linux more names itself, and a pipe's reader sees status 0.
@@ -258,7 +265,7 @@ fn report_open(mode: Mode, interactive: bool, name: &OsStr, error: &io::Error) -
     msg.extend(open_trouble(name, error));
     if more || interactive {
         let mut err = io::stderr().lock();
-        err.write_all(&told(&msg))?;
+        err.write_all(&told(&msg, io::stderr()))?;
         err.write_all(b"\n")
     } else {
         msg.push(b'\n');
@@ -2537,7 +2544,7 @@ fn pages(
             match opened {
                 shell::Log::Refused(why) => {
                     let mut err = io::stderr().lock();
-                    err.write_all(&told(&why))?;
+                    err.write_all(&told(&why, io::stderr()))?;
                     writeln!(err)?;
                     visit.printed = true;
                 }
@@ -2624,7 +2631,7 @@ pub fn run_with_args(mode: Mode, version: &str, argv: impl Iterator<Item = OsStr
                 let name = mode.name();
                 let mut err = io::stderr().lock();
                 let _ = write!(err, "{name}: ")
-                    .and_then(|_| err.write_all(&told(&usage.text)))
+                    .and_then(|_| err.write_all(&told(&usage.text, io::stderr())))
                     .and_then(|_| writeln!(err))
                     .and_then(|_| match usage.hint {
                         true => writeln!(err, "Try '{name} --help' for more information."),

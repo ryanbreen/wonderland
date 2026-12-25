@@ -112,6 +112,7 @@
     {"id": "missing-argument", "argv": ["-n"], "source": "gnu"},
     {"id": "bad-count", "argv": ["-n", "x"], "source": "gnu"},
     {"id": "missing", "argv": ["absent"], "source": "gnu"},
-    {"id": "missing-bytes", "argv": [{"hex": "61ff62"}], "source": "gnu"}
+    {"id": "missing-bytes", "argv": [{"hex": "61ff62"}], "source": "gnu"},
+    {"id": "directory", "argv": ["sub", "f"], "fixture": "directory", "source": "gnu"}
   ]
 }
