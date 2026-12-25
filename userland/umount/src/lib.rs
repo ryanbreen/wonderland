@@ -37,7 +37,7 @@ const HELP: &str = "Usage: umount [OPTIONS] TARGET... | -a [-t TYPES] [-O OPTION
   -r, --read-only   Make a mount that is busy read-only instead
   -d, --detach-loop  Free the loop device of the mount as well
   -N, --namespace NS  Work in the mount namespace of a process ID or a file
-  -i, --internal-only  Run no helper, as in any case
+  -i, --internal-only  Do not run /sbin/umount.TYPE
   -n, --no-mtab     Write no /etc/mtab, as in any case
   -q, --quiet       Omit missing mount diagnostics
   -v, --verbose     Report successful detachments
@@ -71,11 +71,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-use bu_mount::Mount;
+use bu_mount::{helper, Mount};
+use bu_sys::mounting::{self, attribute, Context};
 use std::{
     ffi::OsStr,
     fs::File,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::{Path, PathBuf},
 };
 
@@ -88,6 +92,8 @@ trait System {
     fn mounts(&self) -> io::Result<Vec<Mount>>;
     fn unmount(&mut self, target: &OsStr, flags: u32) -> io::Result<()>;
     fn read_only(&mut self, mount: &Mount) -> io::Result<()>;
+    /// Have umount.TYPE do it, if there is one, and give its status.
+    fn help(&mut self, mount: &Mount, given: &[&str]) -> Option<Helped>;
     /// Detach the loop device with this number, which had this name when it
     /// was mounted.
     fn free_loop(&mut self, name: &OsStr, number: Option<Number>) -> io::Result<()>;
@@ -113,7 +119,11 @@ trait System {
 /// The major and minor number of a device.
 type Number = (u64, u64);
 
-struct Kernel;
+/// The status of a helper, or its path and why it did not run.
+type Helped = Result<u8, (PathBuf, io::Error)>;
+
+/// The namespace that this came from, and the name of the one that it is in.
+struct Kernel(Option<(Option<File>, OsString)>);
 impl System for Kernel {
     fn root(&self) -> bool {
         bu_sys::user_ids().1 == 0
@@ -125,6 +135,10 @@ impl System for Kernel {
         bu_sys::unmount(target, flags)
     }
     fn read_only(&mut self, mount: &Mount) -> io::Result<()> {
+        match freeze(&mount.target) {
+            Err(e) if e.raw_os_error() == Some(NO_CALL) => {}
+            result => return result,
+        }
         // MS_RDONLY and MS_REMOUNT, with what the mount itself has.
         let mut flags = 1 | 32;
         for option in mount.vfs.as_bytes().split(|&b| b == b',') {
@@ -141,6 +155,24 @@ impl System for Kernel {
         }
         let none = OsStr::new("");
         bu_sys::disk::attach(&mount.source, &mount.target, &mount.kind, flags, none)
+    }
+    fn help(&mut self, mount: &Mount, given: &[&str]) -> Option<Helped> {
+        let program = helper::find("umount", &mount.kind)?;
+        let mut args = vec![mount.target.clone()];
+        args.extend(given.iter().map(OsString::from));
+        if let Some((_, name)) = &self.0 {
+            args.extend(["-N".into(), helper::namespace(name)]);
+        }
+        if program.subtype {
+            args.extend(["-t".into(), mount.kind.clone()]);
+        }
+        let status = match &self.0 {
+            None => program.run(&args, None),
+            Some((Some(home), _)) => program.run(&args, Some(home)),
+            // It must not run where a container chose what /sbin has.
+            Some((None, _)) => Err(io::ErrorKind::NotFound.into()),
+        };
+        Some(status.map_err(|e| (program.path, e)))
     }
     fn free_loop(&mut self, name: &OsStr, number: Option<Number>) -> io::Result<()> {
         // The name may be a link that leads elsewhere by now.
@@ -170,8 +202,25 @@ impl System for Kernel {
     }
 }
 
+/// Make a filesystem and its mount read-only, and leave its other options as they are.
+fn freeze(target: &OsStr) -> io::Result<()> {
+    let filesystem = Context::of(target)?;
+    filesystem.set(OsStr::new("ro"), None)?;
+    filesystem.reconfigure()?;
+    let mount = mounting::mounted_at(target)?;
+    mounting::set_attributes(mount.as_fd(), false, attribute::READ_ONLY, 0, None)
+}
+
+/// A name for a terminal, with a question mark for each control character. Anyone may have
+/// chosen those of the mounts.
+fn safe(name: &[u8]) -> Vec<u8> {
+    let safe = |&b: &u8| if b.is_ascii_control() { b'?' } else { b };
+    name.iter().map(safe).collect()
+}
+
 fn say(pieces: &[&[u8]]) -> io::Result<()> {
-    bu_sys::messages().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
+    let text = safe(&pieces.concat());
+    bu_sys::messages().write_all(&[b"umount: ", &text[..], b"\n"].concat())
 }
 
 /// The lowest one of the mounts that are stacked on one directory.
@@ -188,7 +237,11 @@ fn lowest(rows: &[Mount], mut row: usize) -> usize {
 
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let namespace = p.options.iter().rev().find(|o| o.name == "namespace");
+    let mut kernel = Kernel(None);
     if let Some(namespace) = namespace.and_then(|o| o.value) {
+        // A helper runs where umount came from.
+        let home = File::open("/proc/self/ns/mnt").ok();
+        kernel.0 = Some((home, namespace.to_owned()));
         if let Err((file, e)) = bu_mount::enter(namespace) {
             let what = b"failed to set target namespace to ";
             let error = bu_diag::file_error(&e);
@@ -196,7 +249,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             return Ok(2);
         }
     }
-    dispatch(p, out, &mut Kernel)
+    dispatch(p, out, &mut kernel)
 }
 
 fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> io::Result<u8> {
@@ -256,14 +309,18 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
     ];
     let looked_up = looked_up.into_iter().any(has);
     // The kernel finds the mount by its path, as for every umount. So where another one
-    // lies over it, that one goes.
-    let detach = |system: &mut dyn System, out: &mut dyn Write, row: &Mount| -> io::Result<bool> {
+    // lies over it, that one goes. The result is what it adds to the exit status.
+    let detach = |system: &mut dyn System, out: &mut dyn Write, row: &Mount| -> io::Result<u32> {
         let target = row.target.as_bytes();
         if all && ignored(row) {
             if has("verbose") {
-                writeln!(out, "{:<25}: ignored", row.target.display())?;
+                writeln!(
+                    out,
+                    "{:<25}: ignored",
+                    String::from_utf8_lossy(&safe(target))
+                )?;
             }
-            return Ok(true);
+            return Ok(0);
         }
         let free = has("detach-loop") && !has("fake");
         let before = if free {
@@ -272,7 +329,34 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             Vec::new()
         };
         let mut read_only = false;
-        if !has("fake") {
+        let mut helped = None;
+        if !has("fake") && !has("internal-only") && !row.kind.is_empty() {
+            out.flush()?;
+            // The table is none of a helper's business for one mount of several.
+            let bare = has("no-mtab") || recursive;
+            let given = [
+                (bare, "-n"),
+                (has("lazy"), "-l"),
+                (has("force"), "-f"),
+                (has("verbose"), "-v"),
+                (has("read-only"), "-r"),
+            ];
+            let given = given
+                .iter()
+                .filter(|(given, _)| *given)
+                .map(|(_, name)| *name);
+            helped = system.help(row, &given.collect::<Vec<_>>());
+        }
+        match &helped {
+            None | Some(Ok(0)) => {}
+            Some(Ok(status)) => return Ok(u32::from(*status)),
+            Some(Err((path, _))) => {
+                let path = path.as_os_str().as_bytes();
+                say(&[target, b": failed to execute ", path, b"."])?;
+                return Ok(126);
+            }
+        }
+        if !has("fake") && helped.is_none() {
             if let Err(e) = system.unmount(&row.target, flags) {
                 // What is not in the table would lose options such as nosuid.
                 let known = !row.kind.is_empty();
@@ -283,12 +367,15 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
                         io::ErrorKind::ResourceBusy => "target is busy".into(),
                         io::ErrorKind::NotFound => "no mount point specified".into(),
                         // Nothing is mounted where the path leads.
-                        io::ErrorKind::InvalidInput if has("quiet") => return Ok(false),
+                        io::ErrorKind::InvalidInput if has("quiet") => return Ok(FAILED),
                         io::ErrorKind::InvalidInput => "not mounted".into(),
+                        io::ErrorKind::PermissionDenied if !system.root() => {
+                            "must be superuser to unmount".into()
+                        }
                         _ => bu_diag::file_error(&e),
                     };
                     say(&[target, b": ", error.as_bytes(), b"."])?;
-                    return Ok(false);
+                    return Ok(FAILED);
                 }
             }
         }
@@ -300,9 +387,12 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             } else {
                 "unmounted"
             };
-            let name = row.target.display();
             if all {
-                writeln!(out, "{name:<25}: {what}")?;
+                writeln!(
+                    out,
+                    "{:<25}: {what}",
+                    String::from_utf8_lossy(&safe(target))
+                )?;
             } else if (recursive || everywhere) && !looked_up || row.source.is_empty() {
                 say(&[target, b" ", what.as_bytes()])?;
             } else {
@@ -311,7 +401,7 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             }
         }
         if !free || read_only {
-            return Ok(true);
+            return Ok(0);
         }
         // The device of the mount that went, which may have covered the one asked for.
         let after = system.mounts();
@@ -334,8 +424,9 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
                     target,
                     b": unmounted, but its loop device is not known, and stays.",
                 ])?;
+                return Ok(FAILED);
             }
-            return Ok(!row.kind.is_empty());
+            return Ok(0);
         };
         let source = &went.source;
         let number = source.as_bytes().strip_prefix(b"/dev/loop");
@@ -348,22 +439,25 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
                 if e.raw_os_error() != Some(NO_DEVICE) {
                     let error = bu_diag::file_error(&e);
                     say(&[source.as_bytes(), b": cannot free: ", error.as_bytes()])?;
-                    return Ok(false);
+                    return Ok(FAILED);
                 }
             }
         }
-        Ok(true)
+        Ok(0)
     };
     if all {
         let mut failed = false;
         for row in system.mounts()?.iter().rev() {
-            failed |= !detach(system, out, row)?
+            failed |= detach(system, out, row)? != 0;
         }
         return Ok(if failed { FAILED as u8 } else { 0 });
     }
     // Each failure adds to the status, which stops at 255.
     let mut code = 0;
     for &arg in &p.operands {
+        // A tag such as LABEL=home names a device.
+        let device = bu_probe::tags::device(arg);
+        let arg = device.as_deref().map_or(arg, Path::as_os_str);
         let table = system.mounts();
         let on = |path: &OsStr| {
             let mut rows = table.as_deref().unwrap_or_default().iter();
@@ -397,9 +491,7 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             Ok(rows) => rows,
             // /proc may have gone with an operand before this one.
             Err(_) if !everywhere && !recursive && (literal || directory()) => {
-                if !detach(system, out, &named)? {
-                    code += FAILED;
-                }
+                code += detach(system, out, &named)?;
                 continue;
             }
             Err(e) => {
@@ -444,9 +536,7 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             // The path as it is given can lead to a mount all the same, which
             // the kernel finds out.
             if literal {
-                if !detach(system, out, &named)? {
-                    code += FAILED;
-                }
+                code += detach(system, out, &named)?;
                 continue;
             }
             // A network source such as //server/share names no local file,
@@ -476,9 +566,7 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             if !looked_up && Path::new(arg).is_absolute() && directory() {
                 row.source.clear();
             }
-            if !detach(system, out, &row)? {
-                code += FAILED;
-            }
+            code += detach(system, out, &row)?;
             continue;
         }
         // With --all-targets the mounts of the same device come from the last
@@ -504,8 +592,9 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             if nth > 0 && system.mounts().is_ok_and(|now| !now.iter().any(still)) {
                 continue;
             }
-            if !detach(system, out, &rows[n])? {
-                code += FAILED;
+            let failed = detach(system, out, &rows[n])?;
+            code += failed;
+            if failed != 0 {
                 break;
             }
         }
@@ -531,6 +620,8 @@ const REMOTE: [&[u8]; 9] = [
 ];
 /// ENXIO, which a loop device without a file answers.
 const NO_DEVICE: i32 = 6;
+/// ENOSYS.
+const NO_CALL: i32 = 38;
 
 #[cfg(test)]
 mod tests {
@@ -608,6 +699,13 @@ mod tests {
         fn read_only(&mut self, mount: &Mount) -> io::Result<()> {
             self.calls.push(format!("ro {}", mount.target.display()));
             Ok(())
+        }
+        fn help(&mut self, mount: &Mount, given: &[&str]) -> Option<Helped> {
+            let status = mount.kind.to_str()?.strip_prefix("helped")?.parse().ok()?;
+            let given = given.join(" ");
+            self.calls
+                .push(format!("help {} {given}", mount.target.display()));
+            Some(Ok(status))
         }
         fn free_loop(&mut self, name: &OsStr, number: Option<Number>) -> io::Result<()> {
             let (_, minor) = number.unwrap();
@@ -773,6 +871,28 @@ mod tests {
             fake.proc = Some("/usr");
             let found = fake.run(args);
             assert_eq!((found, fake.rows.len()), (status, left), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_helper_takes_the_place_of_the_kernel() {
+        const TABLE: &str = "1 0 0:1 / / rw - x top rw\n2 1 0:2 / /a rw - helped0 a rw\n\
+            3 1 0:3 / /b rw - helped3 b rw\n";
+        for (args, status, expected) in [
+            (
+                &["-c", "/a", "/b", "/b"][..],
+                6,
+                "help /a , help /b , help /b ",
+            ),
+            (&["-rfc", "-lnv", "/a"], 0, "help /a -n -l -f -v -r"),
+            (&["-Rc", "/b"], 3, "help /b -n"),
+            (&["-ic", "/b"], 0, "/b 0"),
+            (&["-a", "-t", "helped3"], 32, "help /b "),
+            (&["--fake", "-c", "/b"], 0, ""),
+        ] {
+            let mut fake = Fake::new(TABLE.as_bytes());
+            assert_eq!(fake.run(args), status, "{args:?}");
+            assert_eq!(fake.calls.join(", "), expected, "{args:?}");
         }
     }
 

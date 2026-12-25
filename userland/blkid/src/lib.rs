@@ -4,8 +4,8 @@ use bu_opt::{Arg, Parsed, Spec};
 use bu_probe::{devices, entry, Signature, KINDS};
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File},
-    io::{self, IsTerminal, Read, Seek, SeekFrom, Write},
+    fs,
+    io::{self, IsTerminal, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{FileTypeExt, MetadataExt},
@@ -315,34 +315,6 @@ fn json(out: &mut impl Write, fields: &Tags) -> io::Result<()> {
     writeln!(out, "\n}}")
 }
 
-/// Part of a file or a device, read as if it were all of it.
-struct Window {
-    file: File,
-    start: u64,
-    len: u64,
-    at: u64,
-}
-impl Read for Window {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let left = self.len.saturating_sub(self.at).min(buf.len() as u64) as usize;
-        self.file.seek(SeekFrom::Start(self.start + self.at))?;
-        let n = self.file.read(&mut buf[..left])?;
-        self.at += n as u64;
-        Ok(n)
-    }
-}
-impl Seek for Window {
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let at = match to {
-            SeekFrom::Start(n) => Some(n),
-            SeekFrom::End(n) => self.len.checked_add_signed(n),
-            SeekFrom::Current(n) => self.at.checked_add_signed(n),
-        };
-        self.at = at.ok_or(io::ErrorKind::InvalidInput)?;
-        Ok(self.at)
-    }
-}
-
 /// A byte count with one of util-linux's suffixes: K, M, G, or T, KiB and so
 /// on for powers of 1024, and KB and so on for powers of 1000.
 fn bytes(text: &OsStr) -> Option<u64> {
@@ -523,12 +495,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             device.map(limits).unwrap_or_default()
         } else {
             let whole = bu_probe::size(&file)?;
-            let mut view = Window {
-                start: window.0,
-                len: whole.saturating_sub(window.0).min(window.1),
-                at: 0,
-                file,
-            };
+            let len = whole.saturating_sub(window.0).min(window.1);
+            let mut view = bu_probe::Window::new(file, window.0, len);
             let wanted = |s: &Signature| {
                 !low || opt("match-types").is_none_or(|t| bu_mount::matches(t, OsStr::new(s.kind)))
                     && opt("usages").is_none_or(|u| selected(u, s.usage()) == Ok(true))

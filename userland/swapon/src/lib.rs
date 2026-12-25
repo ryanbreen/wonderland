@@ -20,7 +20,6 @@ use std::{
     process::ExitCode,
 };
 mod list;
-mod order;
 
 const NAME: &str = "swapon";
 /// The status of a usage error.
@@ -327,10 +326,7 @@ impl Run<'_> {
                 tables.push((path.into(), name.into()));
                 continue;
             }
-            let entries: io::Result<Vec<OsString>> = fs::read_dir(path)?.map(|entry| Ok(entry?.file_name())).collect();
-            let mut names = entries?;
-            names.retain(|name| !name.as_bytes().starts_with(b".") && name.as_bytes().ends_with(b".fstab"));
-            names.sort_by(|a, b| order::versions(a.as_bytes(), b.as_bytes()));
+            let names = bu_mount::order::tables(path)?;
             tables.extend(names.into_iter().map(|name| (path.join(&name), name)));
         }
         Ok(tables)

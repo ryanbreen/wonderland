@@ -1,0 +1,6 @@
+TARGET SOURCES        FREQ PASSNO
+/      UUID=1111-2222    0      1
+/home  LABEL=home        0      2
+none   /dev/sdb1         0      0
+/tmp   tmpfs             0      0
+/net   server:/x         0      0

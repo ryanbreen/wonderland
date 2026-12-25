@@ -1154,6 +1154,20 @@ fn a_redirect_to_ftp_keeps_the_first_name() {
 }
 
 #[test]
+fn a_failed_check_has_its_second_request_only_as_another_try() {
+    // A server that fails for HEAD may answer GET, which is try 2.
+    for (tries, code, requests) in [
+        ("-t1", 4, &["HEAD /x"][..]),
+        ("-t2", 8, &["HEAD /x", "GET /x"]),
+    ] {
+        let site = Site::new(|_, _| status("500 Internal Server Error", ""));
+        let url = format!("http://{}/x", site.origin);
+        assert_eq!(wget(&["-q", "--spider", tries, &url]), code);
+        assert_eq!(site.lines(), requests);
+    }
+}
+
+#[test]
 fn a_reply_to_the_head_method_has_no_body() {
     let site = Site::new(|line, _| match line {
         "HEAD /old" => status("302 Found", "Location: /new\r\n"),

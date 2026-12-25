@@ -189,8 +189,8 @@ impl Cipher {
                 out.extend(tag);
             }
             Way::Gcm(gcm, nonce) => {
-                gcm.xor(nonce, &mut out[start + 4..]);
-                let tag = gcm.tag(nonce, &out[start..start + 4], &out[start + 4..]);
+                let (head, data) = out[start..].split_at_mut(4);
+                let tag = gcm.seal(nonce, head, data);
                 out.extend(tag);
                 step(nonce);
             }
@@ -270,9 +270,8 @@ impl Cipher {
             }
             Way::Gcm(gcm, nonce) => {
                 let (head, rest) = body.split_at_mut(4);
-                let good = ct_eq(&gcm.tag(nonce, head, rest), tag);
+                let good = gcm.open(nonce, head, rest, tag);
                 if good {
-                    gcm.xor(nonce, rest);
                     step(nonce);
                 }
                 good

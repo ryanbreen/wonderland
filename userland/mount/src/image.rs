@@ -21,9 +21,15 @@ pub struct Words {
     device: Option<OsString>,
     offset: Option<OsString>,
     size_limit: Option<OsString>,
+    refused: bool,
 }
 
 impl Words {
+    /// Take no file for an image: X-mount.noloop.
+    pub fn refuse(&mut self) {
+        self.refused = true;
+    }
+
     /// Take the word if it is one of these options.
     pub fn take(&mut self, word: &[u8]) -> bool {
         let (name, value) = match word.iter().position(|&b| b == b'=') {
@@ -81,6 +87,7 @@ impl<'a> Image<'a> {
         let whole = || fs::metadata(file).is_ok_and(|node| node.is_file() && node.len() > 1024);
         if opts.flags & (BIND | MOVE | REMOUNT) != 0
             || !has_device(kind)
+            || words.refused
             || !words.asked && !whole()
         {
             return Ok(None);

@@ -65,6 +65,7 @@
     {"id":"no-device","argv":["-U","01234567-89ab-cdef-0123-456789abcdef"],"source":"gnu"},
     {"id":"extra","argv":["-U","01234567-89ab-cdef-0123-456789abcdef","swap","48","extra"],"source":"gnu","fixture":"files"},
     {"id":"bad-option","argv":["-x","swap"],"source":"gnu","fixture":"files"},
+    {"id":"check-quiet","argv":["-c","-q","swap"],"source":"gnu","fixture":"files"},
     {"id":"no-value","argv":["swap","-L"],"source":"gnu","fixture":"files"}
   ]
 }

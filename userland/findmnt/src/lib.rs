@@ -15,7 +15,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
     process::ExitCode,
     time::{Duration, Instant},
@@ -113,7 +113,7 @@ What to show:
   -e, --evaluate       Show the device for a tag
   -v, --nofsroot       Leave out the directory after a source
       --vfs-all        Show each option of the mount in VFS-OPTIONS
-  -u, --notruncate     Show whole lines, which this findmnt always does
+  -u, --notruncate     Do not cut the lines at the width of the terminal
 How to show it:
       --tree           Draw a tree
   -l, --list           Omit tree branches
@@ -210,6 +210,21 @@ impl<'a> Given<'a> {
         let mut options = self.0.options.iter().rev();
         options.find(|o| o.name == name)?.value
     }
+    /// The width that a table has to fit in, where it goes to a terminal.
+    fn width(&self) -> Option<usize> {
+        let size = bu_sys::terminal::window_size(io::stdout().as_fd()).ok()?;
+        Some(match size.ws_col {
+            0 => 80,
+            columns => columns.into(),
+        })
+    }
+    /// The columns, of which none is cut with --notruncate.
+    fn fitted(&self, mut columns: Vec<Column>) -> Vec<Column> {
+        if self.has("notruncate") {
+            columns.iter_mut().for_each(|c| c.cut = false);
+        }
+        columns
+    }
     fn number(&self, name: &str, what: &str) -> Result<Option<u64>, Failure> {
         let Some(value) = self.value(name) else {
             return Ok(None);
@@ -291,6 +306,11 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
         canonical: given.has("canonicalize"),
         evaluate: given.has("evaluate"),
         every: given.has("vfs-all"),
+        task: match given.number("task", "task ID")? {
+            None if given.has("fstab") || given.has("tab-file") => None,
+            None => Some(std::process::id().into()),
+            id => id,
+        },
     };
     for c in &mut chosen {
         let size = matches!(c.name, "SIZE" | "USED" | "AVAIL");
@@ -385,7 +405,8 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
     let cells = rows.iter().map(cells).collect();
     let table = Table {
         name: "filesystems",
-        columns: chosen,
+        columns: given.fitted(chosen),
+        width: given.width(),
         shell: given.has("shell"),
         rows: cells,
         tree: column.map(|column| Tree {
@@ -432,8 +453,7 @@ fn polled(
     let table = File::open(file).ok();
     let mut old = read(given)?.0;
     let mut headings = !given.has("noheadings");
-    let title = |c: &Column| if headings { c.name.len() } else { 0 };
-    let titles: Vec<_> = columns.iter().map(title).collect();
+    let mut headed = false;
     let last = columns.len() - 1;
     let ends = || limit.map(|limit| Instant::now() + limit);
     let mut end = ends();
@@ -479,17 +499,16 @@ fn polled(
             };
             let table = Table {
                 rows: vec![columns.iter().enumerate().map(cell).collect()],
-                columns: columns.clone(),
+                columns: given.fitted(columns.clone()),
+                headed,
+                width: given.width(),
                 shell: given.has("shell"),
                 ..Table::default()
             };
             table.print(out, format, headings).map_err(failure)?;
             out.flush().map_err(failure)?;
+            headed |= headings;
             headings = false;
-            // The next row is laid out like this one, where it fits.
-            for ((c, cell), title) in columns.iter_mut().zip(&table.rows[0]).zip(&titles) {
-                c.least = bu_table::width(cell).max(*title);
-            }
             if given.has("first-only") {
                 return Ok(true);
             }

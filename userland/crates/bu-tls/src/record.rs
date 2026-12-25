@@ -172,31 +172,12 @@ impl Cipher {
             _ => Self::Aes(gcm::Gcm::new(aes::Aes::new(key))),
         }
     }
-    fn xor(&self, nonce: &[u8; 12], data: &mut [u8]) {
+    pub(super) fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
         match self {
-            Self::ChaCha(key) => chacha::chacha20_xor(key, 1, nonce, data),
-            Self::Aes(gcm) => gcm.xor(nonce, data),
-            Self::Cbc(_) => {}
-        }
-    }
-    fn tag(&self, nonce: &[u8; 12], aad: &[u8], data: &[u8]) -> [u8; 16] {
-        match self {
-            Self::ChaCha(key) => {
-                let otk = chacha::chacha20_block(key, 0, nonce);
-                let mut mac = poly1305::Poly1305::new(otk.first_chunk().unwrap());
-                mac.padded(aad);
-                mac.padded(data);
-                let sizes = [aad, data].map(|input| (input.len() as u64).to_le_bytes());
-                mac.padded(sizes.as_flattened());
-                mac.finish()
-            }
-            Self::Aes(gcm) => gcm.tag(nonce, aad, data),
+            Self::ChaCha(key) => chacha::seal(key, nonce, aad, data),
+            Self::Aes(gcm) => gcm.seal(nonce, aad, data),
             Self::Cbc(_) => [0; 16],
         }
-    }
-    pub(super) fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
-        self.xor(nonce, data);
-        self.tag(nonce, aad, data)
     }
     /// Check the tag that follows the data, and decrypt what is before it. The
     /// result is its size.
@@ -204,11 +185,15 @@ impl Cipher {
         let (data, tag) = data
             .split_last_chunk_mut::<16>()
             .ok_or_else(|| invalid("short TLS record"))?;
-        if !ct_eq(&self.tag(nonce, aad, data), tag) {
-            return Err(invalid("TLS authentication failed"));
+        let good = match self {
+            Self::ChaCha(key) => chacha::open(key, nonce, aad, data, tag),
+            Self::Aes(gcm) => gcm.open(nonce, aad, data, tag),
+            Self::Cbc(_) => false,
+        };
+        match good {
+            true => Ok(data.len()),
+            false => Err(invalid("TLS authentication failed")),
         }
-        self.xor(nonce, data);
-        Ok(data.len())
     }
 }
 

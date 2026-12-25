@@ -874,6 +874,154 @@
         "disk"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "logical-restore",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "logical-delete",
+      "argv": [
+        "-q",
+        "--delete",
+        "disk",
+        "5"
+      ],
+      "fixture": "logical",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "logical-append",
+      "argv": [
+        "-a",
+        "-n",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "size-units",
+      "argv": [
+        "disk"
+      ],
+      "fixture": "blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "line-forms",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "list-quiet",
+      "argv": [
+        "-l",
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "source": "gnu"
+    },
+    {
+      "id": "tiny-file",
+      "argv": [
+        "disk"
+      ],
+      "fixture": "tiny",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "wipe",
+      "argv": [
+        "-w",
+        "always",
+        "-W",
+        "always",
+        "disk"
+      ],
+      "fixture": "swap",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "wipe-never",
+      "argv": [
+        "-w",
+        "never",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "backup",
+      "argv": [
+        "-O",
+        "copy",
+        "disk"
+      ],
+      "fixture": "logical",
+      "tree": [
+        "disk",
+        "copy-disk-0x00000000.bak",
+        "copy-disk-0x00003000.bak",
+        "copy-disk-0x00007600.bak"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "octal-and-bytes",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "octal-refused",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
     }
   ]
 }

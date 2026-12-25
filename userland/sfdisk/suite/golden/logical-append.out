@@ -1,0 +1,29 @@
+Disk disk: 64 KiB, 65536 bytes, 128 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: dos
+Disk identifier: 0x1234abcd
+
+Old situation:
+
+Device Boot Start   End Sectors Size Id Type
+disk1  *        1    20      20  10K 83 Linux
+disk2          24   127     104  52K  f W95 Ext'd (LBA)
+disk5          25    54      30  15K 82 Linux swap / Solaris
+disk6  *       60    79      20  10K 8e Linux LVM
+
+disk7: Created a new partition 7 of type 'Linux' and of size 2.5 KiB.
+disk8: Done.
+
+New situation:
+Disklabel type: dos
+Disk identifier: 0x1234abcd
+
+Device Boot Start   End Sectors  Size Id Type
+disk1  *        1    20      20   10K 83 Linux
+disk2          24   127     104   52K  f W95 Ext'd (LBA)
+disk5          25    54      30   15K 82 Linux swap / Solaris
+disk6  *       60    79      20   10K 8e Linux LVM
+disk7         100   104       5  2.5K 83 Linux
+The partition table is unchanged (--no-act).
