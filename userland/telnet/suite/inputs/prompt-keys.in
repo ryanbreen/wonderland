@@ -1,0 +1,18 @@
+display
+set escape ^A
+set echo x
+set interrupt ^?
+set quit off
+unset ayt
+set a y
+set ayt
+set rlogin ~
+set autosynch
+unset autoflush
+unset crlf debug
+set tracefile trace
+toggle options netdata prettydump termdata skiprc localchars
+display
+display es t
+unset tracefile
+display tracefile

@@ -1,0 +1,5 @@
+[Deaggregated networks]
+Network:	192.0.2.3/32
+Network:	192.0.2.4/30
+Network:	192.0.2.8/29
+Network:	192.0.2.16/31
