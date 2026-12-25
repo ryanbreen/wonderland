@@ -83,13 +83,18 @@ pub struct Passwd<'a> {
     pub gid: u32,
 }
 impl<'a> Passwd<'a> {
+    /// A record of a system with shadow(5), whose password field is x.
     pub fn parse(line: &'a [u8]) -> Option<Self> {
+        Self::public(line).filter(|row| row.fields[1] == b"x")
+    }
+    /// The same with any password field, for a caller who needs no password.
+    pub fn public(line: &'a [u8]) -> Option<Self> {
         // The name, placeholder, and IDs are ASCII. Only GECOS is opaque.
         let f = byte_fields::<7>(line)?;
         core::str::from_utf8(f[5]).ok()?;
         core::str::from_utf8(f[6]).ok()?;
         let path = |f: &[u8]| f.is_empty() || absolute(f);
-        if !known_name(f[0]) || f[1] != b"x" || !path(f[5]) || !path(f[6]) {
+        if !known_name(f[0]) || !path(f[5]) || !path(f[6]) {
             return None;
         }
         Some(Self {
@@ -106,10 +111,11 @@ pub struct Group<'a> {
     pub gid: u32,
 }
 impl<'a> Group<'a> {
+    /// The password field is not looked at: it is x only where there is a gshadow(5),
+    /// and its value does not change who is a member.
     pub fn parse(line: &'a [u8]) -> Option<Self> {
         let f = fields::<4>(line)?;
         if !known_name(f[0])
-            || f[1] != b"x"
             || (!f[3].is_empty() && !f[3].split(|b| *b == b',').all(known_name))
         {
             return None;

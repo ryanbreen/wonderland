@@ -118,8 +118,9 @@ fn authenticate(
     } else {
         let s = bu_login::su::check(found, password).map_err(|_| shown.clone())?;
         if only
+            || !s.shell_listed
             || s.age != PasswordAge::Current
-            || (s.entry.account.uid == 0 && !session::root_may_log_in(defs, "ftp"))
+            || (s.entry.account.uid == 0 && defs.root_login != Some(true))
         {
             return Err(shown);
         }

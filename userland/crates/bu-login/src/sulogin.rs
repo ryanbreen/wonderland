@@ -53,7 +53,7 @@ const SPECS: &[Spec] = &[
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const PROMPT: &[u8] = b"Give root password for maintenance (or press Control-D to continue): ";
+const PROMPT: &[u8] = b"Enter root password for system maintenance\n(or press Control-D to continue): ";
 
 pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
@@ -121,14 +121,19 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     // cannot check, such as one of a method that the system's library lacks,
     // refuses as without --force.
     let unchecked = !usable && session::holds_password(root(), "root");
+    // An empty field is no lock. As in the original, Enter is enough then.
+    let open = found.as_ref().is_ok_and(|status| status.entry.empty());
     if !usable {
-        if !force || unchecked {
-            let why: &[u8] = if found.is_ok() && !unchecked {
-                b"\nCannot open access to console, the root account is locked.\n"
-            } else {
-                b"\nCannot open access to console, the root account cannot be read.\n"
-            };
-            input.print(why);
+        if !(force || open) || unchecked {
+            input.print(b"\nCannot open access to console, ");
+            input.print(match found {
+                _ if unchecked => {
+                    b"the password of root cannot be checked:\n\
+                      its hash is damaged, or of a method that is not supported here.\n"
+                }
+                Ok(_) => b"the root account is locked.\n".as_slice(),
+                Err(_) => b"the root account cannot be read.\n",
+            });
             input.print(b"See sulogin(8) man page for more details.\n\nPress Enter to continue.\n");
             return match key(&input, sane.as_ref()) {
                 Err(Stop::Signal(sig)) => input::die(sig),
@@ -139,14 +144,14 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
                 _ => Ok(1),
             };
         }
-        // --force: someone at the console still has to ask for the shell.
+        // Someone at the console still has to ask for the shell.
         input.print(b"Press Enter for system maintenance\n(or press Control-D to continue): ");
         if let Err(stop) = key(&input, sane.as_ref()) {
             return stopped(stop);
         }
     }
     if let Some(status) = found.as_ref().ok().filter(|_| usable) {
-        if let Err(stop) = authenticate(&input, status, &tty) {
+        if let Err(stop) = authenticate(&input, status, &tty, sane.as_ref()) {
             return stopped(stop);
         }
     }
@@ -156,7 +161,11 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         "root",
         &tty,
         None,
-        if usable { "" } else { "force" },
+        match (usable, open) {
+            (true, _) => "",
+            (_, true) => "no-password",
+            _ => "force",
+        },
     )
     .unwrap_or_else(|why| complain(NAME, &[b"auth log: ", why.as_bytes()]));
     drop((ignored, ending));
@@ -246,6 +255,12 @@ impl Sane {
         bu_sys::set_terminal_attributes(fd, TCSANOW, &modes).ok()?;
         Some(Self { modes })
     }
+    /// For a shell on a terminal whose Enter key sends a carriage return.
+    fn map_return(&self, fd: BorrowedFd<'_>) {
+        let mut modes = self.modes;
+        modes.c_iflag |= iflag::ICRNL;
+        let _ = bu_sys::set_terminal_attributes(fd, TCSANOW, &modes);
+    }
 }
 
 /// Wait for Enter, one key at a time with the echo off. Control-D ends the
@@ -269,21 +284,32 @@ fn key(input: &Input<'_>, sane: Option<&Sane>) -> Result<(), Stop> {
     };
     input.print(b"\r\n");
     if let Some(sane) = sane {
-        let mut modes = sane.modes;
-        if matches!(read, Ok(true)) {
-            modes.c_iflag |= iflag::ICRNL;
+        match read {
+            Ok(true) => sane.map_return(input.fd),
+            _ => drop(bu_sys::set_terminal_attributes(input.fd, TCSANOW, &sane.modes)),
         }
-        let _ = bu_sys::set_terminal_attributes(input.fd, TCSANOW, &modes);
     }
     read.map(|_| ())
 }
 
-fn authenticate(input: &Input<'_>, root_status: &Status, tty: &str) -> Result<(), Stop> {
+/// The Enter key may send a carriage return that the terminal does not map, as
+/// `Sane` leaves it, and then ends the password as well.
+fn authenticate(
+    input: &Input<'_>,
+    root_status: &Status,
+    tty: &str,
+    sane: Option<&Sane>,
+) -> Result<(), Stop> {
     let defs = LoginDefs::read(root());
     loop {
         // Aging does not count here: this shell is for repairs.
-        let secret = input.secret(PROMPT)?;
+        let read = input.keyed(PROMPT, false);
+        input.print(b"\r\n");
+        let (secret, end) = read?;
         if root_status.entry.check(&secret.0).matches {
+            if let (Some(sane), b'\r') = (sane, end) {
+                sane.map_return(input.fd);
+            }
             return Ok(());
         }
         drop(secret);

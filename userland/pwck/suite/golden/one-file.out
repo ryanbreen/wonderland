@@ -1,0 +1,11 @@
+duplicate password entry
+delete line 'sam:x:2100:0::/:/bin/sh'? No
+invalid password file entry
+delete line 'junk'? No
+duplicate password entry
+delete line 'sam:x:2101:0::/:/bin/sh'? No
+user 'kim': directory '/no/home' does not exist
+user 'kim': program '/no/shell' does not exist
+invalid user name 'b/d': use --badname to ignore
+invalid user ID '4294967295'
+pwck: no changes

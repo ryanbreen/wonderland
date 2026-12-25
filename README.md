@@ -382,7 +382,7 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 `bu` is then in `userland/target/TARGET/release/`.
 
 A static binary cannot load the system's libcrypt. So `su`, `sudo`, `login`, `passwd`, and
-the other commands that ask for a password check SHA-256 and SHA-512 hashes in it, and refuse
+the other commands that ask for a password check most hashes of `crypt(5)` in it, and refuse
 the yescrypt ones that Debian makes. The build above, for a system with the GNU C library,
 checks those too. [`passwd(5)`](userland/man/pages/man5/passwd.5) has the details.
 
@@ -487,12 +487,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,002 cases. bcapture records the 12,944 marked
+The suites' manifests hold 14,037 cases. bcapture records the 12,979 marked
 `"source":"gnu"`, and the 1,058 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,455 rows, for 580 commands: 13,325 name a pinned reference
+ORACLE files hold 13,490 rows, for 580 commands: 13,360 name a pinned reference
 program (436 of them with a `manual:` note, for a case bcapture did not record), 114
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 584 of 14,002
+no reference (`none`): Breenix-only cases with no reference golden. 584 of 14,037
 cases have no ORACLE row (584 of the 1,058 marked `manual`).
 <!-- goldens: end -->
 

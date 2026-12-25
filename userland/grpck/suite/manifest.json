@@ -63,6 +63,96 @@
       ],
       "source": "gnu",
       "fixture": "accounts"
+    },
+    {
+      "id": "yes",
+      "argv": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow",
+        "db/etc/group-",
+        "db/etc/gshadow-"
+      ]
+    },
+    {
+      "id": "answers",
+      "argv": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow",
+        "db/etc/group-",
+        "db/etc/gshadow-"
+      ]
+    },
+    {
+      "id": "no-answer",
+      "argv": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ]
+    },
+    {
+      "id": "sort-damaged",
+      "argv": [
+        "-s",
+        "db/etc/group",
+        "db/etc/gshadow"
+      ],
+      "source": "gnu",
+      "fixture": "unsorted",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow",
+        "db/etc/group-",
+        "db/etc/gshadow-"
+      ]
+    },
+    {
+      "id": "one-file",
+      "argv": [
+        "-r",
+        "db/etc/group"
+      ],
+      "source": "gnu",
+      "fixture": "damaged"
+    },
+    {
+      "id": "read-only-sort",
+      "argv": [
+        "-r",
+        "-s",
+        "db/etc/group",
+        "db/etc/gshadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged"
+    },
+    {
+      "id": "silence",
+      "argv": [
+        "-S",
+        "-r",
+        "db/etc/group",
+        "db/etc/gshadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged"
     }
   ]
 }
