@@ -164,7 +164,7 @@ impl Search {
                         }
                         b'l' => self.without_match = false,
                         b'L' => self.without_match = true,
-                        b'V' if self.kind.family().is_some() => {
+                        b'V' if self.kind != Kind::Zstd => {
                             info(format_args!("{}", bu_diag::version_line(name, version)))?;
                             std::process::exit(0)
                         }

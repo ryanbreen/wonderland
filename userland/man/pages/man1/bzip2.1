@@ -11,7 +11,8 @@ set-user-ID and set-group-ID bits. An existing
 output stops that conversion unless you give \-f.
 .PP
 For decompression, strip .bz or .bz2, change .tbz or .tbz2 to .tar,
-or append .out if no suffix matches. Concatenated members decode in order.
+or append .out if no suffix matches. A file that has one of the suffixes is not compressed.
+Concatenated members decode in order.
 .SH OPTIONS
 .TP
 .B \-z, \-\-compress

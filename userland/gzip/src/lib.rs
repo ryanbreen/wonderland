@@ -252,18 +252,20 @@ impl Run {
         } else {
             bu_diag::file_error(&e)
         };
-        // Our own refusals, of a format or a terminal, have no line before them.
-        if name == "stdin" && e.kind() != io::ErrorKind::Other
+        // Refusals, of a format or a terminal, have no line before them.
+        let refused = reason.ends_with(" -- not supported");
+        if name == "stdin" && e.kind() != io::ErrorKind::Other && !refused
             || matches!(
                 e.kind(),
                 io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
-            )
+            ) && !refused
         {
             writeln!(out)?;
         }
         out.write_all(b"gzip: ")?;
         out.write_all(name.as_bytes())?;
-        let colon = if e.kind() == io::ErrorKind::Unsupported {
+        let predicate = refused && !reason.starts_with("unknown method");
+        let colon = if predicate || e.kind() == io::ErrorKind::Unsupported {
             ""
         } else {
             ":"
@@ -289,8 +291,17 @@ impl Run {
                 .map(OsStrExt::as_bytes);
             let time = meta
                 .filter(|_| self.opts.time != Some(false))
-                .and_then(|m| u32::try_from(m.mtime()).ok())
-                .unwrap_or(0);
+                .map(|m| u32::try_from(m.mtime()).unwrap_or(0));
+            // RFC 1952 section 2.3.1. Zero means that there is no time.
+            if time == Some(0) {
+                self.message(
+                    path.map_or(OsStr::new("stdin"), Path::as_os_str),
+                    ": warning: file timestamp out of range for gzip format",
+                    2,
+                    false,
+                );
+            }
+            let time = time.unwrap_or(0);
             let mut reader = BufReader::new(input);
             let mut stats = if self.opts.rsyncable {
                 bu_flate::encode_rsyncable(&mut reader, out, self.opts.level, name, time)?
@@ -403,7 +414,10 @@ impl Run {
         let result = if self.opts.test || self.opts.list {
             self.convert(input, &mut io::sink(), path, meta)?
         } else {
-            if !self.opts.decode && !self.opts.force && io::stdout().is_terminal() {
+            // The option -c with a file is a request that needs no second one.
+            let asked = self.opts.stdout && path.is_some_and(|p| p != Path::new("-"));
+            let compresses = !self.opts.decode;
+            if compresses && !self.opts.force && !asked && io::stdout().is_terminal() {
                 return Err(io::Error::other(
                     "compressed data not written to a terminal",
                 ));
@@ -548,7 +562,11 @@ impl Run {
             out.flush()?;
             if created.uid() != meta.uid() || created.gid() != meta.gid() {
                 // An unprivileged caller may be unable to restore the input's group.
-                let _ = std::os::unix::fs::fchown(&out, Some(meta.uid()), Some(meta.gid()));
+                // It cannot give a file away either, but it can choose among its groups.
+                let own = std::os::unix::fs::fchown::<&File>;
+                if own(&out, Some(meta.uid()), Some(meta.gid())).is_err() {
+                    let _ = own(&out, None, Some(meta.gid()));
+                }
             }
             out.set_permissions(Permissions::from_mode(meta.mode() & 0o777))?;
             let modified = match conversion.restored_time(&self.opts) {

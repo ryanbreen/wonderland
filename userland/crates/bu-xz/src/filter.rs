@@ -231,7 +231,7 @@ fn arm64(w: u32, pc: u32, encode: bool) -> u32 {
         return w;
     }
     let to = moved(pages, pc >> 12, encode) & 0x3_ffff;
-    let to = to | (to >> 17) * 0x1c_0000;
+    let to = to | ((to >> 17) * 0x1c_0000);
     0x9000_0000 | w & 31 | (to & 3) << 29 | (to >> 2) << 5
 }
 /// BL with a relative address, in a big-endian word.
@@ -249,7 +249,7 @@ fn sparc(w: u32, pc: u32, encode: bool) -> u32 {
         return w;
     }
     let to = moved(w, pc >> 2, encode) & 0x7f_ffff;
-    0x4000_0000 | to | (to >> 22) * 0x3fc0_0000
+    0x4000_0000 | to | ((to >> 22) * 0x3fc0_0000)
 }
 /// The pair of halves that makes a BL.
 fn thumb(data: &mut [u8], pc: u32, encode: bool) -> usize {
@@ -345,7 +345,7 @@ fn x86(data: &mut [u8], pc: u32, encode: bool, near: &mut u8) -> usize {
             to = moved(to, next, encode);
         }
         let to = to & 0x1ff_ffff;
-        set(data, at + 1, to | (to >> 24) * 0xff00_0000);
+        set(data, at + 1, to | ((to >> 24) * 0xff00_0000));
         *near = 0;
         at += 5;
     }

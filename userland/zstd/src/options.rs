@@ -58,6 +58,8 @@ pub struct Directory {
 pub struct Options {
     pub mode: Mode,
     pub output: Output,
+    /// The option -c was given, so the output may be a terminal.
+    pub stdout: bool,
     pub dir: Option<Directory>,
     pub format: Format,
     pub force: bool,
@@ -422,6 +424,7 @@ impl Options {
                 _ => Mode::Compress,
             },
             output: if cat { Output::Stdout } else { Output::Beside },
+            stdout: cat,
             dir: None,
             format: Format::Zstd,
             force: cat,
@@ -455,6 +458,11 @@ impl Options {
             advanced: Vec::new(),
             files: Vec::new(),
         }
+    }
+
+    fn to_stdout(&mut self) {
+        self.output = Output::Stdout;
+        self.stdout = true;
     }
 
     /// False means that a help or version request is done.
@@ -506,7 +514,7 @@ impl Options {
                         b'z' => o.mode = Mode::Compress,
                         b't' => o.mode = Mode::Test,
                         b'l' => o.mode = Mode::List,
-                        b'c' => o.output = Output::Stdout,
+                        b'c' => o.to_stdout(),
                         b'o' => o.output = Output::File(following(&mut args)?),
                         b'D' => o.dictionary = Some(following(&mut args)?),
                         b'k' => o.remove = false,
@@ -549,7 +557,7 @@ impl Options {
                 (b"--decompress" | b"--uncompress", None) => o.mode = Mode::Decompress,
                 (b"--test", None) => o.mode = Mode::Test,
                 (b"--list", None) => o.mode = Mode::List,
-                (b"--stdout" | b"--to-stdout", None) => o.output = Output::Stdout,
+                (b"--stdout" | b"--to-stdout", None) => o.to_stdout(),
                 (b"--force", None) => o.force = true,
                 (b"--keep", None) => o.remove = false,
                 (b"--rm", None) => o.remove = true,

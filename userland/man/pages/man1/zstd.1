@@ -9,6 +9,9 @@ Compress each file to a file with .zst behind its name, and keep the original.
 With no files, or with a dash, read standard input and write standard output.
 Use two dashes before names that start with a dash.
 .PP
+A file made from another keeps its times, access permissions, and, as far as the
+caller may set them, its owner and group.
+.PP
 unzstd is zstd \-d, zstdcat is zstd \-dcf, and zstdmt is zstd \-T0.
 N may end in K, KiB, M, or MiB.
 .SH OPERATION
@@ -28,7 +31,7 @@ Describe compressed files: frames, sizes, ratio, and checksum. Add \-v for more.
 .SH FILES
 .TP
 .B \-c, \-\-stdout
-Write to standard output.
+Write to standard output, even when it is a terminal.
 .TP
 .B \-o file
 Write to this file. The results of several inputs follow each other in it.

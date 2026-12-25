@@ -20,3 +20,8 @@ convert "$1" -d "$dir/a.gz"
 test ! -e "$dir/a.gz"
 test "$(stat -c '%u:%g:%a' "$dir/a")" = 65534:65534:640
 printf 'data\n' | cmp - "$dir/a"
+
+# The file is another user's, in a group of the caller.
+chown 0:7 "$dir/a"
+setpriv --reuid=65534 --regid=65534 --groups=7 "$1" "$dir/a"
+test "$(stat -c '%u:%g:%a' "$dir/a.gz")" = 65534:7:640

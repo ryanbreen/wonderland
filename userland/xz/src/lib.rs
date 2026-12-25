@@ -228,6 +228,16 @@ impl std::fmt::Display for Uncreated {
     }
 }
 impl std::error::Error for Uncreated {}
+/// The output is complete, but its group is not the input's.
+#[derive(Debug)]
+struct Regrouped(io::Error);
+impl std::fmt::Display for Regrouped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reason = bu_diag::file_error(&self.0);
+        write!(f, "Cannot set the file group: {reason}")
+    }
+}
+impl std::error::Error for Regrouped {}
 /// A failure of the output, which messages tell from one of the input.
 #[derive(Debug)]
 struct Unwritten(io::Error);
@@ -401,16 +411,26 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     let (guard, out) =
         bu_sys::ScratchFile::create(Path::new(&dest).into()).map_err(Uncreated::wrap)?;
     let created = out.metadata()?;
+    let mut regrouped = Ok(());
     let result: io::Result<()> = (|| {
         if cmd.mode == Mode::Decode && cmd.sparse {
             convert(input, Sparse { file: &out, len: 0 }, cmd, meter, path)?;
         } else {
             convert(input, &out, cmd, meter, path)?;
         }
-        if (created.uid(), created.gid()) != (src.uid(), src.gid()) {
-            fchown(&out, Some(src.uid()), Some(src.gid()))?;
+        // Only root can give a file away.
+        if created.uid() != src.uid() {
+            let _ = fchown(&out, Some(src.uid()), None);
         }
-        out.set_permissions(Permissions::from_mode(src.mode() & 0o777))?;
+        let mut mode = src.mode() & 0o777;
+        if created.gid() != src.gid() {
+            if let Err(e) = fchown(&out, None, Some(src.gid())) {
+                // Another group gets no more than everyone does.
+                mode &= 0o707 | (mode & 7) << 3;
+                regrouped = Err(io::Error::other(Regrouped(e)));
+            }
+        }
+        out.set_permissions(Permissions::from_mode(mode))?;
         out.set_times(
             FileTimes::new()
                 .set_accessed(src.accessed()?)
@@ -430,7 +450,7 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
         }
         fs::remove_file(path)?
     }
-    Ok(())
+    regrouped
 }
 
 struct Run<'a> {
@@ -470,7 +490,9 @@ impl Run<'_> {
         let name = self.name;
         let msg = bu_diag::file_error(&e);
         // An empty name is an error, whatever its message says.
-        let warning = msg.ends_with(", skipping") && e.kind() != io::ErrorKind::InvalidInput;
+        let regrouped = e.get_ref().is_some_and(|e| e.is::<Regrouped>());
+        let skipped = msg.ends_with(", skipping") && e.kind() != io::ErrorKind::InvalidInput;
+        let warning = regrouped || skipped;
         if !warning {
             self.status = 1
         } else if self.status != 1 && !self.cmd.no_warn {
@@ -492,9 +514,10 @@ impl Run<'_> {
         let unwritten = e.get_ref().is_some_and(|e| e.is::<Unwritten>());
         let console = unwritten && (path == "-" || self.cmd.stdout);
         let uncreated = e.get_ref().is_some_and(|e| e.is::<Uncreated>());
-        let destination = (unwritten || uncreated || e.kind() == io::ErrorKind::AlreadyExists)
-            .then(|| target(Path::new(path), self.cmd).ok())
-            .flatten();
+        let destination =
+            (unwritten || uncreated || regrouped || e.kind() == io::ErrorKind::AlreadyExists)
+                .then(|| target(Path::new(path), self.cmd).ok())
+                .flatten();
         let operand = destination.as_deref().unwrap_or(path);
         let _ = err.write_all(if console {
             b"(stdout)"

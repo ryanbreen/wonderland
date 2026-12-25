@@ -19,8 +19,8 @@ that has them is not replaced. Encrypted archives, pack, and SCO compress \-H
 are unsupported.
 .PP
 For file output, refuse an existing destination unless forced. Keep the original
-until conversion succeeds. Preserve ordinary access permissions and
-file times.
+until conversion succeeds. Preserve ordinary access permissions,
+file times, and, as far as the caller may set them, the owner and group.
 .SH OPTIONS
 .TP
 .B \-d, \-\-decompress, \-\-uncompress

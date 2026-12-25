@@ -13,10 +13,10 @@ use std::{
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
     io::{self, BufReader, BufWriter, IsTerminal, Read, Seek, SeekFrom, Write},
     os::{
-        fd::{AsFd, OwnedFd},
+        fd::AsFd,
         unix::{
             ffi::OsStrExt,
-            fs::{FileTypeExt, MetadataExt, PermissionsExt},
+            fs::{fchown, FileTypeExt, MetadataExt, PermissionsExt},
         },
     },
     path::{Component, Path, PathBuf},
@@ -150,6 +150,12 @@ impl<T: Write> Write for Count<'_, T> {
 fn line(parts: &[&[u8]]) -> Failure {
     Failure::Line(parts.concat())
 }
+/// A descriptor of our own for standard output, unless it is closed.
+fn stdout() -> io::Result<File> {
+    bu_sys::stdout_ready()?;
+    Ok(io::stdout().as_fd().try_clone_to_owned()?.into())
+}
+
 fn failed(name: &[u8], e: &io::Error) -> Failure {
     let reason = bu_diag::file_error(e);
     line(&[b"zstd: ", name, b": ", reason.as_bytes(), b"\n"])
@@ -226,17 +232,16 @@ impl<'a> Run<'a> {
             Output::Stdout => Vec::new(),
             Output::Beside => files.iter().flat_map(|f| self.beside(f).ok()).collect(),
         };
-        let open = |fd: io::Result<OwnedFd>| fd.and_then(|fd| File::from(fd).metadata()).ok();
         let mut streams = Vec::new();
         if files.iter().any(|f| f == "-") {
-            streams.extend(open(io::stdin().as_fd().try_clone_to_owned()));
+            streams.extend(bu_sys::stdin_file().and_then(|f| f.metadata()));
         }
         // What standard input holds goes to standard output unless -o is given.
         // A test writes no results.
         let piped = matches!(self.o.output, Output::Beside) && !streams.is_empty();
         let writes = piped || matches!(self.o.output, Output::Stdout);
         if writes && self.o.mode != Mode::Test {
-            streams.extend(open(io::stdout().as_fd().try_clone_to_owned()));
+            streams.extend(stdout().and_then(|f| f.metadata()));
         }
         // A terminal or /dev/null can serve as several files. An input that was
         // missing can be the trace itself, once that is made.
@@ -517,8 +522,8 @@ impl<'a> Run<'a> {
         })
     }
 
-    /// Give a finished output its name, and the input's mode and times. Returns
-    /// false for a device, which keeps nothing.
+    /// Give a finished output its name, and the input's owner, mode, and times.
+    /// Returns false for a device, which keeps nothing.
     fn keep(&self, mut target: Target, input: Option<&Metadata>) -> Attempt<bool> {
         let result = (|| {
             target.file.finish()?;
@@ -527,6 +532,11 @@ impl<'a> Run<'a> {
             };
             let file = &target.file.file;
             if let Some(m) = input {
+                // Only root can give a file away, but others can choose among
+                // their groups.
+                if fchown(file, Some(m.uid()), Some(m.gid())).is_err() {
+                    let _ = fchown(file, None, Some(m.gid()));
+                }
                 file.set_permissions(Permissions::from_mode(m.mode() & 0o777))?;
                 let times = FileTimes::new().set_accessed(m.accessed()?);
                 file.set_times(times.set_modified(m.modified()?))?;
@@ -571,12 +581,7 @@ impl<'a> Run<'a> {
             if !self.o.force && io::stdin().is_terminal() {
                 return Err(line(&[b"zstd: refusing terminal input\n"]));
             }
-            File::from(
-                io::stdin()
-                    .as_fd()
-                    .try_clone_to_owned()
-                    .map_err(|e| failed(name, &e))?,
-            )
+            bu_sys::stdin_file().map_err(|e| failed(name, &e))?
         } else {
             // The outputs can need the dictionary, so --rm must not take it.
             // The reference also refuses to compress it without --rm.
@@ -628,11 +633,11 @@ impl<'a> Run<'a> {
                 dest
             }
             _ => {
-                if !self.restores() && !self.o.force && io::stdout().is_terminal() {
+                let asked = self.o.force || self.o.stdout;
+                if !self.restores() && !asked && io::stdout().is_terminal() {
                     return Err(line(&[b"zstd: refusing terminal output\n"]));
                 }
-                let out = io::stdout().as_fd().try_clone_to_owned();
-                let out = File::from(out.map_err(|e| failed(STDOUT, &e))?);
+                let out = stdout().map_err(|e| failed(STDOUT, &e))?;
                 return self.finish(input, Sink::Out(out), (name, STDOUT), size, place);
             }
         };
