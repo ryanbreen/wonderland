@@ -26,3 +26,4 @@ bind -f rc; echo $?
 bind -s; bind -v | pick mark-dir
 bind -f missing; echo $?
 bind -z; echo $?
+bind -q yank-last-arg

@@ -699,7 +699,8 @@ pub fn type_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let has = |letter| options.contains(&letter);
     let mut status = 0;
     for name in names {
-        let mut meanings = shell.meanings(name, !has(b'f') && !has(b'P'));
+        let functions = !has(b'f') && !has(b'P');
+        let mut meanings = shell.meanings(name, functions, has(b'a'));
         if has(b'P') {
             meanings.retain(|meaning| matches!(meaning, Meaning::File(_) | Meaning::Hashed(_)));
         }
@@ -760,7 +761,7 @@ impl Meaning {
 
 impl Shell {
     /// Every meaning of a command name, the one that counts first.
-    fn meanings(&mut self, name: &[u8], functions: bool) -> Vec<Meaning> {
+    fn meanings(&mut self, name: &[u8], functions: bool, all: bool) -> Vec<Meaning> {
         use crate::{exec, input::Host};
         let mut list = Vec::new();
         list.extend(self.alias(name).map(Meaning::Alias));
@@ -787,7 +788,13 @@ impl Shell {
         }
         let path = self.value(b"PATH").unwrap_or_default();
         if !name.is_empty() {
-            let found = self.commands_in(name, &path);
+            let mut found = self.commands_in(name, &path);
+            // Without `-a`, a file that cannot run counts when none can.
+            if found.is_empty() && !path.is_empty() && !all && !self.option(Opt::Posix) {
+                if let exec::Found::Denied(path) = self.search_path(name, &path) {
+                    found.push(path);
+                }
+            }
             list.extend(found.into_iter().map(Meaning::File));
         }
         list

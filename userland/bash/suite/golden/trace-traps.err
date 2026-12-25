@@ -16,5 +16,11 @@
 +++ echo a
 ++ echo a
 + x=a
++ trap 'echo out' EXIT
++ :
+++ echo out
++ trap 'echo out' EXIT
++ exit
+++ echo out
 ++ echo exit
 + x=exit

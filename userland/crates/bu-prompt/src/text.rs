@@ -154,7 +154,7 @@ impl Editor {
             HistorySubstringSearchBackward => self.search_prefix(-count, true, history),
             HistorySubstringSearchForward => self.search_prefix(count, true, history),
             YankNthArg => self.yank_argument(history),
-            YankLastArg | InsertLastArgument => self.yank_last(function, history),
+            InsertLastArgument => self.yank_last(function, history),
 
             // Text.
             DeleteChar | DeleteCharOrList => {
@@ -757,7 +757,7 @@ impl Editor {
     /// Put the last argument of the last command, or in a row, that of the
     /// one before it.
     fn yank_last(&mut self, function: Function, history: &History) -> Done {
-        let again = matches!(self.last, Some(YankLastArg | InsertLastArgument));
+        let again = self.last == Some(InsertLastArgument);
         let _ = function;
         let mut argument = match self.argument.take().filter(|_| again) {
             Some(mut argument) => {

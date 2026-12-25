@@ -20,7 +20,7 @@ use std::{
 };
 
 /// How many name references can lead to one another.
-const MOST_REFERENCES: usize = 32;
+pub const MOST_REFERENCES: usize = 32;
 
 #[derive(Clone, Debug, Default)]
 pub struct Map {
@@ -788,7 +788,8 @@ impl Shell {
             self.error(b"`': not a valid identifier");
             return Err(self.abort());
         }
-        let all = self.option(Opt::AllExport);
+        // An element does not get the attribute, as it has no way out.
+        let all = self.option(Opt::AllExport) && place.key.is_none();
         let (integer, letters, own) = self
             .variables
             .get(name)
@@ -893,7 +894,7 @@ impl Shell {
                 }
             }
             // One before the name of a program is for that program.
-            b"BASH_COMPAT" if self.trace_scope.is_some() && !self.in_builtin => {}
+            b"BASH_COMPAT" if self.assigning && !self.in_builtin => {}
             b"BASH_COMPAT" if self.bash => {
                 let level = self.value(name).unwrap_or_default();
                 let reason = match &level[..] {
@@ -916,6 +917,17 @@ impl Shell {
             self.error_about(name, "readonly variable");
         }
         !readonly && !name.is_empty()
+    }
+
+    /// Give a name reference its target, in the letters that `-u` and the like
+    /// ask for.
+    pub fn put_target(&mut self, name: &[u8], target: Bytes) {
+        let charset = self.charset();
+        let variable = self.variable(name);
+        variable.value = Value::Text(match variable.letters {
+            Some(letters) => operations::with_letters(&target, letters, charset),
+            None => target,
+        });
     }
 
     /// Set a variable. An assignment to a read-only one ends a script.
@@ -946,7 +958,7 @@ impl Shell {
             let (target, subscript) = self.follow(name);
             if subscript.is_none() && target == name {
                 // It has no target yet, and this is it.
-                self.variable(name).value = Value::Text(value);
+                self.put_target(name, value);
                 return Ok(());
             }
             let place = self.place(name, None)?;
@@ -981,14 +993,12 @@ impl Shell {
         if !self.can_change(name) {
             return Err(self.abort());
         }
-        let all = self.option(Opt::AllExport);
         // A reference that is to nothing yet turns into the array.
         if self.is_reference(name) {
             self.warn_about(name, "removing nameref attribute");
             self.variable(name).reference = false;
         }
         let variable = self.variable(name);
-        variable.export |= all;
         match variable.own {
             None => {}
             Some(Own::Directories) => return self.put_directories(&items, append),
