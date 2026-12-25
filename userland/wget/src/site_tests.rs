@@ -1257,6 +1257,40 @@ fn a_link_leads_to_no_other_page_of_the_same_name() {
 }
 
 #[test]
+fn directories_take_the_place_of_numbers() {
+    let count = std::sync::atomic::AtomicU8::new(0);
+    let site = Site::new(move |line, _| match line {
+        "GET /" => html("<a href=/f>f</a>"),
+        "GET /f" => {
+            let before = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            html(&before.to_string())
+        }
+        _ => status("404 Not Found", ""),
+    });
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/", site.origin);
+    let file = format!("{url}f");
+    assert_eq!(wget(&["-qx", &dir, &file, &file]), 0);
+    let tree = site.dir().join(&site.origin);
+    assert_eq!(std::fs::read_to_string(tree.join("f")).unwrap(), "1");
+    assert!(!tree.join("f.1").exists());
+    // A link comes from its page, and only the first request from elsewhere.
+    let walk = [
+        "-qr",
+        "-e",
+        "robots=off",
+        "--referer=http://from/",
+        &dir,
+        &url,
+    ];
+    assert_eq!(wget(&walk), 0);
+    let log = site.log.lock().unwrap();
+    let sent = |at: usize| log[at].1.lines().find(|line| line.starts_with("Referer"));
+    assert_eq!(sent(2), Some("Referer: http://from/"));
+    assert_eq!(sent(3), Some(format!("Referer: {url}").as_str()));
+}
+
+#[test]
 fn another_login_gets_its_own_file() {
     let site = Site::new(|_, fields| match fields.split_once("Basic ") {
         Some((_, login)) => html(&login[..4]),

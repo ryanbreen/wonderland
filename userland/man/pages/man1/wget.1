@@ -242,7 +242,7 @@ Suppress ordinary diagnostics and progress messages.
 .B \-nv, \-\-no\-verbose
 Print one line for each file, and errors.
 .B \-v
-ends this and
+ends this, and is an error together with
 .BR \-q .
 .TP
 .BI "\-o, \-\-output\-file=" "FILE" ", \-a, \-\-append\-output=" FILE
@@ -348,7 +348,8 @@ does not get a Host, Authorization, Proxy-Authorization, or Cookie field.
 .TP
 .BI "\-U, \-\-user\-agent=" NAME ", \-\-referer=" URL
 Set these fields. An empty NAME sends no User-Agent, and the usual one is Wget
-with the version of this program.
+with the version of this program. A file that a page links to gets the URL of
+that page as its Referer in any case.
 .TP
 .B \-\-save\-headers
 Save the header of the reply before the file.
@@ -591,7 +592,9 @@ from a server is read and not removed.
 Save all files in one directory, and number those with the same name.
 .TP
 .B \-x, \-\-force\-directories
-Make directories for a single file too.
+Make directories for a single file too. A file with the same name is replaced
+and gets no number, as with
+.BR \-r .
 .TP
 .B \-nH, \-\-no\-host\-directories
 Do not start with a directory for the host.

@@ -224,6 +224,8 @@ pub(super) struct Options {
     pub debug: bool,
     /// -nv: a line for each file, and nothing more.
     pub terse: bool,
+    /// Verbose by an option or a line of a .wgetrc file, which -q cannot go with.
+    pub verbose: bool,
     pub background: bool,
     pub resume: bool,
     pub start: Option<u64>,
@@ -770,8 +772,8 @@ impl Options {
             "useragent" => self.agent = given(value),
             "useservertimestamps" => self.no_times = !on()?,
             "verbose" => {
-                self.terse = !on()?;
-                self.quiet &= self.terse;
+                self.verbose = on()?;
+                self.terse = !self.verbose;
             }
             "wait" => self.wait = Some(time()?),
             "waitretry" => self.retry_wait = Some(time()?),
@@ -907,6 +909,10 @@ impl Options {
         let single = self.single && self.input.is_none() && !self.walks();
         let usage = |text: &str| format!("{text}\n{USAGE}");
         [
+            (
+                self.quiet && self.verbose,
+                usage("Can't be verbose and quiet at the same time."),
+            ),
             (
                 (self.convert || self.convert_name) && self.output.is_some() && !single,
                 usage(

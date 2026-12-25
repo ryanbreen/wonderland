@@ -61,7 +61,9 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'
         let (name, port) = split(&host[end..], b':');
         if host[..end].len() + name.len() == 0 {
             "Invalid host name"
-        } else if !port.is_empty() {
+        } else if !port.is_empty()
+            && !std::str::from_utf8(port).is_ok_and(|p| p.parse::<u16>().is_ok())
+        {
             "Bad port number"
         } else {
             "Invalid host name"
@@ -136,9 +138,9 @@ fn request(
     for name in ["User-Agent", "Accept", "Accept-Encoding", "Connection"] {
         request.remove(name.as_bytes());
     }
-    match (&opt.referer, ask.referer) {
-        (Some(page), _) => request.set(b"Referer", page.as_bytes())?,
-        (None, Some(page)) => {
+    match (ask.referer, &opt.referer) {
+        (None, Some(page)) => request.set(b"Referer", page.as_bytes())?,
+        (Some(page), _) => {
             // RFC 9110 section 10.1.3 keeps the login out.
             let mut page = page.clone();
             page.login = None;

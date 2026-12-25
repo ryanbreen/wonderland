@@ -329,7 +329,7 @@ impl Options {
     /// Whether a download that finds its name taken replaces that file.
     /// Others take the next free number.
     pub fn replaces(&self) -> bool {
-        self.resume || self.timestamp || self.walks() && self.tree()
+        self.resume || self.timestamp || self.tree()
     }
     /// The name of a file as the messages have it.
     pub fn shown(&self, dirs: &[OsString], name: &OsStr) -> Name {
