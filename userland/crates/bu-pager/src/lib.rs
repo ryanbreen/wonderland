@@ -210,7 +210,10 @@ fn opened(
                 typed = true;
                 continue;
             }
-            Event::Signal(SIGINT) if !opt.quit_intr => continue,
+            Event::Signal(SIGINT) if !opt.quit_intr => {
+                display.enter()?;
+                continue;
+            }
             Event::Signal(sig) => Input::Signal(sig),
             Event::Eof => Input::Eof,
             Event::Suspend if opt.closed.has(Feature::Stop) => {
@@ -522,6 +525,10 @@ fn view(
         let header_rows = opt.header.min(full.saturating_sub(1));
         let height = full - header_rows;
         let step = opt.step(rows.saturating_sub(header_rows), height);
+        if !following {
+            // It was awaited for the sake of following alone.
+            next = None;
+        }
         if following && opt.follow_name && next.is_none() && src.rotated(name) {
             next = Some(InputFile::open(name, opt)?);
         }

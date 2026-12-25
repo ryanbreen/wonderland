@@ -6849,6 +6849,7 @@ dependencies = [
 name = "top"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-locale",
  "bu-proc",

@@ -262,6 +262,7 @@ The settings, if it exists. W writes the file that was read.
 .TP
 .B $XDG_CONFIG_HOME/procps/toprc, or ~/.config/procps/toprc
 The settings otherwise. W makes the folders. A link stays a link, and W writes the file that it leads to.
+Root does not follow a link that belongs to another user.
 .TP
 .B /etc/topdefaultrc
 Settings for those who have none.
@@ -284,6 +285,8 @@ A key works at once, also while a message shows, and does not make a new screen 
 Processors side by side that do not fit are in rows of fewer. The reference cuts them off.
 .IP \(bu 2
 Y without lines in the settings file offers three files of the process, where the reference explains how to write such lines.
+.IP \(bu 2
+When a process has ended while the question of k, r, or Ctrl\-R is open, a new process with the same number is left alone.
 .IP \(bu 2
 A negative PID for k or r stands for the first task in view, as the reference's manual says. 0 stands for top itself.
 .IP \(bu 2

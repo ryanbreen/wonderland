@@ -422,7 +422,10 @@ impl Row {
             "COMMAND" => {
                 let args = if w.args { process.args(p) } else { &[] };
                 Text(if !args.is_empty() {
-                    args.join(&b' ')
+                    let mut text = args.join(&b' ');
+                    let lines = text.iter_mut().filter(|b| **b == b'\n');
+                    lines.for_each(|b| *b = b' ');
+                    text
                 } else if w.args {
                     // A task of the kernel, or one that has ended, has none.
                     let end: &[u8] = if self.stat.state == b'Z' {
