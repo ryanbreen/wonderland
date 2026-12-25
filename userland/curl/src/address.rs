@@ -305,7 +305,8 @@ pub(crate) fn complete(opts: &Options, text: &[u8], upload: Option<&[u8]>) -> Re
     let through = gateway(opts, text)?;
     let text = through.as_deref().unwrap_or(text);
     let get = opts.has("get");
-    let add = opts.data.as_ref().filter(|_| get).or(opts.query.as_ref());
+    let data = opts.data.as_deref().filter(|_| get);
+    let add = data.or(opts.query.as_ref());
     let named = upload.filter(|name| !matches!(*name, b"-" | b"."));
     let mut parts = Parts::read(Some(opts), text);
     parts.query = parts.query.filter(|query| !query.is_empty());

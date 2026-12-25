@@ -37,6 +37,7 @@ mod file_status;
 #[cfg(target_os = "linux")]
 pub use file_status::birth_time;
 pub mod handlers;
+pub mod heap;
 pub mod icmp;
 pub mod icmp6;
 pub mod klog;

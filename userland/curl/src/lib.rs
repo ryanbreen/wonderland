@@ -8,6 +8,7 @@ mod body;
 mod config;
 mod connect;
 mod console;
+mod date;
 mod dict;
 mod doh;
 mod door;

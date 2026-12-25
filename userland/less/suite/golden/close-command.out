@@ -1,0 +1,27 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+7|opened
+8|log (file 1 of 2) (END) - Next: other
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 26 visible true
+1|second file
+2|WARN other
+3|last line
+4|~
+5|~
+6|~
+7|~
+8|other (file 2 of 2) (END)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+1|opened
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|log (file 1 of 2) (END) - Next: other
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true

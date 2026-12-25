@@ -321,6 +321,83 @@ fn storing(data: &'static [u8], sized: bool) -> (String, Log) {
     (format!("ftp://127.0.0.1:{port}"), log)
 }
 
+/// Several transfers share one session. A server can end it at any time, and as
+/// it does so without an answer to the first command of a transfer, a new one
+/// takes over. The original gives up there with 56, or with 28 after a 421.
+#[test]
+fn a_session_that_ends_between_transfers_is_replaced() {
+    for goodbye in ["", "421 gone\r\n"] {
+        let sessions = Log::default();
+        let seen = sessions.clone();
+        let port = listen(move |stream| {
+            let mut out = &stream;
+            let mut data = None;
+            let mut sent = false;
+            let first = seen.lock().unwrap().is_empty();
+            seen.lock().unwrap().push(String::new());
+            out.write_all(b"220 ready\r\n").unwrap();
+            for line in BufReader::new(&stream).lines() {
+                let Ok(line) = line else { return };
+                let answer = match line.split(' ').next().unwrap() {
+                    // Only now does it go, so no look at the connection tells.
+                    "EPSV" if first && sent => {
+                        let _ = out.write_all(goodbye.as_bytes());
+                        return;
+                    }
+                    "USER" => "230 in".into(),
+                    "PWD" => "257 \"/\"".into(),
+                    "SIZE" => "213 5".into(),
+                    "EPSV" => {
+                        let own = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+                        let port = own.local_addr().unwrap().port();
+                        data = Some(own);
+                        format!("229 go (|||{port}|)")
+                    }
+                    "RETR" => {
+                        let mut to = data.take().unwrap().accept().unwrap().0;
+                        out.write_all(b"150 go\r\n").unwrap();
+                        to.write_all(b"text\n").unwrap();
+                        sent = true;
+                        "226 done".into()
+                    }
+                    _ => "200 fine".to_owned(),
+                };
+                if out.write_all(format!("{answer}\r\n").as_bytes()).is_err() {
+                    return;
+                }
+            }
+        });
+        let dir = Dir::new("again");
+        let url = |name: &str| format!("ftp://127.0.0.1:{port}/{name}");
+        let out = dir.curl(&[&url("a"), &url("b"), &url("c")]);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(out.stdout, b"text\ntext\ntext\n");
+        assert_eq!(sessions.lock().unwrap().len(), 2);
+    }
+}
+
+/// A server that ends the connection after an interim reply has still said that
+/// much. The expected output is that of the original.
+#[test]
+fn interim_replies_count_when_nothing_follows() {
+    let dir = Dir::new("hints");
+    let (url, _) = site(|head| match head.contains(" /hints ") {
+        true => b"HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 cut".to_vec(),
+        false => b"HTTP/1.1 100 Continue\r\n\r\ngarbage\r\n\r\ncut".to_vec(),
+    });
+    let format = "[%{http_code} %{exitcode} %{size_header} %{num_headers} %{http_version}]";
+    for (path, text) in [
+        (
+            "/hints",
+            "HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n[103 52 37 1 1.1]",
+        ),
+        ("/garbage", "HTTP/1.1 100 Continue\r\n\r\n[100 8 25 0 1.1]"),
+    ] {
+        let out = dir.curl(&["-i", "-w", format, &(url.clone() + path)]);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), text);
+    }
+}
+
 /// The size of a text at a server can count each end of a line as one byte or
 /// as two. The original takes it for a place in the local file, and leaves out
 /// what is between the two. A file that is not the start of this one, or longer,
