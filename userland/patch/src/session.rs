@@ -787,8 +787,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             if new.as_ref().is_some_and(|new| later.makes(new)) || old.as_ref().is_some_and(again) {
                 later.flush()?;
             }
-            if new.as_ref().is_some_and(|new| later.emptied(new)) {
-                later.tidy();
+            if let Some(new) = &new {
+                later.vacate(new);
             }
             let there = |path: &PathBuf| {
                 path.symlink_metadata().is_ok() && !made(later, path) && !later.frees(path)
@@ -846,8 +846,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             if candidates.iter().any(|path| later.touches(path)) {
                 later.flush()?;
             }
-            if candidates.iter().any(|path| later.emptied(path)) {
-                later.tidy();
+            for path in &candidates {
+                later.vacate(path);
             }
             if candidates.is_empty() {
                 let named = heads.iter().flatten();
