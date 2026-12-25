@@ -480,6 +480,332 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "sctp",
+      "argv": [
+        "-S",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-info",
+      "argv": [
+        "--sctp",
+        "-a",
+        "-m",
+        "-r"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-filter",
+      "argv": [
+        "-S",
+        "-a",
+        "-n",
+        "sport",
+        "=",
+        ":2904"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-state",
+      "argv": [
+        "-S",
+        "-t",
+        "-a",
+        "state",
+        "established"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "bound-inactive",
+      "argv": [
+        "-B",
+        "-t",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "bound-default",
+      "argv": [
+        "-t",
+        "-n",
+        "sport",
+        "!=",
+        ":40011"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "syn-received",
+      "argv": [
+        "-t",
+        "-n",
+        "state",
+        "syn-recv"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "info-of-none",
+      "argv": [
+        "-t",
+        "-i",
+        "-n",
+        "state",
+        "bound-inactive"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vsock",
+      "argv": [
+        "--vsock",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vsock-kinds",
+      "argv": [
+        "-A",
+        "vsock_stream,unix_stream",
+        "-a",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vsock-family",
+      "argv": [
+        "-f",
+        "vsock",
+        "-H"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "autobound",
+      "argv": [
+        "-x",
+        "-a",
+        "autobound"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "not-autobound",
+      "argv": [
+        "-t",
+        "-a",
+        "-n",
+        "not",
+        "autobound",
+        "and",
+        "sport",
+        "=",
+        ":700"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "filters",
+      "argv": [
+        "-0",
+        "-b",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "packet-details",
+      "argv": [
+        "-0",
+        "-e",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "packet-oneline",
+      "argv": [
+        "-0",
+        "-m",
+        "-b",
+        "-O"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "mptcp",
+      "argv": [
+        "-M",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cgroup-missing",
+      "argv": [
+        "-t",
+        "cgroup",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "cgroup-other",
+      "argv": [
+        "-t",
+        "cgroup",
+        "/"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "context",
+      "argv": [
+        "-Z",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "contexts",
+      "argv": [
+        "--contexts"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "net-missing",
+      "argv": [
+        "-N",
+        "nosuch",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "dump-no-tcp",
+      "argv": [
+        "-u",
+        "-D",
+        "dump"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kill-none",
+      "argv": [
+        "-K",
+        "dst",
+        "192.0.2.1",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

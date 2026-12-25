@@ -270,10 +270,8 @@ impl Show<'_> {
             }
             data => data?,
         };
-        for line in lines(&data).skip(1) {
-            // The kernel writes a name as it is, so one with a newline, which
-            // any user can choose, makes a line that is no socket.
-            let Ok(socket) = Local::parse(line) else {
+        for row in local_rows(&data) {
+            let Ok(socket) = row else {
                 w.flush()?;
                 io::stderr().write_all(b"warning, got bogus unix line.\n")?;
                 continue;
@@ -327,44 +325,6 @@ impl Show<'_> {
         }
         Ok(())
     }
-}
-
-/// A row of /proc/net/unix.
-struct Local<'a> {
-    count: u32,
-    bits: u32,
-    kind: u32,
-    state: u32,
-    inode: u64,
-    path: &'a [u8],
-}
-impl<'a> Local<'a> {
-    fn parse(row: &'a [u8]) -> Result<Self> {
-        let mut f = fields(row);
-        let mut next = || f.next().ok_or_else(invalid);
-        let _number = next()?;
-        let count = hex(next()?)?;
-        let _protocol = next()?;
-        Ok(Self {
-            count,
-            bits: hex(next()?)?,
-            kind: hex(next()?)?,
-            state: hex(next()?)?,
-            inode: num(next()?)?,
-            path: f.next().unwrap_or_default(),
-        })
-    }
-}
-/// Text that another user chose, with a question mark for each control
-/// character and for each byte that is no UTF-8: a terminal obeys them.
-fn printable(text: &[u8]) -> Vec<u8> {
-    let mut out = String::with_capacity(text.len());
-    for chunk in text.utf8_chunks() {
-        let shown = |c: char| if c.is_control() { '?' } else { c };
-        out.extend(chunk.valid().chars().map(shown));
-        out.extend(chunk.invalid().iter().map(|_| '?'));
-    }
-    out.into()
 }
 
 fn pair(text: &[u8]) -> Result<(&[u8], &[u8])> {

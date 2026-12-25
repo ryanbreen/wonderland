@@ -195,6 +195,20 @@ pub fn netlink(protocol: Netlink, request: &[u8]) -> Result<Vec<u8>> {
     Ok(answer)
 }
 
+/// What the kernel tells the multicast groups of a netlink(7) protocol: a
+/// socket that has joined some.
+pub struct Listener(backend::Listener);
+impl Listener {
+    pub fn join(protocol: Netlink, groups: &[u32]) -> Result<Self> {
+        backend::Listener::join(protocol as i32, groups).map(Self)
+    }
+    /// Wait for the next datagram, which holds whole messages.
+    /// ErrorKind::OutOfMemory says that the kernel dropped some before it.
+    pub fn next(&mut self) -> Result<Vec<u8>> {
+        self.0.next()
+    }
+}
+
 /// Whether a datagram of netlink(7) messages holds the answer's last one.
 fn ends(mut datagram: &[u8]) -> Result<bool> {
     const NLMSG_ERROR: u16 = 2;

@@ -1,5 +1,5 @@
 //! The state and address filters of ss(8).
-use crate::sock::{End, Kind, Socket, PACKET, UNIX};
+use crate::sock::{End, Kind, Socket, PACKET, UNIX, VSOCK};
 use bu_netcfg::{glob, refuse, Net, Result};
 use std::net::IpAddr;
 
@@ -19,12 +19,16 @@ pub const STATES: [&str; 13] = [
     "CLOSING",
     "SYN-RECV",
 ];
-pub const ALL: u16 = 0x1ffe;
+pub const ALL: u16 = 0x3ffe;
 pub const ESTABLISHED: u16 = 1 << 1;
 pub const CLOSED: u16 = 1 << 7;
 pub const LISTENING: u16 = 1 << 10;
+/// Bound to a port, and neither listening nor connected.
+pub const BOUND: u16 = 1 << 13;
 const SYN_SENT: u16 = 1 << 2;
-const SYN_RECEIVED: u16 = 1 << 3 | 1 << 12;
+pub const SYN_RECEIVED: u16 = 1 << 3;
+/// The same state, of a connection that no socket has yet.
+pub const NEW_RECEIVED: u16 = 1 << 12;
 const TIME_WAIT: u16 = 1 << 6;
 /// What a list shows when no option or filter names a state.
 pub const OPEN: u16 = ALL & !(LISTENING | CLOSED | TIME_WAIT | SYN_RECEIVED);
@@ -43,6 +47,7 @@ pub fn states(name: &[u8]) -> Result<u16> {
         b"last-ack" => 1 << 9,
         b"listening" => LISTENING,
         b"closing" => 1 << 11,
+        b"bound-inactive" => BOUND,
         b"all" => ALL,
         b"connected" => ALL & !(LISTENING | CLOSED),
         b"synchronized" => ALL & !(LISTENING | CLOSED | SYN_SENT),
@@ -119,6 +124,10 @@ pub enum Host {
         protocol: Option<u32>,
         port: Option<u32>,
     },
+    Vsock {
+        context: Option<u32>,
+        port: Option<u32>,
+    },
 }
 #[derive(Debug)]
 pub enum Filter {
@@ -130,6 +139,10 @@ pub enum Filter {
     Port(Side, Compare, u32),
     Device(Compare, u32),
     Mark(Compare, u32, u32),
+    /// A local port or name that the kernel chose.
+    Automatic,
+    /// A control group, by the number the kernel gives it.
+    Group(Compare, u64),
 }
 impl Filter {
     pub fn admits(&self, s: &Socket) -> bool {
@@ -149,13 +162,29 @@ impl Filter {
             Filter::Port(side, how, n) => {
                 let port = match end(*side) {
                     End::Inet(_, p) => u32::from(*p),
-                    End::Unix(_, n) | End::Packet(_, n) | End::Netlink(_, n) => *n,
+                    End::Unix(_, n) | End::Packet(_, n) | End::Netlink(_, n) | End::Vsock(_, n) => {
+                        *n
+                    }
                     End::None => 0,
                 };
                 how.holds(port, *n)
             }
             Filter::Device(how, n) => how.holds(s.interface, *n),
             Filter::Mark(how, n, mask) => how.holds(s.mark & mask, *n),
+            Filter::Automatic => s.automatic == Some(true),
+            Filter::Group(how, id) => {
+                let same = s.cgroup == Some(*id);
+                same == (*how == Compare::Equal)
+            }
+        }
+    }
+    /// Whether a test needs to know which ports the kernel chose.
+    pub fn asks_automatic(&self) -> bool {
+        match self {
+            Filter::Automatic => true,
+            Filter::Not(f) => f.asks_automatic(),
+            Filter::And(a, b) | Filter::Or(a, b) => a.asks_automatic() || b.asks_automatic(),
+            _ => false,
         }
     }
 }
@@ -190,6 +219,9 @@ impl Host {
             ) => protocol.is_none_or(|n| n == *p) && interface.is_none_or(|n| n == *i),
             (Host::Netlink { protocol, port }, End::Netlink(p, i)) => {
                 protocol.is_none_or(|n| n == *p) && port.is_none_or(|n| n == *i)
+            }
+            (Host::Vsock { context, port }, End::Vsock(c, p)) => {
+                context.is_none_or(|n| n == *c) && port.is_none_or(|n| n == *p)
             }
             // A bare `*` is an address of any family.
             (
@@ -368,6 +400,12 @@ impl<'a> Parser<'a> {
                 let mask = parts.next().map_or(Ok(u32::MAX), |m| m.ok_or_else(bad))?;
                 Ok(Filter::Mark(how, mark, mask))
             }
+            b"autobound" => Ok(Filter::Automatic),
+            b"cgroup" => {
+                let how = self.equality()?;
+                let word = self.words.next().ok_or_else(syntax)?;
+                Ok(Filter::Group(how, self.group(&word)?))
+            }
             // A word that is no test must at least be a value.
             other => {
                 if self.ports {
@@ -390,6 +428,25 @@ impl<'a> Parser<'a> {
             _ => Err(syntax()),
         }
     }
+    /// The number of a control group, which is its directory's inode.
+    fn group(&self, path: &[u8]) -> Result<u64> {
+        use std::os::unix::ffi::OsStrExt;
+        let bad = |why: &str| {
+            let end = [b"\nCannot parse cgroup ", path, b".\n"].concat();
+            refuse([why.as_bytes(), &end].concat(), 1)
+        };
+        // Every directory of the cgroup2 file system has this file.
+        let directory = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
+        let kept = directory.join("cgroup.controllers").exists();
+        match std::fs::metadata(directory) {
+            Err(e) => Err(bad(&format!(
+                "Failed to get cgroup2 ID: {}",
+                bu_diag::file_error(&e)
+            ))),
+            Ok(_) if !kept => Err(bad("Invalid cgroup2 path")),
+            Ok(m) => Ok(std::os::unix::fs::MetadataExt::ino(&m)),
+        }
+    }
     fn interface(&self, name: &[u8]) -> Option<u32> {
         self.interfaces.iter().find(|i| i.1 == name).map(|i| i.0)
     }
@@ -397,7 +454,13 @@ impl<'a> Parser<'a> {
     /// without the leading colon.
     fn port(&mut self, word: &[u8]) -> Result<u32> {
         let name = word.strip_prefix(b":").unwrap_or(word);
-        let protocols = [(Kind::Tcp, "tcp"), (Kind::Udp, "udp")];
+        let protocols = [
+            (Kind::Tcp, "tcp"),
+            (Kind::Udp, "udp"),
+            (Kind::Dccp, "tcp"),
+            (Kind::Sctp, "tcp"),
+            (Kind::Mptcp, "tcp"),
+        ];
         let selected = protocols.iter().filter(|p| self.kinds & p.0 as u16 != 0);
         let found = number(name).or_else(|| {
             selected
@@ -415,13 +478,22 @@ impl<'a> Parser<'a> {
     }
     fn host(&mut self, word: &[u8]) -> Result<Host> {
         let only = |kinds: u16| self.kinds & !kinds == 0 && self.kinds != 0;
-        let (family, text) = [&b"unix:"[..], b"link:", b"netlink:", b"inet:", b"inet6:"]
+        let prefixes: [&[u8]; 6] = [
+            b"unix:",
+            b"link:",
+            b"netlink:",
+            b"inet:",
+            b"inet6:",
+            b"vsock:",
+        ];
+        let (family, text) = prefixes
             .iter()
             .find_map(|f| Some((&f[..f.len() - 1], word.strip_prefix(*f)?)))
             .unwrap_or(match word.first() {
                 _ if only(UNIX) => (b"unix", word),
                 _ if only(PACKET) => (b"link", word),
                 _ if only(Kind::Netlink as u16) => (b"netlink", word),
+                _ if only(VSOCK) => (b"vsock", word),
                 Some(b'/' | b'@') if self.kinds & UNIX != 0 => (b"unix", word),
                 _ => (b"", word),
             });
@@ -447,6 +519,18 @@ impl<'a> Parser<'a> {
                         Some(p) => Some(self.interface(&p).ok_or_else(bad)?),
                         None => None,
                     },
+                });
+            }
+            b"vsock" => {
+                let (name, port) = split(text);
+                let bad = || refuse("Cannot parse dst/src address.\n", 1);
+                let one = |s: &[u8]| {
+                    let whole = Some(s).filter(|s| !any(s));
+                    whole.map(|s| number(s).ok_or_else(bad)).transpose()
+                };
+                return Ok(Host::Vsock {
+                    context: one(&name)?,
+                    port: one(&port.unwrap_or_default())?,
                 });
             }
             b"netlink" => {

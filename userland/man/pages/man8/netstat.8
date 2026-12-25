@@ -127,7 +127,8 @@ it is another name for inet, as it is after \-A.
 .PP
 Any user can choose the name of a socket of the host and the first word of a
 program. A control character in them, and a byte that is not UTF\-8, is shown as
-a question mark, where the net\-tools netstat sends it to the terminal. A
+a question mark, where the net\-tools netstat sends it to the terminal. A name
+with a space is shown whole, where that netstat cuts it at the space. A
 newline in the name of a socket splits its row in the kernel's table. netstat
 warns of the rest of the name, passes over it, and shows the other sockets. A
 rest that looks like a row is shown as one, so a socket in this list may be made

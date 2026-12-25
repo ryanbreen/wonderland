@@ -15,22 +15,34 @@ Show sockets in every state.
 .BR \-l ", " \-\-listening
 Show listening and unconnected sockets.
 .TP
+.BR \-B ", " \-\-bound\-inactive
+Show TCP sockets that are bound to a port, and neither listen nor connect.
+.TP
 .BR \-t ", " \-\-tcp ", " \-u ", " \-\-udp ", " \-w ", " \-\-raw
 Show TCP, UDP, or raw sockets. Options that choose sockets add up.
 .TP
 .BR \-x ", " \-\-unix ", " \-0 ", " \-\-packet
 Show Unix or packet sockets.
 .TP
+.BR \-S ", " \-\-sctp ", " \-M ", " \-\-mptcp ", " \-d ", " \-\-dccp
+Show SCTP, MPTCP, or DCCP sockets. A kernel without one of them has none to
+show. The associations of an SCTP socket hang from it in the rows below, with
+the states of an association.
+.TP
+.B \-\-vsock
+Show the vsock(7) sockets between virtual machines and their hosts. The address
+is a context number, and * is any.
+.TP
 .BR \-4 ", " \-\-ipv4 ", " \-6 ", " \-\-ipv6
 Show the sockets of one IP version.
 .TP
 .BI "\-f, \-\-family=" FAMILY
-Show inet, inet6, unix, link, or netlink sockets.
+Show inet, inet6, unix, link, netlink, or vsock sockets.
 .TP
 .BI "\-A, \-\-query=" KIND ",..., \-\-socket=" KIND ,...
 Show these kinds, less those after an exclamation mark: all, inet, tcp, udp,
-raw, unix, unix_stream, unix_dgram, unix_seqpacket, packet, packet_raw, packet_dgram,
-and netlink.
+raw, mptcp, sctp, dccp, unix, unix_stream, unix_dgram, unix_seqpacket, packet,
+packet_raw, packet_dgram, netlink, vsock, vsock_stream, and vsock_dgram.
 .TP
 .BI "\-F, \-\-filter=" FILE
 Read an expression from FILE. A socket must also pass the one on the command
@@ -46,18 +58,27 @@ Show the names that hosts(5) gives to addresses.
 Show the timer of each socket: its name, the time left, and its retransmissions.
 .TP
 .BR \-e ", " \-\-extended
-Show the user, inode, cookie, mark, and control group, and the timer.
+Show the user, inode, cookie, mark, and control group, and the timer. For a
+packet socket, show its version, copy threshold, flags, rings, and fanout group.
 .TP
 .BR \-m ", " \-\-memory
 Show the memory that each socket uses, and its limits.
 .TP
 .BR \-i ", " \-\-info
 Show the state of each TCP connection, such as its congestion control, round
-trip time, window, and rates.
+trip time, window, and rates. For SCTP and MPTCP, show the state that the kernel
+keeps of those, and with \-i or \-m the addresses of both ends of SCTP.
 .TP
 .BR \-p ", " \-\-processes
 Show the processes that hold each socket, and their descriptors. Those of other
 users need privileges.
+.TP
+.BR \-T ", " \-\-threads
+With \-p, show the threads of each process too.
+.TP
+.BR \-b ", " \-\-bpf
+Show the filter of each packet socket: the code, both jumps, and the value of
+each of its instructions. Show timers too. Only administrators see filters.
 .TP
 .B \-\-tos
 Show the type of service, the traffic class, and the class of each socket.
@@ -70,6 +91,28 @@ Show the options that are set on each Internet socket.
 .TP
 .BR \-s ", " \-\-summary
 Count the sockets. With an option that chooses sockets, show those too.
+.TP
+.BR \-E ", " \-\-events
+Show each TCP or UDP socket as it closes, until something ends ss. The states
+that options name play no part. A line on standard error says when the kernel
+closed sockets faster than ss could read.
+.TP
+.BR \-K ", " \-\-kill
+Close the sockets, and show those that the kernel closed. It must be built with
+CONFIG_INET_DIAG_DESTROY, and the user must be an administrator. Sockets that it
+cannot close are passed over. When it refuses for another reason, ss says why,
+closes no more, and exits with status 1. Without a filter this closes every
+connection, the one of a remote login too.
+.TP
+.BI "\-D, \-\-diag=" FILE
+Write the messages of sock_diag(7) about the TCP sockets that pass the filter to
+FILE, or to standard output for a hyphen, and show nothing.
+.TP
+.BI "\-N, \-\-net=" NAME
+Show the sockets of the network namespace that ip\-netns(8) calls NAME.
+.TP
+.BR \-Z ", " \-\-context ", " \-z ", " \-\-contexts
+Show the security contexts of processes, or of sockets too. See LIMITS.
 .TP
 .BR \-H ", " \-\-no\-header
 Leave the headings out.
@@ -85,7 +128,7 @@ Show the help or the version.
 .SH STATES
 The states are established, syn\-sent, syn\-recv, fin\-wait\-1,
 fin\-wait\-2, time\-wait, closed (or unconnected), close\-wait, last\-ack,
-listening, and closing.
+listening, closing, and bound\-inactive.
 The groups all, connected (all but listening and closed), synchronized
 (connected, less syn\-sent), bucket (syn\-recv and time\-wait), and big (all but
 bucket) name several states. Repeated filters add up, and exclude takes states
@@ -101,7 +144,7 @@ The address of this end or of the other. HOST is an address, a prefix such as
 A name stands for its first address of the version that inet: or inet6: gives, or
 else \-4 or \-6, or else for its first IPv4 address, or its first IPv6 address
 when it has no other.
-A prefix unix:, link:, netlink:, inet:, or inet6: names the family. For a Unix
+A prefix unix:, link:, netlink:, vsock:, inet:, or inet6: names the family. For a Unix
 socket HOST is a path, which may hold the wildcards of glob(7).
 .TP
 .BR sport " OP :PORT, " dport " OP :PORT"
@@ -115,15 +158,38 @@ The interface that a socket is bound to. OP is = or !=.
 .TP
 .BR fwmark " OP MARK[/MASK]"
 The mark of a socket. OP is = or !=.
+.TP
+.B autobound
+The kernel chose the port, or the name of a Unix socket, which may have none. A
+port must be in the range of ip_local_port_range in ip(7) too, because the
+kernel takes the port of a connection that a listener accepted for its own.
+.TP
+.BR cgroup " OP PATH"
+The control group whose directory is PATH. OP is = or !=.
+.SH NAMES OF UNIX SOCKETS
+Any user can choose the name of a Unix socket. A question mark stands for each
+control character in it, and for each byte that is no UTF\-8, because a terminal
+obeys them. Where ss reads proc(5), a newline splits the row of a socket. ss
+passes over the rest of the name, says so on standard error, and shows the other
+sockets.
 .SH LIMITS
-These options are left out: \-N, \-K, \-S, \-d, \-D, \-E, \-T, \-Z, \-z,
-\-B, \-M, \-\-vsock, \-\-tipc, \-\-xdp, and \-\-bpf, and the tests autobound and cgroup.
+These options are left out: \-\-tipc, \-\-tipcinfo, \-\-xdp, \-\-bpf\-maps, and
+\-\-bpf\-map\-id. So are the kinds tipc and xdp of \-A and \-f.
+.PP
+\-Z and \-z are refused: with the words of the original on a system without
+SELinux, and as not supported on one with it.
+.PP
+\-K shows only sockets that the kernel closed. The original shows Unix and vsock
+sockets too, which it cannot close. The tests src, dst, sport, and dport apply to
+vsock sockets, where the original passes over most of them, and \-D heeds the
+filter. \-E takes neither \-K nor autobound.
 .SH HOSTS
 On Linux ss asks the kernel over sock_diag(7). Packet and netlink sockets come
 from proc(5) there too. Breenix has no netlink, so there ss reads the tables of
 proc(5) for every kind. They don't hold the details that \-m, \-i, \-\-tos,
 \-\-cgroup, and \-\-inet\-sockopt show, the queue of a listening socket, or
-the other end of a Unix socket, and ss leaves those out or shows 0.
+the other end of a Unix socket, and ss leaves those out or shows 0. They have no
+SCTP, MPTCP, DCCP, or vsock sockets, and \-K, \-E, \-D, and autobound are errors.
 .PP
 On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves
 out raw and packet sockets and the details that Breenix lacks. The number after

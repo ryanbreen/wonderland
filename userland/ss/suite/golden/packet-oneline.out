@@ -1,0 +1,5 @@
+Netid Recv-Q Send-Q Local Address:Port Peer Address:Port                                                                                                                           
+p_raw 0      0                arp:lo               *     bpf filter (4):  0x28 0 0 12, 0x15 0 1 2054, 0x06 0 0 65535, 0x06 0 0 0, skmem:(r0,rb212992,t0,tb212992,f0,w0,o304,bl0,d0)
+p_raw 0      0                [0]:*                *     skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0)                                                                           
+p_dgr 0      0                [0]:*                *     skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0)                                                                           
+p_raw 0      0                arp:lo               *     skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0)                                                                           
