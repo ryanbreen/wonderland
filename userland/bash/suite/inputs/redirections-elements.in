@@ -1,0 +1,10 @@
+exec {f[1]}>o1; echo $? ${#f[@]} $((f[1] >= 10)); echo hi >&${f[1]}; exec {f[1]}>&-; echo $?; cat o1
+declare -A m; exec {m[log]}>o2; echo $? "${!m[@]}"; echo x >&"${m[log]}"; exec {m[log]}>&-; cat o2
+i=2; exec {f[i+1]}>o1; echo "${!f[@]}"; exec {f[$i+1]}>&-; echo $?
+{ echo a >&${g[0]}; } {g[0]}>o3; cat o3
+echo {f[1]}>o4; echo ${#f[@]}; echo {f[1] }; echo {1x}>o4; cat o4;  echo {f[]}>o4; cat o4
+coproc cat; echo to >&"${COPROC[1]}"; exec {COPROC[1]}>&-; cat <&"${COPROC[0]}"; wait; echo $?
+readonly r=1; exec {r}>o5; echo $?; exec {r[1]}>o5; echo $?
+shopt -s varredir_close; { echo hi >&$v; } {v}>f1; cat f1; echo z >&$v; echo $?; exec {w}>f2; echo in >&$w; cat f2
+: {u}<f1; (exec 3<&$u) 2>/dev/null; echo $?; shopt -u varredir_close; : {u}<f1; cat <&$u
+f() { a <&3; a <&$x; a 0<&3; a 0<&$x; a >&3; a >&$x; a 1>&$x; a 2>&$x; a 2>&1; a <&-; a >&-; a {v}<&-; a {v[1]}>&-; a {v}<&3; a {v}>&$x; a <&${x}-; a <&3-; a >&f; a 3<&-; a <&"$x"; a >&"$x"-; }; declare -f f

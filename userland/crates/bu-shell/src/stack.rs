@@ -211,6 +211,9 @@ pub fn dirs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 pub fn pushd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    if shell.refuses(&args[0]) {
+        return Ok(1);
+    }
     let asked = match read(shell, args, PUSHD) {
         Ok(asked) => asked,
         Err(status) => return Ok(status),
@@ -258,6 +261,9 @@ pub fn pushd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 pub fn popd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    if !shell.directories.is_empty() && shell.refuses(&args[0]) {
+        return Ok(1);
+    }
     let asked = match read(shell, args, POPD) {
         Ok(asked) => asked,
         Err(status) => return Ok(status),

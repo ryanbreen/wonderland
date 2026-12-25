@@ -774,6 +774,7 @@ impl Shell {
                     if ends && trapped {
                         self.error_text(b"\r\n");
                         self.status = 128 + SIGINT;
+                        self.statuses = vec![self.status];
                     }
                     if let Err(unwind) = result {
                         self.unwind = Some(unwind);

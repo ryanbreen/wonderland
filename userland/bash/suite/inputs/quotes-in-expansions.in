@@ -1,0 +1,8 @@
+x=1 e=
+echo "${x:+$'a\tb'}" "${e:-$'c\nd'}" "${x:+$"loc"}" "${x:+'q'}" "${x#$'1'}" "${x/1/$'\x41'}" "${x:+a$'\n'b}"
+cat <<Z
+${x:+$'a\tb'} ${e:-$'c\nd'} ${x:+'q'} ${x/1/$'\x41'} ${x#$'1'}
+Z
+echo "$'plain'" "${x:+\$'no'}"; y="${x:+$'}'}"; echo "$y"
+set -- a b; printf '%s[%s]\n' "${2:+$'\n'}" x
+shopt -u extquote; eval 'echo "${x:+$'"'a\tb'"'}" "${x/1/$'"'\x41'"'}"'; shopt extquote

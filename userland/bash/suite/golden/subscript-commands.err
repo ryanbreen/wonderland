@@ -5,4 +5,4 @@
 {prog}: line 8: a[${b[$(echo ran >&2)]}]: bad array subscript
 {prog}: line 9: a[${b[$(echo ran >&2)]}]: bad array subscript
 {prog}: line 11: a[${b[$(echo ran >&2)]}]: bad array subscript
-{prog}: line 12: ${b[$(echo ran >&2)]}: syntax error: operand expected (error token is "${b[$(echo ran >&2)]}")
+{prog}: line 12: a[${b[$(echo ran >&2)]}]: bad array subscript
