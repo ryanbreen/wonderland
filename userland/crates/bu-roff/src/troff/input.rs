@@ -285,11 +285,11 @@ impl Troff<'_> {
     /// A name after an escape: one character, `(` and two, or `[` and any
     /// number up to `]`.
     pub(crate) fn name(&mut self) -> String {
-        match self.copy() {
+        match self.named() {
             Some((Item::Char('('), _)) => {
                 let mut name = String::new();
                 for _ in 0..2 {
-                    if let Some((Item::Char(c), _)) = self.copy() {
+                    if let Some((Item::Char(c), _)) = self.named() {
                         name.push(c);
                     }
                 }
@@ -298,7 +298,7 @@ impl Troff<'_> {
             Some((Item::Char('['), _)) => {
                 let mut name = String::new();
                 let mut depth = 0;
-                while let Some((item, _)) = self.copy() {
+                while let Some((item, _)) = self.named() {
                     match item {
                         Item::Char('\n') => break,
                         Item::Char(']') if depth == 0 => break,
@@ -313,6 +313,18 @@ impl Troff<'_> {
             }
             Some((Item::Char(c), _)) => c.to_string(),
             _ => String::new(),
+        }
+    }
+
+    /// The next character of a name, in which `\E` is an escape character too.
+    fn named(&mut self) -> Option<(Item, bool)> {
+        loop {
+            let next = self.copy()?;
+            if !next.1 || !self.peek_is('E') {
+                return Some(next);
+            }
+            self.raw();
+            self.push([next.0].into(), Kind::Text, "", None);
         }
     }
 
@@ -732,19 +744,19 @@ impl Troff<'_> {
     /// `\s` with its many forms. A terminal has one size, so only the
     /// argument matters, and only to be skipped.
     fn size_escape(&mut self) {
-        let mut next = self.copy();
+        let mut next = self.named();
         if let Some((Item::Char('+' | '-'), _)) = next {
-            next = self.copy();
+            next = self.named();
         }
         match next {
             Some((Item::Char('('), _)) => {
                 for _ in 0..2 {
-                    self.copy();
+                    self.named();
                 }
             }
             Some((Item::Char(open @ ('[' | '\'')), _)) => {
                 let close = if open == '[' { ']' } else { open };
-                while let Some((Item::Char(c), _)) = self.copy() {
+                while let Some((Item::Char(c), _)) = self.named() {
                     if c == close || c == '\n' {
                         break;
                     }
@@ -811,8 +823,12 @@ impl Troff<'_> {
             parts.push(Node::Motion(wide));
             Node::Group(parts)
         } else {
-            let line = repeated(&glyph, length.abs());
-            if length < 0 {
+            let line = repeated(&glyph, super::quantum(length.abs(), HORIZONTAL));
+            if length.abs() < glyph.width() {
+                // There is always one, and only the length is moved over.
+                let over = super::quantum(length, HORIZONTAL);
+                Node::Group(vec![Node::Zero(vec![glyph]), Node::Motion(over)])
+            } else if length < 0 {
                 Node::Group(vec![Node::Motion(length), line])
             } else {
                 line

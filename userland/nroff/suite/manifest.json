@@ -860,6 +860,8 @@
     {"id": "links-in-lines", "argv": ["-man", "-c"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "centered-too-long", "argv": ["-man", "-rLL=40n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "tags-without-filling", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "later-escapes", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "later-escapes", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "escapes-in-names", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "short-rules", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }
