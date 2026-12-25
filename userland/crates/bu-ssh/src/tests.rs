@@ -244,6 +244,25 @@ fn nothing_in_common() {
     assert!(matches!(error, Error::Foreign));
 }
 
+/// The lists of a client can come together with its name. It is still told what the server has.
+#[test]
+fn a_server_shows_its_lists_before_it_gives_up() {
+    use super::wire::Put;
+    let mut lists = vec![20];
+    lists.extend([0; 16]);
+    (0..10).for_each(|_| lists.string(b"none-such"));
+    lists.extend([0; 5]);
+    let mut hello = b"SSH-2.0-early\r\n".to_vec();
+    Cipher::plain().seal(&lists, &mut hello).unwrap();
+    let (mut own, theirs) = UnixStream::pair().unwrap();
+    own.write_all(&hello).unwrap();
+    let site = Site::new(vec![known_key(Kind::Ed25519).unwrap()]);
+    assert!(matches!(serve(theirs, &site), Err(Error::Apart(_))));
+    let mut told = Vec::new();
+    own.read_to_end(&mut told).unwrap();
+    assert!(told.windows(11).any(|part| part == b"ssh-ed25519"));
+}
+
 /// An agent with one key, on the other end of a stream.
 fn agent(key: Key) -> Agent<UnixStream> {
     let (own, mut theirs) = UnixStream::pair().unwrap();

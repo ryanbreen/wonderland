@@ -472,6 +472,9 @@ impl<S: Read + Write> Transport<S> {
     pub(crate) fn exchange(&mut self, theirs: Option<Vec<u8>>) -> Result<()> {
         let ours = self.lists()?;
         self.say(&ours)?;
+        // The other side finds out from them when there is nothing in common, even if its own
+        // lists are here already and this side gives up without reading more.
+        self.flush()?;
         let theirs = match theirs {
             Some(theirs) => theirs,
             None => self.begun()?,
