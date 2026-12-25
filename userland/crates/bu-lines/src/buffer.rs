@@ -36,6 +36,8 @@ pub struct Buffer {
     pub(crate) dot: usize,
     pub(crate) registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
     place: Option<(usize, usize)>,
+    /// Undoing goes there if the change reaches it, and not only to its first line.
+    exact: bool,
     columns: BTreeMap<u8, usize>,
     pub(crate) marks: BTreeMap<u8, u64>,
     /// Where a screen editor's changes were: their lines and columns.
@@ -60,6 +62,8 @@ pub struct Buffer {
     held: Option<usize>,
     /// The version of the text whose last change has set the marks [ and ].
     marked: u64,
+    /// The mark . goes to the first line that the command that runs changes, not to the last.
+    first: bool,
     history: History,
 }
 
@@ -222,6 +226,7 @@ impl Buffer {
         if self.pending.edits.is_empty() {
             self.pending.dot = self.dot;
             self.pending.place = self.place;
+            self.pending.exact = self.exact;
             self.pending.version = self.version;
             self.pending.partial = self.partial;
         }
@@ -298,10 +303,15 @@ impl Buffer {
     }
     /// Give a line a step in the undo history, though its text stays as it is.
     pub fn touch(&mut self, line: usize) {
-        if let Some(text) = line.checked_sub(1).and_then(|at| self.lines.get(at)) {
-            let text = text.text.clone();
+        self.touch_lines(line, line);
+    }
+    /// The same for the lines of a range.
+    pub fn touch_lines(&mut self, lo: usize, hi: usize) {
+        let Some(at) = lo.checked_sub(1) else { return };
+        if let Some(lines) = self.lines.get(at..hi) {
+            let lines: Vec<_> = lines.iter().map(|line| line.text.clone()).collect();
             let version = self.version;
-            let _ = self.edit(line - 1, 1, vec![text]);
+            let _ = self.edit(at, lines.len(), lines);
             self.version = version;
         }
     }
@@ -351,12 +361,22 @@ impl Buffer {
     }
     /// Remember where the cursor is. Undoing the change that starts next returns to it.
     pub fn place(&mut self, row: usize, col: usize) {
-        self.place = Some((row, col));
+        (self.place, self.exact) = (Some((row, col)), false);
+    }
+    /// Undoing the change that starts next goes to a place, if that is one of the lines that it
+    /// reaches or the one below them.
+    pub fn return_to(&mut self, row: usize, col: usize) {
+        (self.place, self.exact) = (Some((row, col)), true);
+    }
+    /// Put the mark . where the command that runs next makes its first change, and not where
+    /// it makes its last one.
+    pub fn mark_first(&mut self, on: bool) {
+        self.first = on;
     }
     /// Undoing the change that starts next goes to the first line that it reaches: to its
     /// first column, or else to its first text.
     pub fn place_there(&mut self, first_column: bool) {
-        self.place = first_column.then_some((0, 0));
+        (self.place, self.exact) = (first_column.then_some((0, 0)), false);
     }
     /// Put text that was yanked or deleted in the registers. POSIX ex and vi, Buffers, and
     /// Vim's reference manual, registers: a large deletion goes to 1, and moves 1 to 9 on.
@@ -433,15 +453,21 @@ impl Buffer {
         };
         // Without more to go by, the lines that an edit put in are what changed. Nothing is
         // new when the commands of a file have finished one by one.
+        let new = self.marked != self.version;
         let ends = [edit.at + 1, edit.at + edit.remove.max(1)];
-        let ends = (self.marked != self.version).then(|| ends.map(|row| (row, 0)));
+        let ends = new.then(|| ends.map(|row| (row, 0)));
         self.marked = self.version;
         self.mark_span(span.or(ends));
-        let Some(edit) = self.pending.edits.last() else {
+        let edits = &self.pending.edits;
+        let Some(edit) = (if self.first {
+            edits.iter().min_by_key(|edit| edit.at)
+        } else {
+            edits.last()
+        }) else {
             return false;
         };
         // The mark . is where the last change was. A screen editor sets its column.
-        if self.version != self.pending.version {
+        if new && self.version != self.pending.version {
             let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
         }
         if let Some(known) = &mut self.held {

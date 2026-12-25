@@ -133,6 +133,8 @@ CASES = [
     ("f", "", [":bo sp g\r", ":to vs h\r"]),
     ("f", "", [":vert sb f\r", ":e g\r"]),
     ("f", "", [":sp\r", "5Gdd", "\x17j", "G"]),
+    ("f", "so=5", [":sp\r", "G", "dd"]),
+    ("f", "so=5", ["Gzt"]),
     ("f", "", ["20G", ":sp\r", "ggOnew\x1b"]),
     ("f", "", [":vs\r", ":windo set nu\r"]),
     ("f", "", [":vs\r", ":set nowrap\r", "3zl", "\x17l"]),

@@ -27,6 +27,11 @@ impl Visual {
         }
         let before = self.look();
         self.feed(key, out);
+        if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
+        {
+            // Measured: the mode takes the place of the pattern.
+            self.unsay();
+        }
         self.settle_message(before);
     }
 
@@ -80,16 +85,24 @@ impl Visual {
         let height = self.height as isize;
         let moved = self.rows_since(before.top);
         let scrolled = moved != 0 && (3 - height..height).contains(&moved);
-        // Measured: what :r says goes when the lines below it move on the screen, but not
+        // Measured: what :r says of a file goes when the lines below it move on the screen, but not
         // when all of them do.
-        let read = self.cut == Cut::Middle && self.said && {
+        let named = self.message.starts_with(b"\"");
+        let read = self.cut == Cut::Middle && self.said && named && {
             let new = self.end().saturating_sub(before.end);
             let above = self.pos.row.saturating_sub(1);
             let room = (before.top + self.height).saturating_sub(above + 1);
             let moves = (1..room.saturating_sub(1)).contains(&new);
             self.top != before.top || moves && (1..before.end).contains(&above)
         };
-        if !self.said && (!same || scrolled) || self.typed && scrolled || read {
+        // What a filter says goes when lines below its output move, if they stay in sight.
+        let filtered = self.message.ends_with(b" filtered") && self.said && {
+            let below = self.editor.buffer.marked(b']').map_or(0, |mark| mark.0) + 1;
+            let shown = below <= self.end() && below < self.top + self.height;
+            self.end() != before.end && before.top <= self.pos.row && shown
+        };
+        let gone = read || filtered;
+        if !self.said && (!same || scrolled) || self.typed && scrolled || gone {
             self.message.clear();
         }
     }
@@ -311,11 +324,7 @@ impl Visual {
         self.number_window();
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
-        editor.typed = false;
-        editor.moved = false;
-        editor.jumped = false;
-        editor.went = None;
-        editor.loaded = false;
+        stay(&mut editor);
         editor.typist = Some(Box::new(own));
         let result = run(&mut editor);
         let own = editor.typist.take().map(Typist::into_any);
@@ -355,6 +364,12 @@ impl Visual {
         self.pos = Pos::new(there, col.unwrap_or_else(|| first(self.line(there))));
         self.goal = None;
     }
+}
+
+/// Take no place from the command before: the cursor stays unless the next one moves it.
+pub(crate) fn stay(editor: &mut Editor) {
+    (editor.typed, editor.moved, editor.jumped) = (false, false, false);
+    (editor.went, editor.loaded) = (None, false);
 }
 
 /// A special key in a recorded macro, and in a mapping (bu_lines::SPECIAL).

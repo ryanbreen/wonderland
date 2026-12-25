@@ -446,6 +446,8 @@ impl Editor {
             };
             self.filter(lo, hi, cmd, out)?;
             self.note(hi - lo + 1, "filtered");
+            // Measured: it does not say how many lines came or went.
+            self.quiet = true;
             return Ok(());
         }
         let warn = self.options.ex && !self.options.script && self.flag("warn");

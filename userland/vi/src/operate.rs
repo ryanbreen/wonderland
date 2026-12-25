@@ -184,7 +184,15 @@ impl Visual {
                 return Ok(());
             }
             b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
-            b'=' => return self.reindent(from.row, to.row),
+            b'=' => {
+                let text = first(self.line(from.row));
+                let col = match from.row == to.row {
+                    true => from.col.min(text),
+                    false => from.col,
+                };
+                self.set_place(Pos::new(from.row, col));
+                return self.reindent(from.row, to.row);
+            }
             b'q' | b'w' => return self.format(from.row, to.row, op == b'w'),
             b'u' | b'U' | b'~' | b'?' => {
                 let (a, b) = if lines {
@@ -253,6 +261,10 @@ impl Visual {
             } else {
                 rows
             };
+            if count > 1 {
+                // Measured: undoing it goes to the second of the lines.
+                self.editor.buffer.return_to(from.row + 1, from.col);
+            }
             self.editor
                 .buffer
                 .edit(from.row - 1, count, vec![indent.into()])?;
@@ -356,7 +368,7 @@ impl Visual {
                 .edit(from.row - 1, changed.len(), changed)?;
         } else {
             // Measured: an undo that changes nothing takes this back.
-            self.editor.buffer.touch(from.row);
+            self.editor.buffer.touch_lines(from.row, to.row);
         }
         Ok(())
     }
@@ -371,13 +383,17 @@ impl Visual {
             self.editor.shift(from.row, last, right)?;
         }
         self.pos = Pos::new(from.row, first(self.line(from.row)));
+        self.changed = Some(Pos::new(from.row, 0));
         let rows = last - from.row + 1;
+        self.report_shift(rows, if right { '>' } else { '<' }, times);
+        Ok(())
+    }
+
+    fn report_shift(&mut self, rows: usize, sign: char, times: usize) {
         if rows > self.editor.num("report") {
-            let sign = if right { '>' } else { '<' };
             let s = if times > 1 { "s" } else { "" };
             self.say(format!("{rows} lines {sign}ed {times} time{s}"));
         }
-        Ok(())
     }
 
     /// Join lines, with a space between the text of two unless `plain` is set.
@@ -400,6 +416,8 @@ impl Visual {
             .edit(from - 1, rows, vec![joined.into()])?;
         self.editor.buffer.span((from, first), (from, end));
         self.pos = Pos::new(from, col);
+        // Measured: the last change is that the lines after it went.
+        self.changed = Some(Pos::new(from + 1, 0));
         Ok(())
     }
 
@@ -634,6 +652,9 @@ impl Visual {
         self.editor.buffer.edit(row - 1, old, changed)?;
         let corner = Pos::new(row, columns.reach(self.line(row), left).0);
         self.span(corner, Pos::new(row + data.len() - 1, end));
+        if data.len() - old > self.editor.num("report") {
+            self.say(format!("{} more lines", data.len() - old));
+        }
         self.pos = if follow {
             Pos::new(row + data.len() - 1, end)
         } else {
@@ -753,7 +774,7 @@ impl Visual {
     }
 
     /// The block between two places. With `to_end` it goes to the ends of the lines.
-    fn block_between(&self, a: Pos, b: Pos, to_end: bool) -> Block {
+    pub(crate) fn block_between(&self, a: Pos, b: Pos, to_end: bool) -> Block {
         let columns = self.columns();
         let span = |p: Pos| {
             let line = self.line(p.row);
@@ -781,6 +802,11 @@ impl Visual {
             }
             _ => None,
         }
+    }
+
+    /// The bytes of a line that a block takes.
+    pub(crate) fn block_part(&self, row: usize, block: Block) -> std::ops::Range<usize> {
+        self.part(row, block).map_or(0..0, |p| p.start..p.end)
     }
 
     fn part(&self, row: usize, block: Block) -> Option<Part> {
@@ -944,6 +970,12 @@ impl Visual {
             b'>' => from,
             _ => corner(self),
         };
+        let count = block.bottom - block.top + 1;
+        match op {
+            b'<' | b'>' => self.report_shift(count, op.into(), n),
+            b'u' | b'U' | b'~' | b'?' => self.report(count, "changed"),
+            _ => (),
+        }
         if op == b'c' {
             self.begin_block(reached, Edge::Column(block.left), None)?;
         }
@@ -1038,7 +1070,7 @@ impl Visual {
             let block = self.block_between(anchor, self.pos, to_end);
             let block = (shape == Shape::Block).then_some(block);
             let places = (from.row..=end.row).map(|row| match block {
-                Some(block) => self.part(row, block).map_or(0..0, |p| p.start..p.end),
+                Some(block) => self.block_part(row, block),
                 None if shape == Shape::Lines => 0..self.line(row).len(),
                 None => {
                     let line = self.line(row).len();
@@ -1069,8 +1101,16 @@ impl Visual {
                     block.right = usize::MAX;
                 }
                 if matches!(op, b'I' | b'A') {
-                    self.set_place(from);
                     let columns = self.columns();
+                    // Measured: undoing it goes to where the text went in.
+                    self.set_place(match op {
+                        b'A' => {
+                            let line = self.line(block.top);
+                            let edge = columns.reach(line, block.right.saturating_add(1)).0;
+                            Pos::new(block.top, edge)
+                        }
+                        _ => from,
+                    });
                     let reached =
                         |&row: &usize| op == b'A' || columns.width(self.line(row)) >= block.left;
                     let rows: Vec<_> = (block.top..=block.bottom).filter(reached).collect();

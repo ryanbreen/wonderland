@@ -124,7 +124,11 @@ impl Visual {
             file: self.editor.number(),
             line: self.line_at(self.pos.row),
             col: self.pos.col,
-            top: self.line_at(self.top),
+            // Measured: the first line stays at the top when lines come above it.
+            top: match self.top {
+                1 => Line { id: None, row: 1 },
+                top => self.line_at(top),
+            },
             skip: self.skip,
             left: self.left,
             scrolled: self.scrolled,

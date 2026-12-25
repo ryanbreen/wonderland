@@ -10,6 +10,8 @@ pub(super) struct Change {
     pub dot: usize,
     /// Where a screen editor's cursor was before the change.
     pub place: Option<(usize, usize)>,
+    /// Undoing it goes there if it reaches that line, and not only to its first line.
+    pub exact: bool,
     pub edits: Vec<Edit>,
     pub version: u64,
     pub partial: bool,
@@ -454,7 +456,16 @@ impl Buffer {
         self.settle();
         let change = self.history.undo.pop().ok_or(OLDEST)?;
         let inverse = self.reverse(change);
-        let place = Self::first_changed(&inverse);
+        let reached = |row: usize| {
+            let first = inverse.edits.iter().map(|e| e.at + 1).min();
+            let last = inverse.edits.iter().map(|e| e.at + e.remove + 1).max();
+            first.is_some_and(|first| first <= row) && last.is_some_and(|last| row <= last)
+        };
+        let exact = |place: &(usize, usize)| inverse.exact && reached(place.0);
+        let place = match inverse.place.filter(exact) {
+            Some((row, col)) => (row, Some(col)),
+            None => Self::first_changed(&inverse),
+        };
         if inverse.saved != 0 {
             self.history.write = inverse.saved - 1;
         }

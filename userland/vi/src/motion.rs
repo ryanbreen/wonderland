@@ -816,7 +816,8 @@ impl Visual {
         }
         let start = match found {
             Some(at) => at,
-            None => self.search_with(&re, self.pos, back, false, 1)?,
+            // Measured: no message says that there is none.
+            None => (self.search_with(&re, self.pos, back, false, 1)).or(Err("No character"))?,
         };
         let (_, end, _) = self
             .match_in(&re, start.row, start.col, true)?

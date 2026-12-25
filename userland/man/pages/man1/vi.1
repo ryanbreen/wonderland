@@ -168,8 +168,9 @@ of numbers besides decimal ones: bin, octal, and hex. In a selection they change
 line's part of it, and g Ctrl-A and g Ctrl-X add or subtract the count once more on each line, which
 numbers a list.
 .TP
-.B ga, g8, Ctrl-G
-Show the number of the character at the cursor, its bytes, or the file's name and size.
+.B ga, g8, Ctrl-G, g Ctrl-G
+Show the number of the character at the cursor, its bytes, the file's name and size, or where the cursor
+is among the columns, lines, words, and bytes. In a selection, g Ctrl-G counts what is selected.
 .TP
 .B Ctrl-Z
 Stop vi and return to the shell. The shell's fg continues it.
@@ -531,7 +532,8 @@ noswapfile, or for a file that you cannot write. For this each vi keeps an empty
 .SH LIMITS
 .IP \(bu 2
 The script language is refused: autocmd, call, command, echo, execute, function, if, and let, except for
-let mapleader, and with it <expr> in a mapping, \e= in a replacement, and :put =. So are plug-ins and file types,
+let mapleader, and with it <expr> in a mapping, \e= in a replacement, :put =, the register =, and Ctrl-R =
+in text. So are plug-ins and file types,
 syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
 There are no folds and no mouse: the commands with z that fold are refused. So are :tabfind, the options winheight, winwidth,

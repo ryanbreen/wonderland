@@ -42,7 +42,7 @@ use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
 pub use buffers::Jump;
 pub use columns::Columns;
-pub use commands::{is_substitution, takes_text};
+pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use interrupt::{begin_work, end_work, interrupted};
 pub use maps::{
@@ -514,14 +514,9 @@ impl Editor {
             self.note = "--No lines in buffer--".to_owned();
         }
         if self.note.is_empty() && !quiet && changed > self.num("report") {
-            self.note = match (changed, after > before) {
-                (1, true) => "1 more line".to_owned(),
-                (1, false) => "1 line less".to_owned(),
-                (n, true) => format!("{n} more lines"),
-                (n, false) => format!("{n} fewer lines"),
-            };
+            self.tell_lines(before);
         }
-        if result.is_err() && self.ask && self.note.starts_with('"') {
+        if result.is_err() && self.ask {
             // The commands before the one that failed have something to say too.
             self.ahead = std::mem::take(&mut self.note);
         }
@@ -539,6 +534,41 @@ impl Editor {
         }
         if self.asking.is_some() {
             self.buffer.place_there(true);
+        }
+    }
+    /// Say how many lines came or went.
+    fn tell_lines(&mut self, before: usize) {
+        let after = self.buffer.len();
+        self.note = match (before.abs_diff(after), after > before) {
+            (1, true) => "1 more line".to_owned(),
+            (1, false) => "1 line less".to_owned(),
+            (n, true) => format!("{n} more lines"),
+            (n, false) => format!("{n} fewer lines"),
+        };
+    }
+    /// Put what a command of a line says after what the ones before it said. Measured: the
+    /// number of lines that came or went says less than what those did, unless they read a
+    /// file or moved lines, and what is said of a file takes the place of the line before it.
+    fn tell_after(&mut self, earlier: String, before: usize) {
+        let changed = before.abs_diff(self.buffer.len()) > self.num("report");
+        let (first, last) = match earlier.rsplit_once('\n') {
+            Some((first, last)) => (first, last),
+            None => ("", &earlier[..]),
+        };
+        let more = [" substitution", " yanked", " written"];
+        let less = more.iter().any(|said| last.contains(said));
+        let quiet = std::mem::take(&mut self.quiet);
+        if self.note.is_empty() && changed && !less && !quiet {
+            self.tell_lines(before);
+        }
+        let earlier = match self.note.starts_with('"') {
+            true => first,
+            false => &earlier[..],
+        };
+        if self.note.is_empty() {
+            self.note = earlier.into();
+        } else if !earlier.is_empty() {
+            self.note = format!("{earlier}\n{}", self.note);
         }
     }
     /// Say what a command did to some lines, unless they are few.

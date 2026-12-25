@@ -240,6 +240,27 @@ pub fn is_substitution(line: &[u8]) -> bool {
             .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')))
 }
 
+/// The command that :g or :v at the start of a line runs.
+pub fn global_command(line: &[u8]) -> Option<&[u8]> {
+    let name = bare(line);
+    let word = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    let known = |whole: &[u8]| word > 0 && whole.starts_with(&name[..word]);
+    if !known(b"global") && !known(b"vglobal") {
+        return None;
+    }
+    let rest = name[word..].trim_ascii_start();
+    let (delim, mut rest) = rest.strip_prefix(b"!").unwrap_or(rest).split_first()?;
+    while let Some((b, after)) = rest.split_first() {
+        rest = after;
+        match b {
+            b'\\' => rest = rest.get(1..)?,
+            b if b == delim => return Some(rest),
+            _ => (),
+        }
+    }
+    None
+}
+
 /// Whether a command goes to a line though it changes nothing: one with an address does,
 /// and a substitution that only counts.
 fn moves(line: &[u8]) -> bool {
@@ -785,12 +806,26 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut next = Some(line);
+        let mut chained = false;
         while let Some(part) = next.take() {
             self.asked_more = self.asked_more.saturating_sub(1);
             self.checkpoint()?;
             let before = (self.buffer.dot, self.buffer.revision(), self.went);
             let typed = std::mem::take(&mut self.typed);
+            let said = self.ask && !self.in_global;
+            let chain = said && (chained || part.contains(&b'|'));
+            let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
             let result = self.single(part, &mut next, input, out);
+            chained |= next.is_some();
+            if let Some(earlier) = earlier.filter(|_| chained) {
+                // Measured: only at the end is it said how many lines a join took away.
+                if !bare(part.trim_ascii_start()).starts_with(b"j") {
+                    self.tell_after(earlier, lines);
+                    self.quiet |= next.is_none();
+                } else if self.note.is_empty() {
+                    self.note = earlier;
+                }
+            }
             self.forced = None;
             if self.options.ex && !self.ask {
                 // Only a screen has more to do for the place.
@@ -912,13 +947,15 @@ impl Editor {
         }
         let exit_if_clean = ex && (s.starts_with(b"x") || s.starts_with(b"exi"));
         let (mut cmd, flag) = if ex {
-            let name = s;
-            ex_command(&mut s).inspect_err(|_| self.detail = name.trim_ascii_end().to_vec())?
+            ex_command(&mut s).inspect_err(|_| self.detail = start.trim_ascii_end().to_vec())?
         } else {
             (take(&mut s)?, None)
         };
         if cmd == b'#' && !ex {
             return Ok(());
+        }
+        if ex && range.is_some() && b"FIePRLSHKJV@T".contains(&cmd) {
+            return Err(more::NO_RANGE);
         }
         if ex {
             if let Some(i) = separator(self, cmd, s)? {

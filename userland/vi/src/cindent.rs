@@ -649,6 +649,16 @@ impl Reader {
             };
             if rest.starts_with(b"//") {
                 self.remark = Some(col);
+                // Measured: a semicolon at the end of the line ends a statement all the same,
+                // as after an address with // in it.
+                let ends = rest.trim_ascii_end().ends_with(b";");
+                if let Some(Frame::Block(block)) = self.frames.last_mut().filter(|_| ends) {
+                    if !block.is_new() {
+                        block.start.get_or_insert(origin);
+                        block.complete();
+                        self.before = b';';
+                    }
+                }
                 return;
             }
             if rest.starts_with(b"/*") {

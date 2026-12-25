@@ -1,7 +1,7 @@
 //! Insert and replace mode, as Vim's reference manual describes them (insert.txt).
 use crate::complete::{Completion, Prefix};
 use crate::digraph::{Pair, Taken};
-use crate::edit::{word, Result, Text, Visual, ESCAPE, NO_CHARACTER};
+use crate::edit::{word, Result, Text, Visual, ESCAPE, EXPRESSION, NO_CHARACTER};
 use crate::motion::{blank, next, prev, Keys, Pos};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
@@ -545,6 +545,10 @@ impl Visual {
             // Ctrl-O and Ctrl-P before the name put the text in as it is.
             if matches!(name, 15 | 16 | 18) && !plain {
                 self.insertion.register = Some(name != 18);
+                return Ok(());
+            }
+            if name == EXPRESSION {
+                self.asking = Some(EXPRESSION);
                 return Ok(());
             }
             let Ok((lines, shape)) = self.contents(name) else {

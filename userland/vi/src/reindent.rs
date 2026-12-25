@@ -123,7 +123,7 @@ impl Visual {
             lines.push(Text::from(new));
         }
         if same {
-            self.editor.buffer.touch(from);
+            self.editor.buffer.touch_lines(from, to);
         } else {
             self.editor.buffer.edit(from - 1, lines.len(), lines)?;
         }

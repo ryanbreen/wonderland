@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 mod cindent;
 mod complete;
+mod count;
 mod digraph;
 mod display;
 mod edit;

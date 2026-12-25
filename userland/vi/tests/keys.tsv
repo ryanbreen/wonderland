@@ -196,6 +196,18 @@
 =	text 183	if a\n    one two\n        three\nb\n\tt\n
 =	text 184	a\n
 =	text 185	a\nb\nc\nd\ne\nf\ng\nh\ni\n
+=	text 186	soap\nmilk\neggs\nbread\n
+=	text 187	soap\nmilk\nbutter and more\nbread\n
+=	text 188	200 g lentils\n1 onion\n2 carrots\nsalt and pepper\n
+=	text 189	f {\n    one two;\n    three;\n    four;\n}\n
+=	text 190	  soap\nmilk\n  eggs\nbread\n
+=	text 191	  soap a\nmilk\n  eggs a\nbread\n
+=	text 192	one \ntwo \nthree \nfour \n
+=	text 193	one\ntwo\nthree\nfour\nfive\n
+=	text 194	one\ntwo\nthree\nfour\n
+=	text 195	a {\nb http://x:1;\nc d;\ne;\n}\n
+=	text 196	one 1\nx\ntwo 2\n
+=	text 197	soap\nmilk\nbread\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1251,6 +1263,22 @@ text 185	1	1		5G8G7G2dd1G\x0f\x0fx	a\nb\nc\nd\n\nf\ni\n	5	1	e
 text 185	1	1		5Gx9Gx8Gdd1Gg;g;x	a\nb\nc\nd\n\nf\ng\n\n	5	1	h\n
 text 185	1	1		5Gdd9Gu1Gg;x	a\nb\nc\nd\n\nf\ng\nh\ni\n	5	1	e
 text 185	1	1		5Gx9Gxuu1Gg;x	a\nb\nc\nd\n\nf\ng\nh\ni\n	5	1	e
+text 186	1	1		A x\ejxuU	soap x\nmilk\neggs\nbread\n	2	4	k
+text 186	1	1		xjxjxuukUU	oap\nmilk\neggs\nbread\n	3	1	e
+text 187	1	1		2G$\x16jA;\e	soap\nmilk;\nbutter and more;\nbread\n	2	4	
+text 187	1	1		3G$\x16kA;\euix\e	soap\nmilxk\nbutter and more\nbread\n	2	4	
+text 188	1	1		2G3lgqipux	200 g lentils\n1 oion\n2 carrots\nsalt and pepper\n	2	4	n
+text 189	1	1		3G5lci{x\eux	f {\n    one two;\n   three;\n    four;\n}\n	3	1	 
+text 190	1	1		3G2l:%norm Ax\rux	  soa\nmilk\n  eggs\nbread\n	1	5	p
+text 191	1	1		4G:g/a$/s//b/\rux	 soap a\nmilk\n  eggs a\nbread\n	1	1	 
+text 190	1	1		3G3l:sort\rux	  soap\nmilk\n  egg\nbread\n	3	5	s
+text 190	1	1		4G:2,3j\rux	  soap\nilk\n  eggs\nbread\n	2	1	m
+text 192	1	1		yyG:%s/ $//\rg;x	ne\ntwo\nthree\nfour\n	1	1	o
+text 193	1	1		2G3JGg;x	one\ntwo three four\nive\n	3	1	f
+text 194	1	1		3Glvk:s/zz/x/\rx	one\nto\nthree\nfour\n	2	2	w
+text 195	1	1	cin	gg=G	a {\n\tb http://x:1;\n\tc d;\n\te;\n}\n	1	1	
+text 196	1	1		$j\x01jx	one 1\nx\ntwo \n	3	4	2
+text 197	1	1		cgnoat\e/zz\rcgn	soap\nat\nmilk\nbread\n	2	2	
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

@@ -444,7 +444,7 @@ fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> 
 
 const NOT_FOUND: &str = "Cannot find the file in path";
 const NO_MORE: &str = "No more such files in path";
-const NO_RANGE: &str = "No range allowed";
+pub(crate) const NO_RANGE: &str = "No range allowed";
 const ONE_WINDOW: &str = "Only the current window can be closed by its number";
 
 impl More {

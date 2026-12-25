@@ -604,7 +604,7 @@ impl Visual {
 
     /// Where the cursor is in its line: at the end of a tab, and at the start of any other
     /// character.
-    fn cursor_column(&self, rows: &Rows, here: Pos) -> usize {
+    pub(crate) fn cursor_column(&self, rows: &Rows, here: Pos) -> usize {
         let line = self.line(here.row);
         match self.inserting {
             true => rows.place(line, here.col).start,
@@ -743,6 +743,9 @@ impl Visual {
             pending.clear();
         } else if rows < 2 {
             return None;
+        }
+        if self.anchor.is_some() && !self.message.is_empty() {
+            pending.clear();
         }
         let mode = self.mode();
         let msg = match (&question, self.message.is_empty()) {

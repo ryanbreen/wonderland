@@ -750,6 +750,11 @@ impl Visual {
         }
         let below = self.between(here.row + 1, end + 1).min(around);
         if self.between(self.top, here.row + 1) + below <= height {
+            // Measured: such a window stays full at the end of the text too.
+            let least = wanted.min(height.saturating_sub(below + self.tall(here.row)));
+            if middle && self.top > 1 && self.between(self.top, here.row) < least {
+                self.top = self.under(here.row, least);
+            }
             return;
         }
         let (low, high, fits) = match middle {
@@ -795,7 +800,12 @@ impl Visual {
             _ => count.min(self.end()),
         };
         match key {
-            10 | 13 | b't' => self.top = row,
+            10 | 13 | b't' => {
+                self.top = match self.upward(row) {
+                    (low, true) => low,
+                    _ => row,
+                }
+            }
             // The rows after the last line count as lines too.
             b'.' | b'z' => self.top = self.centered(row, false, usize::MAX, false),
             b'-' | b'b' => self.top = self.under(self.downward(row).0 + 1, height),
