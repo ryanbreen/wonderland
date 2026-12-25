@@ -74,7 +74,8 @@ Skip a screen, or N screens, and show the one after.
 Go back a screen, or N screens.
 .TP
 .BI / PATTERN
-Find the next line that matches, or the Nth, and show a screen from two lines before it. PATTERN is a basic
+Find the next line that matches, or the Nth, and show a screen from two lines before it, or from fewer when
+the screen has no room for both. PATTERN is a basic
 regular expression, as in
 .BR grep (1).
 Without one, the last one counts again.
@@ -115,7 +116,12 @@ Show these commands.
 .B q, Q, :q, ^C
 Quit.
 .SH LIMITS
-From a pipe there is no way back, so b, ', v, ^L, and :p only ring the bell there.
+From a pipe there is no way back, so b, ', v, and ^L only ring the bell there, and so does :p when no file comes
+before it. After :n or :p, a pipe goes on where it was left.
+.PP
+When LESSSECURE is in the environment and not empty, ! and v only ring the bell, as in
+.BR less (1).
+The original does not look at it.
 .PP
 When standard error is not the terminal, more leaves the settings of the terminal alone, and every command needs
 Return.
@@ -124,6 +130,12 @@ These differ from the original on purpose.
 .IP \(bu 2
 A search without a match says so and stays where it is. The original goes on by a screen, or ends when that was
 the last one.
+.IP \(bu 2
+After a screen of a pipe that has nothing more yet, more shows its prompt and takes commands. It ends by itself if
+the pipe then ends. The original waits without a prompt.
+.IP \(bu 2
+On a screen of three lines or fewer, or with long lines, the original can stop a search before the line that
+matches, and n then finds that line again.
 .IP \(bu 2
 Standard input is shown when there is no FILE, or for -. The original has no -, shows an input that is not a
 terminal besides the files, and then puts the name before a single file too.

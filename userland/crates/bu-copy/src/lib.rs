@@ -325,6 +325,8 @@ pub struct Engine {
     links: HashMap<Id, (PathBuf, Id)>,
     /// The backups that this command has made.
     backups: HashSet<Entry>,
+    /// The symbolic links that it has made, for `keep_directory_symlink`.
+    made_links: HashSet<Id>,
     /// The files that cp was given, each with the directory that has its name.
     sources: HashSet<(Id, Entry)>,
     /// The directories that cp was given, and where they went.
@@ -365,6 +367,7 @@ impl Engine {
             options,
             destinations: HashSet::new(),
             backups: HashSet::new(),
+            made_links: HashSet::new(),
             links: HashMap::new(),
             sources: HashSet::new(),
             trees: HashMap::new(),
@@ -412,22 +415,16 @@ impl Engine {
     }
 
     /// Hold the directory at `path`, so that names in it can be used whatever
-    /// happens to its own. One that its user cannot open is used by its path.
-    fn enter(&self, path: &Path, how: Enter, expected: Id) -> io::Result<Option<Rc<Held>>> {
+    /// happens to its own.
+    fn enter(&self, path: &Path, how: Enter, expected: Id) -> io::Result<Rc<Held>> {
         let place = self.at(path);
         let dir = match how {
             Enter::Old { follow: true } => place.pin_directory(),
             Enter::Old { follow: false } => place.pin_directory_nofollow(),
             Enter::New => place.open_directory(),
-        };
-        match dir {
-            Ok(dir) => {
-                bu_walk::verify_directory(&dir, expected)?;
-                Ok(Some(Rc::new(dir.into())))
-            }
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(None),
-            Err(e) => Err(e),
-        }
+        }?;
+        bu_walk::verify_directory(&dir, expected)?;
+        Ok(Rc::new(dir.into()))
     }
 
     /// The name that messages show for a path that can be in the stage.
@@ -508,13 +505,14 @@ impl Engine {
         // apply source timestamps last. A parent that is there already is no
         // copy, so it stays as it is, which runs of Debian 13's cp do too.
         let mut restore = Vec::new();
+        let open = tree::most_open();
         let result = (|| {
             for (from, to, meta) in dirs.iter().rev() {
                 self.leave_dots(to);
                 if let Ok(there) = fs::metadata(to) {
                     if there.is_dir() {
                         let dir = self.enter(to, Enter::Old { follow: true }, id(&there));
-                        self.dir = dir.map_err(|e| self.unreached(to, e))?;
+                        self.dir = Some(dir.map_err(|e| self.unreached(to, e))?);
                         continue;
                     }
                 }
@@ -523,8 +521,10 @@ impl Engine {
                 if let Some(report) = self.options.report {
                     report(from, to, None, Action::Parent)
                 }
-                self.dir = Some(made.dir.clone());
-                restore.push((from, to, meta, made));
+                // The others are found again by name, and checked.
+                let kept = Some(made.dir.clone()).filter(|_| restore.len() < open);
+                self.dir = Some(made.dir);
+                restore.push((from, to, meta, made.mode, made.id, kept));
             }
             self.leave_dots(dst);
             self.operand(src, dst, &mut confirm, false)
@@ -532,8 +532,8 @@ impl Engine {
         self.dir = None;
         // Finish them all, because each can be closed to others until then.
         let mut failure = None;
-        for (from, to, meta, made) in restore.into_iter().rev() {
-            if let Err(e) = self.leave(from, to, meta, Some(made.mode), made.id, Some(made.dir)) {
+        for (from, to, meta, mode, id, dir) in restore.into_iter().rev() {
+            if let Err(e) = self.leave(from, to, meta, Some(mode), id, dir) {
                 failure.get_or_insert(e);
             }
         }
@@ -757,14 +757,15 @@ impl Engine {
         if old.is_none() {
             validate_link()?
         }
-        // One name is one file, unless links lead to it again.
-        let shared = m.nlink() > 1 || opts.follow != Follow::Physical;
+        // A file with one name comes once, unless links lead to it again. The
+        // last name of one whose other names have moved can still have a copy.
+        let again = m.nlink() > 1 || opts.follow != Follow::Physical;
         // What is there keeps its contents, so it stays the file that it is.
         let kept = opts.operation == Operation::AttributesOnly
             && !opts.remove_destination
             && old.is_some()
             && opts.opens(m);
-        let mut first = if opts.preserve.links && shared && !kept {
+        let mut first = if opts.preserve.links && !kept {
             match self.links.get(&id(m)) {
                 Some((p, expected)) if lookup(p)?.as_ref().map(id) == Some(*expected) => {
                     Some(p.clone())
@@ -956,7 +957,18 @@ impl Engine {
         if let Some(path) = &backup {
             self.backups.insert(entry(path)?);
         }
-        let links = self.options.preserve.links && shared && !m.is_dir() && first.is_none();
+        let linked = m.is_symlink()
+            || matches!(
+                self.options.operation,
+                Operation::HardLink | Operation::SymbolicLink
+            );
+        if self.options.keep_directory_symlink && linked {
+            let made = fs::symlink_metadata(dst)?;
+            if made.is_symlink() {
+                self.made_links.insert(id(&made));
+            }
+        }
+        let links = self.options.preserve.links && again && !m.is_dir() && first.is_none();
         if operand.is_none() && !links && self.options.report.is_none() {
             return Ok(Outcome::Done { backup });
         }
@@ -1191,10 +1203,10 @@ impl Engine {
             match &self.options.strip {
                 None => (to, made),
                 Some(program) => {
+                    let old = to.metadata()?;
                     drop(to);
                     self.strip(program, dst)?;
-                    // The program can have put another file in its place.
-                    let to = Target::stripped(self.at(dst), dst);
+                    let to = Target::stripped(self.at(dst), dst, &old);
                     (to.map_err(|e| self.unreached(dst, e))?, made)
                 }
             }

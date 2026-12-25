@@ -80,9 +80,16 @@ impl<'a> Target<'a> {
         Ok(Self::new(path, hold(place, path, true, false)?))
     }
 
-    /// A file under the name of one that this command made.
-    pub fn stripped(place: Place, path: &'a Path) -> io::Result<Self> {
-        Ok(Self::new(path, hold(place, path, false, false)?))
+    /// The result of a program that worked on the name of the file with `old`,
+    /// which this command had made. The program can have put another file there,
+    /// and so can somebody else, but not one that is this user's alone.
+    pub fn stripped(place: Place, path: &'a Path, old: &Metadata) -> io::Result<Self> {
+        let held = hold(place, path, false, false)?;
+        let now = held.metadata()?;
+        match now.is_file() && now.uid() == old.uid() && now.nlink() == 1 {
+            true => Ok(Self::new(path, held)),
+            false => Err(replaced()),
+        }
     }
 
     /// A directory that was just made.

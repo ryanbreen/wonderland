@@ -7,6 +7,7 @@ use super::{
     names,
     options::Options,
     plain::{Sequence, Sequences},
+    secure::Feature,
 };
 use bu_bytes::{ByteSlice, Unit};
 use bu_regex::Regex;
@@ -17,6 +18,7 @@ use bu_sys::{
     terminal::{Termios, TCSANOW},
 };
 use std::{
+    collections::VecDeque,
     ffi::OsStr,
     fs::File,
     io::{self, Read, Seek, Write},
@@ -76,6 +78,8 @@ struct Keys {
     /// The settings of the terminal while more waits for a key.
     modes: Termios,
     decoder: Decoder,
+    /// What someone typed while the text was on its way.
+    typed: VecDeque<Key>,
     /// Someone did not wait for the text.
     left: Option<Left>,
 }
@@ -93,6 +97,7 @@ impl Keys {
             tty: Terminal::open_input(InputMode::Prompt)?,
             modes,
             decoder: Decoder::default(),
+            typed: VecDeque::new(),
             left: None,
         };
         keys.set_modes()?;
@@ -109,15 +114,27 @@ impl Keys {
         self.set_modes()
     }
     fn read(&mut self, timeout: Duration) -> io::Result<Input> {
-        self.decoder.read(&mut self.tty, timeout)
+        match self.typed.pop_front() {
+            Some(key) => Ok(Input::Key(key)),
+            None => self.decoder.read(&mut self.tty, timeout),
+        }
     }
+    /// Look at the keys while the text is on its way. A q alone does not wait for it,
+    /// and the others are for later.
     fn hurry(&mut self) -> io::Result<()> {
-        self.left = match self.read(Duration::ZERO)? {
-            Input::Key(Key::Byte(b'q' | b'Q')) | Input::Eof => Some(Left::Quit),
-            Input::Signal(signal) => Some(Left::Signal(signal)),
-            Input::Suspend => return self.suspend(),
-            _ => None,
-        };
+        while self.left.is_none() {
+            match self.decoder.read(&mut self.tty, Duration::ZERO)? {
+                Input::Key(Key::Byte(b'q' | b'Q')) if self.typed.is_empty() => {
+                    self.left = Some(Left::Quit)
+                }
+                Input::Key(key) => self.typed.push_back(key),
+                Input::Eof => self.left = Some(Left::Quit),
+                Input::Signal(signal) => self.left = Some(Left::Signal(signal)),
+                Input::Suspend => self.suspend()?,
+                Input::Resize => (),
+                Input::Timeout => break,
+            }
+        }
         Ok(())
     }
 }
@@ -126,6 +143,8 @@ impl Keys {
 const STEP: usize = 1000;
 /// How far to look for the end of a sequence of the terminal.
 const SEQUENCE: usize = 4096;
+/// How long to wait for a pipe before looking at the keys, and the other way around.
+const WAIT: Duration = Duration::from_millis(50);
 
 struct Text {
     file: File,
@@ -170,20 +189,14 @@ impl Text {
 
     /// Read more, unless the text ends or someone has enough of waiting for it.
     fn fill(&mut self, keys: &mut Keys) -> io::Result<()> {
-        self.buffer.drain(..self.at);
-        self.at = 0;
         while self.size.is_none() {
             keys.hurry()?;
             if keys.left.is_some() {
                 self.end = true;
                 return Ok(());
             }
-            let wait = Duration::from_millis(50);
-            match bu_sys::screen::poll_input(Some(self.file.as_fd()), wait) {
-                Ok(true) => break,
-                Ok(false) => (),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
-                Err(e) => return Err(e),
+            if self.ready(WAIT)? {
+                break;
             }
         }
         if let Some(signal) = keys.tty.take_signal() {
@@ -191,6 +204,18 @@ impl Text {
             self.end = true;
             return Ok(());
         }
+        self.load()
+    }
+    /// Whether a pipe has something, or has ended.
+    fn ready(&self, wait: Duration) -> io::Result<bool> {
+        match screen::poll_input(Some(self.file.as_fd()), wait) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => Ok(false),
+            ready => ready,
+        }
+    }
+    fn load(&mut self) -> io::Result<()> {
+        self.buffer.drain(..self.at);
+        self.at = 0;
         let old = self.buffer.len();
         self.buffer.resize(old + (64 << 10), 0);
         let count = loop {
@@ -217,8 +242,17 @@ impl Text {
         Ok(&tail[..count.min(tail.len())])
     }
 
-    fn is_over(&mut self, keys: &mut Keys) -> io::Result<bool> {
-        Ok(self.tail(keys, 1)?.is_empty())
+    /// Whether nobody knows if a pipe goes on.
+    fn is_open(&self) -> bool {
+        self.size.is_none() && self.at == self.buffer.len() && !self.end
+    }
+    /// Whether nothing follows. A pipe that has nothing now is not over yet.
+    fn is_over(&mut self, wait: Duration) -> io::Result<bool> {
+        let unread = self.at < self.buffer.len();
+        if !unread && !self.end && (self.size.is_some() || self.ready(wait)?) {
+            self.load()?
+        }
+        Ok(self.at == self.buffer.len() && self.end)
     }
 
     fn take(&mut self, count: usize) {
@@ -374,6 +408,8 @@ struct More<'a> {
     message: Option<&'static str>,
     pattern: Option<Regex>,
     command: Vec<u8>,
+    /// Standard input after a command left it. What was read of it comes only once.
+    input: Option<Text>,
     /// For `.`: a command, with whether a colon was before it, and its number.
     last: Option<(Key, bool, Option<usize>)>,
 }
@@ -393,6 +429,7 @@ pub(crate) fn run(opt: &Options) -> io::Result<u8> {
         message: None,
         pattern: None,
         command: Vec::new(),
+        input: None,
         last: None,
     };
     let mut first = true;
@@ -402,7 +439,12 @@ pub(crate) fn run(opt: &Options) -> io::Result<u8> {
             break None;
         };
         match more.pages(index, &mut text, std::mem::take(&mut first))? {
-            Left::File(index, back) => next = (index, back),
+            Left::File(other, back) => {
+                if opt.files[index] == "-" {
+                    more.input = Some(text)
+                }
+                next = (other, back)
+            }
             Left::Quit | Left::Signal(SIGINT) => break None,
             Left::Signal(signal) => break Some(signal),
         }
@@ -423,6 +465,9 @@ impl More<'_> {
     /// The first file from this one on that opens. Say what is wrong with the others.
     fn open(&mut self, mut index: usize, mut back: bool) -> io::Result<Option<(usize, Text)>> {
         while let Some(name) = self.opt.files.get(index) {
+            if let Some(text) = self.input.take_if(|_| name == "-") {
+                return Ok(Some((index, text)));
+            }
             let file = if name == "-" {
                 io::stdin().as_fd().try_clone_to_owned().map(File::from)
             } else {
@@ -475,7 +520,7 @@ impl More<'_> {
             step = Step::Show(self.page());
             if let Some(pattern) = opt.pattern.as_ref().filter(|pattern| !pattern.is_empty()) {
                 self.pattern = compile(pattern).ok();
-                match self.find(text, 1)? {
+                match self.find(text, 1, fresh)? {
                     Step::Prompt => {
                         self.message = None;
                         say("Pattern not found\n")?;
@@ -489,7 +534,7 @@ impl More<'_> {
                 Step::Show(rows) => {
                     drawn = text.here;
                     self.show(index, text, &mut fresh, rows)?;
-                    let over = self.keys.left.is_none() && text.is_over(&mut self.keys)?;
+                    let over = self.keys.left.is_none() && text.is_over(WAIT)?;
                     if let Some(left) = self.keys.left.take() {
                         return Ok(left);
                     }
@@ -507,6 +552,17 @@ impl More<'_> {
                 Step::Leave(left) => return Ok(left),
             }
             step = self.command(index, text, &mut fresh, drawn, &mut origin)?;
+        }
+    }
+
+    /// How many of these rows a screen has room for, which first shows the name of a
+    /// file that is `fresh`.
+    fn room(&self, fresh: bool, rows: usize) -> usize {
+        let page = self.page();
+        if fresh && self.opt.files.len() > 1 && rows + 3 > page {
+            page.saturating_sub(3).max(1)
+        } else {
+            rows
         }
     }
 
@@ -598,6 +654,7 @@ impl More<'_> {
         let page = self.page();
         let width = self.keys.tty.size().1.max(2);
         self.wipe()?;
+        let room = self.room(*fresh, rows);
         let mut out = bu_sys::stdout();
         let whole = rows >= page && self.ansi;
         if whole && opt.clear {
@@ -619,9 +676,7 @@ impl More<'_> {
             line(b"::::::::::::::", 14)?;
             line(&name, bu_screen::columns(&name))?;
             line(b"::::::::::::::", 14)?;
-            if rows + 3 > page {
-                rows = page.saturating_sub(3).max(1)
-            }
+            rows = room;
         }
         let mut pause = false;
         while rows > 0 && !pause {
@@ -638,6 +693,20 @@ impl More<'_> {
         out.flush()
     }
 
+    /// Wait for a key, or for the end of a pipe that has nothing more for now.
+    fn wait(&mut self, text: &mut Text) -> io::Result<Option<Input>> {
+        while text.is_open() {
+            match self.keys.read(WAIT)? {
+                Input::Timeout => (),
+                input => return Ok(Some(input)),
+            }
+            if text.is_over(Duration::ZERO)? {
+                return Ok(None);
+            }
+        }
+        self.keys.read(Duration::MAX).map(Some)
+    }
+
     /// Wait for a command, and do what it says.
     fn command(
         &mut self,
@@ -650,7 +719,14 @@ impl More<'_> {
         let mut number: Option<usize> = None;
         let mut colon = false;
         let mut key = loop {
-            match self.keys.read(Duration::MAX)? {
+            let Some(input) = self.wait(text)? else {
+                let last = index + 1 == self.opt.files.len();
+                return Ok(match !last || self.opt.quit {
+                    true => Step::Leave(Left::File(index + 1, false)),
+                    false => Step::Prompt,
+                });
+            };
+            match input {
                 Input::Key(Key::Byte(b @ b'0'..=b'9')) if !colon => {
                     let digit = usize::from(b - b'0');
                     let n = number.unwrap_or(0).saturating_mul(10).saturating_add(digit);
@@ -706,6 +782,8 @@ impl More<'_> {
                     Ok(Step::Stay)
                 }
                 Key::Byte(b'n') => self.other(index, one, false),
+                // The text of a pipe does not come again.
+                Key::Byte(b'p') if index == 0 && !file => self.refuse(),
                 Key::Byte(b'p') => self.other(index, one, true),
                 Key::Byte(b'!') => self.ask(index, file),
                 Key::Byte(b'q' | b'Q') => Ok(Step::Leave(Left::Quit)),
@@ -760,7 +838,9 @@ impl More<'_> {
                 text.go(drawn)?;
                 Step::Show(page)
             }
-            Key::Byte(b'v') if file => self.edit(index, text.here.line, page)?,
+            Key::Byte(b'v') if file && !self.opt.closed.has(Feature::Edit) => {
+                self.edit(index, text.here.line, page)?
+            }
             Key::Byte(b'b' | 2 | b'\'' | 12 | b'v') | Key::Up | Key::PageUp => self.refuse()?,
             Key::Byte(b'=') => {
                 self.wipe()?;
@@ -780,12 +860,12 @@ impl More<'_> {
                         }
                     }
                 }
-                self.search(text, one, origin)?
+                self.search(text, one, *fresh, origin)?
             }
             Key::Byte(b'n') => {
                 self.wipe()?;
                 self.write(b"/")?;
-                self.search(text, one, origin)?
+                self.search(text, one, *fresh, origin)?
             }
             Key::Byte(b'!') => self.ask(index, file)?,
             Key::Byte(b'h' | b'?') => {
@@ -820,18 +900,47 @@ impl More<'_> {
         Ok(Step::Leave(Left::File(to, back)))
     }
 
-    fn search(&mut self, text: &mut Text, count: usize, origin: &mut Place) -> io::Result<Step> {
+    fn search(
+        &mut self,
+        text: &mut Text,
+        count: usize,
+        fresh: bool,
+        origin: &mut Place,
+    ) -> io::Result<Step> {
         if self.pattern.is_none() {
             self.message = Some("No previous regular expression");
             return Ok(Step::Prompt);
         }
         *origin = text.here;
-        self.find(text, count)
+        self.find(text, count, fresh)
     }
 
-    /// Go to the line of a match, with two lines before it. Without a match the text
-    /// stays where it is.
-    fn find(&mut self, text: &mut Text, count: usize) -> io::Result<Step> {
+    /// The first of these places from which a screen of `rows` gets to the last one.
+    fn reach(&mut self, text: &mut Text, places: [Place; 3], rows: usize) -> io::Result<Place> {
+        let width = self.keys.tty.size().1.max(2);
+        let last = places[2];
+        for place in places {
+            text.go(place)?;
+            let mut left = rows;
+            while left > 0 && text.here.byte < last.byte {
+                let Some(row) = text.row(width, self.opt, &mut self.keys)? else {
+                    break;
+                };
+                left -= usize::from(row.whole || !self.opt.logical);
+                if row.whole && text.pause {
+                    left = 0
+                }
+            }
+            if left > 0 {
+                return Ok(place);
+            }
+        }
+        Ok(last)
+    }
+
+    /// Go to the line of a match, with two lines before it if there is room. Without a
+    /// match the text stays where it is.
+    fn find(&mut self, text: &mut Text, count: usize, fresh: bool) -> io::Result<Step> {
         let start = text.here;
         let mut before = [start; 3];
         let mut lines = 0usize;
@@ -855,8 +964,10 @@ impl More<'_> {
                 self.written = 0;
             }
             if text.size.is_some() {
-                text.go(before[0])?;
-                return Ok(Step::Show((self.page() - 1).max(1)));
+                let rows = (self.page() - 1).max(1);
+                let from = self.reach(text, before, self.room(fresh, rows))?;
+                text.go(from)?;
+                return Ok(Step::Show(rows));
             }
             // The lines of a pipe come only once, but this one is still at hand.
             let rest = text.buffer.split_off(text.at);
@@ -914,6 +1025,9 @@ impl More<'_> {
 
     /// Ask for a command of the shell, and run it.
     fn ask(&mut self, index: usize, file: bool) -> io::Result<Step> {
+        if self.opt.closed.has(Feature::Shell) {
+            return self.refuse();
+        }
         let Some(typed) = self.typed(b'!')? else {
             return Ok(Step::Prompt);
         };

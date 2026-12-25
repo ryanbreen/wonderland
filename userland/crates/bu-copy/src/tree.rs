@@ -101,12 +101,48 @@ struct Frame {
     restore: Option<u32>,
     id: Id,
     dir: Option<Rc<Held>>,
+    /// Something else has its name, so nothing more goes into it.
+    lost: bool,
 }
-/// How many of the innermost ones stay open. The others are opened again for
-/// what comes after the directories in them.
-const OPEN: usize = 64;
+/// How many directories of the copy stay open, the innermost ones of a tree. The
+/// others are opened again for what comes after the directories in them. A low
+/// limit of descriptors (ulimit -n) has to be enough for the files too.
+pub(super) fn most_open() -> usize {
+    use bu_sys::shell::{limit, Limit};
+    let most = limit(Limit::Files).ok().and_then(|[soft, _]| soft);
+    most.map_or(64, |most| (most / 4).clamp(1, 64) as usize)
+}
 
 impl Engine {
+    /// Turn to the directory of `frame`, where `out` goes next.
+    fn resume(&mut self, frame: &mut Frame, out: &Path) -> io::Result<()> {
+        if frame.lost {
+            // That was said for the first name in it.
+            return Err(said(io::ErrorKind::NotFound, String::new()));
+        }
+        if frame.dir.is_none() {
+            // The way there is as long as the path, so look at what it is.
+            self.dir = None;
+            let how = match frame.restore {
+                Some(_) => Enter::New,
+                None => Enter::Old { follow: true },
+            };
+            match self.enter(parent(out), how, frame.id) {
+                Ok(dir) => frame.dir = Some(dir),
+                // Without a handle nothing in it can be reached safely.
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                    return Err(cannot("stat", out)(e))
+                }
+                Err(e) => {
+                    frame.lost = true;
+                    return Err(self.unreached(parent(out), e));
+                }
+            }
+        }
+        self.dir = frame.dir.clone();
+        Ok(())
+    }
+
     pub(super) fn tree(
         &mut self,
         src: &Path,
@@ -118,6 +154,7 @@ impl Engine {
         let mut no_prompt = |_: &Path| unreachable!();
         let confirm = confirm.unwrap_or(&mut no_prompt);
         let mut stack: Vec<Frame> = Vec::new();
+        let open = most_open();
         let above = self.dir.clone();
         // What this copy has created. It can lie inside the source.
         let mut created = HashSet::new();
@@ -143,6 +180,9 @@ impl Engine {
                 let directory = fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
                 cannot(if directory { "access" } else { "stat" }, path)(e)
             })?;
+            if let Some(frame) = stack.last_mut().filter(|_| event != Event::Leave) {
+                self.resume(frame, &out)?;
+            }
             match event {
                 Event::Enter => {
                     let m = traversal.seen();
@@ -169,8 +209,8 @@ impl Engine {
                             let refused = io::ErrorKind::AlreadyExists.into();
                             self.cannot_create(path, &out, &m, refused)
                         })?;
-                        let own = path == src && self.destinations.contains(&entry(&out)?);
-                        if there.is_dir() && own {
+                        let own = |old| self.made_links.contains(&id(old));
+                        if there.is_dir() && existing.as_ref().is_some_and(own) {
                             let (from, to) =
                                 (bu_quote::diagnostic(path), bu_quote::diagnostic(&out));
                             let text =
@@ -211,8 +251,11 @@ impl Engine {
                             let id = id(&existing);
                             self.narrow(path, &out, &m, id)?;
                             let follow = follow || path == src;
-                            let dir = self.enter(&out, Enter::Old { follow }, id);
-                            let dir = dir.map_err(|e| self.unreached(&out, e))?;
+                            let dir = match self.enter(&out, Enter::Old { follow }, id) {
+                                // The names that go into it will say so.
+                                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => None,
+                                dir => Some(dir.map_err(|e| self.unreached(&out, e))?),
+                            };
                             (None, id, dir)
                         }
                         Some(_) => return Err(directory_conflict(path, &out, true)),
@@ -230,8 +273,7 @@ impl Engine {
                             (Some(made.mode), made.id, Some(made.dir))
                         }
                     };
-                    self.dir = dir.clone();
-                    if let Some(far) = stack.len().checked_sub(OPEN) {
+                    if let Some(far) = stack.len().checked_sub(open) {
                         stack[far].dir = None;
                     }
                     stack.push(Frame {
@@ -239,6 +281,7 @@ impl Engine {
                         restore,
                         id,
                         dir,
+                        lost: false,
                     });
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
                         report(path, &out, None, Action::Copy);
@@ -246,22 +289,9 @@ impl Engine {
                 }
                 Event::Leave => {
                     let left = stack.pop().expect("unpaired walk event");
-                    self.dir = match stack.last_mut() {
-                        None => above.clone(),
-                        Some(outer) => {
-                            if outer.dir.is_none() {
-                                // The way there is as long as the path, so look at what it is.
-                                self.dir = None;
-                                let how = match outer.restore {
-                                    Some(_) => Enter::New,
-                                    None => Enter::Old { follow: true },
-                                };
-                                let dir = self.enter(parent(&out), how, outer.id);
-                                outer.dir = dir.map_err(|e| self.unreached(parent(&out), e))?;
-                            }
-                            outer.dir.clone()
-                        }
-                    };
+                    if left.lost {
+                        return Ok(());
+                    }
                     let dir = left.dir.filter(|_| left.restore.is_some());
                     self.leave(path, &out, &left.source, left.restore, left.id, dir)?;
                 }

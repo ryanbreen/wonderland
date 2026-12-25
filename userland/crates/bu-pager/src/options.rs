@@ -350,9 +350,9 @@ impl Options {
             wheel: 1,
             ..Self::default()
         };
+        let (closed, faults) = Closed::from_environment();
+        opt.closed = closed;
         if !more {
-            let (closed, faults) = Closed::from_environment();
-            opt.closed = closed;
             faults.into_iter().for_each(|fault| opt.notice(fault));
             if !closed.has(Feature::Lesskey) {
                 for fault in opt.standard_keys() {

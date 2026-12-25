@@ -140,6 +140,7 @@
     {"id": "locale-date", "argv": ["-D", "%A %d %B", "-l", "12", "-h", "title", "h"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
     {"id": "tabs-in-columns", "argv": ["-t", "-2", "-w", "60", "-n:2", "-o", "3", "-i"], "source": "gnu"},
     {"id": "tabs-cut-after-a-number", "argv": ["-t", "-ex4", "-W", "24", "-nx3", "-N", "-2"], "source": "gnu"},
-    {"id": "columns-double-form-feed", "argv": ["-2", "-d", "-f", "-o", "3", "-n", "-l", "14", "-h", "title", "-D", "DATE", "-s<=>"], "source": "gnu"}
+    {"id": "columns-double-form-feed", "argv": ["-2", "-d", "-f", "-o", "3", "-n", "-l", "14", "-h", "title", "-D", "DATE", "-s<=>"], "source": "gnu"},
+    {"id": "separator-string-width", "argv": ["-t", "-2", "-w", "10", "-s::"], "source": "gnu"}
   ]
 }

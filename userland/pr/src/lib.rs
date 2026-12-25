@@ -1090,7 +1090,7 @@ impl Style<'_> {
                             row.out.write_all(sep)?;
                             // A column that overflowed its width leaves the
                             // output past the next column's start.
-                            row.sent += 1;
+                            row.sent += sep.len();
                             row.pos = start;
                         } else {
                             row.out.write_all(sep)?;

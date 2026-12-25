@@ -110,7 +110,10 @@ mode is written over an existing file, that file is open to its owner alone; the
 original leaves it as open as it was. An existing directory is closed until the end to
 those whom the source directory keeps out, and the original leaves that as it was too.
 Inside a directory that it made or entered, cp works on that directory itself and not on
-its name, so nobody can lead the rest of the copy elsewhere by putting a link there. When
+its name, so nobody can lead the rest of the copy elsewhere by putting a link there. Of a deep
+tree, cp keeps the innermost directories open, at most 64, and finds the outer ones by name when it
+comes back to them. If another directory or a link has such a name by then, cp leaves out what was
+still to go there, and fails. When
 another file takes the name of a new directory during the copy, cp leaves that file alone
 and fails. A backup that would replace a file
 that the same command just made, or an earlier backup of its own, is

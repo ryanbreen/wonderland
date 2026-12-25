@@ -22,7 +22,8 @@ that the shell is ready for the next key. The other terminal cases begin with
 
 The cases that start with `more` are about more(1), and stand here because the
 reference reads its commands from standard error. Only a shell can give it the
-terminal there, with `exec 2<>/dev/tty`.
+terminal there, with `exec 2<>/dev/tty`. `more-few-lines` is a `manual` row, because the
+reference stops that search before the line that it found.
 
 psh is also `/bin/sh` and `/bin/ash`. Each command that starts `/bin/sh` has a
 case in its own suite: chroot, dc, flock, gawk, script, sed, split, top, and

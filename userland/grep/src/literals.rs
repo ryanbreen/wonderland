@@ -4,8 +4,10 @@
 use bu_bytes::Charset;
 use std::{collections::VecDeque, ops::Range};
 
-/// A node with more edges than this has a table of them.
+/// A node with more edges than this has a table of them, which takes 2 KiB.
 const EDGES: usize = 4;
+/// The first nodes that need one get it: 8 MiB in all, whatever the list of words is.
+const TABLES: usize = 4096;
 
 #[derive(Default)]
 struct Node {
@@ -23,13 +25,13 @@ impl Node {
     fn next(&self, key: u32) -> Option<usize> {
         match &self.table {
             Some(table) if key < 256 => Some(table[key as usize]).filter(|&next| next != 0),
-            Some(_) => {
-                let found = self.edges.binary_search_by_key(&key, |edge| edge.0);
-                found.ok().map(|i| self.edges[i].1)
-            }
-            None => {
+            None if self.edges.len() <= EDGES => {
                 let edge = self.edges.iter().find(|edge| edge.0 == key);
                 edge.map(|edge| edge.1)
+            }
+            _ => {
+                let found = self.edges.binary_search_by_key(&key, |edge| edge.0);
+                found.ok().map(|i| self.edges[i].1)
             }
         }
     }
@@ -126,14 +128,13 @@ impl Trie {
     }
 
     pub fn finish(&mut self) {
-        for node in &mut self.nodes {
-            if node.edges.len() > EDGES {
-                let mut table = Box::new([0; 256]);
-                for &(key, next) in node.edges.iter().take_while(|edge| edge.0 < 256) {
-                    table[key as usize] = next;
-                }
-                node.table = Some(table);
+        let wide = |node: &&mut Node| node.edges.len() > EDGES;
+        for node in self.nodes.iter_mut().filter(wide).take(TABLES) {
+            let mut table = Box::new([0; 256]);
+            for &(key, next) in node.edges.iter().take_while(|edge| edge.0 < 256) {
+                table[key as usize] = next;
             }
+            node.table = Some(table);
         }
         self.shift.fill(self.width);
         let mut queue = VecDeque::from([0]);
