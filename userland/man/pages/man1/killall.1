@@ -9,11 +9,12 @@ Send TERM to matching processes unless a different signal is chosen. With
 .SH OPTIONS
 .TP
 .B \-s SIGNAL, \-SIGNAL, \-u USER
-Choose a signal by name or number or restrict the selection by owner.
+Choose a signal by name or number or restrict the selection by owner. Unlike
+the original, this takes the names RTMIN and RTMIN+N of the real-time signals.
 .TP
 .B \-r, \-I, \-e
-Treat names as extended regular expressions, ignore case or skip uncertain
-long name matches.
+Treat names as extended regular expressions, ignore case, or skip uncertain
+long name matches. They are always skipped, so \-e changes nothing.
 .TP
 .B \-i, \-w, \-v, \-q
 Confirm each signal, wait for processes to disappear, report delivery or
@@ -24,8 +25,9 @@ process: a name then has no process found, and -Z alone exits 0 without
 sending a signal. Namespaces (-n, --ns) are refused.
 A process name is at most 15 bytes long, and the rest of a longer one is cut off.
 killall then looks for the whole name in
-the program's path and arguments. If they do not have it, 15 bytes are enough
-to match, unless \-e is given.
+the program's path and arguments. If they do not have it, a process that has the first 15
+bytes in common gets no signal, and a message names it. The original signals one without
+arguments then, unless \-e is given.
 .SH EXAMPLE
 .EX
 killall -i -s TERM myjob

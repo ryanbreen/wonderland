@@ -5,7 +5,10 @@ last \- list past sessions
 .B last [OPTION]... [USER|TTY]...
 .SH DESCRIPTION
 Read /var/log/wtmp and pair sessions with logout or system events.
-Show newest records first. Match any supplied login name or terminal.
+Show newest records first. Match any supplied login name or terminal. A record that is
+cut off at the end of the file is passed over, and those before it are shown. The original
+shows none of them.
+When the log ends within an entry, as it can after a crash, the whole entries before it are shown.
 .SH OPTIONS
 .TP
 .B \-n N, \-\-limit N, \-N
@@ -65,6 +68,8 @@ today, yesterday, or tomorrow, at midnight
 A date can have a year of two digits, and a day of the week in front that has to be the right one. A length of time has one or more numbers with a unit each: s, min, h, d, w, month, or y, or the longer names of these, ms, and us.
 .SH STATES
 still logged in means that the process of the session is there, and on Linux that its login user is the one of the record. Without that user, which a system or a container may not keep, the session counts as gone.
+.PP
+still running stands for a boot or a run level that nothing in the log ended. A boot that ended without a shutdown has the time of the next shutdown in the log as its end, as with the original.
 .SH EXAMPLE
 .EX
 last -n 5 -F

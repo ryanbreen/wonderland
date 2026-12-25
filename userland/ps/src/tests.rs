@@ -1,6 +1,16 @@
 use super::*;
 use std::fs;
 
+fn settings(width: Option<usize>, height: Option<usize>) -> Settings {
+    Settings {
+        width,
+        height,
+        charset: Charset::Utf8,
+        format: None,
+        personality: Personality::named(|_| None),
+    }
+}
+
 #[test]
 fn snapshot() {
     let root = std::env::temp_dir().join(format!("ps-{}", std::process::id()));
@@ -48,7 +58,7 @@ fn snapshot() {
             &proc,
             3,
             args.iter().map(|a| a.as_bytes()).collect(),
-            (None, None),
+            &settings(None, None),
             &mut out,
         )
         .unwrap();
@@ -67,9 +77,9 @@ fn snapshot() {
         run(&["-u2", "--forest", "-o", "comm="]),
         b"parent\n \\_ leaf\n"
     );
-    assert_eq!(run(&["-p3", "-oargs="]), b"program ..\xff\n");
+    assert_eq!(run(&["-p3", "-oargs="]), b"program ? ?\n");
     assert!(run(&["aux"]).starts_with(b"USER         PID %CPU %MEM"));
-    assert!(run(&["-ef"]).ends_with(b"program ..\xff\n"));
+    assert!(run(&["-ef"]).ends_with(b"program ? ?\n"));
     assert_eq!(
         run(&["axk-pid", "--headers", "--rows=3", "-o", "comm"]),
         b"COMMAND\npeer\nleaf\nCOMMAND\nparent\ninit\n"
@@ -92,8 +102,7 @@ fn snapshot() {
     for (layout, width) in [("X", "80"), ("-lF", "80"), ("-F", "60")] {
         let output = run(&[layout, "-p2", "--width", width]);
         assert!(
-            output.ends_with(b"00:00:02 program ..\xff\n")
-                || output.ends_with(b"0:02 program ..\xff\n"),
+            output.ends_with(b"00:00:02 program ? ?\n") || output.ends_with(b"0:02 program ? ?\n"),
             "{layout}"
         );
     }
@@ -169,7 +178,9 @@ fn snapshot() {
     );
     for (width, expected) in [(None, None), (Some(80), Some(132)), (Some(160), Some(160))] {
         assert_eq!(
-            Options::parse(vec![b"auxw"], width).unwrap().width,
+            Options::read(&[b"auxw"], &settings(width, None), &proc)
+                .unwrap()
+                .width,
             expected
         );
     }
@@ -222,7 +233,7 @@ fn shares_of_several_processors_fit_their_columns() {
     let args = ["-q5,6,7", "--delimiter=|", "-opcpu=,c=,cp=,cuc=,cuu="];
     let args = args.iter().map(|a| a.as_bytes()).collect();
     let mut out = Vec::new();
-    assert!(execute(&proc, 5, args, (None, None), &mut out).unwrap());
+    assert!(execute(&proc, 5, args, &settings(None, None), &mut out).unwrap());
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "402|99|999|99.999|99.999\n100|99|999|99.999|99.999\n99.9|99|999|99.980|99.980\n"
@@ -351,7 +362,7 @@ fn formats_and_details() {
         ),
         (
             &["-p6", "--delimiter=|", "-oexe=,environ="],
-            b"/a..b|K=\xff..\n",
+            b"/a??b|K=???\n",
         ),
         (&["-q6,5", "-opid="], b"      6\n      5\n"),
         (&["H", "-p5", "-otid="], b"      8\n      9\n"),
@@ -367,14 +378,14 @@ fn formats_and_details() {
             &["m", "-p5", "--delimiter=|", "-oblocked=,wops=,size=,fname="],
             b"-|-|8|job\n0000000000000002|4|-|-\n0000000000000002|4|-|-\n",
         ),
-        (&["e", "-p5", "-oargs="], b"tool arg K=\xff X=Y\n"),
+        (&["e", "-p5", "-oargs="], b"tool arg K=? X=Y\n"),
         (
             &[
                 "-p5",
                 "--delimiter=|",
                 "-ofds=,rbytes=,wops=,size=,trs=,drs=,pss=,uss=,environ=",
             ],
-            b"1|500|4|8|4|8|6|4|K=\xff X=Y\n",
+            b"1|500|4|8|4|8|6|4|K=? X=Y\n",
         ),
         (
             &["-p5", "--delimiter=|", "-osuid=,fgid=,supgid=,oom=,stackp="],
@@ -397,7 +408,7 @@ fn formats_and_details() {
             &proc,
             5,
             args.iter().map(|a| a.as_bytes()).collect(),
-            (None, None),
+            &settings(None, None),
             &mut output,
         );
         if result.ok() != Some(!args.contains(&"99999999")) || output != *expected {
@@ -417,7 +428,7 @@ fn formats_and_details() {
             &proc,
             5,
             vec![b"-p6", b"--delimiter=|", b"-otrs=,drs="],
-            (None, None),
+            &settings(None, None),
             &mut output
         )
         .unwrap());
@@ -471,7 +482,7 @@ fn process_files() {
     let run = |args: &[&str]| {
         let mut out = Vec::new();
         let args = args.iter().map(|a| a.as_bytes()).collect();
-        let result = execute(&proc, 5, args, (None, None), &mut out);
+        let result = execute(&proc, 5, args, &settings(None, None), &mut out);
         result.map(|_| String::from_utf8(out).unwrap())
     };
     for (pid, expected) in [
@@ -551,7 +562,7 @@ fn help_and_info() {
     let run = |args: &[&str], width| {
         let mut out = Vec::new();
         let args = args.iter().map(|a| a.as_bytes()).collect();
-        let result = execute(&proc, 5, args, (width, None), &mut out);
+        let result = execute(&proc, 5, args, &settings(width, None), &mut out);
         result.map(|_| String::from_utf8(out).unwrap())
     };
     let info = run(&["--info"], Some(80)).unwrap();
@@ -563,7 +574,14 @@ fn help_and_info() {
         assert!(run(&["--info", other], None).is_err());
     }
     let mut out = Vec::new();
-    execute(&proc, 5, vec![b"--info"], (None, Some(50)), &mut out).unwrap();
+    execute(
+        &proc,
+        5,
+        vec![b"--info"],
+        &settings(None, Some(50)),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(out.contains("screen_rows=50\n"), "{out}");
     let part = |name: &str| run(&["--help", name], None).unwrap();
@@ -585,6 +603,9 @@ fn help_and_info() {
 
 #[test]
 fn lines_as_long_as_the_columns_need() {
+    let read = |list: &[u8], width| {
+        Options::read(&[list], &settings(width, None), &Proc::new("/")).unwrap()
+    };
     // The rooms that the reference left for the last column of pid,FIELD.
     for (field, width, room) in [
         ("user", 9, 10),
@@ -598,11 +619,181 @@ fn lines_as_long_as_the_columns_need() {
         ("user:3", 11, 3),
     ] {
         let list = format!("-opid,{field}");
-        let opt = Options::parse(vec![list.as_bytes()], Some(width)).unwrap();
+        let opt = read(list.as_bytes(), Some(width));
         assert_eq!(opt.width, Some(room + 8), "{field} {width}");
     }
     for (width, digits) in [(None, 16), (Some(23), 9), (Some(24), 16)] {
-        let opt = Options::parse(vec![b"-opid,blocked"], width).unwrap();
+        let opt = read(b"-opid,blocked", width);
         assert_eq!(opt.columns[1].mask, digits);
     }
+}
+
+/// The arguments, the environment, and what ps prints.
+type Case<'a> = (&'a [&'a str], &'a [(&'a str, &'a str)], &'a str);
+
+/// What ps prints about the processes of a small system: a shell on pts/0 that leads its
+/// session, with a child whose words are odd, and a service of another user.
+fn listing(name: &str, cases: &[Case]) {
+    let root = std::env::temp_dir().join(format!("ps-{name}-{}", std::process::id()));
+    let proc = Proc::new(&root);
+    for (pid, comm, session, tty, uid, nice) in [
+        (5, "sh", 5, 34816, 0, 0),
+        (6, "na\u{ef}ve \u{6f22}\n", 5, 34816, 0, 0),
+        (7, "httpd", 7, 0, 1, 3),
+    ] {
+        fs::create_dir_all(proc.process(pid)).unwrap();
+        let priority = 20 + nice;
+        fs::write(
+            proc.process(pid).join("stat"),
+            format!("{pid} ({comm}) S 1 {pid} {session} {tty} 5 0 0 0 0 0 100 0 0 0 {priority} {nice} 1 0 0 2048 2"),
+        )
+        .unwrap();
+        fs::write(
+            proc.process(pid).join("status"),
+            format!("Uid: {uid} {uid} {uid} {uid}\nGid: 5 6 7 8\n"),
+        )
+        .unwrap();
+        fs::write(
+            proc.process(pid).join("cmdline"),
+            format!("/bin/{comm}\0-x\0"),
+        )
+        .unwrap();
+    }
+    fs::create_dir_all(root.join("etc")).unwrap();
+    fs::write(
+        root.join("etc/passwd"),
+        "root:x:0:0::/:/bin/sh\nbin:x:1:1::/:/bin/sh\n",
+    )
+    .unwrap();
+    fs::write(proc.procfs().join("uptime"), "50 0").unwrap();
+    fs::write(proc.procfs().join("stat"), "btime 8640000\n").unwrap();
+    fs::write(proc.procfs().join("meminfo"), "MemTotal: 100 kB\n").unwrap();
+    for &(args, variables, expected) in cases {
+        let get = |name: &str| {
+            let own = variables.iter().find(|(key, _)| *key == name);
+            own.map(|(_, value)| value.as_bytes().to_vec())
+        };
+        let settings = Settings {
+            charset: Charset::named(|name| get(name).or(Some(b"C.UTF-8".to_vec()))),
+            format: get("PS_FORMAT"),
+            personality: Personality::named(get),
+            ..settings(None, None)
+        };
+        let words = args.iter().map(|a| a.as_bytes()).collect();
+        let mut out = Vec::new();
+        let result = execute(&proc, 5, words, &settings, &mut out);
+        let shown = match result {
+            Ok(_) => String::from_utf8(out).unwrap(),
+            Err(e) => e.to_string(),
+        };
+        assert_eq!(shown, expected, "{args:?} {variables:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_dash_before_options_of_bsd() {
+    listing(
+        "dashes",
+        &[
+            (&["-axf", "-opid="], &[], "      7\n      6\n      5\n"),
+            (&["-axf", "-o", "pid="], &[], "      7\n      6\n      5\n"),
+            (&["-ec", "-p5", "-opid="], &[], "      5\n"),
+            (&["-Af", "-opid="], &[], "conflicting format options"),
+            // Users in the order of their names, and the most urgent first.
+            (&["-ax", "--sort=user", "-opid="], &[], "      7\n      5\n      6\n"),
+            (&["-ax", "--sort=pri", "-opid="], &[], "      5\n      6\n      7\n"),
+            (&["-axw", "--sort=-pid", "-opid="], &[], "      7\n      6\n      5\n"),
+            (&["-x", "-opid="], &[], "      5\n      6\n"),
+            (&["-p5", "-u"], &[], "USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\nroot           5  2.0  8.0      2     8 pts/0    Ss+   1970   0:01 /bin/sh -x\n"),
+            (&["-x", "p5"], &[], "must set personality to get -x option"),
+            (&["-X", "nosuch"], &[], "unsupported SysV option"),
+            (&["-unosuch"], &[], "user name does not exist"),
+            (&["5", "-f"], &[], "process ID list syntax error"),
+            (&["-p0"], &[], "process ID out of range"),
+            (&["-p"], &[], "list of process IDs must follow -p"),
+            (&["-tnosuch"], &[], "TTY could not be found"),
+        ],
+    );
+}
+
+#[test]
+fn text_of_other_languages() {
+    listing(
+        "text",
+        &[
+            (&["-p6", "-oargs="], &[], "/bin/na\u{ef}ve \u{6f22}  -x\n"),
+            (
+                &["-p6", "-oargs=,pid="],
+                &[],
+                "/bin/na\u{ef}ve \u{6f22}  -x                 6\n",
+            ),
+            (&["-p6", "-ocomm:7=,pid="], &[], "na\u{ef}ve         6\n"),
+            (
+                &["-p6", "-ocomm=,pid="],
+                &[],
+                "na\u{ef}ve \u{6f22}?             6\n",
+            ),
+            (
+                &["-p6", "-oargs="],
+                &[("LC_ALL", "C")],
+                "/bin/na??ve ???  -x\n",
+            ),
+            (&["-p6", "-ocomm="], &[("LC_ALL", "C")], "na??ve ???.\n"),
+        ],
+    );
+}
+
+#[test]
+fn formats_of_the_environment_and_of_aix() {
+    let short = &[("PS_FORMAT", "pid,comm=")][..];
+    listing(
+        "aix",
+        &[
+            (&["-p5"], short, "    PID \n      5 sh\n"),
+            (
+                &["p", "5"],
+                &[("PS_FORMAT", "DefBSD")],
+                "    PID TTY      STAT   TIME COMMAND\n      5 pts/0    Ss+    0:01 /bin/sh -x\n",
+            ),
+            (&["-p5", "-opid="], short, "      5\n"),
+            (
+                &["-p5"],
+                &[("PS_FORMAT", "nosuch")],
+                "    PID TTY          TIME CMD\n      5 pts/0    00:00:01 sh\n",
+            ),
+            (
+                &["-p5", "-o", "%p  %c "],
+                &[],
+                "    PID  COMMAND         \n      5  sh              \n",
+            ),
+            (
+                &["-p5", "-o%n%y", "-opid="],
+                &[],
+                " NI TTY            \n  0 pts/0         5\n",
+            ),
+            (&["-p5", "-o%p,%c"], &[], "improper AIX field descriptor"),
+            (&["-p5", "-o%p%"], &[], "missing AIX field descriptor"),
+            (&["-p5", "-o%q"], &[], "unknown AIX field descriptor"),
+        ],
+    );
+}
+
+#[test]
+fn personalities() {
+    let of = |name| [("PS_PERSONALITY", name)];
+    listing(
+        "personality",
+        &[
+            (&["-l", "-p7"], &of("IRIX"), "F S   UID     PID    PPID  C PRI  NI P    SZ:RSS  WCHAN  TTY          TIME CMD\n- S     1       7       1  2  23   3 *     0:8    -      ?        00:00:01 httpd\n"),
+            (&["-f", "-p7"], &of("linux"), "USER         PID    PPID  C STIME TTY          TIME CMD\nbin            7       1  2  1970 ?        00:00:01 /bin/httpd -x\n"),
+            (&["-j", "-p5"], &of("s390"), "    PID     SID    PGRP TTY          TIME COMMAND\n      5       5       5 pts/0    00:00:01 /bin/sh -x\n"),
+            (&["-x", "-p5"], &of("hpux"), "    PID TTY          TIME CMD\n      5 pts/0    00:00:01 /bin/sh -x\n"),
+            // Without a g, SunOS leaves out the leaders of sessions.
+            (&["ax", "-opid="], &of("sunos4"), "      6\n"),
+            (&["agx", "-opid="], &of("sunos4"), "      5\n      6\n      7\n"),
+            (&["-j", "h", "-p5"], &of("bsd"), "USER         PID    PPID    PGID    SESS JOBC STAT TT           TIME COMMAND\nroot           5       1       5       5    - Ss+  pts/0    00:00:01 /bin/sh -x\n"),
+            (&["-j", "-p5"], &[("PS_PERSONALITY", "390"), ("_XPG", "1")], "    PID    PGID     SID TTY          TIME CMD\n      5       5       5 pts/0    00:00:01 sh\n"),
+        ],
+    );
 }

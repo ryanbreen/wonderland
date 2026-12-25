@@ -7,6 +7,7 @@ mod select;
 mod tests;
 mod wait;
 
+use bu_bytes::{Charset, Unit};
 use bu_opt::{
     Arg::{Flag, Required},
     Parsed, Spec,
@@ -31,6 +32,12 @@ fn number(raw: &[u8]) -> Option<u32> {
     std::str::from_utf8(raw).ok()?.parse().ok()
 }
 
+/// An error about a word of the command line.
+fn invalid(what: &str, word: &[u8]) -> io::Error {
+    let word = String::from_utf8_lossy(word);
+    io::Error::new(io::ErrorKind::InvalidInput, format!("{what}: {word}"))
+}
+
 fn account(proc: &Proc, raw: &[u8], group: bool) -> io::Result<u32> {
     if let Some(n) = number(raw) {
         return Ok(n);
@@ -40,7 +47,8 @@ fn account(proc: &Proc, raw: &[u8], group: bool) -> io::Result<u32> {
     } else {
         proc.user_id(raw)?
     };
-    id.ok_or_else(|| syntax("unknown account"))
+    let what = if group { "group" } else { "user" };
+    id.ok_or_else(|| invalid(&format!("invalid {what} name"), raw))
 }
 
 fn owner(proc: &Proc, pid: u32, key: &[u8], column: usize) -> Option<u32> {
@@ -54,6 +62,8 @@ fn owner(proc: &Proc, pid: u32, key: &[u8], column: usize) -> Option<u32> {
     )
 }
 
+/// The signal that a word names. The original of pkill knows the real-time ones as RTMIN+N.
+/// That of killall takes their numbers only, and refuses the names that this one knows.
 fn signal(raw: &[u8]) -> Option<i32> {
     // signal(7): signal zero probes existence, real-time signals end at 64.
     if let Some(n) = number(raw) {
@@ -66,7 +76,11 @@ fn signal(raw: &[u8]) -> Option<i32> {
         b"CLD" => Some(SIGCHLD),
         b"IOT" => Some(SIGABRT),
         _ => {
-            (SIGHUP..=LAST_NAMED).find(|&n| signame(n).as_bytes().strip_prefix(b"SIG") == Some(key))
+            let named = |&n: &i32| signame(n).as_bytes().strip_prefix(b"SIG") == Some(key);
+            (SIGHUP..=LAST_NAMED).find(named).or_else(|| {
+                let name = std::str::from_utf8(key).ok()?;
+                name.starts_with("RTMIN").then(|| bu_sys::real_time::number(name)).flatten()
+            })
         }
     }
 }
@@ -111,10 +125,11 @@ fn regex(pattern: &[u8], icase: bool) -> io::Result<Regex> {
         pattern,
         Options {
             icase,
+            sed: true,
             ..Options::default()
         },
     )
-    .map_err(|_| syntax("invalid regular expression"))
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("regex error: {}", e.regcomp(pattern))))
 }
 
 fn matches(re: &Regex, subject: &[u8], exact: bool) -> io::Result<bool> {
@@ -184,7 +199,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
-        Err(e) if e.get_ref().is_some_and(|e| e.is::<select::Unlocked>()) => {
+        Err(e) if e.get_ref().is_some_and(|e| e.is::<select::Invalid>()) => {
             bu_sys::eprintln!(
                 "{name}: pidfile not valid\nTry `{name} --help' for more information."
             );
@@ -317,18 +332,22 @@ fn signal_position_respects_values_and_terminator() {
     }
 }
 
+/// A name or a command line that moves no cursor, as ps shows it in this locale.
 fn printable(bytes: &[u8], command_line: bool) -> Vec<u8> {
+    shown(bytes, command_line, Charset::of_locale())
+}
+
+fn shown(bytes: &[u8], command_line: bool, charset: Charset) -> Vec<u8> {
+    let ascii = charset == Charset::Bytes;
     let mut text = Vec::with_capacity(bytes.len());
-    for chunk in bytes.utf8_chunks() {
-        for ch in chunk.valid().chars() {
-            let c = match ch {
-                '\n' if command_line => ' ',
-                c if c.is_control() => '?',
-                c => c,
-            };
-            text.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+    for (at, unit) in charset.unit_indices(bytes) {
+        let own = &bytes[at..at + unit.width()];
+        match unit {
+            Unit::Scalar('\n') if command_line => text.push(b' '),
+            Unit::Scalar(c) if ascii && c.is_ascii_control() => text.push(b'.'),
+            Unit::Scalar(c) if bu_locale::wcwidth(c) >= 0 && c != '\0' => text.extend(own),
+            _ => text.resize(text.len() + own.len(), b'?'),
         }
-        text.extend_from_slice(chunk.invalid());
     }
     text
 }

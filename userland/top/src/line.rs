@@ -1,4 +1,6 @@
 //! One row of the screen: cells with a look, up to the width of the window.
+use bu_bytes::Charset;
+
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub(super) struct Look {
     pub bold: bool,
@@ -118,9 +120,11 @@ pub(super) fn mark(row: &[u8], text: &[u8], look: Look) -> Vec<u8> {
     out
 }
 
-/// The part of `raw` that fits, with a mark for what cannot be shown, and its width.
-/// The bytes of a non-character are kept.
+/// The part of `raw` that fits, with marks for what the terminal cannot show, and its width.
 pub(super) fn cells(raw: &[u8], limit: usize) -> (Vec<u8>, usize) {
+    cells_in(raw, limit, Charset::of_locale())
+}
+pub(super) fn cells_in(raw: &[u8], limit: usize, charset: Charset) -> (Vec<u8>, usize) {
     // Most text is plain, and its width is its length.
     if raw.iter().all(|b| (32..127).contains(b)) {
         let n = raw.len().min(limit);
@@ -128,19 +132,19 @@ pub(super) fn cells(raw: &[u8], limit: usize) -> (Vec<u8>, usize) {
     }
     let mut out = Vec::new();
     let mut width = 0;
-    for (c, bytes) in bu_locale::units(raw) {
-        let n = if c.is_control() {
-            1
-        } else {
-            bu_locale::wcwidth(c).max(0) as usize
-        };
+    for (at, unit) in charset.unit_indices(raw) {
+        let own = &raw[at..at + unit.width()];
+        let wide = |c| usize::try_from(bu_locale::wcwidth(c)).ok();
+        let shown = unit.scalar().filter(|&c| c != '\0').and_then(wide);
+        // A character that is not shown has a mark for each of its bytes.
+        let n = shown.unwrap_or(own.len());
         if width + n > limit {
             break;
         }
-        if c.is_control() {
-            out.push(b'?')
-        } else {
-            out.extend_from_slice(bytes)
+        match shown {
+            Some(_) => out.extend_from_slice(own),
+            None if charset == Charset::Bytes && own[0].is_ascii_control() => out.push(b'.'),
+            None => out.resize(out.len() + n, b'?'),
         }
         width += n;
     }

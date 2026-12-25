@@ -1,0 +1,13 @@
+kern  :emerg : [32m[    1.000000] [0m[33musb 1-1: [0mzero
+kern  :alert : [32m[    1.000001] [0m[33musb 1-1: [0m[7m[31mone: two[0m
+kern  :crit  : [32m[    1.000002] [0m[33musb 1-1: [0m[1m[31mcritical[0m
+kern  :err   : [32m[    1.000003] [0m[33musb 1-1: [0m[31merror[0m
+kern  :warn  : [32m[    1.000004] [0m[1mCall Trace:[0m
+kern  :info  : [32m[    1.000005] [0m[33ma.out[33]: [0m[2m[31msegfault at 0 ip 0000 sp 0000 error 4[0m
+kern  :info  : [32m[    1.000006] [0m[33ma.out[33]: [0msegfault
+kern  :warn  : [32m[    1.000007] [0m[33ma.out[33]: [0m[1msegfault at 0 ip 0000 sp 0000 error 4[0m
+res0  :alert : [32m[    1.000008] [0m[33mx: [0m[7m[31mres0[0m
+res1  :emerg : [32m[    1.000009] [0m[33mx: [0mres1
+res2  :crit  : [32m[    1.000010] [0m[33mx: [0m[1m[31mres2[0m
+res3  :debug : [32m[    1.000011] [0m[33mx: [0mres3
+daemon:info  : [32m[    1.000012] [0m[33msystemd[1]: [0mStarted y.

@@ -80,8 +80,63 @@ pub fn printable(bytes: &[u8], word: bool) -> Vec<u8> {
     out
 }
 /// makedev(3), as Linux packs a device number.
-fn packed((major, minor): (u64, u64)) -> u64 {
+pub fn packed((major, minor): (u64, u64)) -> u64 {
     minor & 0xff | (major & 0xfff) << 8 | (minor & !0xff) << 12 | (major & !0xfff) << 32
+}
+/// The flags of open(2) by the short names of lsof(8), with those that have none in
+/// hexadecimal.
+fn flag_names(flags: u64) -> String {
+    // Three of them differ between processors.
+    let [direct, directory, nofollow] = if cfg!(target_arch = "aarch64") {
+        [0o200000, 0o40000, 0o100000]
+    } else {
+        [0o40000, 0o200000, 0o400000]
+    };
+    const PATH: u64 = 0o10000000;
+    let names = [
+        ("AP", 0o2000),
+        ("ND", 0o4000),
+        // O_DSYNC, with or without the bit that makes it O_SYNC.
+        ("SYN", 0o4010000),
+        ("ASYN", 0o20000),
+        ("DIR", direct),
+        ("DTY", directory),
+        ("NFLK", nofollow),
+        ("NATM", 0o1000000),
+        ("CX", 0o2000000),
+        ("PATH", PATH),
+        ("TMPF", 0o20000000),
+    ];
+    let mut set: Vec<String> = match flags & 3 {
+        1 => vec!["W".into()],
+        2 => vec!["RW".into()],
+        _ => Vec::new(),
+    };
+    let mut rest = flags & !3;
+    for (name, bits) in names {
+        if rest & bits != 0 {
+            set.push(name.into());
+            rest &= !bits;
+        }
+    }
+    if rest != 0 {
+        set.push(format!("0x{rest:x}"));
+    }
+    set.join(",")
+}
+/// A size with one digit after the point and a letter for its unit.
+fn human(size: u64) -> String {
+    let (mut unit, mut value) = ('B', size as f64);
+    for next in "KMGTPE".chars() {
+        if value < 1024. {
+            break;
+        }
+        (unit, value) = (next, value / 1024.);
+    }
+    match unit {
+        'B' => format!("{size}B"),
+        _ => format!("{value:.1}{unit}"),
+    }
 }
 impl Item {
     /// The descriptor without its access mode: a number, or a name such as cwd.
@@ -128,6 +183,10 @@ impl Item {
                 .find(|w| !w.is_empty())?;
             Some(String::from_utf8_lossy(word).into_owned())
         })
+    }
+    fn flags(&self) -> Option<u64> {
+        let flags = self.detail("flags").next()?;
+        u64::from_str_radix(&flags, 8).ok()
     }
     fn kind(&self) -> &str {
         match &self.socket {
@@ -251,8 +310,7 @@ pub fn fields(
         put(&mut line, b'a', item.mode().to_string().as_bytes());
         put(&mut line, b'l', item.lock().to_string().as_bytes());
         put(&mut line, b't', item.kind().as_bytes());
-        if let Some(flags) = item.detail("flags").next() {
-            let flags = u64::from_str_radix(&flags, 8).unwrap_or_default();
+        if let Some(flags) = item.flags() {
             put(&mut line, b'G', format!("0x{flags:x};0x0").as_bytes());
         }
         match &item.socket {
@@ -346,7 +404,14 @@ impl<'a> Table<'a> {
             Some(id) if o.numeric_users => format!("{id:8}").into_bytes(),
             _ => printable(&holder.login, true),
         };
-        let size = item.size().map(|n| n.to_string());
+        let flags = item.flags().map(|flags| match o.flags {
+            Some(b'g') => flag_names(flags),
+            _ => format!("0x{flags:x};0x0"),
+        });
+        let size = item.size().map(|n| match o.human {
+            true => human(n),
+            false => n.to_string(),
+        });
         let offset = item.offset(o.offset_digits);
         let amount = match o.amount {
             Amount::Either => size.or(offset),
@@ -377,6 +442,7 @@ impl<'a> Table<'a> {
                 user,
                 Vec::new(),
                 item.kind().as_bytes().to_vec(),
+                flags.unwrap_or_default().into_bytes(),
                 item.device().into_bytes(),
                 amount.unwrap_or_default().into_bytes(),
                 links.map_or_else(Vec::new, |n| n.to_string().into_bytes()),
@@ -407,6 +473,7 @@ impl<'a> Table<'a> {
             ("USER", true),
             ("FD", true),
             ("TYPE", true),
+            ("FILE-FLAG", o.flags.is_some()),
             ("DEVICE", true),
             (amount, true),
             ("NLINK", o.links),

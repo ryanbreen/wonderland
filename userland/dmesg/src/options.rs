@@ -48,7 +48,7 @@ pub const LEVELS: [&str; 8] = [
 ];
 pub const FAC: [&str; 24] = [
     "kern", "user", "mail", "daemon", "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv",
-    "ftp", "ntp", "audit", "alert", "clock", "local0", "local1", "local2", "local3", "local4",
+    "ftp", "res0", "res1", "res2", "res3", "local0", "local1", "local2", "local3", "local4",
     "local5", "local6", "local7",
 ];
 
@@ -124,8 +124,6 @@ pub struct Options<'a> {
     pub noescape: bool,
     levels: Vec<usize>,
     facilities: Vec<usize>,
-    kernel: bool,
-    user: bool,
 }
 
 fn index(word: &[u8], names: &[&str]) -> Option<usize> {
@@ -179,7 +177,6 @@ impl<'a> Options<'a> {
         let fac = pri / LEVELS.len();
         (self.levels.is_empty() || self.levels.contains(&(pri % LEVELS.len())))
             && (self.facilities.is_empty() || self.facilities.contains(&fac))
-            && (self.kernel == self.user || self.kernel == (fac == 0))
     }
 
     pub fn parse(args: &'a [OsString], tty: bool) -> Result<Option<Self>> {
@@ -210,14 +207,21 @@ impl<'a> Options<'a> {
             return Ok(None);
         }
         if !parsed.operands.is_empty() {
-            return Err("unexpected argument".into());
+            return Err("bad usage\nTry 'dmesg --help' for more information.".into());
         }
         // Check combinations before opening the device or changing state.
         for names in [
             "clear console-off console-on read-clear console-level raw",
             "raw decode",
             "file kmsg-file",
-            "syslog follow follow-new",
+            "syslog follow",
+            "syslog follow-new",
+            "human raw",
+            "color raw",
+            "ctime raw",
+            "show-delta raw",
+            "reltime raw",
+            "raw notime",
         ] {
             if names.split_whitespace().filter(|n| has(n)).count() > 1 {
                 return Err(format!(
@@ -231,8 +235,6 @@ impl<'a> Options<'a> {
             clear: has("read-clear"),
             syslog: has("syslog"),
             device_file: has("kmsg-file"),
-            kernel: has("kernel"),
-            user: has("userspace"),
             json: has("json"),
             raw: has("raw"),
             prefix: has("force-prefix"),
@@ -246,7 +248,6 @@ impl<'a> Options<'a> {
                 && !has("follow-new"),
             ..Self::default()
         };
-        let human = has("human");
         let delta = has("show-delta");
         let mut notime = has("notime");
         let mut color = None;
@@ -313,6 +314,13 @@ impl<'a> Options<'a> {
                         },
                     )
                 }
+                // -k and -u add to -f.
+                "kernel" => o.facilities.push(0),
+                "userspace" => o.facilities.extend(1..FAC.len()),
+                "human" => {
+                    color = None;
+                    fmt = Some(Rel);
+                }
                 "ctime" => fmt = Some(Ctime),
                 "reltime" => fmt = Some(Rel),
                 "time-format" if v == "notime" => notime = true,
@@ -347,7 +355,7 @@ impl<'a> Options<'a> {
                 tty && std::env::var_os("NO_COLOR").is_none() && !colors_disabled()
             });
         if o.formats.is_empty() {
-            o.formats.push(if human { Rel } else { Raw });
+            o.formats.push(Raw);
         }
         if delta && !o.formats.contains(&Delta) {
             o.formats.push(Delta);
@@ -364,8 +372,7 @@ impl<'a> Options<'a> {
             return Err("only kmsg supports multi-line messages".into());
         }
         // Raw classic streams bypass per-record selection. JSON still parses them.
-        let filtered =
-            self.kernel || self.user || !self.levels.is_empty() || !self.facilities.is_empty();
+        let filtered = !self.levels.is_empty() || !self.facilities.is_empty();
         if self.raw && !self.json && !self.clear && filtered {
             return Err("--raw can be used together with --level or --facility only when reading messages from /dev/kmsg".into());
         }

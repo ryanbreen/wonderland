@@ -7,11 +7,12 @@ mod network;
 mod options;
 mod output;
 mod spared;
-mod table;
 use bu_holds::{
-    files_sparing,
-    net::{Protocol, Socket, Sockets},
-    uid, user, File, Id, Place,
+    files_with,
+    mounts::{space, Both, Mounts},
+    net::{Protocol, Socket, Sockets, View},
+    patience::waits,
+    uid, user, Care, File, Id, Place,
 };
 use bu_mount::Mount;
 use bu_proc::{Proc, Stat};
@@ -23,10 +24,9 @@ use std::{
     fs::Metadata,
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use table::{Both, Mounts};
 
 const USAGE: &str = "\
 Usage: lsof [OPTION]... [FILE]...
@@ -36,9 +36,11 @@ Which files (any one is enough, or all of them with -a; ^ leaves an item out):
   +d DIR or +D DIR (-x [fl] crosses file systems and links)  +L COUNT  -K [i]
   -f or +f before FILE: a plain file, or a file system
   -b asks no server about a file, and -e or +e DIR nothing about the files on DIR
+  -S [SECONDS] is how long to wait for a server, and -O waits without end
 What to show:
   -E  +E  the other ends of pipes and sockets, or their files too
-  -t  -F [FIELD...]  -l  -n  -P  -R  +L  -o [DIGITS]  -s  -T [qs]  +c WIDTH
+  -t  -F [FIELD...]  -l  -n  -P  -R  +L  -o [DIGITS]  -s  -H  -T [qs]  +c WIDTH
+  +fg or +fG  the flags of open(2)      +m  the mounted file systems alone
   -r or +r [SECONDS][cCOUNT][mFORMAT]  -Q  -V  -w  -X  -h  -v
 ";
 
@@ -100,8 +102,31 @@ enum Reach {
     /// None but the other ends of a file from elsewhere, for +E.
     Ends,
 }
+/// What -b, -e, and -S say of the files of one process.
+struct Careful<'a> {
+    spared: &'a spared::Spared,
+    mounts: &'a Both<'a>,
+}
+impl Care for Careful<'_> {
+    fn number(&self, place: &Place) -> Option<u64> {
+        // -e and +e say enough about the name itself.
+        let named = self.spared.by(place.path).is_some();
+        (!named).then(|| self.spared.patience.number(place, self.mounts))?
+    }
+    fn spare(&self, place: &Place) -> bool {
+        let silent = |mount: &Mount| self.spared.silent(mount);
+        self.spared.by(place.path).is_some()
+            || self.mounts.find(place, &silent).is_some()
+            || self.spared.careful && self.mounts.foreign(place)
+            || self.spared.patience.lost(place)
+    }
+    fn stat(&self, place: &Place) -> Option<Metadata> {
+        self.spared.patience.file(place, self.mounts)
+    }
+}
 struct Lister<'a> {
     p: &'a Proc,
+    space: Option<PathBuf>,
     sockets: Sockets,
     nfs: HashSet<(u64, u64)>,
     queues: HashSet<(u64, u64)>,
@@ -150,21 +175,28 @@ impl Lister<'_> {
     /// The files of a process or a thread, with what is not to be asked about left alone.
     fn files(&self, o: &Options, id: u32) -> Vec<File> {
         let spared = &o.files.spared;
-        let theirs = (spared.any() || o.ends.is_some()).then(|| Mounts::read(self.p, Some(id)));
-        let mounts = Both {
-            theirs: theirs.unwrap_or_default(),
-            own: &spared.mounts,
-        };
+        let needed = spared.any() || o.ends.is_some();
+        let mounts = Both::of(self.p, id, &spared.mounts, self.space.as_deref(), needed);
         let silent = |mount: &Mount| spared.silent(mount);
-        let spare = |place: &Place| {
-            spared.by(place.path).is_some()
-                || mounts.find(place, &silent).is_some()
-                || spared.careful && mounts.foreign(place)
+        let care = Careful {
+            spared,
+            mounts: &mounts,
         };
-        let mut list = files_sparing(self.p, id, &spare);
+        let view = View {
+            p: self.p,
+            pid: id,
+            care: &care,
+            patience: &spared.patience,
+            mounts: &mounts,
+        };
+        let mut list = files_with(self.p, id, &care);
         for file in &mut list {
+            if o.files.given() {
+                let wanted = |inode| o.files.wants(inode);
+                file.bound = self.sockets.bound(file, &view, &wanted);
+            }
             file.system = match file.kind {
-                "CHR" => mounts.terminals(file),
+                "CHR" if needed => mounts.terminals(file),
                 _ if file.spared => {
                     let mount = mounts.find(&file.place(), &silent);
                     mount.and_then(|m| m.device)
@@ -197,8 +229,7 @@ impl Lister<'_> {
                 Some(fd) if fd.starts_with(|c: char| c.is_ascii_digit()) => fd,
                 _ => &file.fd,
             };
-            let named = o.descriptors.given() && o.descriptors.names(fd);
-            if o.descriptors.exclude && named || socket.is_some_and(|s| !o.states.admits(s)) {
+            if socket.is_some_and(|s| !o.states.admits(s)) {
                 continue;
             }
             let internet: Vec<usize> = match socket {
@@ -207,12 +238,7 @@ impl Lister<'_> {
                     .collect(),
                 _ => Vec::new(),
             };
-            let bound = match socket {
-                Some(Socket::Unix { path, .. }) => Some(&path[..]),
-                Some(_) => Some(&b""[..]),
-                None => None,
-            };
-            let hits = o.files.hits(&file, bound);
+            let hits = o.files.hits(&file, &self.sockets);
             let device = file.id.map(|id| id.device).or(file.system);
             let fewer = |most| file.kind != "sock" && file.links.is_some_and(|n| n < most);
             let lists = [
@@ -221,7 +247,7 @@ impl Lister<'_> {
                 (o.nfs, device.is_some_and(|d| self.nfs.contains(&d))),
                 (o.fewer_links.is_some(), o.fewer_links.is_some_and(fewer)),
                 (o.files.given(), !hits.is_empty()),
-                (o.descriptors.given() && !o.descriptors.exclude, named),
+                (o.descriptors.given(), o.descriptors.select(fd)),
             ];
             let include = match reach {
                 Reach::Ends => false,
@@ -238,6 +264,13 @@ impl Lister<'_> {
             }
             for index in internet {
                 o.internet[index].found = true;
+            }
+            if let Some(name) = o
+                .files
+                .shown(&hits)
+                .filter(|_| socket.is_none() && !file.spared)
+            {
+                file.path = name.to_owned();
             }
             o.files.found(hits);
             self.found.nfs |= device.is_some_and(|d| self.nfs.contains(&d));
@@ -287,21 +320,26 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
     if !o.terse || o.unix || o.files.given() || o.ends.is_some() {
         let _ = sockets.load_unix(p);
         sockets.load_others(p, !o.skip_internet);
+        if o.files.given() {
+            sockets.load_files(p);
+        }
     }
     let mounts = Mounts::read(p, None);
     let mut lister = Lister {
         p,
+        space: space(p, "self"),
         sockets,
         nfs: mounts.devices(&["nfs", "nfs4"]),
         queues: mounts.devices(&["mqueue"]),
         found: std::mem::take(found),
     };
+    o.files.spared.patience.look(p, &mounts);
     o.files.spared.mounts = mounts;
     let (some_process, some_file) = (o.some_process(), o.some_file());
     let everything = !some_process && !some_file;
     let mut table = Vec::new();
     let mut ends = o.ends.map(|_| Ends::new(p.procfs() == Path::new("/proc")));
-    for s in p.select(|_| true)? {
+    for s in p.select(|s| !waits(s.pid))? {
         let user_id = uid(p, s.pid);
         let tasks = match o.tasks {
             Some(false) => Vec::new(),
@@ -450,6 +488,15 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             bu_diag::stdout(|out| writeln!(out, "{version}"))?;
             return Ok(0);
         }
+        Request::Mounts => {
+            for mount in Mounts::read(p, None).0 {
+                if let Some(device) = mount.device {
+                    out.write_all(&output::printable(mount.target.as_bytes(), true))?;
+                    writeln!(out, " 0x{:x}", output::packed(device))?;
+                }
+            }
+            return Ok(0);
+        }
         Request::Fields => {
             bu_diag::stdout(|out| {
                 for (letter, text) in output::FIELDS {
@@ -465,6 +512,8 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
     };
     let mut found = Found::default();
     let mut any = list(p, &mut o, out, &mut found)?;
+    let warnings = o.warnings && !o.terse;
+    o.files.spared.patience.warn("lsof", warnings, err)?;
     if let Some(repeat) = o.repeat.take() {
         let mut done = 1;
         while any || !repeat.until_none {
@@ -475,6 +524,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             }
             std::thread::sleep(Duration::from_secs(repeat.seconds));
             any = list(p, &mut o, out, &mut found)?;
+            o.files.spared.patience.warn("lsof", warnings, err)?;
             done += 1;
         }
     }
@@ -488,22 +538,25 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     bu_sys::quiet_sigpipe();
+    // What the caller left open is not a use of the file by lsof.
+    let _ = bu_sys::accounts::session::close_from(3);
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args.iter().map(|a| a.as_bytes()).collect::<Vec<_>>();
-    let mut err = bu_sys::messages().lock();
-    let mut out = io::BufWriter::new(bu_sys::stdout());
-    let result = run(&Proc::new("/"), &args, &mut out, &mut err).and_then(|status| {
-        out.flush()?;
-        Ok(status)
-    });
-    match result {
-        Ok(status) => status.into(),
-        Err(e) => {
+    let p = Proc::new("/");
+    let work = || {
+        let mut err = bu_sys::messages().lock();
+        let mut out = io::BufWriter::new(bu_sys::stdout());
+        let done = run(&p, &args, &mut out, &mut err).and_then(|status| {
+            out.flush()?;
+            Ok(status)
+        });
+        done.unwrap_or_else(|e| {
             let _ = out.flush();
             let _ = writeln!(err, "lsof: {}", bu_diag::file_error(&e));
-            1.into()
-        }
-    }
+            1
+        })
+    };
+    bu_holds::patience::beside(&p, work).into()
 }
 #[cfg(test)]
 mod tests;

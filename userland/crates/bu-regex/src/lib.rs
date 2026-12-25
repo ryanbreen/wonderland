@@ -50,7 +50,8 @@ pub struct Options {
     /// Under `newline`, let a negated bracket match a line break all the same,
     /// as the syntax of Emacs does.
     pub newline_in_sets: bool,
-    /// Reject malformed ERE intervals as GNU sed does. Default to grep.
+    /// Reject malformed ERE intervals and an ERE repetition with nothing before it, as
+    /// regcomp(3) and GNU sed do. Otherwise they stand for themselves, as in GNU grep.
     pub sed: bool,
     /// Where the places come from that say what is in a range of UTF-8.
     pub places: OfLocale,

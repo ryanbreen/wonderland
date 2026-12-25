@@ -94,7 +94,8 @@ net.ipv4.conf.eth0.rp_filter = 2
 .SH EXIT STATUS
 0 for success, and 1 when a key is unknown, can't be read, or can't be
 written, or a file can't be read. A key that the kernel offers only for
-reading is reported, and leaves the status at 0, as in the original.
+reading is reported, and leaves the status at 0, as in the original. So is an
+option that there is not, and the help follows on the standard output.
 .SH LIMITS
 The keys are files of /proc/sys, which Linux and Breenix have. macOS and
 FreeBSD don't, and every request there fails. Their own sysctl reads other

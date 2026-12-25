@@ -220,7 +220,7 @@ network namespace need the right to enter it.
 To see what a process waits for in poll(2) or select(2), lsfd reads the
 process's memory, which may belong to a file system that does not answer. A
 helper process does this. After a second lsfd goes on without the m for that
-process, and after three such processes without it for the rest. The helper
+call, and after three such calls without it for the rest. The helper
 ends when the file system answers.
 .SH DIFFERENCES
 These differ from util\-linux on purpose:
