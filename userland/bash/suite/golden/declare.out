@@ -31,3 +31,33 @@ declare -- f="v"
 in
 declare -- f="v"
 0
+declare -x all="1"
+declare -a items=([0]="1" [2]="3")
+h1 () 
+{ 
+    :
+}
+h1 () 
+{ 
+    :
+}
+declare -fx h1
+f () 
+{ 
+    :
+}
+f2 () 
+{ 
+    :
+}
+g () 
+{ 
+    local +f f=in;
+    echo $f
+}
+h1 () 
+{ 
+    :
+}
+declare -fx h1
+1

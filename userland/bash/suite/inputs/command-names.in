@@ -8,3 +8,5 @@ type -x; echo $?
 alias zz='a b'; type zz; shopt -s expand_aliases; type zz; type -t zz
 set -o posix; type . export
 command -v f if cd nope; command -V f
+set +o posix; PATH=.; : > cannot; type -t cannot; type -P cannot; type cannot; type -a cannot; cannot; echo $?; (exec cannot) 2> /dev/null; echo $?
+command -v cannot; [[ $(command -V cannot) == "cannot is $PWD/cannot" ]]; echo $?; PATH=; type cannot; echo $?

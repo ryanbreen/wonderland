@@ -15,3 +15,21 @@ declare -r w="keep"
 0
 own new
 keep
+updated
+declare -nx r="new"
+declare -- x="updated"
+declare -n alias="x"
+declare -n r="aliases"
+declare -n q="r"
+declare -n u="v"
+declare -n v="z"
+declare -- z="3"
+red blue x 3
+0
+declare -n shade="colors"
+declare -a colors=([0]="gray")
+declare -nu r="TARGET"
+declare -- TARGET="changed"
+declare -- low="1"
+2
+declare -n small="oneX"

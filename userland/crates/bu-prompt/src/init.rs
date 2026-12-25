@@ -360,7 +360,7 @@ impl Editor {
         let own = map.list(target.start);
         let own = own
             .into_iter()
-            .filter(|(_, binding)| **binding == Binding::Run(function));
+            .filter(|(_, binding)| **binding == Binding::Run(function.known()));
         own.map(|(keys, _)| self.shown_keys(target, keys)).collect()
     }
 

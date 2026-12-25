@@ -12,3 +12,4 @@ declare -r r="1"
 sh9 5
 sh9 6
 sh9 6
+a b \ 2

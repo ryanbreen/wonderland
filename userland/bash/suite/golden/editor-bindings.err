@@ -41,3 +41,4 @@ readline: bogus: unknown parser directive
 {prog}: line 28: bind: warning: line editing not enabled
 {prog}: line 28: bind: -z: invalid option
 bind: usage: bind [-lpsvPSVX] [-m keymap] [-f filename] [-q name] [-u name] [-r keyseq] [-x keyseq:shell-command] [keyseq:readline-function or readline-command]
+{prog}: line 29: bind: warning: line editing not enabled
