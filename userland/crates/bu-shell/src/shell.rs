@@ -924,7 +924,8 @@ impl Shell {
             &self.source[..]
         }
         .to_vec();
-        if !self.session {
+        // Before the first line, bash names none.
+        if !self.session && !(self.bash && self.line == 0) {
             let start = if self.toggles.is(Toggle::GnuErrors) && !self.in_builtin {
                 ":"
             } else {

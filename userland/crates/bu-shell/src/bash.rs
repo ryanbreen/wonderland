@@ -71,6 +71,7 @@ impl Shell {
         if self.variables.contains_key(&b"POSIXLY_CORRECT"[..]) {
             self.set_option(Opt::Posix as usize, true);
         }
+        self.notice(b"BASH_COMPAT");
         let [host, system, whole] = machine();
         let version = VERSION.iter().map(|part| part.as_bytes().to_vec());
         let version = version.chain([whole.clone().into_bytes()]);

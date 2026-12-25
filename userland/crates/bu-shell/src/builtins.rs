@@ -942,6 +942,10 @@ fn alias_line(shell: &Shell, name: &[u8], value: &[u8]) -> Bytes {
     [prefix, name, b"=", &quote::single(value), b"\n"].concat()
 }
 
+pub fn is_alias_name(name: &[u8]) -> bool {
+    !name.iter().any(|b| b" \t\n/$`='\"\\&;()<>|".contains(b))
+}
+
 fn alias(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let (letters, names) = match letters(shell, args, b"p", "[-p] [name[=value] ... ]") {
         Ok(found) => found,
@@ -961,7 +965,7 @@ fn alias(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let end = word.iter().skip(1).position(|&b| b == b'=');
         if let Some(end) = end {
             let (name, value) = (&word[..=end], &word[end + 2..]);
-            if name.iter().any(|b| b" \t\n/$`='\"\\&;()<>|".contains(b)) {
+            if !is_alias_name(name) {
                 let subject = [b"alias: `", name, b"'"].concat();
                 shell.error_about(&subject, "invalid alias name");
                 status = 1;

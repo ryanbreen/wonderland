@@ -1059,14 +1059,18 @@ which cannot be turned on; and
 when bash starts.
 .PP
 Variables:
-.B BASH_COMPAT
-and
+.BR BASH_COMPAT ,
+where every value but 5.2 and 52 gives an error, and
 .BR BASH_LOADABLES_PATH .
 .PP
 Different from bash:
 .IP \(bu 2
 A keyboard macro keeps everything that was typed, also when it came faster than the
 shell read it.
+.IP \(bu 2
+After Ctrl\-Z in a list such as { sleep 5; echo done; }, the rest of the list does not run.
+.IP \(bu 2
+A pattern never matches a part of a character of several bytes.
 .IP \(bu 2
 In a pattern such as ${!NAME}, the ! never begins an expansion of the history.
 .IP \(bu 2

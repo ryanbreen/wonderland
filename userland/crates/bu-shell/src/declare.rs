@@ -633,8 +633,8 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             shell.remove_variable(&name);
             continue;
         };
-        if variable.own == Some(Own::Directories) {
-            // Only `popd` makes the stack shorter.
+        if let Some(Own::Directories | Own::Aliases | Own::Commands) = variable.own {
+            // Only `popd`, `unalias`, and `hash -d` take something away.
             continue;
         }
         let is_array = variable.is_array();

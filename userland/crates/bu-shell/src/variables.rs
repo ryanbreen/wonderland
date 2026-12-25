@@ -3,6 +3,7 @@
 use crate::{
     arith,
     ast::{Brace, Bytes, Element, Name, Op, Part},
+    builtins,
     input::{Host, Input},
     operations,
     options::option_names,
@@ -606,6 +607,20 @@ impl Shell {
         }
     }
 
+    /// Set an alias, or where a command is.
+    fn put_meaning(&mut self, own: Own, name: Bytes, value: Bytes) {
+        if own == Own::Commands {
+            if !value.contains(&b'/') || !self.refuses(&value) {
+                self.hashed.insert(name, (value, 0));
+            }
+        } else if builtins::is_alias_name(&name) {
+            self.aliases.insert(name, value);
+        } else {
+            let subject = [b"`", &name[..], b"'"].concat();
+            self.error_about(&subject, "invalid alias name");
+        }
+    }
+
     /// The same for a word that the shell has expanded already. With
     /// `assoc_expand_once`, the subscript of an associative array stays.
     pub fn given_subscript(&mut self, name: &[u8], text: &[u8]) -> Flow<Bytes> {
@@ -749,6 +764,13 @@ impl Shell {
             if let (Own::Directories, Some(Key::Index(index))) = (own, &place.key) {
                 self.put_directory(*index, &value, append);
             }
+            if let Own::Aliases | Own::Commands = own {
+                let old = self.place_value(place).filter(|_| append);
+                let value = [old.unwrap_or_default(), value].concat();
+                let name = place.key.as_ref().map_or_else(|| b"0".to_vec(), Key::text);
+                self.put_meaning(own, name, value);
+                return Ok(());
+            }
             self.set_own(own, &value);
             return Ok(());
         }
@@ -837,6 +859,19 @@ impl Shell {
                     self.toggles.set(Toggle::DotGlob, on);
                 }
             }
+            // One before the name of a program is for that program.
+            b"BASH_COMPAT" if self.trace_scope.is_some() && !self.in_builtin => {}
+            b"BASH_COMPAT" if self.bash => {
+                let level = self.value(name).unwrap_or_default();
+                let reason = match &level[..] {
+                    b"" | b"5.2" | b"52" => return,
+                    b"3.1" | b"3.2" | b"4.0" | b"4.1" | b"4.2" | b"4.3" | b"4.4" | b"5.0"
+                    | b"5.1" | b"31" | b"32" | b"40" | b"41" | b"42" | b"43" | b"44" | b"50"
+                    | b"51" => "this compatibility level is not supported",
+                    _ => "compatibility value out of range",
+                };
+                self.error_about(&[b"BASH_COMPAT: ", &level[..]].concat(), reason);
+            }
             _ => {}
         }
     }
@@ -864,6 +899,7 @@ impl Shell {
                     | b"HISTSIZE"
                     | b"HISTFILESIZE"
                     | b"GLOBIGNORE"
+                    | b"BASH_COMPAT"
             );
             if !watched {
                 variable.export |= all;
@@ -918,6 +954,8 @@ impl Shell {
         match variable.own {
             None => {}
             Some(Own::Directories) => return self.put_directories(&items, append),
+            // The names that are there already stay.
+            Some(Own::Aliases | Own::Commands) => return self.put_map(name, items),
             Some(_) => return Ok(()),
         }
         variable.make_array(false);

@@ -209,6 +209,7 @@
     {"id": "debugger-traps", "argv": [], "source": "gnu"},
     {"id": "more-options", "argv": [], "source": "gnu"},
     {"id": "restricted", "argv": [], "source": "gnu"},
+    {"id": "names-assigned", "argv": [], "source": "gnu"},
     {"id": "disown", "argv": [], "source": "gnu"},
     {"id": "jobs-commands", "argv": [], "source": "gnu"},
     {"id": "enable", "argv": [], "source": "gnu"},
