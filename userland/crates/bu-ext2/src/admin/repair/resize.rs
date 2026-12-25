@@ -129,13 +129,15 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         return writeln!(out, "Estimated minimum size of the filesystem: {least}");
     }
     let size = disk.size;
-    // The original leaves out what is less than a page at the end, also of a file.
-    let held = bu_probe::size(&f)? as usize / 4096 * 4096 / size;
+    let held = bu_probe::size(&f)? as usize;
+    // Without a size the original leaves out what is less than a page at the end, also
+    // of an image file.
+    let (held, whole_pages) = (held / size, held / 4096 * 4096 / size);
     let mut asked = match p.operands.get(1) {
         _ if flag(&p, "M") => least,
         Some(arg) => blocks(arg, size)
             .ok_or_else(|| refused(about("resize2fs: Invalid new size: ", arg, "\n\n")))?,
-        None => held,
+        None => whole_pages,
     };
     let no = |text: String| Err(refused(format!("resize2fs: {text}\n\n")));
     if asked > 1 << 32 && disk.incompat() & WIDE == 0 {
