@@ -40,7 +40,10 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, St
     let login = text.contains(&b'@') && !name.eq_ignore_ascii_case(b"mailto");
     if slashes.is_none() && (host || login) {
         full = [b"http://", text].concat();
-        opt.note(format_args!("Prepended http:// to '{}'\n", masked(text)));
+        // As in the original, this is no part of the log, and -q leaves it.
+        if !opt.background {
+            bu_sys::eprintln!("Prepended http:// to '{}'", masked(text));
+        }
     } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
         let letter = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
         return match !name.is_empty() && name.iter().all(letter) {
@@ -739,6 +742,10 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.verb = b"GET".to_vec();
             input.skip(reply.head);
             opt.brief(format_args!("{}:\n", show(&url)));
+            // The GET that would settle it is another try.
+            if self.tries >= opt.attempts() {
+                return Err(told(4));
+            }
             return Ok(Step::Whole);
         }
         if status == 304 && since.is_some() {
@@ -1495,7 +1502,7 @@ fn unpack(body: &mut impl Read, out: &mut impl Write, meter: &mut Meter) -> Copi
     let mut input = BufReader::new(Counted(body, meter, 0, None));
     let mut out = Written(out, 0);
     let options = &mut Default::default();
-    let result = bu_flate::decode(&mut input, &mut out, bu_flate::Format::Gzip, options);
+    let result = bu_flate::decode_live(&mut input, &mut out, bu_flate::Format::Gzip, options);
     let own = input.get_mut();
     let count = own.2;
     match (own.3.take(), result) {
@@ -1503,4 +1510,37 @@ fn unpack(body: &mut impl Read, out: &mut impl Write, meter: &mut Meter) -> Copi
         (None, Err(e)) => Err((e, count)),
         (None, Ok(_)) => Ok((count, out.1)),
     }
+}
+
+#[test]
+fn what_came_of_a_gzip_body_goes_out_before_the_rest_is_there() {
+    use std::{cell::RefCell, rc::Rc};
+    type Page = Rc<RefCell<Vec<u8>>>;
+    struct Slow(Page, bool);
+    impl Read for Slow {
+        fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+            if std::mem::replace(&mut self.1, true) {
+                assert_eq!(*self.0.borrow(), b"event\n");
+                return Ok(0);
+            }
+            // The header of a gzip file, and a stored block that is not the last.
+            let part = b"\x1f\x8b\x08\0\0\0\0\0\0\x03\0\x06\0\xf9\xffevent\n";
+            buffer[..part.len()].copy_from_slice(part);
+            Ok(part.len())
+        }
+    }
+    struct Shared(Page);
+    impl Write for Shared {
+        fn write(&mut self, data: &[u8]) -> Result<usize> {
+            self.0.borrow_mut().write(data)
+        }
+        fn flush(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let page = Page::default();
+    let opt = Options::default();
+    let mut meter = Meter::new(&opt, &Name("-".into()), 0, None);
+    let mut body = Slow(page.clone(), false);
+    assert!(unpack(&mut body, &mut Shared(page), &mut meter).is_err());
 }

@@ -670,7 +670,9 @@ sets a limit again.
 Test availability without writing files. An FTP server is asked for the listing
 of the directory. HTTP uses HEAD for a single
 resource and retrieves documents when following links, under names in .tmp that
-do not stay. The file of
+do not stay. When HEAD gets status 500 or 501, GET is the next try, so with
+.B \-t1
+such a reply ends the run with status 4. The file of
 .B \-O
 is left alone, where GNU wget empties it. With
 .BR \-r ,

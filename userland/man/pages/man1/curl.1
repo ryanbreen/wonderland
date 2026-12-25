@@ -156,7 +156,8 @@ Keep file bytes intact, or treat an initial @ as ordinary text.
 .TP
 .B \-\-data-urlencode DATA
 Escape the value in name=value or the entire argument for a bare value.
-A space becomes a plus sign. Use name@file to read the value from a file.
+A space becomes a plus sign. Use name@file to read the value from a file. When the
+file is empty, name= is sent, where the original curl leaves the name out.
 .TP
 .B \-F, \-\-form NAME=CONTENT, \-\-form\-string NAME=VALUE
 Send a multipart form with POST. CONTENT is the value itself, @FILE to attach
