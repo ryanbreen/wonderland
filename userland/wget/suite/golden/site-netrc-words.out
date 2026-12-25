@@ -1,0 +1,4 @@
+GET /auth HTTP/1.1
+Authorization: Basic YW5uOmEgImIiIGM=
+Host: {loopback}:29417
+

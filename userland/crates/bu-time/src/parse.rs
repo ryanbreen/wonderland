@@ -498,12 +498,11 @@ impl<'a> Input<'a> {
                 let n = number(a)?;
                 if matches!(self.get(0), ":" | "am" | "pm") {
                     self.time(&mut x, n)?
-                } else if let Some((y @ None, _, _)) = &mut x.date {
-                    if x.clock.is_some() || a.len() > 2 {
-                        *y = Some(year(a)?)
-                    } else {
-                        self.time(&mut x, n)?
-                    }
+                } else if let Some((y @ None, _, _)) = (x.date.as_mut())
+                    .filter(|_| !x.relative && (x.clock.is_some() || a.len() > 2))
+                {
+                    // Only before the first relative item can a year follow its date.
+                    *y = Some(year(a)?)
                 } else if a.len() > 4 {
                     once(
                         &mut x.date,
@@ -568,9 +567,10 @@ impl Items {
             (0, 0)
         });
         let wall = day * DAY + clock;
+        let moved = keep && self.clock.is_none();
         let initial = if let Some(off) = self.offset {
             wall - off
-        } else if keep && self.clock.is_none() && self.dst.is_none() {
+        } else if moved && self.dst.is_none() {
             now.sec
         } else {
             z.local(wall, self.dst, 0)?
@@ -587,17 +587,23 @@ impl Items {
             let new_day =
                 days(month.div_euclid(12), month.rem_euclid(12) + 1, d) + self.days as i64;
             let target = new_day * DAY + clock;
-            let east = z.at(initial).east;
+            // A time that is only moved from now stays daylight saving time, or standard
+            // time, also past a clock change, as in the original.
+            let mut east = z.at(initial).east;
+            let mut local = || match moved {
+                true => z.told(target, Some(z.at(now.sec).dst), &mut east),
+                false => z.shifted(target, east),
+            };
             if self.dst.is_some() {
                 target - (wall - initial)
             } else if self.offset.is_some() {
                 // Preserve the explicit zone's resolved offset across the shift. The
                 // original looks up the target in the local zone on its way there, which
                 // moves a clock time that the local zone skips.
-                let local = z.shifted(target, east)?;
+                let local = local()?;
                 local + z.at(local).east - (wall - initial)
             } else {
-                z.shifted(target, east)?
+                local()?
             }
         };
         Timestamp::from_nanos(i128::from(sec) * BILLION + nano + self.elapsed)

@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": ".netrc", "kind": "file", "text": "# machine 127.0.0.1 login no password no\ndefault login all password all\nmachine ftp.test login bob password b\nmacdef init\nmachine 127.0.0.1 login no password no\n\nmachine 127.0.0.1\n  login ann password \"a \\\"b\\\" c\" # hers\n"}
+  ]
+}

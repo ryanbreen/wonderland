@@ -47,8 +47,8 @@ impl Value {
             Flag(v) => *v == Some(true),
         }
     }
-    /// The value as another kind. A number without a value becomes zero, and
-    /// text without one stays without.
+    /// The value as another kind. A whole number without a value becomes zero.
+    /// A fraction or text without one stays without.
     fn to(self, kind: Kind) -> Result<Self> {
         if self.kind() == kind {
             return Ok(self);
@@ -72,7 +72,7 @@ impl Value {
                 v => v.truth().to_string().into(),
             })),
             (Number(n), _) => Fraction(Some(n.unwrap_or(0) as f64)),
-            (Fraction(n), _) => Number(Some(n.unwrap_or(0.) as u64)),
+            (Fraction(n), _) => Number(n.map(|n| n as u64)),
             (Flag(v), Kind::Number) => Number(Some(v.unwrap_or(false).into())),
             (Flag(v), _) => Fraction(Some(v.unwrap_or(false).into())),
         })
@@ -94,6 +94,16 @@ enum Op {
     Ge,
 }
 impl Op {
+    fn name(self) -> &'static str {
+        match self {
+            Op::Eq => "EQ",
+            Op::Ne => "NE",
+            Op::Lt => "LT",
+            Op::Gt => "GT",
+            Op::Le => "LE",
+            Op::Ge => "GE",
+        }
+    }
     /// `order` is None where one side has no value.
     fn holds(self, order: Option<Ordering>) -> bool {
         order.is_some_and(|order| match self {
@@ -108,13 +118,16 @@ impl Op {
 }
 
 enum Node {
+    /// A filter without an expression lets every row pass.
+    All,
     Or(Box<Node>, Box<Node>),
     And(Box<Node>, Box<Node>),
     Not(Box<Node>),
     Column(String, Kind),
     Literal(Value),
     Compare(Box<Node>, Op, Box<Node>),
-    Match(Box<Node>, Box<Regex>, bool),
+    /// The regular expression, its text, and whether it has to be absent.
+    Match(Box<Node>, Box<Regex>, Vec<u8>, bool),
 }
 
 impl Node {
@@ -132,6 +145,7 @@ impl Node {
     fn value(&self, get: &impl Fn(&str) -> Vec<u8>) -> Result<Value> {
         let truth = |node: &Node| Ok::<_, io::Error>(node.value(get)?.truth());
         Ok(match self {
+            Node::All => Flag(Some(true)),
             Node::Literal(v) => v.clone(),
             Node::Column(name, kind) => {
                 let v = Some(get(name)).filter(|v| !v.is_empty());
@@ -143,7 +157,7 @@ impl Node {
             Node::Or(a, b) => Flag(Some(truth(a)? || truth(b)?)),
             Node::And(a, b) => Flag(Some(truth(a)? && truth(b)?)),
             Node::Not(a) => Flag(Some(!truth(a)?)),
-            Node::Match(a, re, not) => {
+            Node::Match(a, re, _, not) => {
                 let Text(v) = a.value(get)?.to(Kind::Text)? else {
                     return Ok(Flag(None));
                 };
@@ -313,7 +327,7 @@ impl Parser<'_> {
                 };
                 let regex =
                     Regex::new_bytes(&pattern, options).map_err(|e| syntax(e.regcomp(&pattern)))?;
-                left = Node::Match(Box::new(left), Box::new(regex), not);
+                left = Node::Match(Box::new(left), Box::new(regex), pattern, not);
             } else if let Some(op) = OPS.iter().find(|op| self.eat(op.0, op.1)) {
                 left = Node::Compare(Box::new(left), op.2, Box::new(self.operand(depth)?));
             } else {
@@ -343,8 +357,67 @@ impl Parser<'_> {
     }
 }
 
+/// `{`, the members of an object that are not empty, and `}`.
+fn object(depth: usize, members: &[String]) -> String {
+    let pad = " ".repeat(3 * depth);
+    let lines: Vec<String> = members.iter().map(|m| format!("{pad}   {m}")).collect();
+    format!("{{\n{}\n{pad}}}", lines.join(",\n"))
+}
+
+impl Node {
+    /// A member of the JSON that shows the expression, `depth` levels deep.
+    fn dump(&self, depth: usize) -> String {
+        let quoted = |text: &[u8]| bu_table::json_string(text);
+        let param = |name: &str, value: String| {
+            let member = format!("\"{name}\": {value}");
+            format!("\"param\": {}", object(depth, &[member]))
+        };
+        let expr = |name: &str, parts: &[String]| {
+            let head = [format!("\"type\": \"{name}\"")];
+            format!("\"expr\": {}", object(depth, &[&head, parts].concat()))
+        };
+        let pair = |a: &Node, b: &Node| [a.dump(depth + 1), b.dump(depth + 1)];
+        match self {
+            Node::All => String::new(),
+            Node::Or(a, b) => expr("OR", &pair(a, b)),
+            Node::And(a, b) => expr("AND", &pair(a, b)),
+            Node::Not(a) => expr("NOT", &[a.dump(depth + 1)]),
+            Node::Compare(a, op, b) => expr(op.name(), &pair(a, b)),
+            Node::Match(a, _, pattern, not) => {
+                let pattern = Node::Literal(Text(Some(pattern.clone())));
+                expr(if *not { "NREG" } else { "REG" }, &pair(a, &pattern))
+            }
+            Node::Column(name, _) => param("column", quoted(name.as_bytes())),
+            Node::Literal(value) => match value {
+                Text(v) => param("string", quoted(v.as_deref().unwrap_or_default())),
+                Number(v) => param("number", v.unwrap_or(0).to_string()),
+                Fraction(v) => param("float", v.unwrap_or(0.).to_string()),
+                Flag(v) => param("bool", (*v == Some(true)).to_string()),
+            },
+        }
+    }
+}
+
 pub struct Filter(Node);
 impl Filter {
+    /// The filter that lets every row pass.
+    pub fn all() -> Self {
+        Self(Node::All)
+    }
+    /// The filter for what passes both.
+    pub fn and(self, other: Self) -> Self {
+        match (self.0, other.0) {
+            (Node::All, node) | (node, Node::All) => Self(node),
+            (a, b) => Self(Node::And(Box::new(a), Box::new(b))),
+        }
+    }
+    /// The expression as JSON, for `--debug-filter`.
+    pub fn dump(&self) -> String {
+        match &self.0 {
+            Node::All => "{\n\n}\n".into(),
+            node => object(0, &[node.dump(1)]) + "\n",
+        }
+    }
     /// Whether a row passes. `get` gives its value for a column, empty where
     /// it has none. A value that has to be a number and is not is an error.
     pub fn test(&self, get: &impl Fn(&str) -> Vec<u8>) -> Result<bool> {

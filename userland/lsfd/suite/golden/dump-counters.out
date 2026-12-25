@@ -1,0 +1,17 @@
+default counter specs:
+	processes:ASSOC == 'cwd'
+	root owned processes:(ASSOC == 'cwd') && (UID == 0)
+	kernel threads:(ASSOC == 'cwd') && KTHREAD
+	open files:FD >= 0
+	RO open files:(FD >= 0) and (MODE == 'r--')
+	WO open files:(FD >= 0) and (MODE == '-w-')
+	shared mappings:ASSOC == 'shm'
+	RO shared mappings:(ASSOC == 'shm') and (MODE == 'r--')
+	WO shared mappings:(ASSOC == 'shm') and (MODE == '-w-')
+	regular files:(FD >= 0) && (STTYPE == 'REG')
+	directories:(FD >= 0) && (STTYPE == 'DIR')
+	sockets:(FD >= 0) && (STTYPE == 'SOCK')
+	fifos/pipes:(FD >= 0) && (STTYPE == 'FIFO')
+	character devices:(FD >= 0) && (STTYPE == 'CHR')
+	block devices:(FD >= 0) && (STTYPE == 'BLK')
+	unknown types:(FD >= 0) && (STTYPE == 'UNKN')
