@@ -456,6 +456,13 @@
     {"id": "folder-readonly-decode", "argv": ["-d", "ro/b.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "folder-readonly-decode", "tree": ["ro"]},
     {"id": "recursive-link", "argv": ["-r", "d"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "recursive-link", "tree": ["d/l", "d/s"]},
     {"id": "recursive-again-verbose", "argv": ["-rv", "d"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "recursive-again-verbose", "tree": ["d"]},
-    {"id": "list-member-name", "argv": ["-lN"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "list-member-name", "argv": ["-lN"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "ask-yes", "argv": ["-n", "a"], "source": "gnu", "env": {"LC_ALL": "C", "TERM": "xterm"}, "fixture": "in-the-way", "tree": ["a", "a.gz", "b", "b.gz"],
+     "steps": [{"send": "y\n"}, {"exit": true}]},
+    {"id": "ask-each", "argv": ["-n", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C", "TERM": "xterm"}, "fixture": "in-the-way", "tree": ["a", "a.gz", "b", "b.gz"],
+     "steps": [{"send": "no\n"}, {"send": "Yes\n"}, {"exit": true}]},
+    {"id": "ask-unpack", "argv": ["-dN", "a.gz"], "source": "gnu", "env": {"LC_ALL": "C", "TERM": "xterm"}, "fixture": "in-the-way", "tree": ["a", "a.gz", "b", "b.gz"],
+     "steps": [{"send": "\n"}, {"exit": true}]},
+    {"id": "in-the-way", "argv": ["-n", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "in-the-way", "tree": ["a","a.gz","b","b.gz"]}
   ]
 }
