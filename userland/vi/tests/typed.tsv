@@ -1095,3 +1095,7 @@ f(a <b <c>> d)\n	fci(\x1b0f<d%	mps=<:>
 f=a; g=(b;c);\n	%x	mps+==:;
 a b\n	:nn <buffer> x dd\ryyp:nn x P\rx
 a b\n	:nn <buffer> x dd\ryyp:nun <buffer> x\rx
+ab cd\nefghij\nk\n	A1\x07u2\x07j3\x07k4\x1buu
+ab cd\n	3ia\x07ub\x1bu
+ab cd\nef\n	A x\x07uy\x1bj.
+\ta\tb\n	l:set et|ret\rx

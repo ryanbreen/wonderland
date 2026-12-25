@@ -382,7 +382,6 @@ impl Visual {
         let goal = self.goal.unwrap_or_else(|| rows.column(line, p.col));
         let across = match ends {
             true => width - 1,
-            false if fold > 0 => (goal % width).max(rows.marked),
             false => goal % width,
         };
         let mut fold = fold;
@@ -409,7 +408,9 @@ impl Visual {
         }
         let goal = fold * width + across;
         let line = self.line(p.row);
-        p.col = rows.at_column(line, goal);
+        // showbreak can be where the cursor would go, which still remembers its own column.
+        let after = fold * width + if fold > 0 { rows.marked } else { 0 };
+        p.col = rows.at_column(line, goal.max(after));
         if self.anchor.is_some() && rows.place(line, line.len()).start <= goal {
             // A selection takes the end of a shorter line too.
             p.col = line.len();

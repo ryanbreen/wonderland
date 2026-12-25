@@ -43,6 +43,12 @@ pub struct Insertion {
     erased: Option<Vec<u8>>,
     /// Ctrl-R has asked for a register, or for one whose text goes in as it is.
     register: Option<bool>,
+    /// Ctrl-G was typed, and the next key says what to do.
+    going: bool,
+    /// Ctrl-G U was typed: an arrow that comes next stays in the change.
+    joined: bool,
+    /// Ctrl-G u ended a change, and the keys before it are still a part of what . repeats.
+    pub(crate) parted: bool,
     /// Ctrl-X has asked for a kind of completion.
     pub(crate) prefix: Option<Prefix>,
     pub(crate) completion: Option<Completion>,
@@ -143,9 +149,10 @@ pub(crate) fn plain_key<'a>(key: &Key, character: &'a [u8]) -> Option<&'a [u8]> 
 impl Insertion {
     /// Whether the next key is data, and not a command or a mapping.
     pub(crate) fn quoting(&self) -> bool {
-        self.quote.is_some() || self.pair.is_some() || self.register.is_some()
+        let asked = self.quote.is_some() || self.pair.is_some() || self.register.is_some();
+        asked || self.going
     }
-    /// The keys that wait for the next one: Ctrl-V, Ctrl-R, or Ctrl-K and a character.
+    /// The keys that wait for the next one: Ctrl-V, Ctrl-R, Ctrl-G, or Ctrl-K and a character.
     pub(crate) fn waiting(&self) -> Vec<Key> {
         if let Some(pair) = &self.pair {
             return pair.keys();
@@ -154,7 +161,9 @@ impl Insertion {
             let typed = quote.typed.iter().copied();
             return [22].into_iter().chain(typed).map(Key::Byte).collect();
         }
-        self.register.iter().map(|_| Key::Byte(18)).collect()
+        let register = self.register.map(|_| Key::Byte(18));
+        let going = self.going.then_some(Key::Byte(7));
+        register.or(going).into_iter().collect()
     }
     /// What the screen shows at the cursor while a key is to come.
     pub(crate) fn sign(&self) -> Option<&[u8]> {
@@ -388,6 +397,7 @@ impl Visual {
             return Ok(());
         }
         let erased = self.insertion.erased.take();
+        let joined = std::mem::take(&mut self.insertion.joined);
         let p = self.pos;
         let line = self.line(p.row);
         if key == Key::Backspace && self.editor.flag("digraph") {
@@ -448,7 +458,7 @@ impl Visual {
             // Ctrl-K
             Key::Byte(11) => self.insertion.pair = Some(Pair::default()),
             // Ctrl-G
-            Key::Byte(7) => return self.refuse("Ctrl-G is not available in insert mode"),
+            Key::Byte(7) => self.insertion.going = true,
             Key::Byte(b) => {
                 if !word(b) {
                     self.abbreviate()?;
@@ -516,9 +526,13 @@ impl Visual {
                     self.keys.pop();
                     return Ok(());
                 }
-                self.pause();
-                self.pos.col = col;
-                self.insertion.start = self.pos;
+                if joined && matches!(key, Key::Left | Key::Right) {
+                    self.pos.col = col;
+                } else {
+                    self.pause();
+                    self.pos.col = col;
+                    self.insertion.start = self.pos;
+                }
                 self.goal = None;
             }
             Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
@@ -568,8 +582,46 @@ impl Visual {
         Ok(())
     }
 
-    /// A key after Ctrl-V or Ctrl-R.
+    /// A key after Ctrl-G. One that means nothing is dropped, and so is Escape.
+    fn go_key(&mut self, key: &Key) {
+        match key {
+            // The text before and after is undone apart, and . types all of it.
+            Key::Byte(b'u') => {
+                self.keys.truncate(self.keys.len().saturating_sub(2));
+                self.insertion.parted |= self.close_change();
+            }
+            Key::Byte(b'U') => self.insertion.joined = true,
+            Key::Byte(b'j' | 10) | Key::Down if self.pos.row < self.end() => {
+                self.go_row(self.pos.row + 1);
+            }
+            Key::Byte(b'k' | 11) | Key::Up if self.pos.row > 1 => self.go_row(self.pos.row - 1),
+            _ => {}
+        }
+    }
+
+    /// Go on in another line, in the column at which the insertion started.
+    fn go_row(&mut self, row: usize) {
+        let rows = self.rows();
+        let start = self.insertion.start;
+        let goal = rows.place(self.line(start.row), start.col).start;
+        let line = self.line(row);
+        let col = match rows.place(line, line.len()).start > goal {
+            true => rows.at_column(line, goal),
+            false => line.len(),
+        };
+        self.keys.pop();
+        self.pause();
+        self.pos = Pos::new(row, col);
+        self.insertion.start = self.pos;
+        self.goal = None;
+    }
+
+    /// A key after Ctrl-V, Ctrl-R, Ctrl-G, or Ctrl-K.
     fn quoted_key(&mut self, key: Key, character: &[u8]) -> Result<()> {
+        if std::mem::take(&mut self.insertion.going) {
+            self.go_key(&key);
+            return Ok(());
+        }
         if let Some(plain) = self.insertion.register.take() {
             let Key::Byte(name) = key else { return Ok(()) };
             // Ctrl-O and Ctrl-P before the name put the text in as it is.

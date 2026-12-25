@@ -235,7 +235,7 @@ impl Editor {
         }
         if !found {
             // Vim starts a user who has no file of his own with these.
-            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq";
+            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
             self.run_file(b"", defaults, wrong, out)?;
             self.explains = true;
         }

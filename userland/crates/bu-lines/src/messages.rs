@@ -409,6 +409,7 @@ impl Editor {
             "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),
             "No such argument" => [b"E480: No match: ", detail].concat(),
             "More files" => [b"E173: ", detail].concat(),
+            "No such mark" => [b"E283: No marks matching \"", detail, b"\""].concat(),
             "No such buffer" => [b"E86: Buffer ", detail, b" does not exist"].concat(),
             "Undo number not found" => [b"E830: Undo number ", detail, b" not found"].concat(),
             "Buffer not found" => [b"E92: Buffer ", detail, b" not found"].concat(),

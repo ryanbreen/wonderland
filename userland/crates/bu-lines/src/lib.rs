@@ -204,6 +204,9 @@ pub struct Editor {
     confirming: bool,
     /// Whether it asked for the screen to be drawn.
     pub redrawn: bool,
+    /// Whether :retab gave the lines other blanks, so that the cursor's column holds
+    /// another character.
+    pub refitted: bool,
     arguments: Vec<Vec<u8>>,
     /// Which of them the window has.
     pub index: usize,

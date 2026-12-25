@@ -201,7 +201,9 @@ qa records keys in register a until the next q. @a types them, and @@ repeats th
 Ctrl-W and Ctrl-U erase a word and the text typed on the line, and Ctrl-T and Ctrl-D shift the
 line. Ctrl-R inserts a register, Ctrl-A the last insertion, and Ctrl-E and Ctrl-Y the character below
 or above. Ctrl-V inserts the next key as it is, or a character by its number, as in Ctrl-V u20ac.
-Ctrl-O runs one command. Text that the terminal pastes goes in as it is, without
+Ctrl-O runs one command. Ctrl-G u starts another step of undo, Ctrl-G j and Ctrl-G k go on in the line below or
+above, in the column where the text started, and after Ctrl-G U an arrow to the left or right does not end the
+change, which . then repeats as a whole. Text that the terminal pastes goes in as it is, without
 indentation or mappings.
 .SS Files, declarations, and tags
 .TP
@@ -626,7 +628,8 @@ Settings for all users, which come first.
 Your settings, one command on a line. The first that there is of these is read: the commands in the
 variable VIMINIT, the first two files, the third one, where the variable XDG_CONFIG_HOME can name another
 folder than ~/.config, the commands in the variable EXINIT, and ~/.exrc. Without any of them, vi has the
-settings of Debian's: incsearch, showcmd, wildmenu, scrolloff=5, history=200, nrformats=bin,hex, and Q for gq.
+settings of Debian's: incsearch, showcmd, wildmenu, scrolloff=5, history=200, nrformats=bin,hex, Q for gq, and
+a Ctrl-U that is a step of undo by itself.
 .TP
 .B .exrc
 With the option exrc, the one of the current directory runs too.
@@ -690,7 +693,7 @@ Only vi asks about a file that is open elsewhere, and only about one that it ope
 not ask, and :w to such a file does not either. An editor of another kind is not known, but the one that saves last is told
 that the file has changed.
 .IP \(bu 2
-:g cannot run :so. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
+:g cannot run :so. :sil! norm stops where one of its commands fails, and Vim goes on with the next. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
 comes after another command and a |, as in :2ka|a, takes its text only from after a second one. A " in text after a | is
 kept, where Vim drops it and the rest.
 .IP \(bu 2

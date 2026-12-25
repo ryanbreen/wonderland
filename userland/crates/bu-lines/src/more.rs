@@ -1443,7 +1443,7 @@ impl Editor {
             }
         }
         self.buffer.focus(dot);
-        self.typed = true;
+        (self.typed, self.refitted) = (true, true);
         Ok(())
     }
 
@@ -1491,8 +1491,8 @@ impl Editor {
         out.write_all(&text).map_err(|_| WRITE)
     }
 
-    fn show_marks(&self, names: &[u8], out: &mut dyn Write) -> Result<()> {
-        writeln!(out, "mark line  col file/text").map_err(|_| WRITE)?;
+    fn show_marks(&mut self, names: &[u8], out: &mut dyn Write) -> Result<()> {
+        let mut list = vec![];
         let order = (b"'".iter().copied())
             .chain(b'a'..=b'z')
             .chain(b'A'..=b'Z')
@@ -1515,9 +1515,14 @@ impl Editor {
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');
-            out.write_all(&text).map_err(|_| WRITE)?;
+            list.extend(text);
         }
-        Ok(())
+        if list.is_empty() && !names.is_empty() {
+            self.detail = names.to_vec();
+            return Err("No such mark");
+        }
+        let list = [b"mark line  col file/text\n", &list[..]].concat();
+        out.write_all(&list).map_err(|_| WRITE)
     }
 
     fn delete_marks(&mut self, args: &[u8], all: bool) -> Result<()> {

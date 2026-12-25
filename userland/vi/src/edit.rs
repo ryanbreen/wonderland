@@ -475,6 +475,17 @@ impl Visual {
 
     /// Close the undo group, and keep the keys that made it for dot.
     pub(crate) fn remember_change(&mut self) {
+        let finished = self.close_change() | std::mem::take(&mut self.insertion.parted);
+        if finished && !self.keys.is_empty() && !self.repeating {
+            self.last = Change {
+                keys: std::mem::take(&mut self.keys),
+                size: self.size.take(),
+            };
+        }
+    }
+
+    /// Close the undo group. Returns whether it changed the text.
+    pub(crate) fn close_change(&mut self) -> bool {
         let changed = self.changed.take();
         let finished = self.editor.buffer.finish();
         if let Some(p) = changed.filter(|_| finished) {
@@ -486,12 +497,7 @@ impl Visual {
         if before != made {
             self.leave_change(before.0 != made.0);
         }
-        if finished && !self.keys.is_empty() && !self.repeating {
-            self.last = Change {
-                keys: std::mem::take(&mut self.keys),
-                size: self.size.take(),
-            };
-        }
+        finished
     }
 
     /// Put the place of the last change at the end of the change list. Changes near each
@@ -1595,6 +1601,7 @@ impl Visual {
         self.locate();
         self.editor.table = false;
         (self.editor.hushed, self.editor.redrawn) = (false, false);
+        self.editor.refitted = false;
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
         let line = line.trim_ascii_start();
@@ -1652,6 +1659,11 @@ impl Visual {
         }
         let undone = self.editor.buffer.undone();
         let (least, equal) = (self.least(), self.editor.flag("equalalways"));
+        let signs = self.sign_width();
+        let column = line.windows(3).any(|part| part == b"ret").then(|| {
+            let place = self.rows().place(self.line(start.row), start.col);
+            self.goal.unwrap_or(place.end.saturating_sub(1))
+        });
         let result = match name.trim_ascii() {
             b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
             b"changes" => self.list_changes(out),
@@ -1684,6 +1696,10 @@ impl Visual {
         }
         let loaded = self.editor.loaded;
         self.arrive(old);
+        if let Some(column) = column.filter(|_| self.editor.refitted) {
+            // Measured: the cursor stays in the column of the screen.
+            self.pos.col = self.rows().at_column(self.line(self.pos.row), column);
+        }
         let searches = name.trim_ascii().is_empty() && matches!(line.first(), Some(b'/' | b'?'));
         let undone = undone != self.editor.buffer.undone();
         if result.is_ok() && !loaded && (searches || undone || self.editor.jumped) {
@@ -1718,7 +1734,10 @@ impl Visual {
         if self.editor.hushed && result.is_ok() {
             self.message = echo.clone();
         }
-        let shows = moved || read || selects || self.editor.redrawn;
+        let signs = signs != self.sign_width();
+        // Measured: a command that took several rows goes from the screen when it has run.
+        let tall = crate::display::PLAIN.width(&echo) > self.screen.1;
+        let shows = moved || read || selects || signs || tall || self.editor.redrawn;
         if self.message == echo && shows && same {
             self.unsay();
         }
@@ -1794,18 +1813,19 @@ impl Visual {
         self.jumped = 0;
     }
 
-    /// Do an operator up to a match. Measured: one that takes lines away takes the pattern off
-    /// the message line too, but what is there about the end of the text stays.
+    /// Do an operator up to a match. Measured: one after which the lines below move up takes the
+    /// pattern off the message line too, but what is there about the end of the text stays.
     fn operate_after_search(&mut self, op: Option<u8>, to: Pos, shape: Shape) -> Result<()> {
         let said = self.message.clone();
-        let lines = self.end();
+        let row = self.pos.row.min(to.row);
+        let rows = (self.end(), self.tall(row));
         self.operate_far(op, to, shape, true)?;
         let quiet = self.message.is_empty() || self.message == said;
-        let fewer = self.end() != lines;
+        let fewer = rows != (self.end(), self.tall(row.min(self.end())));
         match said.first() {
             _ if self.inserting => self.unsay(),
             Some(b's') if (quiet || fewer) && op.is_some_and(|op| op != b'y') => self.say(said),
-            _ if quiet && fewer => self.unsay(),
+            _ if quiet && fewer && self.counted.is_empty() => self.unsay(),
             _ => {}
         }
         Ok(())
