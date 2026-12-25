@@ -858,7 +858,15 @@ impl Editor {
                         }
                     }
                 }
-                if self.disk == Disk::Refused && current && cmd != b'W' && path.is_file() {
+                // Another way to say the name leads to the same file.
+                let refused = self.disk == Disk::Refused && path.is_file() && {
+                    let same = |a: &Path, b: &Path| {
+                        let id = |path| fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
+                        id(a) == id(b)
+                    };
+                    current || same(path, Path::new(OsStr::from_bytes(&self.name)))
+                };
+                if refused && cmd != b'W' {
                     return Err(NOT_READ);
                 }
                 if self.options.ex && !pipe && !current {
@@ -934,7 +942,9 @@ impl Editor {
                     // Where Vim is compatible it is, but only :w! writes it.
                     let adopts = self.name.is_empty()
                         && (!self.options.ex || full && (!adds || self.compatible));
-                    if full && !adds && (adopts || current) {
+                    if refused {
+                        // What it holds is still not in the text.
+                    } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
                     } else if adopts {
                         self.disk = Disk::Foreign;
