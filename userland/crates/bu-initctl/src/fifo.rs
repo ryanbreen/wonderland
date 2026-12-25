@@ -51,16 +51,16 @@ fn environment(variables: &[Vec<u8>]) -> Option<Message> {
 fn patiently<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let end = Instant::now() + PATIENCE;
     loop {
+        // shutdown(8) counts these, and has not asked for anything yet.
+        if [SIGINT, SIGTERM].into_iter().any(|sig| caught(sig) != 0) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         match action() {
             // Nobody reads the FIFO, or it is full.
             Err(e)
                 if e.raw_os_error() == Some(bu_sys::errno::ENXIO)
                     || e.kind() == io::ErrorKind::WouldBlock => {}
             result => return result,
-        }
-        // shutdown(8) counts these, and has not asked for anything yet.
-        if [SIGINT, SIGTERM].into_iter().any(|sig| caught(sig) != 0) {
-            return Err(io::ErrorKind::Interrupted.into());
         }
         if Instant::now() >= end {
             return Err(io::Error::other(format!(

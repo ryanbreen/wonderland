@@ -9,7 +9,7 @@ Compared with **sysvinit 3.14**, the version in Debian 13, in all of its [6 test
 **Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **Limits:** On Breenix, the levels 7 to 9, A, B, C, and U, and the options `-t` and `-e`, are refused. SECONDS must be a whole number: the original takes any text, and reads what it can.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -64,6 +64,10 @@ Both are only for Linux.
 
 - **`-e VARIABLE=VALUE`**\
   Set a variable in the environment of the commands that init starts from now on. Without =VALUE, remove it. Give `-e` again for more variables, up to 366 bytes in all.
+
+## Limits
+
+On Breenix, the levels 7 to 9, A, B, C, and U, and the options `-t` and `-e`, are refused. SECONDS must be a whole number: the original takes any text, and reads what it can. A plain file at `/run/initctl` is refused with "not a FIFO" and status 1. The original writes its request to that file, where no init reads it.
 
 ## Systems
 

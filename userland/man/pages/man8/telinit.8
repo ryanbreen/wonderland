@@ -65,5 +65,7 @@ with status 1.
 .SH LIMITS
 On Breenix, the levels 7 to 9, A, B, C, and U, and the options \-t and \-e, are refused.
 SECONDS must be a whole number: the original takes any text, and reads what it can.
+A plain file at /run/initctl is refused with "not a FIFO" and status 1. The original writes
+its request to that file, where no init reads it.
 .SH SEE ALSO
 runlevel(8), shutdown(8), and halt(8)

@@ -432,19 +432,21 @@ pub fn setting(before: Option<&OsStr>) -> Option<OsString> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn a_place_that_others_can_change_is_not_safe() {
         assert!(safe(Path::new("/")) && safe(Path::new("/usr/bin")));
         assert!(!safe(Path::new("/tmp")));
-        let folder = std::env::temp_dir()
+        let above = std::env::temp_dir()
             .canonicalize()
             .unwrap()
             .join(format!("stdbuf-home-{}", std::process::id()));
-        fs::create_dir(&folder).unwrap();
-        // Anybody may write to a folder above it.
+        let folder = above.join("home");
+        fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o777)).unwrap();
         assert!(kept(b"", &folder).is_err());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
-        fs::remove_dir(folder).unwrap();
+        fs::remove_dir_all(above).unwrap();
     }
 }

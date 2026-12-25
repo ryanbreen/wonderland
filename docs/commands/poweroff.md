@@ -55,7 +55,7 @@ Only root may write a record or stop the system. `-w` with `-d` or `-n` does nei
 These are only for Linux. They count when this command stops the machine itself:
 
 - **`-i`**\
-  Take down each network interface that has an IPv4 address first.
+  Take down each network interface that has an IPv4 address first, except the loopback interface.
 
 - **`-h`**\
   Put each fixed ATA disk in stand-by first. The kernel does so by itself for most disks.

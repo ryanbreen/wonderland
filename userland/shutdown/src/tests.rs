@@ -37,8 +37,9 @@ fn cancellation_leaves_nothing_behind() {
     let base = system.dir.clone();
     let [socket, block, pid] = ["cancel", "nologin", "pid"].map(|name| base.join(name));
     system.pid = Some(pid.clone());
+    // A warning is cancelled like the rest, and keeps users out until then.
     let opts = Options::parse(
-        ["-r", "+5", "back", "at nine"]
+        ["-kr", "+5", "back", "at nine"]
             .into_iter()
             .map(OsString::from),
     )
@@ -47,8 +48,8 @@ fn cancellation_leaves_nothing_behind() {
     system.broadcast = Box::new(move |_, left| {
         assert_eq!(left, 5);
         let text = std::fs::read_to_string(&block).unwrap();
-        assert!(text.starts_with("\nThe system is going down on "));
-        assert!(text.ends_with("\n\nback at nine \n"), "{text:?}");
+        assert!(text.starts_with("\rThe system is going down on "));
+        assert!(text.ends_with("\n\r\nback at nine \r\n"), "{text:?}");
         let id = std::fs::read_to_string(&pid).unwrap();
         assert_eq!(id, format!("{}\n", std::process::id()));
         assert_eq!(lock(&base).unwrap_err().to_string(), "already running.");
@@ -69,31 +70,78 @@ fn cancellation_leaves_nothing_behind() {
     std::fs::remove_dir_all(&system.dir).unwrap();
 }
 
+/// A process of another program that is called shutdown, as the kernel names it after its
+/// file, and a system whose file for the countdown has its ID.
+#[cfg(target_os = "linux")]
+fn other(name: &str) -> (std::process::Child, System, std::sync::mpsc::Receiver<u32>) {
+    let (mut system, told) = system(name, || Ok(()));
+    std::fs::create_dir(&system.dir).unwrap();
+    let program = system.dir.join("shutdown");
+    std::os::unix::fs::symlink("/bin/sleep", &program).unwrap();
+    let mut sleep = std::process::Command::new(program);
+    std::os::unix::process::CommandExt::arg0(&mut sleep, "sleep");
+    let other = sleep.arg("60").spawn().unwrap();
+    let pid = system.dir.join("pid");
+    std::fs::write(&pid, format!("{}\n", other.id())).unwrap();
+    system.pid = Some(pid);
+    (other, system, told)
+}
+
+#[cfg(target_os = "linux")]
+fn result(words: &str, system: &mut System) -> Result<(), String> {
+    Options::parse(words.split_whitespace().map(OsString::from))
+        .unwrap()
+        .run(system)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_countdown_of_another_program_stays() {
-    let (mut system, told) = system("other", || Ok(()));
-    std::fs::create_dir(&system.dir).unwrap();
-    let pid = system.dir.join("pid");
-    system.pid = Some(pid.clone());
-    let mut run = |words: &str| {
-        Options::parse(words.split_whitespace().map(OsString::from))
-            .unwrap()
-            .run(&mut system)
-            .map_err(|e| e.to_string())
-    };
-    // Process 1 always runs, and stands for the other countdown.
-    std::fs::write(&pid, "1\n").unwrap();
+    let (mut other, mut system, told) = other("other");
     for words in ["-r now", "-r +5", "-k now"] {
-        assert_eq!(run(words), Err("already running.".into()), "{words}");
+        let refusal = Err("already running.".into());
+        assert_eq!(result(words, &mut system), refusal, "{words}");
     }
     assert!(told.try_recv().is_err());
-    assert_eq!(std::fs::read(&pid).unwrap(), b"1\n");
-    // Nobody has such an ID, and a file without one is no countdown.
-    for old in ["2147483647\n", "", "0\n", "one\n"] {
-        std::fs::write(&pid, old).unwrap();
-        assert_eq!(run("-k now"), Ok(()), "{old:?}");
-        assert!(!pid.exists(), "{old:?}");
+    let id = std::fs::read_to_string(system.dir.join("pid")).unwrap();
+    assert_eq!(id, format!("{}\n", other.id()));
+    other.kill().unwrap();
+    other.wait().unwrap();
+    std::fs::remove_dir_all(&system.dir).unwrap();
+}
+
+/// A countdown that is killed leaves its file, and its ID can go to another process.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_left_over_stops_no_shutdown() {
+    let (mut other, mut system, _told) = other("left");
+    let pid = system.dir.join("pid");
+    let goes = |system: &mut System, what: &str| {
+        let asked = Err("asked Restart None".into());
+        assert_eq!(result("-r now", system), asked, "{what}");
+        assert!(!pid.exists(), "{what}");
+    };
+    let before = SystemTime::now() - Duration::from_secs(60);
+    let file = File::options().write(true).open(&pid).unwrap();
+    file.set_modified(before).unwrap();
+    goes(&mut system, "a shutdown that started later");
+    other.kill().unwrap();
+    let state = || bu_proc::Proc::new("/").stat(other.id()).unwrap().state;
+    while state() != b'Z' {
+        std::thread::yield_now();
     }
+    std::fs::write(&pid, format!("{}\n", other.id())).unwrap();
+    goes(
+        &mut system,
+        "one that has ended, which its parent has not seen",
+    );
+    // Process 1 always runs, and is another program. Nobody has the second ID.
+    for old in ["1\n", "2147483647\n", "", "0\n", "one\n"] {
+        std::fs::write(&pid, old).unwrap();
+        goes(&mut system, old);
+    }
+    other.wait().unwrap();
     std::fs::remove_dir_all(&system.dir).unwrap();
 }
 
@@ -170,6 +218,9 @@ fn nothing_is_announced_without_an_init_to_ask() {
         "asked Restart None"
     );
     assert_eq!(told.try_recv(), Ok(0));
+    for system in [none, one] {
+        std::fs::remove_dir_all(system.dir).unwrap();
+    }
 }
 
 #[test]

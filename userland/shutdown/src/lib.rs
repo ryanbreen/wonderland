@@ -5,7 +5,7 @@ use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Read, Write},
     os::{
         fd::AsFd,
         unix::{
@@ -16,7 +16,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::ExitCode,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 #[cfg(test)]
 mod tests;
@@ -39,7 +39,12 @@ const DIR: &str = "/run/breenix/shutdown";
 const DIR: &str = "/run/shutdown";
 #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
 const DIR: &str = "/var/run/shutdown";
-const NOLOGIN: &str = "/run/nologin";
+/// Where the login programs of the system look.
+const NOLOGIN: &str = if cfg!(any(target_os = "breenix", target_os = "linux")) {
+    "/run/nologin"
+} else {
+    "/var/run/nologin"
+};
 /// Only the init of Linux, and the scripts it runs, know what -t, -f, and -F ask for.
 const LINUX: bool = cfg!(target_os = "linux");
 /// A refusal that the reference follows with its usage; ours follows it with
@@ -236,7 +241,7 @@ impl Options {
             let mut cancel = UnixStream::connect(socket)
                 .map_err(|_| io::Error::other("cannot find pid of running shutdown."))?;
             let mut ack = [0];
-            io::Read::read_exact(&mut cancel, &mut ack)?;
+            cancel.read_exact(&mut ack)?;
             if !self.message.is_empty() {
                 (system.broadcast)(self, 0);
             }
@@ -396,20 +401,22 @@ impl System {
         }
     }
     /// The shutdown of sysvinit knows nothing of our lock. Its countdown, like ours, has
-    /// its process ID in the file, which it needs to be cancelled. A file of a process
-    /// that has ended goes away.
+    /// its process ID in the file, which it needs to be cancelled. Any other file is left
+    /// over, from a countdown that was killed, and goes away: it must never keep the
+    /// machine from being shut down.
     fn alone(&self) -> io::Result<()> {
         let Some(path) = &self.pid else {
             return Ok(());
         };
-        let text = match fs::read(path) {
+        let mut file = match File::open(path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             result => result?,
         };
-        let id = number(text.trim_ascii())
-            .filter(|&id| id != std::process::id())
-            .and_then(|id| i32::try_from(id).ok());
-        if id.is_some_and(|id| id > 0 && !bu_sys::process_gone(id)) {
+        let written = file.metadata()?.modified()?;
+        let mut text = Vec::new();
+        file.read_to_end(&mut text)?;
+        let id = number(text.trim_ascii()).filter(|&id| id != std::process::id());
+        if id.is_some_and(|id| counts_down(id, written)) {
             return Err(already());
         }
         fs::remove_file(path)
@@ -422,6 +429,32 @@ impl System {
             Ok(list) => bu_utmp::current(None).is_ok_and(|records| at_console(&records, &list)),
         }
     }
+}
+
+/// Whether this process is the shutdown that wrote its ID to a file at that time, and not
+/// one that got the ID later. Where the kernel does not say so, it is not.
+fn counts_down(id: u32, written: SystemTime) -> bool {
+    // Both times are rounded, the one of the process to a tick.
+    const ROUNDING: Duration = Duration::from_secs(1);
+    let Ok(process) = bu_proc::Proc::new("/").stat(id) else {
+        return false;
+    };
+    let ended = matches!(process.state, b'Z' | b'X');
+    if ended || process.comm != b"shutdown" {
+        return false;
+    }
+    // Field 22 of proc_pid_stat(5) is when it started, on the clock that boot_time reads.
+    let started = process
+        .field(22)
+        .and_then(|ticks| u64::try_from(ticks).ok());
+    let (Some(ticks), Ok(now)) = (started, bu_sys::klog::boot_time()) else {
+        return false;
+    };
+    let started = Duration::from_millis(ticks * 1000 / bu_proc::USER_HZ);
+    let now = Duration::new(now.tv_sec as u64, now.tv_nsec as u32);
+    let age = now.saturating_sub(started);
+    let since = SystemTime::now().duration_since(written);
+    since.unwrap_or_default() <= age + ROUNDING
 }
 
 fn already() -> io::Error {
@@ -484,7 +517,7 @@ fn wait_for_cancel(
     let start = Instant::now();
     let total = u64::from(opts.delay) * 60;
     let mut told = None;
-    let mut blocked = opts.warn;
+    let mut blocked = false;
     loop {
         if interrupted() {
             return Ok(End::Cancelled(None));
@@ -494,10 +527,11 @@ fn wait_for_cancel(
             return Ok(End::Deadline);
         }
         if left <= 5 && !blocked {
-            let mut text = format!("\nThe system is going down on {}\n\n", date(left)).into_bytes();
+            let when = date(left);
+            let mut text = format!("\rThe system is going down on {when}\n\r\n").into_bytes();
             if !opts.message.is_empty() {
                 text.extend_from_slice(&opts.message);
-                text.push(b'\n');
+                text.extend_from_slice(b"\r\n");
             }
             made.create(block, &text)?;
             blocked = true;
