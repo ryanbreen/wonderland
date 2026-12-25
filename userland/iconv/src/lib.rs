@@ -248,6 +248,15 @@ type Input<'a> = (&'a OsStr, Option<Box<dyn BufRead>>);
 /// The most inputs that are open at a time.
 const OPEN: usize = 64;
 
+/// The descriptors to leave free beside them: for a scratch file, the bytes of its name or
+/// the look at standard input, and an input that is opened in its turn.
+const SPARE: usize = 3;
+
+/// The limit of the process, or that of the system (ENFILE).
+fn is_crowded(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(bu_sys::errno::EMFILE | 23))
+}
+
 /// The output, and whether the whole result has to be there before it changes, because it
 /// is one of the inputs too, or because one of them could still turn out not to open. An
 /// input that cannot be opened ends this before the output changes, as in the original.
@@ -263,7 +272,11 @@ fn output(path: &OsStr, inputs: &mut [Input]) -> io::Result<(File, bool)> {
     let dest = file.metadata()?;
     let holds = dest.is_file() && dest.len() > 0;
     let mut wait = false;
+    let mut spare = Vec::new();
     for (at, (name, opened)) in inputs.iter_mut().enumerate() {
+        if at == 1 {
+            spare.extend((0..SPARE).map_while(|_| file.try_clone().ok()));
+        }
         let source = if *name == "-" {
             File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
         } else {
@@ -273,8 +286,12 @@ fn output(path: &OsStr, inputs: &mut [Input]) -> io::Result<(File, bool)> {
                 // A program can fill one pipe before it opens the next, so only the first
                 // of them is opened before the ones ahead of it are read.
                 if at == 0 || at < OPEN && source.is_file() {
-                    *opened = Some(bu_io::input(&*name)?);
-                } else {
+                    *opened = match bu_io::input(&*name) {
+                        Err(e) if at > 0 && is_crowded(&e) => None,
+                        input => Some(input?),
+                    };
+                }
+                if opened.is_none() {
                     bu_sys::check_access(name.as_bytes(), READ)?;
                     wait |= holds;
                 }

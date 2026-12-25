@@ -1,4 +1,5 @@
-use std::{io, path::Path};
+use bu_sys::Entry;
+use std::{ffi::OsStr, fs::File, io, os::unix::ffi::OsStrExt, path::Path};
 
 /// The mode that `text` makes of `current`.
 pub fn mode(text: &str, current: u32, directory: bool, mask: u32) -> Option<u32> {
@@ -108,6 +109,40 @@ pub fn unmade(path: &Path, last: bool, e: io::Error) -> (&Path, io::Error) {
     }
 }
 
+/// A directory that a command has made and is not done with, by its name in the open
+/// directory above. What somebody puts in the place of a folder on the way does not lead the
+/// next step to another directory.
+pub struct Fresh<'a> {
+    above: Option<File>,
+    name: &'a Path,
+}
+impl<'a> Fresh<'a> {
+    /// The umask counts.
+    pub fn make(path: &'a Path, mode: u32) -> io::Result<Self> {
+        let bytes = path.as_os_str().as_bytes();
+        let end = bytes.iter().rposition(|&b| b != b'/').map(|at| at + 1);
+        let start = bytes[..end.unwrap_or(0)].iter().rposition(|&b| b == b'/');
+        let (start, end) = (start.map_or(0, |at| at + 1), end.unwrap_or(bytes.len()));
+        let part = |bytes| Path::new(OsStr::from_bytes(bytes));
+        let above = (start > 0).then(|| {
+            let (parent, name) = (None, part(&bytes[..start]));
+            Entry { parent, name }.pin_directory()
+        });
+        let made = Self {
+            above: above.transpose()?,
+            name: part(&bytes[start..end]),
+        };
+        made.entry().create_directory(mode)?;
+        Ok(made)
+    }
+    pub fn entry(&self) -> Entry<'_> {
+        Entry {
+            parent: self.above.as_ref(),
+            name: self.name,
+        }
+    }
+}
+
 /// What `text` asks of a directory that a command makes.
 #[derive(Clone, Copy)]
 pub struct Made {
@@ -153,4 +188,35 @@ impl Made {
             _ => Some(self.full(made)),
         }
     }
+}
+
+#[test]
+fn the_second_step_stays_with_the_directory_that_was_made() -> io::Result<()> {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("chown-fresh-{}", std::process::id()));
+    fs::create_dir(&root)?;
+    let result = (|| {
+        for name in ["a", "out", "out/x"] {
+            fs::create_dir(root.join(name))?;
+        }
+        let path = root.join("a/x//");
+        let made = Fresh::make(&path, 0o700)?;
+        fs::rename(root.join("a"), root.join("moved"))?;
+        std::os::unix::fs::symlink("out", root.join("a"))?;
+        let found = bu_sys::Found::open(made.entry(), false)?;
+        found.set_mode(0o711)?;
+        let mode = |name| {
+            use std::os::unix::fs::MetadataExt;
+            fs::metadata(root.join(name)).map(|m| m.mode() & 0o777)
+        };
+        assert_eq!(mode("moved/x")?, 0o711);
+        assert_ne!(mode("out/x")?, 0o711);
+        for name in ["/", "//"] {
+            let error = Fresh::make(Path::new(name), 0o700).err().unwrap();
+            assert!(error.kind() != io::ErrorKind::NotFound, "{name}: {error}");
+        }
+        Ok(())
+    })();
+    fs::remove_dir_all(&root)?;
+    result
 }

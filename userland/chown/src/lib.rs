@@ -1,13 +1,15 @@
 #![forbid(unsafe_code)]
 mod mode;
+mod tree;
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
 use bu_sys::{
     accounts::{self, Table},
     identity::parse::id,
+    Found, Look,
 };
-use bu_walk::{Event, Follow};
-pub use mode::{mode, unmade, Made};
+use bu_walk::Follow;
+pub use mode::{mode, unmade, Fresh, Made};
 use std::{
     ffi::{OsStr, OsString},
     os::unix::ffi::OsStrExt,
@@ -15,10 +17,11 @@ use std::{
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{self as unix, MetadataExt, PermissionsExt},
+    os::unix::fs::MetadataExt,
     path::Path,
     process::ExitCode,
 };
+use tree::Event;
 
 const OPTIONS: &[Spec] = &[
     Spec::new("from", None, Arg::Required),
@@ -138,8 +141,8 @@ impl Owner {
         }
         Ok((out, names))
     }
-    fn matches(self, m: &fs::Metadata) -> bool {
-        self.uid.is_none_or(|n| n == m.uid()) && self.gid.is_none_or(|n| n == m.gid())
+    fn matches(self, m: &Look) -> bool {
+        self.uid.is_none_or(|n| n == m.uid) && self.gid.is_none_or(|n| n == m.gid)
     }
     fn describe(self, group_only: bool) -> OsString {
         let mut label = OsString::new();
@@ -164,9 +167,11 @@ enum Change<'a> {
     Owner(Owner, Owner, bool, OsString),
 }
 impl Change<'_> {
+    /// `path` is the file's name in messages, and `deref` whether a link was followed.
     fn apply(
         &self,
         path: &Path,
+        found: io::Result<Found>,
         deref: bool,
         verbose: bool,
         changes: bool,
@@ -179,13 +184,8 @@ impl Change<'_> {
             let _ = out.flush();
             complain(message);
         };
-        let found = if deref {
-            fs::metadata(path)
-        } else {
-            fs::symlink_metadata(path)
-        };
-        let m = match found {
-            Ok(m) => m,
+        let (found, m) = match found.and_then(|found| Ok((found.look()?, found))) {
+            Ok((m, found)) => (found, m),
             Err(e) => {
                 let dangling = deref && path.is_symlink();
                 let reason = file_error(&e);
@@ -220,8 +220,8 @@ impl Change<'_> {
         if let Self::Owner(to, from, group_only, new) = self {
             let what = if *group_only { "group" } else { "ownership" };
             let old = Owner {
-                uid: (!group_only).then(|| m.uid()),
-                gid: to.gid.map(|_| m.gid()),
+                uid: (!group_only).then_some(m.uid),
+                gid: to.gid.map(|_| m.gid),
             };
             if !from.matches(&m) {
                 if verbose {
@@ -237,11 +237,7 @@ impl Change<'_> {
             }
             // A call without a new owner or group still has the system clear the
             // set-user-ID and set-group-ID bits of a program, as any call does.
-            let result = if deref {
-                unix::chown(path, to.uid, to.gid)
-            } else {
-                unix::lchown(path, to.uid, to.gid)
-            };
+            let result = found.chown(to.uid, to.gid);
             if let Err(e) = &result {
                 // The reason names the group where no owner was asked for.
                 let what = if to.uid.is_none() { "group" } else { what };
@@ -288,13 +284,13 @@ impl Change<'_> {
                 }
                 return Ok(());
             }
-            let old = m.mode() & 0o7777;
+            let old = m.mode & 0o7777;
             let new = match self {
                 Self::Mode(text, mask) => mode(text, old, m.is_dir(), *mask).unwrap(),
                 Self::Reference(bits) => *bits,
                 _ => unreachable!(),
             };
-            let changed = fs::set_permissions(path, fs::Permissions::from_mode(new));
+            let changed = found.set_mode(new);
             if let Err(e) = &changed {
                 let reason = file_error(e);
                 complain(out, format!("changing permissions of {q}: {reason}"));
@@ -503,7 +499,7 @@ pub fn run_with_args(
     let result = bu_diag::stdout(|out| {
         for file in files {
             let root = Path::new(file);
-            let mut visit = |path: &Path, event: io::Result<Event>| {
+            let mut visit = |path: &Path, at: tree::At, event: Event| {
                 let follow = deref.unwrap_or(
                     !recursive
                         || walk.follow == Follow::Logical
@@ -518,9 +514,9 @@ pub fn run_with_args(
                 let r = match event {
                     // chmod may grant the access needed to read the children.
                     // Ownership changes still finish directories last.
-                    Ok(Event::Enter) if !chmod => return,
-                    Ok(Event::Leave) if recursive && chmod => return,
-                    Ok(Event::Protected) => {
+                    Event::Enter if !chmod => return,
+                    Event::Leave if chmod => return,
+                    Event::Protected => {
                         status = 1;
                         let same = match path.as_os_str() == "/" {
                             true => "",
@@ -532,16 +528,16 @@ pub fn run_with_args(
                         d.error("use --no-preserve-root to override this failsafe", 1);
                         return;
                     }
-                    // A link back to a folder on the way is changed, and not entered again.
-                    Ok(Event::Boundary) => {
-                        Err(format!("cannot traverse {}", bu_quote::diagnostic(path)))
-                    }
-                    Err(e) if path.is_dir() => Err(format!(
+                    Event::Unread(e) => Err(format!(
                         "cannot read directory {}: {}",
                         bu_quote::diagnostic(path),
                         file_error(&e)
                     )),
-                    _ => change.apply(path, follow, verbose, changes, out, &mut complain),
+                    // A link back to a folder on the way is changed, and not entered again.
+                    _ => {
+                        let found = at.find(follow);
+                        change.apply(path, found, follow, verbose, changes, out, &mut complain)
+                    }
                 };
                 if let Err(e) = r {
                     let _ = out.flush();
@@ -549,9 +545,9 @@ pub fn run_with_args(
                 }
             };
             if recursive {
-                bu_walk::walk(&bu_walk::Disk, root, walk, visit)
+                tree::walk(root, walk, visit)
             } else {
-                visit(root, Ok(Event::Leave))
+                visit(root, tree::At::whole(root), Event::Leaf)
             }
         }
         Ok(())

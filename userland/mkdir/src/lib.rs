@@ -90,10 +90,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let asked = mode.is_some() && p == path;
             // The second step needs the directory open for reading.
             let read = if asked { 0o400 } else { 0 };
-            match fs::DirBuilder::new().mode(bits.first() | read).create(p) {
-                Ok(()) => {
-                    if asked {
-                        if let Err(e) = finish(p, bits) {
+            let mode = bits.first() | read;
+            let made = match asked {
+                true => Fresh::make(p, mode).map(Some),
+                false => fs::DirBuilder::new().mode(mode).create(p).map(|()| None),
+            };
+            match made {
+                Ok(made) => {
+                    if let Some(made) = made {
+                        if let Err(e) = finish(&made, bits) {
                             status = diag.error(
                                 format!(
                                     "cannot set permissions of {}: {}",
@@ -133,18 +138,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use chown::{unmade, Made};
+use chown::{unmade, Fresh, Made};
 use std::{fs, io, os::unix::fs::*, path::Path};
 
 /// Directory creation can discard special bits, and leaves out what a default access
 /// control list of the parent does not give. Add them through a descriptor, so that a link
 /// put in the directory's place is not followed.
-fn finish(path: &Path, bits: Made) -> io::Result<()> {
-    const FLAGS: i32 = (bu_sys::OpenFlags::DIRECTORY | bu_sys::OpenFlags::NOFOLLOW) as i32;
-    let made = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(FLAGS)
-        .open(path)?;
+fn finish(made: &Fresh, bits: Made) -> io::Result<()> {
+    let made = made.entry().open_directory()?;
     let now = made.metadata()?.mode() & 0o7777;
     let asked = now & (bits.first() | !0o400);
     let mode = bits.rest(asked).unwrap_or(asked);

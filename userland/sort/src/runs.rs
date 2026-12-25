@@ -3,11 +3,11 @@ use super::{
     key::{Lead, Line, Order},
 };
 use bu_collate::find;
-use bu_sys::ScratchFile;
+use bu_sys::{ScratchFile, SignalSet};
 use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -206,10 +206,7 @@ impl Storage {
         reader.next(self.end, order)?;
         Ok(reader)
     }
-    fn create(
-        &mut self,
-        write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-    ) -> io::Result<ScratchFile> {
+    fn scratch(&mut self) -> io::Result<(ScratchFile, File)> {
         let dir = &self.dirs[self.serial % self.dirs.len()];
         let mut bytes = [0; 8];
         if !matches!(bu_sys::random_bytes(&mut bytes), Ok(8)) {
@@ -221,11 +218,17 @@ impl Storage {
             self.serial
         ));
         self.serial += 1;
-        let (run, f) = ScratchFile::create(path).map_err(|e| {
+        ScratchFile::create(path).map_err(|e| {
             let dir = bu_quote::diagnostic(dir.as_os_str());
             let reason = bu_diag::file_error(&e);
             io::Error::other(format!("cannot create temporary file in {dir}: {reason}"))
-        })?;
+        })
+    }
+    fn create(
+        &mut self,
+        write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<ScratchFile> {
+        let (run, f) = self.scratch()?;
         if let Some(cmd) = &self.compressor {
             let mut child = match Command::new(cmd)
                 .stdin(Stdio::piped())
@@ -308,17 +311,15 @@ impl Storage {
         let merge = Merge::new(inputs, Longest::default(), self.end, order)?;
         Ok(move |out: &mut dyn Write| merge.run(out, true))
     }
-    /// Merge ordered files as they are read, all of them before the output begins.
+    /// Have the whole result in a scratch file before the output begins.
     pub fn whole(
         &mut self,
-        files: Vec<(OsString, Box<dyn BufRead>)>,
-        order: &Order,
+        send: impl FnOnce(&mut dyn Write) -> io::Result<()>,
     ) -> io::Result<impl FnOnce(&mut dyn Write) -> io::Result<()>> {
-        let merge = self.direct(files, order)?;
         // It is read once and at once, so it is not worth a compressor.
-        let compressor = self.compressor.take();
-        let result = self.create(|out| merge(out))?;
-        self.compressor = compressor;
+        let (result, file) = self.scratch()?;
+        let written = bu_io::buffered(file, |out| send(out));
+        written.map_err(|e| temporary("cannot write", e))?;
         let mut lines = BufReader::with_capacity(BLOCK, File::open(result.path())?);
         Ok(move |out: &mut dyn Write| loop {
             let ready = lines.fill_buf().map_err(|e| temporary("cannot read", e))?;
@@ -327,9 +328,7 @@ impl Storage {
             }
             if let Err(e) = out.write_all(ready) {
                 // The file holds neither what it held nor the whole result.
-                let name = bu_quote::diagnostic(result.path());
-                result.keep()?;
-                bu_sys::eprintln!("sort: the whole result is in {name}");
+                keep(result)?;
                 return Err(e);
             }
             let used = ready.len();
@@ -339,9 +338,12 @@ impl Storage {
     pub fn spilled(&self) -> bool {
         !self.levels.is_empty()
     }
+    /// `held` are the signals to hold from here on. The programs that unpack the last runs
+    /// inherit that, so Ctrl-C does not end them while their rows go over the only copy.
     pub fn prepare<'a>(
         &mut self,
         order: &'a Order,
+        held: SignalSet,
     ) -> io::Result<impl FnOnce(&mut dyn Write) -> io::Result<()> + 'a> {
         let mut batch = vec![];
         for run in std::mem::take(&mut self.levels).into_iter().rev().flatten() {
@@ -353,11 +355,67 @@ impl Storage {
         }
         // The open descriptors keep the data alive. Drop the names before
         // writing stdout, where a closed pipe can terminate the process.
+        held.block()?;
         let inputs = self.readers(&batch, order)?;
         let merge = Merge::new(inputs, longest(&batch), self.end, order)?;
         Ok(move |out: &mut dyn Write| merge.run(out, true))
     }
 }
+/// Leave a file that has all of the rows.
+fn keep(result: ScratchFile) -> io::Result<()> {
+    let name = bu_quote::diagnostic(result.path());
+    result.keep()?;
+    bu_sys::eprintln!("sort: the whole result is in {name}");
+    Ok(())
+}
+
+/// A file that gets its own rows back in order. When it does not take them, as on a full
+/// disk that holds it in another form, all of them go to a scratch file.
+pub struct Over<'a> {
+    pub file: File,
+    pub store: &'a mut Storage,
+    pub moved: Option<(ScratchFile, File, io::Error)>,
+}
+impl Over<'_> {
+    fn rescue(&mut self) -> io::Result<(ScratchFile, File)> {
+        let done = self.file.stream_position()?;
+        self.file.rewind()?;
+        let (scratch, mut to) = self.store.scratch()?;
+        io::copy(&mut (&self.file).take(done), &mut to)?;
+        Ok((scratch, to))
+    }
+    /// Tell where the rows are, or cut off what is left of the old ones.
+    pub fn finish(mut self) -> io::Result<()> {
+        if let Some((scratch, _, e)) = self.moved {
+            keep(scratch)?;
+            return Err(e);
+        }
+        let end = self.file.stream_position()?;
+        self.file.set_len(end)
+    }
+}
+impl Write for Over<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if let Some((_, to, _)) = &mut self.moved {
+            return to.write(bytes);
+        }
+        match self.file.write(bytes) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => {
+                let Ok((scratch, mut to)) = self.rescue() else {
+                    return Err(e);
+                };
+                let written = to.write(bytes);
+                self.moved = Some((scratch, to, e));
+                written
+            }
+            result => result,
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 fn longest(runs: &[Run]) -> Longest {
     runs.iter()
         .fold(Longest::default(), |longest, run| longest.max(run.longest))
@@ -938,6 +996,42 @@ fn work<T: Send>(threads: usize, jobs: impl Iterator<Item = T> + Send, job: impl
         }
         turn()
     });
+}
+
+#[test]
+fn rows_that_do_not_fit_go_to_a_scratch_file() -> io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("sort-over-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let result = (|| {
+        let name = dir.join("rows");
+        std::fs::write(&name, "b\na\n")?;
+        // The first row goes in, and then the file takes no more.
+        let mut store = Storage::default();
+        store.dirs.push(dir.clone());
+        let mut file = File::options().read(true).write(true).open(&name)?;
+        file.write_all(b"a\n")?;
+        let mut shut = File::open(&name)?;
+        shut.seek(io::SeekFrom::Start(2))?;
+        let mut over = Over {
+            file: shut,
+            store: &mut store,
+            moved: None,
+        };
+        over.write_all(b"b\n")?;
+        over.write_all(b"c\n")?;
+        assert!(over.finish().is_err());
+        let other = |entry: io::Result<std::fs::DirEntry>| {
+            entry
+                .map(|entry| entry.path())
+                .ok()
+                .filter(|path| *path != name)
+        };
+        let kept = std::fs::read_dir(&dir)?.find_map(other).unwrap();
+        assert_eq!(std::fs::read_to_string(kept)?, "a\nb\nc\n");
+        Ok(())
+    })();
+    std::fs::remove_dir_all(dir)?;
+    result
 }
 
 #[test]

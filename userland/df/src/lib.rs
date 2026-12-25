@@ -248,24 +248,32 @@ fn blank(fields: &[&str], row: &mut [std::ffi::OsString]) {
 /// below one on its own root. So is all that is mounted in a mount whose mount point is
 /// below a later one, or below one on a directory above it, in the same parent.
 fn covered(mounts: &[Mount]) -> Vec<bool> {
-    let above = |i: usize, parent: Option<u64>| {
-        let all = mounts.iter().enumerate();
-        all.filter(move |(j, m)| *j != i && parent.is_some() && m.parent == parent)
+    use std::collections::HashMap;
+    // The first and the last mount on a directory in one parent.
+    let mut places: HashMap<_, (usize, usize)> = HashMap::new();
+    let mut numbers = HashMap::new();
+    for (i, m) in mounts.iter().enumerate() {
+        if let Some(parent) = m.parent {
+            let place = (parent, Path::new(&m.target));
+            places.entry(place).or_insert((i, i)).1 = i;
+        }
+        if let Some(id) = m.id {
+            numbers.entry(id).or_insert(i);
+        }
+    }
+    let beside = |i: usize| {
+        let Some(parent) = mounts[i].parent else { return false };
+        let mut above = Path::new(&mounts[i].target).ancestors();
+        let here = above.next().and_then(|at| places.get(&(parent, at)));
+        here.is_some_and(|&(_, last)| last > i) || above.any(|at| places.contains_key(&(parent, at)))
     };
-    let beside: Vec<_> = (0..mounts.len())
-        .map(|i| {
-            let target = &mounts[i].target;
-            above(i, mounts[i].parent).any(|(j, m)| {
-                Path::new(target).starts_with(&m.target) && (m.target != *target || j > i)
-            })
-        })
-        .collect();
+    let beside: Vec<_> = (0..mounts.len()).map(beside).collect();
     let covered = |i: usize| {
         let parents = std::iter::successors(Some(i), |&at| {
-            let parent = mounts[at].parent;
-            mounts.iter().position(|m| parent.is_some() && m.id == parent)
+            mounts[at].parent.and_then(|parent| numbers.get(&parent).copied())
         });
-        above(i, mounts[i].id).any(|(_, m)| m.target == mounts[i].target)
+        let on_root = mounts[i].id.and_then(|id| places.get(&(id, Path::new(&mounts[i].target))));
+        on_root.is_some_and(|&place| place != (i, i))
             || parents.take(mounts.len()).any(|at| beside[at])
     };
     (0..mounts.len()).map(covered).collect()

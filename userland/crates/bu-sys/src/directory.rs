@@ -23,7 +23,7 @@ const O_CLOEXEC: u32 = 0x80000;
 
 /// A path relative to an open directory, or to the current one. No call
 /// except `is_writable`, `pin_directory`, `open_write`, `open_read(true, _)`,
-/// and `open_component(true)` follows a final symbolic link.
+/// `pin(true, _)`, and `open_component(true)` follows a final symbolic link.
 #[derive(Clone, Copy)]
 pub struct Entry<'a> {
     pub parent: Option<&'a File>,
@@ -103,6 +103,13 @@ impl Entry<'_> {
     /// Pin a directory component without reading it or following a link.
     pub fn pin_directory_nofollow(&self) -> io::Result<File> {
         self.open_dir(O_PATH | O_NOFOLLOW)
+    }
+
+    /// Pin an entry of any type without reading it.
+    pub fn pin(&self, follow: bool, directory: bool) -> io::Result<File> {
+        let link = if follow { 0 } else { O_NOFOLLOW };
+        let kind = if directory { O_DIRECTORY } else { 0 };
+        self.open(O_PATH | O_CLOEXEC | link | kind, 0)
     }
 
     /// Pin an entry of any type without reading it or following a link.

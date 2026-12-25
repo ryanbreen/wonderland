@@ -30,6 +30,8 @@ pub(crate) mod number {
     pub const SWAPOFF: usize = 168;
     pub const MQ_GETSETATTR: usize = 245;
     pub const UNSHARE: usize = 272;
+    pub const FCHOWNAT: usize = 260;
+    pub const FCHMODAT: usize = 268;
     pub const SETNS: usize = 308;
     pub const KCMP: usize = 312;
     pub const SECCOMP: usize = 317;
@@ -43,6 +45,10 @@ pub(crate) mod number {
 pub(crate) mod number {
     pub const IOCTL: usize = 29;
     pub const FSTATFS: usize = 44;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const FCHMODAT: usize = 53;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const FCHOWNAT: usize = 54;
     pub const CAPGET: usize = 90;
     pub const CAPSET: usize = 91;
     pub const UNSHARE: usize = 97;
@@ -84,6 +90,8 @@ pub(crate) mod shared {
     pub const LANDLOCK_CREATE_RULESET: usize = 444;
     pub const LANDLOCK_ADD_RULE: usize = 445;
     pub const LANDLOCK_RESTRICT_SELF: usize = 446;
+    #[cfg(target_os = "linux")]
+    pub const FCHMODAT2: usize = 452;
 }
 
 /// ENOSYS on macOS and FreeBSD (intro(2)).

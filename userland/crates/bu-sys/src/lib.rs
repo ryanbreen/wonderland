@@ -85,6 +85,8 @@ pub mod udp;
 pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, Child};
+mod found;
+pub use found::{Found, Look};
 mod listed;
 pub use listed::{listed_group, listed_owner};
 pub use mode::mode_string;

@@ -2,6 +2,7 @@
 use std::{
     fs,
     io::{Read, Write},
+    os::unix::{fs::PermissionsExt, process::CommandExt},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -82,30 +83,75 @@ fn a_check_ends_at_the_first_disorder() {
     }
 }
 
-/// Ctrl-C while the rows go over the only copy of them. The original leaves a part.
+/// Ctrl-C while the rows go over the only copy of them, which the terminal sends to the
+/// programs that unpack the runs too. The original leaves a part.
 #[test]
 fn a_signal_waits_for_a_file_sorted_onto_itself() {
     let dir = std::env::temp_dir().join(format!("sort-signal-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let rows: Vec<String> = (0..1_000_000).map(|i| format!("{i:07}\n")).collect();
     let file = dir.join("rows");
-    fs::write(&file, rows.concat()).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sort"))
-        .args(["-r", "-o", "rows", "rows"])
-        .current_dir(&dir)
-        .env("LC_ALL", "C")
-        .spawn()
-        .unwrap();
-    let begun = || {
-        let mut start = [0; 7];
-        let read = fs::File::open(&file).and_then(|mut file| file.read_exact(&mut start));
-        read.is_err() || start != *b"0000000"
-    };
-    while child.try_wait().unwrap().is_none() && !begun() {}
-    let _ = bu_sys::process::kill(child.id() as i32, bu_sys::Signal::INT.number());
-    child.wait().unwrap();
-    let text = fs::read_to_string(&file).unwrap();
+    let pack = dir.join("pack");
+    fs::write(&pack, "#!/bin/sh\nexec cat\n").unwrap();
+    fs::set_permissions(&pack, fs::Permissions::from_mode(0o755)).unwrap();
+    let sorted: String = rows.iter().rev().map(String::as_str).collect();
+    let mut lengths = Vec::new();
+    for options in [&[][..], &["-S1M", "-T.", "--compress-program=./pack"]] {
+        fs::write(&file, rows.concat()).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sort"))
+            .args(options)
+            .args(["-r", "-o", "rows", "rows"])
+            .current_dir(&dir)
+            .env("LC_ALL", "C")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let begun = || {
+            let mut start = [0; 7];
+            let read = fs::File::open(&file).and_then(|mut file| file.read_exact(&mut start));
+            read.is_err() || start != *b"0000000"
+        };
+        while child.try_wait().unwrap().is_none() && !begun() {}
+        let _ = bu_sys::process::kill(-(child.id() as i32), bu_sys::Signal::INT.number());
+        child.wait().unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        lengths.push((text.len(), text == sorted));
+    }
     fs::remove_dir_all(dir).unwrap();
-    let sorted: String = rows.into_iter().rev().collect();
-    assert!(text == sorted, "{}", text.len());
+    assert_eq!(lengths, [(sorted.len(), true); 2]);
+}
+
+/// The rows of a file with those of another one need more room than it has, so they are all
+/// in a temporary file before it changes. The original has overwritten a part by then.
+#[test]
+fn a_file_sorted_with_another_onto_itself_stays_until_the_result_is_whole() {
+    let dir = std::env::temp_dir().join(format!("sort-grows-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let rows: String = (0..60_000).map(|i| format!("{i:07}\n")).collect();
+    for name in ["one", "two"] {
+        fs::write(dir.join(name), &rows).unwrap();
+    }
+    let run = |limit: &str| {
+        let script = format!("ulimit -f {limit}; exec \"$0\" -r -T . -o one one two");
+        let out = Command::new("/bin/sh")
+            .args(["-c", &script])
+            .arg(env!("CARGO_BIN_EXE_sort"))
+            .current_dir(&dir)
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            fs::read_to_string(dir.join("one")).unwrap(),
+        )
+    };
+    // The first limit, in blocks of 512 or 1024 bytes, is too low for both files.
+    let found = [run("900"), run("20000")];
+    fs::remove_dir_all(&dir).unwrap();
+    let both: String = rows
+        .lines()
+        .rev()
+        .map(|row| format!("{row}\n{row}\n"))
+        .collect();
+    assert!(found == [(false, rows), (true, both)]);
 }

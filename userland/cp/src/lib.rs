@@ -9,7 +9,7 @@ use std::io::BufRead;
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{self as unix, DirBuilderExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -202,13 +202,17 @@ impl Install {
             }
             missing.push(p);
         }
+        let mut fresh = None;
         for p in missing.into_iter().rev() {
             // The system does not apply the umask where a default access control list
             // decides, and one can give a parent less than its mode.
             let parent = p != path || !self.directory;
             let umask = bu_sys::replace_umask(0);
             let mode = if parent { 0o755 } else { 0o700 };
-            let made = fs::DirBuilder::new().mode(mode).create(p);
+            let made = match parent {
+                true => fs::DirBuilder::new().mode(mode).create(p),
+                false => chown::Fresh::make(p, mode).map(|made| fresh = Some(made)),
+            };
             bu_sys::replace_umask(umask);
             made.map_err(|e| chown::unmade(p, p == path && self.directory, e))?;
             if verbose {
@@ -218,18 +222,26 @@ impl Install {
             }
         }
         if self.directory {
+            // A link to a directory that was there is followed, and none that has come since.
+            let (parent, name) = (None, path);
+            let at = fresh.as_ref().map(chown::Fresh::entry);
+            let at = at.unwrap_or(bu_sys::Entry { parent, name });
+            let found = bu_sys::Found::open(at, fresh.is_none()).map_err(here)?;
+            if !found.look().map_err(here)?.is_dir() {
+                return Err(here(io::ErrorKind::NotADirectory.into()));
+            }
             if self.owner.is_some() || self.group.is_some() {
-                unix::chown(path, self.owner, self.group)
+                found
+                    .chown(self.owner, self.group)
                     .map_err(|e| here(io::Error::new(e.kind(), OwnershipError(e))))?
             }
-            let now = fs::metadata(path).map_err(here)?;
-            let now = unix::MetadataExt::mode(&now) & 0o7777;
+            let now = found.look().map_err(here)?.mode & 0o7777;
             let bits = match self.made {
                 Some(made) if old => made.again(now),
                 Some(made) => made.full(now),
                 None => 0o755,
             };
-            fs::set_permissions(path, fs::Permissions::from_mode(bits)).map_err(here)?;
+            found.set_mode(bits).map_err(here)?;
         }
         Ok(())
     }

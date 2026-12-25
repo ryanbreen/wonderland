@@ -73,6 +73,34 @@ fn an_input_that_does_not_open_leaves_the_output() {
     }
 }
 
+/// More files than there are descriptors, which can be read one at a time.
+#[test]
+fn many_inputs_need_few_descriptors() {
+    let dir = std::env::temp_dir().join(format!("iconv-many-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let names: Vec<String> = (0..40).map(|i| format!("{i:02}")).collect();
+    for name in &names {
+        fs::write(dir.join(name), format!("{name}\n")).unwrap();
+    }
+    let mut found = Vec::new();
+    for (limit, old) in [(32, ""), (32, "old"), (8, "old"), (64, "old")] {
+        fs::write(dir.join("out"), old).unwrap();
+        let script = format!("ulimit -n {limit}; exec \"$0\" -o out \"$@\"");
+        let result = Command::new("/bin/sh")
+            .args(["-c", &script, env!("CARGO_BIN_EXE_iconv")])
+            .args(&names)
+            .current_dir(&dir)
+            .env("TMPDIR", &dir)
+            .output()
+            .unwrap();
+        let said = String::from_utf8(result.stderr).unwrap();
+        found.push((said, fs::read_to_string(dir.join("out")).unwrap()));
+    }
+    fs::remove_dir_all(dir).unwrap();
+    let whole: String = names.iter().map(|name| format!("{name}\n")).collect();
+    assert_eq!(found, vec![(String::new(), whole); 4]);
+}
+
 /// One program fills the first pipe before it opens the second.
 #[test]
 fn pipes_are_opened_in_turn() {

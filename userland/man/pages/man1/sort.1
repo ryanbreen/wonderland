@@ -127,6 +127,14 @@ before it opens the file. When -m merges into a file that is there and the disk 
 whole result stays in a temporary file, which sort names. When a file is sorted onto
 itself, a signal such as that of Ctrl\-C waits until all of it is written. The original
 leaves the part that it has written.
+.PP
+When a file is sorted onto itself together with others, the whole result goes to a
+temporary file first. So this needs that much room in the temporary directory, and without
+it the file stays as it was. The original can overwrite a part and then find the disk full.
+A file that is sorted onto itself alone fits in its own room. If it does not, as one with
+holes on a full disk, its rows go to a temporary file, which sort names. Only when that has
+no room either are rows lost.
+.PP
 At most 64 threads run, however large --parallel is. Only the sort of the
 records in memory is in threads: one reads them, merges runs, and writes. A merge
 reads at most 32 runs at once, however large --batch-size is.

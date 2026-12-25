@@ -40,7 +40,7 @@ change. The result goes to a temporary file in TMPDIR, or /tmp, first. When OUTP
 hold it, as on a full disk, that file is kept, and a message names it. A signal such as that
 of Ctrl\-C waits until the whole result is in OUTPUT. The original loses the text in both
 cases. The temporary file is also used when OUTPUT holds something, and there are more than
-64 files, or a pipe after the first one.
+64 files, more files than can be open at once (ulimit \-n), or a pipe after the first one.
 .TP
 .B \-l, \-\-list
 List every name of every encoding, in the order of their bytes. Several names can
