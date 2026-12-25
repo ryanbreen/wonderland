@@ -384,9 +384,9 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
     let opts = match opts {
         Ok(o) => o,
         Err(msg) => {
-            io::stderr().write_all(b"getent: ")?;
-            io::stderr().write_all(msg.as_bytes())?;
-            eprintln!("\n{HINT}");
+            bu_sys::messages().write_all(b"getent: ")?;
+            bu_sys::messages().write_all(msg.as_bytes())?;
+            bu_sys::eprintln!("\n{HINT}");
             return Ok(1);
         }
     };
@@ -394,14 +394,14 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
     for o in opts.options {
         match o.name {
             "version" => {
-                println!(
+                bu_sys::println!(
                     "{}",
                     bu_diag::version_line("getent", env!("CARGO_PKG_VERSION"))
                 );
                 return Ok(0);
             }
             "help" | "usage" => {
-                println!("Usage: getent [-i] [-s [DATABASE:]SERVICE] DATABASE [KEY ...]\nPrint records in file or key order. Names are read literally.\nDatabases: {}",DATABASES.join(" "));
+                bu_sys::println!("Usage: getent [-i] [-s [DATABASE:]SERVICE] DATABASE [KEY ...]\nPrint records in file or key order. Names are read literally.\nDatabases: {}",DATABASES.join(" "));
                 return Ok(0);
             }
             "service" => {
@@ -420,18 +420,18 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
         }
     }
     let Some((db, keys)) = opts.operands.split_first() else {
-        eprintln!("getent: wrong number of arguments\n{HINT}");
+        bu_sys::eprintln!("getent: wrong number of arguments\n{HINT}");
         return Ok(1);
     };
     let Some(db) = db.to_str().filter(|s| DATABASES.contains(s)) else {
-        io::stderr().write_all(b"Unknown database: ")?;
-        io::stderr().write_all(db.as_bytes())?;
-        eprintln!();
-        println!("{HINT}");
+        bu_sys::messages().write_all(b"Unknown database: ")?;
+        bu_sys::messages().write_all(db.as_bytes())?;
+        bu_sys::eprintln!();
+        bu_sys::println!("{HINT}");
         return Ok(1);
     };
     if db == "ethers" && keys.is_empty() {
-        eprintln!("Enumeration not supported on ethers");
+        bu_sys::eprintln!("Enumeration not supported on ethers");
         return Ok(3);
     }
     let keys: Vec<_> = keys.iter().map(|s| s.as_bytes()).collect();
@@ -452,11 +452,12 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     ExitCode::from(
         run(
             &argv.skip(1).collect::<Vec<_>>(),
             std::path::Path::new("/etc"),
-            &mut io::stdout().lock(),
+            &mut bu_sys::stdout(),
         )
         .unwrap_or(1),
     )

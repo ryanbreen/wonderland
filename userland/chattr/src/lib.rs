@@ -313,6 +313,7 @@ impl Changer {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let diag = bu_diag::Diagnostics("chattr");
     let args: Vec<_> = argv.skip(1).collect();
     match args.first().map(|a| a.as_bytes()) {

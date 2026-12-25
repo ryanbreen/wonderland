@@ -2,6 +2,7 @@
 use bu_elf::{cli::*, Elf};
 use std::{ffi::OsString, io::Write, process::ExitCode};
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     run(
         "size",
         env!("CARGO_PKG_VERSION"),

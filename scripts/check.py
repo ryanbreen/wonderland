@@ -18,6 +18,9 @@ The policy checks:
 - unsafe: no unsafe block, function, impl, trait, or extern block in the src/ files of
   the packages under userland/ and libs/, except userland/crates/bu-sys (tools/ and
   the packages' tests/ directories are not covered);
+- printing: the same files print with bu_sys::println!, eprintln!, and their like, and not
+  with std's, which panic when nobody can read the message (src/bin/bu-*.rs and tests.rs
+  are not covered);
 - private paths: no absolute home-directory path (a name under the macOS or Linux
   home directory root) in the repository's root files, .github/, or scripts/;
 - goldens: each row of the suites' ORACLE files (userland/COMMAND/suite/golden/ORACLE)
@@ -50,6 +53,8 @@ LICENSE = "MIT OR Apache-2.0"
 BREENIX_GATE = 'cfg(target_os = "breenix")'
 # A word unsafe that opens code; the lookbehind skips one that starts a string literal.
 UNSAFE = re.compile(r"(?<![\"\w])unsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
+# A macro of std that prints.
+PANICS = re.compile(r"(?<!bu_sys::)\be?print(?:ln)?!")
 # The src/ directory of a package: userland/NAME, userland/crates/NAME, or libs/NAME.
 PACKAGE_SOURCE = re.compile(r"^(?:userland/(?:crates/)?[^/]+|libs/[^/]+)/src/")
 HOME_PATH = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+")
@@ -138,6 +143,8 @@ def check_unsafe(problems):
             code = line.split("//", 1)[0]
             if UNSAFE.search(code):
                 problems.append(f"{relative}:{number}: unsafe code outside bu-sys")
+            if PANICS.search(code) and not re.search(r"/src/bin/bu-|tests\.rs$", relative):
+                problems.append(f"{relative}:{number}: a macro of std that panics, not bu_sys's")
 
 
 def check_private_paths(problems):

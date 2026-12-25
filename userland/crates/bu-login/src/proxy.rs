@@ -5,7 +5,7 @@ use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
     shell,
-    signal::{sigaction, Sigaction, SIGINT, SIGQUIT, SIGTERM, SIGWINCH},
+    signal::{sigaction, Sigaction, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGWINCH},
     terminal::{lflag, set_window_size, window_size, Termios, TCSANOW},
 };
 use std::{
@@ -21,7 +21,10 @@ const EIO: i32 = 5;
 
 pub enum End {
     Exited(ExitStatus),
+    /// A signal ends su, and the command still runs.
     Signal(i32),
+    /// The command has ended, and nobody read the last of its output.
+    Unread,
 }
 
 const ENDING: [i32; 3] = [SIGINT, SIGQUIT, SIGTERM];
@@ -52,7 +55,16 @@ impl Outer {
         Ok(Self { saved })
     }
 
-    pub fn relay(self, mut master: File, child: i32) -> io::Result<End> {
+    /// Relay until the command ends, or until nobody reads its output any more. The
+    /// caller's terminal has its modes back then.
+    pub fn relay(self, master: File, child: i32) -> io::Result<End> {
+        bu_sys::ignore_sigpipe()?;
+        match self.copy(master, child) {
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(End::Signal(SIGPIPE)),
+            end => end,
+        }
+    }
+    fn copy(&self, mut master: File, child: i32) -> io::Result<End> {
         if let Some(mut raw) = self.saved {
             // The BSD backends report a failed conversion; the others cannot fail.
             #[cfg(any(target_os = "macos", target_os = "freebsd"))]
@@ -63,7 +75,6 @@ impl Outer {
         }
         bu_sys::nonblocking(master.as_fd())?;
         let mut stdin = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-        let mut stdout = File::from(io::stdout().as_fd().try_clone_to_owned()?);
         let mut pending: Vec<u8> = Vec::new();
         let mut open = true;
         let mut resized = 0;
@@ -81,7 +92,7 @@ impl Outer {
             match master.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(n) => {
-                    stdout.write_all(&buffer[..n])?;
+                    show(&buffer[..n])?;
                     continue;
                 }
                 Err(e) if e.raw_os_error() == Some(EIO) => break,
@@ -91,7 +102,10 @@ impl Outer {
             if let Some((_, status)) = shell::wait(child, false, false)? {
                 // Output written between the read and the exit.
                 while let Ok(n @ 1..) = master.read(&mut buffer) {
-                    stdout.write_all(&buffer[..n])?;
+                    match show(&buffer[..n]) {
+                        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Ok(End::Unread),
+                        shown => shown?,
+                    }
                 }
                 return Ok(End::Exited(status));
             }
@@ -137,9 +151,66 @@ impl Drop for Outer {
         }
     }
 }
+/// `bu_sys::stdout` would pass over a reader that has gone when the caller ignores
+/// SIGPIPE, and the relay would go on for as long as the command does.
+fn show(bytes: &[u8]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    out.write_all(bytes)?;
+    out.flush()
+}
 fn transient(e: &io::Error) -> bool {
     matches!(
         e.kind(),
         io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    const RELAY: &str = "PROXY_TEST_RELAY";
+    const STOPPED: i32 = 70;
+
+    /// `su --pty -c yes | head -1` from a caller that ignores SIGPIPE. This process
+    /// is that caller, and the same test in a second process is su.
+    #[test]
+    fn a_reader_that_leaves_ends_the_relay() {
+        if std::env::var_os(RELAY).is_some() {
+            bu_sys::quiet_sigpipe();
+            let (master, slave) = bu_sys::process::terminal_pair().unwrap();
+            let outer = Outer::open(&master, &slave).unwrap();
+            // It ends some time, so that a relay that goes on fails here.
+            let mut child = Command::new("sh")
+                .args(["-c", "yes | head -c 3000000"])
+                .stdin(slave.try_clone().unwrap())
+                .stdout(slave)
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let end = outer.relay(master, child.id() as i32).unwrap();
+            let _ = child.kill();
+            std::process::exit(match end {
+                End::Signal(SIGPIPE) => STOPPED,
+                _ => 1,
+            });
+        }
+        let mut su = Command::new(std::env::current_exe().unwrap());
+        su.args(["--exact", "proxy::tests::a_reader_that_leaves_ends_the_relay"])
+            .env(RELAY, "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped());
+        // Rust ignores the signal, and the child inherits that.
+        let mut su = bu_sys::preserve_sigpipe(&mut su).spawn().unwrap();
+        let mut reader = su.stdout.take().unwrap();
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"\ny\r\n") {
+            let mut byte = [0];
+            reader.read_exact(&mut byte).unwrap();
+            seen.push(byte[0]);
+        }
+        drop(reader);
+        assert_eq!(su.wait().unwrap().code(), Some(STOPPED));
+    }
 }

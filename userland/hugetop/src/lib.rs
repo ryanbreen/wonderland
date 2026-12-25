@@ -70,10 +70,10 @@ struct Options {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let o = match options(&args, &mut out, &mut io::stderr()) {
+    let mut out = bu_sys::stdout();
+    let o = match options(&args, &mut out, &mut bu_sys::messages()) {
         Ok(o) => o,
         Err(status) => return ExitCode::from(status),
     };
@@ -153,7 +153,7 @@ fn options(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Resul
 
 fn interactive(sys: &Path, o: &Options) -> io::Result<()> {
     let mut terminal = Terminal::open_in(InputMode::Cbreak)?;
-    let mut screen = Screen::new(io::stdout().lock(), false)?;
+    let mut screen = Screen::new(bu_sys::stdout(), false)?;
     loop {
         let (rows, cols) = terminal.window();
         let lines: Vec<Vec<u8>> = display(sys, Path::new("/proc"), o, &title(), cols).into_iter().take(rows).collect();

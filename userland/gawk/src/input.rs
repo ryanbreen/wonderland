@@ -63,7 +63,7 @@ impl Vm {
             }
             if !self.cfg.exec {
                 if let Some(e) = cli::unqualified(&path, self.cfg.traditional) {
-                    eprintln!("{}: {e}", self.cfg.name());
+                    bu_sys::eprintln!("{}: {e}", self.cfg.name());
                 } else if let Some((k, v)) = cli::assignment(&path, &self.cfg) {
                     let function = self.code.functions.iter().any(|f| f.name == k);
                     if function || cli::reserved(&path, &self.cfg) {

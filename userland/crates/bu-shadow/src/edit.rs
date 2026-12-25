@@ -131,7 +131,7 @@ impl Defaults {
         let value = self.value(key, b"-1");
         let days = count(value).or_else(|| {
             let text = shown(value);
-            eprint!("configuration error - cannot parse {key} value: '{text}'");
+            bu_sys::eprint!("configuration error - cannot parse {key} value: '{text}'");
             None
         });
         days.flatten()
@@ -575,7 +575,7 @@ impl Files {
     pub(super) fn after(&self, root: &Path, tool: &str) -> Result<()> {
         if let Some(new) = self.new.as_ref().filter(|new| new.clear) {
             if let Err(e) = ac::clear_failures(root, new.ids.0) {
-                eprintln!("{tool}: warning: the failed logins of the ID were not cleared: {e}");
+                bu_sys::eprintln!("{tool}: warning: the failed logins of the ID were not cleared: {e}");
             }
         }
         if let Some(removal) = &self.removal {
@@ -589,7 +589,7 @@ impl Files {
         if from != to {
             failed = ac::rehome(root, path(home), from, to).unwrap_or_else(|why| vec![why]);
             if let Err(e) = ac::give_mailbox(root, path(user), from.0, to.0) {
-                eprintln!("{tool}: warning: the owner of the mailbox did not change: {e}");
+                bu_sys::eprintln!("{tool}: warning: the owner of the mailbox did not change: {e}");
             }
         }
         if new != user {
@@ -615,10 +615,10 @@ impl Files {
 fn name_files(tool: &str, failed: &[String]) {
     const SHOWN: usize = 10;
     for why in failed.iter().take(SHOWN) {
-        eprintln!("{tool}: {why}");
+        bu_sys::eprintln!("{tool}: {why}");
     }
     if failed.len() > SHOWN {
-        eprintln!("{tool}: and {} more", failed.len() - SHOWN);
+        bu_sys::eprintln!("{tool}: and {} more", failed.len() - SHOWN);
     }
 }
 
@@ -654,9 +654,9 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     let system_max = c.number("SYS_UID_MAX", min.saturating_sub(1))?;
     if system && uid > system_max {
         let name = shown(user);
-        eprintln!("useradd warning: {name}'s uid {uid} is greater than SYS_UID_MAX {system_max}");
+        bu_sys::eprintln!("useradd warning: {name}'s uid {uid} is greater than SYS_UID_MAX {system_max}");
     } else if !system && !(min..=max).contains(&uid) {
-        eprintln!(
+        bu_sys::eprintln!(
             "useradd warning: {}'s uid {uid} outside of the UID_MIN {min} and UID_MAX {max} range.",
             shown(user)
         );
@@ -1012,7 +1012,7 @@ pub(super) fn user(
     }
     if a.has("unlock") && hash.starts_with(b"!") {
         if hash.len() == 1 {
-            eprintln!(
+            bu_sys::eprintln!(
                 "usermod: unlocking the user's password would result in a passwordless account.\n\
                  You should set a password with usermod -p to unlock this user's password."
             );

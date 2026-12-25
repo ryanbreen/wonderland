@@ -150,7 +150,7 @@ fn mapped(name: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
             .extend(text);
     }
     if pair.is_some() {
-        println!("nmap: unbalanced brackets");
+        bu_sys::println!("nmap: unbalanced brackets");
         return name.to_vec();
     }
     if out.is_empty() {

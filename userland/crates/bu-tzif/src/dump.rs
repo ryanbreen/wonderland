@@ -254,6 +254,7 @@ fn range(value: &OsStr, year: bool) -> Result<(i64, i64)> {
     ))
 }
 pub fn zdump(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut args = argv.skip(1);
     let mut names = Vec::new();
     let mut opts = Options::default();
@@ -261,7 +262,7 @@ pub fn zdump(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
     let mut seconds = None;
     while let Some(arg) = args.next() {
         if arg == "--help" {
-            println!("Usage: zdump [-i | -v | -V] [-c [YEAR,]YEAR] [-t [TIME,]TIME] [ZONE...]\nShow local time, compact intervals (-i), or transitions with (-v) or without (-V) clock limits.");
+            bu_sys::println!("Usage: zdump [-i | -v | -V] [-c [YEAR,]YEAR] [-t [TIME,]TIME] [ZONE...]\nShow local time, compact intervals (-i), or transitions with (-v) or without (-V) clock limits.");
             return ExitCode::SUCCESS;
         }
         if arg == "--version" {
@@ -317,7 +318,7 @@ pub fn zdump(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         .as_secs() as i64;
     let through = civil(opts.hi.max(now)).0;
     let width = names.iter().map(|s| s.len()).max().unwrap_or(0);
-    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     for name in names {
         let zone = match load(&name, through) {
             Ok(z) => z,

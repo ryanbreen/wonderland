@@ -144,7 +144,7 @@ impl<'a> Parser<'a> {
                 });
                 if self.plan.trace("opt") {
                     for term in run {
-                        eprintln!("opt: {} likelihood {}%", describe(term), likelihood(term));
+                        bu_sys::eprintln!("opt: {} likelihood {}%", describe(term), likelihood(term));
                     }
                 }
             }
@@ -242,7 +242,7 @@ impl<'a> Parser<'a> {
                         .iter()
                         .any(|r| r.as_os_str().as_bytes().ends_with(b"/"))
                 {
-                    eprintln!(
+                    bu_sys::eprintln!(
                         "find: warning: {op} {} will not match anything because it ends with /.",
                         bytes.diagnostic()
                     );
@@ -321,7 +321,7 @@ impl<'a> Parser<'a> {
                     .filter(|_| !mode.is_empty())
                     .ok_or_else(|| format!("invalid mode {}", locale(v)))?;
                 if bits == 0 && v.starts_with('/') {
-                    eprintln!("find: warning: you have specified a mode pattern {v} (which is equivalent to /000). The meaning of -perm /000 has now been changed to be consistent with -perm -000; that is, while it used to match no files, it now matches all files.");
+                    bu_sys::eprintln!("find: warning: you have specified a mode pattern {v} (which is equivalent to /000). The meaning of -perm /000 has now been changed to be consistent with -perm -000; that is, while it used to match no files, it now matches all files.");
                 }
                 return Ok(Perm(v.chars().next().unwrap(), bits));
             }
@@ -721,14 +721,14 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
     }
     if p.plan.trace("time") {
         let now = nanos(p.plan.now);
-        eprintln!(
+        bu_sys::eprintln!(
             "time: ages count back from @{}.{:09}",
             now.div_euclid(1_000_000_000),
             now.rem_euclid(1_000_000_000)
         );
     }
     if p.plan.trace("tree") {
-        eprintln!("tree: {}", describe(&expr));
+        bu_sys::eprintln!("tree: {}", describe(&expr));
     }
     Ok(Ok((p.plan, expr)))
 }

@@ -170,7 +170,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
                 .open(p)?,
         )
     } else {
-        Box::new(io::stderr())
+        Box::new(bu_sys::messages())
     };
     let start = Instant::now();
     let child = match bu_sys::launch::spawn_shielded(
@@ -178,7 +178,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     ) {
         Ok(c) => c,
         Err(e) => {
-            io::stderr().write_all(
+            bu_sys::messages().write_all(
                 &[
                     b"time: cannot run ".as_slice(),
                     program.as_bytes(),
@@ -198,7 +198,6 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     };
     let (status, usage) = reap(child)?;
     let elapsed = start.elapsed();
-    bu_sys::default_sigpipe()?;
     let signal = status.signal();
     let code = status.code().unwrap_or(0);
     if !quiet {
@@ -229,7 +228,7 @@ use std::{
     process::ExitCode,
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let specs = &[
         Spec::new("verbose", Some('v'), Arg::Flag),
@@ -248,14 +247,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // Keep inherited SIGPIPE through spawn. Help and version never spawn.
     for o in &parsed.options {
         if !matches!(o.name, "help" | "version") {
             continue;
-        }
-        if let Err(e) = bu_sys::default_sigpipe() {
-            eprintln!("time: {}", bu_diag::file_error(&e));
-            return ExitCode::FAILURE;
         }
         let mut reports = bu_diag::Reports::default();
         if o.name == "help" {
@@ -271,7 +265,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match run(parsed) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("time: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("time: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

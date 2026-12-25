@@ -156,9 +156,7 @@ impl Default for Settings {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = bu_diag::Diagnostics("file");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     // Lists that come before a wrong option are still answered.
     let (parsed, usage) = bu_opt::getopt_partial(OPTIONS, &args);

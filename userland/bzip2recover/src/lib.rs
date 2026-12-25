@@ -249,6 +249,7 @@ fn recover(file: &OsStr) -> Result<(), ()> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let diag = bu_diag::Diagnostics(NAME);
     if let [option] = &args[..] {

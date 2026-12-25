@@ -131,8 +131,8 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("{}", bu_diag::file_error(&e));
+    if let Err(e) = bu_sys::end_by_sigpipe() {
+        bu_sys::eprintln!("{}", bu_diag::file_error(&e));
         return 2.into();
     }
     let cfg = match cli::parse(version, argv) {
@@ -146,7 +146,7 @@ pub fn run_with_args(
     };
     let name = cfg.name();
     let failed = |status: u8, e: &str| {
-        eprintln!("{name}: {e}");
+        bu_sys::eprintln!("{name}: {e}");
         ExitCode::from(status)
     };
     let program = match parser::compile(&cfg, cfg.pot || cfg.pretty.is_some()) {

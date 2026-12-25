@@ -364,7 +364,7 @@ impl Vm {
         }
     }
     pub(super) fn warn(&self, text: &str) {
-        eprintln!("{}warning: {text}", self.record_spot());
+        bu_sys::eprintln!("{}warning: {text}", self.record_spot());
     }
     /// Say once that S, whose characters are to be counted, has other bytes too.
     pub(super) fn check_characters(&self, s: &[u8]) {
@@ -389,7 +389,7 @@ impl Vm {
     }
     pub(super) fn lost_output(&self, why: &str) {
         let (name, record) = (self.cfg.name(), self.record_place());
-        eprintln!("{name}: {record}warning: error writing standard output: {why}");
+        bu_sys::eprintln!("{name}: {record}warning: error writing standard output: {why}");
     }
     /// The program's name, its line, and the record that was read.
     fn record_spot(&self) -> String {

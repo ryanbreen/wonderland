@@ -22,6 +22,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -35,7 +36,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &p.options {
         match o.name {
-            "help" | "usage" => return bu_sys::finish(NAME, writeln!(io::stdout(), "{HELP}")),
+            "help" | "usage" => return bu_sys::finish(NAME, writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => return bu_diag::Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0),
             _ => (),
         }
@@ -46,6 +47,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 fn run(p: Parsed<'_>) -> io::Result<u8> {
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     let has = |key| p.options.iter().any(|o| o.name == key);
     let value = |key| {
         p.options

@@ -392,6 +392,7 @@ fn write_output(output: &str) -> Result<()> {
     })
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let diag = Diagnostics("stty");
     let args: Vec<_> = argv.skip(1).collect();
     match parse(&args).and_then(run) {

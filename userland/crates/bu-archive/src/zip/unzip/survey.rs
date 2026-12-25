@@ -24,9 +24,14 @@ pub(super) struct Found {
     /// The member, whose name is the one to list, match, and extract.
     pub entry: Member,
     /// The name as the central directory has it.
-    raw: Vec<u8>,
+    pub raw: Vec<u8>,
     /// Its place in the directory, from 1.
-    number: usize,
+    pub number: usize,
+    /// Where the directory has its local header, in which volume.
+    pub offset: u64,
+    pub volume: u16,
+    /// The length of the comment in the directory.
+    pub comment: usize,
     /// -L changed the case of the name.
     pub lower: bool,
     /// What to say before the member is used.
@@ -54,6 +59,8 @@ pub(super) struct Survey {
     pub broken: Option<Note>,
     /// How many members the last record gives.
     pub count: u64,
+    /// What else it gives.
+    pub record: fields::Record,
     /// The numbers of this volume and of the one where the directory starts.
     pub volumes: (u32, u32),
     /// The archive has no members and says so.
@@ -145,10 +152,8 @@ fn owner(mut v: &[u8]) -> Option<(u32, u32)> {
 /// reference has for some of them.
 fn unsupported(method: u16) -> Option<String> {
     let name = match method {
-        0 | 8 | 9 | 12 | 14 | 95 => return None,
-        1 => "shrink",
+        0 | 1 | 6 | 8 | 9 | 12 | 14 | 95 => return None,
         2..=5 => "reduce",
-        6 => "implode",
         7 => "tokenize",
         10 => "DCL implode",
         18 => "IBM/Terse",
@@ -174,7 +179,10 @@ fn checked<'a>(
         let good = head[0] == 1 && long(head, 1) == bu_crc::crc32(0, raw);
         name.split(|&b| b == 0).next().filter(|s| good && !s.is_empty())
     });
-    let text = b"\nwarning:  Unicode Path checksum invalid\n";
+    let text: &[u8] = match field.first() {
+        Some(2..) => b"\nwarning:  Unicode Path version > 1\n",
+        _ => b"\nwarning:  Unicode Path checksum invalid\n",
+    };
     name.map(Some).ok_or_else(|| Note(text.to_vec(), 0))
 }
 
@@ -228,7 +236,8 @@ fn member(data: &mut &[u8], number: usize, starts: &[u64], o: &Options) -> Optio
     let mut fields = Fields::read(extra);
     let size = fields.expand(long(h, 24));
     let compressed = fields.expand(long(h, 20));
-    let mut offset = fields.expand(long(h, 42));
+    let stored = fields.expand(long(h, 42));
+    let mut offset = stored;
     if starts.len() > 1 {
         // A place behind any file is reported as a bad one.
         let start = starts.get(usize::from(short(h, 34)));
@@ -278,7 +287,7 @@ fn member(data: &mut &[u8], number: usize, starts: &[u64], o: &Options) -> Optio
             needed,
             attr: short(h, 36),
             external,
-            extra: Vec::new(),
+            extra: if o.mode == Mode::Info { extra.to_vec() } else { Vec::new() },
             local_extra: (0, 0),
             name,
             comment: converted(comment, creator).into_owned(),
@@ -295,6 +304,9 @@ fn member(data: &mut &[u8], number: usize, starts: &[u64], o: &Options) -> Optio
         },
         raw: raw.to_vec(),
         number,
+        offset: stored,
+        volume: short(h, 34),
+        comment: comment.len(),
         lower,
         notes: Vec::new(),
         misnamed,
@@ -383,6 +395,7 @@ impl Survey {
         self.comment = h[22..22 + len].to_vec();
         let mut end = eof - tail_len + pos as u64;
         let mut entries = u64::from(short(h, 10));
+        let mut here = u64::from(short(h, 8));
         let mut size = u64::from(long(h, 12));
         let mut start = u64::from(long(h, 16));
         let mut volume = u32::from(short(h, 4));
@@ -410,6 +423,9 @@ impl Survey {
                 // Only the low half counts below.
                 entries = wide(&z, 32);
             }
+            if here == u64::from(u16::MAX) {
+                here = wide(&z, 24);
+            }
             if size == u64::from(u32::MAX) {
                 size = wide(&z, 40);
             }
@@ -426,6 +442,7 @@ impl Survey {
         }
         self.volumes = (volume, first);
         self.count = entries;
+        self.record = fields::Record { place: end, start, size, here };
         let count = entries as u16;
         if count == 0 && size == 0 {
             self.empty = true;

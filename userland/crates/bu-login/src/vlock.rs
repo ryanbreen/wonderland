@@ -72,6 +72,7 @@ const CURRENT: &str = "This terminal is locked.";
 const ALL: &str = "The console is locked, and switching to another one is off.";
 
 pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match parse(NAME, version, HELP, SPECS, &args) {
         Ok(parsed) => parsed,

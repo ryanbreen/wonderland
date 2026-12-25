@@ -409,7 +409,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         }
         rows.truncate(1)
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let count = has("count");
     if count && !send {
         writeln!(out, "{}", rows.len())?
@@ -494,7 +494,7 @@ fn deliver(
             return false;
         }
         if let Err(e) = send_signal(row.pid as i32, sig) {
-            eprintln!("pkill: {}: {}", row.pid, bu_diag::file_error(&e));
+            bu_sys::eprintln!("pkill: {}: {}", row.pid, bu_diag::file_error(&e));
             return false;
         }
         true

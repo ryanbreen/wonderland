@@ -30,7 +30,7 @@ fn diagnostic(msg: &str, value: &[u8]) {
         .write_all(&[b"kill: ", msg.as_bytes(), value, b"\n"].concat());
 }
 fn list(arg: Option<&[u8]>, table: bool) -> io::Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if let Some(a) = arg {
         match parse(a) {
             Some(n @ SIGHUP..=LAST_NAMED) if a.first().is_some_and(u8::is_ascii_digit) => {
@@ -93,6 +93,7 @@ fn split(word: &[u8]) -> (&[u8], Option<&[u8]>) {
 }
 pub fn main(argv
 : impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut words = args.iter().map(|a| a.as_encoded_bytes());
     let mut signal = None;

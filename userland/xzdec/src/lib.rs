@@ -161,6 +161,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let (format, suffix) = if name == "lzmadec" {
         (Format::Lzma, ".lzma")
     } else {

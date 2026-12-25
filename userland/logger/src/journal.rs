@@ -59,7 +59,7 @@ pub fn write(input: impl BufRead, act: bool, stderr: bool) -> io::Result<()> {
     let wrong = "journald entry could not be written";
     let mut fields = read(input)?.ok_or_else(|| failed(wrong))?;
     if stderr {
-        let mut out = io::stderr().lock();
+        let mut out = bu_sys::messages().lock();
         for (name, value) in &fields {
             out.write_all(&[&name[..], b"=", value, b"\n"].concat())?;
         }

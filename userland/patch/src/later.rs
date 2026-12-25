@@ -84,7 +84,7 @@ fn one_place(path: &Path) -> io::Error {
 /// Say where the old text of a file is, when it cannot go back or go away.
 fn left(file: &Path, old: &Path) {
     let (old, file) = (old.display(), file.display());
-    eprintln!("patch: The text for {old} is in {file}");
+    bu_sys::eprintln!("patch: The text for {old} is in {file}");
 }
 
 /// The folders in which files wait, one in each directory that gets or loses some.
@@ -522,13 +522,15 @@ pub(crate) struct Later<'a> {
 impl Later<'_> {
     pub fn push(&mut self, change: Change, edits: bool) {
         if !matches!(change.what, What::Remove) {
-            self.ids.extend(only_id(&change.target));
+            if !self.strays(&change.target) {
+                self.ids.extend(only_id(&change.target));
+            }
             self.made.insert(change.target.clone());
         }
         if matches!(&change.what, What::Write { look, .. } if look.link) {
             self.links.insert(change.target.clone());
         }
-        if let Some(old) = change.gone() {
+        if let Some(old) = change.gone().filter(|old| !self.strays(old)) {
             self.gone.add(old);
         }
         if edits {
@@ -550,7 +552,14 @@ impl Later<'_> {
     }
     /// The same, or whether one changes the file that is there.
     pub fn touches(&self, path: &Path) -> bool {
-        self.makes(path) || only_id(path).is_some_and(|id| self.ids.contains(&id))
+        self.makes(path)
+            || only_id(path).is_some_and(|id| self.ids.contains(&id)) && !self.strays(path)
+    }
+    /// Whether `path` leads through a link that goes. The file found there now is then another
+    /// one than the file that has the name after the changes.
+    pub fn strays(&self, path: &Path) -> bool {
+        let lost = |dir: &Path| dir.is_symlink() && self.goes(dir) && !self.links.contains(dir);
+        !self.gone.0.is_empty() && path.ancestors().skip(1).any(lost)
     }
     /// Whether the changes that wait leave no file at `path`: the name goes, or that of a
     /// directory above it, or all that is in a directory there.
@@ -621,9 +630,14 @@ impl Later<'_> {
         }
         self.gone.0.clear();
         self.ids.clear();
-        let Some(keeper) = self.keeper.as_mut().filter(|_| !self.dry) else {
+        let Some(keeper) = self.keeper.as_mut() else {
             return Ok(());
         };
+        if self.dry {
+            keeper.waiting.clear();
+            keeper.saved.clear();
+            return Ok(());
+        }
         let mut room = Room::default();
         let backups = match make(&changes, keeper, &mut room) {
             Ok(backups) => backups,

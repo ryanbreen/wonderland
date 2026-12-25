@@ -181,7 +181,7 @@ pub fn format(source: &[u8], how: &Format) -> Result<Vec<u8>, Trouble> {
         encoding::detect(source, "ISO-8859-1"),
     );
     let mut problems: Box<dyn Write> = if how.warnings {
-        Box::new(io::stderr().lock())
+        Box::new(bu_sys::messages().lock())
     } else {
         Box::new(io::sink())
     };

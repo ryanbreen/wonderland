@@ -331,6 +331,7 @@ impl Start<'_> {
                 stop(child)?;
                 super::input::die(sig)
             }
+            proxy::End::Unread => super::input::die(SIGPIPE),
         }
     }
 }

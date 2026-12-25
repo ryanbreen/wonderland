@@ -243,6 +243,12 @@ Use another program for secrets. Names, sizes, and times are not encrypted.
 Entries that are in the archive already stay as they are.
 AES is not supported.
 .PP
+Entries whose method or encryption zip cannot make or read move from archive to archive as they are.
+If the directory is lost, \-FF takes what a reader needs to know about AES, and the names in Unicode, from the entries
+themselves. The original writes other bytes there.
+.PP
+\-A also puts an archive right that has plain bytes in front of it, where the original finds no archive.
+.PP
 The original ends with status 0 when it cannot list a directory, and with \-FS it deletes the
 entries below it. This zip ends with status 18, and keeps them. It does the same for a name
 that matches an entry whose file cannot be reached.
@@ -251,6 +257,12 @@ Zip stores no name with a leading ./ or a double slash, but other programs do. H
 stands for the same file as the plain name: it is replaced in its place, keeps its name, and
 \-FS keeps it while the file is there. The original adds a second entry for the file, and
 \-FS deletes the first one.
+.PP
+When nobody reads the messages any more, as in zip a.zip * | head \-1, this zip goes on in silence and
+finishes the archive. The original ends, and leaves an unfinished temporary file behind.
+.PP
+An archive that goes to standard output and is cut short, because its reader has gone, is an
+error with status 14, and \-m then deletes nothing.
 .PP
 All volumes go to the directory of the archive, so \-sp accepts no other directory.
 .PP

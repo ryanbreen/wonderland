@@ -611,6 +611,28 @@ fn synchronizing_keeps_the_entries_of_names_that_cannot_be_reached() {
     assert_eq!(dir.read("old.zip"), old);
 }
 
+/// Two entries can have one name. The second is no old copy while the file can't be read.
+#[test]
+fn synchronizing_keeps_both_entries_of_a_linked_file_that_cannot_be_read() {
+    let Some(dir) = blocked("twice") else { return };
+    mode(&dir, "p/shut", 0o755);
+    dir.write("xa", b"first\n");
+    dir.write("xb", b"second\n");
+    assert!(dir.zip(&["-q0", "two.zip", "xa", "xb"]).status.success());
+    let mut two = dir.read("two.zip");
+    for i in 1..two.len() {
+        if two[i - 1..=i] == *b"xb" {
+            two[i] = b'a';
+        }
+    }
+    fs::remove_file(dir.0.join("xa")).unwrap();
+    std::os::unix::fs::symlink("xb", dir.0.join("xa")).unwrap();
+    mode(&dir, "xb", 0);
+    dir.write("two.zip", &two);
+    dir.zip(&["-FS", "two.zip", "xa"]);
+    assert_eq!(dir.read("two.zip"), two);
+}
+
 #[test]
 fn what_a_quiet_archive_lacks_is_named_on_standard_error() {
     let dir = Scratch::new("lacks");
@@ -693,4 +715,44 @@ fn synchronizing_compares_names_in_one_form() {
         assert!(!holds(&archive, b"last\n") && !holds(&archive, b"q/lost"));
     }
     mode(&dir, "p/shut", 0o755);
+}
+
+/// Without a directory, the local header alone says how strong the encryption is, and which
+/// name in Unicode the entry has. The reference writes other bytes in their place.
+#[test]
+fn a_new_directory_keeps_what_a_reader_needs() {
+    let scratch = Scratch::new("salvage-fields");
+    let needed = b"\x01\x99\x07\x00\x02\x00AE\x03\x08\x00up\x06\x00\x01\x00\x00\x00\x00s";
+    let times = b"UT\x05\x00\x01\x00\x00\x00\x00";
+    let mut entry = b"PK\x03\x04\x33\x00\x01\x00\x63\x00\x00\x00\x21\x28\x00\x00\x00\x00".to_vec();
+    entry.extend(b"\x20\x00\x00\x00\x04\x00\x00\x00\x01\x00");
+    entry.extend(((times.len() + needed.len()) as u16).to_le_bytes());
+    entry.extend([&b"s"[..], times, needed, &[7; 32]].concat());
+    scratch.write("cut.zip", &entry);
+    let out = scratch.answer(&["-FF", "cut.zip", "--out", "o.zip"], "y\n");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let made = scratch.read("o.zip");
+    assert!(made.starts_with(&entry));
+    let central = &made[entry.len()..];
+    assert!(central.starts_with(b"PK\x01\x02"));
+    assert_eq!(central[30..32], [needed.len() as u8, 0]);
+    assert_eq!(central[47..47 + needed.len()], needed[..]);
+}
+
+#[test]
+fn a_reader_that_leaves_loses_no_files() {
+    let dir = Scratch::new("reader");
+    dir.write("f", b"kept");
+    for (args, status) in [(&["-qm", "-", "f"][..], 14), (&["--bogus"], 16)] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        // The test process ignores SIGPIPE, and zip gets that from it.
+        let mut cmd = dir.command(args);
+        let out = bu_sys::preserve_sigpipe(&mut cmd)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{args:?}: {out:?}");
+    }
+    assert_eq!(dir.read("f"), b"kept");
 }

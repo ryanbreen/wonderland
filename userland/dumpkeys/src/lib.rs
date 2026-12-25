@@ -10,6 +10,7 @@ use std::{
 };
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     command(
         "dumpkeys",
         env!("CARGO_PKG_VERSION"),
@@ -53,7 +54,7 @@ fn info(out: &mut impl Write, long: bool) -> io::Result<()> {
 
 fn run(args: Args) -> io::Result<()> {
     let dev = args.device()?;
-    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     if args.has(b'i') || args.has(b'l') || args.has(b's') {
         dev.mode()?;
         info(&mut out, args.has(b'l') || args.has(b's'))?;

@@ -27,7 +27,7 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
                 "zip I/O error: {}\nzip error: {NOT_FOUND} ({option} pattern file '",
                 bu_diag::file_error(&e)
             );
-            return Err(fail(io::stdout(), &[text.as_bytes(), &file, b"')\n"], 18));
+            return Err(fail(bu_sys::stdout(), &[text.as_bytes(), &file, b"')\n"], 18));
         }
         Err(Refusal::Words(mut lines)) => {
             let reason = lines.pop().unwrap_or_default();
@@ -37,10 +37,10 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
             }
             text.extend(b"\nzip error: Invalid command arguments (");
             text.extend(reason);
-            return Err(fail(io::stdout(), &[&text, b")\n"], 16));
+            return Err(fail(bu_sys::stdout(), &[&text, b")\n"], 16));
         }
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let bare = o.paths.is_empty() && o.typed.len() == 1;
     if o.has("h") || o.has("H") || o.has("?") {
         return line(&mut out, options::HELP.as_bytes()).map(|()| 0);
@@ -81,11 +81,6 @@ fn plain(name: &[u8]) -> Vec<u8> {
         plain.push(b'/');
     }
     plain
-}
-/// Whether the file at `p` can be read, as far as that can be told without a wait.
-fn opens(p: &Path) -> bool {
-    fs::symlink_metadata(p)
-        .is_ok_and(|m| m.is_dir() || m.is_symlink() || m.is_file() && File::open(p).is_ok())
 }
 
 /// The archive and the choices made so far.
@@ -186,7 +181,7 @@ impl Zip {
                 text.extend([b"'", &arg[..], b"'  "].concat());
             }
             let lines: &[&[u8]] = &[&text, b"\n\nzip error: Interrupted (show command line)\n"];
-            return Err(fail(io::stdout(), lines, 9));
+            return Err(fail(bu_sys::stdout(), lines, 9));
         }
         let edits = matches!(
             o.mode,
@@ -225,9 +220,9 @@ impl Zip {
             }
             o.paths.splice(1..1, names);
         }
-        // A repair works on the file as named, if there is one.
-        let repairs = ["A", "J", "F", "FF"].iter().any(|r| o.has(r));
-        let name = if repairs && path(&o.paths[0]).exists() {
+        // A repair works on the file as named, if there is one. -A has no other name.
+        let repairs = ["J", "F", "FF"].iter().any(|r| o.has(r));
+        let name = if o.has("A") || repairs && path(&o.paths[0]).exists() {
             o.paths[0].clone()
         } else {
             archive_name(o.paths[0].clone())
@@ -280,6 +275,10 @@ impl Zip {
             o.password = Some(password);
         }
         report.optional = target != b"-" && !o.lists();
+        if report.optional {
+            // The archive is finished also when the reader of the messages has gone.
+            bu_sys::ignore_sigpipe()?;
+        }
         if let Err(file) = report.open_log(&o, &arguments) {
             let reason: &[&[u8]] = &[
                 b"Invalid command arguments (could not open logfile '",
@@ -422,6 +421,12 @@ impl Zip {
         if (edits || self.o.has("g")) && self.archive.items.is_empty() {
             self.report.warn(&[&self.name, b" not found or empty"])?;
             if self.o.mode == Mode::Delete {
+                for name in self.o.paths[1..].to_vec() {
+                    if self.metadata(path(&name)).is_ok() {
+                        continue;
+                    }
+                    self.miss(b"name not matched: ", &name)?;
+                }
                 return Err(self.nothing());
             }
         }
@@ -545,7 +550,7 @@ impl Zip {
                 let name = plain(&self.archive.items[i].entry.name);
                 // Another entry can have the file already. This one is then an old copy,
                 // unless the file can't be read.
-                if files.get(&name).is_none_or(|p| opens(p)) && !self.unknown(&name) {
+                if files.get(&name).is_none_or(|p| self.opens(p)) && !self.unknown(&name) {
                     self.archive.items[i].verb = Verb::Delete;
                 }
             }
@@ -580,6 +585,11 @@ impl Zip {
         use io::ErrorKind::{InvalidFilename, NotADirectory, NotFound};
         matches!(e.kind(), InvalidFilename | NotADirectory | NotFound)
             || e.raw_os_error() == Some(bu_sys::errno::ELOOP)
+    }
+    /// Whether the file at `p` can be read, as far as that can be told without a wait.
+    fn opens(&self, p: &Path) -> bool {
+        let meta = self.metadata(p);
+        meta.is_ok_and(|m| m.is_dir() || m.is_symlink() || m.is_file() && File::open(p).is_ok())
     }
     fn metadata(&self, p: &Path) -> Result<fs::Metadata> {
         if self.o.has("y") {
@@ -796,9 +806,9 @@ impl Zip {
                 let item = &mut self.archive.items[i];
                 item.picked = true;
                 let e = &item.entry;
-                // A DOS time counts pairs of seconds.
+                // A DOS time counts pairs of seconds, and an odd one goes up.
                 let step = if e.modified.is_some() { 1 } else { 2 };
-                let age = |t: i64| t.div_euclid(step);
+                let age = |t: i64| t.saturating_add(step - 1).div_euclid(step);
                 let old = e.timestamp(zone()).map(Timestamp::seconds);
                 let newer = old.is_none_or(|t| age(time) > age(t));
                 let changed = old.is_none_or(|t| age(time) != age(t)) || length != e.size;
@@ -905,7 +915,8 @@ impl Zip {
                 Some(name) if e.flags & UTF8 != 0 || self.o.has("sU") => name,
                 _ => &e.name,
             };
-            self.report.show(&[b"  ", plain, b"\n"])?;
+            let plain = self.report.named(plain);
+            self.report.show(&[b"  ", &plain, b"\n"])?;
             if let Some(name) = unicode.filter(|_| self.o.has("su")) {
                 self.report
                     .show(&[b"     Escaped Unicode:  ", &name, b"\n"])?;
@@ -1086,17 +1097,18 @@ impl Zip {
                 steps: 0,
             };
             let result = e.decode(source, io::sink(), &mut work, self.o.password.as_deref());
-            let pad = vec![b' '; 22usize.saturating_sub(e.name.len())];
+            let name = self.report.named(&e.name);
+            let pad = vec![b' '; 22usize.saturating_sub(name.len())];
             match result {
                 Ok(()) if verbose => {
                     self.report
-                        .say(&[b"    testing: ", &e.name, &pad, b"   OK\n"])?;
+                        .say(&[b"    testing: ", &name, &pad, b"   OK\n"])?;
                 }
                 Ok(()) => {}
                 Err(cause) => {
                     good = false;
                     let cause = format!("  {}\n", bu_diag::file_error(&cause));
-                    self.report.show(&[&e.name, &pad, cause.as_bytes()])?;
+                    self.report.show(&[&name, &pad, cause.as_bytes()])?;
                 }
             }
         }
@@ -1144,7 +1156,7 @@ impl Zip {
                     p.report.warn(&[b"can't use -T on stdout, -T ignored"])?;
                 }
             }
-            let mut out = io::BufWriter::new(io::stdout().lock());
+            let mut out = io::BufWriter::new(bu_sys::DataOutput);
             // A closed descriptor would take the archive without a word.
             let written = bu_sys::stdout_ready()
                 .and_then(|()| self.archive.write(Output::Stream(&mut out), &all))
@@ -1216,9 +1228,10 @@ impl Zip {
     }
     /// The report of an archive that could not be written.
     fn unwritten(&mut self, e: io::Error) -> io::Error {
-        use io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+        use io::ErrorKind::{BrokenPipe, FileTooLarge, QuotaExceeded, StorageFull};
         let full = matches!(e.kind(), FileTooLarge | QuotaExceeded | StorageFull);
-        if full || bu_sys::stdout_ready().is_err() && self.target == b"-" {
+        let lost = e.kind() == BrokenPipe || bu_sys::stdout_ready().is_err();
+        if full || lost && self.target == b"-" {
             // The line of an entry is still open.
             if self.target != b"-" {
                 if let Err(e) = self.report.say(&[b"\n"]) {

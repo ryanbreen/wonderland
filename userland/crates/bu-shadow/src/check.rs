@@ -150,7 +150,7 @@ struct Session {
 }
 impl Session {
     fn say(&self, line: impl Display) -> Result<()> {
-        writeln!(io::stdout(), "{line}").map_err(|e| ioerr(e).into())
+        writeln!(bu_sys::stdout(), "{line}").map_err(|e| ioerr(e).into())
     }
     fn fault(&mut self, line: impl Display) -> Result<()> {
         self.wrong = true;
@@ -163,7 +163,7 @@ impl Session {
             self.fault(what)?;
         }
         self.wrong = true;
-        let mut out = io::stdout();
+        let mut out = bu_sys::stdout();
         write!(out, "{question}? ").map_err(ioerr)?;
         if self.read_only {
             self.say("No")?;
@@ -263,7 +263,7 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
                     Ok(defaults) => defaults,
                     // The other repairs do not depend on the settings.
                     Err(why) => {
-                        eprintln!("pwck: user '{name}' is not added: {why}");
+                        bu_sys::eprintln!("pwck: user '{name}' is not added: {why}");
                         continue;
                     }
                 };
@@ -644,7 +644,7 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
         _ => ["etc/group", "etc/gshadow"],
     };
     if args.has("badname") {
-        eprintln!("{tool}: WARNING: --badname is deprecated and will be removed");
+        bu_sys::eprintln!("{tool}: WARNING: --badname is deprecated and will be removed");
     }
     if args.has("sort") && args.has("read-only") {
         return Err(Kind::Combination.with("-s and -r are incompatible"));

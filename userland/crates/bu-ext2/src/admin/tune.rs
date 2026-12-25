@@ -62,7 +62,7 @@ fn refused(text: impl std::fmt::Display) -> Error {
 }
 /// A whole number as strtol(3) reads it: decimal, hexadecimal after 0x, or
 /// octal after 0.
-fn integer(text: &str) -> Option<i64> {
+pub(super) fn integer(text: &str) -> Option<i64> {
     let text = text.trim_start();
     let (negative, digits) = match text.as_bytes().first()? {
         b'-' => (true, &text[1..]),
@@ -280,7 +280,7 @@ impl Changes {
         }
         if let Some(label) = &self.label {
             if label.len() > 16 {
-                writeln!(io::stderr(), "Warning: label too long, truncating.")?;
+                writeln!(bu_sys::messages(), "Warning: label too long, truncating.")?;
             }
             store(&mut disk.sb[120..136], label);
         }
@@ -649,6 +649,8 @@ fn copies_past_group_65535_are_written() {
         unchecked: false,
         staged: BTreeMap::new(),
         copied: BTreeMap::new(),
+        given: None,
+        saved: None,
     };
     // By mke2fs, by the lower half, and by nothing. A wrong one stops it.
     for (named, good) in [(65535, true), (last & 65535, true), (0, true), (7, false)] {

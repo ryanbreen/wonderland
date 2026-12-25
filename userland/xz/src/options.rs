@@ -381,12 +381,12 @@ impl Command {
         let xz = mode == Mode::Compress && matches!(o.format, Format::Auto | Format::Xz);
         if !xz && !self.blocks.is_empty() {
             if self.verbose >= 0 {
-                eprintln!("{name}: --block-list is ignored unless compressing to the .xz format");
+                bu_sys::eprintln!("{name}: --block-list is ignored unless compressing to the .xz format");
             }
             self.blocks.clear();
         }
         if o.format == Format::Raw && chain.count == 0 && self.verbose >= 0 {
-            eprintln!("{name}: Using a preset in raw mode is discouraged.\n{name}: The exact options of the presets may vary between software versions.")
+            bu_sys::eprintln!("{name}: Using a preset in raw mode is discouraged.\n{name}: The exact options of the presets may vary between software versions.")
         }
         if mode == Mode::Compress || o.format == Format::Raw {
             chain.check(o, mode == Mode::Compress)?;
@@ -397,7 +397,7 @@ impl Command {
                 o.mt_memory = soft_limit();
             }
             if o.format == Format::Raw && mode != Mode::List && self.verbose > 1 {
-                eprintln!("{name}: Filter chain: {}", describe(&self.opt));
+                bu_sys::eprintln!("{name}: Filter chain: {}", describe(&self.opt));
                 self.needs(name, self.opt.dict() + MIB / 2, self.decode);
             }
             return Ok(());
@@ -422,7 +422,7 @@ impl Command {
         let o = &mut self.opt;
         let single = matches!(o.format, Format::Lzma | Format::Raw);
         if self.timeout > 0 && o.format != Format::Lzma && o.threaded() && self.verbose >= 0 {
-            eprintln!("{name}: Switching to single-threaded mode due to --flush-timeout");
+            bu_sys::eprintln!("{name}: Switching to single-threaded mode due to --flush-timeout");
         }
         if self.timeout > 0 || single {
             (o.threads, o.threaded_one) = (1, false)
@@ -462,7 +462,7 @@ impl Command {
             n => format!("The limit is {}", limit(n)),
         };
         let need = need.div_ceil(MIB);
-        eprintln!("{name}: {need} MiB of memory is required. {bound}.");
+        bu_sys::eprintln!("{name}: {need} MiB of memory is required. {bound}.");
     }
     /// xz(1), --memlimit-compress: use fewer threads first, then one thread
     /// without the threaded format, then a smaller dictionary.
@@ -497,19 +497,19 @@ impl Command {
         let (one, budget) = (most_of(Options::encoder_memory), o.memory);
         if details {
             if used[0] == 0 {
-                eprintln!("{name}: Filter chain: {}", describe(&self.opt));
+                bu_sys::eprintln!("{name}: Filter chain: {}", describe(&self.opt));
             }
             if threaded {
-                eprintln!("{name}: Using up to {threads} threads.");
+                bu_sys::eprintln!("{name}: Using up to {threads} threads.");
             }
             self.needs(name, need, most);
             // The window, and the decoder's own tables.
             let decoder = (most_of(Options::dict) + MIB / 2).div_ceil(MIB);
-            eprintln!("{name}: Decompression will need {decoder} MiB of memory.");
+            bu_sys::eprintln!("{name}: Decompression will need {decoder} MiB of memory.");
         }
         if threaded && fitting > 0 {
             if details && fitting < threads {
-                eprintln!("{name}: Reduced the number of threads from {threads} to {fitting} to not exceed the memory usage limit of {} MiB", budget.div_ceil(MIB));
+                bu_sys::eprintln!("{name}: Reduced the number of threads from {threads} to {fitting} to not exceed the memory usage limit of {} MiB", budget.div_ceil(MIB));
             }
             return Ok(());
         }
@@ -520,7 +520,7 @@ impl Command {
         let shown = most.div_ceil(MIB);
         if threaded && !self.no_adjust {
             if self.verbose >= 0 {
-                eprintln!("{name}: Switching to single-threaded mode to not exceed the memory usage limit of {shown} MiB");
+                bu_sys::eprintln!("{name}: Switching to single-threaded mode to not exceed the memory usage limit of {shown} MiB");
             }
             (self.opt.threads, self.opt.threaded_one) = (1, false);
         } else if threaded {
@@ -552,7 +552,7 @@ impl Command {
                     0 => String::new(),
                     n => format!(" for --filters{n}"),
                 };
-                eprintln!("{name}: Adjusted LZMA{id} dictionary size{chain} from {} MiB to {} MiB to not exceed the memory usage limit of {shown} MiB", old.div_ceil(MIB), o.dict() / MIB);
+                bu_sys::eprintln!("{name}: Adjusted LZMA{id} dictionary size{chain} from {} MiB to {} MiB to not exceed the memory usage limit of {shown} MiB", old.div_ceil(MIB), o.dict() / MIB);
             }
             match &mut self.chains[usize::from(n)] {
                 Some(chain) if n != 0 => chain.search = o.search,

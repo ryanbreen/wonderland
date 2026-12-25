@@ -4,10 +4,10 @@
 //! observed with stand-in clocks.
 #![forbid(unsafe_code)]
 mod adj;
-mod clocks;
+pub mod clocks;
 mod date;
-mod moment;
-mod number;
+pub mod moment;
+pub mod number;
 mod options;
 #[cfg(test)]
 mod tests;
@@ -769,9 +769,9 @@ fn hwclock(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let (out, err) = (&mut io::stdout().lock(), &mut io::stderr().lock());
+    let (out, err) = (&mut bu_sys::stdout(), &mut io::stderr().lock());
     let (status, written) = hwclock(&args, &mut Machine::default(), out, err);
     match written {
         Ok(()) => status.into(),

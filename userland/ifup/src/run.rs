@@ -345,7 +345,7 @@ impl Runner<'_> {
                     return true;
                 }
                 self.trace(b"settle-dad.sh");
-                print!("Waiting for DAD... ");
+                bu_sys::print!("Waiting for DAD... ");
                 let _ = io::stdout().flush();
                 let address = s.stanza.option("address").and_then(bu_inet::parse_ip);
                 // The kernel sets IFA_F_TENTATIVE until the address is known
@@ -553,13 +553,12 @@ impl Runner<'_> {
             // A script does not have to read its input, and then the rest of
             // it must not end this program. The script has started with the
             // usual action already.
-            let mut old = Sigaction::default();
-            sigaction(SIGPIPE, Some(&Sigaction::ignore()), Some(&mut old))?;
-            let read = thread::scope(|scope| {
-                scope.spawn(|| input.map(|mut pipe| pipe.write_all(&mapping.input)));
-                output.map(|mut pipe| pipe.read_to_end(&mut text))
-            });
-            sigaction(SIGPIPE, Some(&old), None)?;
+            let read = bu_sys::unbroken(|| {
+                thread::scope(|scope| {
+                    scope.spawn(|| input.map(|mut pipe| pipe.write_all(&mapping.input)));
+                    output.map(|mut pipe| pipe.read_to_end(&mut text))
+                })
+            })?;
             read.transpose()?;
             Ok(child.wait()?.success().then_some(text))
         };

@@ -76,6 +76,19 @@ pub fn monotonic() -> io::Result<Timespec> {
     Ok(Timespec { tv_sec, tv_nsec })
 }
 
+/// A clock that nothing steps, and that goes on while the machine sleeps, unlike
+/// `std::time::Instant`: CLOCK_BOOTTIME of clock_gettime(2), or CLOCK_MONOTONIC where
+/// that one counts sleep, as macOS says of its own.
+pub fn boot_time() -> io::Result<Timespec> {
+    let id = if cfg!(any(target_os = "breenix", target_os = "linux")) {
+        7
+    } else {
+        1
+    };
+    let [[tv_sec, tv_nsec], _] = crate::util::clock(id)?;
+    Ok(Timespec { tv_sec, tv_nsec })
+}
+
 /// An adjtimex(2) request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Request {
@@ -95,6 +108,67 @@ pub struct State {
     pub frequency: i64,
     pub status: i32,
     pub tick: i64,
+}
+
+/// struct timex of adjtimex(2): the modes say what to set, and the call fills in the rest.
+/// The time counts nanoseconds in `part` when `status` has STA_NANO, or microseconds.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Timex {
+    pub modes: u32,
+    pub offset: i64,
+    pub frequency: i64,
+    pub max_error: i64,
+    pub estimated_error: i64,
+    pub status: i32,
+    pub constant: i64,
+    pub precision: i64,
+    pub tolerance: i64,
+    pub seconds: i64,
+    pub part: i64,
+    pub tick: i64,
+}
+
+impl Timex {
+    pub const OFFSET: u32 = 0x0001;
+    pub const FREQUENCY: u32 = 0x0002;
+    pub const MAX_ERROR: u32 = 0x0004;
+    pub const ESTIMATED_ERROR: u32 = 0x0008;
+    pub const STATUS: u32 = 0x0010;
+    pub const CONSTANT: u32 = 0x0020;
+    pub const TICK: u32 = 0x4000;
+    /// ADJ_OFFSET_SINGLESHOT, which stands alone.
+    pub const SINGLESHOT: u32 = 0x8001;
+    /// Bits of the status: nothing disciplines the clock, and `part` has nanoseconds.
+    pub const UNSYNCHRONIZED: i32 = 0x0040;
+    pub const NANO: i32 = 0x2000;
+}
+
+/// adjtimex(2) with its whole record. The result is the state of the clock, such as
+/// TIME_ERROR, 5.
+pub fn adjtimex(t: &mut Timex) -> io::Result<i32> {
+    let mut tx = [0; 26];
+    tx[0] = t.modes.into();
+    let fields = [t.offset, t.frequency, t.max_error, t.estimated_error];
+    tx[1..5].copy_from_slice(&fields);
+    tx[5] = t.status.into();
+    (tx[6], tx[11]) = (t.constant, t.tick);
+    let state = backend::adjtimex(&mut tx)?;
+    *t = Timex {
+        // The low half of words 0 and 5 holds an int.
+        modes: tx[0] as u32,
+        offset: tx[1],
+        frequency: tx[2],
+        max_error: tx[3],
+        estimated_error: tx[4],
+        status: tx[5] as i32,
+        constant: tx[6],
+        precision: tx[7],
+        tolerance: tx[8],
+        seconds: tx[9],
+        part: tx[10],
+        tick: tx[11],
+    };
+    Ok(state)
 }
 
 /// adjtimex(2). struct timex is 26 native words on both 64-bit hosts: modes in

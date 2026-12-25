@@ -14,6 +14,7 @@ bu-demangle = { path = "../bu-demangle" }
 bu-dwarfdump = { path = "../bu-dwarfdump" }
 bu-flate = { path = "../bu-flate" }
 bu-frames = { path = "../bu-frames" }
+bu-sys = { path = "../bu-sys" }
 bu-walk = { path = "../bu-walk" }
 bu-zstd = { path = "../bu-zstd" }
 

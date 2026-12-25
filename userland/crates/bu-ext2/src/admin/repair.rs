@@ -16,9 +16,11 @@ pub(super) fn run(
     args: &[OsString],
     out: &mut impl Write,
 ) -> Result<()> {
+    if name == "resize2fs" {
+        return resize::run(args, out);
+    }
     let (usage,flags,values)=match name {
         "debugfs"=>("[-cnw] [-b BYTES] [-R REQUEST | -f SCRIPT] [-z LOG] IMAGE\nInspect inodes and directories, or edit image metadata with -w.","Vwcn","bRfz"),
-        "resize2fs"=>("[-fFpMP] [-S STRIDE] [-z LOG] IMAGE [BLOCKS]\nResize an offline filesystem or estimate its minimum with -P.","fFpMP","Sz"),
         "e2image"=>("[-r [-a] [-cnp]] IMAGE DEST\nSave compact metadata, a sparse raw image (-r), or allocated blocks (-ra).","rafcnp","B"),
         "e2undo"=>("[-fnv] [-o OFFSET] [-z LOG] UNDO IMAGE\nCheck and replay a saved set of blocks. Use -n to check only.","fnv","oz"),
         _=>return Err(bad())
@@ -30,7 +32,7 @@ pub(super) fn run(
         return writeln!(out, "Usage: {name} {usage}");
     }
     if !matches!(name, "e2undo" | "debugfs") {
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
     }
     let short = |keys: &'static str, arg: Arg| {
         keys.char_indices()
@@ -44,11 +46,11 @@ pub(super) fn run(
     if name == "debugfs" {
         if flag(&p, "V") {
             return writeln!(
-                io::stderr(),
+                bu_sys::messages(),
                 "{version_line}\nUsing EXT2FS Library version 1.47.2"
             );
         }
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
     }
     if name == "e2undo" {
         return undo::replay(&p, out);
@@ -57,7 +59,7 @@ pub(super) fn run(
         .operands
         .first()
         .ok_or_else(|| Error::other("expected an image"))?;
-    let modify = flag(&p, "w") && !flag(&p, "c") || name == "resize2fs" && !flag(&p, "P");
+    let modify = flag(&p, "w") && !flag(&p, "c");
     let opened = if modify {
         bu_probe::image(Path::new(path), true)
     } else {
@@ -66,7 +68,7 @@ pub(super) fn run(
     let mut f = match opened {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::ResourceBusy || name == "debugfs" => {
-            return Err(open_failure(name, path, e, out))
+            return Err(open_failure(name, (path, None), e, out))
         }
         Err(e) => return Err(e),
     };
@@ -88,7 +90,6 @@ pub(super) fn run(
             0 => Ok(()),
             status => Err(reported(Vec::new(), status)),
         },
-        "resize2fs" if p.operands.len() <= 2 => resize::run(&mut disk, &mut f, &p, out),
         "e2image" if p.operands.len() == 2 => image::run(&disk, &mut f, &p, out),
         _ => Err(Error::other("wrong number of operands")),
     }

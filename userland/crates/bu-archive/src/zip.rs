@@ -4,6 +4,7 @@ mod decode;
 mod deflate64;
 mod directory;
 mod funzip;
+mod legacy;
 pub mod tools;
 mod unzip;
 
@@ -39,9 +40,8 @@ impl std::error::Error for Exit {}
 /// Write `lines` to `out` and end the command with `status`.
 fn fail(mut out: impl Write, lines: &[&[u8]], status: u8) -> io::Error {
     let text = lines.concat();
-    if let Err(e) = out.write_all(&text).and_then(|()| out.flush()) {
-        return e;
-    }
+    // The status stands also when nobody can read why.
+    let _ = out.write_all(&text).and_then(|()| out.flush());
     io::Error::other(Exit(status))
 }
 

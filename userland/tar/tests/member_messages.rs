@@ -92,6 +92,26 @@ fn removal_goes_on_after_a_failure() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// The names of the files that are gone could not be shown, whatever else went wrong before.
+#[test]
+#[cfg(target_os = "linux")]
+fn no_file_is_removed_when_its_name_is_lost() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("tar-lost-names-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("good"), "good").unwrap();
+    let full = fs::OpenOptions::new().write(true).open("/dev/full");
+    let out = Command::new(env!("CARGO_BIN_EXE_tar"))
+        .current_dir(&dir)
+        .args(["-cvf", "a.tar", "--remove-files", "missing", "good"])
+        .stdout(full.unwrap())
+        .output()
+        .unwrap();
+    let kept = dir.join("good").exists();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!((out.status.code(), kept), (Some(2), true));
+}
+
 /// The snapshot does not count a file that is not in the archive.
 #[test]
 fn a_snapshot_waits_for_a_file_that_cannot_be_read() {

@@ -88,6 +88,7 @@ pub fn about(args: &[OsString]) -> Option<Request> {
 impl Tool {
     /// Carry out a request and give the exit status.
     pub fn answer(&self, request: Request) -> ExitCode {
+        bu_sys::quiet_sigpipe();
         let printed = |result: io::Result<()>| match result {
             Ok(()) => 0,
             Err(e) => self.report((IO, bu_diag::file_error(&e))),
@@ -353,7 +354,7 @@ fn distinct(inputs: &[Opened], outputs: &[Opened]) -> Result<(), Failure> {
         seen.push((this, name, false));
     }
     for (file, path) in outputs {
-        let this = identity(file, io::stdout()).map_err(unopened(CANT_CREATE, path))?;
+        let this = identity(file, bu_sys::stdout()).map_err(unopened(CANT_CREATE, path))?;
         let name = file
             .as_ref()
             .map_or("standard output".into(), |_| shown(path));

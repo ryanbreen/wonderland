@@ -143,11 +143,11 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
         match bytes {
             b"--version" => {
                 let line = bu_diag::version_line("sendmail", env!("CARGO_PKG_VERSION"));
-                writeln!(io::stdout(), "{line}")?;
+                writeln!(bu_sys::stdout(), "{line}")?;
                 return Ok(None);
             }
             b"--help" => {
-                writeln!(io::stdout(), "{HELP}")?;
+                writeln!(bu_sys::stdout(), "{HELP}")?;
                 return Ok(None);
             }
             b"--" => {

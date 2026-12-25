@@ -341,9 +341,7 @@ fn execute(parsed: &Parsed<'_>) -> u8 {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = bu_diag::Diagnostics("localedef");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, FAILED);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(parsed) => parsed,

@@ -12,7 +12,7 @@ fn kind(tag: &str) -> Ipc {
 use bu_opt::{Arg::*, Spec};
 use std::{ffi::OsString, io::Write};
 pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let mut out = bu_diag::Reports::default();
     let status = if let Err(e) = run(argv, &mut out) {
         let _ = std::io::stderr()
@@ -110,7 +110,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             match ipc_ctl(kind(tag), n, Query::ById) {
                 Ok((_, r)) => detail(out, tag, n, &r, &zone).map_err(|e| bu_diag::file_error(&e))?,
                 Err(e) if bu_sys::sysinfo::ipc_missing(&e) => {
-                    eprintln!("ipcs: id {n} not found");
+                    bu_sys::eprintln!("ipcs: id {n} not found");
                     return Ok(());
                 }
                 Err(e) => return Err(bu_diag::file_error(&e).into()),

@@ -48,7 +48,7 @@ fn pump(
     let mut pending = 0..0;
     let mut exited = None;
     let mut ended = false;
-    let mut stdout = io::stdout().lock();
+    let mut stdout = bu_sys::stdout();
     let (mut flushed, mut resized) = (0, 0);
     loop {
         if STOP.iter().any(|&sig| caught(sig) != 0) || logs.exceeded() {
@@ -68,9 +68,9 @@ fn pump(
         match master.read(&mut output) {
             Ok(0) => return child.wait().map(Some),
             Ok(n) => {
+                logs.record(false, &output[..n])?;
                 stdout.write_all(&output[..n])?;
                 stdout.flush()?;
-                logs.record(false, &output[..n])?;
                 if logs.exceeded() {
                     return Ok(None);
                 }
@@ -169,6 +169,9 @@ fn run(o: Options<'_>, mut logs: Logs) -> io::Result<u8> {
         sigaction(sig, Some(&Sigaction::counted()), None)?;
     }
     logs.begin(&o, &shell, size)?;
+    // From here a reader of the output that has gone ends the session below, with the
+    // log whole and the terminal as it was.
+    bu_sys::ignore_sigpipe()?;
     let raw = outer.map(Raw::enter).transpose()?;
     let started = command.spawn();
     drop(command);
@@ -178,8 +181,8 @@ fn run(o: Options<'_>, mut logs: Logs) -> io::Result<u8> {
             // The session is the message, with the status of a shell that failed.
             let program = o.program.first().unwrap_or(&shell);
             let text = shell::failure("script", program, &e);
-            io::stdout().write_all(&text)?;
             logs.record(false, &text)?;
+            bu_sys::stdout().write_all(&text)?;
             drop(raw);
             return end(&o, logs, 1);
         }
@@ -197,12 +200,17 @@ fn run(o: Options<'_>, mut logs: Logs) -> io::Result<u8> {
                 let _ = bu_sys::kill_process_group(child.id());
             }
             child.wait()?;
+            if matches!(&other, Err(e) if e.kind() == io::ErrorKind::BrokenPipe) {
+                logs.finish(128 + SIGPIPE)?;
+                bu_sys::end_by_sigpipe()?;
+                bu_sys::process::kill(std::process::id() as i32, SIGPIPE)?;
+            }
             other?;
             // The recorder ended the session. Reaping the shell after closing
             // the master does not give us a command exit code.
             if !logs.exceeded() {
                 writeln!(
-                    io::stderr(),
+                    bu_sys::messages(),
                     "\nSession terminated, killing shell... ...killed."
                 )?;
             }
@@ -218,11 +226,11 @@ fn end(o: &Options<'_>, mut logs: Logs, code: i32) -> io::Result<u8> {
     if !o.quiet {
         if let Some(limit) = o.limit.filter(|_| logs.exceeded()) {
             writeln!(
-                io::stdout(),
+                bu_sys::stdout(),
                 "Script terminated, max output files size {limit} exceeded."
             )?;
         }
-        writeln!(io::stdout(), "Script done.")?;
+        writeln!(bu_sys::stdout(), "Script done.")?;
     }
     Ok(if logs.exceeded() {
         1
@@ -241,6 +249,7 @@ fn start(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, OsString>
     run(opts, logs).map_err(|e| bu_diag::file_error(&e).into())
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match start(argv) {
         Ok(code) => code.into(),
         Err(e) => {

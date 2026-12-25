@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_run::*;
 use std::ffi::{OsStr, OsString};
+use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 /// The mode for the environment, or why there is none.
@@ -127,10 +128,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         usage("stdbuf", "you must specify a buffering mode option")
     }
     if ignores(cmd.get_program()) {
+        // A program that it starts may read them.
         let program = bu_quote::locale(cmd.get_program());
-        let reason =
-            format!("cannot set the buffering of {program}: it does not read the settings");
-        fail("stdbuf", reason, 125)
+        let _ = writeln!(
+            std::io::stderr(),
+            "stdbuf: warning: {program} does not read the settings, and buffers as it always does"
+        );
     }
     cmd.envs(modes);
     exec("stdbuf", cmd)

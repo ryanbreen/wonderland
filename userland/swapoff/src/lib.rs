@@ -238,11 +238,11 @@ pub fn run(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let (out, err) = (&mut io::stdout().lock(), &mut io::LineWriter::new(io::stderr().lock()));
+    let (out, err) = (&mut bu_sys::stdout(), &mut io::LineWriter::new(io::stderr().lock()));
     let status = run(&args, Path::new("/"), &mut bu_sys::swap::off, out, err);
-    if io::stdout().flush().is_err() {
+    if bu_sys::stdout().flush().is_err() {
         return ExitCode::FAILURE;
     }
     status.into()

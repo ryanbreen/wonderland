@@ -9,15 +9,9 @@ use std::os::unix::{
 use std::path::Path;
 use std::process::ExitCode;
 
-enum Pipe {
-    Default,
-    Ignore,
-    Inherit,
-}
-
 type Entry = fn(std::vec::IntoIter<OsString>) -> ExitCode;
-// Invoked name, family, startup disposition, and argv-aware entry.
-type Command = (&'static str, &'static str, Pipe, Entry);
+// Invoked name, family, and argv-aware entry, which chooses the action of SIGPIPE.
+type Command = (&'static str, &'static str, Entry);
 include!("../table.rs");
 
 /// The names that this project or a Linux system installs set-user-ID or
@@ -132,23 +126,11 @@ fn main() -> ExitCode {
         // put another sh ahead of the system's.
         name = OsStr::new("psh");
     }
-    let Some((_, _, pipe, entry)) = COMMANDS.iter().find(|(key, ..)| name == *key) else {
+    let Some((_, _, entry)) = COMMANDS.iter().find(|(key, ..)| name == *key) else {
         let _ =
             io::stderr().write_all(&[b"bu: unknown command: ", name.as_bytes(), b"\n"].concat());
         return ExitCode::from(127);
     };
-    // Keep later, option-dependent changes in the command (e.g. split).
-    let result = match pipe {
-        Pipe::Default => bu_sys::default_sigpipe(),
-        Pipe::Ignore => bu_sys::ignore_sigpipe(),
-        Pipe::Inherit => {
-            bu_sys::restore_sigpipe();
-            Ok(())
-        }
-    };
-    if let Err(error) = result {
-        return report(Err(error));
-    }
     entry(argv.into_iter())
 }
 

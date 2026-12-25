@@ -246,7 +246,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
             b'\\' => {
                 if let Some(&c) = input.first() {
                     if !b"abcfnrtv\\01234567".contains(&c) {
-                        eprintln!(
+                        bu_sys::eprintln!(
                             "find: warning: unrecognized escape \x60\\{}'",
                             input[..1].diagnostic()
                         );
@@ -254,7 +254,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                         continue;
                     }
                 } else {
-                    eprintln!("find: warning: escape \x60\\' followed by nothing at all");
+                    bu_sys::eprintln!("find: warning: escape \x60\\' followed by nothing at all");
                 }
                 if !escape::one(&mut text, &mut input, escape::Mode::Format(Charset::Utf8))
                     .map_err(|e| bu_diag::file_error(&e))?
@@ -297,7 +297,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                 }
                 let time = if "ABCT".contains(code) {
                     let Some((&t, rest)) = input.split_first() else {
-                        eprintln!("find: warning: format directive \x60%{code}' should be followed by another character");
+                        bu_sys::eprintln!("find: warning: format directive \x60%{code}' should be followed by another character");
                         text.push(b'%');
                         text.extend(directive);
                         break;
@@ -308,7 +308,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                     None
                 };
                 if !"aAbBcCdDfFgGhHiklmMnPpsStuUyYZT".contains(code) {
-                    eprintln!(
+                    bu_sys::eprintln!(
                         "find: warning: unrecognized format directive \x60%{}'",
                         [c].diagnostic()
                     );

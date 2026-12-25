@@ -1,11 +1,11 @@
-//! What a device holds before a filesystem replaces it.
+//! What a device holds that has no ext2, ext3, or ext4, or that one replaces.
 use std::{
     io::{self, Result, Write},
     os::unix::ffi::OsStrExt,
 };
 
 /// Say what the device holds, and tell whether it holds anything known.
-pub fn describe(
+pub fn contents(
     out: &mut impl Write,
     file: &mut std::fs::File,
     path: &std::ffi::OsStr,
@@ -20,19 +20,19 @@ pub fn describe(
         let kind = kind.as_bytes();
         out.write_all(&[path, b" contains a ", kind, b" file system"].concat())?;
         if !label.is_empty() {
-            write!(out, " labelled '{}'", bu_ext2::spelled(label))?;
+            write!(out, " labelled '{}'", crate::spelled(label))?;
         }
         writeln!(out)?;
         if matches!(kind, b"ext2" | b"ext3" | b"ext4") {
             // One that is damaged has nothing to say about that.
-            if let Ok(history) = bu_ext2::history(file) {
+            if let Ok(history) = crate::history(file) {
                 writeln!(out, "\t{history}")?;
             }
         }
     } else if let Some(s) = found.first() {
         let kind = if s.kind == "dos" { "dos" } else { "gpt" };
         let what = format!("Found a {kind} partition table in ");
-        io::stderr().write_all(&[what.as_bytes(), path, b"\n"].concat())?;
+        bu_sys::messages().write_all(&[what.as_bytes(), path, b"\n"].concat())?;
     }
     Ok(volume.is_some() || !found.is_empty())
 }
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn what_is_not_read_is_known_by_its_magic_number() {
-        let path = std::env::temp_dir().join(format!("mke2fs-unread-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("bu-ext2-unread-{}", std::process::id()));
         for (kind, at, bytes) in [
             ("udf", 0x8801, &b"NSR03"[..]),
             ("zfs_member", 0x20c00, b"\x0c\xb1\xba\0\0\0\0\0"),
