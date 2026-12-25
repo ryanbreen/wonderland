@@ -21,7 +21,8 @@ const WRONG: Error = Error::Wrong("something that is not from scp");
 const LINE: usize = 64 << 10;
 
 /// A word for the shell of the server that stands for this path, and that scp does not
-/// take for an option.
+/// take for an option. In csh, a `!` calls back an earlier command even between quotes,
+/// but not behind a backslash.
 fn word(path: &[u8]) -> Vec<u8> {
     let mut word = match path.first() {
         Some(b'-') => b"'./".to_vec(),
@@ -29,7 +30,7 @@ fn word(path: &[u8]) -> Vec<u8> {
     };
     for b in path {
         match b {
-            b'\'' => word.extend(b"'\\''"),
+            b'\'' | b'!' => word.extend([b"'\\", &[*b][..], b"'"].concat()),
             b => word.push(*b),
         }
     }
@@ -188,5 +189,6 @@ impl<S: Read + Write> Upload<'_, S> {
 fn words_for_a_shell() {
     assert_eq!(word(b"a b$c"), b"'a b$c'");
     assert_eq!(word(b"it's"), b"'it'\\''s'");
+    assert_eq!(word(b"a!b"), b"'a'\\!'b'");
     assert_eq!(word(b"-r"), b"'./-r'");
 }

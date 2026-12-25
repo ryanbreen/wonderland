@@ -6238,6 +6238,23 @@
       }
     },
     {
+      "id": "site-packed-damaged",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/packed-wrong"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-packed-more",
       "argv": [
         "--no-progress-meter",
@@ -6335,6 +6352,71 @@
         "--request-target",
         "*",
         "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-redirect-characters",
+      "argv": [
+        "-sSL",
+        "-w",
+        "%{exitcode} %{url_effective}\\n",
+        "http://127.0.0.1:29416/toward/%2Fecho%3Fa%20b%7Cc%22d%C3%A9",
+        "http://127.0.0.1:29416/toward/%2Ffiles%2Fx%2F%252e%252e%2Fa%7Cb%20%C3%A9",
+        "http://127.0.0.1:29416/toward/%2F%2F127.0.0.1:29416%2Ffiles%2Fa%7B%7D%5E%3Fc%20d%5C"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-redirect-schemes",
+      "argv": [
+        "-sSL",
+        "-w",
+        "%{exitcode} %{url_effective}\\n",
+        "http://127.0.0.1:29416/toward/mailto:x",
+        "http://127.0.0.1:29416/toward/a:b/c",
+        "http://127.0.0.1:29416/toward/http:x",
+        "http://127.0.0.1:29416/toward/http:%2F%2F%2F%2Fx",
+        "http://127.0.0.1:29416/toward/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-redirect-malformed",
+      "argv": [
+        "-sSL",
+        "-w",
+        "%{exitcode} %{url_effective}\\n",
+        "http://127.0.0.1:29416/toward/ftp:21%2Ffile",
+        "http://127.0.0.1:29416/toward/sftp:x",
+        "http://127.0.0.1:29416/toward/ftp:%2F%2F%2F%2Fx"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-redirect-slashes",
+      "argv": [
+        "-sSL",
+        "-w",
+        "%{exitcode} %{url_effective}\\n",
+        "http://127.0.0.1:29416/toward/http:%2F127.0.0.1:29416%2Ffiles%2Fa",
+        "http://127.0.0.1:29416/toward/http:%2F%2F%2F127.0.0.1:29416%2Ffiles%2Fb"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -16718,6 +16800,92 @@
       ],
       "fixture": "service-ssh",
       "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-handleless",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "-r",
+        "2-",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "-r",
+        "-2",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "-r",
+        "1-2",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-handleless-beyond",
+      "argv": [
+        "-sS",
+        "-C",
+        "-",
+        "-o",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-handleless-resume",
+      "argv": [
+        "-sS",
+        "-C",
+        "4",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-handleless-rest",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/new",
+        "--next",
+        "-sS",
+        "-C",
+        "-",
+        "-T",
+        "ed25519.pub",
+        "sftp://user:secret@127.0.0.1:29487/~/new",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1"
       }

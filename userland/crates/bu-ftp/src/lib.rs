@@ -655,6 +655,27 @@ fn long_addresses_carry_data_both_ways() {
 }
 
 #[test]
+fn damaged_answers() {
+    let good = [
+        &b"220-Welcome\r\n to 220 files\r\n220 ready\r\n"[..],
+        b"227 Entering Passive Mode (127,0,0,1,200,10)\r\n",
+        b"229 Entering Extended Passive Mode (|||51210|)\r\n",
+        b"228 Entering Long Passive Mode (4,4,127,0,0,1,2,200,10)\r\n",
+        b"257 \"/a\xff\xff\"\"b\" is there\r\n",
+        b"-rw-r--r--   1 a  b  12 Dec 24 10:20 file\r\r\n\r\0drwx\r\n",
+    ];
+    let good = good.map(<[u8]>::to_vec);
+    bu_damage::run("FTP answers", 200_000, 1 << 18, &good, |bytes| {
+        let mut input = bytes;
+        while let Ok(line) = reply(&mut input, io::sink()) {
+            let _ = passive_port(&line);
+        }
+        let _ = passive_port(bytes);
+        assert_eq!(ascii(bytes, io::sink(), false).unwrap(), bytes.len() as u64);
+    });
+}
+
+#[test]
 fn text_is_the_same_in_pieces_of_any_size() {
     /// Bytes that come one at a time.
     struct Slow<'a>(&'a [u8]);

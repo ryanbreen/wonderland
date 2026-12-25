@@ -29,6 +29,7 @@ fn site(id: &str) -> Site {
         site.methods = "keyboard-interactive";
     }
     site.paths = !id.starts_with("sftp-pathless");
+    site.handles = !id.starts_with("sftp-handleless");
     site.sizes = !id.starts_with("sftp-sizeless");
     let numbers: String = (0..20_000).map(|n| format!("{n}\n")).collect();
     for (path, node, mode) in [

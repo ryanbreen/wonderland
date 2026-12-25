@@ -5,7 +5,7 @@
 use super::{
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
-    kex::{self, Common, Lists, Secret, EXCHANGES},
+    kex::{self, Common, Lists, Secret, EXCHANGES, SIZES, THEIRS},
     wire::{names, Fields, Put},
     Error, Result,
 };
@@ -27,7 +27,11 @@ pub(crate) mod number {
     pub(crate) const KEXINIT: u8 = 20;
     pub(crate) const NEWKEYS: u8 = 21;
     pub(crate) const KEX_INIT: u8 = 30;
-    pub(crate) const KEX_REPLY: u8 = 31;
+    /// Those of RFC 4419, for a group that the server chooses.
+    pub(crate) const GROUP: u8 = 31;
+    pub(crate) const GROUP_INIT: u8 = 32;
+
+    pub(crate) const GROUP_REQUEST: u8 = 34;
 }
 use number::*;
 
@@ -42,6 +46,9 @@ const STRICT: [[&str; 2]; 2] = [
 const KEYS_LAST: u64 = 1 << 30;
 /// What waits at most before it goes out.
 const FULL: usize = 256 * 1024;
+/// What the other side can send at most between our lists for new keys and its own.
+/// The windows allow half of it, and each message counts for what it takes here.
+const HELD: usize = 16 << 20;
 
 /// What a client asks for.
 pub struct Offer {
@@ -270,15 +277,10 @@ impl<S: Read + Write> Transport<S> {
             match packet[0] {
                 DISCONNECT => {
                     let mut fields = Fields(&packet[5.min(packet.len())..]);
-                    let why = fields.string().unwrap_or_default();
-                    let shown = |b: &u8| {
-                        if b.is_ascii_control() {
-                            '?'
-                        } else {
-                            char::from(*b)
-                        }
-                    };
-                    return Err(Error::Left(why.iter().take(300).map(shown).collect()));
+                    let why = String::from_utf8_lossy(fields.string().unwrap_or_default());
+                    // It is for a terminal, which some letters would do more to.
+                    let shown = |c: char| if c.is_control() { '?' } else { c };
+                    return Err(Error::Left(why.chars().take(300).map(shown).collect()));
                 }
                 IGNORE | UNIMPLEMENTED | DEBUG | EXT_INFO if bare => {
                     return Err(Error::Wrong("a message that has no place in the exchange"));
@@ -424,6 +426,7 @@ impl<S: Read + Write> Transport<S> {
     }
     /// How the other side begins an exchange that we began.
     fn begun(&mut self) -> Result<Vec<u8>> {
+        let mut size = 0;
         loop {
             let packet = self.next(false)?;
             match packet[0] {
@@ -432,7 +435,13 @@ impl<S: Read + Write> Transport<S> {
                     return Err(Error::Wrong("something ahead of the exchange"));
                 }
                 // It was on its way when we began.
-                _ => self.held.push_back(packet),
+                _ => {
+                    size += packet.len() + 64;
+                    if size > HELD {
+                        return Err(Error::Wrong("too much instead of its new keys"));
+                    }
+                    self.held.push_back(packet);
+                }
             }
         }
     }
@@ -495,19 +504,26 @@ impl<S: Read + Write> Transport<S> {
     /// The side of the client: send one half, get the other, and check that the
     /// server signed all of it. `begun` has both beginnings.
     fn ask(&mut self, agreed: &Agreed, begun: [&[u8]; 2]) -> Result<Made> {
-        let secret = Secret::new(agreed.exchange)?;
+        let (secret, group, first) = match agreed.exchange {
+            THEIRS => {
+                let (secret, group) = self.group(agreed)?;
+                (secret, group, GROUP_INIT)
+            }
+            name => (Secret::new(name)?, Vec::new(), KEX_INIT),
+        };
         let half = secret.public();
-        let mut message = vec![KEX_INIT];
+        let mut message = vec![first];
         message.string(&half);
         self.say(&message)?;
         let reply = self.next(agreed.bare)?;
-        if reply[0] != KEX_REPLY {
+        // Each answer has the next number.
+        if reply[0] != first + 1 {
             return Err(Error::Wrong("something else than its half of the exchange"));
         }
         let mut fields = Fields(&reply[1..]);
         let (key, theirs, signature) = (fields.string()?, fields.string()?, fields.string()?);
         let shared = secret.shared(theirs)?;
-        let hash = self.told(agreed, begun, [key, &half, theirs], &shared);
+        let hash = self.told(agreed, begun, key, &group, [&half, theirs], &shared);
         host::check(key, agreed.host.as_bytes(), &hash, signature)?;
         if self.session.is_empty() {
             self.host = key.to_vec();
@@ -518,20 +534,40 @@ impl<S: Read + Write> Transport<S> {
         }
         Ok(Made { shared, hash })
     }
-    /// The hash of an exchange: what each side said, the host key, both halves, and
-    /// the secret.
+    /// Get a group from the server (RFC 4419 section 3). The second result is what both sides
+    /// said about it.
+    fn group(&mut self, agreed: &Agreed) -> Result<(Secret, Vec<u8>)> {
+        let mut said = Vec::new();
+        SIZES.into_iter().for_each(|size| said.number(size));
+        self.say(&[&[GROUP_REQUEST], &said[..]].concat())?;
+        let reply = self.next(agreed.bare)?;
+        if reply[0] != GROUP {
+            return Err(Error::Wrong("something else than a group"));
+        }
+        let mut fields = Fields(&reply[1..]);
+        let (modulus, base) = (fields.integer()?, fields.integer()?);
+        said.integer(modulus);
+        said.integer(base);
+        Ok((Secret::within(modulus, base)?, said))
+    }
+    /// The hash of an exchange: what each side said, the host key, the group if someone chose it,
+    /// both halves, and the secret.
     pub(crate) fn told(
         &self,
         agreed: &Agreed,
         begun: [&[u8]; 2],
-        parts: [&[u8]; 3],
+        key: &[u8],
+        group: &[u8],
+        halves: [&[u8]; 2],
         shared: &[u8],
     ) -> Vec<u8> {
         let mut told = Vec::new();
         let versions = self.versions.iter().map(|version| &version[..]);
-        for part in versions.chain(begun).chain(parts) {
+        for part in versions.chain(begun).chain([key]) {
             told.string(part);
         }
+        told.extend(group);
+        halves.into_iter().for_each(|half| told.string(half));
         told.extend(shared);
         bu_cipher::hash(kex::bits(agreed.exchange), &told)
     }

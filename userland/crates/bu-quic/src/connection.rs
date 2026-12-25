@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod damaged;
 mod send;
 mod streams;
 #[cfg(test)]

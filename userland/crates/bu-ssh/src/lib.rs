@@ -1,5 +1,5 @@
-//! An SSH client: the transport (RFC 4253) with the key exchanges of RFC 5656, RFC
-//! 8731, and RFC 10042 and strict key exchange, the logins (RFC 4252 and RFC
+//! An SSH client: the transport (RFC 4253) with the key exchanges of RFC 4419, RFC 5656, RFC
+//! 8268, RFC 8731, and RFC 10042 and strict key exchange, the logins (RFC 4252 and RFC
 //! 4256), one channel (RFC 4254), and on it SFTP (draft-ietf-secsh-filexfer-02)
 //! and the protocol of scp.
 //!
@@ -11,6 +11,8 @@
 mod agent;
 mod channel;
 mod cipher;
+#[cfg(test)]
+mod damaged;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 mod host;

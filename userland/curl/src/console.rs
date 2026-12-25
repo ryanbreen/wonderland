@@ -50,6 +50,21 @@ pub(crate) fn say(text: &[u8]) {
     };
 }
 
+/// A line that can have words of a server, for the terminal of the user. A control
+/// character could do more there than show, in UTF-8 and also as a single byte.
+pub(crate) fn tame(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            let c = if c.is_control() { '.' } else { c };
+            out.extend(c.encode_utf8(&mut [0; 4]).bytes());
+        }
+        let single = chunk.invalid().iter();
+        out.extend(single.map(|b| if matches!(b, 0x80..0xa0) { b'.' } else { *b }));
+    }
+    out
+}
+
 /// The width of the terminal, or of a line that no terminal limits.
 pub(crate) fn columns() -> usize {
     let set = std::env::var("COLUMNS").ok().and_then(|n| n.parse().ok());

@@ -766,12 +766,17 @@ fn blocks(
 }
 
 /// Decodes a zlib stream (RFC 1950) that comes in parts, each of which was flushed:
-/// what went into a part comes out of it, and the next one goes on from there.
+/// what went into a part comes out of it, and the next one goes on from there. Such a stream
+/// has no end, but the bare one of `again` has.
 pub struct Unpacker {
     buf: Box<[u8; ROOM]>,
     oldest: usize,
+    window: usize,
     trees: Trees,
     within: Within,
+    ends: bool,
+    /// No block comes after this one.
+    last: bool,
     low: u64,
     left: u32,
     /// The bytes of an item that a part does not end.
@@ -785,6 +790,7 @@ enum Within {
     Stored(usize),
     Fixed,
     Dynamic,
+    End,
 }
 impl Default for Unpacker {
     fn default() -> Self {
@@ -796,16 +802,47 @@ impl Unpacker {
         Self {
             buf: vec![0; ROOM].into_boxed_slice().try_into().unwrap(),
             oldest: WINDOW,
+            window: WINDOW,
             trees: Trees::new(),
             within: Within::Start,
+            ends: false,
+            last: false,
             low: 0,
             left: 0,
             rest: Vec::new(),
         }
     }
+    /// Begin a stream of DEFLATE data alone, which has an end.
+    pub(super) fn again(&mut self, window: usize) {
+        (self.oldest, self.window, self.within) = (WINDOW, window, Within::Between);
+        (self.ends, self.last, self.low, self.left) = (true, false, 0, 0);
+        self.rest.clear();
+    }
+    /// Whether the last block ended.
+    pub(super) fn over(&self) -> bool {
+        matches!(self.within, Within::End)
+    }
+    /// How many bytes of the last part come after the end.
+    pub(super) fn after(&self) -> usize {
+        if self.over() {
+            return self.rest.len();
+        }
+        0
+    }
     /// What the next part holds.
     pub fn unpack(&mut self, part: &[u8], work: &mut Work) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
+        self.unpack_to(part, &mut out, work)?;
+        Ok(out)
+    }
+    /// The same for an output, which also gets what comes before an error.
+    pub(super) fn unpack_to(
+        &mut self,
+        part: &[u8],
+        mut out: &mut dyn Write,
+        work: &mut Work,
+    ) -> io::Result<()> {
+        let window = self.window;
         let input = [&std::mem::take(&mut self.rest)[..], part].concat();
         let mut input = &input[..];
         let mut bits = Bits {
@@ -819,16 +856,20 @@ impl Unpacker {
             pos: WINDOW,
             oldest: self.oldest,
         };
-        loop {
+        let mut run = || loop {
             let trees = match self.within {
                 Within::Fixed => Some(&*FIXED_TREES),
                 Within::Dynamic => Some(&self.trees),
                 _ => None,
             };
             if let Some(trees) = trees {
-                if quick(&mut bits, trees, &mut history, WINDOW, work)? {
+                if quick(&mut bits, trees, &mut history, window, work)? {
                     self.within = Within::Between;
                 }
+            }
+            if self.last && matches!(self.within, Within::Between) {
+                self.within = Within::End;
+                return Ok(());
             }
             // An item that the part does not end is read again with the next one.
             let before = (*bits.input, bits.low, bits.left);
@@ -844,7 +885,14 @@ impl Unpacker {
                     }
                     _ => Err(corrupt()),
                 }),
-                (Within::Between, _) => between(&mut bits, &mut self.trees, work),
+                (Within::Between, _) => {
+                    let next = between(&mut bits, &mut self.trees, work);
+                    next.and_then(|(last, within)| {
+                        self.last = last;
+                        let fits = self.ends || !last;
+                        fits.then_some(within).ok_or_else(corrupt)
+                    })
+                }
                 (Within::Stored(n), _) => {
                     let take = n.min(FULL - history.pos).min(bits.input.len());
                     let (now, rest) = bits.input.split_at(take);
@@ -854,43 +902,42 @@ impl Unpacker {
                     work.charge(take as u64)?;
                     match n - take {
                         0 => Ok(Within::Between),
-                        _ if take == 0 => break,
+                        _ if take == 0 => return Ok(()),
                         left => Ok(Within::Stored(left)),
                     }
                 }
-                (within, Some(trees)) => careful(&mut bits, trees, &mut history, WINDOW, work)
+                (within, Some(trees)) => careful(&mut bits, trees, &mut history, window, work)
                     .map(|end| if end { Within::Between } else { within }),
-                _ => break,
+                _ => return Ok(()),
             };
             match within {
                 Ok(within) => self.within = within,
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
                     (*bits.input, bits.low, bits.left) = before;
-                    break;
+                    return Ok(());
                 }
                 Err(e) => return Err(e),
             }
-        }
+        };
+        let result = run();
         (self.low, self.left) = (bits.low, bits.left);
         self.rest = bits.input.to_vec();
         let end = history.pos;
         self.oldest = history.oldest.saturating_sub(end - WINDOW);
-        out.extend(&self.buf[WINDOW..end]);
+        out.write_all(&self.buf[WINDOW..end])?;
         self.buf.copy_within(end - WINDOW..end, 0);
-        Ok(out)
+        result
     }
 }
-// The start of a block (§3.2.3). None comes after the last one.
+// The start of a block (§3.2.3), and whether it is the last one.
 fn between(
     bits: &mut Bits<impl BufRead>,
     trees: &mut Trees,
     work: &mut Work,
-) -> io::Result<Within> {
+) -> io::Result<(bool, Within)> {
     work.charge(1)?;
-    if bits.take(1)? != 0 {
-        return Err(corrupt());
-    }
-    Ok(match bits.take(2)? {
+    let last = bits.take(1)? != 0;
+    let within = match bits.take(2)? {
         0 => Within::Stored(stored(bits)?),
         1 => Within::Fixed,
         2 => {
@@ -898,5 +945,6 @@ fn between(
             Within::Dynamic
         }
         _ => return Err(corrupt()),
-    })
+    };
+    Ok((last, within))
 }
