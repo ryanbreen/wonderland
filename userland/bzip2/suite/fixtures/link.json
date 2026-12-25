@@ -1,0 +1,1 @@
+{"entries": [{"kind": "directory", "path": "d", "mode": "0755"}, {"kind": "file", "path": "d/s", "hex": "78"}, {"kind": "symlink", "path": "l", "target": "d/s"}]}

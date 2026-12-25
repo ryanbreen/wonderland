@@ -1,0 +1,4 @@
+{prog}: Error in --filters=FILTERS option:
+{prog}: x86:start=4KiB arm:start=4k,start=x lzma2
+{prog}:                                   ^
+{prog}: Value is not a non-negative decimal integer

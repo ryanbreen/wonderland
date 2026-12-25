@@ -1,0 +1,44 @@
+alias g='1'
+alias: nosuch: not found
+alias h='2'
+c1	./c1
+hash: nosuch: not found
+c2	./c2
+HUP
+kill: nosuch: invalid signal specification
+INT
+nullglob       	off
+shopt: nosuch: invalid shell option name
+dotglob        	off
+a
+history: !zz: history expansion failed
+b
+[1]-  Running                 sleep 1 &
+jobs: %9: no such job
+[2]+  Running                 sleep 1 &
+bash ${x:?bad} $((1/0)) `if` $
+$((1/0)) z
+go
+= 1
+= 127
+= 1
+t 1
+= 1
+1
+127
+b
+1
+127
+2 d e
+2
+q
+local -
+declare -- a="1"
+p/lib
+3
+ran DIR/p/run
+DIR/p: Is a directory
+exec: DIR/p: cannot execute: Is a directory
+ran DIR/p/run
+ran DIR/p/run
+ran DIR/p/run

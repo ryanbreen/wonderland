@@ -53,7 +53,8 @@ pub struct Block {
     pub packed: Option<u64>,
     pub unpacked: Option<u64>,
     pub dict: usize,
-    pub delta: Vec<usize>,
+    /// In the order of the decoder.
+    pub filters: Vec<Filter>,
 }
 pub fn block(h: &[u8]) -> Result<Block> {
     crc(h)?;
@@ -65,30 +66,32 @@ pub fn block(h: &[u8]) -> Result<Block> {
     let packed = (flags & 64 != 0).then(|| number(&mut s)).transpose()?;
     require(packed != Some(0))?;
     let unpacked = (flags & 128 != 0).then(|| number(&mut s)).transpose()?;
-    let mut delta = vec![];
+    let mut filters = vec![];
     let mut dict = 0;
     for i in 0..=flags & 3 {
         let id = number(&mut s)?;
-        if (4..=11).contains(&id) {
-            return Err(error(BCJ));
-        }
-        if number(&mut s)? != 1 {
-            return Err(error(UNSUPPORTED));
-        }
-        let prop = next(&mut s)? as usize;
-        match id {
-            3 if i < flags & 3 => delta.push(prop + 1),
-            0x21 if i == flags & 3 && prop <= 40 => dict = dictionary(prop as u8),
+        let size = number(&mut s)?.min(s.len() as u64 + 1) as usize;
+        let (props, rest) = s.split_at_checked(size).ok_or_else(|| error(BAD))?;
+        s = rest;
+        let last = i == flags & 3;
+        match (id, props) {
+            (3, &[distance]) if !last => filters.push(Filter::Delta(distance as usize + 1)),
+            (0x21, &[prop @ 0..=40]) if last => dict = dictionary(prop),
+            (_, &[] | &[_, _, _, _]) if !last => {
+                let branch = Branch::from_id(id).ok_or_else(|| error(UNSUPPORTED))?;
+                let start = if props.is_empty() { 0 } else { le(props) };
+                filters.push(Filter::Branch(branch, start).check()?)
+            }
             _ => return Err(error(UNSUPPORTED)),
         }
     }
     require(s.iter().all(|&b| b == 0))?;
-    delta.reverse();
+    filters.reverse();
     Ok(Block {
         packed,
         unpacked,
         dict,
-        delta,
+        filters,
     })
 }
 
@@ -121,6 +124,8 @@ pub struct BlockInfo {
     pub check: String,
     pub filters: String,
     pub memory: usize,
+    /// The first release of xz that reads the filters, as --robot writes it.
+    pub since: u32,
 }
 impl Listing {
     pub fn check_names(&self) -> String {
@@ -262,6 +267,7 @@ impl StreamInfo {
                 header: 0,
                 packed: 0,
                 memory: 0,
+                since: 0,
                 flags: String::new(),
                 check: String::new(),
                 filters: String::new(),
@@ -287,8 +293,17 @@ impl StreamInfo {
                 );
                 // xz-utils 5.8.1 robot-details capture, fixed LZMA2 context.
                 item.memory = b.dict + 66168;
-                for d in b.delta.iter().rev() {
-                    item.filters.push_str(&format!("--delta=dist={d} "));
+                item.since = 50_000_002;
+                for f in b.filters.iter().rev() {
+                    item.filters.push_str(&format!("{f} "));
+                    let (memory, since) = match f {
+                        Filter::Delta(_) => (352, 0),
+                        Filter::Branch(Branch::Arm64, _) => (1024, 50_040_002),
+                        Filter::Branch(Branch::RiscV, _) => (1024, 50_060_002),
+                        Filter::Branch(..) => (1024, 0),
+                    };
+                    item.memory += memory;
+                    item.since = item.since.max(since);
                 }
                 let (scale, unit) = if b.dict.is_multiple_of(MIB) {
                     (MIB, "MiB")
@@ -353,9 +368,16 @@ pub fn block_header(o: Options, sizes: Option<(usize, usize)>) -> Vec<u8> {
         put(&mut h, c as u64);
         put(&mut h, u as u64)
     }
-    for d in o.delta.into_iter().filter(|&d| d != 0) {
+    for f in o.filters.into_iter().flatten() {
         h[1] += 1;
-        h.extend_from_slice(&[3, 1, (d - 1) as u8]);
+        match f {
+            Filter::Delta(distance) => h.extend_from_slice(&[3, 1, (distance - 1) as u8]),
+            Filter::Branch(branch, 0) => h.extend_from_slice(&[branch.id(), 0]),
+            Filter::Branch(branch, start) => {
+                h.extend_from_slice(&[branch.id(), 4]);
+                h.extend_from_slice(&start.to_le_bytes());
+            }
+        }
     }
     h.extend_from_slice(&[0x21, 1, property(o.dict())]);
     h[0] = h.len().div_ceil(4) as u8;
@@ -392,4 +414,21 @@ fn verbose_listing_with_many_small_blocks() {
         rows += 1;
     }
     assert_eq!(rows, 30_000);
+}
+
+#[test]
+fn a_start_address_must_fit_the_instructions() {
+    for (branch, start, good) in [
+        (Branch::X86, 1, true),
+        (Branch::Arm, 2, false),
+        (Branch::ArmThumb, 2, true),
+        (Branch::Ia64, 24, false),
+        (Branch::RiscV, 6, true),
+    ] {
+        let mut opt = Options::default();
+        opt.filters[0] = Some(Filter::Branch(branch, start));
+        let read = block(&block_header(opt, None));
+        assert_eq!(read.is_ok(), good, "{branch:?}");
+        assert_eq!(encode(&b""[..], vec![], opt).is_ok(), good, "{branch:?}");
+    }
 }

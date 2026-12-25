@@ -71,6 +71,10 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-sys",
+ "bu-time",
+ "bu-utmp",
+ "hwclock",
+ "rdate",
 ]
 
 [[package]]
@@ -1044,7 +1048,9 @@ dependencies = [
 name = "bu-crypt"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-hash",
+ "bu-ntlm",
  "bu-sys",
  "libbreenix",
 ]
@@ -1167,6 +1173,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-http3",
+ "bu-krb5",
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
@@ -1317,6 +1324,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-krb5"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-dns",
+ "bu-inet",
+ "bu-mac",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-lines"
 version = "0.1.0"
 dependencies = [
@@ -1327,6 +1345,7 @@ dependencies = [
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -2880,6 +2899,7 @@ dependencies = [
  "bu-http",
  "bu-http3",
  "bu-inet",
+ "bu-krb5",
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
@@ -3994,6 +4014,7 @@ name = "hwclock"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
  "bu-opt",
  "bu-sys",
  "bu-time",
@@ -5031,6 +5052,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-screen",
+ "bu-sys",
 ]
 
 [[package]]

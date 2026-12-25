@@ -423,6 +423,7 @@ impl Traps {
         self.window = false;
         self.keys = None;
         self.exiting = false;
+        self.busy.retain(|&number| number != SIGCHLD);
         if muted {
             for number in [SIGINT, SIGQUIT] {
                 self.states[number as usize].muted = true;
@@ -508,6 +509,13 @@ impl Traps {
         self.exiting
     }
 
+    /// Whether a new size of the window has an action, which waits.
+    pub fn follows_window(&self) -> bool {
+        let action = self.actions.get(&SIGWINCH);
+        action.is_some_and(|action| !action.is_empty())
+            && self.pending().any(|number| number == SIGWINCH)
+    }
+
     pub fn traps_interrupt(&self) -> bool {
         self.actions.contains_key(&SIGINT)
     }
@@ -562,18 +570,28 @@ impl Shell {
     pub fn run_traps(&mut self) -> Flow {
         // One that does not fit on the stack waits for an outer command.
         while !self.deep() {
-            let Some(number) = self.traps.take() else {
+            // The signal can come before the child can be waited for.
+            let ended = self.bash
+                && self.jobs.ends > 0
+                && !self.traps.busy.contains(&SIGCHLD)
+                && self.traps.actions.contains_key(&SIGCHLD);
+            let Some(number) = self.traps.take().or(ended.then_some(SIGCHLD)) else {
                 break;
             };
             let action = self.traps.actions.get(&number);
             if let Some(action) = action.filter(|action| !action.is_empty()).cloned() {
+                if self.bash && number == SIGCHLD {
+                    self.run_child_trap()?;
+                    continue;
+                }
                 let statuses = self.statuses.clone();
                 self.run_action(action)?;
                 self.statuses = statuses;
                 continue;
             }
             match number {
-                SIGCHLD | SIGWINCH => {}
+                SIGCHLD => self.jobs.ends = 0,
+                SIGWINCH => {}
                 SIGINT if self.interactive => {
                     self.error_text(b"\n");
                     self.status = 128 + SIGINT;
@@ -585,6 +603,47 @@ impl Shell {
             }
         }
         Ok(())
+    }
+
+    /// Whether a built-in that a signal interrupted reads on. In bash it does
+    /// after the action for the signal, except in its posix mode.
+    pub fn reads_on(&mut self) -> Flow<bool> {
+        let number = self.traps.interrupting();
+        let action = number.and_then(|number| self.traps.actions.get(&number));
+        let acts = action.is_some_and(|action| !action.is_empty());
+        let goes_on = acts && self.bash && !self.option(Opt::Posix);
+        if goes_on {
+            self.run_traps()?;
+        }
+        Ok(goes_on)
+    }
+
+    /// Run the action for SIGCHLD of bash, once for each child that ended, also
+    /// while it runs. The children that it starts and that end before it does
+    /// have none.
+    fn run_child_trap(&mut self) -> Flow {
+        if self.traps.busy.contains(&SIGCHLD) {
+            return Ok(());
+        }
+        self.poll_jobs();
+        self.traps.busy.push(SIGCHLD);
+        let mut result = Ok(());
+        self.jobs.count_only_running();
+        while self.jobs.ends > 0 && result.is_ok() {
+            // The action can change or remove itself.
+            let action = self.traps.actions.get(&SIGCHLD);
+            let Some(action) = action.filter(|action| !action.is_empty()).cloned() else {
+                break;
+            };
+            self.jobs.ends -= 1;
+            let statuses = self.statuses.clone();
+            result = self.run_action(action);
+            self.statuses = statuses;
+            self.poll_jobs();
+        }
+        self.jobs.only = None;
+        self.traps.busy.pop();
+        result
     }
 
     /// The conditions whose actions a function or a subshell has too.
@@ -800,7 +859,14 @@ pub fn trap(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 shell.error_about(&[b"trap: ", &word[..]].concat(), "cannot be trapped");
                 status = 1;
             }
-            Some(number) => shell.traps.set(number, action),
+            Some(number) => {
+                if number == SIGCHLD {
+                    // It is only for children that end from now on.
+                    shell.poll_jobs();
+                    shell.jobs.ends = 0;
+                }
+                shell.traps.set(number, action);
+            }
             None => {
                 invalid(shell, word);
                 status = 1;

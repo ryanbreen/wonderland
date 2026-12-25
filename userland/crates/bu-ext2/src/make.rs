@@ -218,7 +218,7 @@ fn no_room(what: &str) -> Error {
 }
 
 /// How many blocks the journal of a filesystem gets, or none for a small one.
-fn journal_blocks(blocks: usize) -> Option<usize> {
+pub(crate) fn journal_blocks(blocks: usize) -> Option<usize> {
     Some(match blocks {
         0..2048 => return None,
         2048..32768 => 1024,
@@ -230,6 +230,10 @@ fn journal_blocks(blocks: usize) -> Option<usize> {
         0x100_0000..0x200_0000 => 131_072,
         _ => 262_144,
     })
+}
+/// How many blocks the file has that lists orphans.
+pub(crate) fn orphan_blocks(blocks: usize) -> usize {
+    (blocks / 4096).clamp(32, 512)
 }
 
 /// Blocks that lost+found has from the start, to need no more in a repair.
@@ -813,7 +817,7 @@ impl Plan<'_> {
 
     fn make_orphan_file(&mut self) -> Result<()> {
         let size = self.opt.size;
-        let usual = (self.opt.blocks / 4096).clamp(32, 512);
+        let usual = orphan_blocks(self.opt.blocks);
         let count = self.opt.orphans.unwrap_or(usual);
         let map = self
             .map(ORPHANS, 0, count)

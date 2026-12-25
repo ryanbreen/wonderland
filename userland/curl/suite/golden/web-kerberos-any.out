@@ -1,0 +1,9 @@
+connection 1, request 2
+POST /negotiate-any HTTP/1.1
+Host: www.example.test:29433
+authorization: Negotiate alice@EXAMPLE.TEST for HTTP/www.example.test@EXAMPLE.TEST
+Accept: */*
+Content-Length: 3
+Content-Type: application/x-www-form-urlencoded
+
+a=b1 200 3

@@ -6376,6 +6376,88 @@
       }
     },
     {
+      "id": "site-redirect-choices",
+      "argv": [
+        "-sSL",
+        "-w",
+        "%{http_code} %{url_effective}\\n",
+        "http://127.0.0.1:29416/to/300"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-careless-reply",
+      "argv": [
+        "-sSi",
+        "-w",
+        "%header{x-long}|\\n",
+        "http://127.0.0.1:29416/careless"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-jar-and-field",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-b",
+        "jar",
+        "-b",
+        "a=1",
+        "-H",
+        "Cookie: z=1",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-jar-each",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-c",
+        "-",
+        "http://127.0.0.1:29416/login",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-netrc-users",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--netrc-file",
+        "logins",
+        "http://two@127.0.0.1:29416/echo",
+        "http://three@127.0.0.1:29416/echo"
+      ],
+      "fixture": "logins",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-redirect-schemes",
       "argv": [
         "-sSL",
@@ -6823,6 +6905,33 @@
       }
     },
     {
+      "id": "web-tunnel-refused",
+      "argv": [
+        "-sSi",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "127.0.0.1:29433",
+        "-w",
+        "%{http_connect} %{exitcode}\\n",
+        "http://locked.test/",
+        "--next",
+        "-sSf",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "127.0.0.1:29433",
+        "http://locked.test/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-ntlm",
       "argv": [
         "--no-progress-meter",
@@ -7019,6 +7128,175 @@
         "LOOPBACK_PEER": "1"
       },
       "fixture": "options"
+    },
+    {
+      "id": "web-kerberos",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "-u",
+        ":",
+        "http://www.example.test:29433/negotiate",
+        "-d",
+        "a=b",
+        "http://www.example.test:29433/negotiate/2"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-any",
+      "argv": [
+        "-K",
+        "config",
+        "--anyauth",
+        "-u",
+        "u:p",
+        "-d",
+        "a=b",
+        "http://www.example.test:29433/negotiate-any",
+        "-w",
+        "%{num_connects} %{http_code} %{size_upload}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-give",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "--service-name",
+        "other",
+        "--delegation",
+        "policy",
+        "http://www.example.test:29433/negotiate"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-tls",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "-k",
+        "https://localhost:29433/negotiate"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-proxy",
+      "argv": [
+        "-K",
+        "config",
+        "--proxy-negotiate",
+        "-x",
+        "http://proxy.example.test:29433",
+        "http://www.example.test/negotiate"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-tunnel",
+      "argv": [
+        "-K",
+        "config",
+        "--proxy-negotiate",
+        "-p",
+        "-x",
+        "http://proxy.example.test:29433",
+        "http://negotiate.test/x"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-without",
+      "argv": [
+        "-K",
+        "config",
+        "--anyauth",
+        "-u",
+        "u:p",
+        "http://www.example.test:29433/negotiate-any",
+        "-w",
+        "%{num_connects} %{http_code}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:none"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-false",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "http://www.example.test:29433/negotiate-false"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-keyring",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "http://www.example.test:29433/negotiate"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "KEYRING:session:x"
+      },
+      "fixture": "kerberos"
     },
     {
       "id": "web-ntlm-long",
@@ -10528,22 +10806,6 @@
         "http://h.test/"
       ],
       "source": "gnu"
-    },
-    {
-      "id": "lacks-negotiate",
-      "argv": [
-        "--negotiate",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-proxy-negotiate",
-      "argv": [
-        "--proxy-negotiate",
-        "http://h.test/"
-      ],
-      "source": "manual"
     },
     {
       "id": "smtp-mail",

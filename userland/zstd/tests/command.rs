@@ -216,6 +216,15 @@ fn an_output_is_never_its_own_temporary_file() {
 }
 
 #[test]
+fn a_closed_output_is_an_error() {
+    let dir = Scratch::new("closed");
+    dir.write("a", b"data\n");
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "exec \"$0\" -c a >&-", env!("CARGO_BIN_EXE_zstd")]);
+    assert!(!cmd.current_dir(&dir.0).status().unwrap().success());
+}
+
+#[test]
 fn removal_waits_for_an_output_in_place() {
     let dir = Scratch::new("removal");
     dir.directories(&["blocked.zst"]);

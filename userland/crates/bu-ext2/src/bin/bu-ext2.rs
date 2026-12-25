@@ -8,7 +8,7 @@ fn main() -> Result<()> {
         .open("disk")?;
     f.set_len(4 << 20)?;
 
-    use bu_ext2::{check, Event, Format, Medium, Mode};
+    use bu_ext2::{check, Event, Format, Medium, Mode, Request};
     let format = Format {
         blocks: 4096,
         count: Some(128),
@@ -27,7 +27,14 @@ fn main() -> Result<()> {
     f.seek(SeekFrom::Start(off))?;
     f.write_all(&byte)?;
     for (mode, want) in [(Mode::Read, byte), (Mode::Preen, original)] {
-        let report = check(&mut f, true, mode, 1700000001, |_, event| {
+        let request = Request {
+            force: true,
+            mode,
+            time: 1700000001,
+            superblock: None,
+            size: None,
+        };
+        let report = check(&mut f, request, |_, event| {
             Ok(mode == Mode::Preen || !matches!(event, Event::Problem(_)))
         })?;
         assert_eq!(report.errors, mode == Mode::Read);

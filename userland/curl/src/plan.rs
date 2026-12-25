@@ -1,7 +1,9 @@
 //! Which transfers the command makes, and in which order: one for each value
 //! of each URL, one after the other or, with -Z, at the same time.
 use super::{
-    address, console, form,
+    address,
+    connect::{Pool, HALT},
+    console, form,
     glob::{self, Glob},
     login, message,
     meter::Board,
@@ -332,13 +334,11 @@ fn all(operations: Vec<Operation>, shared: &Shared) -> u8 {
     };
     let code = if all {
         shared.trunks.prepare(hurries);
+        HALT.can.store(early, Relaxed);
         together(&mut jobs, most, early)
     } else {
         in_turn(&mut jobs, wait, early)
     };
-    for plan in jobs.plans.iter().filter(|plan| plan.web.load(Relaxed)) {
-        shared.save(&plan.opts);
-    }
     if shared.skipped.load(Relaxed) && !shared.began.load(Relaxed) && code == 0 {
         console::detail("no transfer performed");
         return transfer::UNREAD.0;
@@ -367,6 +367,15 @@ fn a_form_for_each_protocol() {
     }
 }
 
+/// Make one transfer, and write what the web servers said that the next run needs.
+fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&Board>) -> u8 {
+    let code = transfer::fetch(job, shared, pool, board);
+    if job.plan.web.load(Relaxed) {
+        shared.save(&job.plan.opts);
+    }
+    code
+}
+
 fn in_turn(jobs: &mut Jobs, wait: Option<Duration>, early: bool) -> u8 {
     let mut code = 0;
     let mut pool = Default::default();
@@ -380,7 +389,7 @@ fn in_turn(jobs: &mut Jobs, wait: Option<Duration>, early: bool) -> u8 {
             std::thread::sleep(wait.saturating_sub(last.elapsed()));
         }
         last = Some(Instant::now());
-        code = transfer::fetch(&job, jobs.shared, &mut pool, None);
+        code = fetch(&job, jobs.shared, &mut pool, None);
         if code != 0 && early {
             break;
         }
@@ -436,17 +445,17 @@ fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
             let Some(job) = job else {
                 return;
             };
-            let own = transfer::fetch(&job, shared, &mut pool, Some(&board));
+            let own = fetch(&job, shared, &mut pool, Some(&board));
             board.done();
             let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
             // A failure that ends the others counts, and not theirs.
-            let over = shared.stop.load(Relaxed);
+            let over = HALT.is.load(Relaxed);
             if !over && (!held.3 || own != 0) {
                 held.2 = own;
             }
             if own != 0 && early {
                 held.3 = true;
-                shared.stop.store(true, Relaxed);
+                HALT.is.store(true, Relaxed);
             }
         }
     };

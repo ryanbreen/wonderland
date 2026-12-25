@@ -362,8 +362,8 @@ Move password fields into shadow.
             ];
             Some((
                 r#"Usage: pwunconv [OPTIONS]
-Restore password fields to passwd in an offline tree only.
-  -R, --root DIR  Select an offline account tree owned by the caller.
+Restore password fields to passwd, and remove shadow.
+  -R, --root DIR  Work on the account tree in DIR, which the caller owns.
   -h, --help  Display this summary.
   --version  Print the program version.
 "#,

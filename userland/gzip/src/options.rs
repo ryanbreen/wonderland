@@ -6,6 +6,7 @@ use bu_opt::{Arg, Spec};
 const LONG: &[Spec] = &[
     Spec::new("ascii", None, Arg::Flag),
     Spec::new("best", None, Arg::Flag),
+    Spec::new("bits", None, Arg::Required),
     Spec::new("decompress", None, Arg::Flag),
     Spec::new("force", None, Arg::Flag),
     Spec::new("fast", None, Arg::Flag),
@@ -40,7 +41,9 @@ pub(super) struct Options {
     pub recursive: bool,
     pub list: bool,
     pub test: bool,
+    /// Whether to save or restore the name, and the time.
     pub name: Option<bool>,
+    pub time: Option<bool>,
     pub level: u8,
     pub force: bool,
     pub quiet: bool,
@@ -61,6 +64,7 @@ const HELP: &str = "\
   -t, --test                      Check each stream without saving it
   -n, --no-name                   Omit or ignore stored names and times
   -N, --name                      Save or restore a basename and time
+  -m, -M                          Leave out the time only, or keep it
   -S, --suffix=SUF                Select a compressed file ending
   -q, --quiet                     Suppress warnings and listing headings
   -v, --verbose                   Show conversion details
@@ -68,7 +72,8 @@ const HELP: &str = "\
   -1 .. -9, --fast, --best        Select compression effort (default 6)
       --rsyncable                 Restart compression at content boundaries
       --synchronous               Sync file output before removing input
-  -h, --help                      Show these options
+  -b, --bits=N                    Read a number and ignore it, as gzip does
+  -h, -H, --help                  Show these options
   -L, --license                   Show the license terms
   -V, --version                   Show the version
 Read standard input for a dash or when no files are given.
@@ -92,9 +97,17 @@ fn error(parts: &[&[u8]]) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// The size of the codes of old .Z files, which nothing uses any more.
+fn bits(value: &OsStr) -> Result<(), ExitCode> {
+    if value.as_bytes().iter().all(u8::is_ascii_digit) {
+        return Ok(());
+    }
+    Err(error(&[b"-b operand is not an integer"]))
+}
+
 fn info(command: &str, version: &str, flag: u8, mut out: impl Write) -> io::Result<()> {
     match flag {
-        b'h' => {
+        b'h' | b'H' => {
             let action = match command {
                 "gzip" => "Compress files in place.",
                 "zcat" => "Expand streams to standard output.",
@@ -194,6 +207,16 @@ impl Options {
                 let parsed = bu_opt::getopt_native(LONG, std::slice::from_ref(&arg))
                     .map_err(|msg| error(&[msg.as_bytes()]))?;
                 let option = &parsed.options[0];
+                if option.name == "bits" {
+                    if env {
+                        return Err(error(&[
+                            bytes,
+                            b": option not valid in GZIP environment variable",
+                        ]));
+                    }
+                    bits(option.value.unwrap_or_default())?;
+                    continue;
+                }
                 if let Some(suffix) = option.value {
                     if env {
                         return Err(error(&[
@@ -256,7 +279,11 @@ impl Options {
                     b'r' => self.recursive = true,
                     b'l' => self.list = true,
                     b't' => self.test = true,
-                    b'n' | b'N' => self.name = Some(b == b'N'),
+                    b'n' | b'N' => {
+                        self.name = Some(b == b'N');
+                        self.time = self.name;
+                    }
+                    b'm' | b'M' => self.time = Some(b == b'M'),
                     b'1'..=b'9' => self.level = b - b'0',
                     b'a' => self.ascii = true,
                     b'f' => self.force = true,
@@ -264,16 +291,22 @@ impl Options {
                         self.quiet = b == b'q';
                         self.verbose = b == b'v';
                     }
-                    b'S' => {
-                        self.suffix = if i + 1 < flags.len() {
+                    b'S' | b'b' => {
+                        let value = if i + 1 < flags.len() {
                             OsStr::from_bytes(&flags[i + 1..]).to_owned()
                         } else {
-                            args.next()
-                                .ok_or_else(|| error(&[b"option requires an argument -- 'S'"]))?
+                            args.next().ok_or_else(|| {
+                                error(&[b"option requires an argument -- '", &[b], b"'"])
+                            })?
                         };
+                        if b == b'S' {
+                            self.suffix = value;
+                        } else {
+                            bits(&value)?;
+                        }
                         break;
                     }
-                    b'h' | b'L' | b'V' => {
+                    b'h' | b'H' | b'L' | b'V' => {
                         let (name, result) = if command == "uncompress" && b != b'L' {
                             (
                                 command,

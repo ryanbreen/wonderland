@@ -1181,13 +1181,7 @@ fn files(typed: &[u8]) -> Vec<Match> {
         .rposition(|&b| b == b'/')
         .map_or(0, |at| at + 1);
     let (folder, start) = typed.split_at(at);
-    let mut names = bu_lines::names_in(folder, start);
-    // A folder comes before the names that go on with another character.
-    names.sort_by_cached_key(|name| -> Vec<u8> {
-        name.iter()
-            .map(|&b| if b == b'/' { 0 } else { b })
-            .collect()
-    });
+    let names = bu_lines::names_in(folder, start);
     let whole = |name: Vec<u8>| Match {
         text: [folder, &name].concat(),
         file: None,

@@ -160,7 +160,7 @@ fn run(tool: &str, a: &Args) -> Done {
         }
     }
     let uid = bu_sys::user_ids();
-    let root = root_path(tool, a)?;
+    let root = root_path(a)?;
     if !a.has("root") {
         super::has_account_files()?;
     }

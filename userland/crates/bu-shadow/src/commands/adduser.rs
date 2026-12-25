@@ -242,7 +242,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
         options,
         operands: vec![],
     });
-    let added = edit::add(db, &args, &root_path("adduser", a)?, user);
+    let added = edit::add(db, &args, &root_path(a)?, user);
     let files = added.map_err(|why| match why.kind {
         Kind::IdTaken => Kind::Status(FAILED).with(why),
         _ => why,

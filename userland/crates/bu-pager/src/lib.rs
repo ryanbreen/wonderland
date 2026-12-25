@@ -2327,6 +2327,10 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
         visit.printed = true;
     }
     let interactive = bu_sys::isatty(io::stdout().as_fd());
+    if !interactive {
+        // A copy ends in silence when its reader goes away, as cat's does.
+        bu_sys::restore_sigpipe();
+    }
     if interactive {
         if let Some(term) = std::env::var_os("TERM").filter(|_| !opt.dumb && !opt.more) {
             if term

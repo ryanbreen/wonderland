@@ -1,0 +1,27 @@
+Pass 1: Checking inodes, blocks, and sizes
+
+Running additional passes to resolve blocks claimed by more than one inode...
+Pass 1B: Rescanning for multiply-claimed blocks
+Multiply-claimed block(s) in inode 12: 25
+Multiply-claimed block(s) in inode 15: 25
+Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+Pass 1D: Reconciling multiply-claimed blocks
+(There are 2 inodes containing multiply-claimed blocks.)
+
+File /big (inode #12, mod time Mon Jul  1 12:00:00 2024) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/note (inode #15, mod time Mon Jul  1 12:00:00 2024)
+Clone multiply-claimed blocks? yes
+
+File /note (inode #15, mod time Mon Jul  1 12:00:00 2024) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/big (inode #12, mod time Mon Jul  1 12:00:00 2024)
+Multiply-claimed blocks already reassigned or cloned.
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+
+disk: ***** FILE SYSTEM WAS MODIFIED *****
+disk: 21/24 files (4.8% non-contiguous), 41/60 blocks

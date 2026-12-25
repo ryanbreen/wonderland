@@ -1,0 +1,19 @@
+duplicate password entry
+delete line 'sam:x:2100:0::/:/bin/sh'? No
+invalid password file entry
+delete line 'junk'? No
+duplicate password entry
+delete line 'sam:x:2101:0::/:/bin/sh'? No
+no matching password file entry in db/etc/shadow
+add user 'ann' in db/etc/shadow? No
+invalid user name 'b/d': use --badname to ignore
+invalid user ID '4294967295'
+duplicate shadow password entry
+delete line 'kim:!:18000:0:90:7:::'? No
+no matching password file entry in db/etc/passwd
+delete line 'gone:!:18000::::::'? No
+invalid shadow password file entry
+delete line 'short:!:18000'? No
+duplicate shadow password entry
+delete line 'kim:*:18001:0:90:7:::'? No
+pwck: no changes

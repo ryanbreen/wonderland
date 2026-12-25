@@ -1,0 +1,575 @@
+//! Tab pages: Vim's reference manual, tabpage.txt. The current page is in the windows
+//! themselves, and what the others have waits here.
+use super::{Leave, Visual, Window, ALONE, LEAST_WIDTH, NO_ROOM};
+use crate::{
+    display::{one_row, PLAIN},
+    edit::Result,
+    layout::Layout,
+};
+use bu_bytes::ByteSlice;
+use bu_lines::{Side, TabCommand};
+use std::{collections::BTreeMap, io, os::fd::AsFd};
+
+/// gt and its relatives only ring for this.
+pub(crate) const NO_PAGE: &str = "There is no such tab page";
+const LAST_PAGE: &str = "The last tab page stays";
+const ONE_PAGE: &str = "Already only one tab page";
+/// The least columns of a page's name.
+const LEAST_NAME: usize = 6;
+
+/// Vim's option tabpagemax, for the files that -p opens.
+const MOST_PAGES: usize = 10;
+
+/// How the windows of the files on the command line come.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Opening {
+    Rows,
+    Columns,
+    Pages,
+}
+
+#[derive(Default)]
+pub(super) struct Page {
+    /// A name that no other page has, also when pages move.
+    id: usize,
+    layout: Option<Layout>,
+    /// Its window that has the cursor when it is entered, and the one before that.
+    current: usize,
+    before: usize,
+    lowered: Option<usize>,
+    /// All of its windows. The current page has none here.
+    windows: BTreeMap<usize, Window>,
+}
+
+impl Page {
+    pub(super) fn files(&self) -> impl Iterator<Item = usize> + '_ {
+        self.windows.values().map(|window| window.file)
+    }
+}
+
+impl Visual {
+    fn page_count(&self) -> usize {
+        self.windows.pages.len().max(1)
+    }
+
+    /// The rows above the windows that name the pages: Vim's option showtabline.
+    pub(super) fn tab_rows(&self) -> usize {
+        match self.editor.num("showtabline") {
+            0 => 0,
+            1 => usize::from(self.page_count() > 1),
+            _ => 1,
+        }
+    }
+
+    /// Tell the editor where it is among the pages.
+    pub(super) fn number_page(&mut self) {
+        let last = self.windows.last_page;
+        let last = self.windows.pages.iter().position(|page| page.id == last);
+        self.editor.windows = self.windows.count();
+        self.editor.tab = self.windows.page + 1;
+        self.editor.tabs = self.page_count();
+        self.editor.last_tab = last.map_or(0, |at| at + 1);
+    }
+
+    /// Leave the current page as it is, with the window that was current, if that stays.
+    fn park_page(&mut self, own: Option<(usize, Window)>) {
+        let lowered = self.lowered.take();
+        let windows = &mut self.windows;
+        let mut all = std::mem::take(&mut windows.others);
+        all.extend(own);
+        let page = &mut windows.pages[windows.page];
+        *page = Page {
+            id: page.id,
+            layout: windows.layout.take(),
+            current: windows.current,
+            before: windows.before,
+            lowered,
+            windows: all,
+        };
+    }
+
+    pub(super) fn go_to_page(
+        &mut self,
+        to: usize,
+        leave: Leave,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        if to == self.windows.page {
+            return Ok(());
+        }
+        let old = self.windows.current;
+        let (own, jumps) = self.leave_for(self.windows.pages[to].current);
+        let (own, force, hide) = match leave {
+            Leave::Open => {
+                self.editor.window_jumps.insert(old, jumps);
+                (Some((old, own)), false, false)
+            }
+            Leave::Closed { force, hide } => (None, force, hide),
+        };
+        self.park_page(own);
+        let windows = &mut self.windows;
+        windows.last_page = windows.pages[windows.page].id;
+        windows.page = to;
+        let page = &mut windows.pages[to];
+        windows.layout = page.layout.take();
+        windows.current = page.current;
+        windows.before = page.before;
+        windows.others = std::mem::take(&mut page.windows);
+        self.lowered = page.lowered.take();
+        let Some(next) = windows.others.remove(&windows.current) else {
+            return Ok(());
+        };
+        self.arrive_in(&next, force, hide, out)
+    }
+
+    /// Make the current window the only one of a new page, which comes after some others.
+    /// The page that it was on is parked already.
+    fn add_page(&mut self, after: usize, id: usize) {
+        self.windows.made += 1;
+        let windows = &mut self.windows;
+        windows.last_page = windows.pages[windows.page].id;
+        let page = Page {
+            id: windows.made,
+            ..Page::default()
+        };
+        let at = after.min(windows.pages.len());
+        windows.pages.insert(at, page);
+        windows.page = at;
+        (windows.current, windows.before) = (id, id);
+        windows.entered = self.top;
+        self.tell_files();
+    }
+
+    /// Give the only page a place in the list, for others to come beside it.
+    fn list_page(&mut self) {
+        if self.windows.pages.is_empty() {
+            self.windows.pages.push(Page::default());
+            self.windows.page = 0;
+        }
+    }
+
+    /// Make a page that shows the current text, after another one.
+    pub(super) fn new_page(&mut self, after: usize) {
+        self.list_page();
+        self.unselect();
+        self.locate();
+        let old = self.windows.current;
+        let own = self.parked();
+        let jumps = self.editor.jumps.clone();
+        self.editor.window_jumps.insert(old, jumps);
+        self.park_page(Some((old, own)));
+        self.windows.made += 1;
+        let new = self.windows.made;
+        self.add_page(after, new);
+    }
+
+    /// Ctrl-W T: put the window on a page of its own.
+    pub(super) fn window_to_page(&mut self, after: Option<usize>) -> Result<()> {
+        if !self.windows.are_many() {
+            self.say(ALONE);
+            return Ok(());
+        }
+        let current = self.windows.current;
+        let usual = self.after();
+        let equal = self.editor.flag("equalalways");
+        let next = self.layout().close(current, usual, equal, LEAST_WIDTH);
+        let next = next.ok_or(NO_ROOM)?;
+        self.list_page();
+        (self.windows.current, self.windows.before) = (next, next);
+        self.park_page(None);
+        self.add_page(after.unwrap_or(self.windows.page + 1), current);
+        // Measured: the cursor stays in its row, and not as far down as it was.
+        self.aim.part = (0, 0);
+        Ok(())
+    }
+
+    /// Whether a page can be closed without a loss.
+    fn check_page(&self, at: usize) -> Result<()> {
+        if self.editor.flag("hidden") {
+            return Ok(());
+        }
+        let page = &self.windows.pages[at];
+        let here = at == self.windows.page;
+        let own = here.then(|| self.editor.number());
+        let others = self.windows.others.values().filter(|_| here);
+        let files: Vec<_> = page
+            .files()
+            .chain(others.map(|window| window.file))
+            .chain(own)
+            .collect();
+        let mut all = self.editor.elsewhere.clone();
+        all.push(self.editor.number());
+        let count = |files: &[usize], file| files.iter().filter(|&&n| n == file).count();
+        let lost = |&&file: &&usize| {
+            self.editor.is_unsaved(file) && count(&all, file) <= count(&files, file)
+        };
+        match files.iter().find(lost) {
+            Some(_) => Err(bu_lines::MODIFIED),
+            None => Ok(()),
+        }
+    }
+
+    /// Close a page and its windows. What is not saved stays without a window.
+    pub(super) fn close_page(
+        &mut self,
+        at: usize,
+        force: bool,
+        hide: bool,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let row = |window: &Window| (window.file, window.line.row);
+        let mut files: Vec<_>;
+        if at == self.windows.page {
+            let own = (self.editor.number(), self.pos.row);
+            let others = std::mem::take(&mut self.windows.others);
+            self.windows.layout = None;
+            files = others.values().map(row).collect();
+            files.push(own);
+            others.keys().for_each(|id| {
+                self.editor.window_jumps.remove(id);
+            });
+            let to = match at + 1 < self.windows.pages.len() {
+                true => at + 1,
+                false => at - 1,
+            };
+            self.go_to_page(to, Leave::Closed { force, hide }, out)?;
+        } else {
+            files = self.windows.pages[at].windows.values().map(row).collect();
+            for id in self.windows.pages[at].windows.keys() {
+                self.editor.window_jumps.remove(id);
+            }
+        }
+        self.windows.pages.remove(at);
+        if self.windows.page > at {
+            self.windows.page -= 1;
+        }
+        if self.windows.pages.len() == 1 {
+            (self.windows.pages, self.windows.page) = (Vec::new(), 0);
+        }
+        self.tell_files();
+        for (file, row) in files {
+            self.editor.release(file);
+            // Measured: :ls knows the line where a closed page had a file.
+            self.editor.left_at.entry(file).or_insert(row);
+        }
+        Ok(())
+    }
+
+    /// Close the windows of other pages that show a file.
+    pub(super) fn forget_on_pages(&mut self, file: usize) {
+        let after = self.after();
+        for at in (0..self.windows.pages.len()).rev() {
+            if at == self.windows.page {
+                continue;
+            }
+            let page = &mut self.windows.pages[at];
+            let shows = |(id, window): (&usize, &Window)| (window.file == file).then_some(*id);
+            let ids: Vec<_> = page.windows.iter().filter_map(shows).collect();
+            for id in ids {
+                page.windows.remove(&id);
+                self.editor.window_jumps.remove(&id);
+                let next = page.layout.as_mut();
+                let next = next.and_then(|layout| layout.close(id, after, true, LEAST_WIDTH));
+                let next = next.or_else(|| page.windows.keys().next().copied());
+                if page.current == id {
+                    page.current = next.unwrap_or(0);
+                }
+                if page.before == id {
+                    page.before = page.current;
+                }
+            }
+            if page.windows.is_empty() {
+                self.windows.pages.remove(at);
+                if self.windows.page > at {
+                    self.windows.page -= 1;
+                }
+            }
+        }
+        if self.windows.pages.len() == 1 {
+            (self.windows.pages, self.windows.page) = (Vec::new(), 0);
+        }
+        self.tell_files();
+    }
+
+    /// The first other page with a window that shows a file, and that window.
+    pub(super) fn find_on_pages(&self, file: usize) -> Option<(usize, usize)> {
+        self.windows
+            .pages
+            .iter()
+            .enumerate()
+            .find_map(|(at, page)| {
+                let mut windows = page.windows.iter();
+                let (id, _) = windows.find(|(_, window)| window.file == file)?;
+                Some((at, *id))
+            })
+    }
+
+    pub(super) fn tab_command(
+        &mut self,
+        command: TabCommand,
+        out: &mut dyn io::Write,
+    ) -> Result<bool> {
+        let (here, count) = (self.windows.page, self.page_count());
+        match command {
+            TabCommand::Go(page) => {
+                if page == 0 || page > count {
+                    return Ok(false);
+                }
+                self.go_to_page_by_number(page - 1, out)?;
+            }
+            TabCommand::Close { page, force } => {
+                if count == 1 {
+                    return Err(LAST_PAGE);
+                }
+                if !force {
+                    self.check_page(page - 1)?;
+                }
+                let hide = force && self.editor.buffer.modified();
+                self.close_page(page - 1, force, hide, out)?;
+            }
+            TabCommand::Only { page, force } => {
+                if count == 1 {
+                    self.say(ONE_PAGE);
+                    return Ok(true);
+                }
+                self.go_to_page_by_number(page - 1, out)?;
+                let mut result = Ok(true);
+                for at in (0..count).rev() {
+                    if at + 1 == page || self.windows.pages.is_empty() {
+                        continue;
+                    }
+                    let check = if force { Ok(()) } else { self.check_page(at) };
+                    match check {
+                        Ok(()) => self.close_page(at, force, false, out)?,
+                        Err(error) => result = Err(error),
+                    }
+                }
+                return result;
+            }
+            TabCommand::Move(after) if count > 1 => {
+                let page = self.windows.pages.remove(here);
+                let to = after - usize::from(after > here);
+                self.windows.pages.insert(to, page);
+                self.windows.page = to;
+            }
+            TabCommand::Move(_) => {}
+            TabCommand::List => self.list_pages(out)?,
+        }
+        Ok(true)
+    }
+
+    fn go_to_page_by_number(&mut self, at: usize, out: &mut dyn io::Write) -> Result<()> {
+        self.go_to_page(at, Leave::Open, out)
+    }
+
+    /// gt, gT, and g<Tab>.
+    pub(crate) fn page_key(
+        &mut self,
+        key: u8,
+        count: Option<usize>,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let (here, pages) = (self.windows.page, self.page_count());
+        let to = match (key, count) {
+            (b't', None) => (here + 1) % pages,
+            (b't', Some(page)) => page - 1,
+            (b'T', _) => (here + pages - count.unwrap_or(1) % pages) % pages,
+            _ => {
+                let id = self.windows.last_page;
+                let mut all = self.windows.pages.iter();
+                all.position(|page| page.id == id).ok_or(NO_PAGE)?
+            }
+        };
+        if to >= pages {
+            return Err(NO_PAGE);
+        }
+        self.follow(self.pos);
+        self.take_aim();
+        let result = self.go_to_page_by_number(to, out);
+        self.fit();
+        result
+    }
+
+    /// Open a window for each file of the argument list, or as many windows as `most` says,
+    /// for the options -o, -O, and -p. The first one has its file already.
+    pub(crate) fn open_windows(
+        &mut self,
+        how: Opening,
+        most: Option<usize>,
+        files: &[Vec<u8>],
+    ) -> Result<()> {
+        if let Ok(size) = bu_sys::terminal::window_size(io::stdout().as_fd()) {
+            self.screen = (usize::from(size.ws_row), usize::from(size.ws_col));
+        }
+        self.fit();
+        let count = most.filter(|&most| most > 0).unwrap_or(files.len());
+        let count = match how {
+            Opening::Pages => count.min(MOST_PAGES),
+            _ => count,
+        };
+        let mut result = Ok(());
+        for at in 1..count {
+            let file = files.get(at);
+            let (across, side) = match how {
+                Opening::Rows => (false, Side::After),
+                Opening::Columns => (true, Side::After),
+                Opening::Pages => (false, Side::Page(self.windows.page + 1)),
+            };
+            // A command could take a part of a name for something else.
+            let name = file.map(|name| &name[..]);
+            result =
+                self.run_unseen(|editor| editor.open_window(across, side, name, &mut io::sink()));
+            self.fit();
+            if result == Err(NO_ROOM) {
+                // Measured: as many as there is room for, and not a word about the others.
+                result = Ok(());
+                break;
+            }
+            if result.is_err() {
+                break;
+            }
+            if file.is_some() {
+                self.editor.go_on_from(at);
+            }
+        }
+        match how {
+            Opening::Pages => self.go_to_page(0, Leave::Open, &mut io::sink())?,
+            _ => {
+                let first = self.layout().ids()[0];
+                self.enter(first, Leave::Open, &mut io::sink())?;
+            }
+        }
+        if self.windows.are_many() && self.editor.flag("equalalways") {
+            let current = self.windows.current;
+            self.layout().equalize(current, None, LEAST_WIDTH);
+        }
+        self.fit();
+        self.number_window();
+        self.middle = false;
+        result
+    }
+
+    /// The files of a page's windows, in their order, and which of them has its cursor.
+    fn page_files(&self, at: usize) -> Vec<(usize, bool)> {
+        let here = at == self.windows.page;
+        let (layout, current, windows) = match self.windows.pages.get(at) {
+            Some(page) if !here => (&page.layout, page.current, &page.windows),
+            _ => (
+                &self.windows.layout,
+                self.windows.current,
+                &self.windows.others,
+            ),
+        };
+        let ids = match layout {
+            Some(layout) if windows.len() + usize::from(here) > 1 => layout.ids(),
+            _ => vec![current],
+        };
+        let own = self.editor.number();
+        ids.into_iter()
+            .map(|id| {
+                let file = windows.get(&id).map_or(own, |window| window.file);
+                (file, id == current)
+            })
+            .collect()
+    }
+
+    fn page_name(&self, file: usize) -> Vec<u8> {
+        let name = self.editor.name_of(file).filter(|name| !name.is_empty());
+        name.unwrap_or(b"[No Name]").to_vec()
+    }
+
+    fn list_pages(&self, out: &mut dyn io::Write) -> Result<()> {
+        let mut text = Vec::new();
+        for at in 0..self.page_count() {
+            text.extend(format!("Tab page {}\n", at + 1).bytes());
+            for (file, current) in self.page_files(at) {
+                let current = current && at == self.windows.page;
+                text.push(if current { b'>' } else { b' ' });
+                text.push(b' ');
+                text.push(if self.editor.is_unsaved(file) {
+                    b'+'
+                } else {
+                    b' '
+                });
+                text.push(b' ');
+                text.extend(bu_lines::without_controls(&self.page_name(file)));
+                text.push(b'\n');
+            }
+        }
+        out.write_all(&text).map_err(|_| bu_lines::WRITE)
+    }
+
+    /// The line that names the pages. Measured: a name has an equal part of it, and the end
+    /// of one that is longer shows.
+    pub(super) fn tab_line(&self, cols: usize) -> Vec<u8> {
+        let pages = self.page_count();
+        let part = ((cols - 1 + pages / 2) / pages).max(LEAST_NAME);
+        let (mut line, mut used) = (Vec::new(), 0);
+        for at in 0..pages {
+            if used + 4 >= cols {
+                break;
+            }
+            let start = used;
+            let files = self.page_files(at);
+            let mut text = b" ".to_vec();
+            let modified = files.iter().any(|&(file, _)| self.editor.is_unsaved(file));
+            if files.len() > 1 {
+                text.extend(files.len().to_string().bytes());
+            }
+            if modified {
+                text.push(b'+');
+            }
+            if files.len() > 1 || modified {
+                text.push(b' ');
+            }
+            used += text.len();
+            let file = files.iter().find(|(_, current)| *current);
+            let name = shorten(&self.page_name(file.map_or(0, |&(file, _)| file)));
+            let room = (start + part)
+                .saturating_sub(used + 1)
+                .min(cols.saturating_sub(used + 1));
+            let cells = PLAIN.width(&name);
+            let name = one_row(&name, cells.saturating_sub(room), room);
+            used += PLAIN.width(&name) + 1;
+            text.extend(name);
+            text.push(b' ');
+            // The mark that closes a page has the last column.
+            let text = one_row(&text, 0, (cols - 1).saturating_sub(start));
+            let (on, off): (&[u8], &[u8]) = match at == self.windows.page {
+                true => (b"\x1b[1m", b"\x1b[22m"),
+                false => (b"\x1b[4m", b"\x1b[24m"),
+            };
+            line.extend([on, &text, off].concat());
+        }
+        line.extend(b"\x1b[7m");
+        let end = cols - usize::from(pages > 1);
+        line.resize(line.len() + end.saturating_sub(used), b' ');
+        if pages > 1 {
+            line.push(b'X');
+        }
+        line.extend(b"\x1b[27m");
+        line
+    }
+}
+
+/// A file's name with one character for each of its folders.
+fn shorten(name: &[u8]) -> Vec<u8> {
+    let at = name.iter().rposition(|&b| b == b'/');
+    let at = at.map_or(0, |at| at + 1);
+    let (folders, last) = name.split_at(at);
+    let mut short = Vec::new();
+    for folder in folders.split_inclusive(|&b| b == b'/') {
+        let mut units = folder.unit_indices().map(|(at, _)| at).skip(1);
+        // A dot in front does not count.
+        let mut first = units.next().unwrap_or(folder.len());
+        if folder.starts_with(b".") {
+            first = units.next().unwrap_or(folder.len());
+        }
+        short.extend(&folder[..first]);
+        if first < folder.len() {
+            short.push(b'/');
+        }
+    }
+    short.extend(last);
+    short
+}

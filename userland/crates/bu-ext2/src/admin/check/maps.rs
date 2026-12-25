@@ -157,20 +157,39 @@ impl Blocks {
         }
         map
     }
-    /// The first block that nothing uses, from a group on, but for one that is
-    /// promised to something else.
-    pub fn free(&self, from: usize, blocks: usize, promised: Option<usize>) -> Option<usize> {
+    /// The next blocks that nothing uses, from one on and then from the start, as
+    /// many as follow each other and are wanted.
+    pub fn gap(&self, from: usize, blocks: usize, want: usize) -> Option<Range<usize>> {
         let count = self.groups.len();
-        (0..count).map(|i| (from + i) % count).find_map(|g| {
+        let (start, i) = (
+            (from - self.first) / self.per % count,
+            (from - self.first) % self.per,
+        );
+        (0..=count).find_map(|k| {
+            let g = (start + k) % count;
             let base = self.first + g * self.per;
-            let end = self.per.min(blocks - base);
+            let end = self.per.min(blocks.saturating_sub(base));
             let map = self.map(g, self.per.div_ceil(8));
-            let mut at = seek(&map, 0, end, false);
-            if promised == Some(base + at) {
-                at = seek(&map, at + 1, end, false);
-            }
-            (at < end).then_some(base + at)
+            let at = seek(&map, if k == 0 { i } else { 0 }, end, false);
+            let last = seek(&map, at, end, true).min(at.saturating_add(want));
+            (at < end).then_some(base + at..base + last)
         })
+    }
+    /// Take a block out.
+    pub fn release(&mut self, block: usize) {
+        let at = block - self.first;
+        let i = at % self.per;
+        match &mut self.groups[at / self.per] {
+            Set::Runs(runs) => {
+                let next = runs.partition_point(|r| r.1 as usize <= i);
+                if let Some(&(a, b)) = runs.get(next).filter(|r| r.0 as usize <= i) {
+                    let i = i as u32;
+                    let left = [(a, i), (i + 1, b)].into_iter().filter(|r| r.0 < r.1);
+                    runs.splice(next..=next, left);
+                }
+            }
+            Set::Bits(bits) => bits[i / 8] &= !(1 << (i % 8)),
+        }
     }
 }
 
@@ -209,7 +228,11 @@ impl Inodes {
     fn at(&self, n: usize) -> (usize, usize) {
         ((n - 1) / self.per, (n - 1) % self.per)
     }
+    /// The state of an inode, and nothing for one that there is none of.
     pub fn state(&self, n: usize) -> u8 {
+        if !(1..=self.per * self.groups.len()).contains(&n) {
+            return 0;
+        }
         let (g, i) = self.at(n);
         self.groups[g].state.get(i).copied().unwrap_or(0)
     }
@@ -224,6 +247,9 @@ impl Inodes {
         nodes.state[i] = state;
     }
     fn count(&self, n: usize, found: bool) -> usize {
+        if !(1..=self.per * self.groups.len()).contains(&n) {
+            return 0;
+        }
         let (g, i) = self.at(n);
         let nodes = &self.groups[g];
         let list = if found { &nodes.found } else { &nodes.said };
@@ -233,6 +259,9 @@ impl Inodes {
         }
     }
     fn put(&mut self, n: usize, found: bool, count: usize) {
+        if !(1..=self.per * self.groups.len()).contains(&n) {
+            return;
+        }
         let (g, i) = self.at(n);
         let state = self.state(n);
         self.set(n, state);
@@ -289,8 +318,8 @@ fn claimed_blocks_are_told_from_free_ones() {
     }
     assert_eq!(twice, [24..25]);
     assert!(blocks.has(26) && !blocks.has(27) && blocks.has(1004) && !blocks.has(1005));
-    assert_eq!(blocks.free(0, 2500, None), Some(27));
-    assert_eq!(blocks.free(0, 2500, Some(27)), Some(28));
+    assert_eq!(blocks.gap(30, 2500, 2000), Some(30..995));
+    assert_eq!(blocks.gap(995, 1005, 3), Some(27..30));
     assert_eq!(blocks.len(), 36);
     assert_eq!(blocks.within(5..2000), [5..27, 995..1005]);
     // Single blocks turn the group into a bitmap.
@@ -302,7 +331,10 @@ fn claimed_blocks_are_told_from_free_ones() {
     assert_eq!(blocks.within(26..105), [26..27, 100..103, 104..105]);
     assert_eq!(blocks.len(), 337);
     assert!(blocks.has(101) && blocks.has(698) && !blocks.has(699) && blocks.has(995));
-    assert_eq!(blocks.free(1, 2500, None), Some(1005));
+    blocks.release(101);
+    blocks.release(1000);
+    assert!(!blocks.has(101) && blocks.has(102) && !blocks.has(1000));
+    assert_eq!(blocks.within(990..1010), [995..1000, 1001..1005]);
 }
 #[test]
 fn many_links_are_counted() {

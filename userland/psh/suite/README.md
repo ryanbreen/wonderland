@@ -42,6 +42,8 @@ leave out or avoid.
   command in the child.
 - An unquoted `$*` drops empty parameters whatever `IFS` is.
 - `cd ""` is an error, as POSIX.1-2024 requires.
+- In a directory that was removed or renamed, `pwd` writes the path that it had, as other
+  shells named `sh` do. The reference says that it cannot find the directory.
 - `unset` refuses a name that is not valid.
 - An operand that `export`, `readonly`, or `unset` refuses ends the script,
   as 2.8.1 says.

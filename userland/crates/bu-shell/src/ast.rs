@@ -19,6 +19,11 @@ pub enum Part {
     Tilde(Bytes),
     Param(Box<Param>),
     Command(Rc<List>),
+    /// Commands in backquotes that have an error, and their line.
+    Unparsed {
+        text: Bytes,
+        line: usize,
+    },
     Arith(Vec<Part>),
     Double(Vec<Part>),
     /// `{a,b}` or `{1..5}`, which makes several words of its word.
@@ -42,11 +47,14 @@ pub enum Brace {
         last: i64,
         step: i64,
         width: usize,
+        /// With the braces, as it was written.
+        source: Bytes,
     },
     Letters {
         first: u8,
         last: u8,
         step: i64,
+        source: Bytes,
     },
 }
 
@@ -55,6 +63,8 @@ pub struct Param {
     pub name: Name,
     /// `${!name}`, where the value names another parameter.
     pub indirect: bool,
+    /// `$name` without braces, which text from a brace expansion can lengthen.
+    pub bare: bool,
     pub op: Op,
 }
 
@@ -191,6 +201,8 @@ pub struct Pipeline {
 #[derive(Debug)]
 pub struct Command {
     pub line: usize,
+    /// Where the redirections after a compound command start.
+    pub end: usize,
     pub kind: Kind,
     pub redirects: Vec<Redirect>,
     /// The source of a simple command, for `BASH_COMMAND`.
@@ -336,6 +348,14 @@ pub struct Redirect {
 }
 
 impl Redirect {
+    /// Whether the target is `<(...)` or `>(...)`.
+    pub fn is_process(&self) -> bool {
+        let (Target::Read(word) | Target::Write { word, .. }) = &self.target else {
+            return false;
+        };
+        self.variable.is_none() && matches!(word.0[..], [Part::Process { .. }])
+    }
+
     /// Whether expanding the target cannot fail or change the shell.
     pub fn is_plain(&self) -> bool {
         fn plain(parts: &[Part]) -> bool {
@@ -343,7 +363,9 @@ impl Redirect {
                 Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
                 Part::Double(parts) => plain(parts),
                 Part::Param(_) | Part::Command(_) | Part::Arith(_) => false,
-                Part::Brace(_) | Part::Process { .. } | Part::Raw(_) => false,
+                Part::Brace(_) | Part::Process { .. } | Part::Raw(_) | Part::Unparsed { .. } => {
+                    false
+                }
             })
         }
         if self.variable.is_some() {

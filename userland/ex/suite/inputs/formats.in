@@ -1,0 +1,39 @@
+%l
+set ff?
+set nocp ffs?
+e! dos
+set ff?
+%l
+2s/$/ more/
+w
+r unix
+r ++ff=dos mixed
+%l
+1,2w >>unix
+1,2w part
+w ++ff=unix lines
+set ff=unix
+q
+w
+e mixed
+set ff?
+%l
+e ++ff=dos
+%l
+set ff?
+w
+e old
+set ffs+=mac
+e old
+set ff?
+%l
+s/$/!/
+w
+set ff=other
+set ffs=dos
+e new
+set ff?
+a
+line
+.
+wq

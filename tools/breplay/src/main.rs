@@ -176,6 +176,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("unshar", _) => names.extend([
             "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",
         ]),
+        ("bash", "complete-menu") => names.push("mkdir"),
+        ("bash", "directory-gone") => names.extend(["mkdir", "rmdir"]),
+        ("bash", "editor-specials" | "prompt-reads" | "search-turns") => names.push("stty"),
         ("chroot", "shell") => names.push("psh"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
@@ -375,7 +378,8 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
     if variant.unsupported.is_some() {
         return variant.unsupported;
     }
-    if matches!(program, "adjtimex" | "hwclock") {
+    // A container has no right to the clocks, so a captured case needs none.
+    if matches!(program, "adjtimex" | "hwclock") && case.source == "manual" {
         return Some(Reason::Clock);
     }
     if case.env.contains_key("BTEST_KEYBOARD") {

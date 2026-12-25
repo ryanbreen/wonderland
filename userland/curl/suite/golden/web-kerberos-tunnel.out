@@ -1,0 +1,5 @@
+connection 1, tunnel by CONNECT negotiate.test:80 HTTP/1.1, Host: negotiate.test:80, proxy-authorization: Negotiate alice@EXAMPLE.TEST for HTTP/proxy.example.test@EXAMPLE.TEST, Proxy-Connection: Keep-Alive, request 1
+GET /x HTTP/1.1
+Host: negotiate.test
+Accept: */*
+

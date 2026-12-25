@@ -21,7 +21,7 @@ pub fn seek(_: BorrowedFd<'_>, _: i32) -> Result<()> {
     unsupported()
 }
 
-pub fn adjtimex(_: &mut [i64; 26]) -> Result<()> {
+pub fn adjtimex(_: &mut [i64; 26]) -> Result<i32> {
     unsupported()
 }
 
@@ -94,6 +94,14 @@ pub fn rtc(_: BorrowedFd<'_>, _: u64, _: &mut [i32; 9]) -> Result<()> {
 }
 
 pub fn rtc_alarm(_: BorrowedFd<'_>, _: u64, _: &mut [i32; 10]) -> Result<()> {
+    unsupported()
+}
+
+pub fn rtc_request(_: BorrowedFd<'_>, _: u64, _: &mut [u64; 3]) -> Result<()> {
+    unsupported()
+}
+
+pub fn set_zone(_: i32) -> Result<()> {
     unsupported()
 }
 

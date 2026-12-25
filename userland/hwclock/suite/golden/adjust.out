@@ -1,4 +1,1 @@
-hwclock: RTC uses UTC
-hwclock: test mode, no changes will be made
-hwclock: no adjustment needed
-hwclock: would leave RTC unchanged
+Needed adjustment is less than one second, so not setting clock.

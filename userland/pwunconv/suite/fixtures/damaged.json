@@ -1,0 +1,44 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "db",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/etc",
+      "mode": "0755"
+    },
+    {
+      "path": "db/etc/passwd",
+      "kind": "file",
+      "mode": "0644",
+      "text": "junk\nb:pw:5:0:::\n:y:7:0:::\nx y:z:8:0:::\nn::9:0:::\nk:x:3:0:::\n+\n"
+    },
+    {
+      "path": "db/etc/shadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "k:*:1:2:3:4:5:6:\nb:!:1:2:3:4:5:6:\ngone:!:1::::::\nq:!\n+\n"
+    },
+    {
+      "path": "db/etc/group",
+      "kind": "file",
+      "mode": "0644",
+      "text": "root:x:0:\n"
+    },
+    {
+      "path": "db/etc/gshadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "root:*::\n"
+    },
+    {
+      "path": "db/etc/login.defs",
+      "kind": "file",
+      "mode": "0644",
+      "text": "PASS_MAX_DAYS 90\n"
+    }
+  ]
+}
