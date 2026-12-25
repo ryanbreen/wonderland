@@ -117,7 +117,7 @@ pub struct Options {
     pub(super) no_unquote: bool,
     pub(super) has_list: bool,
     /// The lists of names read so far, and which of them, or the command line, named each.
-    lists: Vec<(Identity, Vec<u8>)>,
+    pub(crate) lists: Vec<(Identity, Vec<u8>)>,
     pub(super) list_error: Option<io::Error>,
     pub(super) unusable: Option<(Vec<u8>, Rc<PathBuf>, io::Error)>,
     pub(super) operand_bytes: usize,

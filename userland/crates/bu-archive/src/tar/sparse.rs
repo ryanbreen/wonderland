@@ -41,8 +41,9 @@ fn seek(file: &File, size: u64) -> Result<Vec<(u64, u64)>> {
 
 pub(crate) fn scan(file: &mut File, e: &mut Entry, raw: bool) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
-    // A file with all its blocks has no holes, whatever zeros it holds.
-    if file.metadata()?.blocks() >= e.size.div_ceil(512) {
+    // A file with all its blocks has no holes, whatever zeros it holds. macOS fills small
+    // holes, so there the zeros count.
+    if !cfg!(target_os = "macos") && file.metadata()?.blocks() >= e.size.div_ceil(512) {
         return Ok(());
     }
     if !raw {
