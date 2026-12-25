@@ -1,0 +1,9 @@
+# An empty key is an error of its own word or command, and a message about a number stops at its end.
+declare -A m; k=
+m=([$k]=1 [a]=2); echo $? ${!m[@]}
+m[$k]=1; echo $?
+unset 'm[$k]'; echo $?
+b() { bash -c "$1" 2>&1; echo "= $?"; }
+b 'echo $((08 + 1))'; b 'echo $((1 + 2#3 * 4))'; b 'x=1a; echo $((x + 1))'; b 'echo $((3x + 1))'
+b 'declare -A m; m=([]=1)'
+printf '%d\n' 1 x 3; echo $?

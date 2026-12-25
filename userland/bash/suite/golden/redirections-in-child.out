@@ -1,0 +1,28 @@
+1
+0
+0
+0
+0
+1
+unset
+out
+bash: line 1: nope: missing
+went on 127
+= 0
+bash: line 1: nope: missing
+went on 127
+= 0
+bash: line 1: nope: missing
+= 127
+bash: line 1: nope: unbound variable
+went on 127
+= 0
+bash: line 1: 1/0: division by 0 (error token is "0")
+went on 1
+= 0
+x
+same
+other
+y
+z
+waited

@@ -107,14 +107,20 @@ fn read_file(
 ) {
     let name = names.last().copied().unwrap_or_default();
     let mut conditions = Conditions::default();
+    // As in the original, a message after a file that this one includes names
+    // no place.
+    let mut included = false;
     for (i, line) in text.split(|&b| b == b'\n').enumerate() {
         let line = trimmed(line);
         if line.is_empty() || line.starts_with(b"#") {
             continue;
         }
         let mut say = |message: &[u8]| {
-            let place = format!(": line {}: ", i + 1);
-            out.extend([b"readline: ", name, place.as_bytes(), message, b"\n"].concat());
+            let mut place = [name, format!(": line {}: ", i + 1).as_bytes()].concat();
+            if included {
+                place.clear();
+            }
+            out.extend([b"readline: ", &place[..], message, b"\n"].concat());
         };
         if let Some(rest) = line.strip_prefix(b"$") {
             let (word, rest) = cut(rest);
@@ -137,6 +143,7 @@ fn read_file(
                     if let Some(text) = (around.read)(rest) {
                         let names = [names, &[rest]].concat();
                         read_file(editor, history, &names, &text, around, out);
+                        included = true;
                     }
                 }
                 b"include" => {}

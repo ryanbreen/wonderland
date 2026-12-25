@@ -1,0 +1,16 @@
+0 a
+1
+bash: line 1: 08: value too great for base (error token is "08")
+= 1
+bash: line 1: 1 + 2#3: value too great for base (error token is "2#3")
+= 1
+bash: line 1: 1a: value too great for base (error token is "1a")
+= 1
+bash: line 1: 3x: value too great for base (error token is "3x")
+= 1
+bash: line 1: []=1: bad array subscript
+= 0
+1
+0
+3
+1

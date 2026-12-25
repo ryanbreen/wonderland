@@ -1,0 +1,8 @@
+# How messages name a parameter, and the words of an indirect one that is not set.
+b() { bash -c "$1" sh 2>&1; echo "= $?"; }
+b 'set -u; echo $3'; b 'set -u; echo ${3}'; b 'set -u; echo ${3%x}'; b 'set -u; echo ${12}'; b 'set -u; echo $!'
+b 'echo ${!nope:-x}; echo no'; b 'echo ${!nope+x}; echo no'; b 'echo "[${!1}]"'
+b 'e=; echo ${!e-x}'; b 'z=unset; echo ${!z:-d}'
+f() { echo ${!FUNCN*}; }; f; echo "[${!FUNCN*}]" ${!BASH_VERS*} ${!LINEN*} ${!SECON*}
+a=(1 'b c'); s='x y'; printf '<%s>' "${a[@]@A}"; echo; printf '<%s>' "${s@A}"; echo; set -- 1 '2 3'; printf '<%s>' "${@@A}"; echo
+b 'echo "${x"'; b 'echo ${x"a"'; b 'echo "${x:-a"'

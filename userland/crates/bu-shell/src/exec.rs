@@ -1398,7 +1398,7 @@ impl Shell {
 
     fn assign_all(&mut self, assignments: &[Assignment]) -> Flow {
         for assignment in assignments {
-            self.assign_one(assignment)?;
+            self.assign_one(assignment, false)?;
         }
         Ok(())
     }
@@ -1415,7 +1415,7 @@ impl Shell {
                 continue;
             }
             let status = self.status;
-            let result = self.assign_one(assignment);
+            let result = self.assign_one(assignment, true);
             let ends = matches!(result, Ok(()) | Err(Unwind::Exit));
             let variable = self.variables.get(&assignment.name);
             if ends || !self.bash || !variable.is_some_and(|v| v.readonly) {
@@ -1433,7 +1433,9 @@ impl Shell {
         Ok(())
     }
 
-    fn assign_one(&mut self, assignment: &Assignment) -> Flow {
+    /// One before a command is traced once it is made, so that a
+    /// `BASH_XTRACEFD` there counts for itself.
+    fn assign_one(&mut self, assignment: &Assignment, for_command: bool) -> Flow {
         let trace = self.option(Opt::XTrace);
         let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
         match (&assignment.value, &assignment.subscript) {
@@ -1452,10 +1454,17 @@ impl Shell {
             }
             (Assigned::Word(value), None) if !assignment.append => {
                 let value = self.expand_text(value)?;
-                if trace {
-                    self.trace(&[&assignment.name[..], b"=", &self.assigned(&value)].concat())?;
+                let text = trace
+                    .then(|| [&assignment.name[..], b"=", &self.assigned(&value)].concat())
+                    .unwrap_or_default();
+                if trace && !for_command {
+                    self.trace(&text)?;
                 }
-                self.assign(&assignment.name, value)
+                self.assign(&assignment.name, value)?;
+                if trace && for_command {
+                    self.trace(&text)?;
+                }
+                Ok(())
             }
             (Assigned::Word(value), subscript) => {
                 let key = match subscript {

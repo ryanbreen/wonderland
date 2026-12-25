@@ -1,0 +1,14 @@
+# What a program's redirection expands happens in the child, so the shell keeps its variables, its status, and $!.
+b() { bash -c "$1" 2>&1; echo "= $?"; }
+read -s x < /dev/null; echo $?; i=0; cat < /dev/null > out$((i++)); echo $i; (cat) <<< $((i++)); echo $i; { cat; } <<< $((i++)); echo $i
+cat < /dev/null > ${f:=out}; echo "${f-unset}"; : > ${f:=out}; echo "${f-unset}"
+b 'cat > ${nope:?missing}; echo went on $?'
+b '(:) > ${nope:?missing}; echo went on $?'
+b ': > ${nope:?missing}; echo went on $?'
+b 'set -u; cat > $nope; echo went on $?'
+b 'cat > $((1/0)); echo went on $?'
+sleep .01 & p=$!; same() { [[ $! == $p ]] && echo same || echo other; }
+cat <<< x > >(cat); same; wait
+echo y > >(cat); same; wait
+# wait has the substitutions too.
+echo z > >(sleep .2; cat); wait; echo waited

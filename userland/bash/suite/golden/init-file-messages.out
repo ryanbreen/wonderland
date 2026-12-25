@@ -1,0 +1,6 @@
+0
+"\C-xq": "one"
+"\C-xr": "two"
+abort can be invoked via "\C-g", "\C-x\C-g", "\e\C-g".
+readline: rc: line 2: Bogus-x: unknown key modifier
+readline: rc: line 3: nosuch: unknown parser directive
