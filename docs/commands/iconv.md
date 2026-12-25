@@ -1,0 +1,138 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/iconv.1. Do not edit it by hand. -->
+
+# iconv
+
+Convert text between character encodings.
+
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [65 test cases](../../userland/iconv/suite).
+
+> [!NOTE]
+> **What's missing:** Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. [Differences](#differences) and [Limits](#limits) have more.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Encodings](#encodings) · [East Asian encodings](#east-asian-encodings) · [Differences](#differences) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
+
+## Examples
+
+```sh
+iconv -f WINDOWS-1252 -t UTF-8 -o notes.utf8 notes.txt
+```
+
+## Usage
+
+```
+iconv [-cs] [-f FROM] [-t TO] [-o OUTPUT] [FILE ...]
+iconv -l
+```
+
+Read each FILE in turn, decode its bytes, and write the characters in the requested encoding. A dash or an empty list of files selects standard input. By default the result goes to standard output.
+
+An omitted encoding comes from `LC_CTYPE`. `LC_ALL` overrides that setting, and LANG supplies its default. The C locale uses ASCII.
+
+## Options
+
+- **`-f FROM`**, **`--from-code=FROM`**\
+  Decode the input in FROM. For UTF-16, UTF-32, and UNICODE, a byte order mark at the start of a FILE sets the order. A FILE without one has the order of the FILE before it, and the first FILE is little endian then. An explicit LE or BE suffix makes any mark part of the input text.
+
+- **`-t TO`**, **`--to-code=TO`**\
+  Encode the result in TO. UTF-16, UTF-32, and UNICODE output begins with a byte order mark unless an LE or BE suffix specifies the order. Append //TRANSLIT to approximate common Latin letters and punctuation, using a question mark when no approximation is available. Append //IGNORE to drop characters that cannot be represented and report the loss at the end.
+
+- **`-c`**\
+  Continue past illegal input and unrepresentable characters without a diagnostic. The exit status still indicates lost data.
+
+- **`-o OUTPUT`**, **`--output=OUTPUT`**\
+  Write to OUTPUT, which stays as it was when a FILE cannot be opened. OUTPUT can be one of the input files: it changes after all of them were read, and it stays as it was when the conversion fails. With `-c`, an incomplete character at the end does not prevent the change. The result goes to a temporary file in TMPDIR, or `/tmp`, first. When OUTPUT cannot hold it, as on a full disk, that file is kept, and a message names it. A signal such as that of `Ctrl-C` waits until the whole result is in OUTPUT. The original loses the text in both cases. The temporary file is also used when OUTPUT holds something, and there are more than 64 files, more files than can be open at once (ulimit `-n`), or a pipe after the first one.
+
+- **`-l`**, **`--list`**\
+  List every name of every encoding, in the order of their bytes. Several names can mean one encoding. The tables are built in, and conversion uses no external modules.
+
+- **`-s`**, **`--silent`**\
+  Accepted for compatibility.
+
+- **`--verbose`**\
+  Identify inputs on standard error.
+
+- **`-?`**, **`--help`**, **`--usage`**, **`-V`**, **`--version`**\
+  Show the option summary, synopsis, or release.
+
+## Encodings
+
+In the sets of this section and the next, each character is that of the GNU C library, in both directions.
+
+- **ISO-8859-1 to ISO-8859-16, and CP1250 to CP1258**\
+  The sets of ISO 8859, and the code pages of Windows. In CP1255 and CP1258, a letter and the mark after it become one character where Unicode has it, and the output takes such a character apart.
+
+- **IBM437, IBM850, IBM852, IBM855, and others**\
+  The code pages of DOS and OS/2. IBM858 is IBM850 with the euro sign.
+
+- **IBM037, IBM500, IBM1047, IBM1140, and others**\
+  EBCDIC, in the code pages of many countries. A newline is byte 25. The files of a mainframe often end a line with byte 15 instead, which is U+0085.
+
+- **MACINTOSH, MAC-CENTRALEUROPE, MAC-CYRILLIC, and MAC-IS**\
+  The sets of the Macintosh before Mac OS X.
+
+- **KOI8-R, KOI8-U, KOI8-RU, KOI8-T, PT154, and RK1048**\
+  Russian, Ukrainian, Belarusian, Tajik, and Kazakh.
+
+- **TIS-620, VISCII, and TCVN**\
+  Thai and Vietnamese. TCVN puts letters and marks together as CP1258 does.
+
+- **ISO646-DE, ISO646-FR, ISO646-JP, and others**\
+  The national variants of ASCII, which have letters in place of some signs.
+
+- **UTF-7 and UTF-7-IMAP**\
+  Unicode in the characters of ASCII, for mail, and for the names of mailboxes.
+
+- **UCS-2, UCS-2BE, and UNICODE**\
+  Two bytes for each character up to U+FFFF. UCS-2 is little endian and has no mark.
+
+## East Asian encodings
+
+- **`Shift_JIS`, CP932, EUC-JP, EUC-JP-MS, and ISO-2022-JP**\
+  Japanese. In `Shift_JIS` the bytes of a backslash and a tilde are a yen sign and an overline. CP932, also called Windows-31J, keeps the two, and adds characters of NEC and IBM. EUC-JP has JIS X 0212 too, and EUC-JP-MS has both the additions and the private characters of CP932.
+
+- **GB2312, GBK, and GB18030**\
+  Simplified Chinese. GB2312 is also called EUC-CN, and GBK is also called CP936. GB18030 has every character of Unicode.
+
+- **Big5, Big5-HKSCS, and EUC-TW**\
+  Traditional Chinese. CP950 is a name of Big5. Big5-HKSCS has the characters of Hong Kong, and four of its codes stand for two characters each.
+
+- **EUC-KR, CP949, JOHAB, and ISO-2022-KR**\
+  Korean. CP949, also called UHC, adds the other syllables of modern Hangul. JOHAB builds each syllable from the numbers of its letters.
+
+UTF-7, ISO-2022-JP, ISO-2022-KR, and Big5-HKSCS depend on what came before. The state goes on from one FILE to the next, and the output returns to ASCII at its end.
+
+## Differences
+
+In these places this differs from the iconv of the GNU C library:
+
+- With `-c`, bytes that are no character in CP932 or UCS-2BE count as lost data, as they do in the other encodings. There the exit status is zero.
+- A number above U+10FFFF in UCS-4 is no character. There it passes to UCS-4 and to some other sets.
+- In EUC-JP-MS, byte 8E before one of E0 to FF is no character. There the two are U+FFFD.
+- Half of a character above U+FFFF in UTF-7 is refused at the byte that shows it. There the position differs.
+- Input in UTF-7 that ends inside a character is reported, and the exit status is 1. There the character is dropped with status zero.
+- With //TRANSLIT, a question mark in a national variant of ASCII does not change the exit status, as in the other encodings. There it is 1.
+- With //TRANSLIT, the output in ISO-2022-KR has its header once. There the header can come again before a replacement.
+- With //TRANSLIT, a replacement in ISO-2022-JP has its escape sequence. There it can be missing, which makes other characters of the text after it.
+- With //TRANSLIT, the tag characters of Unicode are left out in ISO-2022-JP, as in the other encodings. There each is a question mark.
+- When the second character of a pair in Big5-HKSCS cannot be written, the position in the message is that of the pair. There it is the one after it.
+- In UTF-16 and UTF-32 the mark of each FILE sets its order. There only that of the first FILE does, and a FILE in the other order becomes other characters.
+
+## Limits
+
+Only the encodings that `-l` lists are here. Any other name is refused as not supported. Of those that the GNU C library converts, these are missing:
+
+- EUC-JISX0213, `Shift_JISX0213`, ISO-2022-CN, ISO-2022-CN-EXT, ISO-2022-JP-2, and ISO-2022-JP-3;
+- the EBCDIC code pages with characters of two bytes, such as IBM930, IBM933, IBM935, and IBM1390, and IBM932 and IBM943;
+- code pages 420, 770 to 774, 856, 868, 901, 902, 918, 922, 1008, 1046, 1097, 1132, 1133, 1137, 1161, 1166, 4517, 9066, 9448, and 16804;
+- `ISO_6937`, T.61, `ANSI_X3.110`, ISO-IR-90, ISO-IR-197, ISO-IR-209, and ISO-8859-9E;
+- ARMSCII-8, GEORGIAN-ACADEMY, GEORGIAN-PS, ISIRI-3342, MIK, CWI, ECMA-CYRILLIC, TSCII, BRF, HP-GREEK8, HP-TURKISH8, MAC-SAMI, WIN-SAMI-2, and EBCDIC-IS-FRISS.
+
+## Exit status
+
+Zero indicates success. Failure includes an incomplete character at end of input and a conversion that discarded data.
+
+## Related
+
+[locale(1)](locale.md), [localedef(1)](localedef.md)
+
+[Manual page](../../userland/man/pages/man1/iconv.1) · [All commands](README.md)

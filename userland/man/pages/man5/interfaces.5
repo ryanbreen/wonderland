@@ -73,14 +73,14 @@ and the commands of another one above it, and the family and the method can be
 left out.
 .SS Patterns for interfaces
 In auto, allow-, and rename lines, and among the arguments of ifup, a word
-.RI [ VARIABLE ]\fB/\fI VALUE [\fB/\fI NUMBER ][\fB=\fI LOGICAL ]
+.B [VARIABLE]/VALUE[/NUMBER][=LOGICAL]
 stands for the present devices that match it.
 .I VALUE
 is a pattern of the shell for the name of the device; or for its hardware
 address, when
 .I VARIABLE
 is mac; or for the text of the file
-.IR /sys/class/net/ DEVICE / VARIABLE .
+.BR /sys/class/net/DEVICE/VARIABLE .
 It can have the groups ?(\fIA\fR|\fIB\fR), *(\fIA\fR|\fIB\fR), +(\fIA\fR|\fIB\fR), @(\fIA\fR|\fIB\fR), and !(\fIA\fR|\fIB\fR), so
 /!(lo|wl*) stands for all devices but these.
 .I NUMBER

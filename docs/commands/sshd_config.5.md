@@ -1,0 +1,264 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man5/sshd_config.5. Do not edit it by hand. -->
+
+# sshd\_config
+
+Settings of the SSH server.
+
+## Description
+
+sshd reads `/etc/ssh/sshd_config`, or the file that `-f` names, after the lines that `-o` gives. Each line has a keyword and its arguments. The case of a keyword does not matter, and one = may stand between the two. Blank lines and lines that start with # are left out, and so is the rest of a line after a word that starts with #. Quotes keep the spaces of an argument together, and a backslash keeps a quote, a space, or a backslash.
+
+When a keyword is there more than once, its first line counts. Every line of Port, ListenAddress, HostKey, HostCertificate, AcceptEnv, AllowUsers, DenyUsers, AllowGroups, and DenyGroups counts, the first Subsystem line of each name, the first value of each name of PerSourcePenalties, and the last line of MaxStartups. The lines of a Match block count in place of those outside. A keyword that may not be in a block for some connections is a setting of the whole server, and its lines after Match all count like the lines before.
+
+sshd knows every keyword that OpenSSH 10.0 has, and reads their values as it does. This page says what each one does here:
+
+- the settings that sshd carries out
+- the lines that ask for a comfort that sshd lacks. It warns that the option is unsupported and why, leaves the line out, and goes on.
+- the lines that restrict or protect something in a way that sshd cannot. It says which line it is and why, and does not start.
+
+A line that never counts, because of an earlier line, `-o`, or a line after Match all, gets no warning and does not stop the start. Its value must still be valid.
+
+sshd `-T` prints what the server does, and so shows the effect of a file. Of a list of algorithms, it prints those that sshd has.
+
+### Patterns
+
+A list has entries with commas between them. In an entry, \* stands for any text and ? for one character. An entry that starts with ! turns around: a list does not hold for what such an entry matches, whatever else is in it. An address can also match a network, such as 10.0.0.0/8. The bits of the address after the prefix must be 0. An address in full can have any of its forms: 2001:0DB8:0:0::1 is 2001:db8::1. With \* or ?, an entry has to match the shortest one, in which sshd writes addresses.
+
+A client is known by its address. sshd does not look up its name, so a pattern with a host name never matches a client. With UseDNS yes, for which OpenSSH does look it up, such a pattern stops the start.
+
+### Tokens
+
+In AuthorizedKeysFile, AuthorizedPrincipalsFile, and ChrootDirectory, %h is the home directory, %u the name, and %U the user ID of the account, and %% is a percent sign. A path with another token names nothing.
+
+AuthorizedKeysCommand and AuthorizedPrincipalsCommand, and the users that run them, have these too, and %C for the address and port of the server and then those of the client, %D for nothing, because there are no routing domains, %f for the fingerprint of the key, %k for the key or certificate in base64, and %t for its type. AuthorizedPrincipalsCommand also has %F, %K, and %T for the same three of the authority, %i for the name of the certificate, and %s for its serial number. A command with another token does not run.
+
+## Settings that sshd carries out
+
+Those with an asterisk may be in a Match block.
+
+- **`AcceptEnv PATTERN ... *`**\
+  The variables that a client may set for its sessions, with \* and ? in their names (default none). Those that sshd sets itself, such as HOME and PATH, stay as they are. The server's own SFTP server gets none of them. Allow no name that changes how programs start, such as `LD_PRELOAD`, where ForceCommand or the options of a key limit what a user can run.
+
+- **`AddressFamily any|inet|inet6`**\
+  Use all addresses, IPv4 ones only, or IPv6 ones only (default any), to listen, and for forwardings.
+
+- **`AllowAgentForwarding yes|no *`**\
+  Whether programs may use the client's agent (default yes).
+
+- **`AllowTcpForwarding yes|no|local|remote *`**\
+  Whether sshd forwards ports: local allows the connections that it makes for the client, and remote those that it accepts (default yes).
+
+- **`AllowStreamLocalForwarding yes|no|local|remote *`**\
+  The same for Unix sockets. As in OpenSSH, AllowTcpForwarding must allow the direction too, and a list of PermitOpen leaves Unix sockets out.
+
+- **`AllowUsers`**, **`DenyUsers USER[@ADDRESS] ... *`**\
+  Let only these users in, or keep these out. USER and ADDRESS are lists.
+
+- **`AllowGroups`**, **`DenyGroups GROUP ... *`**\
+  The same for the groups of a user. sshd looks at DenyUsers, AllowUsers, DenyGroups, and AllowGroups, in this order.
+
+- **`AuthenticationMethods publickey *`**\
+  A login takes one public key. The value any says the same, and so does a line with publickey as one of its lists.
+
+- **`AuthorizedKeysCommand COMMAND *`**, **`AuthorizedKeysCommandUser USER *`**\
+  A program that prints lines like those of an `authorized_keys` file, and the user who runs it (defaults none). sshd runs it for each key that a client offers and that neither the files of AuthorizedKeysFile nor TrustedUserCAKeys let in, and passes the name of the user when COMMAND has no arguments. The path of the program must be absolute, belong to root, and be writable by no one else. It runs without a shell, in /, with USER, LOGNAME, HOME, and PATH as its whole environment, and with its standard error in the log. When it ends with a status that is not 0, what it printed does not count. It ends with the time to log in. The command without a line for its user stops the start. In a Match block it does not, as in OpenSSH: then the command does not run, and the log of each login that needs it says so.
+
+- **`AuthorizedKeysFile FILE ... *`**\
+  Where the keys of an account are (default `.ssh/authorized_keys` and `.ssh/authorized_keys2`). A path that is not absolute starts at the home directory, and wildcards name several files. none names no file. Each part of the path must belong to root or the account, be writable by no one else, and be no symbolic link. [sshd(8)](sshd.md) describes the lines of a file.
+
+- **`AuthorizedPrincipalsCommand COMMAND *`**, **`AuthorizedPrincipalsCommandUser USER *`**\
+  A program that prints lines like those of AuthorizedPrincipalsFile, and the user who runs it (defaults none). It runs as AuthorizedKeysCommand does, after the file, but gets no name of a user by itself.
+
+- **`AuthorizedPrincipalsFile FILE *`**\
+  The names that a certificate of TrustedUserCAKeys may have to log in to the account, one on each line (default none). Options of `authorized_keys` can stand in front of a name. As in OpenSSH, the first # of a line begins a comment, even in quotes. The first line whose name the certificate has counts, and the file must be as safe as one of AuthorizedKeysFile. A certificate without names never fits. Without this file and the command, the certificate has to name the user.
+
+- **`Banner FILE *`**\
+  Show this text before the login (default none).
+
+- **`CASignatureAlgorithms LIST *`**\
+  The signatures of the authorities that sshd takes, written like PubkeyAcceptedAlgorithms: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256.
+
+- **`ChannelTimeout TYPE=TIME ... *`**\
+  Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, and agent-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long.
+
+- **`ChrootDirectory DIRECTORY *`**\
+  Make DIRECTORY the root directory of the sessions (default none). Each part of the path must belong to root and be writable by no one else, or the session does not start. A shell or command must be there with what it needs. SFTP needs nothing there. The paths of forwarded Unix sockets, and the socket of the client's agent, are in DIRECTORY too. The server must run as root.
+
+- **`ClientAliveInterval TIME *`**, **`ClientAliveCountMax N *`**\
+  Ask a client that has been silent for this long for an answer, and end the connection after N questions without one (defaults 0, for no questions, and 3). With a count of 0 the connection does not end. While keys are renewed there are no questions, and a client from which nothing comes for the same time in all is cut off.
+
+- **`Compression yes|no`**\
+  Whether a client may compress the connection (default yes).
+
+- **`DisableForwarding yes|no *`**\
+  With yes, sshd forwards nothing, whatever the other lines say.
+
+- **`ForceCommand COMMAND *`**\
+  Run COMMAND in place of what the client asks for (default none). Its shell gets the client's command in `SSH_ORIGINAL_COMMAND`. internal-sftp allows SFTP and nothing else.
+
+- **`GatewayPorts yes|no|clientspecified *`**\
+  Where a forwarded port listens: on the loopback addresses (no, the default), on all addresses (yes), or on the address that the client names.
+
+- **`HostCertificate FILE`**\
+  A certificate of a host key, for clients that know its authority (default none). There can be one for each key. A file that is missing, is not a certificate, or belongs to none of the host keys is named in the log and left out. sshd shows a certificate whatever its names, times, and type are, and leaves the judgment to the client.
+
+- **`HostKey FILE`**\
+  A host key file, as for `-h` of sshd. With no HostKey line and no `-h`, sshd uses `ssh_host_rsa_key`, `ssh_host_ecdsa_key`, and `ssh_host_ed25519_key` in `/etc/ssh`, those that are there. On Breenix it generates the Ed25519 key from the kernel's random pool on the first start that finds none.
+
+- **`Include FILE ...`**\
+  Read these files here. A path that is not absolute starts at `/etc/ssh`, and wildcards name several files, in the order of their names. A file that is not there is left out. A Match line in FILE ends with it, and in a Match block it adds to the conditions of the block.
+
+- **`ListenAddress ADDRESS[:PORT]`**\
+  An address to listen on, or a name for one or several (default every address). An IPv6 address with a port has brackets, as in \[::1]:22. Without a port of its own, sshd listens there on every port that `-p` or Port gives.
+
+- **`LoginGraceTime TIME`**\
+  How long a connection may take to log in (default 2m): seconds, or numbers with s, m, h, d, and w after them, as in 1h30m. 0 sets no limit.
+
+- **`Match CONDITION LIST ...`**\
+  The lines up to the next Match line count for connections that meet all conditions, in place of the lines outside. When several blocks do, the first one that has a keyword counts for it. The conditions are User, Group, Host, Address, LocalAddress, LocalPort, and Invalid-User, which has no list. Match all is for every connection.
+
+- **`MaxAuthTries N *`**\
+  End a connection once N keys have been refused (default 6).
+
+- **`MaxSessions N *`**\
+  How many shells, commands, and subsystems a connection may have at a time (default 10). With 0 there are only forwardings.
+
+- **`MaxStartups START[:RATE:FULL]`**\
+  How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.
+
+- **`PerSourceMaxStartups N`**, **`PerSourceNetBlockSize BITS`**\
+  How many of them may come from one network of so many address bits (defaults none and 32, for one address).
+
+- **`PerSourcePenalties NAME:VALUE ... | yes | no`**\
+  Refuse new connections of an address for a while after others of it went wrong. This is on without a line, as in OpenSSH, and no turns it off. The names with a time are crash (default 90 seconds), when the process of a connection ended by a signal; authfail (5), for a connection with failed logins only; noauth (1), for one that did not try to log in; grace-exceeded (10), for one that LoginGraceTime ended; and refuseconnection (10), for one that RefuseConnection ended. The times of several add up, to no more than max (600). An address is refused once there is more than min (15), and then until all of the time is over. A refused client sees the connection close, and the log names the reason. max-sources4 and max-sources6 (65536) are how many addresses can have penalties at a time. With more, overflow:permissive forgets the penalty that is over first, and overflow:deny-all refuses everyone who is not exempt. overflow6 is the same for IPv6, and follows overflow. PerSourceNetBlockSize makes one address of a network. A user who mistypes nothing but shares an address with one who does waits too: name the networks that are to be spared in PerSourcePenaltyExemptList.
+
+- **`PerSourcePenaltyExemptList LIST`**\
+  The addresses and networks that get no penalties (default none).
+
+- **`PermitListen [HOST:]PORT ... *`**\
+  The ports on which sshd may listen for the client (default any). HOST is a pattern for the address as the client names it, \* stands for every port, and none allows none. A list leaves Unix sockets out, which OpenSSH goes on to allow.
+
+- **`PermitOpen HOST:PORT ... *`**\
+  The places that a forwarding may lead to (default any), as the client names them. HOST or PORT can be \*, and none allows none.
+
+- **`PermitTTY yes|no *`**\
+  With no, a session gets no terminal.
+
+- **`Port N`**\
+  A port to listen on (default 22).
+
+- **`PrintLastLog`**, **`PrintMotd yes|no`**\
+  Whether a login shell first shows the last login and `/etc/motd` (default yes). An account with a file `~/.hushlogin` sees neither.
+
+- **`PubkeyAcceptedAlgorithms LIST *`**\
+  The signatures that a client may log in with. + in front of LIST adds to OpenSSH's defaults, `-` takes away from them, and ^ puts LIST first. sshd takes ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-256, and rsa-sha2-512, and for certificates each of them with `-cert-v01@openssh.com` after it. `-T` prints none when no key can log in.
+
+- **`PubkeyAuthentication yes|no *`**\
+  With no, no login can succeed.
+
+- **`RefuseConnection yes|no *`**\
+  End the connection once it is known who logs in.
+
+- **`RekeyLimit BYTES [TIME] *`**\
+  Agree on new keys after so many bytes, with K, M, or G behind the number, or after this time (defaults 1G and none). They are also due after 2147483648 packets.
+
+- **`RequiredRSASize BITS *`**\
+  Refuse smaller RSA keys, of users, of the host, and of authorities, which OpenSSH takes at any size (default 1024).
+
+- **`RevokedKeys FILE *`**\
+  Refuse the keys in FILE, and the certificates that authorities among them signed (default none). FILE has one key on each line, where a certificate stands for its key, or is a key revocation list as ssh-keygen `-k` makes it, which can also name certificates by serial number and by name, and keys by their hashes. When FILE cannot be read, a line is not a key, or a list is damaged, every key is refused.
+
+- **`SetEnv NAME=VALUE ... *`**\
+  Variables for the sessions. They take the place of others with the same name, but for `SSH_CLIENT`, `SSH_CONNECTION`, `SSH_TTY`, and `SSH_ORIGINAL_COMMAND`.
+
+- **`StreamLocalBindMask MODE *`**\
+  The bits that the file of a forwarded Unix socket does not have (default 0177).
+
+- **`StreamLocalBindUnlink yes|no *`**\
+  Whether a Unix socket takes the place of an old one (default no).
+
+- **`Subsystem NAME COMMAND *`**\
+  A program for a subsystem, which the account's shell runs. When COMMAND is internal-sftp or a program whose name is sftp-server, the server's own SFTP server runs in its place. Quotes keep a path with spaces together, and then the arguments stand after the quoted path. What the program writes to its standard error goes nowhere. Subsystem lines in a Match block take the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH does not.
+
+- **`TCPKeepAlive yes|no`**\
+  Let the system find out that a client is gone (default yes).
+
+- **`TrustedUserCAKeys FILE *`**\
+  The authorities whose certificates log users in, one public key on each line (default none). As in OpenSSH, sshd stops at the first line that is no key. The certificate must be one for users, name the user or a principal of AuthorizedPrincipalsFile or AuthorizedPrincipalsCommand, be within its times, and have a good signature. Its limits force-command and source-address count. One with a limit that sshd does not know, or that is there twice, is refused, and an extension that it does not know changes nothing. It gives a terminal, forwarding, and the agent only when it has permit-pty, permit-port-forwarding, and permit-agent-forwarding. An authority of one account can instead stand in its `authorized_keys`, as [sshd(8)](sshd.md) says.
+
+- **`UnusedConnectionTimeout TIME *`**\
+  End a connection that has had no session for this long (default none).
+
+- **`Ciphers`**, **`MACs`**, **`KexAlgorithms`**, **`HostKeyAlgorithms LIST`**\
+  What a client can choose from, written like PubkeyAcceptedAlgorithms. sshd uses those of a list that it has: the ciphers `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes256-gcm@openssh.com`, aes128-ctr, aes192-ctr, and aes256-ctr; the MACs hmac-sha2-256 and hmac-sha2-512, and the `-etm@openssh.com` form of both; the exchanges mlkem768x25519-sha256, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, and ecdh-sha2-nistp521, and, when a list names them, diffie-hellman-group14-sha256 and diffie-hellman-group-exchange-sha256; and the signatures of PubkeyAcceptedAlgorithms. It has no sntrup761x25519-sha512, no UMAC, and no hmac-sha1, which OpenSSH offers by default.
+
+HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does, and so always hold: there are no logins by host, and none with the keys of security devices, as keys or as authorities.
+
+## Lines that get a warning
+
+- **`PermitRootLogin`**\
+  Every value but no. Root never logs in.
+
+- **`PasswordAuthentication`**, **`KbdInteractiveAuthentication`**, **`PermitEmptyPasswords yes`**\
+  Logins use public keys only.
+
+- **`UsePAM yes`**, **`PAMServiceName`**\
+  There is no PAM. sshd makes its own checks of an account.
+
+- **`X11Forwarding yes`**, **`X11DisplayOffset`**, **`X11UseLocalhost`**, **`XAuthLocation`**
+
+- **`PermitTunnel yes`**\
+  sshd makes no tunnels.
+
+- **`PermitUserEnvironment`**, **`PermitUserRC yes`**, **`ExposeAuthInfo yes`**\
+  Sessions do not get variables from the account's files, and `~/.ssh/rc` is not run.
+
+- **`VersionAddendum`**, **`DebianBanner yes`**
+
+- **`LogLevel`**, **`LogVerbose`**, **`SyslogFacility`**, **`FingerprintHash`**, **`PidFile`**\
+  The log goes to standard error, and has one level of detail and SHA-256 fingerprints.
+
+- **`HostKeyAgent`**\
+  Host keys come from files only.
+
+- **`HostbasedAuthentication yes`**, **`HostbasedUsesNameFromPacketOnly`**, **`IgnoreRhosts`**, **`IgnoreUserKnownHosts`**
+
+- **`GSSAPI* and Kerberos*`**
+
+- **`IPQoS`**, **`ModuliFile`**, **`SecurityKeyProvider`**, **`SshdSessionPath`**, **`SshdAuthPath`**
+
+- **`StrictModes no`**\
+  sshd always checks the modes and owners of key files.
+
+- **`UseDNS yes`**
+
+- **`-e`**, **`-f`**, **`and -l after the command of Subsystem sftp or internal-sftp`**\
+  The rest of the line counts. The SFTP server keeps no log of its own.
+
+sshd also warns about the keywords that OpenSSH calls deprecated or unsupported, such as UsePrivilegeSeparation, and leaves Protocol out without a word.
+
+## Lines that stop the start
+
+- **`Ciphers`**, **`MACs`**, **`KexAlgorithms`**, **`HostKeyAlgorithms`**\
+  A list without any algorithm that sshd has. The message names those.
+
+- **`AuthenticationMethods`**\
+  Lists that all ask for more than one public key.
+
+- **`Match Version`**, **`Match RDomain`**
+
+- **`-R`**, **`-P`**, **`-p`**, **`-u`**, **`-d after the command of Subsystem sftp or internal-sftp`**
+
+- **`UseDNS yes with a host name in Match Host`**, **`AllowUsers`**, **`or DenyUsers`**
+
+An unknown keyword, a value that is not one, and a Match block with a keyword that is for the whole server stop the start too, as in OpenSSH.
+
+## Files
+
+`/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_*_key`, `~/.ssh/authorized_keys`, `~/.hushlogin`, `/etc/motd`
+
+## Related
+
+[sshd(8)](sshd.md)
+
+[Manual page](../../userland/man/pages/man5/sshd_config.5) · [All commands](README.md)

@@ -9,12 +9,26 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 98 of its [100
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Options](#options) · [Unreadable files](#unreadable-files) · [Environment](#environment) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Unreadable files](#unreadable-files) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
+Show everything about each file, hidden ones too, with sizes that are easy to read, and directories first.
+
 ```sh
 ls -lhA --group-directories-first
+```
+
+Show the files that changed last at the end.
+
+```sh
+ls -ltr
+```
+
+Show the largest files first, with one name in each line.
+
+```sh
+ls -1S
 ```
 
 ## Usage
@@ -26,16 +40,6 @@ ls [OPTION]... [FILE]...
 On a terminal the listing uses columns. Redirect it to get one name per line.
 
 With no operand list the working directory. Use `-d` for the directory entry itself or `-R` to visit its children recursively.
-
-## Limits
-
-[sort(1)](sort.md) says where the order of a language comes from on each system. Without its file, the bytes decide in every locale.
-
-Names are read as UTF-8 in every locale but C and POSIX, where each byte that is not in ASCII is one that does not print. Other character sets have no part in the quotes and the columns.
-
-Where names with control characters or invalid bytes are written as they are, as to a pipe, `-C`, `-x`, `-m`, and `--sort=width` count the columns of their other characters. The GNU program counts none at all for such a name.
-
-The offsets of `-D` are those of the names in what is written, also with `--color` and `--hyperlink`. Those of the GNU program leave the bytes of colors and links out. `-D` with `--zero` is an error.
 
 ## Options
 
@@ -107,6 +111,16 @@ A name in a directory that cannot be looked at, such as a link that leads nowher
 
 - **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
   The first one that is not empty names the locale. A decimal mark in a size of `-h` is that of the locale. `--block-size='1` also puts its marks between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.
+
+## Limits
+
+Outside Linux, sorting in the order of a language needs a file of its own. [sort(1)](sort.md) says where the order of a language comes from on each system. Without its file, the bytes decide in every locale.
+
+Names are read as UTF-8 in every locale but C and POSIX, where each byte that is not in ASCII is one that does not print. Other character sets have no part in the quotes and the columns.
+
+Where names with control characters or invalid bytes are written as they are, as to a pipe, `-C`, `-x`, `-m`, and `--sort=width` count the columns of their other characters. The GNU program counts none at all for such a name.
+
+The offsets of `-D` are those of the names in what is written, also with `--color` and `--hyperlink`. Those of the GNU program leave the bytes of colors and links out. `-D` with `--zero` is an error.
 
 ## Related
 

@@ -5,9 +5,9 @@
     python3 scripts/command-pages.py ls cp    # write the pages of ls and cp, and the index
 
 A page is made from the manual page in userland/man/pages, which is the only place to change
-its text. The line of facts at its top comes from docs/compatibility.tsv, the command's suite,
-and the table "Where a command works" in README.md. The index has the groups of the tables
-under "Every command" there. This script stops at a macro or an escape of man(7) that it does
+its text. The facts at its top come from docs/compatibility.tsv, the command's suite, and the
+tables "What's missing" and "Where a command works" in README.md. The index has the groups and
+the packages of the tables under "Every command" there. This script stops at a macro or an escape of man(7) that it does
 not know, and then says which.
 """
 
@@ -28,17 +28,18 @@ ESCAPE = re.compile(r"\\(?:f(.)|\*?\((..)|(.))")
 # The headings that differ from the manual's, which are in capitals there.
 TITLES = {"EXAMPLE": "Examples", "SYNOPSIS": "Usage", "SEE ALSO": "Related"}
 SPELLINGS = {word.upper(): word for word in (
-    "ACL AIX Asian East FTP IPv6 Kerberos MQTT RTMP RTSP SCP SFTP SMB SNTP TCP TLS VRF WebSocket").split()}
+    "ACL AIX Asian East FTP IPv6 Kerberos MQTT RIPE RTMP RTSP SCP SFTP SMB SNTP TCP TLS VRF WebSocket").split()}
 LIMITS = ("LIMITS", "LIMITATIONS", "BUGS", "DIFFERENCES")
-# As many words of limits as can stand before the options without hiding them.
-SHORT = 150
+# Limits of up to this many words stand in the note at the top, and up to that many come right
+# after the options.
+BRIEF, SHORT = 60, 150
 REFERENCE = re.compile(r"(?<![\w.+-])(\[|\w[\w.+-]*)\((\d)\w*\)")
-# What is code wherever it stands: an option, a variable, NAME=VALUE, a path, a hidden file, a URL,
-# an address, @FILE, and a word with an underscore.
+# What makes a word code wherever it stands: an option, a variable, NAME=VALUE, a path, a hidden
+# file, a URL, an address, @FILE, an underscore, %{NAME}, a function(), and a control key.
 CODE = re.compile(r"""(?<![\w/.$@=+~%\]-])(?:
     --?[A-Za-z0-9?\#][\w-]*(?:\[?=[^\s,;)]*)?
   | \$(?:\w+\$?|[@*\#?!$-]|\{[^\s}]+\}|\([^\s)]+\))
-  | \w[\w.-]*=[^\s,;)"]+
+  | \w[\w.-]*=(?:"[^"\n]*"|[^\s,;)"]+)
   | @[A-Za-z0-9][\w-]*
   | \w+://[^\s,;)"]+
   | [\w.+-]+@[\w-]+\.[\w.-]+
@@ -46,6 +47,10 @@ CODE = re.compile(r"""(?<![\w/.$@=+~%\]-])(?:
   | (?<!\[)(?:~/)?\.[a-z][\w./-]+
   | ~/[\w./-]+
   | \w*_(?:[\w.@-]*\w)?
+  | %\w*\{[^\s}]+\}
+  | \w+\(\)
+  | Ctrl-(?:[A-Z]\b|[^\w\s])
+  | \^[A-Z@\[\]\\^_?](?!\w)
 )""", re.X)
 
 
@@ -157,6 +162,26 @@ def code(text):
     return f"{fence}{space}{text}{space}{fence}"
 
 
+def whole(text, at):
+    """The end of the word, or of the words in double quotes, that start here, if they are code."""
+    if match := re.compile(r"(?:-- \w+ --|--?)(?=[,;:.)\"]*(?:\s|$))").match(text, at):
+        return match.end()
+    word = re.compile(r"\S+").match(text, at)[0]
+    if quoted := re.compile(r'"[^"\n]{1,80}"(?!\w)').match(text, at):
+        return quoted.end() if CODE.search(quoted[0]) and not REFERENCE.search(quoted[0]) else at
+    if text[at] == '"' and word.count('"') == 1:
+        return at
+    while word and word[-1] in ".,;:!?'\"”’)":
+        if (word[-1] == ")" and word.count("(") >= word.count(")") or word.endswith(("...", "^?"))
+                or word[-1] in '"?' and word.count(word[-1]) % 2 == 0 or word[0] == ":" and word[-1] in "!?"):
+            break
+        word = word[:-1]
+    word = word.removesuffix("'s")
+    if REFERENCE.search(word) or not (CODE.search(word) or re.match(r":[\w%$.!&>]", word)):
+        return at
+    return at + len(word)
+
+
 def anchor(title, seen):
     """The link to a heading. GitHub numbers the second one with the same title, and later ones."""
     link = "#" + re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
@@ -182,6 +207,16 @@ class Page:
                          for title, blocks in sections(path.read_text(encoding="utf-8"))]
         summary = " ".join(plain(self.blocks("NAME")[0][1]).split(" - ", 1)[1].split())
         self.summary = summary[0].upper() + summary[1:]
+        # Options that stand in the description get a heading of their own.
+        described = self.blocks("DESCRIPTION")
+        first = next((at for at, block in enumerate(described)
+                      if block[0] == "item" and block[1] and plain(block[1][0]).startswith("-")), 0)
+        while first and any(block[0] == "heading" for block in described[:first]):
+            first -= 1
+        if first and not self.blocks("OPTIONS"):
+            at = next(at for at, (title, _) in enumerate(self.sections) if title == "DESCRIPTION")
+            self.sections[at:at + 1] = [["DESCRIPTION", described[:first]],
+                                        ["OPTIONS", described[first:]]]
         self.titles = {title: self.title(title) for title, _ in self.sections}
         # A title in the text is a link, unless it can be another word there, such as FTP.
         named = [re.escape(title) for title in sorted(self.titles, key=len, reverse=True)
@@ -189,8 +224,9 @@ class Page:
                                   "SECURITY", *SPELLINGS)]
         self.named = re.compile(rf"\b(?:{'|'.join(named) or '(?!)'})\b")
         self.order = self.in_order()
-        self.links, seen = {}, Counter()
-        anchor(self.name, seen)
+        seen = Counter()
+        top = anchor(self.name, seen)
+        self.links = {title: f"[{self.titles[title]}]({top})" for title in self.brief}
         for title in self.order:
             self.links[title] = f"[{self.titles[title]}]({anchor(self.titles[title], seen)})"
             for block in self.blocks(title, "DESCRIPTION" if title == "SYNOPSIS" else title):
@@ -198,12 +234,13 @@ class Page:
                     anchor(block[1], seen)
 
     def in_order(self):
-        """The titles of the page's sections, in its order: examples and usage first, then limits,
-        if they are short, and what the manual has, in its order."""
-        first = ["EXAMPLE", "SYNOPSIS" if "SYNOPSIS" in self.titles else "DESCRIPTION"]
+        """The titles of the page's sections, in its order: examples, usage, and options first, then
+        limits, if they are short, and what the manual has, in its order."""
+        first = ["EXAMPLE", "SYNOPSIS" if "SYNOPSIS" in self.titles else "DESCRIPTION", "OPTIONS"]
+        limits = [title for title in self.titles if title in LIMITS]
+        self.brief = [title for title in limits if len(self.words(title).split()) <= BRIEF]
         rest = [title for title in self.titles if title not in (
-            *first, "NAME", "DESCRIPTION", "SECURITY", "SEE ALSO")]
-        limits = [title for title in rest if title in LIMITS]
+            *first, *self.brief, "NAME", "DESCRIPTION", "SECURITY", "SEE ALSO")]
         if len(self.words(*limits).split()) <= SHORT:
             rest.sort(key=lambda title: title not in limits)
         return [title for title in (*first, *rest, "SEE ALSO") if title in self.titles]
@@ -254,17 +291,26 @@ class Page:
                 at = match.end()
             elif font != "R" and not char.isspace():
                 end = at
-                while end < len(text) and styled_text[end][1] == font and (
-                        end == at or not REFERENCE.match(text, end)):
+                # A word can change between bold and italic, as in --width=N.
+                while end < len(text) and (end == at or not REFERENCE.match(text, end)) and (
+                        styled_text[end][1] == styled_text[end - 1][1] or end == at
+                        or styled_text[end][1] != "R" and not re.search(r"\s", text[end - 1:end + 1])):
                     end += 1
                 run = text[at:end].rstrip()
-                if font == "I" and not re.search(r"[/_.~]", run):
+                fonts = {font for _, font in styled_text[at:at + len(run)]}
+                if run == "," and text[:at].endswith(")"):
+                    result += run
+                elif fonts == {"I"} and not re.search(r"[/_.~]", run):
                     result += f"*{escaped(run)}*"
                 elif re.fullmatch(r"[A-Z][a-z ]+:", run):
                     result += f"**{run}**"
                 else:
                     result += code(run)
                 at += len(run)
+            elif font == "R" and not char.isspace() and (at == 0 or re.match(r"[\s(\"'“‘]", text[at - 1])) and (
+                    end := whole(text, at)) > at and all(font == "R" for _, font in styled_text[at:end]):
+                result += code(text[at:end])
+                at = end
             elif font == "R" and (match := CODE.match(text, at)):
                 run = re.sub(r"(?<!\$)[.:?!'”]+$", "", match[0]) or match[0]
                 result += code(run)
@@ -278,10 +324,10 @@ class Page:
     def terms(self, term):
         """The terms of an item, each as code, or in bold when they are words."""
         text = plain(term)
-        if term[0][1] == "R" and " " in text:
+        if term[0][1] == "R" and " " in text and not re.fullmatch(r"\[.*|[a-z][\w-]*(, [a-z][\w-]*)+", text):
             return f"**{self.inline(term)}**"
-        parts = re.findall(r"(?:^|, )((?:\(\w[^)]*\)|(?!, ).)+)", text)
-        return ", ".join(f"**{code(part.strip())}**" for part in parts)
+        parts = re.findall(r"(^|, |; (?=-))((?:\(\w[^)]*\)|(?!, |; -).)+)", text)
+        return "".join(f"{between}**{code(part.strip())}**" for between, part in parts)
 
     def markdown(self, blocks):
         """The lines of blocks, with an empty line between two of them."""
@@ -337,7 +383,22 @@ class Page:
                 blocks.append(block)
         return self.markdown(blocks)
 
-    def write(self, compared, works):
+    def note(self, missing):
+        """What the command lacks: the README's words, brief limits, and where the others are."""
+        lines = [f"**What's missing:** {missing}"] if missing else []
+        others = " and ".join(self.links[title] for title in self.order if title in LIMITS)
+        if others and missing:
+            lines[0] += f" {others} {'have' if ' and ' in others else 'has'} more."
+        elif others:
+            lines.append(f"See {others} for what is missing or different.")
+        for title in self.brief:
+            text = self.markdown(self.blocks(title))
+            lead = f"**{self.titles[title]}:**"
+            text[:1] = [lead, "", text[0]] if text[0].startswith("- ") else [f"{lead} {text[0]}"]
+            lines += ["", *text] if lines else text
+        return ["> [!NOTE]", *(f"> {line}".rstrip() for line in lines), ""] if lines else []
+
+    def write(self, compared, works, missing):
         lines = [f"<!-- Written by `python3 scripts/command-pages.py` from "
                  f"{self.path.relative_to(ROOT)}. Do not edit it by hand. -->", "",
                  f"# {escaped(self.name)}", "", self.inline(styled(self.summary)) + ".", ""]
@@ -348,12 +409,11 @@ class Page:
             lines += [f"**{where or 'Where it works'}:** {works}", ""]
         elif where:
             lines += [f"{where} says how the systems differ.", ""]
-        if limits := " and ".join(self.links[title] for title in self.order if title in LIMITS):
-            lines += ["> [!NOTE]", f"> See {limits} for what is missing or different.", ""]
+        lines += self.note(missing)
         if security := self.blocks("SECURITY"):
             lines += ["> [!WARNING]", *(f"> {line}".rstrip() for line in self.markdown(security)), ""]
         if len(self.order) > 6:
-            lines += ["**On this page:** " + " · ".join(self.links.values()), ""]
+            lines += ["**On this page:** " + " · ".join(self.links[title] for title in self.order), ""]
         for title in self.order:
             lines += [f"## {escaped(self.titles[title])}", ""]
             if title == "EXAMPLE":
@@ -390,20 +450,33 @@ def compared(name, rows, directory, release):
 
 
 def readme_tables():
-    """From README.md: the groups of "Every command", as (heading, [(package, names)]), and what
-    "Where a command works" says of each command there."""
+    """From README.md: the groups of "Every command", as (heading, [(package, about, names)]), and what
+    "What's missing" and "Where a command works" say of each command there."""
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     listed = text.split("\n## Every command\n")[1].split("\n## ")[0]
     groups = []
     for part in listed.split("\n### ")[1:]:
-        rows = re.findall(r"^\| (\*\*.+) \| \d+ \| `(.+)` \|$", part, re.M)
-        groups.append((part.split("\n")[0], [(package, names.split()) for package, names in rows]))
-    table = text.split("\n### Where a command works\n")[1].split("\n## ")[0]
-    header, _, *rows = [[cell.strip() for cell in line.strip("|").split("|")]
-                        for line in table.splitlines() if line.startswith("|")]
-    works = {name: " · ".join(f"{system}: {answer}" for system, answer in zip(header[1:], row[1:]))
-             for row in rows for name in re.findall("`([^`]+)`", row[0])}
-    return groups, works
+        rows = re.findall(r"^\| \*\*(.+?)\*\*(?:<br>)?(.*?) \| \d+ \| (.+) \|$", part, re.M)
+        groups.append((part.split("\n")[0], [(package, about, re.findall(r"\[`?([^\]`]+|\\?\[)`?\]\(", names))
+                                             for package, about, names in rows]))
+
+    def table(heading):
+        part = text.split(f"\n{heading}\n")[1].split("\n#")[0]
+        header, _, *rows = [[cell.strip() for cell in line.strip("|").split("|")]
+                            for line in part.splitlines() if line.startswith("|")]
+        return header, [(re.findall("`([^`]+)`", row[0]), row[1:]) for row in rows]
+
+    def moved(link):
+        """A link of README.md, as it is from docs/commands."""
+        return "](" + (link[1].removeprefix("docs/commands/") if link[1].startswith("docs/commands/")
+                       else "../../README.md" * link[1].startswith("#") + link[1])
+
+    systems, rows = table("### Where a command works")
+    works = {name: " · ".join(f"{system}: {answer}" for system, answer in zip(systems[1:], answers))
+             for names, answers in rows for name in names}
+    missing = {name: re.sub(r"\]\(([^)]+)", moved, cells[0])
+               for names, cells in table("## What's missing")[1] for name in names}
+    return groups, works, missing
 
 
 def index(pages, groups, directories):
@@ -411,34 +484,35 @@ def index(pages, groups, directories):
     linux32, has the page of the program that it is a name of."""
     commands = {page.name: page for page in pages if page.section != "5"}
     ours, files = "Wonderland's own tools", "Files that the commands read"
+    seen, body, contents = Counter({"#commands": 1}), [], []
+
+    def section(level, title, *about):
+        body.extend([f"{level} {title}", "", *about])
+        return f"[{title}]({anchor(title, seen)})"
+
+    def row(label, page):
+        body.append(f"- [{code(label)}]({page.file}): {page.inline(styled(page.summary))}")
+
+    for heading, packages in groups:
+        contents.append(section("##", heading))
+        at, links = len(body), []
+        for package, about, names in packages:
+            links.append(section("###", package, *[about[0].upper() + about[1:] + ".", ""] if about else []))
+            for name in names:
+                row(name, commands.get(name) or commands[directories[name]])
+            body.append("")
+        body[at:at] = [" · ".join(links), ""]
+    listed = {name for _, packages in groups for *_, names in packages for name in names}
+    for heading, others in ((ours, [page for page in commands.values() if page.name not in listed]),
+                            (files, [page for page in pages if page.section == "5"])):
+        contents.append(section("##", heading))
+        for page in others:
+            row(page.name, page)
+        body.append("")
     lines = ["<!-- Written by `python3 scripts/command-pages.py`. Do not edit it by hand. -->", "",
              "# Commands", "",
              "Each command has a page with its options, and with examples and what it lacks where its "
-             "[manual page](../../userland/man/pages) has them.", "",
-             "**On this page:** " + " · ".join(
-                 f"[{heading}]({anchor(heading, Counter())})"
-                 for heading in [*(heading for heading, _ in groups), ours, files]), ""]
-    listed = set()
-
-    def row(label, page):
-        lines.append(f"| [{code(label)}]({page.file}) | "
-                     + page.inline(styled(page.summary)).replace("|", "\\|") + " |")
-
-    for heading, packages in groups:
-        lines += [f"## {heading}", "", "| Command | What it does |", "|:--|:--|"]
-        for package, names in packages:
-            lines.append("| " + package.replace("<br>", " | ") + " |" * (2 - package.count("<br>")))
-            for name in names:
-                listed.add(name)
-                row(name, commands.get(name) or commands[directories[name]])
-        lines.append("")
-    rest = {ours: [page for page in commands.values() if page.name not in listed],
-            files: [page for page in pages if page.section == "5"]}
-    for heading, others in rest.items():
-        lines += [f"## {heading}", "", "| Name | What it is |", "|:--|:--|"]
-        for page in others:
-            row(page.name, page)
-        lines.append("")
+             "[manual page](../../userland/man/pages) has them.", "", *(f"- {link}" for link in contents), "", *body]
     (PAGES / "README.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
 
@@ -457,7 +531,7 @@ def main(names):
     header, *lines = (ROOT / "docs/compatibility.tsv").read_text(encoding="utf-8").splitlines()
     rows = {line.split("\t")[0]: dict(zip(header.split("\t"), line.split("\t"))) for line in lines}
     release = re.search(r"^release\t(\d+)", versions["STABLE"].read_text(encoding="utf-8"), re.M)[1]
-    groups, works = readme_tables()
+    groups, works, missing = readme_tables()
     PAGES.mkdir(exist_ok=True)
     if not names:
         for path in PAGES.glob("*.md"):
@@ -466,10 +540,10 @@ def main(names):
         if names and page.name not in names:
             continue
         if page.section == "5":
-            page.write(None, None)
+            page.write(None, None, None)
         else:
             page.write(compared(page.name, rows, directories.get(page.name, page.name), release),
-                       works.get(page.name))
+                       works.get(page.name), missing.get(page.name))
     index(pages, groups, directories)
 
 

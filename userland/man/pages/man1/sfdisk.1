@@ -140,7 +140,7 @@ read. Each part of the table, such as the DOS table, the boot record of a logica
 partition, also of one that is gone, or a header of a GPT, gets a file ~/sfdisk\-DISK\-OFFSET.bak, and one that is
 there already is replaced. OFFSET is where the part starts, in bytes, as in
 0x00000200. This puts it back:
-dd if=FILE of=DISK bs=1 seek=$((OFFSET)) conv=notrunc.
+.BR "dd if=FILE of=DISK bs=1 seek=$((OFFSET)) conv=notrunc" .
 If a file can't be written, the disk stays as it was. On a disk that has grown, the
 second copy of a GPT is taken from where it is, where the reference copies the new end of the disk. What \-\-wipe removes is not copied
 .TP

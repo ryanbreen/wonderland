@@ -8,8 +8,23 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 
 
 ## Examples
 
+Do something only if a file is there.
+
+```
+if [ -f report ]; then cat report; fi
+```
+
+Make a directory unless there is one.
+
 ```sh
-[ -f report ]
+[ -d backup ] || mkdir backup
+```
+
+Compare text and numbers.
+
+```sh
+[ "$USER" = root ] && echo 'You are root.'
+[ "$count" -gt 10 ] && echo 'More than ten.'
 ```
 
 ## Usage

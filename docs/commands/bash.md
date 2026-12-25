@@ -7,7 +7,7 @@ Run shell commands in the language of bash.
 Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 252 of its [254 test cases](../../userland/bash/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** The `compat` options, and `enable -f`. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Variables](#variables) · [Expansions](#expansions) · [Commands](#commands) · [Redirections](#redirections) · [Built-in commands](#built-in-commands) · [Restricted shell](#restricted-shell) · [Startup files](#startup-files) · [Prompt](#prompt) · [Editing the line](#editing-the-line) · [Keys and inputrc](#keys-and-inputrc) · [History](#history) · [Completion](#completion) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
@@ -116,13 +116,13 @@ The shell sets `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ALIASES`, `BASH_ARGC`, `BASH
   Patterns, with colons between them, for names that no pathname pattern finds. A new value also turns on `dotglob`, and without the variable that is off. A value from the environment does not count.
 
 - **`IGNOREEOF`**\
-  How many times Ctrl-D at the start of a line does not end the shell. A value that is not a number means 10. `set -o ignoreeof` sets it.
+  How many times `Ctrl-D` at the start of a line does not end the shell. A value that is not a number means 10. `set -o ignoreeof` sets it.
 
 - **`MAILCHECK`**\
   The shell looks at the file `MAIL` or at the files in `MAILPATH` before a prompt, if this many seconds have passed, 60 unless it is set. In `MAILPATH`, colons separate the files, and FILE?TEXT gives a message of its own.
 
 - **`PATH`**\
-  The folders of the commands. Without it in the environment, it is `/usr/local/bin`:`/usr/local/sbin`:`/usr/bin`:`/usr/sbin`:`/bin`:`/sbin`. The original adds the current folder at the end, where a command could come from anyone.
+  The folders of the commands. Without it in the environment, it is `/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin`. The original adds the current folder at the end, where a command could come from anyone.
 
 `LC_ALL`, `LC_NUMERIC`, `LC_TIME`, and `LANG` name the locale whose decimal mark printf reads and writes, and time, times, and EPOCHREALTIME write, and whose names and formats of dates `%(FORMAT)T` of printf and \\D, \\d, and \\@ of a prompt have. The flag ' of printf, as in %'d, puts the marks of the locale between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If the one that `LC_NUMERIC` or `LC_TIME` names is not installed, the one of LANG counts, and after that the C locale. Each category counts by itself. But when the shell starts without a locale in LANG, one category that is not installed leaves the C locale in all of them, until the script sets a variable of theirs. The original also warns of a locale that is not installed, and after an assignment of one keeps the locale before it.
 
@@ -158,7 +158,7 @@ The shell sets `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ALIASES`, `BASH_ARGC`, `BASH
   `PWD` and `OLDPWD`.
 
 - **`~N`**, **`~+N`**, **`~-N`**\
-  An entry of the directory stack, as `dirs +N` or `dirs -N` shows it. A colon also ends the word after a tilde, so \~:`/usr` has the home directory in it.
+  An entry of the directory stack, as `dirs +N` or `dirs -N` shows it. A colon also ends the word after a tilde, so `~:/usr` has the home directory in it.
 
 Pathname patterns are those of [psh(1)](psh.md). Between two of the first 256 characters, a range such as \[a-c] goes by the numbers of the characters, and it has any other character that `LC_COLLATE` puts there. In the order of a language, that is á in no case, but a with a macron. After `shopt -u globasciiranges`, and with a name as in \[\[.a.]-c], `LC_COLLATE` decides for all of them, so \[a-c] also has á and B there. After `shopt -s extglob`, the forms ?(A|B), \*(A|B), +(A|B), @(A|B), and !(A|B) work everywhere, not only in \[\[ ]]. After `shopt -s globstar`, \*\* matches folders at any depth.
 
@@ -177,7 +177,7 @@ Pathname patterns are those of [psh(1)](psh.md). Between two of the first 256 ch
   As in [psh(1)](psh.md). `-v` also takes NAME\[SUBSCRIPT], `-R` asks for a reference, and `BASH_REMATCH` is an array.
 
 - **`function NAME { ...; }`**\
-  The same as NAME() { ...; }.
+  The same as `NAME()` { ...; }.
 
 - **`coproc [NAME] COMMAND`**\
   Run a command whose input and output are pipes, in NAME\[1] and NAME\[0].
@@ -273,7 +273,7 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
 - **`trap ACTION CONDITION...`**\
   The action for `EXIT` runs inside the functions that call `exit`, with their variables. After `set -e` it still has their names and parameters, and no longer their variables. Besides signals and `EXIT`, `DEBUG` comes before each command, `ERR` after one that fails where `set -e` would end the shell, and `RETURN` after a function or a file of `source`. A function has the actions for DEBUG, ERR, and RETURN only as the options `set -ET` say, and a file of `source` has the one for DEBUG only with `set -T`.
 
-  Without job control, a program started with & alone ignores SIGINT and SIGQUIT, so Ctrl-C does not reach it. The programs of a list, a function, or a pipeline in the background do not ignore them, as in `(cd web && serve) &`.
+  Without job control, a program started with & alone ignores SIGINT and SIGQUIT, so `Ctrl-C` does not reach it. The programs of a list, a function, or a pipeline in the background do not ignore them, as in `(cd web && serve) &`.
 
 - **`type [-afptP] NAME...`**\
   Say what a name is.
@@ -298,7 +298,7 @@ It takes no functions and options from the environment. A script that it runs by
 ## Startup files
 
 - **A login shell**\
-  runs `/etc/profile`, and then the first of `.bash_profile`, `.bash_login`, and `.profile` in the home directory. When exit, logout, or Ctrl-D ends it, it runs `.bash_logout` and `/etc/bash.bash_logout`.
+  runs `/etc/profile`, and then the first of `.bash_profile`, `.bash_login`, and `.profile` in the home directory. When exit, logout, or `Ctrl-D` ends it, it runs `.bash_logout` and `/etc/bash.bash_logout`.
 
 - **Another interactive shell**\
   runs `/etc/bash.bashrc`, and then `.bashrc` or the file of `--rcfile`. So does a command that ssh runs on another machine, unless the name of the shell is sh.
@@ -367,7 +367,7 @@ C-x C-r              read the inputrc file again
 C-x C-v              show the version
 ```
 
-`bind -p` lists every key, and `bind -l` also the functions that have none, such as menu-complete and history-substring-search-backward. Text that the terminal pastes goes in as it is, also with newlines and from any key or mode of the editor, and does not run until Enter. When the text has the character of Ctrl-C, Ctrl-\\, or Ctrl-Z, the shell acts on that, and drops the rest of the text.
+`bind -p` lists every key, and `bind -l` also the functions that have none, such as menu-complete and history-substring-search-backward. Text that the terminal pastes goes in as it is, also with newlines and from any key or mode of the editor, and does not run until Enter. When the text has the character of `Ctrl-C`, `Ctrl-\`, or `Ctrl-Z`, the shell acts on that, and drops the rest of the text.
 
 In vi mode, the line starts for typing, and Escape goes to the commands:
 
@@ -501,16 +501,16 @@ Different from bash:
 
 - A keyboard macro keeps everything that was typed, also when it came faster than the shell read it.
 - In a pattern such as `${!NAME}`, the ! never begins an expansion of the history.
-- The rest of a paste after Ctrl-C, Ctrl-\\, or Ctrl-Z never runs.
+- The rest of a paste after `Ctrl-C`, `Ctrl-\`, or `Ctrl-Z` never runs.
 - M-C-e leaves words in single quotes as they are, and the editor quotes the names that it puts in the line, also for M-& and for the correction of C-x s.
-- Lists of names, \\w, \\W, and the lines about jobs show the control characters of a name as ^X or in octal, so that a name cannot send commands to the terminal.
+- Lists of names, \\w, \\W, and the lines about jobs show the control characters of a name as `^X` or in octal, so that a name cannot send commands to the terminal.
 - `complete`, `compgen`, and `dirs` list in order. Commands that complete together do not share what `compopt` changes later. Specifications also count for a command inside \$( ), and after a word such as if. The messages of a completion function are below the line, which is then drawn again.
 - A completion function, a command of `bind -x`, or a trap can ask for a line with `read -e` while another one is edited, which comes back after that.
 - The colors of a list come from the value that `LS_COLORS` has when the list is shown. If a part of it is no color, the list has none.
 - A process that `disown` took off the list keeps its status for `wait`. The number of a job without job control, for `jobs -x`, is that of its last process.
 - Commands in ( ) have no jobs of the shell around them, while those in \$( ) and in a pipeline can list them.
 - In a function, `local -a NAME` of a read-only variable keeps its text as the first element. The original empties it.
-- Ctrl-C while the condition of an `if` runs ends the whole command. The original then runs what comes after else.
+- `Ctrl-C` while the condition of an `if` runs ends the whole command. The original then runs what comes after else.
 - `RANDOM` gives other numbers for the same seed.
 - An associative array lists its subscripts in the order in which they came.
 - In the expression after =\~, an equivalence class such as \[\[=a=]] has its one character alone.

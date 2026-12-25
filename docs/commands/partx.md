@@ -1,0 +1,85 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/partx.8. Do not edit it by hand. -->
+
+# partx
+
+List a partition table, or tell the kernel about its partitions.
+
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [45 test cases](../../userland/partx/suite).
+
+[Where it works](#where-it-works) says how the systems differ.
+
+> [!NOTE]
+> **Bugs:** GPT is read only with 512-byte sectors. On a disk with 4096-byte logical sectors, or with `-S` 4096, listing, `-a`, and `-u` refuse a GPT table as "failed to read partition table" and change nothing. `-d` does not read the table, so it works on such a disk. DOS tables are read at any sector size.
+
+## Usage
+
+```
+partx [-a|-d|-l|-P|-r|-s|-u] [OPTION] ... [--nr RANGE | PARTITION] DISK
+partx [-a|-d|-l|-P|-r|-s|-u] [OPTION] ... PARTITION
+```
+
+Read the MBR or GPT partition table on DISK and list it, or change the kernel's list of DISK's partitions to agree with it. partx never writes the disk. A PARTITION operand alone names its disk; given with DISK, it selects that partition, as `--nr` does. PARTITION must be a partition of DISK, judged by the names with links resolved and, where the kernel lists both devices in `/proc/partitions`, by the kernel's names for their device numbers. A node that is another disk's partition under a misleading name (a bind mount, say) is refused with "partition and disk name do not match", where util-linux's partx accepts it. With PARTITION, `-a`, `-d`, and `-u` act only once `/proc/partitions` lists both devices, and refuse when it cannot be read.
+
+## Options
+
+- **`-a`**, **`--add`**\
+  Add the table's partitions to the kernel's list.
+
+- **`-d`**, **`--delete`**\
+  Remove partitions from the kernel's list. Removing one that is not there is not an error, and neither is `-d` on a disk the kernel lists with no partitions left. A reversed `--nr` range is still refused.
+
+- **`-u`**, **`--update`**\
+  Bring the kernel's list in line with the table.
+
+- **`-s`**, **`--show`**\
+  Print a table of the partitions (the default).
+
+- **`-r`**, **`--raw`**\
+  Print it without padding.
+
+- **`-P`**, **`--pairs`**\
+  Print it as `KEY="value"` pairs.
+
+- **`-l`**, **`--list`**\
+  Print one line per partition in the older form.
+
+- **`-o`**, **`--output LIST`**\
+  The columns to print, separated by commas: NR, START, END, SECTORS, SIZE, NAME, UUID, TYPE, FLAGS, and SCHEME.
+
+- **`--output-all`**\
+  Print every column.
+
+- **`-b`**, **`--bytes`**\
+  Print SIZE in bytes.
+
+- **`-g`**, **`--noheadings`**\
+  Leave out the heading line.
+
+- **`-n`**, **`--nr RANGE`**\
+  Only partitions M, M:, `:N`, or M:N; negative numbers count from the last.
+
+- **`-t`**, **`--type TYPE`**\
+  Read only a table of this type, dos or gpt.
+
+- **`-S`**, **`--sector-size SIZE`**\
+  Read the table with this sector size.
+
+- **`--list-types`**\
+  Print the table types partx reads, dos and gpt, and exit. util-linux's partx lists thirteen.
+
+- **`-v`**, **`--verbose`**\
+  Describe each step.
+
+## Exit status
+
+0 on success, 1 on failure.
+
+## Where it works
+
+Listing works on every host. Adding, removing, and updating use BLKPG, which Linux and Breenix serve on a whole disk with root. Adding the partitions of an image file needs a loop device. partx does not attach one, so `-a` on an image is refused: attach the image with losetup `-P`. macOS and FreeBSD have no BLKPG.
+
+## Related
+
+[addpart(8)](addpart.md), [delpart(8)](delpart.md), [resizepart(8)](resizepart.md), [partprobe(1)](partprobe.md)
+
+[Manual page](../../userland/man/pages/man8/partx.8) · [All commands](README.md)

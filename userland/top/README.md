@@ -1,7 +1,7 @@
 # top
 
 The command follows [top(1)](https://man7.org/linux/man-pages/man1/top.1.html).
-[Our manual page](../man/pages/man1/top.1) has the options, keys, fields, and settings, and says where they differ from
+[Our page](../../docs/commands/top.md) has the options, keys, fields, and settings, and says where they differ from
 the reference. The monitor uses the primary terminal, so the most recent frame stays in view after q.
 
 Prompts, messages, labels, and rows have the words of the reference, because people and scripts know them. The guides

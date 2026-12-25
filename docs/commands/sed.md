@@ -1,0 +1,72 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/sed.1. Do not edit it by hand. -->
+
+# sed
+
+Edit a stream with addressed commands.
+
+Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [129 test cases](../../userland/sed/suite).
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+## Examples
+
+```sh
+sed -n '2,5p' notes
+```
+
+## Usage
+
+```
+sed [OPTION]... SCRIPT [FILE]...
+```
+
+Read a record into the pattern space, run the script and normally print the result. Use a line number, /pattern/ or a range before a command. 0\~3 selects every third line and an address followed by ,+N includes N more lines.
+
+Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print and d to discard. Commands a, i and c append, insert and replace text. F prints the file name, z clears the pattern space and e runs a shell command.
+
+## Options
+
+- **`-e SCRIPT`**, **`-f FILE`**\
+  Append instructions in option order in place of the positional script.
+
+- **`-n`**, **`--silent`**, **`-E`**, **`-r`**\
+  Disable automatic printing with `-n`. Use `-E` or `-r` for extended expressions.
+
+- **`-i[SUFFIX]`**, **`--follow-symlinks`**\
+  Replace each file. Attach a suffix for a backup. A star in it expands to the file name. Request link following to edit the target.
+
+- **`-s`**, **`-z`**, **`--zero-terminated`**, **`-u`**, **`-b`**\
+  Restart ranges for each file, read NUL records, flush promptly or select native byte streams.
+
+- **`-l N`**, **`--debug`**, **`--posix`**\
+  Set the wrap width of the l command, trace execution, or keep to what POSIX defines. With `--posix` the commands e, F, Q, R, T, v, W, and z, the flags I, M, and e, the addresses FIRST\~STEP, 0, +N, and \~N, one-line text for a, c, and i, the case conversions, and the expression operators \\w, \\b, \\+, and their kind are not special, and N at the end of the input prints nothing.
+
+- **`--sandbox`**\
+  Reject the commands e, r, and w, their variants R and W, and the flags e and w, before any input is read.
+
+## Environment
+
+- **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
+  The first one that is not empty sets what a character is. In `C` and `POSIX`, and without any of them, each byte is one, and those outside ASCII are in no class and have no case. Otherwise text is UTF-8, also under a name that the original does not find installed and reads as C.
+
+- **`LC_ALL`**, **`LC_COLLATE`**, **`LANG`**\
+  The first one that is not empty names the locale whose sequence says what is in a range such as \[a-c], as [grep(1)](grep.md) says.
+
+## Limits
+
+A search with a back-reference ends with an error when one pattern space takes more than 50 million steps, as pattern spaces of many thousand characters can. The original has no such limit.
+
+Where each byte is a character, \\U, \\L, \\u, and \\l leave a byte outside ASCII as it is. The original can replace it with the byte 255. An expression that matches nothing matches between characters, and not inside one as in the original.
+
+A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by the numbers of the characters in C.UTF-8. The original refuses it there.
+
+An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+
+\\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
+
+## Related
+
+[grep(1)](grep.md), [awk(1)](awk.md)
+
+[Manual page](../../userland/man/pages/man1/sed.1) · [All commands](README.md)

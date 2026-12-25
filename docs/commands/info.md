@@ -1,0 +1,145 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/info.1. Do not edit it by hand. -->
+
+# info
+
+Read manuals in the Info format.
+
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [57 test cases](../../userland/info/suite).
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
+
+## Examples
+
+```sh
+info tar
+info -n Invoking\ sed sed | less
+info --subnodes -o tar.txt tar
+info -k "exit status"
+```
+
+## Usage
+
+```
+info [option]... [word]...
+```
+
+`info` shows a manual in the Info format, in which a manual is a tree of nodes with menus and cross references.
+
+The first *word* names a manual: an entry in the menu of manuals, the name of a manual's file without its suffix, or a path that has a slash. It can also be `(manual)node`. Each other *word* is an entry in the menu of the node before it. Capital and small letters are the same, and the start of an entry is enough. Without *word*, `info` shows the menu of manuals.
+
+On a terminal, `info` lets you read the manual with the keys below. Otherwise, it prints the node and all of the nodes in its menus.
+
+## Options
+
+### Choosing a manual and a node
+
+- **`-f`**, **`--file=manual`**\
+  Read *manual*, a name or a path, without looking in the menu of manuals. Each *word* is then a menu entry.
+
+- **`-n`**, **`--node=node`**\
+  Go to *node*. With more than one of these options, each node is printed, or a menu of them is shown.
+
+- **`-O`**, **`--show-options`**, **`--usage`**\
+  Go to the node on how to run the program that the manual is for, or to the manual's first node when it has none. With `--all`, only the manuals that have one are used, when any does.
+
+- **`--index-search=text`**\
+  Go to the place that the first index entry with *text* names.
+
+- **`-a`**, **`--all`**\
+  Use every manual with the name, and not only the first. The words, and the options that choose a node, are followed in each, and the manuals that do not have the node are left out.
+
+- **`-d`**, **`--directory=dir`**\
+  Look for manuals in *dir* before the directories in `INFOPATH`.
+
+### Output
+
+- **`-o`**, **`--output=file`**\
+  Write the node to *file*, or to standard output when it is `-`. The nodes in its menus are not written.
+
+- **`--subnodes`**\
+  With `-o`, write the nodes in the menus too.
+
+- **`-w`**, **`--where`**, **`--location`**\
+  Print the name of the manual's file. Nothing is printed when there is none.
+
+- **`-k`**, **`--apropos=text`**\
+  Print the entries that have *text* in the indices of all of the manuals.
+
+### Other options
+
+- **`--vi-keys`**\
+  Use keys like those of [vi(1)](vi.md) and [less(1)](less.md).
+
+- **`--strict-node-location`**\
+  Accepted. Nodes are always taken from where the manual's table says.
+
+- **`-h`**, **`--help`**\
+  Show usage.
+
+- **`--version`**\
+  Show the version.
+
+## Keys
+
+`H` shows all of the keys, and `l` goes back from there. The ones for each day are:
+
+- **`SPC`**, **`DEL`**\
+  Forward or back one screen, and on to the next node or the one before.
+
+- **`n`**, **`p`**, **`u`**\
+  The next and previous nodes, and the one above.
+
+- **`]`**, **`[`**\
+  The next and previous nodes in the order of the manual.
+
+- **`t`**, **`d`**, **`l`**\
+  The top node, the menu of manuals, and back to the node before.
+
+- **`TAB`**, **`RET`**\
+  Go to the next menu entry or cross reference, and follow it.
+
+- **`m`**, **`f`**, **`g`**\
+  Follow a menu entry or a cross reference, or go to a node, by name. TAB completes the name.
+
+- **`1 to 9`**, **`0`**\
+  Follow that entry in the menu, or the last one.
+
+- **`/`**, **`?`**, **`}`**, **`{`**\
+  Search the manual for a regular expression, forward or back, and go to the next or previous match. Capital and small letters are the same unless the expression has a capital.
+
+- **`i`**, **`,`**\
+  Find an entry in the index, and the next one.
+
+- **`q`**\
+  Quit.
+
+## Environment
+
+- **`INFOPATH`**\
+  A list of directories with manuals, with colons between them. An empty name in the list, or no `INFOPATH`, stands for the usual directories.
+
+## Files
+
+- **`dir`**\
+  The menu of manuals in each directory. On a terminal, they are shown as one.
+
+- **`name.info`**, **`name.info-1`**\
+  A manual, and its parts. Each can be compressed by [gzip(1)](gzip.md), [bzip2(1)](bzip2.md), [xz(1)](xz.md), or [zstd(1)](zstd.md).
+
+## Exit status
+
+- **`0`**\
+  The manual was shown or printed. A node in parentheses that the manual lacks, and an output file that cannot be written, are reported with this status too.
+
+- **`1`**\
+  The manual, the node, or the menu entry was not found, or an option is wrong.
+
+## Notes
+
+Files that set keys and variables, sessions that are saved and restored, and more than one window are not provided. A manual page is not shown in place of a missing manual; use [man(1)](man.md).
+
+## Related
+
+[man(1)](man.md), [less(1)](less.md)
+
+[Manual page](../../userland/man/pages/man1/info.1) · [All commands](README.md)

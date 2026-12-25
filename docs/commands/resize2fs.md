@@ -1,0 +1,69 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/resize2fs.8. Do not edit it by hand. -->
+
+# resize2fs
+
+Change the size of an ext2, ext3, or ext4 filesystem.
+
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [8 test cases](../../userland/resize2fs/suite).
+
+> [!NOTE]
+> **What's missing:** Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. [Limits](#limits) has more.
+
+## Usage
+
+```
+resize2fs [-fFpMP] [-S STRIDE] [-z UNDO] DEVICE [SIZE]
+```
+
+Give the filesystem on DEVICE, a block device or an image file, another size. SIZE counts filesystem blocks, or units with a suffix: s for sectors of 512 bytes, and K, M, G, and T for binary multiples of a byte. A leading 0x or 0 makes it hexadecimal or octal. Without SIZE, the filesystem gets the size of its device or image file, rounded down to a multiple of 4 KiB, as in the original. With blocks of 1 or 2 KiB, that can be up to 3 blocks less than it had. An image file is made as long as its filesystem. A device is not changed: make a partition larger before, and smaller only after this.
+
+A last block group that would hold hardly more than its own metadata is left out, so the filesystem can become a little smaller than SIZE.
+
+A filesystem that is mounted can grow, and the kernel does that. To shrink, it must not be mounted. One that is not mounted must have been checked since the last mount, with e2fsck `-f`. Where files have to move, resize2fs checks it once more before anything is written.
+
+Everything is worked out first. Without room for all files at the new size, an error is shown and the filesystem stays as it was.
+
+## Options
+
+- **`-f`**\
+  Go on although the filesystem was not checked, or SIZE is below the estimate of the smallest one. A filesystem with errors is refused all the same, and so is one with a journal to replay.
+
+- **`-F`**\
+  Flush the buffers of the device first. An image file has none, and is refused.
+
+- **`-M`**\
+  Shrink to the estimate that `-P` shows, or as near to it as the files allow.
+
+- **`-p`**\
+  Show how far each step is.
+
+- **`-P`**\
+  Print an estimate of the smallest size, in blocks, and exit. This changes nothing.
+
+- **`-S STRIDE`**\
+  Store the stride of a RAID array, in blocks, and place the bitmaps of new groups by it.
+
+- **`-z UNDO`**\
+  Save each block that will change to a new file, for [e2undo(8)](e2undo.md). An empty word stands for resize2fs-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. An image file keeps its new length when that is undone, and with this option it is not made shorter, because its end is part of what comes back. The original cuts it off. A mounted filesystem is refused with this option.
+
+## Limits
+
+The options `-b` and `-s`, which convert between block numbers of 32 and 64 bits, and `-d` are refused. So are filesystems with one of these features: bigalloc, casefold, `ea_inode`, encrypt, `inline_data`, mmp, project, quota, `stable_inodes`, and verity. The kernel can still grow one that it has mounted.
+
+With `flex_bg`, the estimate of `-P` is lower than that of the original, which counts metadata of groups that go away. The groups added to a filesystem that is not mounted keep their bitmaps and inodes in themselves, also with `flex_bg`.
+
+The original goes on with a journal to replay when `-f` is given, which can lose what the journal holds.
+
+## Interruptions
+
+When this is cut short, the filesystem has its old size or its new one, and is marked for a check. Run e2fsck `-f`. First, everything in the way is copied to free blocks and inodes, and what leads to it is changed after that. Between two of these writes, a directory whose inode number changes can have two inodes, and e2fsck puts one of them into lost+found with the files in it.
+
+## Exit status
+
+0 for success, and 1 for an error.
+
+## Related
+
+[dumpe2fs(8)](dumpe2fs.md), [e2fsck(8)](e2fsck.md), [e2undo(8)](e2undo.md), [mke2fs(8)](mke2fs.md), [tune2fs(8)](tune2fs.md)
+
+[Manual page](../../userland/man/pages/man8/resize2fs.8) · [All commands](README.md)

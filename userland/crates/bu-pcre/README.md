@@ -12,7 +12,7 @@ for the grep subset. See [GNU grep programs](https://www.gnu.org/software/grep/m
 for digit handling. `\d`, `\w`, `\s`, `\b`, and the POSIX classes know ASCII
 alone unless the pattern starts with `(*UCP)`, as in Debian stable's grep. Case
 folding and the properties of `\p` use the repository's Unicode data. The
-[grep manual page](../../man/pages/man1/grep.1) lists what the parser refuses:
+[page of grep](../../../docs/commands/grep.md) lists what the parser refuses:
 script runs, scans of a group, the classes of `(?[...])`, and a few settings at the
 start of a pattern. Regenerate both tables with `python3 generate.py` from this directory.
 

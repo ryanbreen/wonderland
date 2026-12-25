@@ -9,9 +9,36 @@ Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [173 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> See [Limits](#limits) and [Differences](#differences) for what is missing or different.
+> **What's missing:** IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. [Limits](#limits) and [Differences](#differences) have more.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+Show the addresses of every device in a short form.
+
+```sh
+ip -br address
+```
+
+Turn a device on, and give it an address.
+
+```sh
+ip link set eth0 up
+ip address add 192.0.2.10/24 dev eth0
+```
+
+Send what is for other networks through a router.
+
+```sh
+ip route add default via 192.0.2.1
+```
+
+Ask which way a packet to an address takes.
+
+```sh
+ip route get 198.51.100.7
+```
 
 ## Usage
 
@@ -75,7 +102,7 @@ Each option may start with one dash or two.
   Flush in at most COUNT rounds. 0 sets no limit. The default is 10.
 
 - **`-b`**, **`-batch FILE`**\
-  Run a command from each line of FILE, or of standard input for -. A line may end in a backslash to continue, and # starts a comment. A command that fails ends the run. The options before the object belong before `-b`, not in a line. After a restore or showdump in a batch, the rest of the batch is the saved file. A quote without its end is an error that ends the run, also with `-force`.
+  Run a command from each line of FILE, or of standard input for `-`. A line may end in a backslash to continue, and # starts a comment. A command that fails ends the run. The options before the object belong before `-b`, not in a line. After a restore or showdump in a batch, the rest of the batch is the saved file. A quote without its end is an error that ends the run, also with `-force`.
 
 - **`-force`**\
   Go on after a command of a batch fails. The exit status is still 1. A command with a malformed word ends the batch all the same.
@@ -103,7 +130,7 @@ Each option may start with one dash or two.
   FLAG is primary, secondary, temporary, permanent, dynamic, tentative, deprecated, dadfailed, mngtmpaddr, home, nodad, optimistic, noprefixroute, or autojoin. A dash before a flag selects the addresses without it.
 
 - **`address add|change|replace ADDRESS[/LENGTH] dev IFACE [peer ADDRESS] [broadcast ADDRESS] [anycast ADDRESS] [label NAME] [scope SCOPE] [metric N] [proto PROTO] [valid_lft SECONDS] [preferred_lft SECONDS] [FLAG]`**\
-  broadcast + and broadcast - set and clear the host bits of the prefix. The lifetimes are seconds or forever. FLAG is home, mngtmpaddr, nodad, optimistic, noprefixroute, or autojoin.
+  broadcast + and broadcast `-` set and clear the host bits of the prefix. The lifetimes are seconds or forever. FLAG is home, mngtmpaddr, nodad, optimistic, noprefixroute, or autojoin.
 
 - **`address del ADDRESS[/LENGTH] dev IFACE`**\
   Delete an address.
@@ -293,7 +320,7 @@ A next hop is a way out that many routes can share. A route names it by its numb
   List the rules that choose a routing table. A PREFIX without a word before it stands for to PREFIX. from all, to all, and 0 for a table, a mark, a tunnel, or an ipproto select every rule. TOS is hexadecimal, here and for routes. An action, such as goto, or realms is an error here and in flush. protocol PROTO selects by who added the rule, and only in flush.
 
 - **`rule add|del [SELECTOR]... [priority N] [table TABLE | goto N | nop | blackhole | unreachable | prohibit] [realms REALMS] [protocol PROTO] [suppress_prefixlength N] [suppress_ifgroup GROUP]`**\
-  SELECTOR is not, from PREFIX, to PREFIX, iif IFACE, oif IFACE, fwmark N\[/MASK], tos TOS, dscp N\[/MASK], ipproto PROTO, sport and dport N\[`-N`] or N\[/MASK], uidrange N-N, `tun_id` N, or l3mdev.
+  SELECTOR is not, from PREFIX, to PREFIX, iif IFACE, oif IFACE, fwmark N\[/MASK], tos TOS, dscp N\[/MASK], ipproto PROTO, sport and dport `N[-N]` or N\[/MASK], uidrange N-N, `tun_id` N, or l3mdev.
 
 - **`rule flush [SELECTOR]...`**\
   Delete the rules that rule show would list, except the one of priority 0.

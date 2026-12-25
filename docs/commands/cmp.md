@@ -1,0 +1,42 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/cmp.1. Do not edit it by hand. -->
+
+# cmp
+
+Locate byte differences between two streams.
+
+Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [34 test cases](../../userland/cmp/suite).
+
+## Examples
+
+```sh
+cmp -n 512 first second
+```
+
+## Usage
+
+```
+cmp [OPTION]... FILE1 [FILE2 [SKIP1 [SKIP2]]]
+```
+
+Read standard input for a dash or absent second file. Normally report the first differing position. Status is zero for equality, one for differences, and two for an error. A file or directory that opens equals itself unread.
+
+## Options
+
+- **`-b`**, **`-c`**, **`-l`**\
+  Include character representations with `-b` or `-c`. List every difference with octal byte values using `-l`.
+
+- **`-i N[:M]`**, **`-n COUNT`**\
+  Skip a common prefix length or different lengths on the two sides. Limit the comparison to COUNT bytes. The largest of several skips counts, and one number skips as much of the second file as of the first. No more than the skipped bytes and COUNT bytes are read from each side, so the rest of standard input is left for the next command. Each number is at most 9223372036854775807.
+
+- **`-s`**, **`--quiet`**, **`--silent`**\
+  Use the exit status alone. Do not combine with a detailed listing. A file that cannot be opened is not reported either, but a directory or a read error is.
+
+## Notes
+
+Two names for one file are equal without a read, when the comparison starts at the same place in both. With `-s`, so are two regular files unequal when their sizes differ. Standard input can be both operands, and then equals itself unread. Different skips make that an error for a file, which has no two places to read from.
+
+## Related
+
+[diff(1)](diff.md)
+
+[Manual page](../../userland/man/pages/man1/cmp.1) · [All commands](README.md)

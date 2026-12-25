@@ -7,9 +7,47 @@ Transfer data to or from a URL.
 Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,037 test cases](../../userland/curl/suite).
 
 > [!NOTE]
-> See [Limits](#limits-1) for what is missing or different.
+> **What's missing:** SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. [Limits](#limits-1) has more.
 
-**On this page:** [Usage](#usage) · [Configuration](#configuration) · [Requests](#requests) · [Authentication](#authentication) · [Kerberos](#kerberos) · [TLS](#tls) · [FTP](#ftp) · [SFTP and SCP](#sftp-and-scp) · [Mail](#mail) · [Mailboxes](#mailboxes) · [WebSocket](#websocket) · [Dictionaries, gopher, and telnet](#dictionaries-gopher-and-telnet) · [Directories](#directories) · [MQTT](#mqtt) · [RTSP](#rtsp) · [RTMP](#rtmp) · [SMB](#smb) · [Hosts](#hosts) · [Files of this computer](#files-of-this-computer) · [Output](#output) · [Connections](#connections) · [Exit status](#exit-status) · [Limits](#limits-1) · [References](#references) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Configuration](#configuration) · [Requests](#requests) · [Authentication](#authentication) · [Kerberos](#kerberos) · [TLS](#tls) · [FTP](#ftp) · [SFTP and SCP](#sftp-and-scp) · [Mail](#mail) · [Mailboxes](#mailboxes) · [WebSocket](#websocket) · [Dictionaries, gopher, and telnet](#dictionaries-gopher-and-telnet) · [Directories](#directories) · [MQTT](#mqtt) · [RTSP](#rtsp) · [RTMP](#rtmp) · [SMB](#smb) · [Hosts](#hosts) · [Files of this computer](#files-of-this-computer) · [Output](#output) · [Connections](#connections) · [Exit status](#exit-status) · [Limits](#limits-1) · [References](#references) · [Related](#related)
+
+## Examples
+
+Show what a URL has.
+
+```sh
+curl https://example.com/
+```
+
+Save a file under the name that it has in the URL.
+
+```sh
+curl -O https://example.com/report.pdf
+```
+
+Save it under another name, and follow redirects to the place where it is now.
+
+```sh
+curl -L -o report.pdf https://example.com/latest
+```
+
+Send the fields of a form with POST.
+
+```sh
+curl -d name=Ann -d city=Paris https://example.com/form
+```
+
+Send JSON.
+
+```sh
+curl --json '{"name": "Ann"}' https://example.com/people
+```
+
+In a script, show no progress, and fail when the server reports an error.
+
+```sh
+curl -fsS -o report.pdf https://example.com/report.pdf || echo 'no report' >&2
+```
 
 ## Usage
 
@@ -102,7 +140,7 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
   Escape the value in `name=value` or the entire argument for a bare value. A space becomes a plus sign. Use name@file to read the value from a file. When the file is empty, name= is sent, where the original curl leaves the name out.
 
 - **`-F`**, **`--form NAME=CONTENT`**, **`--form-string NAME=VALUE`**\
-  Send a multipart form with POST. CONTENT is the value itself, `@FILE` to attach a file, or \<FILE to take the value from one. Separate several attached files with commas, and use a dash for standard input. The first dash gets all of that, and a later one, even after `--next`, gets nothing, as in the original curl. Put content with a comma or a semicolon in double quotes. Any of these can follow: ;`type=MEDIA/TYPE`, ;`filename=NAME`, ;headers="FIELD: VALUE", and ;`encoder=NAME` for binary, 8bit, 7bit, base64, or quoted-printable. The fields between =( and =) form one part of their own, whose type is multipart/mixed unless ;type= says otherwise. The second option sends its value as it is, so use it for text that you did not write. When a Content-Type field of `-H` names another type than multipart/form-data, the parts are attachments and not fields of a form.
+  Send a multipart form with POST. CONTENT is the value itself, `@FILE` to attach a file, or \<FILE to take the value from one. Separate several attached files with commas, and use a dash for standard input. The first dash gets all of that, and a later one, even after `--next`, gets nothing, as in the original curl. Put content with a comma or a semicolon in double quotes. Any of these can follow: `;type=MEDIA/TYPE`, `;filename=NAME`, ;`headers="FIELD: VALUE"`, and `;encoder=NAME` for binary, 8bit, 7bit, base64, or quoted-printable. The fields between =( and =) form one part of their own, whose type is multipart/mixed unless ;type= says otherwise. The second option sends its value as it is, so use it for text that you did not write. When a Content-Type field of `-H` names another type than multipart/form-data, the parts are attachments and not fields of a form.
 
 - **`--form-escape`**\
   Escape quotation marks in the names of a form with backslashes, not as %22.
@@ -131,10 +169,10 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
   Wait this long (default 1) for the server to agree to a body before sending it. A body of more than a megabyte asks first, and so does one with an "Expect: 100-continue" field.
 
 - **`-A`**, **`--user-agent STRING`**, **`-e`**, **`--referer URL`**, **`-r`**, **`--range RANGE`**\
-  Set the user agent, referring URL, or byte range. After ;auto, the referring URL follows the redirects. Over FTP and SFTP, a range that ends beyond the file gives what there is, and one that starts beyond it ends with status 36. When an SFTP server does not tell the size of the file, A-B and A- give what there is from A on, and `-N` ends with status 33. So does `-N` when the server tells the size of a path alone, and the open file ends elsewhere. The original gives the whole file then, whatever the range. A listing over FTP has no start to choose, as in the original: A-B gives as many bytes as that range holds, `-N` gives N, and A- gives everything, each time from the first byte on. A listing over SFTP and a transfer with scp take no range at all.
+  Set the user agent, referring URL, or byte range. After ;auto, the referring URL follows the redirects. Over FTP and SFTP, a range that ends beyond the file gives what there is, and one that starts beyond it ends with status 36. When an SFTP server does not tell the size of the file, `A-B` and `A-` give what there is from A on, and `-N` ends with status 33. So does `-N` when the server tells the size of a path alone, and the open file ends elsewhere. The original gives the whole file then, whatever the range. A listing over FTP has no start to choose, as in the original: `A-B` gives as many bytes as that range holds, `-N` gives N, and `A-` gives everything, each time from the first byte on. A listing over SFTP and a transfer with scp take no range at all.
 
 - **`-b`**, **`--cookie DATA|FILE`**\
-  Send the cookies in DATA, as in "`a=1`; `b=2`". Without an equals sign the argument names a cookie file to start from, which can be missing. It has lines as those that `-c` writes, or the header of a reply, such as `-D` writes. A Set-Cookie field in it counts only with a Domain, while the original sends one without it to every address of numbers. The option also makes later requests send the cookies that replies set. The operations around `--next` share these, but one without this option or `-c` sends and keeps none.
+  Send the cookies in DATA, as in `"a=1; b=2"`. Without an equals sign the argument names a cookie file to start from, which can be missing. It has lines as those that `-c` writes, or the header of a reply, such as `-D` writes. A Set-Cookie field in it counts only with a Domain, while the original sends one without it to every address of numbers. The option also makes later requests send the cookies that replies set. The operations around `--next` share these, but one without this option or `-c` sends and keeps none.
 
 - **`-c`**, **`--cookie-jar FILE`**\
   Keep the cookies that replies set, and write them to FILE after each transfer. A dash selects standard output. A cookie returns only to the host or domain and the path it is for (one for /a/ not to /a, where the original sends it), and a Secure one only over HTTPS or to this machine. No site can set a cookie for a common shared suffix such as co.uk, but there is no full list of those. Like the files of `--hsts` and `--alt-svc`, FILE stays as it is when nothing asked a web server. Each of the three is a new file that takes the place of the old one in one step, with its owner, group, and permissions. Where the user may not do that, or the directory takes no new file, the old one gets the text. The original makes the file one of the user, and leaves it empty in such a directory. A symbolic link gives way to a new file of the user, as in the original, which also empties the file that the link leads to. That one stays as it is here, and so does the link where the directory takes no new file, with a warning.
@@ -161,7 +199,7 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
   End with status 63 before or while fetching anything larger, over any protocol. No more than SIZE bytes of the body reach the output, counted after decompression. The suffixes k, m, and g stand for powers of 1024.
 
 - **`-z`**, **`--time-cond DATE|FILE`**\
-  Fetch only what changed after the date, or after the file did. With a dash in front, fetch only what did not. With an equals sign in front, ask the server with a Last-Modified field. A plus sign means nothing. Dates are as in "20260101", "1 Jan 2026 12:00:00", or "Thu, 1 Jan 2026 12:00 `-0500`". A time zone is a number of hours and minutes, a letter of the military ones, or a name such as EST. Without one, a date is in GMT. Otherwise write nothing, and leave the output file alone, but `-i` and `-I` still write the header, except for a file:// URL. With `-i`, a file that holds something stays as it is, where the original puts the header in its place. A server that ignores the date is held to it by the Last-Modified field of its reply, and %{`http_code`} is then 304. Without such a field, or with `-r` or `-C`, what the server sends is what you get. The page of an error, and a redirect, always count as they are, where the original takes one with an old date for a 304. A server that refuses with 412, for a date with a dash in front, gives 412, and the file stays, where the original writes the page of the error over it.
+  Fetch only what changed after the date, or after the file did. With a dash in front, fetch only what did not. With an equals sign in front, ask the server with a Last-Modified field. A plus sign means nothing. Dates are as in "20260101", "1 Jan 2026 12:00:00", or `"Thu, 1 Jan 2026 12:00 -0500"`. A time zone is a number of hours and minutes, a letter of the military ones, or a name such as EST. Without one, a date is in GMT. Otherwise write nothing, and leave the output file alone, but `-i` and `-I` still write the header, except for a file:// URL. With `-i`, a file that holds something stays as it is, where the original puts the header in its place. A server that ignores the date is held to it by the Last-Modified field of its reply, and `%{http_code}` is then 304. Without such a field, or with `-r` or `-C`, what the server sends is what you get. The page of an error, and a redirect, always count as they are, where the original takes one with an old date for a 304. A server that refuses with 412, for a date with a dash in front, gives 412, and the file stays, where the original writes the page of the error over it.
 
 - **`-g`**, **`--globoff`**\
   Send braces and brackets in the URL as they are.
@@ -185,7 +223,7 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
   Fetch ipfs:// and ipns:// through this gateway. Without it, use the variable `IPFS_GATEWAY` or the file gateway in `$IPFS_PATH` or in `.ipfs` of the home directory.
 
 - **`--resolve HOST:PORT:ADDRESS`**\
-  Choose a connection address without changing the origin. Commas separate several addresses. A \* stands for any host without an entry of its own, and - in front with no address takes an earlier entry for the same host or \* back.
+  Choose a connection address without changing the origin. Commas separate several addresses. A \* stands for any host without an entry of its own, and `-` in front with no address takes an earlier entry for the same host or \* back.
 
 - **`--alt-svc FILE`**\
   Follow the servers that say in an Alt-Svc header where else they give the same replies (RFC 7838), and keep those places in FILE for later runs. An empty name keeps them for this run only. The next https request for that server then goes to the first place that speaks HTTP/3, HTTP/2, or HTTP/1.1, as the options allow, with an Alt-Used header that names it. The place needs a certificate for the server that the URL names. If the connection there fails, so does the transfer, and a place for HTTP/3 fails with status 3 when a proxy is in use, as in the original. A new Alt-Svc header replaces all that the server said before. The original keeps what it said over another version of HTTP, even when the server takes it back. A match of `--connect-to` comes first, HTTP/1.0 uses no such place, and an open HTTP/2 connection to the server itself goes on.
@@ -312,7 +350,7 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
 
 A ticket comes from the cache that `KRB5CCNAME` names, from `default_ccache_name` in the configuration, or from `/tmp/krb5cc_UID`. It is a file (FILE:PATH, or a path alone) or a folder of them (DIR:PATH, or DIR::FILE for one). A cache of another type, such as KCM or KEYRING, has no support, and ends the transfer with status 94, so give kinit(1) a name with FILE there. curl only reads the cache. The tickets that it asks for serve one run, where the original stores them. The search for a ticket keeps to `-m`, and for mail and a directory to `--connect-timeout` too, also where the original waits longer for a name server or a KDC that does not answer.
 
-The configuration is `/etc/krb5.conf`, or what `KRB5_CONFIG` names. These settings count: in \[libdefaults], `default_ccache_name`, `default_tgs_enctypes`, `permitted_enctypes`, `dns_canonicalize_hostname`, `dns_lookup_kdc`, `dns_uri_lookup`, `qualify_shortname`, rdns, and `udp_preference_limit`; in \[realms], kdc; and \[`domain_realm`]. The files can include others. A `module` line ends the transfer with status 94. A realm without a kdc is looked up in the DNS, in the records URI and SRV. The realm of a server is the one that \[`domain_realm`] gives, and otherwise the user's own realm says where to go on, through as many other realms as it takes. The section \[capaths] does not count, and a server that speaks Kerberos only over HTTPS cannot be reached.
+The configuration is `/etc/krb5.conf`, or what `KRB5_CONFIG` names. These settings count: in \[libdefaults], `default_ccache_name`, `default_tgs_enctypes`, `permitted_enctypes`, `dns_canonicalize_hostname`, `dns_lookup_kdc`, `dns_uri_lookup`, `qualify_shortname`, rdns, and `udp_preference_limit`; in \[realms], kdc; and `[domain_realm]`. The files can include others. A `module` line ends the transfer with status 94. A realm without a kdc is looked up in the DNS, in the records URI and SRV. The realm of a server is the one that `[domain_realm]` gives, and otherwise the user's own realm says where to go on, through as many other realms as it takes. The section \[capaths] does not count, and a server that speaks Kerberos only over HTTPS cannot be reached.
 
 Only the four kinds of encryption with AES work: aes128 and aes256, with SHA-1 and with SHA-2. A ticket with RC4, DES, or Camellia is refused.
 
@@ -345,7 +383,7 @@ Without the options below, the variable `CURL_CA_BUNDLE` can name a file of auth
 - **`--ciphers LIST`**, **`--tls13-ciphers LIST`**\
   Offer only these suites for TLS 1.2, or for TLS 1.3. The names are those of OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and `TLS_AES_128_GCM_SHA256`, or of the RFCs. Colons, commas, semicolons, or spaces separate them. An unknown name beside a known one changes nothing, and a list that leaves no suite ends with status 59.
 
-  In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS; the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is SRP without a certificate; the ciphers AES, AESGCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had them. A plus joins words that all have to fit. An exclamation mark in front keeps the suites out, a minus takes them out for now, and a plus moves them to the end. DEFAULT can come first, for what curl offers without the option. `@STRENGTH` puts the longest keys first, and `@SECLEVEL`=1 allows RSA keys and Diffie-Hellman fields from 1024 bits on, which are weak, where 2048 is the least otherwise. `@SECLEVEL`=0 does no more than that, and 3 to 5 are not there.
+  In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS; the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is SRP without a certificate; the ciphers AES, AESGCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had them. A plus joins words that all have to fit. An exclamation mark in front keeps the suites out, a minus takes them out for now, and a plus moves them to the end. DEFAULT can come first, for what curl offers without the option. `@STRENGTH` puts the longest keys first, and `@SECLEVEL=1` allows RSA keys and Diffie-Hellman fields from 1024 bits on, which are weak, where 2048 is the least otherwise. `@SECLEVEL=0` does no more than that, and 3 to 5 are not there.
 
 - **`--curves LIST`**, **`--sigalgs LIST`**\
   Offer only these groups for the exchange of keys, or only these signature algorithms, the preferred ones first. Colons separate them, and no name depends on case. An unknown name ends with status 59, unless it follows a question mark.
@@ -391,7 +429,7 @@ Without the options below, the variable `CURL_CA_BUNDLE` can name a file of auth
 
   Someone on the way can send such a request to the server once more. So use this only where doing it twice does no harm.
 
-  %{`tls_earlydata`} of `-w` is the number of bytes that the server took, or below 0 the number that it refused.
+  `%{tls_earlydata}` of `-w` is the number of bytes that the server took, or below 0 the number that it refused.
 
 ## FTP
 
@@ -416,7 +454,7 @@ Transfers from one server with the same login and the same options about both sh
   Make the directories of an upload that the server does not have.
 
 - **`-P`**, **`--ftp-port ADDRESS`**, **`--ftp-pasv`**\
-  Let the server connect to ADDRESS of this machine for the data, or to the address of the control connection for a dash. ADDRESS can be an IP address, a name, or an interface. After it, :N-M gives a range of ports to choose from, and an IPv6 address needs brackets then. As in the original, one port alone counts for nothing. An address that this machine does not have goes to the server as it is, which helps behind a router. Status 6 is for a name that is unknown, and 2 for a range without a free port. The second option goes back to connecting to the server.
+  Let the server connect to ADDRESS of this machine for the data, or to the address of the control connection for a dash. ADDRESS can be an IP address, a name, or an interface. After it, `:N-M` gives a range of ports to choose from, and an IPv6 address needs brackets then. As in the original, one port alone counts for nothing. An address that this machine does not have goes to the server as it is, which helps behind a router. Status 6 is for a name that is unknown, and 2 for a range without a free port. The second option goes back to connecting to the server.
 
 - **`--disable-epsv`**, **`--disable-eprt`**, **`--no-ftp-skip-pasv-ip`**, **`--ftp-skip-pasv-ip`**, **`--ftp-pret`**\
   Do not use EPSV, or EPRT. Connect to the address that the PASV reply names, which lets the server choose any machine, or else to the server itself, as usual. Send PRET before PASV. When the port in the reply to EPSV cannot be reached, PASV gets its turn.
@@ -467,7 +505,7 @@ The name and the password come from `-u`, the URL, or `-n`. A key comes first, t
   The public key that belongs to it. The private one tells it too, so this only makes sure that the two belong together.
 
 - **`--pass PASSWORD`**\
-  The password of a private key in PEM. There is no question for one that is missing. An encrypted key in the format of OpenSSH, which begins with "BEGIN OPENSSH PRIVATE KEY", is refused, and the message says so. The agent can hold it instead, and "ssh-keygen `-p` `-m` PKCS8" can turn a copy of it into PEM.
+  The password of a private key in PEM. There is no question for one that is missing. An encrypted key in the format of OpenSSH, which begins with "BEGIN OPENSSH PRIVATE KEY", is refused, and the message says so. The agent can hold it instead, and `"ssh-keygen -p -m PKCS8"` can turn a copy of it into PEM.
 
 - **`--compressed-ssh`**\
   Compress what goes both ways, if the server agrees. This helps on a slow line only.
@@ -527,7 +565,7 @@ With a login, the command takes the first of EXTERNAL, GSSAPI, DIGEST-MD5, CRAM-
 GSSAPI shows a ticket of Kerberos (see `KERBEROS`), and counts only for `-u` with nothing in front of the colon, as the ticket says who the user is. The transfer ends with status 94 when there is no ticket for the server, whatever else that offers. A server whose first word after the ticket does not prove who it is gets no more than a cancel, and the transfer ends with status 67. The original goes on with the next mechanism that the server offers, without a user, so it can end up in another account. GSSAPI only signs the login: the mail itself is as open as it was, unless there is TLS.
 
 - **`--login-options AUTH=NAME`**\
-  Use only this mechanism, or any for `AUTH=*`. A URL can say so too, as in `smtp://user`;`AUTH=PLAIN@host`.
+  Use only this mechanism, or any for `AUTH=*`. A URL can say so too, as in `smtp://user;AUTH=PLAIN@host`.
 
 - **`--sasl-ir`**\
   Start the login in the first command instead of waiting for the server to ask.
@@ -543,7 +581,7 @@ GSSAPI shows a ticket of Kerberos (see `KERBEROS`), and counts only for `-u` wit
 IMAP and POP3 read the mail that a server keeps for a user, on the ports 143 and 110. The schemes imaps and pop3s start with TLS, on the ports 993 and 995. The options about TLS and logins that [Mail](#mail) names work here too. Without SASL, IMAP has a login of its own, which `AUTH=+LOGIN` asks for. POP3 has two: `AUTH=+APOP`, which hides the password, and `AUTH=+LOGIN`, with USER and PASS. An IMAP server that forbids its login before TLS gets no password.
 
 - **`imap://HOST/MAILBOX;UID=N`**\
-  Write one message. `MAILINDEX=N` counts from the first message of the mailbox instead, `SECTION=NAME` after it (;`SECTION=1.2` or ;`SECTION=HEADER`) takes a part of the message, and `PARTIAL=START.LENGTH` a few bytes. MAILBOX;`UIDVALIDITY=N` fails with status 78 if the server has given out new numbers since.
+  Write one message. `MAILINDEX=N` counts from the first message of the mailbox instead, `SECTION=NAME` after it `(;SECTION=1.2` or `;SECTION=HEADER`) takes a part of the message, and `PARTIAL=START.LENGTH` a few bytes. `MAILBOX;UIDVALIDITY=N` fails with status 78 if the server has given out new numbers since.
 
 - **`imap://HOST/MAILBOX?WORDS`**\
   Search, as in ?SUBJECT%20Hello or ?UNSEEN. The answer is a line of numbers.
@@ -564,7 +602,7 @@ IMAP and POP3 read the mail that a server keeps for a user, on the ports 143 and
 
 ## WebSocket
 
-A URL of ws or wss asks a web server for a WebSocket, on the ports 80 and 443, and the text of each message goes to the output until the server ends the connection. The request has the login and the fields of any other over HTTP/1.1, but no cookies and no wish for compression. Redirects do not count, and neither does a request for a password: any reply but 101 ends with status 22. The command answers pings and sends no message. The text of a pong and of a close frame, which starts with a number of two bytes, is a part of the output, as in the original. `-i`, `-O`, and `-w` work as usual, except that `-i` shows no header. Use `-D` for it. %{`size_download`} counts the frames as they came, with their heads. A mistake in a frame ends with status 56.
+A URL of ws or wss asks a web server for a WebSocket, on the ports 80 and 443, and the text of each message goes to the output until the server ends the connection. The request has the login and the fields of any other over HTTP/1.1, but no cookies and no wish for compression. Redirects do not count, and neither does a request for a password: any reply but 101 ends with status 22. The command answers pings and sends no message. The text of a pong and of a close frame, which starts with a number of two bytes, is a part of the output, as in the original. `-i`, `-O`, and `-w` work as usual, except that `-i` shows no header. Use `-D` for it. `%{size_download}` counts the frames as they came, with their heads. A mistake in a frame ends with status 56.
 
 ## Dictionaries, gopher, and telnet
 
@@ -586,19 +624,19 @@ All that these servers send is the output, until they end the connection.
   Send standard input, or the file of `-T`, to a server, which is on port 23 without PORT, and write what it says. The end of the input does not end the connection. Only the server or `-m` does. A path means nothing.
 
 - **`-t`**, **`--telnet-option NAME=VALUE`**\
-  Tell a telnet server something if it asks for it: `TTYPE=NAME` is the type of a terminal, `XDISPLOC=NAME` an X display, `NEW_ENV=NAME`,VALUE a variable, and `WS=80x24` the size of a window. `BINARY=0` refuses the exchange of bytes with eight bits. The option can repeat. The name of `-u` is the variable USER, which can have no control character, and nothing sends the password. An unknown name ends with status 48, and a wrong value with status 49. A value with a character that is not ASCII does not count, as in the original.
+  Tell a telnet server something if it asks for it: `TTYPE=NAME` is the type of a terminal, `XDISPLOC=NAME` an X display, `NEW_ENV=NAME,VALUE` a variable, and `WS=80x24` the size of a window. `BINARY=0` refuses the exchange of bytes with eight bits. The option can repeat. The name of `-u` is the variable USER, which can have no control character, and nothing sends the password. An unknown name ends with status 48, and a wrong value with status 49. A value with a character that is not ASCII does not count, as in the original.
 
 No proxy can read these protocols, so an HTTP proxy makes a tunnel for them. `--limit-rate` and `--speed-limit` do nothing for telnet, as in the original.
 
 ## Directories
 
-`ldap://HOST/BASE?ATTRIBUTES?SCOPE?FILTER` searches a directory on port 389 (RFC 4516). BASE names the entry where the search starts. ATTRIBUTES are the ones to show, with commas between them, or all of them. SCOPE is base for that entry alone, as without one, or one, sub, or children for the entries right below it, for it and all below it, or for all below it. FILTER says which entries count, as in (&(`cn=a*`)(!(`sn=Lee`))), and can be one comparison without parentheses. An escape such as %20 stands for its character, and a comma or a question mark within a name needs one: %2C or %3F.
+`ldap://HOST/BASE?ATTRIBUTES?SCOPE?FILTER` searches a directory on port 389 (RFC 4516). BASE names the entry where the search starts. ATTRIBUTES are the ones to show, with commas between them, or all of them. SCOPE is base for that entry alone, as without one, or one, sub, or children for the entries right below it, for it and all below it, or for all below it. FILTER says which entries count, as in `(&(cn=a*)(!(sn=Lee)))`, and can be one comparison without parentheses. An escape such as %20 stands for its character, and a comma or a question mark within a name needs one: %2C or %3F.
 
 Each entry is a line with its name after "DN: ", a line for each value with a tab, the name of the attribute, and ": " in front, an empty line after the values of an attribute, and another one after the entry. A value that starts or ends with a blank, or that has bytes other than printable ASCII, is in Base64 after ":: ", and so is any value of an attribute whose name ends in ";binary".
 
 `-u` gives the name of an entry and its password, as in `-u cn=ann,dc=example,dc=com`, which go out as they are. With `--login-options`, `--anyauth`, `--digest`, `--ntlm`, `--negotiate`, or `--oauth2-bearer`, the login uses SASL, as [Mail](#mail) says, and `-u` names a user. A URL with a login ends with status 3, as in the original. The scheme ldaps starts with TLS, on port 636, and `--ssl-reqd` and `--ssl` ask a server of ldap for TLS before the login. TLS that fails then ends with status 64, whatever the reason is.
 
-A search that the server refuses ends with status 39, and one that found more than the server gives with status 0, after what it gave. %{`response_code`} is the result of the server, which is 0 after a search that went well, or 4 if there was more. `-I` logs in and writes nothing.
+A search that the server refuses ends with status 39, and one that found more than the server gives with status 0, after what it gave. `%{response_code}` is the result of the server, which is 0 after a search that went well, or 4 if there was more. `-I` logs in and writes nothing.
 
 ## MQTT
 
@@ -606,19 +644,19 @@ A search that the server refuses ends with status 39, and one that found more th
 
 With `-d` or one of its relatives, the data go to the topic as one message, and the transfer ends. Nothing tells whether the server got it. Without them, the command subscribes to the topic, and each message is a part of the output until the server leaves or `-m` ends the wait. As in the original, the output has the length of the topic in two bytes, the topic, and then the message, with nothing between it and the next one. `-u` or the URL gives a login, which goes out as it is, but one of the URL with a control character ends with status 3.
 
-`--max-filesize` is a limit for all messages together, where the original takes any number of messages below it. After a minute without a word, the command asks whether the server is still there. As in the original, `--limit-rate` and `--speed-limit` do nothing here, `-I` ends with status 8 at the first message, `-F` and `-T` send nothing, and %{`size_download`} is the size of the last message. Debian's curl has no mqtts, and this one has none either.
+`--max-filesize` is a limit for all messages together, where the original takes any number of messages below it. After a minute without a word, the command asks whether the server is still there. As in the original, `--limit-rate` and `--speed-limit` do nothing here, `-I` ends with status 8 at the first message, `-F` and `-T` send nothing, and `%{size_download}` is the size of the last message. Debian's curl has no mqtts, and this one has none either.
 
 ## RTSP
 
 `rtsp://HOST/PATH` asks a server of RTSP (RFC 2326) on port 554 what it can do. As with the original command, the request is always `OPTIONS *`, whatever the path is, so no stream starts, and the reply is its header. `-i`, `-I`, and `-D` write it. A body goes by unseen, and the connection ends after it.
 
-`-r`, `-H`, `-A`, `-e`, and the options for logins count, and `-r` goes out as you give it, so it needs its unit, as in `npt=0-`. `-X` only changes %{method}. The data of `-d` and its relatives do not go out, and neither do cookies. `-C` ends with status 33, as there is nothing to go on with, and the file of `-o` stays as it is, where the original adds the header of `-i` first. A reply to another request than this one ends with status 85, and so does a field CSeq of `-H`, which numbers the requests.
+`-r`, `-H`, `-A`, `-e`, and the options for logins count, and `-r` goes out as you give it, so it needs its unit, as in `npt=0-`. `-X` only changes `%{method}`. The data of `-d` and its relatives do not go out, and neither do cookies. `-C` ends with status 33, as there is nothing to go on with, and the file of `-o` stays as it is, where the original adds the header of `-i` first. A reply to another request than this one ends with status 85, and so does a field CSeq of `-H`, which numbers the requests.
 
 ## RTMP
 
 `rtmp://HOST/APPLICATION/STREAM` names a stream of video or sound on a server of RTMP on port 1935, which can be live or a stored file. rtmps is the same inside TLS, on port 443; the original names it too, but no server can talk to it. The last part of the path is the stream, with any text after a question mark, where many services want a key, and up to three parts in front of it are the application. As in the original, the name goes out without a `.flv` at its end, and `.mp4`, `.f4v`, and `.mp3` get the mp4: or mp3: in front that servers want. A slash after the question mark ends a part too, because an application can have such a text of its own, so write a slash in a key as %2F, as in `rtmp://HOST/live/camera?key=ab%2Fcd`.
 
-A download writes an FLV file until the stream ends, so give `-m` or press Ctrl-C for a live one. The file is whole up to there. `-T` publishes an FLV file as a live stream, as fast as the server takes it. Its times stay as they are, so `--limit-rate` with the rate of the file keeps it at the speed of a player. Standard input and a pipe work too.
+A download writes an FLV file until the stream ends, so give `-m` or press `Ctrl-C` for a live one. The file is whole up to there. `-T` publishes an FLV file as a live stream, as fast as the server takes it. Its times stay as they are, so `--limit-rate` with the rate of the file keeps it at the speed of a player. Standard input and a pipe work too.
 
 The status is 2 for an application or a stream that the server refuses, also when it does so after the last part of an upload, with its reason in the line before that, 18 for a connection that ends in the middle of a stream, 26 for an upload that is not an FLV file, and 55 for a server that goes away during an upload. The original reports success for four of these: a cut stream, a cut upload, an upload whose file ends within a tag, and one that the server refuses at its end.
 
@@ -706,7 +744,7 @@ URLs given with `--url` and on their own share one sequence. The first `-o` or `
   Without the first of these, a transfer whose body does not go to a terminal shows how far it is, once a second. The others show a bar instead of the table.
 
 - **`-v`**, **`--verbose`**\
-  Tell on standard error what happens. An asterisk starts a note, > a line that goes out, \< one that arrives, and { or } the size of data. The notes tell each step of TLS, what the two sides agree on, and whose certificate the server has. Logins show, so take care where you post it. Control characters in the names of a certificate show as \\ and two hexadecimal digits, as \\0A for a new line. So they do in errors and in %{certs}. The original writes them as they are, which lets a server add notes of its own, such as that a certificate is good.
+  Tell on standard error what happens. An asterisk starts a note, > a line that goes out, \< one that arrives, and { or } the size of data. The notes tell each step of TLS, what the two sides agree on, and whose certificate the server has. Logins show, so take care where you post it. Control characters in the names of a certificate show as \\ and two hexadecimal digits, as \\0A for a new line. So they do in errors and in `%{certs}`. The original writes them as they are, which lets a server add notes of its own, such as that a certificate is good.
 
 - **`--trace FILE`**, **`--trace-ascii FILE`**\
   Write that and every byte to FILE, with hexadecimal digits or without. A dash selects standard output, and % standard error.
@@ -721,19 +759,14 @@ URLs given with `--url` and on their own share one sequence. The first `-o` or `
   Write to standard output as soon as data arrives.
 
 - **`-w`**, **`--write-out FORMAT`**\
-  Print FORMAT after each transfer, or the content of FILE for `@FILE`. Use %% for a percent sign, and \\n, \\r, and \\t for a new line, a carriage return, and a tab. %{NAME} stands for one of the values below. An unknown name produces a warning.
+  Print FORMAT after each transfer, or the content of FILE for `@FILE`. Use %% for a percent sign, and \\n, \\r, and \\t for a new line, a carriage return, and a tab. `%{NAME}` stands for one of the values below. An unknown name produces a warning.
 
-  %{`http_code`}, %{`response_code`}, %{`http_connect`}, %{`http_version`}, %{method}, %{scheme}, %{`content_type`}, %{`redirect_url`}, %{referer}, %{url}, %{urlnum}, %{`url_effective`}, %{exitcode}, and %{errormsg} tell about the request and how it went. Before any response the status is 000. After a redirect, the URL has no password, which the original shows in it, and in %{`redirect_url`} too.
-
-  %{url.PART} and %{urle.PART} give a part of the URL as given or as last fetched: scheme, user, password, options, host, port, path, query, fragment, or zoneid.
-
-  %{`size_download`}, %{`size_upload`}, %{`size_header`}, %{`size_request`}, %{`speed_download`}, and %{`speed_upload`} count bytes.
-
-  %{`time_namelookup`}, %{`time_connect`}, %{`time_appconnect`}, %{`time_pretransfer`}, %{`time_posttransfer`}, %{`time_starttransfer`}, %{`time_redirect`}, %{`time_queue`}, and %{`time_total`} count seconds since the start.
-
-  %{`num_connects`}, %{`num_headers`}, %{`num_redirects`}, %{`num_retries`}, %{`num_certs`}, %{`conn_id`}, %{`xfer_id`}, %{`local_ip`}, %{`local_port`}, %{`remote_ip`}, %{`remote_port`}, %{`proxy_used`}, %{`ssl_verify_result`}, %{`proxy_ssl_verify_result`}, %{`tls_earlydata`}, %{certs}, %{`ftp_entry_path`}, and %{`filename_effective`} give the rest. %{`num_certs`} counts the certificates that came with the last new connection, and %{certs} describes each, before the certificate in PEM. The two about verification are numbers of verify(1ssl), as 20 for an unknown authority, and 0 when all is well.
-
-  %{json} is an object with all of these, and %{`header_json`} one with the header fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and %output{>>FILE} choose where the text after them goes, and %{onerror} leaves out what follows after a success.
+  - `%{http_code}`, `%{response_code}`, `%{http_connect}`, `%{http_version}`, `%{method}`, `%{scheme}`, `%{content_type}`, `%{redirect_url}`, `%{referer}`, `%{url}`, `%{urlnum}`, `%{url_effective}`, `%{exitcode}`, and `%{errormsg}` tell about the request and how it went. Before any response the status is 000. After a redirect, the URL has no password, which the original shows in it, and in `%{redirect_url}` too.
+  - `%{url.PART}` and `%{urle.PART}` give a part of the URL as given or as last fetched: scheme, user, password, options, host, port, path, query, fragment, or zoneid.
+  - `%{size_download}`, `%{size_upload}`, `%{size_header}`, `%{size_request}`, `%{speed_download}`, and `%{speed_upload}` count bytes.
+  - `%{time_namelookup}`, `%{time_connect}`, `%{time_appconnect}`, `%{time_pretransfer}`, `%{time_posttransfer}`, `%{time_starttransfer}`, `%{time_redirect}`, `%{time_queue}`, and `%{time_total}` count seconds since the start.
+  - `%{num_connects}`, `%{num_headers}`, `%{num_redirects}`, `%{num_retries}`, `%{num_certs}`, `%{conn_id}`, `%{xfer_id}`, `%{local_ip}`, `%{local_port}`, `%{remote_ip}`, `%{remote_port}`, `%{proxy_used}`, `%{ssl_verify_result}`, `%{proxy_ssl_verify_result}`, `%{tls_earlydata}`, `%{certs}`, `%{ftp_entry_path}`, and `%{filename_effective}` give the rest. `%{num_certs}` counts the certificates that came with the last new connection, and `%{certs}` describes each, before the certificate in PEM. The two about verification are numbers of verify(1ssl), as 20 for an unknown authority, and 0 when all is well.
+  - `%{json}` is an object with all of these, and `%{header_json}` one with the header fields. `%header{NAME}` is one field. `%{stdout}`, `%{stderr}`, `%output{FILE}`, and `%output{>>FILE}` choose where the text after them goes, and `%{onerror}` leaves out what follows after a success.
 
 ## Connections
 
@@ -766,33 +799,58 @@ The final transfer sets the status. Success returns 0. Common failures include 1
 
 ## Limits
 
+This is missing. After it comes where the command differs from the original.
+
+- An SSH key with a password in the format of OpenSSH cannot be read, so the agent has to hold it. "The login" under [SFTP and SCP](#sftp-and-scp) says how to turn it into PEM.
+- Kerberos tickets have to be in a file. A cache of another type, such as KCM or KEYRING, has no support.
+- The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL with one of them ends with status 1.
+- Breenix has no UDP over IPv6, so an IPv6 address does not work there over HTTP/3, and the message says that.
+
+- **`--dns-interface`**, **`--dns-ipv4-addr`**, **`--dns-ipv6-addr`**, **`--dns-servers`**, **`--ech`**, **`--ssl-sessions`**\
+  Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose a name server, use `--doh-url` or the system's configuration.
+
+- **`--engine NAME`**\
+  There are no engines, so this ends with status 53. The name list says so.
+
+### HTTP
+
 Compressed data that end too early give status 18, though the body has the length that the server named. The original curl reports success, and what is missing goes unseen. A gzip body can have several members, as [gzip(1)](gzip.md) writes them, where the original stops after the first one with status 23. Data with two compressions, one inside the other, go out in parts of 64 KiB, even with `-N`.
 
 A reply whose first line has HTTP in small letters, or a version such as HTTP/2.0, counts as one of HTTP/1.0 with the status that the line gives. The original reports status 200 for it, whatever it says, so that a 100 in small letters ends the transfer there, where the body goes out here. Two lengths that differ in one header, or a length such as 2x, end the transfer with status 8, where the original goes on. A header that breaks off gives status 18, where the original reports success. The header of a reply over HTTP/1 can have up to 300 KiB.
-
-Up to five connections of HTTP/1.1, as many of the later versions, as many of FTP, and as many of SSH stay open for later requests. One that holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server push. A reply with status 300 or higher ends a body that is still on its way, and over HTTP/1.1 the connection with it. After any other reply, the rest of the body goes out first, also when something follows the reply over HTTP/1.1, where the original stops with status 0 though the server does not have all of it. A server that takes nothing more can keep the command waiting, as it does with the original, until `-m` ends the transfer. Over HTTP/2 and HTTP/3, `%{size_upload}` is what went out, where the original adds what it still held.
 
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply names no length, it may be cut off, and the transfer fails with status 92, where the original curl reports success. So it does for a header over HTTP/1.1 that has no end, which gives status 18 here.
 
 The lines of a header over HTTP/1.1 can end in a line feed alone, and go on in a line that starts with a blank. A header with a null character ends the transfer with status 8. So does a Content-Length that is no number, that is too large, or that is there with two values, where the original uses the last one or none. One that goes on in a second line gives status 56, and so does a Transfer-Encoding. When the body comes in chunks, no length counts. The query of a URL that ends in a question mark goes out without it.
 
-An HTTP/3 connection has the same limits, and like that of the original, it starts anew each time: no TLS session is taken up again, and nothing goes out before the handshake is over. When the server ends the connection, the status is 56, or 7 before the first request, and when it ends only the stream of a reply, 95, or 18 in the middle of the body. The messages are those of the original, and `-v` adds the reason and the number that the server gave. Fields that follow the body go where `-i` and `-D` put those of a header, as over the other versions. The original writes them into the body over HTTP/3, so a file has more in it than the server's. A path that carries no datagrams of 1200 bytes has no QUIC. Breenix has no UDP over IPv6, so an IPv6 address does not work there over HTTP/3, and the message says that. A server that asks for a Retry with a token of more than 944 bytes gets no answer to it.
+### HTTP/3
+
+An HTTP/3 connection has the same limits, and like that of the original, it starts anew each time: no TLS session is taken up again, and nothing goes out before the handshake is over. When the server ends the connection, the status is 56, or 7 before the first request, and when it ends only the stream of a reply, 95, or 18 in the middle of the body. The messages are those of the original, and `-v` adds the reason and the number that the server gave. Fields that follow the body go where `-i` and `-D` put those of a header, as over the other versions. The original writes them into the body over HTTP/3, so a file has more in it than the server's. A path that carries no datagrams of 1200 bytes has no QUIC. A server that asks for a Retry with a token of more than 944 bytes gets no answer to it.
+
+### Connections
+
+Up to five connections of HTTP/1.1, as many of the later versions, as many of FTP, and as many of SSH stay open for later requests. One that holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server push. A reply with status 300 or higher ends a body that is still on its way, and over HTTP/1.1 the connection with it. After any other reply, the rest of the body goes out first, also when something follows the reply over HTTP/1.1, where the original stops with status 0 though the server does not have all of it. A server that takes nothing more can keep the command waiting, as it does with the original, until `-m` ends the transfer. Over HTTP/2 and HTTP/3, `%{size_upload}` is what went out, where the original adds what it still held.
 
 A server can close an open connection just as the next request goes out. If that ends an HTTP/1.1 or HTTP/3 connection without a word, the request goes out once more over a new one, whatever its method is. The server can then see a POST twice if it did act on the first. An HTTP/2 request goes out again, up to five times, only when the server says that it did not take it. One that the server took goes on when the server leaves, whatever its reason is. No option turns this off. A run of curl with one URL and no redirect starts with a new connection, so it sends the request once over HTTP/1.1. An FTP session that ends without an answer to the first command of a transfer, or with the reply 421, gives way to a new one in the same way, where the original fails with status 56 or 28.
+
+`--interface` refuses a value with an empty name, such as "host!", with status 2. The original ignores it and connects from anywhere. A name with addresses of both families, such as localhost, works with a server of either one, where the original tries only the first. The option also counts for the server of `--doh-url`, and `--local-port` counts together with an interface. Outside Linux, the address of ifhost!NAME!HOST has to be one of that interface, or the transfer ends with status 45. A transfer after `--next` with another value starts a connection of its own.
+
+An answer of the server of `--doh-url` counts only for the name in the question and for the aliases that lead on from it. The original also takes the address of any other name in the answer. With `-4` or `-6`, only that kind of address is asked for.
+
+For `--alt-svc`, the command follows each place that a header names, and the original stops after the first one that has a parameter. The word clear removes the places of a server, which it does not in the original. A host or a port that cannot be one does not count, and the time that a cache has held a reply counts against its places. With `-k`, the places that a server names go into the file too, although nobody checked who it is. When the option comes twice, the last file counts, as in the original.
+
+### Mail and mailboxes
 
 A login to a mail server cannot use SCRAM, as in Debian's build of the original. The command refuses an address with a control character in it, and a line of the server that is longer than 64 KiB. It takes the words of a server in small letters too, and it waits two minutes for each reply.
 
 The command refuses a control character in the user name or the password for a mailbox. It takes nothing from inside a message for a reply of the server. A POP3 message that the server does not end gives status 18, where the original curl reports success. With `--crlf` an IMAP server gets the length of what it will read, where the original names the length of the file and leaves the server waiting or with a cut message. A mailbox connection serves another transfer only with the same options about the login, such as `--digest` or `--login-options`, and so does one for SMTP, where the original also takes one that another kind of login opened. After a command of `-X` that can open or close a mailbox, the next transfer opens its own again, where the original sends its command to the wrong one. News about the flags of a message does not end the wait for the message that the URL names, as it does in the original.
 
+### WebSocket, gopher, and telnet
+
 A WebSocket that ends within a frame or a message gives status 18, where the original curl reports success. A ping that arrives in parts gets an answer with all of its text, and none of that goes to the output. Like the original, the command does not check Sec-WebSocket-Accept. It answers a close frame with one of its own and ends the transfer, where the original says nothing and waits for the server to end the connection.
 
 The command refuses the end of a line in a gopher URL, which has no place there. The original curl sends it, so a URL from somewhere else could give commands to a server of another protocol on your network. A telnet server that asks for a type of terminal or a display that no `-t` names gets no answer, where the original curl crashes. A command right after a carriage return counts, and is not a part of the output. In the parameters of an option, `-v` shows a dot for each control character.
 
-The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL with one of them ends with status 1.
-
-The start of an FLV file from `rtmp` always says that it has video and sound, where the original looks at the first parts. A stream whose times are all zero arrives, where the original writes nothing. When a publisher leaves, the download ends, where the original waits for the next one.
-
-SMB has no dialect after SMB 1 here, as in the original. A server that would take the password itself, without a challenge, does not get it. The older one of the two answers to a challenge, which is the easiest to break, does not go out: its place has the newer one. A name with letters that are not ASCII goes out in UTF-16, so the server finds it, where the original sends its bytes and ends with status 78 for most servers. An upload with `--crlf` arrives in whole, where the original leaves out a byte at the end for each line. When the server goes away in the middle of a file, the status is 56, where the original waits for ever.
+### Directories, MQTT, and RTSP
 
 When an LDAP server names another server that has more, the output goes on with the next entry, where the original loses all that come after that and ends with status 0. No URL or part of one leads to that other server. A value or a name with the end of a line in it is in Base64, where the original writes it as it is, so that a server can add lines to the output. A wrong escape in the URL or one that means a NUL ends with status 3, where the original searches with a part of the text. A server that does not speak LDAP ends the transfer with status 56 at once, where the original waits, and so does a message of more than 256 MiB. A connection serves another transfer only with the same options about the login, where the original also takes one that another kind of login opened.
 
@@ -800,19 +858,17 @@ A reply of an MQTT server that is no reply ends with status 8. The original take
 
 For RTSP, a field Transport of `-H` goes out once, where the original also puts it in front of the next field without the end of its line. The requests over one connection have the numbers 1, 2, 3, and so on, where the original gives 0 to each one of another URL. A Content-Length of `-H` does not go out, as no body follows it. Media that come before a reply are not taken for one. `--aws-sigv4` signs with the names that you give, which the original does not look at here. NTLM works, where the original opens a new connection for each request and never gets in. A Proxy-Authorization of `-H` does not go to the server behind a proxy, where the original sends it.
 
-`--interface` refuses a value with an empty name, such as "host!", with status 2. The original ignores it and connects from anywhere. A name with addresses of both families, such as localhost, works with a server of either one, where the original tries only the first. The option also counts for the server of `--doh-url`, and `--local-port` counts together with an interface. Outside Linux, the address of ifhost!NAME!HOST has to be one of that interface, or the transfer ends with status 45. A transfer after `--next` with another value starts a connection of its own.
+### RTMP and SMB
 
-An answer of the server of `--doh-url` counts only for the name in the question and for the aliases that lead on from it. The original also takes the address of any other name in the answer. With `-4` or `-6`, only that kind of address is asked for.
+The start of an FLV file from `rtmp` always says that it has video and sound, where the original looks at the first parts. A stream whose times are all zero arrives, where the original writes nothing. When a publisher leaves, the download ends, where the original waits for the next one.
 
-The program of `--libcurl` holds every text in whole, where the original cuts one after 2,000 bytes and still names the full length of the data, so that its program sends whatever lies behind them in memory. Ours also calls `curl_easy_reset`() before a transfer that lacks a setting of an earlier one, which would otherwise count again, such as the data of a POST. A transfer without cookies after one with them gets a handle of its own, where the program of the original sends it the cookies. With `--parallel`, the original writes a program that transfers nothing.
+SMB has no dialect after SMB 1 here, as in the original. A server that would take the password itself, without a challenge, does not get it. The older one of the two answers to a challenge, which is the easiest to break, does not go out: its place has the newer one. A name with letters that are not ASCII goes out in UTF-16, so the server finds it, where the original sends its bytes and ends with status 78 for most servers. An upload with `--crlf` arrives in whole, where the original leaves out a byte at the end for each line. When the server goes away in the middle of a file, the status is 56, where the original waits for ever.
 
-For `--alt-svc`, the command follows each place that a header names, and the original stops after the first one that has a parameter. The word clear removes the places of a server, which it does not in the original. A host or a port that cannot be one does not count, and the time that a cache has held a reply counts against its places. With `-k`, the places that a server names go into the file too, although nobody checked who it is. When the option comes twice, the last file counts, as in the original.
+### The program of --libcurl
 
-- **`--dns-interface`**, **`--dns-ipv4-addr`**, **`--dns-ipv6-addr`**, **`--dns-servers`**, **`--ech`**, **`--ssl-sessions`**\
-  Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose a name server, use `--doh-url` or the system's configuration.
+The program of `--libcurl` holds every text in whole, where the original cuts one after 2,000 bytes and still names the full length of the data, so that its program sends whatever lies behind them in memory. Ours also calls `curl_easy_reset()` before a transfer that lacks a setting of an earlier one, which would otherwise count again, such as the data of a POST. A transfer without cookies after one with them gets a handle of its own, where the program of the original sends it the cookies. With `--parallel`, the original writes a program that transfers nothing.
 
-- **`--engine NAME`**\
-  There are no engines, so this ends with status 53. The name list says so.
+### Options that change nothing
 
 Scripts can give the next options, and they change nothing. Either the system or this curl already behaves as they ask, or they are about a protocol, a kind of proxy, or a login that has no support.
 

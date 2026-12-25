@@ -10,42 +10,43 @@ vi \- edit text on a terminal screen
 [FILE]
 .SH DESCRIPTION
 Start in command mode, where each key is a command. The commands follow Vim's, with the
-gaps that LIMITS names. A count before a command repeats it or gives its size: 3dd
-deletes three lines, and 20G goes to line 20. Press i to insert text and Escape to
-return to command mode. A colon starts a command line, as in :w to save, :q to leave, and
-:q! to leave without saving.
+gaps that LIMITS names. A count before a command repeats it or gives its size: \fB3dd\fR
+deletes three lines, and \fB20G\fR goes to line 20. Press \fBi\fR to insert text and Escape to
+return to command mode. A colon starts a command line, as in \fB:w\fR to save, \fB:q\fR to leave, and
+\fB:q!\fR to leave without saving.
 .PP
-In place of a file, \- is the text that comes through a pipe or from a file, as in ls | vi \-. It has no name, and :q
-asks for a ! until it is saved with :w FILE. The keys come from the terminal. After \-\-, \- is a file of that name.
+In place of a file, \- is the text that comes through a pipe or from a file, as in \fBls | vi \-\fR. It has no name, and :q
+asks for a \fB!\fR until it is saved with \fB:w FILE\fR. The keys come from the terminal. After \-\-, \- is a file of that name.
 .SH OPTIONS
 .TP
 .BI \-c " COMMAND\fR, \fP" + COMMAND
-Run COMMAND as if typed after a colon once the first file is open. +LINE goes to that
-line, + alone goes to the last line, and +/PATTERN goes to the first match.
+Run COMMAND as if typed after a colon once the first file is open. \fB+LINE\fR goes to that
+line, \fB+\fR alone goes to the last line, and \fB+/PATTERN\fR goes to the first match.
 .TP
 .BI \-o\fR[ N \fR]\fP, " " \-O\fR[ N \fR]\fP, " " \-p\fR[ N \fR]
 Open a window for each FILE, one above the other, side by side with \-O, or each on a tab page of its own with \-p.
 N is how many to open. \-o and \-O open as many as there is room for, and \-p opens 10 at most.
 .TP
 .B \-b
-Turn the option binary on for every file, as LINE ENDS explains.
+Turn the option \fBbinary\fR on for every file, as LINE ENDS explains.
 .TP
 .B \-e
 Start in
 .BR ex (1).
-A \-s that comes after it is that of ex, as in vi \-es.
+A \-s that comes after it is that of ex, as in
+.BR "vi \-es" .
 .TP
 .B \-i NONE
 Keep no history between sessions. That is always so, and any other name is refused.
 .TP
 .B \-m, \-M
-Write no file until the option write is set, and with \-M change no text until modifiable is set.
+Write no file until the option \fBwrite\fR is set, and with \-M change no text until \fBmodifiable\fR is set.
 .TP
 .B \-n
-Keep no copy of the edits for \-r, as with :set noswapfile.
+Keep no copy of the edits for \-r, as with \fB:set noswapfile\fR.
 .TP
 .B \-N
-A line of the file of \-u that starts with \e continues the one before from the start, as in the other startup files.
+A line of the file of \-u that starts with \fB\e\fR continues the one before from the start, as in the other startup files.
 .TP
 .B \-r
 Recover the edits of FILE that were saved when the editor or the system stopped. Without
@@ -58,14 +59,14 @@ Start read-only. Only :w! writes the file.
 Type the keys in the file SCRIPT first, then read the terminal.
 .TP
 .BI \-t " TAG"
-Open the file that defines TAG, and go to the definition. The option tags names the files
+Open the file that defines TAG, and go to the definition. The option \fBtags\fR names the files
 that list them.
 .TP
 .BI \-u " VIMRC"
 Read the settings in the file VIMRC, and none of the files that FILES lists. NONE reads none.
 .TP
 .BI \-w " ROWS"
-Set the option window to a number of rows.
+Set the option \fBwindow\fR to a number of rows.
 .TP
 .BI \-w " FILE"
 Append each key that is typed to FILE, for a value that is not a number.
@@ -89,15 +90,15 @@ that is not blank, and the column that the count names.
 .TP
 .B gj, gk, g0, g^, gm, g$
 Move by the rows of the screen where a long line is folded: the row below or above, and the start,
-the first character that is not blank, the middle, and the end of the row. gM goes to the middle of the line.
+the first character that is not blank, the middle, and the end of the row. \fBgM\fR goes to the middle of the line.
 .TP
 .B w, b, e, ge
 The next word, the start of this word or the one before it, the end of this word, and the end
-of the word before it. W, B, E, and gE count everything between blanks as one word.
+of the word before it. \fBW\fR, \fBB\fR, \fBE\fR, and \fBgE\fR count everything between blanks as one word.
 .TP
 .B f, F, t, T
-Go to the next character that follows, or before the cursor with a capital. t and T stop one
-short. ; and , repeat the last one, the same way or back.
+Go to the next character that follows, or before the cursor with a capital. \fBt\fR and \fBT\fR stop one
+short. \fB;\fR and \fB,\fR repeat the last one, the same way or back.
 .TP
 .B +, \-, _, Return
 The first character that is not blank of a line below, above, or here.
@@ -110,24 +111,24 @@ the top, middle, and bottom of the screen.
 Sentences, paragraphs, and sections.
 .TP
 .B %, [(, [{, ]), ]}
-The matching bracket, and the bracket around the cursor. With a count, % goes to that
+The matching bracket, and the bracket around the cursor. With a count, \fB%\fR goes to that
 percentage of the file.
 .TP
 .B /, ?, n, N, *, #, g*, g#
 Search forward or backward for a pattern, repeat the search, and search for the word at
-the cursor. An offset can follow the pattern: /word/e stops at the end of the match, /word/+2
-two lines below it, and /word/;/next searches again from there.
+the cursor. An offset can follow the pattern: \fB/word/e\fR stops at the end of the match, \fB/word/+2\fR
+two lines below it, and \fB/word/;/next\fR searches again from there.
 .BR ex (1)
 describes what a pattern can have.
 .TP
 .B gn, gN
-Select the next match, or the one before. As a motion, cgn changes the next match.
+Select the next match, or the one before. As a motion, \fBcgn\fR changes the next match.
 .TP
 .B m, \(aq, \(ga
-mx names the cursor's place x. \(aqx goes to that line, and \(gax to the exact place. A place named with a
-capital letter can be in another file, which is then opened. \(aq\(aq and \(ga\(ga
-return to where the last jump started, \(ga. goes to the last change, \(ga[ and \(ga] to the start and the end of the text that was changed,
-put, or copied last, and \(ga< and \(ga> to the ends of the last selection.
+\fBmx\fR names the cursor's place x. \fB\(aqx\fR goes to that line, and \fB\(gax\fR to the exact place. A place named with a
+capital letter can be in another file, which is then opened. \fB\(aq\(aq\fR and \fB\(ga\(ga\fR
+return to where the last jump started, \fB\(ga.\fR goes to the last change, \fB\(ga[\fR and \fB\(ga]\fR to the start and the end of the text that was changed,
+put, or copied last, and \fB\(ga<\fR and \fB\(ga>\fR to the ends of the last selection.
 .TP
 .B Ctrl-O, Tab, g;, g,
 Go back to where a jump came from, and forward again, and go to the places of older and newer changes.
@@ -141,126 +142,138 @@ Put the cursor's line at the top, in the middle, or at the bottom of the screen,
 page after or before this one.
 .TP
 .B q:, q/, q?
-Open a window with the command lines that were typed, or with the searches. They can be edited like any text. Enter runs the one with the
+Open a window with the command lines that were typed, or with the searches. They can be edited like any text. \fBEnter\fR runs the one with the
 cursor, :q closes the window, and Ctrl-C takes the line back to the command line, where Ctrl-F opens the window
 with the line that is being typed.
 .SH CHANGING TEXT
-An operator takes the text that a motion crosses: dw deletes to the next word, d$ to the end
-of the line, and dj this line and the next. Typed twice it takes lines, as in dd and yy. An
-operator also takes a selection or a text object. v, V, or Ctrl-V between the operator and the
+An operator takes the text that a motion crosses: \fBdw\fR deletes to the next word, \fBd$\fR to the end
+of the line, and \fBdj\fR this line and the next. Typed twice it takes lines, as in \fBdd\fR and \fByy\fR. An
+operator also takes a selection or a text object. \fBv\fR, \fBV\fR, or \fBCtrl-V\fR between the operator and the
 motion makes it take characters, lines, or a block.
 .TP
 .B d, c, y
-Delete, change, and copy (yank). D, C, and Y are d$, c$, and yy.
+Delete, change, and copy (yank). \fBD\fR, \fBC\fR, and \fBY\fR are \fBd$\fR, \fBc$\fR, and \fByy\fR.
 .TP
 .B <, >, !
-Shift by the option shiftwidth, and pass lines through a command, which is typed on the command line.
+Shift by the option \fBshiftwidth\fR, and pass lines through a command, which is typed on the command line.
 .TP
 .B =
-Indent lines as C code, by the lines before them: == does this line, and gg=G all of them. With the option equalprg
+Indent lines as C code, by the lines before them: \fB==\fR does this line, and \fBgg=G\fR all of them. With the option \fBequalprg\fR
 the lines pass through that command instead.
 .TP
 .B gq, gw
-Fill lines up to the width of the option textwidth, or 79 characters without one. The marks of a
-comment, a quotation, or a list stay in front of the text. gw leaves the cursor where it is. In
-Debian's settings, Q is gq.
+Fill lines up to the width of the option \fBtextwidth\fR, or 79 characters without one. The marks of a
+comment, a quotation, or a list stay in front of the text. \fBgw\fR leaves the cursor where it is. In
+Debian's settings, \fBQ\fR is \fBgq\fR.
 .TP
 .B gQ
 Go on in line mode, as
 .BR ex (1)
-has it, until :vi. Q does so too where it is not gq.
+has it, until :vi. \fBQ\fR does so too where it is not \fBgq\fR.
 .TP
 .B gu, gU, g~, g?
-Make lowercase or uppercase, swap the case, and apply ROT13. ~ swaps the case of a character.
+Make lowercase or uppercase, swap the case, and apply ROT13. \fB~\fR swaps the case of a character.
 .TP
 .B i, a, I, A, o, O, gi, gI, R, gR
 Insert before or after the cursor, at the start or the end of the line, on a new line below or
-above, where the last insertion ended, or in the first column. R replaces the characters, and gR the columns of the
+above, where the last insertion ended, or in the first column. \fBR\fR replaces the characters, and \fBgR\fR the columns of the
 screen, so that the text after a tab keeps its place.
 .TP
 .B x, X, s, S, r, gr, J, gJ
 Delete a character or the one before it, substitute a character or a line, replace a
-character, or with gr a column of the screen, and join lines, with gJ without a space.
+character, or with \fBgr\fR a column of the screen, and join lines, with \fBgJ\fR without a space.
 .TP
 .B p, P, gp, gP, ]p, [p
-Put the last text deleted or copied after or before the cursor. gp and gP leave the cursor
-after it. ]p and [p put lines below or above with the indent of the cursor's line.
+Put the last text deleted or copied after or before the cursor. \fBgp\fR and \fBgP\fR leave the cursor
+after it. \fB]p\fR and \fB[p\fR put lines below or above with the indent of the cursor's line.
 .TP
 .B u, Ctrl-R, U, g\-, g+
 Undo, redo, and take back all changes of the last line that was changed. All that a macro or a mapping did is one
-change. g\- and g+ do the same as u and Ctrl-R.
+change. \fBg\-\fR and \fBg+\fR do the same as \fBu\fR and Ctrl-R.
 .TP
 .B .\&
-Repeat the last change. g& repeats the last substitution on all lines.
+Repeat the last change. \fBg&\fR repeats the last substitution on all lines.
 .TP
 .B Ctrl-A, Ctrl-X
-Add the count to the number at or after the cursor, or subtract it. The option nrformats names the kinds
-of numbers besides decimal ones: bin, octal, and hex. In a selection they change the first number of each
-line's part of it, and g Ctrl-A and g Ctrl-X add or subtract the count once more on each line, which
+Add the count to the number at or after the cursor, or subtract it. The option \fBnrformats\fR names the kinds
+of numbers besides decimal ones: \fBbin\fR, \fBoctal\fR, and \fBhex\fR. In a selection they change the first number of each
+line's part of it, and \fBg Ctrl-A\fR and \fBg Ctrl-X\fR add or subtract the count once more on each line, which
 numbers a list.
 .TP
 .B ga, g8, Ctrl-G, g Ctrl-G
 Show the number of the character at the cursor, its bytes, the file's name and size, or where the cursor
-is among the columns, lines, words, and bytes. In a selection, g Ctrl-G counts what is selected.
+is among the columns, lines, words, and bytes. In a selection, \fBg Ctrl-G\fR counts what is selected.
 .TP
 .B Ctrl-Z
-Stop vi and return to the shell. The shell's fg continues it.
+Stop vi and return to the shell. The shell's \fBfg\fR continues it.
 .SS Text objects
-
-After an operator or in a selection, i takes the inside of an object and a takes all of it, with
-the blanks or the quotes around it: w and W are words, s a sentence, p a paragraph, b or (, B
-or {, [, and < a pair of brackets, t a pair of XML tags, and ", \(aq, and \(ga a quoted
-string. ciw changes a word, and da( deletes a pair of parentheses with its text.
+After an operator or in a selection, \fBi\fR takes the inside of an object and \fBa\fR takes all of it, with
+the blanks or the quotes around it: \fBw\fR and \fBW\fR are words, \fBs\fR a sentence, \fBp\fR a paragraph, \fBb\fR or \fB(\fR, \fBB\fR
+or \fB{\fR, \fB[\fR, and \fB<\fR a pair of brackets, \fBt\fR a pair of XML tags, and \fB"\fR, \fB\(aq\fR, and \fB\(ga\fR a quoted
+string. \fBciw\fR changes a word, and \fBda(\fR deletes a pair of parentheses with its text.
 .SS Selecting
-v selects characters, V lines, and Ctrl-V a block of columns. Motions extend the selection, o
-goes to its other end, and gv selects the same text again. The operators then take the selection.
-In a block, I and A insert the text on each line, $ extends each line to its end, and r, c, and p
+\fBv\fR selects characters, \fBV\fR lines, and Ctrl-V a block of columns. Motions extend the selection, \fBo\fR
+goes to its other end, and \fBgv\fR selects the same text again. The operators then take the selection.
+In a block, \fBI\fR and \fBA\fR insert the text on each line, \fB$\fR extends each line to its end, and \fBr\fR, \fBc\fR, and \fBp\fR
 work on every line. A colon starts a command line for the selected lines.
 .SS Registers
-"x before a command names a register for it, a to z, and a capital adds to it. The registers 0 to 9
-hold what was copied and deleted last, "\- a deletion within a line, "_ nothing, and "., ":,
-"/, and "% the last insertion, command, pattern, and the file's name.
+A register's name comes before a command.
+.TP
+.B \(dqa \fRto\fP \(dqz
+A register of your own. A capital adds to it.
+.TP
+.B \(dq0 \fRto\fP \(dq9
+What was copied and deleted last.
+.TP
+.B \(dq\-
+A deletion within a line.
+.TP
+.B \(dq_
+Nothing.
+.TP
+.B \(dq., \(dq:, \(dq/, \(dq%
+The last insertion, command, and pattern, and the file's name.
 .SS Macros
-qa records keys in register a until the next q. @a types them, and @@ repeats the last one.
+\fBqa\fR records keys in register a until the next \fBq\fR. \fB@a\fR types them, and \fB@@\fR repeats the last one.
 .SS Inserting
 Ctrl-W and Ctrl-U erase a word and the text typed on the line, and Ctrl-T and Ctrl-D shift the
 line. Ctrl-R inserts a register, Ctrl-A the last insertion, and Ctrl-E and Ctrl-Y the character below
-or above. Ctrl-V inserts the next key as it is, or a character by its number, as in Ctrl-V u20ac.
-Ctrl-O runs one command. Ctrl-G u starts another step of undo, Ctrl-G j and Ctrl-G k go on in the line below or
-above, in the column where the text started, and after Ctrl-G U an arrow to the left or right does not end the
-change, which . then repeats as a whole. Text that the terminal pastes goes in as it is, without
+or above. Ctrl-V inserts the next key as it is, or a character by its number, as in \fBCtrl-V u20ac\fR.
+Ctrl-O runs one command. \fBCtrl-G u\fR starts another step of undo, \fBCtrl-G j\fR and \fBCtrl-G k\fR go on in the line below or
+above, in the column where the text started, and after \fBCtrl-G U\fR an arrow to the left or right does not end the
+change, which \fB.\fR then repeats as a whole. Text that the terminal pastes goes in as it is, without
 indentation or mappings.
 .SS Files, declarations, and tags
 .TP
 .B gf, gF, Ctrl-W f, Ctrl-W F, Ctrl-W gf, Ctrl-W gF
-Open the file whose name is at the cursor, here, in a new window, or in a new tab page. With F the cursor goes to the line that
-the number after the name says, as in main.c:12. The name is looked for in the folders of the option path, where . is the
+Open the file whose name is at the cursor, here, in a new window, or in a new tab page. With \fBF\fR the cursor goes to the line that
+the number after the name says, as in main.c:12. The name is looked for in the folders of the option \fBpath\fR, where \fB.\fR is the
 folder of this file and an empty one is the current folder. A count takes a later file of that name. In a selection the name is what is selected.
 .TP
 .B gd, gD
 Go to where the word at the cursor is declared in this function, or to the first place in the file, past comments and
-strings. n goes on from there.
+strings. \fBn\fR goes on from there.
 .TP
 .B K
-Open the manual page for the word at the cursor or for the selection. The option keywordprg names another program than man. A count goes to the
-program before the word, as the section 3 does in 3K.
+Open the manual page for the word at the cursor or for the selection. The option \fBkeywordprg\fR names another program than \fBman\fR. A count goes to the
+program before the word, as the section 3 does in \fB3K\fR.
 .TP
 .B Ctrl-], Ctrl-T, Ctrl-W ]
-Go to the definition of the word at the cursor or of the selection, which a file of the option tags names, and back to where Ctrl-] was
-typed. Each goes as many steps back as its count. Ctrl-W ] opens a window for the definition. :tag NAME, :pop, and :tags do the same and
+Go to the definition of the word at the cursor or of the selection, which a file of the option \fBtags\fR names, and back to where Ctrl-] was
+typed. Each goes as many steps back as its count. \fBCtrl-W ]\fR opens a window for the definition. \fB:tag NAME\fR, :pop, and :tags do the same and
 list the way back, and :tn, :tp, :tfirst, and :tlast go through the definitions of a name that has several. Each window has a way back
 of its own, and a new one starts with that of the window it was opened from.
 .SS Digraphs
-Ctrl-K and two characters insert one that the keyboard lacks, as in Ctrl-K a : for \(:a, Ctrl-K E u for the Euro
-sign, and Ctrl-K \- > for an arrow. They are those of RFC 1345 and some of Vim's, in either order. Ctrl-K works on the command
-line, and after r, f, F, t, and T too. Ctrl-K and a blank make a letter one with its highest bit set, and Ctrl-K and a special key insert its name, for :map.
-:dig lists the pairs, :dig! does so with headings, and :dig ab 233 makes a pair stand for the character with a number. ga shows the pair of
-the character at the cursor. With the option digraph, a character, Backspace, and another make one too.
+Ctrl-K and two characters insert one that the keyboard lacks, as in \fBCtrl-K a :\fR for \(:a, \fBCtrl-K E u\fR for the Euro
+sign, and \fBCtrl-K \- >\fR for an arrow. They are those of RFC 1345 and some of Vim's, in either order. Ctrl-K works on the command
+line, and after \fBr\fR, \fBf\fR, \fBF\fR, \fBt\fR, and \fBT\fR too. Ctrl-K and a blank make a letter one with its highest bit set, and Ctrl-K and a special key insert its name, for :map.
+:dig lists the pairs, :dig! does so with headings, and \fB:dig ab 233\fR makes a pair stand for the character with a number. \fBga\fR shows the pair of
+the character at the cursor. With the option \fBdigraph\fR, a character, Backspace, and another make one too.
 .SS Indenting C code
-With the option cindent, each new line of C code gets its indent as it is typed, and a line gets another one after a key
-that cinkeys names, such as }, #, a colon after a label, or the e of else. In insert mode Ctrl-F, which cinkeys names too, indents the line again.
-cinwords names the words that indent the next statement, and cinscopedecls those that divide a class. cinoptions changes the
-amounts, with a letter and a number of columns, or of shiftwidths with s, as in cinoptions=:0,(0,l1:
+With the option \fBcindent\fR, each new line of C code gets its indent as it is typed, and a line gets another one after a key
+that \fBcinkeys\fR names, such as \fB}\fR, \fB#\fR, a colon after a label, or the \fBe\fR of else. In insert mode Ctrl-F, which \fBcinkeys\fR names too, indents the line again.
+\fBcinwords\fR names the words that indent the next statement, and \fBcinscopedecls\fR those that divide a class. \fBcinoptions\fR changes the
+amounts, with a letter and a number of columns, or of shiftwidths with \fBs\fR, as in cinoptions=:0,(0,l1:
 .IP "" 4
 .nf
 >  a statement in a block       e  after { at a line's end
@@ -281,26 +294,26 @@ L  labels for goto              j  { in parentheses, as in Java
 .fi
 .SS Completing
 Ctrl-N completes the word before the cursor with the next word that starts like it, and Ctrl-P with the one
-before. They look in the files that the option complete names. Ctrl-X and then another key completes something
+before. They look in the files that the option \fBcomplete\fR names. Ctrl-X and then another key completes something
 else: Ctrl-L a whole line, Ctrl-F the name of a file, and Ctrl-N or Ctrl-P a word of this file, after which
-Ctrl-X Ctrl-N goes on with the word that follows it there.
+\fBCtrl-X Ctrl-N\fR goes on with the word that follows it there.
 .PP
 Where several fit, a list shows them. Ctrl-N, Ctrl-P, and the arrow keys go through it, Page Up and Page Down by
 almost a page of it. Ctrl-Y takes the word that is chosen, and Ctrl-E brings back what was typed. Ctrl-L adds a
 character of the word, and Backspace takes one away. Any other key takes the word and does what it always does.
 .PP
-Ctrl-X Ctrl-E and Ctrl-X Ctrl-Y scroll the text by a line.
+\fBCtrl-X Ctrl-E\fR and \fBCtrl-X Ctrl-Y\fR scroll the text by a line.
 .SH WINDOWS AND BUFFERS
 A buffer is a file that vi has read, with its marks and its undo. It has a number, and :ls lists them all. In that
-list % is the one in this window, # the one before it, which Ctrl-^ goes to, a one that a window shows, h one that is hidden,
-\- one that is read-only, and + one with changes. The option hidden, or :hide in front of a command, lets a text
+list \fB%\fR is the one in this window, \fB#\fR the one before it, which Ctrl-^ goes to, \fBa\fR one that a window shows, \fBh\fR one that is hidden,
+\fB\-\fR one that is read-only, and \fB+\fR one with changes. The option \fBhidden\fR, or \fB:hide\fR in front of a command, lets a text
 with changes wait without a window. Otherwise vi asks to save it first.
 .PP
-A window shows one buffer, and several can show the same one. Each has its own cursor, and its own values of list, number,
-wrap, and the other options that say how text is shown. Options such as shiftwidth belong to a buffer. :set changes
+A window shows one buffer, and several can show the same one. Each has its own cursor, and its own values of \fBlist\fR, \fBnumber\fR,
+\fBwrap\fR, and the other options that say how text is shown. Options such as \fBshiftwidth\fR belong to a buffer. :set changes
 the value here and the one for files that are opened later, :setlocal only the first, and :setglobal only the second.
 .PP
-A terminal that is too small for all windows shows the one with the cursor, until there is room again. After Q the windows
+A terminal that is too small for all windows shows the one with the cursor, until there is room again. After \fBQ\fR the windows
 stay, and :q closes them one by one. :cd changes no file: a buffer with a relative name still saves where it did.
 .TP
 .B Ctrl-W s, v, n, ^
@@ -323,31 +336,31 @@ Exchange two windows, move them around, and move this one to an edge of the scre
 The second key can be typed with Ctrl too.
 .PP
 A tab page holds windows of its own, and all pages share the buffers. While there are several, the first line of the
-screen names them: how many windows a page has if there is more than one, + if a text in it has changes, and the
-name of the file with the cursor. X at the end does nothing. Closing the last window of a page closes the page.
+screen names them: how many windows a page has if there is more than one, \fB+\fR if a text in it has changes, and the
+name of the file with the cursor. \fBX\fR at the end does nothing. Closing the last window of a page closes the page.
 .TP
 .B gt, gT, g Tab
 Go to the next page, or to the one that the count names, go back by as many as the count, and go to the page where you
-were. They work after Ctrl-W too. Ctrl-Page Down is gt, and Ctrl-Page Up is gT.
+were. They work after Ctrl-W too. \fBCtrl-Page Down\fR is \fBgt\fR, and \fBCtrl-Page Up\fR is \fBgT\fR.
 .TP
 .B Ctrl-W T
 Move the window to a page of its own.
 .SH COMMAND LINE
-A command takes the lines that a range names: 5, 2,8, % for all lines, . for this one, $ for the last,
-\(aqa for a mark, and /PATTERN/ for a match, each with + and \- to go further.
+A command takes the lines that a range names: \fB5\fR, \fB2,8\fR, \fB%\fR for all lines, \fB.\fR for this one, \fB$\fR for the last,
+\fB\(aqa\fR for a mark, and \fB/PATTERN/\fR for a match, each with \fB+\fR and \fB\-\fR to go further.
 .PP
 Tab completes a command, the name of a file, a folder, a buffer, or an option, and what comes after :! and :set
 OPTION=. Where several fit, Tab and Ctrl-N go to the next one, Shift-Tab and Ctrl-P to the one before, Ctrl-E brings back
-what was typed, and any other key takes the name and does what it always does. With the option wildmenu, a row shows the
+what was typed, and any other key takes the name and does what it always does. With the option \fBwildmenu\fR, a row shows the
 names, the right and left arrows go through them, the down arrow goes into a folder, and the up arrow leaves it. Ctrl-D lists
 the names, Ctrl-A puts all of them on the line, and Ctrl-L what they have in common. Characters of a name that the command
-or the shell would act on get a \e in front. After :!, :r !, and :w ! nothing is completed inside quotation marks, and
+or the shell would act on get a \e in front. After \fB:!\fR, \fB:r !\fR, and \fB:w !\fR nothing is completed inside quotation marks, and
 no name with a newline, because the shell would run what comes after it.
 .PP
 The up and down arrows go to earlier and later lines that start with what was typed, and Ctrl-P and Ctrl-N to all of them.
 Searches have a list of their own. Ctrl-B and Ctrl-E go to the start and the end of the line, and Shift with an arrow
 goes over a word. Ctrl-W and Ctrl-U erase a word and all before the cursor. Ctrl-V takes the next key as it is, or a character by its
-number. Ctrl-R and a register's name put its text there, and Ctrl-R Ctrl-W, Ctrl-A, Ctrl-F, and Ctrl-L the word,
+number. Ctrl-R and a register's name put its text there, and \fBCtrl-R Ctrl-W\fR, Ctrl-A, Ctrl-F, and Ctrl-L the word,
 the text between blanks, the file's name, and the line at the cursor. These keys work in a search too, except for those that complete.
 .TP
 .B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
@@ -362,14 +375,14 @@ Leave, and leave without saving.
 .TP
 .B :e FILE, :e!, :e #, :r FILE, :r !COMMAND
 Edit another file, read this one again, go back to the last file, and read a file or the output of a
-command into the text. u takes back :e!, in a text of up to 10000 lines.
+command into the text. \fBu\fR takes back :e!, in a text of up to 10000 lines.
 .br
-Names can have the patterns *, ?, [abc], and **, and % and # with changes such as %:h, which
+Names can have the patterns \fB*\fR, \fB?\fR, \fB[abc]\fR, and \fB**\fR, and \fB%\fR and \fB#\fR with changes such as \fB%:h\fR, which
 .BR ex (1)
 describes under FILE NAMES.
 .TP
 .B :n, :N, :fir, :la, :rew, :args
-Go to the next file, the one before, the first one, or the last one, and list the files. :args NAMES makes a new list.
+Go to the next file, the one before, the first one, or the last one, and list the files. \fB:args NAMES\fR makes a new list.
 .TP
 .B :arga FILE, :arge FILE, :argd PATTERN, :argded, :argu N
 Add files to that list after the one you are in, or after number N with :Narga, add one and go to it, take
@@ -390,11 +403,11 @@ front say where the new window goes.
 .TP
 .B :clo, :hid, :on, :res, :winc KEY
 Close this window, close it and keep its text, close the others, set its height or with :vert its width, and do what
-Ctrl-W KEY does. :clo! and :on! drop nothing: a text with changes stays as a hidden buffer.
+\fBCtrl-W KEY\fR does. :clo! and :on! drop nothing: a text with changes stays as a hidden buffer.
 .TP
 .B :tabe FILE, :tabnew, :tab COMMAND
 Open a file, or an empty text, on a new page after this one, and put the window that COMMAND opens on one, as in
-:tab sp and :tab sb 2. A number in front is the page that the new one comes after, 0 for the first place.
+\fB:tab sp\fR and \fB:tab sb 2\fR. A number in front is the page that the new one comes after, 0 for the first place.
 .TP
 .B :tabn, :tabp, :tabfir, :tabl, :tabm, :tabs
 Go to the next page or to page N, back by N, to the first, and to the last, move the page after page N or by +N or \-N, and
@@ -411,9 +424,9 @@ Where the command fails, vi says so and goes on with the next one. It stops at a
 have to leave, unless hidden is set. :bufdo! keeps such a text, and :argdo! loses its changes.
 .TP
 .B :s/PATTERN/TEXT/FLAGS
-Replace the first match in each line, or all of them with g. c asks before each: y replaces it, n does not,
-a replaces it and the rest, l replaces it and stops, and q stops. What comes after | runs when that is done.
-i and I ignore or respect case, n only counts, and e does not mind when nothing matches. & and :& repeat it.
+Replace the first match in each line, or all of them with \fBg\fR. \fBc\fR asks before each: \fBy\fR replaces it, \fBn\fR does not,
+\fBa\fR replaces it and the rest, \fBl\fR replaces it and stops, and \fBq\fR stops. What comes after \fB|\fR runs when that is done.
+\fBi\fR and \fBI\fR ignore or respect case, \fBn\fR only counts, and \fBe\fR does not mind when nothing matches. \fB&\fR and \fB:&\fR repeat it.
 .TP
 .B :g/PATTERN/COMMAND, :v/PATTERN/COMMAND
 Run COMMAND on each line that matches, or on each that does not.
@@ -423,7 +436,7 @@ Type KEYS as commands, once or on each line of the range. :norm! uses no mapping
 .TP
 .B :sor, :le, :ce, :ri, :ret
 Sort lines, set their indent, center them, align them on the right, and change tabs to blanks or back.
-:sort u keeps one of equal lines, n sorts by number, and ! reverses the order.
+\fB:sort u\fR keeps one of equal lines, \fBn\fR sorts by number, and \fB!\fR reverses the order.
 .TP
 .B :reg, :marks, :ju, :changes, :mes
 List the registers, the marks, the jumps, the changes, and the messages so far.
@@ -433,7 +446,7 @@ Delete, copy to a register, put, copy, move, join, and shift lines.
 .TP
 .B :a, :i, :c
 Add text after a line or in front of it, or put it in place of lines. The text is typed on the lines after the command,
-and a line with only a dot, or Escape, ends it. After a |, as in :$a|TEXT, the text is on the command line.
+and a line with only a dot, or Escape, ends it. After a \fB|\fR, as in \fB:$a|TEXT\fR, the text is on the command line.
 .TP
 .B :!COMMAND, :RANGE!COMMAND
 Run a command, or pass lines through one.
@@ -441,12 +454,12 @@ Run a command, or pass lines through one.
 .B :map, :map!, :unmap, :ab, :una
 Map keys in command mode or insert mode, and define abbreviations. :nmap, :vmap, :omap, :imap, and :cmap
 do so for one mode, :noremap and its relatives map to keys as they are without mappings, and :mapc
-forgets all. <buffer> in front of the keys makes a mapping for this file only, which goes before one for all files, <unique>
-refuses one that is there already, and <silent> shows nothing of its command line. Special keys have names such as <CR>, <Esc>, <Space>, <C-W>, <F2>, and <Leader>,
-which :let mapleader sets.
+forgets all. \fB<buffer>\fR in front of the keys makes a mapping for this file only, which goes before one for all files, \fB<unique>\fR
+refuses one that is there already, and \fB<silent>\fR shows nothing of its command line. Special keys have names such as \fB<CR>\fR, \fB<Esc>\fR, \fB<Space>\fR, \fB<C-W>\fR, \fB<F2>\fR, and \fB<Leader>\fR,
+which \fB:let mapleader\fR sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
-Change or show an option. :set shows the ones that were changed, and :set all shows all. :setl and :setg set
+Change or show an option. :set shows the ones that were changed, and \fB:set all\fR shows all. :setl and :setg set
 the values that WINDOWS AND BUFFERS explains.
 .TP
 .B :find NAME, :sf NAME, :tabf NAME, :tag NAME, :stag NAME
@@ -458,8 +471,8 @@ highlighting, undo, and redo. All that a command line did is one change, except 
 to a :s that asks make one for each line.
 .TP
 .B :conf COMMAND, :bro COMMAND
-Run a command and ask, where it would fail for a text with changes or for a file that exists. y saves or replaces, n goes on
-without that, and c, or Escape, does not run the command. For several texts, a saves all, and d saves none. :browse runs a command as it is.
+Run a command and ask, where it would fail for a text with changes or for a file that exists. \fBy\fR saves or replaces, \fBn\fR goes on
+without that, and \fBc\fR, or Escape, does not run the command. For several texts, \fBa\fR saves all, and \fBd\fR saves none. :browse runs a command as it is.
 .TP
 .B :sil COMMAND, :sil! COMMAND
 Run a command and show nothing that it says or prints. An error still shows, except with !, and then the
@@ -473,15 +486,15 @@ Draw the screen now, or draw all of it again.
 .TP
 .B :undol, :undo N, :ear, :lat, g\-, g+
 Changes that were undone stay as a branch when another change follows. :undol lists the ends of all branches. :undo N
-goes to the text after change N on any of them, and :undo 0 to the text before all changes. g\- and g+ go through the
-states of the text in the order in which they were made, and so do :ear and :lat, which also take a time, such as 10s, 5m,
-2h, or 1d, or with an f a number of times that the file was written.
+goes to the text after change N on any of them, and \fB:undo 0\fR to the text before all changes. \fBg\-\fR and \fBg+\fR go through the
+states of the text in the order in which they were made, and so do :ear and :lat, which also take a time, such as \fB10s\fR, \fB5m\fR,
+\fB2h\fR, or \fB1d\fR, or with an \fBf\fR a number of times that the file was written.
 .PP
-Ctrl-C ends a search or a command that takes long. What it changed until then stays, and u takes it back.
+Ctrl-C ends a search or a command that takes long. What it changed until then stays, and \fBu\fR takes it back.
 .PP
-Output that is longer than the screen stops at \-\- More \-\-. The space bar shows the next page, d half of
-one, Return a line, b, u, and k go back, G goes to the end, and q leaves it. After the last line, any key goes
-back to the text, and : starts another command.
+Output that is longer than the screen stops at \-\- More \-\-. The space bar shows the next page, \fBd\fR half of
+one, \fBReturn\fR a line, \fBb\fR, \fBu\fR, and \fBk\fR go back, \fBG\fR goes to the end, and \fBq\fR leaves it. After the last line, any key goes
+back to the text, and \fB:\fR starts another command.
 .SH LINE ENDS
 A file with a carriage return and a newline at the end of every line, as Windows writes them, has the format dos. vi says
 [dos] when it opens one, shows the text without the carriage returns, and saves every line with one. If only some lines
@@ -527,104 +540,154 @@ a new file. With one name every file is read so, and with none each file has the
 option starts empty.
 .SH SETTINGS
 Short names are in parentheses.
-.TP
-.B Indentation
-autoindent (ai), cindent (cin), cinkeys (cink), cinoptions (cino), cinscopedecls (cinsd), cinwords (cinw), equalprg (ep), expandtab (et), shiftround (sr), shiftwidth (sw), smartindent (si), smarttab
-(sta), softtabstop (sts), and tabstop (ts)
-.TP
-.B Searching
-gdefault (gd), hlsearch (hls), ignorecase (ic), incsearch (is), magic, smartcase (scs), and wrapscan (ws)
-.TP
-.B Screen
-list, listchars (lcs), number (nu), numberwidth (nuw), relativenumber (rnu), report, ruler (ru), scroll
-(scr), scrolljump (sj), scrolloff (so), showcmd (sc), showmatch (sm), showmode (smd), signcolumn (scl), cursorline (cul), title,
-visualbell (vb), t_vb, more, and window. cursorline underlines the line with the cursor. matchpairs (mps) has the characters that %
-and showmatch go between, as in (:),<:>, and matchtime (mat) is how many tenths of a second showmatch shows one. scrolljump is the
-least number of rows to scroll, or below 0 a percentage of the window. title puts the name of the file in the title of the
-terminal's window, if the terminal is one that can have a title. signcolumn=yes leaves two empty columns at the left.
-visualbell flashes the screen for a beep, and not even that with an empty t_vb. With nomore, long output does not stop.
-.TP
-.B Messages
-shortmess (shm) has a letter for each thing that messages leave out or make shorter: l and w what is said of the size of a file and
-that it was written, i, m, n, r, and x the words [noeol], [+], [New], [RO], and [dos], f the place in the argument list,
-a all of these, W what follows the size when a file is written, F what is said of a file that is opened, s that a
-search went around the end of the text, S which match of how many a search found, and A the question about a file that is
-open elsewhere. The other letters of Vim change nothing.
-.TP
-.B Moving
-startofline (sol) puts the cursor on the first text of a line after commands such as G, Ctrl-D, dd, and :20, and nostartofline
-keeps its column. whichwrap (ww) names the keys that go on to the next line or the one before: b and s for Backspace and
-the space bar, h, l, <, and > for the arrows, ~, and [ and ] for the arrows while text is inserted. tildeop (top) makes ~
-wait for a motion, as g~ does.
-.TP
-.B Saving
-confirm (cf) asks what to do about a text with changes where a command would fail, and whether to replace a file, as
-:confirm does for one command. autowrite (aw) saves a text with changes when :n, Ctrl-^, a tag, or :! leaves it, and autowriteall
-(awa) when any command does, such as :e and :q. backup (bk) keeps the file as it was before it is saved, with
-backupext (bex) after its name, in the first folder of backupdir (bdir) that takes it, where the dot is the folder of the file
-and two slashes at the end of a folder put the whole path in the copy's name. Without a copy nothing is saved. backupskip (bsk)
-has patterns of files that need none. The copy has the owner, the group, and the permissions of the file, but it is never
-setuid or setgid, and a group that is not the file's may do no more than all others. autochdir (acd) makes the folder of the
-file the current one, once the files and the commands of the command line are done.
-.TP
-.B Keys
-timeout (to) and timeoutlen (tm) say how many thousandths of a second a key waits for the rest of a mapping, and ttimeout and
-ttimeoutlen (ttm) how long Escape waits for the rest of an arrow or another special key. pastetoggle (pt) is a key
-that turns paste on and off, such as <F2>.
-.TP
-.B Long lines
-wrap folds a line that is longer than the screen, and with nowrap the screen moves sideways, as sidescroll (ss) and
-sidescrolloff (siso) say. linebreak (lbr) folds at the characters of breakat (brk), and showbreak (sbr) is text that
-starts each row that continues a line. A last line that does not fit shows as rows of @, or in part with
-display=lastline or truncate (dy).
-.TP
-.B Windows
-cmdwinheight (cwh), equalalways (ea), hidden (hid), laststatus (ls), rulerformat (ruf), showtabline (stal), splitbelow (sb),
-splitright (spr), statusline (stl), tabline (tal), tabpagemax (tpm), winheight (wh), and winwidth (wiw). laststatus=0
-shows no status line for the last window, 1 one where there are several windows, and 2 always. showtabline does
-the same for the line with the names of the pages. winheight and winwidth are the least size of the window with the
-cursor, cmdwinheight is the height of the window of command lines, and tabpagemax how many pages \-p opens. STATUS LINE
-explains statusline, rulerformat, and tabline.
-.TP
-.B Completing
-complete (cpt) names where words come from: . is this text, w the other windows, b, u, and U the other buffers that are
-loaded, not loaded, and not listed, and i the files that this one includes with #include. completeopt (cot) takes menu,
-menuone, longest, noinsert, noselect, and preview, which shows nothing. pumheight (ph) and pumwidth (pw) are the
-greatest height and the least width of the list.
-.TP
-.B Completing on the command line
-wildmenu (wmnu) shows the names in a row. wildmode (wim) has a part for each Tab with commas between them, and the last one
-goes on: full takes one name after the other, longest what all names start with, and list shows them all, as in
-longest:full,full or list:longest. noselect shows the row and takes no name yet. wildchar (wc) is the key instead of Tab, and
-wildcharm (wcm) the one that also works in a mapping. wildignore (wig) has patterns of names to leave out, such as *.o,*/tmp/*,
-here and where a pattern stands for files. With wildignorecase (wic) the case of names does not count. A file with an end of
-suffixes (su) comes last.
-.TP
-.B Text
-beautify (bf), digraph (dg), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
-(sect), textwidth (tw), and wrapmargin (wm)
-.TP
-.B Undoing
-undolevels (ul) is how many changes can be undone. With 0 a second u takes the first one back, and with \-1 nothing can be
-undone and no text is kept for it. undoreload (ur) is the number of lines up to which :e of the same file can be undone, or
-\-1 for any number.
-.TP
-.B Files and commands
-autoprint (ap), belloff (bo), binary (bin), bomb, buflisted (bl), directory (dir), endofline (eol),
-errorbells (eb), exrc, fileencoding (fenc), fileencodings (fencs), fileformat (ff), fileformats (ffs), fixendofline (fixeol),
-modifiable (ma), without which no text changes, write, without which no file is written, history (hi), which is how many command lines and searches are kept, keywordprg (kp), mesg, path (pa), whose folders can have * for any folder in one and ** for all folders below it, 30 deep or as deep as a number after the ** says, prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
-term, terse, warn, and writeany (wa)
+.SS Indentation
+\fBautoindent\fR (ai), \fBcindent\fR (cin), \fBcinkeys\fR (cink), \fBcinoptions\fR (cino), \fBcinscopedecls\fR (cinsd), \fBcinwords\fR (cinw),
+\fBequalprg\fR (ep), \fBexpandtab\fR (et), \fBshiftround\fR (sr), \fBshiftwidth\fR (sw), \fBsmartindent\fR (si), \fBsmarttab\fR (sta),
+\fBsofttabstop\fR (sts), and \fBtabstop\fR (ts)
+.SS Searching
+\fBgdefault\fR (gd), \fBhlsearch\fR (hls), \fBignorecase\fR (ic), \fBincsearch\fR (is), \fBmagic\fR, \fBsmartcase\fR (scs), and \fBwrapscan\fR (ws)
+.SS Screen
+\fBlist\fR, \fBlistchars\fR (lcs), \fBnumber\fR (nu), \fBnumberwidth\fR (nuw), \fBrelativenumber\fR (rnu), \fBreport\fR, \fBruler\fR (ru), \fBscroll\fR (scr),
+\fBscrolljump\fR (sj), \fBscrolloff\fR (so), \fBshowcmd\fR (sc), \fBshowmatch\fR (sm), \fBshowmode\fR (smd), \fBsigncolumn\fR (scl),
+\fBcursorline\fR (cul), \fBtitle\fR, \fBvisualbell\fR (vb), \fBt_vb\fR, \fBmore\fR, and \fBwindow\fR.
+.IP \(bu 2
+\fBcursorline\fR underlines the line with the cursor.
+.IP \(bu 2
+\fBmatchpairs\fR (mps) has the characters that \fB%\fR and \fBshowmatch\fR go between, as in \fB(:),<:>\fR, and \fBmatchtime\fR (mat) is how many
+tenths of a second \fBshowmatch\fR shows one.
+.IP \(bu 2
+\fBscrolljump\fR is the least number of rows to scroll, or below 0 a percentage of the window.
+.IP \(bu 2
+\fBtitle\fR puts the name of the file in the title of the terminal's window, if the terminal is one that can have a title.
+.IP \(bu 2
+\fBsigncolumn=yes\fR leaves two empty columns at the left.
+.IP \(bu 2
+\fBvisualbell\fR flashes the screen for a beep, and not even that with an empty \fBt_vb\fR.
+.IP \(bu 2
+With \fBnomore\fR, long output does not stop.
+.SS Messages
+\fBshortmess\fR (shm) has a letter for each thing that messages leave out or make shorter:
+.IP \(bu 2
+\fBl\fR and \fBw\fR what is said of the size of a file and that it was written
+.IP \(bu 2
+\fBi\fR, \fBm\fR, \fBn\fR, \fBr\fR, and \fBx\fR the words [noeol], [+], [New], [RO], and [dos]
+.IP \(bu 2
+\fBf\fR the place in the argument list
+.IP \(bu 2
+\fBa\fR all of these
+.IP \(bu 2
+\fBW\fR what follows the size when a file is written
+.IP \(bu 2
+\fBF\fR what is said of a file that is opened
+.IP \(bu 2
+\fBs\fR that a search went around the end of the text
+.IP \(bu 2
+\fBS\fR which match of how many a search found
+.IP \(bu 2
+\fBA\fR the question about a file that is open elsewhere.
 .PP
-A setting that vi always has can be named and changes nothing: noautoread, backspace=2 or indent,eol,start, nobreakindent, cmdheight=1,
-nocompatible, nocopyindent, encoding=utf-8, nomodeline, mouse=, selection=inclusive, nospell, noundofile,
-viminfo=, virtualedit=, winminheight=1, and winminwidth=1, and others of this kind, which :set OPTION? shows. Any other value for these is
-refused. lazyredraw, ttyfast, updatetime, and writebackup can have any value, and it changes nothing that you see: the edits are
-kept for \-r within about a second, and a save never leaves half of a file. The options of Vim's windows on a desktop, such as
-guifont, clipboard, and mousehide, do nothing, as in a Vim for the terminal. belloff can be empty or all,
-and nrformats takes only the kinds above.
+The other letters of Vim change nothing.
+.SS Moving the cursor
+.IP \(bu 2
+\fBstartofline\fR (sol) puts the cursor on the first text of a line after commands such as \fBG\fR, Ctrl-D, \fBdd\fR, and :20, and
+\fBnostartofline\fR keeps its column.
+.IP \(bu 2
+\fBwhichwrap\fR (ww) names the keys that go on to the next line or the one before: \fBb\fR and \fBs\fR for Backspace and
+the space bar, \fBh\fR, \fBl\fR, \fB<\fR, and \fB>\fR for the arrows, \fB~\fR, and \fB[\fR and \fB]\fR for the arrows while text is inserted.
+.IP \(bu 2
+\fBtildeop\fR (top) makes \fB~\fR wait for a motion, as \fBg~\fR does.
+.SS Saving
+.IP \(bu 2
+\fBconfirm\fR (cf) asks what to do about a text with changes where a command would fail, and whether to replace a file, as
+:confirm does for one command.
+.IP \(bu 2
+\fBautowrite\fR (aw) saves a text with changes when :n, Ctrl-^, a tag, or :! leaves it, and \fBautowriteall\fR (awa) when any command
+does, such as :e and :q.
+.IP \(bu 2
+\fBbackup\fR (bk) keeps the file as it was before it is saved, with \fBbackupext\fR (bex) after its name, in the first folder of
+\fBbackupdir\fR (bdir) that takes it, where the dot is the folder of the file and two slashes at the end of a folder put the whole
+path in the copy's name. Without a copy nothing is saved. \fBbackupskip\fR (bsk) has patterns of files that need none. The copy has the
+owner, the group, and the permissions of the file, but it is never setuid or setgid, and a group that is not the file's may do no
+more than all others.
+.IP \(bu 2
+\fBautochdir\fR (acd) makes the folder of the file the current one, once the files and the commands of the command line are done.
+.SS Keys
+.IP \(bu 2
+\fBtimeout\fR (to) and \fBtimeoutlen\fR (tm) say how many thousandths of a second a key waits for the rest of a mapping, and
+\fBttimeout\fR and \fBttimeoutlen\fR (ttm) how long Escape waits for the rest of an arrow or another special key.
+.IP \(bu 2
+\fBpastetoggle\fR (pt) is a key that turns \fBpaste\fR on and off, such as \fB<F2>\fR.
+.SS Long lines
+.IP \(bu 2
+\fBwrap\fR folds a line that is longer than the screen, and with \fBnowrap\fR the screen moves sideways, as \fBsidescroll\fR (ss) and
+\fBsidescrolloff\fR (siso) say.
+.IP \(bu 2
+\fBlinebreak\fR (lbr) folds at the characters of \fBbreakat\fR (brk), and \fBshowbreak\fR (sbr) is text that starts each row that
+continues a line.
+.IP \(bu 2
+A last line that does not fit shows as rows of \fB@\fR, or in part with \fBdisplay=lastline\fR or \fBtruncate\fR (dy).
+.SS Windows
+\fBcmdwinheight\fR (cwh), \fBequalalways\fR (ea), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBrulerformat\fR (ruf), \fBshowtabline\fR (stal),
+\fBsplitbelow\fR (sb), \fBsplitright\fR (spr), \fBstatusline\fR (stl), \fBtabline\fR (tal), \fBtabpagemax\fR (tpm), \fBwinheight\fR (wh), and \fBwinwidth\fR
+(wiw).
+.IP \(bu 2
+\fBlaststatus=0\fR shows no status line for the last window, 1 one where there are several windows, and 2 always. \fBshowtabline\fR does
+the same for the line with the names of the pages.
+.IP \(bu 2
+\fBwinheight\fR and \fBwinwidth\fR are the least size of the window with the cursor, \fBcmdwinheight\fR is the height of the window of
+command lines, and \fBtabpagemax\fR how many pages \-p opens.
+.IP \(bu 2
+STATUS LINE explains \fBstatusline\fR, \fBrulerformat\fR, and \fBtabline\fR.
+.SS Completing words
+.IP \(bu 2
+\fBcomplete\fR (cpt) names where words come from: \fB.\fR is this text, \fBw\fR the other windows, \fBb\fR, \fBu\fR, and \fBU\fR the other buffers that are
+loaded, not loaded, and not listed, and \fBi\fR the files that this one includes with \fB#include\fR.
+.IP \(bu 2
+\fBcompleteopt\fR (cot) takes \fBmenu\fR, \fBmenuone\fR, \fBlongest\fR, \fBnoinsert\fR, \fBnoselect\fR, and \fBpreview\fR, which shows nothing.
+.IP \(bu 2
+\fBpumheight\fR (ph) and \fBpumwidth\fR (pw) are the greatest height and the least width of the list.
+.SS Completing on the command line
+.IP \(bu 2
+\fBwildmenu\fR (wmnu) shows the names in a row.
+.IP \(bu 2
+\fBwildmode\fR (wim) has a part for each Tab with commas between them, and the last one goes on: \fBfull\fR takes one name after the other,
+\fBlongest\fR what all names start with, and \fBlist\fR shows them all, as in \fBlongest:full,full\fR or \fBlist:longest\fR. \fBnoselect\fR shows the
+row and takes no name yet.
+.IP \(bu 2
+\fBwildchar\fR (wc) is the key instead of Tab, and \fBwildcharm\fR (wcm) the one that also works in a mapping.
+.IP \(bu 2
+\fBwildignore\fR (wig) has patterns of names to leave out, such as \fB*.o,*/tmp/*\fR, here and where a pattern stands for files.
+With \fBwildignorecase\fR (wic) the case of names does not count.
+.IP \(bu 2
+A file with an end of \fBsuffixes\fR (su) comes last.
+.SS Text
+\fBbeautify\fR (bf), \fBdigraph\fR (dg), \fBedcompatible\fR (ed), \fBjoinspaces\fR (js), \fBnrformats\fR (nf), \fBparagraphs\fR (para), \fBpaste\fR,
+\fBsections\fR (sect), \fBtextwidth\fR (tw), and \fBwrapmargin\fR (wm)
+.SS Undoing
+.IP \(bu 2
+\fBundolevels\fR (ul) is how many changes can be undone. With 0 a second \fBu\fR takes the first one back, and with \fB\-1\fR nothing can be
+undone and no text is kept for it.
+.IP \(bu 2
+\fBundoreload\fR (ur) is the number of lines up to which :e of the same file can be undone, or \fB\-1\fR for any number.
+.SS Files and commands
+\fBautoprint\fR (ap), \fBbelloff\fR (bo), \fBbinary\fR (bin), \fBbomb\fR, \fBbuflisted\fR (bl), \fBdirectory\fR (dir), \fBendofline\fR (eol),
+\fBerrorbells\fR (eb), \fBexrc\fR, \fBfileencoding\fR (fenc), \fBfileencodings\fR (fencs), \fBfileformat\fR (ff), \fBfileformats\fR (ffs),
+\fBfixendofline\fR (fixeol), \fBmodifiable\fR (ma), without which no text changes, \fBwrite\fR, without which no file is written, \fBhistory\fR
+(hi), which is how many command lines and searches are kept, \fBkeywordprg\fR (kp), \fBmesg\fR, \fBpath\fR (pa), whose folders can have \fB*\fR for
+any folder in one and \fB**\fR for all folders below it, 30 deep or as deep as a number after the \fB**\fR says, \fBprompt\fR, \fBreadonly\fR (ro),
+\fBredraw\fR, \fBremap\fR, \fBshell\fR (sh), \fBslowopen\fR (slow), \fBswapfile\fR (swf), \fBtaglength\fR (tl), \fBtags\fR (tag), \fBterm\fR, \fBterse\fR, \fBwarn\fR, and
+\fBwriteany\fR (wa)
+.SS Settings that change nothing
+A setting that vi always has can be named and changes nothing: \fBnoautoread\fR, \fBbackspace=2\fR or \fBindent,eol,start\fR,
+\fBnobreakindent\fR, \fBcmdheight=1\fR, \fBnocompatible\fR, \fBnocopyindent\fR, \fBencoding=utf-8\fR, \fBnomodeline\fR, \fBmouse=\fR, \fBselection=inclusive\fR,
+\fBnospell\fR, \fBnoundofile\fR, \fBviminfo=\fR, \fBvirtualedit=\fR, \fBwinminheight=1\fR, and \fBwinminwidth=1\fR, and others of this kind, which
+\fB:set OPTION?\fR shows. Any other value for these is refused. \fBlazyredraw\fR, \fBttyfast\fR, \fBupdatetime\fR, and \fBwritebackup\fR can have any
+value, and it changes nothing that you see: the edits are kept for \-r within about a second, and a save never leaves half of a file.
+The options of Vim's windows on a desktop, such as \fBguifont\fR, \fBclipboard\fR, and \fBmousehide\fR, do nothing, as in a Vim for the
+terminal. \fBbelloff\fR can be empty or \fBall\fR, and \fBnrformats\fR takes only the kinds above.
 .SH STATUS LINE
-statusline is what the line below each window shows, or with :setl the line of one window. rulerformat is for the ruler, and
-tabline for the line of the pages. In :set a blank in them has a \e in front, as in
+\fBstatusline\fR is what the line below each window shows, or with :setl the line of one window. \fBrulerformat\fR is for the ruler, and
+\fBtabline\fR for the line of the pages. In :set a blank in them has a \e in front, as in
 :set\ stl=%f\e\ %m%=%l,%c\e\ %P. Each takes text and these items:
 .TP
 .B %f, %F, %t
@@ -646,7 +709,7 @@ The rest is at the right end. A line that is too long is cut here, and not at it
 .TP
 .B %5l, %\-5l, %05l, %.20f, %(...%)
 An item with a least width, on the left of it, with zeros, with a greatest width, or some items as one, which go away if
-none of them has a value. A group such as %30(...%) at the start of rulerformat gives the ruler its width, which is 18 else.
+none of them has a value. A group such as %30(...%) at the start of \fBrulerformat\fR gives the ruler its width, which is 18 else.
 .SH FILES
 .TP
 .B /etc/vim/vimrc, /etc/vim/vimrc.local
@@ -674,11 +737,11 @@ file. The first one that exists and that no other user can change is used, and e
 takes a copy, vi says so and goes on. noswapfile keeps none.
 .SH FILES THAT ARE OPEN ELSEWHERE
 When another vi or ex has a file open, or ended without saving its edits, vi shows who has it and asks before you go on:
-o or Enter opens it only to read it, e or Escape edits it, r takes the edits of the other one, and q or a goes back to where you
-were, or leaves with status 1 at the start. When that vi has ended, d deletes its edits. If several ended so, each has its
-own question, the newest first. After q the command that wanted the file has failed: the rest of its line and the next turns of :argdo,
+\fBo\fR or \fBEnter\fR opens it only to read it, \fBe\fR or \fBEscape\fR edits it, \fBr\fR takes the edits of the other one, and \fBq\fR or \fBa\fR goes back to where you
+were, or leaves with status 1 at the start. When that vi has ended, \fBd\fR deletes its edits. If several ended so, each has its
+own question, the newest first. After \fBq\fR the command that wanted the file has failed: the rest of its line and the next turns of :argdo,
 :bufdo, and :windo do not run, but the next line of a script and the next \-c do, on the text that stayed. So
-answer a where they were meant for the file that did not open: after a nothing more runs. Keys of a mapping
+answer \fBa\fR where they were meant for the file that did not open: after \fBa\fR nothing more runs. Keys of a mapping
 or of :normal that were still to come are dropped by each answer. Nothing is asked with \-R, with
 noswapfile, or for a file that you cannot write. For this each vi keeps an empty, locked file whose name starts with
 \&.bu-ex-open beside the copies for \-r.
@@ -780,7 +843,6 @@ Repeating p or P over a selection puts text there again. Vim only deletes the te
 .IP \(bu 2
 A repeated J joins as many lines as its count asks for, also after one that reached the end of the
 text.
-
 .IP \(bu 2
 In the format mac, a filter that changes nothing leaves the bytes of the text as they were.
 .IP \(bu 2

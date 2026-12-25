@@ -239,7 +239,7 @@ fn section(manual: &[u8], option: &[u8]) -> Option<Vec<u8>> {
         let tag = part.lines().next().unwrap_or_default();
         about(tag)
     })?;
-    let part = part.split("\n.SH ").next()?;
+    let part = part.split("\n.SH ").next()?.split("\n.SS ").next()?;
     Some(format!(".TP\n{part}\n").into_bytes())
 }
 
@@ -250,7 +250,7 @@ pub(crate) fn explains(option: &str) -> bool {
 #[test]
 fn the_manual_explains_options() {
     let manual =
-        b".SH A\n.TP\n.B \\-x, \\-\\-one WORD\nFirst.\n.TP\n.B \\-\\-two\nSecond.\n.SH B\nEnd.\n";
+        b".SH A\n.TP\n.B \\-x, \\-\\-one WORD\nFirst.\n.TP\n.B \\-\\-two\nSecond.\n.SS B\nEnd.\n";
     assert_eq!(
         section(manual, b"--one").as_deref(),
         Some(&b".TP\n.B \\-x, \\-\\-one WORD\nFirst.\n"[..])

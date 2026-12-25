@@ -1,0 +1,47 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/xargs.1. Do not edit it by hand. -->
+
+# xargs
+
+Run a command with batches of input arguments.
+
+Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 47 of its [50 test cases](../../userland/xargs/suite).
+
+## Examples
+
+```sh
+find . -type f -print0 | xargs -0 -r wc -l
+```
+
+## Usage
+
+```
+xargs [OPTION]... [COMMAND [ARG]...]
+```
+
+Append words from standard input to COMMAND, which defaults to echo. Ordinary input recognizes quotes and backslashes. For path names with arbitrary bytes, pair `-0` with find `-print0`. An empty word, such as '' or a lone quotation mark, counts for nothing when the input ends right after it.
+
+## Options
+
+- **`-0`**, **`-d BYTE`**, **`-a FILE`**, **`-E WORD`**\
+  Split on NUL or an explicit delimiter, read a file, or stop at a marker word.
+
+- **`-I TEXT`**, **`-L N`**, **`-n N`**\
+  Replace TEXT with an input line, group logical lines, or limit the number of appended arguments. The last of the three applies, with a warning. With `-L`, a blank at the end of a line, also one after a backslash, joins the next line to it.
+
+- **`-s N`**, **`-x`**, **`--show-limits`**\
+  Limit bytes including terminators, fail when a group cannot fit, or report the available space. A limit out of range is replaced by the nearest one in it, with a warning.
+
+- **`-P N`**, **`--process-slot-var=VAR`**\
+  Run up to N children at once. Zero removes the limit. Export a slot number to each child with VAR.
+
+- **`-r`**, **`-t`**, **`-p`**, **`-o`**\
+  Skip empty input, print invocations, confirm them interactively, or connect child input to the terminal.
+
+- **`-e[WORD]`**, **`-i[TEXT]`**, **`-l[N]`**\
+  These forms take attached optional values. Omission clears the end marker, selects {} as the replacement, or sets one logical line per invocation.
+
+## Related
+
+[find(1)](find.md)
+
+[Manual page](../../userland/man/pages/man1/xargs.1) · [All commands](README.md)

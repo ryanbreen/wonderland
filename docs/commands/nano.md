@@ -1,0 +1,239 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/nano.1. Do not edit it by hand. -->
+
+# nano
+
+Edit files in a terminal.
+
+Compared with **GNU nano 8.4**, the version in Debian 13, in 69 of its [75 test cases](../../userland/nano/suite).
+
+> [!NOTE]
+> **What's missing:** Your own key bindings, colors for the bars, and linters. [Limits](#limits) has more.
+
+**On this page:** [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Settings](#settings-1) · [Files](#files-1) · [Saving](#saving) · [Related](#related)
+
+## Usage
+
+```
+nano [options] [[+line[,column]] file ...]
+nano [options] [[+[crCR](/|?)text] file ...]
+```
+
+The arrow keys, Ctrl+P, and Ctrl+N move the cursor. Ctrl+A and Ctrl+E go to the ends of a line. Ctrl+Left and Ctrl+Right move by words, and Ctrl+Up and Ctrl+Down by blocks of lines. Ctrl+/ jumps to a line and column, both counted from one. Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces. At the search prompt, Alt+C matches case and Alt+R takes a regular expression. Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo. Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text.
+
+Ctrl+O writes a file under a name you can change, and Ctrl+S saves the file. With marked text, Ctrl+O writes only that, and asks before it replaces a file, also the one that is open. Ctrl+R inserts another file. Ctrl+T runs a command and inserts its output, and Alt+backslash at its prompt sends the command the marked text, or all of the text. Ctrl+J justifies a paragraph. Ctrl+X closes a buffer and asks about unsaved changes. Ctrl+C cancels a prompt, and shows the position of the cursor elsewhere. Ctrl+G shows the keys of the place where it is pressed.
+
+A file named `-` is read from standard input. That text counts as unsaved, so leaving asks whether to save it, also after an undo, where the original does not ask.  A number after a plus sign, before a file, is the line to start at, and a negative one counts from the end. A slash after the plus sign, or a question mark for a backward search, starts at the text that follows, with c before it to match case and r for a regular expression.
+
+## Options
+
+### Files
+
+- **`-B`**, **`--backup`**\
+  Keep the file as it was under its name with a tilde added.
+
+- **`-C DIR`**, **`--backupdir=DIR`**\
+  With `-B`, keep a copy for each save in this directory, numbered after the first.
+
+- **`-F`**, **`--multibuffer`**\
+  Read files into buffers of their own.
+
+- **`-G`**, **`--locking`**\
+  Make a lock file as vim does, and ask before editing a file that another editor has locked. No opens nothing, and Ctrl+C does the same, or ends nano while it starts. Yes replaces the lock file of another nano. Any other program's lock file stays as it is, because vim keeps unsaved text in it, and the file is then edited without a lock of our own.
+
+- **`-L`**, **`--nonewlines`**\
+  Do not add a newline to text that ends without one.
+
+- **`-N`**, **`--noconvert`**\
+  Show the carriage returns of DOS and Mac files instead of converting them.
+
+- **`-n`**, **`--noread`**\
+  Start with empty text for each named file, to write a pipe or a log.
+
+- **`-o DIR`**, **`--operatingdir=DIR`**\
+  Read and write only below this directory, and start in it.
+
+- **`-R`**, **`--restricted`**\
+  Restrict the editor as [rnano(1)](rnano.md) does.
+
+- **`-t`**, **`--saveonexit`**\
+  Save changes on exit without a question.
+
+- **`-u`**, **`--unix`**\
+  Save files in Unix format, also those read from DOS or Mac format.
+
+- **`-v`**, **`--view`**\
+  Open files for viewing only.
+
+- **`-@`**, **`--colonparsing`**\
+  Take name:line and name:line:column as a file and a place in it.
+
+### Editing
+
+- **`-A`**, **`--smarthome`**\
+  Let Home go first to the first character that is not a blank, and then to the line's start.
+
+- **`-b`**, **`--breaklonglines`**\
+  Break a line that grows past the fill width while typing.
+
+- **`-w`**, **`--nowrap`**\
+  Do not break long lines, which is the default.
+
+- **`-r N`**, **`--fill=N`**\
+  Set the fill width for `-b` and Ctrl+J. Zero or less counts back from the width of the screen. The default is `-8`.
+
+- **`-M`**, **`--trimblanks`**\
+  Remove trailing blanks where `-b` breaks a line, and when justifying.
+
+- **`-O`**, **`--bookstyle`**\
+  Let an indented line start a paragraph.
+
+- **`-Q REGEX`**, **`--quotestr=REGEX`**\
+  Set the text at the start of a line that marks it as quoted.
+
+- **`-E`**, **`--tabstospaces`**\
+  Insert spaces for Tab.
+
+- **`-T N`**, **`--tabsize=N`**\
+  Set the width of a tab. The default is 8.
+
+- **`-i`**, **`--autoindent`**\
+  Start a new line with the indentation of the line before.
+
+- **`-k`**, **`--cutfromcursor`**\
+  Let Ctrl+K cut from the cursor to the end of the line.
+
+- **`-W`**, **`--wordbounds`**\
+  Count punctuation as parts of words.
+
+- **`-X TEXT`**, **`--wordchars=TEXT`**\
+  Count these characters as parts of words.
+
+- **`-y`**, **`--afterends`**\
+  Let Ctrl+Right stop at the ends of words.
+
+- **`-Z`**, **`--zap`**\
+  Let Backspace and Delete erase the marked text.
+
+- **`-d`**, **`--rebinddelete`**\
+  Exchange Backspace and Delete.
+
+- **`-K`**, **`--rawsequences`**\
+  Read the keys' own sequences, which turns the mouse off.
+
+- **`-m`**, **`--mouse`**\
+  Place the cursor and choose help entries with the mouse. A second click sets the mark. In a line that is scrolled sideways, the cursor goes to the character that the click shows.
+
+- **`-p`**, **`--preserve`**\
+  Leave Ctrl+S and Ctrl+Q to the terminal.
+
+- **`-/`**, **`--modernbindings`**\
+  Use Ctrl+C, Ctrl+X, and Ctrl+V for the clipboard, Ctrl+Z to undo, Ctrl+F to search, Ctrl+W to write, and Ctrl+Q to leave.
+
+- **`-s PROGRAM`**, **`--speller=PROGRAM`**\
+  Let Ctrl+T Ctrl+S give the text to this program, which changes the file it is named.
+
+### Display
+
+- **`-c`**, **`--constantshow`**\
+  Show the position of the cursor at all times.
+
+- **`-l`**, **`--linenumbers`**\
+  Number the lines.
+
+- **`-S`**, **`--softwrap`**\
+  Continue a long line on the next row.
+
+- **`-a`**, **`--atblanks`**\
+  With `-S`, continue lines at blanks.
+
+- **`-J N`**, **`--guidestripe=N`**\
+  Draw a stripe at this column.
+
+- **`-q`**, **`--indicator`**\
+  Show the place and the size of the window in the text at the right edge.
+
+- **`-j`**, **`--jumpyscrolling`**\
+  Scroll by half a screen instead of by a line.
+
+- **`-e`**, **`--emptyline`**\
+  Leave the row below the title bar empty.
+
+- **`-x`**, **`--nohelp`**\
+  Hide the two help lines.
+
+- **`-_`**, **`--minibar`**\
+  Show the name and the position in one bar at the bottom instead of the title bar.
+
+- **`-0`**, **`--zero`**\
+  Hide the bars and the help lines.
+
+- **`-%`**, **`--stateflags`**\
+  Show I, M, L, R, and S in the title bar for automatic indentation, the mark, breaking long lines, a recorded macro, and soft wrapping.
+
+- **`-D`**, **`--boldtext`**\
+  Use bold instead of reverse video.
+
+- **`-g`**, **`--showcursor`**\
+  Show the cursor in the help text and the file browser.
+
+- **`-U`**, **`--quickblank`**\
+  Clear a message at the next key instead of after twenty.
+
+### Settings
+
+- **`-f FILE`**, **`--rcfile=FILE`**\
+  Read only this file of settings.
+
+- **`-I`**, **`--ignorercfiles`**\
+  Read no settings.
+
+- **`-Y NAME`**, **`--syntax=NAME`**\
+  Color the text by this syntax. The name none turns colors off.
+
+- **`-z`**, **`--listsyntaxes`**\
+  List the names of the syntaxes that the settings define.
+
+- **`-H`**, **`--historylog`**\
+  Keep the last hundred searches, replacements, and commands between sessions.
+
+- **`-P`**, **`--positionlog`**\
+  Keep the place of the cursor in the last two hundred files.
+
+- **`-h`**, **`--help`**\
+  Print a summary of the options.
+
+- **`-V`**, **`--version`**\
+  Print the version.
+
+## Limits
+
+The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` `(--solosidescroll)` came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
+
+## Settings
+
+nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, and `~/.config/nano/nanorc` that exists. A line of the form set NAME or unset NAME changes the option with that long name, and one that takes a value has it after the name, in double quotes when it holds blanks. Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and whitespace. The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax define the colors of files.
+
+## Files
+
+- **`~/.local/share/nano/search_history`**, **`~/.local/share/nano/filepos_history`**\
+  The logs of `-H` and `-P`. `XDG_DATA_HOME` takes the place of `~/.local/share`.
+
+- **`.NAME.swp`**\
+  The lock file of `-G` for the file NAME.
+
+- **`NAME.save`**\
+  The text of a changed buffer when a signal or the loss of the terminal ends nano.
+
+## Saving
+
+nano saves a file by writing the new text to a temporary file beside it, syncing that file, and renaming it over the original, which keeps the original intact if the save fails, as on a full disk.
+
+When the directory refuses the temporary file, or the file belongs to another account or has several hard links, nano writes the file in place instead, so its owner, mode, and links stay as they were. It first writes and syncs the new text to a private copy in TMPDIR (or `/tmp`), and only then overwrites the file, so the original is overwritten only once the new text exists in full elsewhere. The copy is then removed. If writing in place fails, the status line names the copy that holds the new text. If the copy cannot be made, the file is left unchanged.
+
+With `-B`, the backup is made beside the file unless `-C` names a directory, so a directory that refuses new files also refuses the save.
+
+## Related
+
+[rnano(1)](rnano.md), [vi(1)](vi.md)
+
+[Manual page](../../userland/man/pages/man1/nano.1) · [All commands](README.md)

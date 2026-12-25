@@ -8,6 +8,9 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in 1 of its [11 test case
 
 **Where it works:** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
 
+> [!NOTE]
+> **Limits:** XKB conversion needs libxkbcommon. Binary BusyBox keymaps are unsupported.
+
 ## Examples
 
 Check a map before loading it.
@@ -24,6 +27,8 @@ loadkeys [-C DEVICE] [-cspqt] [-d | MAP ...]
 ```
 
 Change the translation from key codes and modifiers to characters or console actions. This affects the text console. The desktop uses a separate keyboard layout. Select us, uk, de, fr or dvorak by name, or supply paths to text maps. A dash or no map reads standard input. The entire input is parsed before any changes are made. Assignments use the Breenix action numbers listed by dumpkeys.
+
+## Options
 
 - **`-C DEVICE`**\
   Use the specified console for keyboard requests.
@@ -45,8 +50,6 @@ Change the translation from key codes and modifiers to characters or console act
 
 - **`-q`**\
   Suppress routine progress messages.
-
-XKB conversion needs libxkbcommon. Binary BusyBox keymaps are unsupported.
 
 ## Notes
 

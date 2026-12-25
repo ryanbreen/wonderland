@@ -1,0 +1,52 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/gpasswd.1. Do not edit it by hand. -->
+
+# gpasswd
+
+Maintain group access and protected group records.
+
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [4 test cases](../../userland/gpasswd/suite).
+
+[Where it works](#where-it-works) says how the systems differ.
+
+> [!WARNING]
+> This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
+
+## Usage
+
+```
+gpasswd [OPTIONS] GROUP
+```
+
+Only root replaces lists. A group administrator may edit individual memberships or set a password of 1 to 1024 bytes. Without a terminal on standard input, the password is read from there, twice, one line each. Only a process without elevated IDs may select an offline tree.
+
+## Options
+
+- **`-a`**, **`--add USER`**\
+  Include a member.
+
+- **`-d`**, **`--delete USER`**\
+  Remove a member.
+
+- **`-A`**, **`--administrators LIST`**\
+  Replace the comma-separated administrators.
+
+- **`-M`**, **`--members LIST`**\
+  Replace the comma-separated members.
+
+- **`-r`**, **`--remove-password`**\
+  Permit members only.
+
+- **`-R`**, **`--restrict`**\
+  Lock the group password.
+
+- **`-h`**, **`--help`**\
+  Show usage.
+
+- **`-Q`**, **`--root DIR`**\
+  Use an offline account tree owned by the caller.
+
+## Where it works
+
+On macOS the accounts are not in `/etc/passwd`, so gpasswd refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+[Manual page](../../userland/man/pages/man1/gpasswd.1) · [All commands](README.md)

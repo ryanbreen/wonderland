@@ -8,6 +8,9 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
 
+> [!NOTE]
+> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
 
@@ -47,7 +50,7 @@ sudo runs COMMAND with the IDs of another user, root by default, when a rule in 
 
 Unless the rule says otherwise, sudo asks for the caller's own password, not the target's. The settings rootpw, runaspw, and targetpw of [sudoers(5)](sudoers.5.md) change that. The answer is remembered for five minutes for the same user on the same terminal and in the same session. Without a terminal it is remembered for the same parent process. root, and a caller who asks to stay the same user, are not asked.
 
-sudo checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, sudo says that it cannot check the password, and does not ask again. [passwd(5)](passwd.5.md) says more.
+sudo checks passwords hashed with SHA512 `($6$)`, SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt `($y$)` that Debian's passwd writes, with the system's libcrypt. With any other hash, sudo says that it cannot check the password, and does not ask again. [passwd(5)](passwd.5.md) says more.
 
 A mistake in a file of the policy is named with its line and column at every call, and sudo goes on without that line, unless somebody could then do more than the policy means. In that case it refuses everyone. [sudoers(5)](sudoers.5.md) describes this under MISTAKES. [visudo(8)](visudo.md) finds mistakes before they count.
 
