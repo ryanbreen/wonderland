@@ -4,8 +4,10 @@
 //! an empty entry, and the distance is checked against the window.
 use super::*;
 
-const PREFIXES: usize = 1 << 19;
 const STAGE: usize = 32;
+/// How far a search looks. Each one ends where the bytes do, not where a match
+/// does, so a short one costs about a percent.
+pub(super) const HORIZON: usize = 2048;
 const NONE: u32 = u32::MAX;
 
 // Distances to the latest suffixes with the same short prefixes and key.
@@ -45,6 +47,8 @@ pub(super) struct Finder {
     pub(super) heads: Vec<u32>,
     pub(super) split: bool,
     pub(super) prefixes: Vec<u32>,
+    // The entries for each of the two short prefixes.
+    shorts: usize,
     links: Vec<u32>,
     pub(super) dict: usize,
     pub(super) depth: usize,
@@ -79,14 +83,18 @@ impl Finder {
         let k = o.level as usize;
         let (depth, nice) = if o.extreme {
             if k == 3 || k == 5 {
-                (128, 128)
+                (128, 192)
             } else {
                 (256, MAX_LEN)
             }
         } else {
             (
-                [4, 8, 16, 32, 40, 48, 64, 80, 96, 128][k],
-                [16, 24, 32, 48, 32, 48, 64, 64, 64, 64][k],
+                [4, 8, 16, 32, 16, 32, 64, 64, 64, 64][k],
+                match k {
+                    // Only asked for by name: the lowest levels are fast ones.
+                    0..=3 if !o.settings().0 => 128,
+                    _ => [16, 24, 32, 48, 16, 32, 64, 64, 64, 64][k],
+                },
             )
         };
         let depth = if o.search.depth == 0 {
@@ -100,8 +108,9 @@ impl Finder {
             o.search.nice
         };
         use FinderKind::*;
+        let automatic_tree = o.search.finder.is_none() && (k >= 4 || o.extreme);
         let (tree, width) = match o.search.finder.unwrap_or(Hc3) {
-            Hc3 => (false, 3),
+            Hc3 => (automatic_tree, 3),
             Hc4 => (false, 4),
             Bt2 => (true, 2),
             Bt3 => (true, 3),
@@ -109,22 +118,19 @@ impl Finder {
         };
         Self {
             tree,
-            automatic_tree: o.search.finder.is_none() && k >= 4,
+            automatic_tree,
             width,
             children: vec![],
             candidates: Candidates {
                 list: [[0; 2]; MAX_LEN],
                 len: 0,
             },
-            horizon: if o.search.fast.unwrap_or(depth < 32) {
-                32
-            } else {
-                256
-            },
+            horizon: if o.settings().0 { 32 } else { HORIZON },
             pairs: vec![0; 65536],
-            heads: vec![0; (o.dict() / 8).clamp(1 << 15, 1 << 20)],
-            split: k == 6 && !o.extreme && o.search.finder.is_none() && o.search.dict == 0,
+            heads: vec![0; (o.dict() / 2).next_power_of_two().clamp(1 << 15, 1 << 23)],
+            split: automatic_tree && o.search.dict == 0,
             prefixes: vec![],
+            shorts: 1 << 19,
             links: vec![],
             dict: o.dict(),
             depth,
@@ -137,14 +143,23 @@ impl Finder {
             staged: 0..0,
         }
     }
+    // A short input needs no large tables, whose memory takes longer to get
+    // than the input to search. Nothing is in them yet.
+    pub(super) fn fit(&mut self, len: usize) {
+        let size = (2 * len).next_power_of_two().max(1 << 10);
+        if size < self.heads.len() {
+            self.heads.truncate(size);
+        }
+        self.shorts = self.shorts.min(size);
+    }
     #[inline(always)]
     fn hash(&self, word: u32) -> usize {
         // Multiplicative hash, using the golden ratio fraction.
         (word.wrapping_mul(0x9e3779b9) >> (32 - self.heads.len().ilog2())) as usize
     }
     #[inline(always)]
-    fn prefix(word: u32) -> usize {
-        (word.wrapping_mul(0x9e3779b9) >> (32 - PREFIXES.ilog2())) as usize
+    fn prefix(&self, word: u32) -> usize {
+        (word.wrapping_mul(0x9e3779b9) >> (32 - self.shorts.ilog2())) as usize
     }
     #[inline(always)]
     fn long_hash(&self, word: u32, fifth: u8) -> usize {
@@ -213,16 +228,16 @@ impl Finder {
             let key = u32::from(key);
             if self.tree && self.split {
                 if !STORED && self.prefixes.is_empty() {
-                    self.prefixes.resize(2 * PREFIXES, 0);
+                    self.prefixes.resize(2 * self.shorts, 0);
                 }
                 if !STORED && s.len() >= 3 {
-                    let h = Self::prefix(key | (u32::from(s[2]) << 16));
+                    let h = self.prefix(key | (u32::from(s[2]) << 16));
                     heads.short[0] = swap(&mut self.prefixes[h], now);
                 }
                 if s.len() >= 4 {
                     let word = u32::from_le_bytes(s[..4].try_into().unwrap());
                     if !STORED {
-                        let h = PREFIXES + Self::prefix(word);
+                        let h = self.shorts + self.prefix(word);
                         heads.short[1] = swap(&mut self.prefixes[h], now);
                     }
                     if s.len() >= 5 {
@@ -281,7 +296,10 @@ impl Finder {
             for bytes in data[at..].windows(5).take(count) {
                 let word = u32::from_le_bytes(bytes[..4].try_into().unwrap());
                 sum ^= self.heads[self.long_hash(word, bytes[4])];
-                for h in [Self::prefix(word & 0xffffff), PREFIXES + Self::prefix(word)] {
+                for h in [
+                    self.prefix(word & 0xffffff),
+                    self.shorts + self.prefix(word),
+                ] {
                     sum ^= self.prefixes.get(h).copied().unwrap_or(0);
                 }
             }
