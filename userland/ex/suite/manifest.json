@@ -114,6 +114,20 @@
     {"id": "scriptout-append", "argv": ["-s", "-w", "rec", "doc"], "fixture": "record", "source": "gnu", "tree": ["rec", "doc"]},
     {"id": "plus-twice", "argv": ["-s", "+1d", "+wq", "doc"], "fixture": "record", "source": "gnu", "tree": ["doc"]},
     {"id": "plus-and-c", "argv": ["-s", "+$", "-c", "s/$/ end/", "doc", "+wq"], "fixture": "record", "source": "gnu", "tree": ["doc"]},
-    {"id": "plus-after-dashes", "argv": ["-s", "-c", "wq", "--", "+1d"], "fixture": "record", "source": "gnu", "tree": ["+1d"]}
+    {"id": "plus-after-dashes", "argv": ["-s", "-c", "wq", "--", "+1d"], "fixture": "record", "source": "gnu", "tree": ["+1d"]},
+    {"id": "names", "argv": ["-s", "a.c"], "source": "gnu", "fixture": "names", "tree": ["b.new"]},
+    {"id": "names-several", "argv": ["-s", "a.h"], "source": "gnu", "fixture": "names"},
+    {"id": "append", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines", "tree": ["src", "new2"]},
+    {"id": "append-missing", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines"},
+    {"id": "reload-undo", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines"},
+    {"id": "empty-read", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines"},
+    {"id": "buffers", "argv": ["-s", "doc", "other"], "source": "gnu", "fixture": "stage"},
+    {"id": "sourced-marks", "argv": ["-s", "doc"], "source": "gnu", "fixture": "sourced"},
+    {"id": "list-ranges", "argv": ["-s", "a", "b", "c"], "source": "gnu", "fixture": "three", "tree": ["a", "b", "c"]},
+    {"id": "list-changes", "argv": ["-s", "a.c", "b.c"], "source": "gnu", "fixture": "names", "tree": ["a.c", "a.h", "b.c"]},
+    {"id": "cd-names", "argv": ["-s", "a.c"], "source": "gnu", "fixture": "names", "tree": ["a.c", "b.c", "sub"]},
+    {"id": "append-unnamed", "argv": ["-s"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
+    {"id": "shell-names", "argv": ["-s", "sub/deep.c"], "source": "gnu", "fixture": "names"},
+    {"id": "sourced-append", "argv": ["-s", "doc"], "source": "gnu", "fixture": "continued", "tree": ["doc"]}
   ]
 }

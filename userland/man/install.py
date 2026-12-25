@@ -29,4 +29,9 @@ def install(folders, destination):
 
 
 if __name__ == "__main__":
+    if "--help" in sys.argv[1:]:
+        print(__doc__)
+        sys.exit()
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
+        sys.exit(__doc__)
     install([Path(__file__).with_name("pages"), *map(Path, sys.argv[2:])], Path(sys.argv[1]))

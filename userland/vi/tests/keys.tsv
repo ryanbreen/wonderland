@@ -1109,6 +1109,13 @@ text 154	1	1		:1s/foo/bar/c|2d|undo\ry	=	1	1	foo\n
 text 154	1	1		:1s/foo/bar/c|2d\ryu	=	1	1	foo\n
 text 154	1	1		:1s/foo/bar/|2d|undo\r	=	1	1	foo\n
 text 154	1	1		:1s/foo/bar/c|2d|undo\rn	=	2	1	foo\n
+text 148	1	1		qaxjxq1Gu2@au	bcdef\nq\n  xy\nabcdef\n	2	1	a
+text 148	1	1		qaxxq@au	cdef\nq\n  xy\nabcdef\n	1	1	d
+text 148	1	1		:map ;a xxAz<Esc>\r;au:unmap ;a\r	=	1	1	b
+text 148	1	1		yG``x	bcdef\nq\n  xy\nabcdef\n	1	1	a
+text 148	1	1		d/xy\r``x	y\nabcdef\n	1	1	x
+text 148	1	1		jVjy1G2jddgvd	abcdef\n	1	1	q\nabcdef\n
+text 148	1	1		Vjj\e1GddgvrZ	Z\nZZZZ\nabcdef\n	1	1	abcdef\n
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

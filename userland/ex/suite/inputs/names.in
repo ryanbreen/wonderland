@@ -1,0 +1,14 @@
+args *.c
+args
+next
+p
+f
+r %:r.h
+%p
+w! %:r.new
+n! my\ file
+p
+e! **/d*.c
+p
+f
+q!
