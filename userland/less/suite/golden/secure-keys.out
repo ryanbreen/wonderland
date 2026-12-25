@@ -1,0 +1,113 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 4 visible true
+1|01 INFO start
+2|02 WARN disk 91%
+3|03 INFO a.b
+4|04 ERROR disk full
+5|05 INFO aXb
+6|06 INFO user {
+7|07 INFO  (one [two] <three>)
+8|log
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|02 WARN disk 91%
+2|03 INFO a.b
+3|04 ERROR disk full
+4|05 INFO aXb
+5|06 INFO user {
+6|07 INFO  (one [two] <three>)
+7|08 INFO }
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+1|02 WARN disk 91%
+2|03 INFO a.b
+3|04 ERROR disk full
+4|05 INFO aXb
+5|06 INFO user {
+6|07 INFO  (one [two] <three>)
+7|08 INFO }
+8|Command not available  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|03 INFO a.b
+2|04 ERROR disk full
+3|05 INFO aXb
+4|06 INFO user {
+5|07 INFO  (one [two] <three>)
+6|08 INFO }
+7|09 WARN fan
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+1|03 INFO a.b
+2|04 ERROR disk full
+3|05 INFO aXb
+4|06 INFO user {
+5|07 INFO  (one [two] <three>)
+6|08 INFO }
+7|09 WARN fan
+8|Command not available  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|04 ERROR disk full
+2|05 INFO aXb
+3|06 INFO user {
+4|07 INFO  (one [two] <three>)
+5|08 INFO }
+6|09 WARN fan
+7|10 ERROR net down
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+1|04 ERROR disk full
+2|05 INFO aXb
+3|06 INFO user {
+4|07 INFO  (one [two] <three>)
+5|08 INFO }
+6|09 WARN fan
+7|10 ERROR net down
+8|Command not available  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|05 INFO aXb
+2|06 INFO user {
+3|07 INFO  (one [two] <three>)
+4|08 INFO }
+5|09 WARN fan
+6|10 ERROR net down
+7|11 INFO retry
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+1|05 INFO aXb
+2|06 INFO user {
+3|07 INFO  (one [two] <three>)
+4|08 INFO }
+5|09 WARN fan
+6|10 ERROR net down
+7|11 INFO retry
+8|Command not available  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|06 INFO user {
+2|07 INFO  (one [two] <three>)
+3|08 INFO }
+4|09 WARN fan
+5|10 ERROR net down
+6|11 INFO retry
+7|12 INFO net up
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 36 visible true
+1|06 INFO user {
+2|07 INFO  (one [two] <three>)
+3|08 INFO }
+4|09 WARN fan
+5|10 ERROR net down
+6|11 INFO retry
+7|12 INFO net up
+8|Input is not a pipe  (press RETURN)
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true

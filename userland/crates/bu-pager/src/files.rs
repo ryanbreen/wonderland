@@ -1,7 +1,7 @@
 //! less(1) -t, -T, :e and :t. Read traditional ctags(1) records as
 //! bytes. A tag address is a decimal line or a delimited search.
 //! Skip other address forms.
-use super::{Options, Source};
+use super::{names, secure::Feature, Options, Source};
 use std::{
     ffi::OsString,
     io::{self, BufRead},
@@ -55,6 +55,9 @@ impl Address {
 }
 impl Options {
     pub fn tags(&mut self, tag: &[u8]) -> io::Result<Vec<Address>> {
+        if self.closed.has(Feature::Tags) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let mut files = Vec::new();
         let mut addresses = Vec::new();
         let reader = io::BufReader::new(std::fs::File::open(&self.tags)?);
@@ -112,28 +115,50 @@ impl Options {
         Ok(addresses)
     }
 
+    /// The files that someone names in a line: words, with quotes, backslashes,
+    /// patterns, variables of the environment, and `~`.
     pub fn examine(&self, bytes: &[u8]) -> Vec<OsString> {
-        let mut words = Vec::new();
-        let mut word = Vec::new();
+        let globs = !self.closed.has(Feature::Glob);
+        let mut files = Vec::new();
+        let mut word: Option<Vec<u8>> = None;
+        // Whether something in the word is more than itself.
+        let mut special = false;
         let mut quoted = false;
-        let mut iter = bytes.iter().copied();
-        while let Some(b) = iter.next() {
-            if b == b'\\' {
-                word.push(iter.next().unwrap_or(b))
-            } else if b == if quoted { self.quotes.1 } else { self.quotes.0 } {
-                quoted = !quoted
-            } else if !quoted && b.is_ascii_whitespace() {
-                if !word.is_empty() {
-                    words.push(OsString::from_vec(std::mem::take(&mut word)))
+        let mut finish = |word: Option<Vec<u8>>, special: bool| {
+            let Some(mut name) = word else { return };
+            if special {
+                name = names::at_home(name);
+                let found = names::expand(&name);
+                if names::is_pattern(&name) && !found.is_empty() {
+                    files.extend(found.into_iter().map(names::os));
+                    return;
                 }
+            }
+            files.push(names::os(name))
+        };
+        let mut iter = bytes.iter();
+        while let Some(&b) = iter.next() {
+            if b == b'\\' {
+                word.get_or_insert_default()
+                    .push(*iter.next().unwrap_or(&b))
+            } else if b == if quoted { self.quotes.1 } else { self.quotes.0 } {
+                quoted = !quoted;
+                word.get_or_insert_default();
+            } else if !quoted && b.is_ascii_whitespace() {
+                finish(word.take(), std::mem::take(&mut special))
+            } else if let Some((value, len)) = (b == b'$' && globs && !quoted)
+                .then(|| names::variable(iter.as_slice()))
+                .flatten()
+            {
+                word.get_or_insert_default().extend(value);
+                iter = iter.as_slice()[len..].iter();
             } else {
-                word.push(b)
+                special |= globs && !quoted && (b == b'~' && word.is_none() || b"*?[".contains(&b));
+                word.get_or_insert_default().push(b)
             }
         }
-        if !word.is_empty() {
-            words.push(OsString::from_vec(word))
-        }
-        words
+        finish(word, special);
+        files
     }
 }
 

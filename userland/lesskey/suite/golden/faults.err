@@ -1,0 +1,8 @@
+faults: line 1: unknown action: "nowhere"
+faults: line 2: missing action
+faults: line 3: invalid escape sequence "\kq"
+faults: line 4: invalid operator '~' in #version line
+faults: line 5: non-numeric version number in #version line
+faults: line 8: missing = in variable definition
+faults: line 10: unknown action: "goto-end"
+7 errors; no output produced

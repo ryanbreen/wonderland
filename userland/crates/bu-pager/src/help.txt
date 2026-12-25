@@ -10,7 +10,7 @@
     ESC-Space              a screen forward, past the end of the text
     Return  j  e  ^N  ^E   a line forward, or N lines
     k  y  ^K  ^P  ^Y       a line back, or N lines
-    J                      a line forward, past the end of the text
+    J   K                  a line forward or back, past the end or the start
     d  ^D   u  ^U          half a screen forward or back, or N lines from now on
     g  <  ESC-<            the first line, or line N
     G  >  ESC->            the last line, or line N
@@ -19,15 +19,21 @@
     ESC-(  ESC-)           half a screen to the left or right, or N columns
     ESC-{  ESC-}           all the way to the left or right
     F                      stay at the end while the text grows; ^X or ^C stops
+    ESC-F                  the same, and stop at a line that matches
+    {  (  [   }  )  ]      the bracket that belongs to one in the first line,
+                           or in the last line
+    ESC-^F xy  ESC-^B xy   the same for the brackets x and y
 
   SEARCH
     /PATTERN  ?PATTERN     the next or the previous match, or the Nth
     n  N                   again, or again in the other direction
     ESC-n  ESC-N           the same, and on into the other files
     ESC-u  ESC-U           hide or show the matches, or stop showing them
+    &PATTERN               show only the lines that match; & alone shows all
     Before a pattern, ^N finds lines without a match, ^W goes around the end,
     ^F starts in the first file, ^E goes on into the next, ^K stays in place,
-    and ^R takes the pattern as plain text.
+    ^R takes the pattern as plain text, ^S and a digit want something in that
+    part of it, and ^L takes the next character as it is.
 
   MARKS
     mx   Mx                give the first or the last line the mark x, a letter
@@ -44,6 +50,13 @@
     t   T                  the next or the previous place of that tag
     =   ^G   :f            the file, the lines, and how far along they are
 
+  SHELL
+    !COMMAND               run it; % is this file, # the one before, !! again
+    #COMMAND               the same, with %f and the other letters of prompts
+    |x COMMAND             send it the text from here to the mark x, ^, or $
+    v                      edit the file
+    s FILE                 save what came through a pipe
+
   OPTIONS
     -x   --NAME            change an option; a value is asked for
     -+x  --+NAME           put it back to what it was without options
@@ -51,6 +64,7 @@
     _x   __NAME            show what an option is set to
 
   OTHER
+    +COMMAND               run it each time that another file comes up
     h   H                  this page
     r  ^R  ^L              draw the screen again
     R                      read the file again, and draw it
@@ -59,7 +73,8 @@
 
   ANSWERS
     While you type a pattern, a name, or a value: the arrow keys move and
-    bring back earlier lines, Return ends, and Esc or ^C leaves the command.
+    bring back earlier lines, Tab fills in the name of a file, ^V takes the
+    next key as it is, Return ends, and ^C leaves the command.
 
   OPTIONS OF THE COMMAND LINE
     -a  -A                 search after the screen, or after the target line
@@ -80,6 +95,7 @@
     -L                     do not run LESSOPEN
     -m  -M  -P FORM        a longer prompt, the longest, or your own
     -n  -N                 no line numbers in prompts; numbers beside the text
+    -o FILE   -O FILE      copy a pipe to a file, too; do not ask first
     -p PATTERN             start at the first match
     -q  -Q                 a quieter bell, or none
     -r  -R                 all control characters as they are; only colors
@@ -96,10 +112,11 @@
     -# N                   how far the arrow keys move to the side
     --exit-follow-on-close  --file-size  --follow-name  --header=L,C,N
     --incsearch  --intr=X  --lesskey-content=TEXT  --lesskey-src=FILE
-    --line-num-width=N  --match-shift=N  --modelines=N  --no-histdups
-    --no-keypad  --no-number-headers  --no-search-headers
+    --line-num-width=N  --match-shift=N  --modelines=N  --mouse  --MOUSE
+    --no-histdups  --no-keypad  --no-number-headers  --no-search-headers
     --no-search-header-lines  --no-search-header-columns  --no-vbell
     --proc-backspace  --proc-return  --proc-tab  --redraw-on-quit
-    --rscroll=X  --search-options=LETTERS  --status-col-width=N
-    --status-line  --use-backslash  --use-color  --wordwrap
+    --rscroll=X  --save-marks  --search-options=LETTERS
+    --show-preproc-errors  --status-col-width=N  --status-line
+    --use-backslash  --use-color  --wheel-lines=N  --wordwrap
     The manual page, less(1), has more about each, and what is missing.
