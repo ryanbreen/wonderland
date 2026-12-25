@@ -4,17 +4,31 @@ mod columns;
 mod details;
 mod help;
 mod options;
+mod personality;
+use bu_bytes::Charset;
 use bu_proc::{Names, Proc, Stat};
 use bu_time::{Times, Timestamp, Zone};
 use columns::Column;
 use details::Details;
 use options::Options;
+use personality::Personality;
+use std::ffi::OsString;
 use std::rc::Rc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, Write},
     time::SystemTime,
 };
+
+/// What the terminal and the environment settle before the options.
+struct Settings {
+    width: Option<usize>,
+    height: Option<usize>,
+    charset: Charset,
+    /// PS_FORMAT.
+    format: Option<Vec<u8>>,
+    personality: &'static Personality,
+}
 
 struct Row {
     tid: u32,
@@ -27,7 +41,7 @@ struct Row {
     ruser: Vec<u8>,
     group: Vec<u8>,
     rgroup: Vec<u8>,
-    args: Vec<u8>,
+    args: Rc<Vec<u8>>,
     cpu: i64,
     elapsed: i64,
     rss: i64,
@@ -91,6 +105,10 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         .and_then(|rows| rows.into_iter().find(|(key, _)| key == b"btime"))
         .and_then(|(_, values)| values.first().copied());
     let wants_wchan = opt.needs(&["wchan"]);
+    let wants_short = opt.needs(&["stime", "start_time"]);
+    let wants_long = opt.needs(&["lstart"]);
+    let wants_started = opt.needs(&["start"]);
+    let wants_bsdstart = opt.needs(&["bsdstart"]);
     let mut rows = Vec::new();
     let stats = if opt.quick.is_empty() {
         proc.select(|_| true)?
@@ -98,7 +116,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         let mut selected = vec![];
         for &pid in &opt.quick {
             match proc.stat(pid) {
-                Ok(s) if s.pid == pid => selected.push(s),
+                Ok(s) if s.pid == pid && opt.wants(&s) => selected.push(s),
                 Ok(_) => (),
                 Err(e)
                     if matches!(
@@ -114,7 +132,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
     let empty = Rc::new(Details::default());
     for stat in stats {
         let status = match proc.status(stat.pid) {
-            Ok(status) => status,
+            Ok(status) => Rc::new(status),
             Err(e)
                 if matches!(
                     e.kind(),
@@ -127,7 +145,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             }
             Err(e) => return Err(e),
         };
-        let ids = |status: &bu_proc::Fields, key: &[u8]| {
+        let ids = |status: &bu_proc::Status, key: &[u8]| {
             let mut nums = std::str::from_utf8(status.get(key)?)
                 .ok()?
                 .split_whitespace();
@@ -145,9 +163,9 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         // processor. The one in proc_pid_status(5) is exact.
         let resident = status
             .get(b"VmRSS".as_slice())
-            .and_then(|v| details::decimal(v))
+            .and_then(details::decimal)
             .and_then(|kb| i64::try_from(kb).ok());
-        let cmdline = proc.cmdline(pid).unwrap_or_default().join(&b' ');
+        let cmdline = Rc::new(proc.cmdline(pid).unwrap_or_default().join(&b' '));
         let mut tids = if opt.threads {
             match proc.tasks(pid) {
                 Ok(v) => v,
@@ -211,7 +229,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 .then(|| proc.thread(pid, tid).status(pid).ok())
                 .flatten();
             let own = own.filter(|own| ids(own, b"Uid").is_some() && ids(own, b"Gid").is_some());
-            let own = own.unwrap_or_else(|| status.clone());
+            let own = own.map_or_else(|| status.clone(), Rc::new);
             let (ruid, uid) = ids(&own, b"Uid").unwrap_or_default();
             let (rgid, gid) = ids(&own, b"Gid").unwrap_or_default();
             statuses.insert((pid, task.then_some(tid)), own);
@@ -225,35 +243,31 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             let rss = resident.unwrap_or(f(24) * page / 1024);
             let pmem = rss as f64 * 100. / total.max(1) as f64;
             let start = boot.map_or(now - elapsed / 100, |b| b as i64 + f(22) / 100);
-            let day = date(start, "%Y%m%d");
-            let short = local(
-                start,
-                if today == day {
-                    b"%H:%M"
-                } else if today.get(..4) == day.get(..4) {
-                    b"%b%d"
-                } else {
-                    b"%Y"
-                },
-            );
+            let short = |start| {
+                let day = date(start, "%Y%m%d");
+                let format = match () {
+                    () if today == day => &b"%H:%M"[..],
+                    () if today.get(..4) == day.get(..4) => b"%b%d",
+                    () => b"%Y",
+                };
+                local(start, format)
+            };
+            let short = wants_short.then(|| short(start)).unwrap_or_default();
             // These two have English names in every locale.
-            let started = date(start, if elapsed / 100 < 86400 { "%T" } else { "%b %e" });
-            let bsdstart = date(
-                start,
-                if elapsed / 100 < 86400 {
-                    "%H:%M"
-                } else {
-                    "%b%d"
-                },
-            );
+            let is_new = elapsed / 100 < 86400;
+            let started = if is_new { "%T" } else { "%b %e" };
+            let started = wants_started.then(|| date(start, started));
+            let bsdstart = if is_new { "%H:%M" } else { "%b%d" };
+            let bsdstart = wants_bsdstart.then(|| date(start, bsdstart));
             let long = opt.date.as_deref().unwrap_or(b"%a %b %e %T %Y");
-            let long = local(start, long);
+            let long = wants_long.then(|| local(start, long)).unwrap_or_default();
             let mut args = cmdline.clone();
             if args.is_empty() {
-                args = [b"[".as_slice(), &stat.comm, b"]"].concat();
+                let mut name = [b"[".as_slice(), &stat.comm, b"]"].concat();
                 if stat.state == b'Z' {
-                    args.extend(b" <defunct>")
+                    name.extend(b" <defunct>")
                 }
+                args = Rc::new(name);
             }
             rows.push(Row {
                 tid,
@@ -278,8 +292,8 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 },
                 short,
                 long,
-                started,
-                bsdstart,
+                started: started.unwrap_or_default(),
+                bsdstart: bsdstart.unwrap_or_default(),
                 summary,
                 task,
                 details: empty.clone(),
@@ -306,14 +320,19 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
     }
     // Read optional files only for selected processes, before sorting.
     let mut details = BTreeMap::new();
+    let needs_own = opt.needs_own();
     for row in &mut rows {
         let pid = row.stat.pid;
         let tid = row.task.then_some(row.tid);
         let own = tid.map(|tid| proc.thread(pid, tid));
         let shared = details
             .entry(pid)
-            .or_insert_with(|| Details::shared(proc, pid, opt));
-        row.details = Rc::new(shared.clone().own(
+            .or_insert_with(|| Rc::new(Details::shared(proc, pid, opt)));
+        if !needs_own {
+            row.details = shared.clone();
+            continue;
+        }
+        row.details = Rc::new(Details::clone(shared).own(
             own.as_ref().unwrap_or(proc),
             pid,
             opt,
@@ -361,16 +380,31 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
 
 fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) -> io::Result<()> {
     let mut buf = Vec::new();
+    // The places that the line takes, which are not its bytes in every language.
+    let mut used = 0;
     // A value wider than its column takes the excess from the padding of those after it.
     let mut excess = 0usize;
+    let mut gap = "";
     for (i, col) in opt.columns.iter().enumerate() {
+        let last = i + 1 == opt.columns.len();
+        let filled = !last || col.aix;
+        match opt.delimiter {
+            Some(delimiter) if i > 0 => {
+                buf.push(delimiter);
+                used += 1;
+            }
+            Some(_) => (),
+            None => {
+                buf.extend(gap.bytes());
+                buf.resize(buf.len() + col.before, b' ');
+                used += gap.len() + col.before;
+            }
+        }
+        gap = col.after.as_deref().unwrap_or(" ");
         let mut v = match row {
             Some(r) => {
-                let room = opt.width.map_or(usize::MAX, |w| {
-                    w.saturating_sub(buf.len() + usize::from(i > 0))
-                });
-                let room = (i + 1 == opt.columns.len()).then_some(room);
-                col.render(r, opt, prefix, room)
+                let room = opt.width.map_or(usize::MAX, |w| w.saturating_sub(used));
+                col.render(r, opt, prefix, (!filled).then_some(room))
             }
             None => col.header.clone(),
         };
@@ -381,27 +415,30 @@ fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) ->
         if opt.delimiter.is_none() && places > v.len() {
             v.splice(..0, vec![b' '; places - v.len()]);
         }
-        let pad = col.width.saturating_sub(excess + v.len());
-        excess = (excess + v.len()).saturating_sub(col.width);
-        if i > 0 {
-            buf.push(opt.delimiter.unwrap_or(b' '))
-        }
+        let long = columns::places(&v, opt.charset);
+        let pad = col.width.saturating_sub(excess + long);
+        excess = (excess + long).saturating_sub(col.width);
         // A mask keeps its place at the start of a column that is wider than it.
         let left = col.left || col.mask > 0;
         if !left && opt.delimiter.is_none() {
-            buf.resize(buf.len() + pad, b' ')
+            buf.resize(buf.len() + pad, b' ');
+            used += pad;
         }
         // Fixed fields may exceed the terminal. Only clip trailing text
         // when there is space left for it.
-        if row.is_some() && col.left && i + 1 == opt.columns.len() {
-            if let Some(width) = opt.width.filter(|&w| w > buf.len()) {
-                buf.extend(v.into_iter().take(width - buf.len()));
-                continue;
+        if row.is_some() && col.left && !filled {
+            if let Some(width) = opt.width.filter(|&w| w > used) {
+                v.truncate(columns::fitting(&v, width - used, opt.charset));
             }
         }
         buf.extend(v);
-        if left && i + 1 < opt.columns.len() && opt.delimiter.is_none() {
-            buf.resize(buf.len() + pad, b' ')
+        used += long;
+        if left && filled && opt.delimiter.is_none() {
+            buf.resize(buf.len() + pad, b' ');
+            used += pad;
+        }
+        if last && col.aix && opt.delimiter.is_none() {
+            buf.extend(gap.bytes());
         }
     }
     out.write_all(&buf)?;
@@ -412,11 +449,14 @@ fn execute(
     proc: &Proc,
     me: u32,
     args: Vec<&[u8]>,
-    (width, height): (Option<usize>, Option<usize>),
+    settings: &Settings,
     out: &mut dyn Write,
 ) -> io::Result<bool> {
-    let mut opt = Options::parse(args, width)?;
-    opt.height = opt.height.or(height);
+    let mut opt = Options::read(&args, settings, proc)?;
+    opt.height = opt.height.or(settings.height);
+    if let Some(warning) = &opt.warning {
+        bu_sys::eprintln!("warning: {warning}");
+    }
     if opt.list_fields {
         for &(key, header, _, _) in columns::FIELDS {
             writeln!(out, "{key:13}{header:8}")?;
@@ -443,7 +483,6 @@ fn execute(
         info.print(options::VERSION.as_str(), out)?;
         return Ok(true);
     }
-    opt.check_names(proc)?;
     let rows = snapshot(proc, me, &opt)?;
     let headings = !opt.hide && opt.columns.iter().any(|c| !c.header.is_empty());
     if headings {
@@ -474,10 +513,12 @@ fn execute(
         }
     }
     let mut seen = BTreeSet::new();
-    // Start with selected roots. A second pass catches cycles due to PID reuse.
+    // Start with the roots that are selected, the last one first, as the original does.
+    // A second pass catches cycles due to PID reuse.
     for root in rows
         .iter()
         .filter(|r| own_parent(r) || !ids.contains(&r.stat.ppid))
+        .rev()
         .chain(&rows)
     {
         let mut stack = vec![(root, Vec::new(), false, false)];
@@ -518,7 +559,7 @@ fn execute(
 #[cfg(test)]
 mod tests;
 
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
+pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
     // A reader that closes early, such as head, ends ps with status 0 and no
     // message, as with the reference.
     if let Err(e) = bu_sys::ignore_sigpipe() {
@@ -526,7 +567,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         return std::process::ExitCode::FAILURE;
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let words = args.iter().map(|arg| arg.as_encoded_bytes()).collect();
+    let words: Vec<_> = args.iter().map(|arg| arg.as_encoded_bytes()).collect();
     use std::{io::IsTerminal, os::fd::AsFd};
     let width = std::env::var("COLUMNS")
         .ok()
@@ -550,19 +591,34 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         Some(usize::from(size.ws_row))
     });
     let height = sizes.find(|&rows| rows > 0);
-    match execute(
+    let variable = |name: &str| std::env::var_os(name).map(OsString::into_encoded_bytes);
+    let settings = Settings {
+        width,
+        height,
+        charset: Charset::of_locale(),
+        format: variable("PS_FORMAT"),
+        personality: Personality::named(variable),
+    };
+    let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
+    let done = execute(
         &Proc::new("/"),
         std::process::id(),
         words,
-        (width, height),
-        &mut io::stdout().lock(),
-    ) {
+        &settings,
+        &mut out,
+    );
+    // What was written stands before the message of an error.
+    match out.flush().and(done) {
         Ok(true) => std::process::ExitCode::SUCCESS,
         Ok(false) => std::process::ExitCode::FAILURE,
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,
         Err(e) => {
             if e.kind() == io::ErrorKind::InvalidInput && e.raw_os_error().is_none() {
                 bu_sys::eprintln!("error: {e}\n{}", help::USAGE);
+                return std::process::ExitCode::FAILURE;
+            }
+            if e.kind() == io::ErrorKind::Unsupported && e.raw_os_error().is_none() {
+                bu_sys::eprintln!("{e}");
                 return std::process::ExitCode::FAILURE;
             }
             bu_diag::Diagnostics("ps").error(e, bu_diag::FAILURE)

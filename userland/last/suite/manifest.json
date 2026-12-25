@@ -85,6 +85,7 @@
     {"id": "dns-address", "argv": ["-d", "-i", "-f", "week", "carol"], "source": "gnu", "fixture": "week"},
     {"id": "bad-time", "argv": ["-s", {"hex": "62ff"}], "source": "gnu"},
     {"id": "bad-form", "argv": ["--time-format", "iso8601"], "source": "gnu"},
-    {"id": "two-forms", "argv": ["-F", "--time-format", "iso"], "source": "gnu"}
+    {"id": "two-forms", "argv": ["-F", "--time-format", "iso"], "source": "gnu"},
+    {"id": "restarts", "argv": ["-x", "-f", "restarts"], "source": "gnu", "fixture": "restarts"}
   ]
 }

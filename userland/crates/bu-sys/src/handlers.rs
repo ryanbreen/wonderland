@@ -320,7 +320,7 @@ pub mod guard {
     use std::{
         os::fd::{AsRawFd, BorrowedFd},
         sync::{
-            atomic::{AtomicBool, AtomicU8, Ordering},
+            atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
             OnceLock,
         },
     };
@@ -328,6 +328,8 @@ pub mod guard {
     static RESIZED: AtomicBool = AtomicBool::new(false);
     static SUSPEND: AtomicBool = AtomicBool::new(false);
     static STOP: AtomicI32 = AtomicI32::new(0);
+    /// The further signals that ask for an end, as a mask.
+    static ENDS: AtomicU64 = AtomicU64::new(0);
     // Publish a complete snapshot before entering raw mode. No locks,
     // allocation, or borrowed Rust pointers in signal context.
     static FD: AtomicI32 = AtomicI32::new(-1);
@@ -385,6 +387,7 @@ pub mod guard {
                     let _ = STOP.compare_exchange(0, sig, Relaxed, Relaxed);
                 }
                 SIGTERM | SIGHUP => STOP.store(sig, Relaxed),
+                _ if ENDS.load(Relaxed) & sigmask(sig) != 0 => STOP.store(sig, Relaxed),
                 _ => {
                     // A synchronous fault cannot safely return to the event loop.
                     // The signal is blocked until sigreturn, then takes its default action.
@@ -400,6 +403,7 @@ pub mod guard {
         RESIZED.store(false, Relaxed);
         SUSPEND.store(false, Relaxed);
         STOP.store(0, Relaxed);
+        ENDS.store(0, Relaxed);
         Sigaction {
             mask,
             handler: Handler::call(notify),
@@ -425,6 +429,11 @@ pub mod guard {
     pub fn release() {
         restore();
         FD.store(-1, Ordering::Release);
+    }
+
+    /// Let these signals ask for an end, as SIGTERM does, instead of ending the process.
+    pub fn end_on(signals: &[i32]) {
+        ENDS.store(signals.iter().fold(0, |all, &n| all | sigmask(n)), Relaxed);
     }
 
     pub fn take_resize() -> bool {

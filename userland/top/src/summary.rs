@@ -285,15 +285,14 @@ impl Frame {
         }
         if !o.hide_cpu {
             let mut counts = [0; 4];
+            // All of them, whichever users the window shows.
             for row in &self.rows {
-                if row.process.matches(&self.source.proc, o) {
-                    counts[match row.stat.state {
-                        b'R' => 0,
-                        b'T' | b't' => 2,
-                        b'Z' => 3,
-                        _ => 1,
-                    }] += 1;
-                }
+                counts[match row.stat.state {
+                    b'R' => 0,
+                    b'T' | b't' => 2,
+                    b'Z' => 3,
+                    _ => 1,
+                }] += 1;
             }
             let [running, sleeping, stopped, zombie] = counts;
             let items = [

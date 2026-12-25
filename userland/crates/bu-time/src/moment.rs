@@ -1,6 +1,6 @@
-//! The times that -s, -t, and -p take, as last(1) lists them. Lengths of time have the
-//! units of systemd.time(7).
-use bu_time::{Timestamp, Zone};
+//! The times that the options of util-linux's programs take, as last(1) lists them.
+//! Lengths of time have the units of systemd.time(7).
+use crate::{Timestamp, Zone};
 
 const DAY: f64 = 86400.0;
 const UNITS: &[(&str, f64)] = &[
@@ -15,8 +15,8 @@ const UNITS: &[(&str, f64)] = &[
     ("y year years", 365.25 * DAY),
 ];
 
-/// One or more numbers with a unit each, as in 1h 30min, in seconds.
-fn length(text: &str) -> Option<i64> {
+/// One or more numbers with a unit each, as in 1h 30min, in nanoseconds.
+fn length(text: &str) -> Option<i128> {
     let mut rest = text.trim_start();
     let mut sum = 0.0;
     if rest.is_empty() {
@@ -33,7 +33,7 @@ fn length(text: &str) -> Option<i64> {
         rest = tail.trim_start();
     }
     // Far more than any log holds, and far less than a time can be.
-    (sum < 1e15).then_some(sum.round() as i64)
+    (sum < 1e15).then_some((sum * 1e6).round() as i128 * 1000)
 }
 
 /// Numbers of one or two digits. The first may have more.
@@ -79,9 +79,8 @@ fn calendar(text: &str, today: &str) -> Option<String> {
     words.next().is_none().then_some(whole)
 }
 
-/// The time that the text says, in seconds.
-pub fn parse(text: &str, zone: &Zone, now: i64) -> Option<i64> {
-    let at = Timestamp::new(now, 0).ok()?;
+/// The time that the text says.
+pub fn parse(text: &str, zone: &Zone, now: Timestamp) -> Option<Timestamp> {
     let days = match text {
         "now" => return Some(now),
         "today" => Some(0),
@@ -90,23 +89,23 @@ pub fn parse(text: &str, zone: &Zone, now: i64) -> Option<i64> {
         _ => None,
     };
     if let Some(days) = days {
-        return zone.midnight(at, days).ok().map(Timestamp::seconds);
+        return zone.midnight(now, days).ok();
     }
     if let Some(ahead) = text.strip_prefix('+') {
-        return Some(now + length(ahead)?);
+        return Timestamp::from_nanos(now.nanos() + length(ahead)?).ok();
     }
     if let Some(back) = text.strip_prefix('-').or_else(|| text.strip_suffix(" ago")) {
-        return Some(now - length(back)?);
+        return Timestamp::from_nanos(now.nanos() - length(back)?).ok();
     }
     // A day of the week in front has to be that of the date.
     let format = |t, what| zone.format(t, what).ok();
     let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
     let weekday = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphabetic());
     let rest = if weekday { rest } else { text };
-    let time = calendar(rest, &format(at, "%Y%m%d")?)?;
-    let time = zone.parse_numeric(&time, at, true).ok()?;
+    let time = calendar(rest, &format(now, "%Y%m%d")?)?;
+    let time = zone.parse_numeric(&time, now, true).ok()?;
     let is = |what| format(time, what).is_some_and(|day| day.eq_ignore_ascii_case(name));
-    (!weekday || is("%a") || is("%A")).then(|| time.seconds())
+    (!weekday || is("%a") || is("%A")).then_some(time)
 }
 
 #[cfg(test)]
@@ -117,8 +116,8 @@ mod tests {
     fn times_are_read() {
         // Wednesday, 10 January 2024, 15:30:05 in New York.
         let zone = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
-        let now = 1_704_918_605;
-        let at = |text: &str| parse(text, &zone, now).map(|t| t - now);
+        let now = Timestamp::new(1_704_918_605, 123_456_000).unwrap();
+        let at = |text: &str| parse(text, &zone, now).map(|t| t.seconds() - now.seconds());
         assert_eq!(at("now"), Some(0));
         let midnight = -(15 * 3600 + 30 * 60 + 5);
         for (text, want) in [
@@ -138,9 +137,13 @@ mod tests {
             ("-5days", -432_000),
             ("-1h 30min", -5400),
             ("1.5h ago", -5400),
+            ("20240110153000", -5),
         ] {
             assert_eq!(at(text), Some(want), "{text}");
         }
+        // A length keeps the fraction of the present second.
+        let nanos = |text| parse(text, &zone, now).unwrap().nanoseconds();
+        assert_eq!((nanos("-1h"), nanos("-250ms"), nanos("today")), (123_456_000, 873_456_000, 0));
         for text in [
             "",
             "-",
@@ -166,6 +169,9 @@ mod tests {
             "2024-01-10 12:00 x",
             "2024-01-1a",
             "202-01-01",
+            "2020",
+            "Dec 25",
+            "12/25/2026",
         ] {
             assert_eq!(at(text), None, "{text}");
         }

@@ -51,7 +51,7 @@ pub fn words(input: &OsStr) -> Result<Vec<OsString>, String> {
                 let invalid = || {
                     format!(
                         "only ${{VARNAME}} expansion is supported, error at: {}",
-                        input.as_bytes()[start..].escape_ascii()
+                        String::from_utf8_lossy(&input.as_bytes()[start..])
                     )
                 };
                 let mut name = String::new();

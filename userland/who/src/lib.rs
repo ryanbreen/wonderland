@@ -92,12 +92,15 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
     }
     let all = has("all");
     let mark = all || has("mesg") || has("message") || has("writable");
-    let idle = all || has("users") || has("login");
-    let pid = idle || has("dead") || has("process");
+    let exit = all || has("dead");
+    // -s leaves out what the other options add, except beside the exit status.
+    let long = exit || !has("short");
+    let idle = long && (exit || has("users") || has("login") || has("runlevel"));
+    let pid = long && (idle || has("boot") || has("process") || has("time"));
     let types = [
         "", "runlevel", "boot", "time", "", "process", "login", "users", "dead",
     ];
-    let users = has("short") || !types.iter().any(|k| has(k));
+    let users = !types.iter().any(|k| has(k));
     let zone = db::zone();
     let now = db::now();
     let fmt = db::login_time_format();
@@ -118,11 +121,7 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
         if pid {
             write!(stdout, "        PID")?;
         }
-        writeln!(
-            stdout,
-            " COMMENT{}",
-            if all || has("dead") { "  EXIT" } else { "" }
-        )?;
+        writeln!(stdout, " COMMENT{}", if exit { "  EXIT" } else { "" })?;
     }
     for r in selected {
         let Some(&key) = types.get(r.kind as usize) else {
@@ -181,7 +180,7 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
                 write!(line, " {value:5}")?;
             }
             if pid {
-                write!(line, " {:>11}", r.pid)?;
+                write!(line, " {:>1$}", r.pid, if idle { 11 } else { 10 })?;
             }
             if r.active() && !r.host.is_empty() {
                 line.extend_from_slice(b" (");
@@ -204,7 +203,11 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
                 write!(line, "  term={} exit={}", r.termination, r.exit)?;
             }
         } else if r.kind == db::RUN_LEVEL && r.pid > 255 {
-            line.extend_from_slice(b"                   last=");
+            line.extend_from_slice(if idle {
+                b"                   last="
+            } else {
+                b" last="
+            });
             let previous = (r.pid >> 8) as u8;
             line.push(if previous == b'N' { b'S' } else { previous });
         }

@@ -22,8 +22,10 @@ use std::{
 
 /// The most descriptors to look at for one call.
 const MOST: usize = 1 << 16;
-/// How long to wait for the memory of one process, and how many processes may
-/// take longer before the rest is left out.
+/// The most calls whose memory is open at once.
+const BATCH: usize = 64;
+/// How long to wait for what one call points to, and how many calls may take
+/// longer before the rest is left out.
 const PATIENCE: Duration = Duration::from_secs(1);
 const SPARED: usize = 3;
 
@@ -56,8 +58,7 @@ impl Call {
         Some(Self { task, memory: proc.procfs().join(base).join("mem"), list, args })
     }
 
-    fn descriptors(&self) -> io::Result<Vec<u32>> {
-        let memory = File::open(&self.memory)?;
+    fn descriptors(&self, memory: &File) -> io::Result<Vec<u32>> {
         let read = |at: u64, len: usize| {
             let mut data = vec![0; len];
             memory.read_exact_at(&mut data, at).map(|()| data)
@@ -85,16 +86,17 @@ impl Call {
 }
 
 /// Send the descriptors of each call, with their count before them.
-fn answer(proc: &Proc, calls: &[Call], mut out: UnixStream) -> io::Result<()> {
+fn answer(proc: &Proc, calls: &[Call], memories: &[Option<File>], mut out: UnixStream) -> io::Result<()> {
+    let kept: Vec<_> = memories.iter().flatten().map(File::as_raw_fd).chain([out.as_raw_fd()]).collect();
     // Who reads the output must not wait for this process too.
     for name in proc.entries("self/fd")? {
         let fd = name.to_str().and_then(|name| name.parse().ok());
-        if let Some(fd) = fd.filter(|&fd| fd != out.as_raw_fd()) {
+        if let Some(fd) = fd.filter(|fd| !kept.contains(fd)) {
             shell::close(fd);
         }
     }
-    for call in calls {
-        let found = call.descriptors().unwrap_or_default();
+    for (call, memory) in calls.iter().zip(memories) {
+        let found = memory.as_ref().and_then(|memory| call.descriptors(memory).ok()).unwrap_or_default();
         let numbers = [found.len() as u32].into_iter().chain(found);
         out.write_all(&numbers.flat_map(u32::to_ne_bytes).collect::<Vec<_>>())?;
     }
@@ -114,29 +116,44 @@ fn next(from: &mut UnixStream) -> io::Result<Vec<u32>> {
 /// thread may run.
 pub fn each(proc: &Proc, mut calls: &[Call], mut found: impl FnMut(usize, u32)) -> io::Result<()> {
     const SIGKILL: i32 = 9;
-    for _ in 0..SPARED {
-        if calls.is_empty() {
-            break;
-        }
+    const EMFILE: i32 = 24;
+    let mut spared = SPARED;
+    while !calls.is_empty() && spared > 0 {
         let (mut from, to) = UnixStream::pair()?;
+        // Opened here and not by the reader: Yama lets a process see the memory of its
+        // descendants alone, and those of this one are none of the reader's. With few
+        // descriptors to spare, the batch is as small as they need.
+        let mut memories = Vec::new();
+        for call in &calls[..calls.len().min(BATCH)] {
+            match File::open(&call.memory) {
+                Err(e) if e.raw_os_error() == Some(EMFILE) && !memories.is_empty() => break,
+                memory => memories.push(memory.ok()),
+            }
+        }
+        // The reader lists its descriptors, which takes one more.
+        if memories.len() < calls.len().min(BATCH) && memories.len() > 1 {
+            memories.pop();
+        }
+        let batch = memories.len();
         from.set_read_timeout(Some(PATIENCE))?;
         let reader = match shell::fork()? {
             Fork::Parent(pid) => pid,
             Fork::Child => {
                 drop(from);
-                let done = answer(proc, calls, to);
+                let done = answer(proc, &calls[..batch], &memories, to);
                 std::process::exit(done.is_err().into());
             }
         };
         drop(to);
         let mut answers = true;
-        while let [call, rest @ ..] = calls {
+        for call in &calls[..batch] {
             let answer = next(&mut from);
-            calls = rest;
+            calls = &calls[1..];
             match answer {
                 Ok(list) => list.into_iter().for_each(|fd| found(call.task, fd)),
                 Err(_) => {
                     answers = false;
+                    spared -= 1;
                     break;
                 }
             }

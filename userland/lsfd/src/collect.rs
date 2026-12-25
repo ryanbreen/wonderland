@@ -370,20 +370,28 @@ impl Shared {
     }
 
     /// Leave out what is listed with the leader. Where the kernel does not say,
-    /// the thread is taken to share what is the same. Return whether it shares
-    /// the descriptors.
-    fn leave_out(self, list: &mut Vec<Entry>, leader: &[Entry]) -> bool {
+    /// the thread is taken to share what is the same. Descriptors can change
+    /// between the two readings, so `agree` looks at one again in both. Return
+    /// whether the thread shares the descriptors.
+    fn leave_out(self, list: &mut Vec<Entry>, leader: &[Entry], agree: impl Fn(u32) -> bool) -> bool {
         let inode = |entry: &Entry| entry.status.as_ref().ok().map(|status| (status.device, status.inode));
         let same = |(a, b): (&Entry, &Entry)| {
             a.name.is_some() && a.assoc == b.assoc && a.name == b.name && inode(a) == inode(b)
         };
-        let alike = |kind: fn(&Entry) -> bool| {
-            let count = |list: &[Entry]| list.iter().filter(|entry| kind(entry)).count();
-            let pairs = list.iter().filter(|entry| kind(entry)).zip(leader.iter().filter(|entry| kind(entry)));
-            count(list) == count(leader) && pairs.into_iter().all(same)
-        };
-        let descriptors = self.descriptors.unwrap_or_else(|| alike(Entry::is_descriptor));
-        let directories = self.directories.unwrap_or_else(|| alike(Entry::is_directory));
+        let descriptors = self.descriptors.unwrap_or_else(|| {
+            let table = |list: &[Entry]| -> HashMap<u32, usize> {
+                list.iter().enumerate().filter_map(|(at, entry)| Some((entry.descriptor()?, at))).collect()
+            };
+            let (own, first) = (table(list), table(leader));
+            let kept = |fd: &u32| own.get(fd).zip(first.get(fd)).is_some_and(|(&a, &b)| same((&list[a], &leader[b])));
+            let mut unlike = own.keys().chain(first.keys()).filter(|fd| !kept(fd));
+            unlike.all(|&fd| agree(fd))
+        });
+        let directories = self.directories.unwrap_or_else(|| {
+            let own: Vec<_> = list.iter().filter(|entry| entry.is_directory()).collect();
+            let first: Vec<_> = leader.iter().filter(|entry| entry.is_directory()).collect();
+            own.len() == first.len() && own.into_iter().zip(first).all(same)
+        });
         list.retain(|entry| !(descriptors && entry.is_descriptor() || directories && entry.is_directory()));
         descriptors
     }
@@ -559,9 +567,18 @@ impl Files {
                 let mut list = files(proc, place, pid, &base, mount.as_ref(), shared);
                 let start = found.entries.len();
                 let end = |list: &[Entry]| start + list.len();
+                // A descriptor that opens and closes all the time can differ by chance.
+                let agree = |fd| {
+                    let look = |base: &str| {
+                        let path = format!("{base}/fd/{fd}");
+                        let file = proc.metadata(&path).ok().map(|file| (file.dev(), file.ino()));
+                        (proc.read_link(path).ok(), file)
+                    };
+                    (0..5).any(|_| look(&pid.to_string()) == look(&base))
+                };
                 let descriptors = match (&leader, shared) {
                     (Some((task, _, entries)), Some(shared))
-                        if shared.leave_out(&mut list, &found.entries[entries.clone()]) =>
+                        if shared.leave_out(&mut list, &found.entries[entries.clone()], agree) =>
                     {
                         found.tasks[*task].descriptors.clone()
                     }

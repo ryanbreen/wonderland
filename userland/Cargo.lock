@@ -1246,6 +1246,8 @@ name = "bu-holds"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-mount",
+ "bu-netcfg",
  "bu-proc",
  "bu-sys",
 ]
@@ -3302,6 +3304,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-quote",
+ "bu-run",
  "bu-sys",
 ]
 
@@ -3716,6 +3719,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-holds",
+ "bu-mount",
  "bu-proc",
  "bu-sys",
 ]
@@ -5500,7 +5504,9 @@ dependencies = [
 name = "pgrep"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-proc",
  "bu-quote",
@@ -5655,7 +5661,9 @@ dependencies = [
 name = "ps"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-locale",
  "bu-proc",
  "bu-sys",
  "bu-time",
@@ -6860,6 +6868,7 @@ dependencies = [
 name = "top"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-locale",
  "bu-proc",

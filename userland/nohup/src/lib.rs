@@ -29,11 +29,22 @@ fn redirect() -> io::Result<Option<OwnedFd>> {
                 .mode(0o600)
                 .open(p)
         };
+        let failed = |path: &Path, e: io::Error| {
+            let path = bu_quote::diagnostic(path);
+            format!("failed to open {path}: {}", file_error(&e))
+        };
         let mut path = PathBuf::from("nohup.out");
-        let file = open(&path).or_else(|e| {
-            path = PathBuf::from(std::env::var_os("HOME").ok_or(e)?).join("nohup.out");
-            open(&path)
-        })?;
+        let file = match (open(&path), std::env::var_os("HOME")) {
+            (Ok(file), _) => file,
+            (Err(e), None) => return Err(io::Error::other(failed(&path, e))),
+            (Err(e), Some(home)) => {
+                let here = failed(&path, e);
+                path = PathBuf::from(home).join("nohup.out");
+                open(&path)
+                    .map_err(|e| format!("{here}\nnohup: {}", failed(&path, e)))
+                    .map_err(io::Error::other)?
+            }
+        };
         bu_sys::launch::redirect(&file, 1)?;
         if input {
             message.push(" and ");

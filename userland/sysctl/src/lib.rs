@@ -322,8 +322,10 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> io::Result<bool> 
     let parsed = match options {
         Ok(p) => p,
         Err(e) => {
+            // As in the original, which shows its help and reports success.
             diagnostic(&[e.as_bytes()]);
-            return Ok(false);
+            bu_diag::stdout(|out| writeln!(out, "{HELP}"))?;
+            return Ok(true);
         }
     };
     let has = |n| parsed.options.iter().any(|o| o.name == n);

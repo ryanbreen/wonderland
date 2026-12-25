@@ -194,19 +194,11 @@ impl Record {
     }
     /// The sources of the reports that hold `flags` of sadc -S, and of those that need none.
     fn sources(flags: u8) -> BTreeSet<&'static str> {
-        let kept = |source: &&str| {
-            let bit = match *source {
-                "diskstats" | "physical" => DISK,
-                "interrupts" => INT,
-                "net/snmp" => SNMP,
-                "net/snmp6" | "net/sockstat6" => IPV6,
-                "mhz" | "freq" | "fan" | "temp" | "in" | "battery" | "usb" => POWER,
-                "filesystems" => VOLUMES,
-                // Only the files of another program have it.
-                "io" => return false,
-                _ => return true,
-            };
-            flags & bit != 0
+        let kept = |source: &&str| match group(source) {
+            // Only the files of another program have it.
+            _ if *source == "io" => false,
+            0 => true,
+            bit => flags & bit != 0,
         };
         let all = activity::ACTIVITIES.iter().flat_map(|a| a.sources).copied();
         all.filter(kept).collect()
@@ -467,10 +459,26 @@ fn write_header(w: &mut impl Write, date: &str, flags: u8) -> Result<()> {
     w.write_all(date.as_bytes())?;
     w.write_all(&[flags])
 }
-fn metrics(o: &Args) -> Result<u8> {
+/// The group of sadc -S that a source belongs to, or 0 if every sample has it.
+fn group(source: &str) -> u8 {
+    match source {
+        "diskstats" | "physical" => DISK,
+        "interrupts" => INT,
+        "net/snmp" => SNMP,
+        "net/snmp6" | "net/sockstat6" => IPV6,
+        "mhz" | "freq" | "fan" | "temp" | "in" | "battery" | "usb" => POWER,
+        "filesystems" => VOLUMES,
+        _ => 0,
+    }
+}
+/// What sadc -S asks for.
+pub fn metrics(o: &Args) -> Result<u8> {
     let mut flags = 0;
     if let Some(keys) = o.value(b'S') {
-        for key in keys.split(|&x| x == b',') {
+        if keys.is_empty() {
+            return Err(bad());
+        }
+        for key in keys.split(|&x| x == b',').filter(|key| !key.is_empty()) {
             flags |= match key {
                 b"ALL" => EVERY - VOLUMES,
                 b"XALL" => EVERY,
@@ -480,7 +488,13 @@ fn metrics(o: &Args) -> Result<u8> {
                 b"INT" => INT,
                 b"SNMP" => SNMP,
                 b"IPV6" => IPV6,
-                _ => return Err(bad()),
+                // A single report, by the name that the original has for it, brings its group.
+                name => {
+                    let kind = sysstat::kind(name).ok_or_else(bad)?;
+                    let of = activity::ACTIVITIES.iter().filter(|a| a.kind == kind);
+                    of.flat_map(|a| a.sources)
+                        .fold(0, |all, source| all | group(source))
+                }
             };
         }
     }

@@ -133,6 +133,32 @@ fn mounted_directory_selects_children() {
 }
 
 #[test]
+fn a_file_has_the_name_that_found_it() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("found");
+    let at = |name: &str| f.1.join(name).display().to_string();
+    symlink("tree/sub", f.1.join("link")).unwrap();
+    symlink("../link/file", f.1.join("tree/up")).unwrap();
+    std::fs::hard_link(f.1.join("tree/sub/file"), f.1.join("hard")).unwrap();
+    let file = at("tree/sub/file");
+    for (args, name) in [
+        (vec![at("link/file")], file.clone()),
+        (vec![at("tree/up")], at("tree/../tree/sub/file")),
+        (vec![at("tree//sub/./file")], at("tree//sub/./file")),
+        (vec![file.clone(), at("hard")], at("hard")),
+        (vec!["+D".into(), at("link/")], file),
+    ] {
+        let args: Vec<_> = ["-w", "-Fn"]
+            .into_iter()
+            .chain(args.iter().map(|arg| &arg[..]))
+            .map(str::as_bytes)
+            .collect();
+        let (_, out, _) = check(&f.0, &args);
+        assert_eq!(String::from_utf8(out).unwrap(), format!("p27\nn{name}\n"));
+    }
+}
+
+#[test]
 fn unreadable_subtree_keeps_siblings() {
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new("denied");
@@ -300,6 +326,11 @@ fn what_is_wrong_with_the_options() {
             &[b"-e", b"tmp"],
             "-e not followed by a file system path: \"tmp\"",
         ),
+        (&[b"+fgc"], "unknown file struct option: c"),
+        (
+            &[b"+M"],
+            "+M is not supported: the port mapper is never asked",
+        ),
         (
             &[b"+e/nosuch"],
             "\"-e /nosuch\" is not a mounted file system.",
@@ -321,7 +352,7 @@ fn commands_descriptors_and_groups() {
         (&[b"-a", b"-cwork", b"-d", b"4,txt"], false),
         (&[b"-a", b"-g27", b"-d2-4"], true),
         (&[b"-a", b"-g28", b"-d2-4"], false),
-        (&[b"-a", b"-p27", b"-d^2-10,mem"], false),
+        (&[b"-a", b"-p27", b"-d^2-10,cwd,mem"], false),
         (&[b"-c^work"], false),
         (&[b"-U", b"-a", b"-p27"], false),
     ] {
@@ -333,6 +364,11 @@ fn commands_descriptors_and_groups() {
             String::from_utf8_lossy(args[0])
         );
     }
+    // A list of ones to leave out selects all others, so -p alone shows what it leaves out.
+    let listed = |args: &[&[u8]]| rows(&f.0, args).iter().any(|row| row.contains(" 3u REG "));
+    assert!(listed(&[b"-p27", b"-d^3"]));
+    assert!(!listed(&[b"-a", b"-p27", b"-d^3"]) && !listed(&[b"-d^3"]));
+    assert!(listed(&[b"-p1", b"-d^2"]) && !listed(&[b"-u^13", b"-d^2"]));
     // A name of its own for the group and parent columns, and a UID in 8 places.
     let out = check(&f.0, &[b"-aRglp27", b"-d3"]).1;
     let out = String::from_utf8(out).unwrap();
@@ -599,7 +635,7 @@ fn an_ipv4_peer_of_an_ipv6_socket() {
 
 #[test]
 fn pseudoterminals_of_two_instances() {
-    use super::table::{Both, Mounts};
+    use bu_holds::mounts::{Both, Mounts};
     let f = Fixture::new("instances");
     let table = |pid: Option<u32>, text: &str| {
         let dir = pid.map_or(f.0.procfs().join("self"), |pid| f.0.process(pid));
@@ -615,12 +651,13 @@ fn pseudoterminals_of_two_instances() {
     let both = Both {
         theirs: table(Some(27), theirs),
         own: &own,
+        native: false,
     };
     let mut file = bu_holds::files(&f.0, 27).pop().unwrap();
-    let mut device = |rdev, path: &str, mount: u32, system: u64| {
+    let mut device = |rdev, path: &str, mount: u64, system: u64| {
         file.rdev = Some(rdev);
         file.path = path.into();
-        file.info = format!("mnt_id:\t{mount}\n").into();
+        file.mount = Some(mount);
         file.id = Some(bu_holds::Id {
             device: (0, system),
             inode: 3,
@@ -633,4 +670,102 @@ fn pseudoterminals_of_two_instances() {
     assert_eq!(device((5, 2), "/dev/pts/ptmx", 13, 9), Some((0, 9)));
     assert_eq!(device((136, 0), "/dev/pts/0", 3, 3), Some((0, 3)));
     assert_eq!(device((136, 0), "/dev/pts/0", 13, 9), Some((0, 9)));
+}
+
+#[test]
+fn sizes_and_flags_of_a_file() {
+    let f = Fixture::new("flags");
+    let info = f.0.process(27).join("fdinfo/3");
+    std::fs::write(info, "pos:\t1\nflags:\t02006002\n").unwrap();
+    let file = std::fs::File::options()
+        .write(true)
+        .open(f.1.join("tree/sub/file"));
+    file.unwrap().set_len(10_239).unwrap();
+    let args = [b"-a".as_slice(), b"-p27", b"-d3", b"-H", b"-S9lO"];
+    let row = |more: &[u8]| rows(&f.0, &[&args[..], &[more]].concat()).join("\n");
+    assert!(
+        row(b"+fg").contains(" 3u REG RW,AP,ND,CX "),
+        "{}",
+        row(b"+fg")
+    );
+    assert!(row(b"+fG").contains(" 3u REG 0x80c02;0x0 "));
+    assert!(!row(b"-fg").contains("RW"));
+    assert!(row(b"-s").contains(" 10.0K "));
+}
+
+/// Two servers can have sockets of one name in two directories.
+#[test]
+fn a_socket_with_a_relative_name() {
+    let f = socket_fixture::sockets("relative");
+    let row = "0: 2 0 10000 1 1 98 service.sock\n";
+    std::fs::write(f.0.procfs().join("net/unix"), row).unwrap();
+    let [own, other] = ["tree", "tree/sub"].map(|name| f.1.join(name));
+    std::os::unix::fs::symlink(&own, f.0.process(27).join("cwd")).unwrap();
+    for (dir, found) in [(own, &b"27\n"[..]), (other, b"")] {
+        let name = dir.join("service.sock");
+        std::fs::write(&name, b"").unwrap();
+        let out = check(&f.0, &[b"-t", name.as_os_str().as_bytes()]).1;
+        assert_eq!(out, found, "{}", name.display());
+    }
+}
+
+/// A list without an item would list the files of everyone.
+#[test]
+fn a_list_without_an_item() {
+    let f = Fixture::new("empty-lists");
+    for (option, list) in [
+        ("-u", ","),
+        ("-u", "^"),
+        ("-p", ","),
+        ("-g", ","),
+        ("-d", ","),
+    ] {
+        let (status, out, err) = check(&f.0, &[b"-t", option.as_bytes(), list.as_bytes()]);
+        assert_eq!((status, out), (1, vec![]));
+        assert!(err.ends_with(b" specified"), "{option} {list}");
+    }
+}
+
+/// The text of a link of proc(5) is not the way to its file, but those after it are
+/// ordinary ones.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_behind_a_link_of_proc() {
+    let f = Fixture::new("behind");
+    let mount = f.1.join("tree");
+    let table = format!("none {} tmpfs rw 0 0\n", mount.display());
+    std::fs::write(f.0.procfs().join("mounts"), table).unwrap();
+    std::os::unix::fs::symlink("tree/sub/file", f.1.join("link")).unwrap();
+    let dir = mount.as_os_str().as_bytes();
+    let link = format!("/proc/self/root{}/link", f.1.display());
+    let want = format!("lsof: status error on {link}: Resource temporarily unavailable\n");
+    let err = check(&f.0, &[b"-e", dir, link.as_bytes()]).2;
+    assert_eq!(String::from_utf8(err).unwrap(), want);
+}
+
+/// The working directory of a process is on a server, and something local is mounted over it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_on_a_covered_server() {
+    use std::os::fd::AsRawFd;
+    let f = Fixture::new("covered");
+    let dir = f.1.join("tree");
+    std::os::unix::fs::symlink(&dir, f.0.process(27).join("cwd")).unwrap();
+    // The number of the mount that the directory is on in truth.
+    let open = std::fs::File::open(&dir).unwrap();
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", open.as_raw_fd())).unwrap();
+    let mut lines = info.lines();
+    let number = lines.find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok());
+    let number: u64 = number.unwrap();
+    let (dir, above) = (dir.display(), number + 1);
+    let table = format!(
+        "1 0 0:1 / / rw - ext4 a rw\n{number} 1 0:99 / {dir} rw - nfs4 s:/ rw\n\
+         {above} {number} 0:3 / {dir} rw - ext4 b rw\n"
+    );
+    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
+    std::fs::write(f.0.procfs().join("self/mountinfo"), table).unwrap();
+    assert_eq!(
+        rows(&f.0, &[b"-b", b"-a", b"-p27", b"-dcwd"]),
+        [format!("worker 27 runner cwd UNKNcwd UNKNOWN {dir} (-b)")]
+    );
 }

@@ -2,32 +2,124 @@
 .SH NAME
 fuser \- find processes using a file or socket
 .SH SYNOPSIS
-.B fuser [OPTION]... NAME...
+.B fuser [\-aIMsuvw] [\-4|\-6] [\-k [\-i] [\-SIGNAL]] [\-c|\-m|\-n SPACE] NAME...
+.br
+.B fuser \-l
 .SH DESCRIPTION
-Write process IDs to standard output. Names and access details go to
-standard error so a pipe receives just the IDs.
+Write the IDs of the processes that use each NAME to standard output. Names and
+access details go to standard error, so a pipe receives just the IDs. A file is
+shown by its full name, with symbolic links followed.
+.PP
+Letters after an ID say how the process uses the file:
+.BR c ,
+its current directory;
+.BR e ,
+the program it runs;
+.BR f ,
+an open file, or
+.B F
+for one that is open to write, both with -v only;
+.BR m ,
+a mapped file or library; and
+.BR r ,
+its root directory.
 .SH OPTIONS
 .TP
-.B \-v, \-s
-Include owner, access and command or suppress the report.
+.B \-a, \-\-all
+Show every NAME, those that nothing uses too. This conflicts with -s.
 .TP
-.B \-m
-Select users of the containing filesystem. This conflicts with socket
-selection.
+.B \-m, \-c, \-\-mount
+Select every user of the file system that each later NAME is on. For a block
+device, that is the file system on it, also where another one is mounted over it. This
+conflicts with socket selection.
+A NAME before the option stays a single file.
 .TP
-.B \-n file|tcp|udp
+.B \-M, \-\-ismountpoint
+Pass over every NAME that nothing is mounted on. With -km this keeps a
+file system that is not mounted from standing for the one below it.
+.TP
+.B \-n, \-\-namespace file|tcp|udp
 Choose files or a socket protocol. Supply a port and optionally a peer and
 peer port separated by commas. A /tcp or /udp suffix also selects the
-protocol.
+protocol, unless a file has that name. After \-n file it does not: every NAME is a file
+then, so that \-k with the name of a missing file signals nobody. The original takes
+it for a port there too.
 .TP
-.B \-k
-Send KILL to matching processes. Check the selection first, especially
-with -m.
+.B \-4, \-\-ipv4, \-6, \-\-ipv6
+Look for ports only among IPv4 or only among IPv6 sockets.
+.TP
+.B \-k, \-\-kill
+Send KILL, or another signal, to matching processes. Check the selection first,
+especially with -m. Each process gets one signal, however many names it uses.
+A process of which it is not certain that it uses NAME is listed, but gets no signal. A
+message names it, and the exit status is 1. See NOTES.
+.TP
+.B \-SIGNAL
+The signal that -k sends, by name or number, such as -TERM, -SIGTERM, or -15.
+It is a word of its own. A number that starts with 4 or 6 is read as the option
+of that name.
+.TP
+.B \-i, \-\-interactive
+With -k, ask before each process. Only an answer that starts with y or Y is yes;
+an empty one, one that starts with n or N, and the end of the input are no.
 .TP
 .B \-w
-With -k, send it only to the processes that have the file open for writing.
-Without -k it has no effect.
+With -k, signal only processes that have the file open to write, and still have it so
+when the signal is sent.
+.TP
+.B \-l, \-\-list\-signals
+List the names of the signals.
+.TP
+.B \-u, \-\-user
+Add the owner of each process in parentheses.
+.TP
+.B \-v, \-\-verbose
+Show owner, access, and command, one process a line. A mounted directory, or
+with -m a file system, has a line for its mount as well, with
+.B kernel
+in place of an ID.
+.TP
+.B \-s, \-\-silent
+Suppress the report.
+.TP
+.B \-I, \-\-inode, \-f
+Accepted without effect: files are always compared by device and inode.
+.TP
+.B \-
+Accepted without effect. The original's manual page says that it resets the
+options, but there too they stay as they are.
+.TP
+.B \-h, \-\-help, \-V, \-\-version
+Show the help or the version and exit.
 .SH NOTES
+Words that no option or signal explains, and numbers that are no signals, are
+refused. The original ignores such numbers without -k.
+.PP
+A UNIX domain socket is known by the file that it is bound to, so a server whose socket
+was removed is not listed for the one that another server has bound to the same name since.
+The original goes by the name alone, and
+.B \-k
+kills both there. The kernel tells the device and the inode number of the file, and
+.B \-k
+signals a server if its name leads to that file too, as the server sees it. Where the kernel
+does not tell the file, as on Breenix, every server that was bound to the name is listed, and
+none gets a signal.
+.PP
+A working directory, a root, or a program that another file system was mounted over since has
+the name of what is there now. It is known by the number of its mount, which the kernel gives
+without a question to a FUSE server. Where the kernel does not give it, as on macOS and
+FreeBSD, or a server keeps the answer back, such a process is listed by the name alone and
+gets no signal.
+.PP
+A network or FUSE file system may not answer. fuser asks it nothing unless NAME is on it,
+and with \-m NAME can be its mount point even then. For another NAME on it, the answer has 15
+seconds to come. If none comes, \-m takes NAME for a file of that server, and \-k signals
+nobody for it, as it could be a link to somewhere else. fuser goes on after that,
+and names what did not answer.
+.PP
+On an overlay file system the original misses some open files under -m. This
+program lists them.
+.PP
 On macOS a process's memory-mapped files are not examined, apart from its
 executable, and the socket tables for
 .B \-n tcp
@@ -36,15 +128,23 @@ and
 are unavailable. FreeBSD has all of these. On both, a socket's addresses are
 known for IPv4 only.
 .PP
+macOS and FreeBSD give the path of a program or an open file. When another file has
+that path by now, the process is not listed for it. Where the file behind the path
+cannot be checked, as with the programs of other users, the process is not listed
+either.
+.PP
 A closed standard output, or a reader that has gone away while SIGPIPE is
 ignored, loses the process IDs but keeps the report and the exit status.
 Any other failure to write them, such as a full disk, is reported after the
 report and makes the exit status 1.
 .SH EXIT STATUS
-0 when a name is in use, 1 when none is or an error occurred.
+0 when a name is in use, 1 when none is or an error occurred. With -k, 1 also
+when no process was signaled.
 .SH EXAMPLE
 .EX
 fuser -v report
+fuser -Mkm -TERM /mnt/backup
+fuser 8080/tcp
 .EE
 .SH SEE ALSO
 lsof(8), ps(1)

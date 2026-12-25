@@ -109,6 +109,7 @@
       "env": {
         "BTEST_PROCESS": "9"
       }
-    }
+    },
+    {"id": "nothing-to-repeat", "argv": ["-r", "*sleep"], "source": "gnu"}
   ]
 }

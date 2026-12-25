@@ -1,7 +1,7 @@
 //! last(1) and lastb(1). Pair records before applying display filters.
 #![forbid(unsafe_code)]
-mod when;
 use bu_opt::{Arg::*, Parsed, Spec};
+use bu_time::moment;
 use bu_utmp::{self as db, column, Record};
 use std::{
     collections::HashMap,
@@ -79,8 +79,11 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                 files.push(OsStr::new(if bad { db::FAILED } else { db::HISTORY }));
             }
             let mut view = View::new(&p)?;
+            let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
             for path in files {
-                report(path, &p, bad, &mut view)?;
+                let done = report(path, &p, bad, &mut view, &mut out);
+                // What was written stands before the message of an error.
+                out.flush().and(done)?;
             }
             Ok(())
         },
@@ -140,15 +143,16 @@ struct View {
 impl View {
     fn new(p: &Parsed<'_>) -> io::Result<Self> {
         let zone = db::zone();
-        let now = db::now();
+        let now = bu_time::Timestamp::new(db::now(), 0)
+            .map_err(|_| db::cli::fail("invalid system time"))?;
         let value = |key| {
             let last = p.options.iter().rev().find(|o| o.name == key);
             last.and_then(|o| o.value)
         };
         let time = |key| {
             let read = |text: &OsStr| {
-                let time = text.to_str().and_then(|text| when::parse(text, &zone, now));
-                time.ok_or_else(|| {
+                let time = text.to_str().and_then(|text| moment::parse(text, &zone, now));
+                time.map(|time| time.seconds()).ok_or_else(|| {
                     let parts = [&b"invalid time value \""[..], text.as_bytes(), b"\""];
                     db::cli::fail(parts.concat())
                 })
@@ -204,6 +208,10 @@ fn clipped(data: &[u8], wide: bool, width: usize) -> &[u8] {
     }
 }
 fn terminal(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
+    let is_plain = |&b: &u8| matches!(b, b'\n' | b' '..=b'~');
+    if data.iter().all(is_plain) {
+        return out.write_all(data);
+    }
     for &byte in data {
         match byte {
             128.. => write!(out, "\\{byte:03o}")?,
@@ -246,20 +254,31 @@ fn goes_on(r: &Record) -> bool {
         Err(_) => r.pid > 0 && !bu_sys::process_gone(r.pid),
     }
 }
-fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Result<()> {
+fn report(
+    path: &OsStr,
+    p: &Parsed<'_>,
+    bad: bool,
+    view: &mut View,
+    mut out: &mut impl Write,
+) -> io::Result<()> {
     let has = |key| p.options.iter().any(|o| o.name == key);
     let form = view.form;
     let wide = has("fullnames");
     let hostlast = has("hostlast");
     let limit = limit(p)?;
     let mut file = std::fs::File::open(path).map_err(|e| db::cli::cannot_open(path, &e))?;
-    let layout = db::Layout::for_file(&mut file)?;
-    let mut remaining = file.metadata()?.len();
+    let layout = db::Layout::of_log(&mut file)?;
+    // A crash can cut the last entry short. The whole ones before it still count.
+    let len = file.metadata()?.len();
+    let mut remaining = len - len % layout.size() as u64;
     let mut block = [0; db::Layout::BLOCK];
-    let mut out = bu_sys::stdout();
     let mut ends = HashMap::<Vec<u8>, i64>::new();
     let mut boundary = None;
     let mut boot = None;
+    // When the system next went down, and when its run level next changed. A boot that
+    // ended without a shutdown has the end of the one after it.
+    let mut down = None;
+    let mut level = None;
     let mut shown = 0;
     'history: while remaining > 0 {
         let len = remaining.min(block.len() as u64) as usize;
@@ -278,18 +297,16 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Resul
             let end = if bad {
                 Some(start)
             } else if r.kind == db::BOOT || r.line == b"~" && r.user == b"reboot" {
-                let end = boundary
-                    .filter(|&(_, reason)| reason == "down")
-                    .map(|(t, _)| t);
                 state = "still running";
                 boundary = Some((start, "crash"));
                 boot = Some(start);
                 ends.clear();
                 name = b"reboot".to_vec();
                 tty = b"system boot".to_vec();
-                end
+                down
             } else if r.user == b"shutdown" && (r.kind == db::RUN_LEVEL || r.line == b"~") {
                 boundary = Some((start, "down"));
+                (down, level) = (Some(start), Some(start));
                 ends.clear();
                 if !has("system") {
                     continue;
@@ -309,14 +326,16 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Resul
                 .to_vec();
                 None
             } else if r.kind == db::RUN_LEVEL {
-                let until = boundary.map(|(s, _)| s);
+                let until = level.replace(start);
                 if matches!(r.pid as u8, b'0' | b'6') {
                     boundary = Some((start, "down"));
+                    down = Some(start);
                     ends.clear();
                 }
                 if !has("system") {
                     continue;
                 }
+                state = "still running";
                 name = b"runlevel".to_vec();
                 tty = b"(to lvl ".to_vec();
                 tty.push(r.pid as u8);
@@ -428,7 +447,7 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Resul
     if form == Form::None {
         return Ok(());
     }
-    let first = if file.metadata()?.len() == 0 {
+    let first = if len < layout.size() as u64 {
         use std::os::unix::fs::MetadataExt;
         file.metadata()?.ctime()
     } else {

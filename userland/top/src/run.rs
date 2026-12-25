@@ -3,14 +3,18 @@ use super::{
     columns::FIELDS,
     keys::Action,
     line::{cells, Line},
-    sample::History,
+    sample::{Frame, History},
     window::MESSAGE,
     Options,
 };
 use bu_diag::Reason;
 use bu_proc::Proc;
 use bu_screen::{Decoder, Input, InputMode, Key, Screen, Terminal};
-use bu_sys::process::{kill, setpriority, Scope};
+use bu_sys::{
+    errno::ESRCH,
+    process::{kill, setpriority, Scope},
+    signal::{SIGALRM, SIGPIPE, SIGUSR1, SIGUSR2},
+};
 use std::{
     io::{self, IsTerminal, Write},
     os::fd::AsFd,
@@ -60,6 +64,7 @@ fn interactive(p: Proc, mut o: Options) -> io::Result<()> {
         return Err(io::Error::other("failed tty get"));
     }
     let mut tty = Terminal::open_in(InputMode::Prompt)?;
+    tty.end_on(&[SIGUSR1, SIGUSR2, SIGALRM, SIGPIPE]);
     let redirected = !io::stdout().is_terminal();
     let mut screen = Screen::primary(io::stdout().lock(), false);
     let mut keys = Decoder::default();
@@ -159,22 +164,22 @@ fn interactive(p: Proc, mut o: Options) -> io::Result<()> {
                     break;
                 }
                 Action::Say(text) => Some(text),
-                Action::Save => Some(match o.save() {
+                Action::Save => Some(match o.save(bu_sys::user_ids().1 == 0) {
                     Ok(path) => {
                         let path = path.as_os_str().as_encoded_bytes();
                         [b"Wrote configuration to '", path, b"'"].concat()
                     }
                     Err(e) => format!("Failed to write the configuration, {}", e.text()).into(),
                 }),
-                Action::Kill(pid, n) => allowed(&o)
+                Action::Kill(pid, n) => allowed(&o, &frame, pid)
                     .and_then(|_| kill(pid as i32, n))
                     .err()
                     .map(|e| format!("Failed signal pid '{pid}' with '{n}': {}", e.text()).into()),
-                Action::Nice(pid, n) => allowed(&o)
+                Action::Nice(pid, n) => allowed(&o, &frame, pid)
                     .and_then(|_| setpriority(Scope::Process, pid, n))
                     .err()
                     .map(|e| format!("Failed renice of PID {pid} to {n}: {}", e.text()).into()),
-                Action::Group(pid, n) => allowed(&o)
+                Action::Group(pid, n) => allowed(&o, &frame, pid)
                     .and_then(|_| {
                         // proc_pid_autogroup(5) takes a nice value.
                         let file = frame.source.proc.procfs().join(format!("{pid}/autogroup"));
@@ -197,12 +202,19 @@ fn interactive(p: Proc, mut o: Options) -> io::Result<()> {
         }
     }
 }
-/// The processes of a copied /proc are not those of this system.
-fn allowed(o: &Options) -> io::Result<()> {
+/// The processes of a copied /proc are not those of this system, and a process that ended
+/// while its question was open can have left its number to another.
+pub(crate) fn allowed(o: &Options, frame: &Frame, pid: u32) -> io::Result<()> {
     if o.readonly {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    Ok(())
+    let Some(row) = frame.row(pid) else {
+        return Ok(());
+    };
+    match frame.source.proc.stat(pid) {
+        Ok(now) if now.field(22) != row.stat.field(22) => Err(io::Error::from_raw_os_error(ESRCH)),
+        _ => Ok(()),
+    }
 }
 /// top(1) §4: what Alt and a letter stand for.
 fn with_alt(key: Key) -> Key {
