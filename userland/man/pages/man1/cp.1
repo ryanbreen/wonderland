@@ -119,6 +119,8 @@ and fails. A backup that would replace a file
 that the same command just made, or an earlier backup of its own, is
 refused; the original replaces it. So is a
 backup that would replace or move a link through which SOURCE was named.
+With several directories, a file of a later one is written through a link to a file that an
+earlier one brought, as in the original. --remove-destination puts the file in the link's place.
 Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.
