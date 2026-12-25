@@ -79,6 +79,19 @@ class Creation(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.root)), ["a", "d"])
         self.assertEqual(os.listdir(self.d), [])
 
+    def test_link_target_changes_as_the_name_does(self):
+        os.link(self.member, self.d / "other")
+        top = str(self.d).lstrip("/")
+        for start, there in ("", "new"), ("/", top):
+            # The slash is gone when the expression sees a name, as with GNU tar 1.35.
+            self.tar("-cf", "a", "--transform", "s,^%s%s/,new/," % (start, top), self.d)
+            listed = self.tar("-tvf", "a").stdout.decode()
+            links = [line.split(" link to ") for line in listed.splitlines() if " link to " in line]
+            self.assertEqual(len(links), 1)
+            (name, target), = links
+            self.assertEqual(name.split()[-1].rpartition("/")[0], there)
+            self.assertEqual(target.rpartition("/")[0], there)
+
     def test_link_count(self):
         os.link(self.member, self.d / "other")
         p = self.tar("-clf", "a", "d/file")

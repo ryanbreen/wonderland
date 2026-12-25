@@ -151,6 +151,35 @@ class Incremental(unittest.TestCase):
         self.assertEqual(os.listdir(self.root / "out/new"), ["moved"])
         self.assertEqual(sorted(os.listdir(self.root / "out")), ["new", "x"])
 
+    def test_directory_that_only_changed_names_have(self):
+        for name in ("one", "sub/two"):
+            (self.d / name).parent.mkdir(exist_ok=True)
+            (self.d / name).write_bytes(b"1")
+        self.tar("-cg", "state", "-f", "flat", "-C", "d", ".")
+        self.tar("-cG", "-f", "deep", "d")
+        for archive, change, names in (
+                ("flat", r"s,^\./,new/,", ["new", "new/one", "new/sub", "new/sub/two"]),
+                ("deep", "s,^d/one$,d/new/one,", ["d", "d/new", "d/new/one", "d/sub", "d/sub/two"])):
+            with self.subTest(archive=archive):
+                out = self.root / ("out-" + archive)
+                out.mkdir()
+                self.tar("-xGf", archive, "-C", out, "--transform", change)
+                found = sorted(str(p.relative_to(out)) for p in out.rglob("*"))
+                self.assertEqual(found, names)
+
+    def test_stripped_directory_moves_only_in_a_restore(self):
+        # GNU tar 1.35 moves nothing without -G.
+        (self.d / "old").mkdir()
+        self.tar("-cg", "state", "--format=pax", "-f", "base", "d")
+        (self.d / "old").rename(self.d / "new")
+        self.tar("-cg", "state", "--format=pax", "-f", "delta", "d")
+        for options, names in ([], ["new", "old"]), (["-G"], ["new"]):
+            with self.subTest(options=options):
+                out = self.root / ("out" + "".join(options))
+                (out / "old").mkdir(parents=True)
+                self.tar("-xf", "delta", "-C", out, "--strip-components=1", *options)
+                self.assertEqual(sorted(os.listdir(out)), names)
+
     def test_snapshot_commit(self):
         self.tar("-cg", "state", "-f", "a", "d")
         original = self.snap.read_bytes()

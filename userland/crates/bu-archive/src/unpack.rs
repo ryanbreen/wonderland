@@ -427,7 +427,7 @@ fn members<R: Read>(
                 if root_dir && e.name.is_empty() {
                     e.name.push(b'.');
                 }
-                if e.name.is_empty() && e.dumpdir.is_some() {
+                if o.incremental && e.name.is_empty() && e.dumpdir.is_some() {
                     if let Some(place) = place.as_mut() {
                         // Where a later backup is unpacked alone, nothing is there to be moved.
                         return place.root.restore(o, &e).or_else(|err| match err.kind() {

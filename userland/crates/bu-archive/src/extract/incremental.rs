@@ -202,10 +202,10 @@ impl Root {
                 _ => name,
             };
             self.inventories.size += 96 + name.len();
+            if self.inventories.size > unpack::METADATA_LIMIT {
+                return Err(bad("incremental metadata limit exceeded"));
+            }
             here.insert(name, code);
-        }
-        if self.inventories.size > unpack::METADATA_LIMIT {
-            return Err(bad("incremental metadata limit exceeded"));
         }
         // A file where a directory has to go makes room now, and the reverse. What no
         // inventory lists goes at the end.
@@ -220,6 +220,22 @@ impl Root {
         Ok(())
     }
 
+    /// Whether the archive has something for this name, or for one below it. A directory that
+    /// was made only for the changed name of a member has no member of its own.
+    fn ours(&self, listed: &BTreeSet<Vec<u8>>, name: &[u8]) -> bool {
+        let start = [name, b"/"].concat();
+        let below = |first: Option<&Vec<u8>>| first.is_some_and(|n| n.starts_with(&start));
+        let from = || start.clone()..;
+        self.files.contains(name)
+            || self.symlinks.contains_key(name)
+            || self.dirs.contains_key(name)
+            || listed.contains(name)
+            || below(self.files.range(from()).next())
+            || below(self.symlinks.range(from()).next().map(|(n, _)| n))
+            || below(self.dirs.range(from()).next().map(|(n, _)| n))
+            || below(listed.range(from()).next())
+    }
+
     /// Remove what no inventory of the whole archive lists, where names were changed.
     pub(crate) fn finish_inventories(&mut self, o: &Options) -> Result<()> {
         let all = std::mem::take(&mut self.inventories);
@@ -229,10 +245,7 @@ impl Root {
         for name in all.dirs.iter().filter(|name| !mixed.contains(name)) {
             let dir = self.listed_directory(name)?;
             self.prune(o, name, &dir, |full, _| {
-                let ours = self.files.contains(full)
-                    || self.symlinks.contains_key(full)
-                    || self.dirs.contains_key(full);
-                (ours || all.listed.contains(full)).then_some(b'N')
+                self.ours(&all.listed, full).then_some(b'N')
             })?;
         }
         Ok(())

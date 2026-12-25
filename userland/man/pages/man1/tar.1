@@ -293,7 +293,7 @@ The command receives TAR_ARCHIVE, TAR_VOLUME, TAR_FORMAT, TAR_SUBCOMMAND,
 TAR_BLOCKING_FACTOR, TAR_VERSION, and TAR_FD. Write a new path followed
 by a newline to descriptor TAR_FD, or leave it empty to reuse the path.
 A failed command stops the operation. When reading, so does one that gives a wrong volume twice, or the
-volume that was just read, where GNU tar goes on forever.
+volume that was just read, where GNU tar goes on forever. A file that changed since then is another volume.
 .PP
 For example, to split a file over two volumes and restore it, use
 .nf
@@ -470,7 +470,8 @@ first, then apply the later archives in order. Omit both options to unpack
 stored members without pruning the directory.
 With \-\-strip\-components or \-\-transform, directories can get the same name. An entry is then removed
 at the end, when no inventory of the archive lists it, where GNU tar lets each of these directories remove
-the files of the others. After an error nothing is removed. When \-\-strip\-components takes the whole name of
+the files of the others. A directory that has a member of the archive below it stays, with all that it had.
+After an error nothing is removed. When \-\-strip\-components takes the whole name of
 a directory, nothing is removed in the destination itself, except with \-\-one\-top\-level. A renamed directory
 takes along the files of others that have its old name.
 .SH COMPRESSION

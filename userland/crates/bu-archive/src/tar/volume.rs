@@ -342,6 +342,13 @@ fn owner(o: &Options, name: Option<std::ffi::OsString>) -> Vec<u8> {
     name.as_bytes().to_vec()
 }
 
+/// What tells one volume from another: its start, which file it is, and when that changed.
+#[derive(Default, PartialEq)]
+struct Look {
+    start: Vec<u8>,
+    file: [i64; 7],
+}
+
 // The label ordinal starts at one even when --volno-file seeds a
 // different number for the prompt and TAR_VOLUME (GNU tar §9.6).
 struct Media<'a> {
@@ -350,10 +357,12 @@ struct Media<'a> {
     /// The names of -f. One that the user or the script gives takes the place of the one
     /// that it was asked for.
     names: Vec<Vec<u8>>,
-    /// The first block of the volume that is being read.
-    first: Vec<u8>,
-    /// What cannot be this volume: the one before, and those that were refused, each with its
-    /// first block, or the reason why it could not be opened.
+    /// The volume that is being read.
+    look: Look,
+    /// The volume before that.
+    before: Look,
+    /// The volumes that were refused in the place of this one, each with its start, or the
+    /// reason why it could not be opened.
     tried: Vec<(Vec<u8>, Vec<u8>)>,
     /// The place in the list of names. Unlike the volume's number, it goes on after a
     /// volume that is not the right one.
@@ -410,7 +419,8 @@ impl<'a> Media<'a> {
                 o.volume.files.clone()
             },
             tried: Vec::new(),
-            first: Vec::new(),
+            look: Look::default(),
+            before: Look::default(),
             turn: 0,
             ordinal: 1,
             number,
@@ -458,9 +468,7 @@ impl<'a> Media<'a> {
             .checked_add(1)
             .ok_or_else(|| bad("volume number overflow"))?;
         self.tried.clear();
-        if !self.first.is_empty() {
-            self.tried.push((self.name.clone(), std::mem::take(&mut self.first)));
-        }
+        self.before = std::mem::take(&mut self.look);
         self.choose(false)
     }
 
@@ -492,22 +500,17 @@ impl<'a> Media<'a> {
         Ok(())
     }
 
-    /// Whether a script gave a volume that cannot be this one, which it could do for ever.
-    fn unchanged(&self) -> bool {
-        let same = |(name, first): &(_, _)| *name == self.name && *first == self.first;
-        self.o.volume.command.is_some() && self.tried.iter().any(same)
-    }
-
     /// Say why the volume cannot be used, and choose another for the same number.
     fn refuse(&mut self, err: &io::Error, unopened: bool) -> Result<()> {
         let reason = bu_diag::file_error(err);
-        if unopened {
-            self.first = reason.clone().into_bytes();
-        }
-        if self.unchanged() {
+        let start = std::mem::take(&mut self.look).start;
+        let start = if unopened { reason.clone().into_bytes() } else { start };
+        // A script could give a volume that was refused for ever.
+        let tried = (self.name.clone(), start);
+        if self.o.volume.command.is_some() && self.tried.contains(&tried) {
             return Err(bad(EXITING));
         }
-        self.tried.push((self.name.clone(), std::mem::take(&mut self.first)));
+        self.tried.push(tried);
         if unopened {
             let name = reporting::tar_name(&self.name);
             let end = format!(": Warning: Cannot open: {reason}\n");
@@ -774,12 +777,31 @@ struct Reader<'a> {
     replay: io::Cursor<Vec<u8>>,
 }
 
-fn open(name: &[u8]) -> Result<Box<dyn Read>> {
-    if name == b"-" {
-        Ok(Box::new(io::stdin()))
+/// Open a volume, and look at it.
+fn open(o: &Options, name: &[u8]) -> Result<(Box<dyn Read>, Look)> {
+    let mut look = Look::default();
+    let mut source: Box<dyn Read> = if name == b"-" {
+        Box::new(io::stdin())
     } else {
-        Ok(Box::new(File::open(path(name))?))
-    }
+        let file = File::open(path(name))?;
+        let m = file.metadata()?;
+        let (dev, ino) = (m.dev() as i64, m.ino() as i64);
+        look.file = if m.is_file() {
+            let (size, m_time, c_time) = (m.size() as i64, m.mtime(), m.ctime());
+            [dev, ino, size, m_time, m.mtime_nsec(), c_time, m.ctime_nsec()]
+        } else {
+            // In the same drive there can be another tape.
+            [dev, ino, 0, 0, 0, 0, 0]
+        };
+        Box::new(file)
+    };
+    // The first block alone can be the same in two volumes, as the header of a long name is.
+    let size = o.blocking.size.clamp(20 * 512, 1 << 20);
+    look.start.reserve(size);
+    // An error comes again when the volume is read.
+    let _ = source.by_ref().take(size as u64).read_to_end(&mut look.start);
+    let source = io::Cursor::new(look.start.clone()).chain(source);
+    Ok((Box::new(source), look))
 }
 
 impl Reader<'_> {
@@ -787,10 +809,15 @@ impl Reader<'_> {
         self.source = Box::new(io::empty());
         self.media.change()?;
         loop {
-            let (err, unopened) = match open(&self.media.name) {
+            let (err, unopened) = match open(self.media.o, &self.media.name) {
                 Err(err) => (err, true),
-                Ok(source) => {
+                Ok((source, look)) => {
+                    // A script could give the volume that was just read for ever.
+                    if self.media.o.volume.command.is_some() && look == self.media.before {
+                        return Err(bad(EXITING));
+                    }
                     self.source = source;
+                    self.media.look = look;
                     match self.enter() {
                         Ok(()) => return Ok(()),
                         Err(err) => (err, false),
@@ -805,12 +832,7 @@ impl Reader<'_> {
     /// Read the headers of a volume up to the data that goes on from the last one. An
     /// error means that this is not the next volume, and leaves everything as it was.
     fn enter(&mut self) -> Result<()> {
-        self.media.first.clear();
         let mut h = block(&mut self.source)?;
-        self.media.first.extend_from_slice(&h);
-        if self.media.unchanged() {
-            return Err(bad(EXITING));
-        }
         let config = &self.media.o.volume;
         let body = config.body.borrow();
         let part = body.as_ref().and_then(|b| b.part(self.media.pos));
@@ -950,7 +972,8 @@ impl Read for Reader<'_> {
 
 pub(crate) fn read(o: &Options, consume: impl FnOnce(&mut dyn Read) -> Result<()>) -> Result<()> {
     let mut media = Media::new(o)?;
-    let mut source = open(&media.name).map_err(|err| display::open_error(&media.name, err))?;
+    let opened = open(o, &media.name);
+    let (mut source, look) = opened.map_err(|err| display::open_error(&media.name, err))?;
     let h = block(&mut source)?;
     if filter::detect(&h, b"").is_some() {
         return Err(usage(COMPRESSED));
@@ -958,7 +981,7 @@ pub(crate) fn read(o: &Options, consume: impl FnOnce(&mut dyn Read) -> Result<()
     if matches!(h[156], b'g' | b'x') {
         media.format = "posix"
     }
-    media.first.extend_from_slice(&h);
+    media.look = look;
     let mut r = Reader {
         media,
         source,

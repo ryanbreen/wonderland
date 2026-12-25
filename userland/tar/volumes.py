@@ -93,6 +93,21 @@ class Volumes(unittest.TestCase):
         script = "tail -c +%d whole >a" % ((self.root / "a").stat().st_size + 1)
         self.assertEqual(self.tar("-tM", "-fa", "-F", script).stdout, b"member\n")
 
+    def test_volumes_with_one_name_and_one_first_block(self):
+        # The names have one length, so the headers of the long names are the same.
+        names = [c * 150 for c in "xy"]
+        for name in names:
+            (self.root / name).write_bytes(b"1")
+        volumes = []
+        for name in names:
+            self.tar("-cf", name[0], "--format=gnu", "--owner=0", "--group=0", name)
+            volumes.append((self.root / name[0]).read_bytes()[:4 * 512])
+        self.assertEqual(volumes[0][:512], volumes[1][:512])
+        (self.root / "a").write_bytes(volumes[0])
+        (self.root / "b").write_bytes(volumes[1] + bytes(1024))
+        listed = self.tar("-tM", "-fa", "-F", "cat b >a").stdout.decode()
+        self.assertEqual(listed.split(), names)
+
     def test_wrong_volume(self):
         src = Path(__file__).parent / "suite/fixtures/volumes.json"
         first, second = [bytes.fromhex(e["hex"]) for e in json.loads(src.read_text())["entries"]]
