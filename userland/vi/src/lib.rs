@@ -409,7 +409,8 @@ pub fn run_with_args(
     }
     if input {
         if io::stdin().is_terminal() {
-            println!("{name}: Reading the text from the terminal, up to Ctrl-D");
+            let wait = format!("{name}: Reading the text from the terminal, up to Ctrl-D\n");
+            let _ = io::stdout().write_all(wait.as_bytes());
         }
         let mut data = Vec::new();
         if let Err(e) = io::stdin().lock().read_to_end(&mut data) {
