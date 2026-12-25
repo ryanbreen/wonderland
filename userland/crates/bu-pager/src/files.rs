@@ -116,7 +116,7 @@ impl Options {
     }
 
     /// The files that someone names in a line: words, with quotes, backslashes,
-    /// patterns, and `~`.
+    /// patterns, variables of the environment, and `~`.
     pub fn examine(&self, bytes: &[u8]) -> Vec<OsString> {
         let globs = !self.closed.has(Feature::Glob);
         let mut files = Vec::new();
@@ -136,15 +136,22 @@ impl Options {
             }
             files.push(names::os(name))
         };
-        let mut iter = bytes.iter().copied();
-        while let Some(b) = iter.next() {
+        let mut iter = bytes.iter();
+        while let Some(&b) = iter.next() {
             if b == b'\\' {
-                word.get_or_insert_default().push(iter.next().unwrap_or(b))
+                word.get_or_insert_default()
+                    .push(*iter.next().unwrap_or(&b))
             } else if b == if quoted { self.quotes.1 } else { self.quotes.0 } {
                 quoted = !quoted;
                 word.get_or_insert_default();
             } else if !quoted && b.is_ascii_whitespace() {
                 finish(word.take(), std::mem::take(&mut special))
+            } else if let Some((value, len)) = (b == b'$' && globs && !quoted)
+                .then(|| names::variable(iter.as_slice()))
+                .flatten()
+            {
+                word.get_or_insert_default().extend(value);
+                iter = iter.as_slice()[len..].iter();
             } else {
                 special |= globs && !quoted && (b == b'~' && word.is_none() || b"*?[".contains(&b));
                 word.get_or_insert_default().push(b)

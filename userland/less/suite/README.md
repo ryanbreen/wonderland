@@ -8,13 +8,11 @@ commands `+G` and `+F` share the single initial-command entry in the full
 list. The end-of-options delimiter has its own entry and a dash-leading
 operand in the files case.
 
-Of the 90 entries, the 81 below cover interactive paging. Help and version are outside the count.
-The other seven are missing: pipe logging (`-o`, `-O`), saved marks (`--save-marks`), warnings about the
-preprocessor (`--show-preproc-errors`), and the mouse (`--mouse`, `--MOUSE`, `--wheel-lines`). less says so and
-goes on. The manual cases mouse, reverse-mouse, and wheel record that. The compiled-keys case loads the binary
-format observed with lesskey 668 through bcapture.
+Of the 90 entries, the 88 below cover interactive paging. Help and version are outside the count.
+The history file has the full name of a file with each mark, so the [host PTY cases](../tests/pager.py) test
+`--save-marks`. The compiled-keys case loads the binary format observed with lesskey 668 through bcapture.
 
-[less(1)](../../man/pages/man1/less.1) lists what else is missing under LIMITS. Our page for `h` is in our own
+[less(1)](../../man/pages/man1/less.1) lists what is missing under LIMITS. Our page for `h` is in our own
 words, so no case shows it. The case help-files opens other files from it. After `:e` there, the original
 counts its page as one of the files, and goes back to it with `:p`. Ours does not.
 
@@ -24,7 +22,7 @@ The screen, cursor, terminal attributes and exit results come from
 sequences, buffer policy or future input. Their screen cases exercise them
 in combination. They do not measure memory use or terminal traffic. In
 particular the follow-name case changes the interrupt key on a static
-file, and pipe-close uses a finite input. The [host PTY cases](../tests/pager.py)
+file, and pipe-close uses a finite input. The host PTY cases
 also replace a followed file with another of the same length and check
 non-UTF-8 bytes in the initial search, prompt and file name.
 
@@ -43,6 +41,30 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 | The same commands after a pipe, and on the page of `h` | pipe-again, pipe-stays, help-files |
 | Shifting long lines, and where a match lands | ruler, ruler-folded |
 | Hiding matches, searches that find nothing, and searches across files | matches, matches-none, matches-files |
+| A number before a search | count-search |
+| `&`, and its `!`, `^N`, and `^R` | filter, filter-switches |
+| Brackets with `{`, `}`, `]`, and `ESC-^F` | brackets |
+| `!`, `!!`, and `#`, with the names of files in them | shell, shell-quiet |
+| <code>&#124;</code> with a mark, the screen, the start, and the end | pipe-marks |
+| `v`, with VISUAL and LESSEDIT | edit, edit-form |
+| `s`, also with a file that is there | save, log-file-there |
+| `+` for every file | each-file |
+| `K`, `J`, and `Y` past the ends | back-force |
+| The keys that edit a line, and complete a name | editing, complete |
+| A file that looks binary | binary-yes, binary-no |
+
+## Variables and files
+
+| What | Cases |
+| --- | --- |
+| LESSHISTFILE and LESSHISTSIZE | history-file, history-size, history-recall |
+| `~/.lesskey`, LESSKEYIN, LESSKEY_CONTENT, and `#stop` | home-keys, keys-source, keys-variable, keys-faults |
+| LESSCLOSE | close-command |
+| LESSCHARSET, LESSCHARDEF, and LESSBINFMT | latin1, character-table, byte-format |
+| LESSSECURE and LESSSECURE_ALLOW | secure, secure-keys, secure-allow |
+| LESS_LINES and LESS_COLUMNS | screen-size |
+| LESS_TERMCAP_md, LESS_TERMCAP_us, and LESS_TERMCAP_so | font-variables |
+| Bold and underlined text from backspaces | fonts |
 
 ## Prompts and display
 
@@ -58,7 +80,7 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 | `-F` | short |
 | `-X` | keep-screen |
 | `-s` `-~` | squeeze |
-| `-c` `-h` `-y` `-z` | window |
+| `-c` `-h` `-y` `-z` | window, scroll-size |
 | `-C` `-q` `--no-keypad` `--no-vbell` | quiet |
 | `-d` `-Q` `--redraw-on-quit` | dumb |
 | `-e` | eof-twice |
@@ -98,6 +120,12 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 | `--` | files |
 | `-"` | quotes |
 | `-L` | no-open |
+| `--show-preproc-errors` | open-error |
+| `-o` | log-file |
+| `-O` | log-file-force |
+| `--mouse` `--wheel-lines` | mouse |
+| `--MOUSE` | reverse-mouse |
+| `--save-marks` | host |
 | `--lesskey-src` | custom-keys |
 | `--lesskey-content` | inline-keys, key-sequence |
 | `+` | last, follow |

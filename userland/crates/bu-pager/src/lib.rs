@@ -158,6 +158,10 @@ impl Visit {
 }
 
 fn open_trouble(name: &OsStr, error: &io::Error) -> Vec<u8> {
+    let inner = error.get_ref().and_then(|e| e.downcast_ref());
+    if let Some(input::Replacement(name, error)) = inner {
+        return open_trouble(name, error);
+    }
     let mut msg = name.as_bytes().to_vec();
     if error.kind() == io::ErrorKind::IsADirectory {
         msg.extend_from_slice(b" is a directory");
@@ -1028,7 +1032,13 @@ fn view(
                             message = say("Log file is already in use");
                             continue;
                         }
-                        match shell::open_log(display, decoder, opt, src, names::os(line), over)? {
+                        let text = shell::with_names(&line, &here, opt.previous.as_deref());
+                        let mut found = opt.examine(&text);
+                        let name = match found.pop() {
+                            Some(name) if found.is_empty() => name,
+                            _ => names::os(text.trim_ascii().to_vec()),
+                        };
+                        match shell::open_log(display, decoder, opt, src, name, over)? {
                             shell::Log::Refused(why) => message = say(why),
                             shell::Log::Quit => return Ok(Action::Quit),
                             _ => (),
@@ -2371,6 +2381,9 @@ fn pages(
                     report_open(mode, interactive, name, cause)?;
                 }
                 out.flush()?;
+                if let Some(why) = opt.show_errors.then(|| input.trouble()).flatten() {
+                    writeln!(io::stderr(), "{why}")?;
+                }
                 i += 1;
                 continue;
             }
@@ -2439,7 +2452,7 @@ fn pages(
         if matches!(action, Action::Quit | Action::Next | Action::Status(_)) {
             shell::finish_log(display, &mut src)?;
         }
-        if let Some(why) = src.trouble().filter(|_| opt.show_errors) {
+        if let Some(why) = opt.show_errors.then(|| src.trouble()).flatten() {
             display.say(&say(why).unwrap_or_default())?;
             decoder.read(&mut display.tty, Duration::MAX)?;
         }

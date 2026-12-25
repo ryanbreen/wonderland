@@ -54,7 +54,7 @@ pub(crate) fn run(
     display.open(opt)?;
     display.leave(said)?;
     let shell = opt.env("SHELL").filter(|shell| !shell.is_empty());
-    let shell = shell.unwrap_or_else(|| "sh".into());
+    let shell = shell.unwrap_or_else(|| "/bin/sh".into());
     let mut cmd = Command::new(&shell);
     if !line.is_empty() || section.is_some() {
         cmd.arg("-c").arg(OsStr::from_bytes(line));

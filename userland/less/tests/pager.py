@@ -24,7 +24,7 @@ PAGES = Path("pipe.in")
 
 
 class Pager(unittest.TestCase):
-    def launch(self, *args, pipe=False, less=""):
+    def launch(self, *args, pipe=False, less="", history="-"):
         master, slave = pty.openpty()
         self.addCleanup(os.close, slave)
         termios.tcsetwinsize(slave, (6, 80))
@@ -37,10 +37,12 @@ class Pager(unittest.TestCase):
 
         self.child = subprocess.Popen(
             [BINARY, *args], stdout=slave, stderr=slave, preexec_fn=session,
-            stdin=subprocess.PIPE if pipe else slave, env={"TERM": "xterm", "LESS": less})
-        self.addCleanup(self.finish)
+            stdin=subprocess.PIPE if pipe else slave, env={
+                "TERM": "xterm", "LESS": less, "LESSHISTFILE": str(history)})
+        self.addCleanup(self.finish, self.child, master)
 
-    def finish(self):
+    def finish(self, child, master):
+        self.child, self.master = child, master
         if self.child.poll() is None:
             self.child.kill()
         self.status()
@@ -269,6 +271,22 @@ class Pager(unittest.TestCase):
             self.until(b"other")
             os.write(self.master, b"\x18q")
             self.assertEqual(self.status(), 0)
+
+    def test_saved_marks(self):
+        with tempfile.TemporaryDirectory() as root:
+            text = Path(root) / "text"
+            text.write_text("".join(f"line {n}\n" for n in range(1, 40)))
+            history = Path(root) / "history"
+            for option, keys, seen in [
+                ("--save-marks", b"20gma", b":"),
+                ("--save-marks", b"'a", b"line 24"),
+            ]:
+                self.launch(option, text, history=history)
+                self.until(b"text")
+                os.write(self.master, keys)
+                self.until(seen)
+                self.quit()
+            self.assertEqual(history.stat().st_mode & 0o777, 0o600)
 
     def test_option_bytes(self):
         with tempfile.TemporaryDirectory() as root:

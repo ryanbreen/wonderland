@@ -126,6 +126,27 @@ pub fn at_home(name: Vec<u8>) -> Vec<u8> {
     }
 }
 
+/// The value of the variable that `text` names behind a `$`, and the bytes of the
+/// name with its braces.
+pub fn variable(text: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let is_name = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_';
+    let (name, len) = match text.strip_prefix(b"{") {
+        Some(rest) => {
+            let end = rest.iter().position(|&c| c == b'}')?;
+            (&rest[..end], end + 2)
+        }
+        None => {
+            let end = text.iter().take_while(|c| is_name(c)).count();
+            (&text[..end], end)
+        }
+    };
+    if name.is_empty() || name[0].is_ascii_digit() || !name.iter().all(|c| is_name(c)) {
+        return None;
+    }
+    let value = env::var_os(OsStr::from_bytes(name)).unwrap_or_default();
+    Some((value.into_vec(), len))
+}
+
 /// A name as it stands for itself in a command.
 pub fn quoted(name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();

@@ -296,7 +296,9 @@ impl Layout<'_, '_> {
         let mut colored = false;
         let mut link = false;
         // The colors and fonts in effect. They end with a row, which can be the
-        // last one on the screen, and the next row takes them up again.
+        // last one on the screen, and the next row takes them up again. So does
+        // the text after a match, but after a colored code they are lost.
+        let mut lost = false;
         let mut pen = Pen::default();
         let end_row = |line: &mut Vec<u8>, pen: &Pen| {
             let mut row = std::mem::replace(line, margin.clone());
@@ -459,9 +461,11 @@ impl Layout<'_, '_> {
             line.extend_from_slice(&part);
             if effect.is_some() {
                 line.extend_from_slice(if standout { b"\x1b[27m" } else { b"\x1b[m" });
-                if !standout {
-                    // The text's own colors go on after it.
+                lost |= !standout && matches!(effect, Some(b'B' | b'C'));
+                let ends = active.as_ref().is_none_or(|r| r.end <= offset + consumed);
+                if !standout && (!lost || selected && ends) {
                     line.extend(pen.bytes());
+                    lost = false;
                 }
             }
             cell += cols;

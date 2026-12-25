@@ -91,6 +91,16 @@ impl std::fmt::Display for Fallback {
 }
 impl std::error::Error for Fallback {}
 
+/// The file that LESSOPEN named did not open.
+#[derive(Debug)]
+pub(crate) struct Replacement(pub OsString, pub io::Error);
+impl std::fmt::Display for Replacement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.1.fmt(f)
+    }
+}
+impl std::error::Error for Replacement {}
+
 /// A device, or anything else that needs -f.
 #[derive(Debug)]
 pub(crate) struct Irregular;
@@ -192,7 +202,8 @@ impl InputFile {
             return Self::plain(name);
         }
         let replacement = OsStr::from_bytes(replacement);
-        let mut input = Self::plain(replacement)?;
+        let mut input = Self::plain(replacement)
+            .map_err(|e| io::Error::new(e.kind(), Replacement(replacement.to_owned(), e)))?;
         input.closer = Self::closer(name, replacement, opt);
         Ok(input)
     }
@@ -210,11 +221,11 @@ impl InputFile {
         Ok(super::charset::binaries(&start, opt) > 5)
     }
 
-    /// The status of a preprocessor that has written everything and failed.
-    fn failure(&mut self) -> Option<i32> {
-        let status = self.child.as_mut()?.try_wait().ok()??;
+    /// What to say about a preprocessor that has written everything and failed.
+    pub fn trouble(&mut self) -> Option<String> {
+        let status = self.child.as_mut()?.wait().ok()?;
         let code = status.code().or_else(|| Some(128 + status.signal()?))?;
-        (code != 0).then_some(code)
+        (code != 0).then(|| format!("Input preprocessor failed (status {code})"))
     }
 
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -346,8 +357,7 @@ impl Source {
 
     /// What to say about a preprocessor that failed.
     pub fn trouble(&mut self) -> Option<String> {
-        let status = self.input.failure().filter(|_| self.eof)?;
-        Some(format!("Input preprocessor failed (status {status})"))
+        self.eof.then(|| self.input.trouble())?
     }
 
     pub fn new(mut input: InputFile, opt: &Options) -> io::Result<Self> {

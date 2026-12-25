@@ -1,20 +1,89 @@
 .TH LESSKEY 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-lesskey \- compile key bindings for less
+lesskey \- choose the keys and variables of less
 .SH SYNOPSIS
-.B lesskey [\-o FILE] [\-\-] [SOURCE]
+.B lesskey
+[\fB\-o\fP \fIFILE\fP] [\fB\-\-\fP] [\fISOURCE\fP]
 .SH DESCRIPTION
-Read SOURCE, the default .lesskey in the home directory, or standard input
-when SOURCE is a dash. Write compiled bindings to FILE, LESSKEY, or
-the default .less in the home directory, in that order.
+.BR less (1)
+reads this form itself, from ~/.config/lesskey or ~/.lesskey, so lesskey is only needed for the \-k option of
+less and for an older less. It reads SOURCE, or .lesskey in the home directory, or standard input if SOURCE is
+a dash, and writes a compiled file.
+.SH OPTIONS
+.TP
+.BI "\-o " FILE "\fR,\fP \-\-output=" FILE
+Write to FILE. Without this, the file is the one that LESSKEY names, or .less in the home directory.
+.TP
+.B \-\-help
+Print a short help.
+.TP
+.B \-V, \-\-version
+Print the version.
+.SH "THE SOURCE"
+A line #command, #line-edit, or #env starts a section. What comes before the first of them is a #command
+section. Empty lines and other lines that start with # are left out.
 .PP
-Under #command and #line-edit, give a key sequence, an action, and optional
-extra input. Under #env, give one assignment per line.
-Use a caret for a control key and a backslash for octal bytes.
-.SH EXAMPLE
+In #command and #line-edit, a line has the keys, a space, and the name of an action. What follows the name is
+typed in after it, but for quit its first character is the exit status of less. A line #stop turns off all
+other keys of its section.
+.PP
+A ^ makes a control key of the next character. \eb, \ee, \en, \er, and \et are Backspace, Escape, a line feed,
+Return, and Tab, and up to three octal digits after a \e give a byte. A \e before another character takes it as
+it is, which a space, #, ^, and \e need. These stand for the keys that send more than one character:
+.PP
 .EX
-lesskey \-o keys bindings
+\eku \ekd \ekl \ekr   the arrow keys             \ekL \ekR   Left and Right with Ctrl
+\ekU \ekD \ekh \eke   Page Up and Down, Home, End
+\eki \ekx \ekX       Insert, Delete, and Delete with Ctrl
+\ekb \ekB \ekt \ek1   Backspace, the same with Ctrl, Shift-Tab, and F1
+.EE
+.PP
+In #env, NAME = VALUE sets a variable for less, and NAME += VALUE puts VALUE behind what an earlier line of the
+file gave it. ${NAME} in a VALUE is another variable, and ${NAME/OLD/NEW} is that with NEW in every place
+of OLD.
+.PP
+A line can start with #version, a comparison, and a number, as in "#version >= 600 x quit". The rest of it
+counts only if that is true for 668, the version of less whose keys these are. The comparisons are =, !=, <, >,
+<=, and >=.
+.SH ACTIONS
+In #command:
+.PP
+back-bracket back-line back-line-force back-screen back-scroll back-search back-window clear-mark clear-search
+debug digit display-flag display-option end-scroll examine filter first-cmd firstcmd flush-repaint forw-bracket
+forw-forever forw-line forw-line-force forw-screen forw-screen-force forw-scroll forw-search forw-until-hilite
+forw-window goto-end goto-end-buffered goto-line goto-mark help index-file invalid left-scroll next-file
+next-tag no-scroll noaction osc8-back-search osc8-forw-search osc8-open percent pipe prev-file prev-tag pshell
+quit remove-file repaint repaint-flush repeat-search repeat-search-all reverse-search reverse-search-all
+right-scroll set-mark set-mark-bottom shell status toggle-flag toggle-option undo-hilite version visual
+.PP
+In #line-edit:
+.PP
+abort back-complete backspace delete down end expand forw-complete home insert invalid kill-line left literal
+right up word-backspace word-delete word-left word-right
+.SH "EXIT STATUS"
+0 after the file was written, and 1 if a line is wrong or a file cannot be read or written.
+.SH LIMITS
+.IP \(bu 2
+A section of more than 4096 bytes does not fit in a compiled file. lesskey says so, and writes nothing.
+.IP \(bu 2
+The original adds the VALUE of += to the last variable of the file, whatever its name. Here it goes to the one
+that is named.
+.IP \(bu 2
+less says that the osc8 actions are not available.
+.SH EXAMPLE
+Give less two more keys, and let it start with line numbers.
+.EX
+$ cat ~/.lesskey
+\eke      goto-end
+x       toggle-option S\er
+#env
+LESS = \-N
+.EE
+.PP
+Compile the same file for \-k.
+.EX
+lesskey \-o keys ~/.lesskey
 less \-k keys document
 .EE
 .SH SEE ALSO
-less(1)
+.BR less (1)

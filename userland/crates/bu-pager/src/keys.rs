@@ -41,6 +41,9 @@ pub(super) fn byte(c: u8) -> Key {
 }
 /// A key that no command and no editing action has.
 const UNBOUND: Key = Key::Function(u8::MAX);
+/// The keys of the line editor that drop the line, and that take the next key as it is.
+const KILL: u8 = 21;
+const LITERAL: u8 = 22;
 fn control(key: Key) -> Key {
     Key::Modified(Box::new(key), 4)
 }
@@ -205,10 +208,19 @@ impl Bindings {
     /// Add what a source or a compiled file says.
     pub fn load(&mut self, entries: Vec<Entry>) {
         self.files += 1;
+        // Nothing behind a #stop counts, and nothing that was read before.
+        let mut stopped = [false; 2];
         for entry in entries {
             match entry {
                 Entry::Stop(Section::Env) => (),
-                Entry::Stop(section) => self.stop[section as usize] = true,
+                Entry::Stop(section) => {
+                    let edit = section == Section::Edit;
+                    let file = self.files;
+                    self.bindings.retain(|b| b.edit != edit || b.file == file);
+                    self.stop[section as usize] = true;
+                    stopped[section as usize] = true;
+                }
+                Entry::Binding { section, .. } if stopped[section as usize] => (),
                 Entry::Variable {
                     name,
                     append,
@@ -312,12 +324,22 @@ impl Bindings {
         if longer {
             return None;
         }
-        let mut keys = std::mem::take(&mut p.partial).into_iter();
-        if self.stop[edit as usize] {
-            return None;
+        if self.stop[edit as usize] && !edit {
+            p.partial.clear();
+            return Some(UNBOUND);
         }
-        let first = keys.next();
-        p.queue.extend(keys);
-        first
+        for key in std::mem::take(&mut p.partial) {
+            // The keys of the terminal still end, erase, and drop a line.
+            let plain = match key {
+                Key::Enter | Key::Backspace => true,
+                Key::Byte(c) => c >= 32 || c == KILL,
+                _ => false,
+            };
+            if self.stop[edit as usize] && !plain {
+                p.queue.push_back(Key::Byte(LITERAL));
+            }
+            p.queue.push_back(key);
+        }
+        p.queue.pop_front()
     }
 }
