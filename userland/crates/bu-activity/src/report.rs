@@ -284,6 +284,7 @@ fn flush(
                 old,
                 now,
                 dt,
+                whole: true,
             };
             let heading =
                 o.numbers.get(1) == Some(&1) || activity.item == "INTR" || printer.text.full();
@@ -341,7 +342,7 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
     let document = matches!(printer.format, b'j' | b'x');
     // -H is the start of the document alone.
     let statistics = !o.has(b'H');
-    while let Some(r) = Record::read(&mut file)? {
+    while let Some(mut r) = Record::read(&mut file)? {
         let restarted = r.is_restart();
         if document {
             let count = if restarted {
@@ -414,6 +415,7 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
                     old,
                     now: &r,
                     dt,
+                    whole: false,
                 };
                 let mut tables: Vec<_> = o
                     .choice
@@ -442,6 +444,7 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
                 } else {
                     printer.objects(&r, &tables)?;
                 }
+                r.follow(old);
                 if baseline.is_none() {
                     baseline = prev.take()
                 }

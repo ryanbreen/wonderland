@@ -170,13 +170,44 @@ fn every_report_is_that_of_the_reference() {
     fs::remove_dir_all(dir).unwrap();
     assert!(wrong.is_empty(), "{wrong}");
 }
+/// What sysstat 12.7.5 (Debian 13) prints when processor 1 comes on line before the last
+/// reading: it has no line and no column yet, and its interrupts are in the sum.
+const COMING: &str = "
+00:00:00        CPU     %user     %nice   %system   %iowait    %steal     %idle
+00:00:00        all     57.71      0.50      8.96      2.49      0.50     29.85
+00:00:00          0     20.79      0.99     12.87      4.95      0.99     59.41
+00:00:00          2     95.00      0.00      5.00      0.00      0.00      0.00
+
+00:00:00         INTR       all      CPU0      CPU2
+00:00:00          sum     86.00     23.00     63.00
+
+00:00:00        CPU     %user     %nice   %system   %iowait    %steal     %idle
+00:00:00        all     58.13      0.49      8.87      2.46      0.49     29.56
+00:00:00          0     22.33      0.97     12.62      4.85      0.97     58.25
+00:00:00          2     95.00      0.00      5.00      0.00      0.00      0.00
+
+00:00:00         INTR       all      CPU0      CPU2
+00:00:00          sum   1688.00     23.00     63.00
+
+Average:        CPU     %user     %nice   %system   %iowait    %steal     %idle
+Average:        all     57.92      0.50      8.91      2.48      0.50     29.70
+Average:          0     21.57      0.98     12.75      4.90      0.98     58.82
+Average:          2     95.00      0.00      5.00      0.00      0.00      0.00
+
+Average:         INTR       all      CPU0      CPU2
+Average:          sum    887.00     23.00     63.00
+";
 /// The columns of /proc/interrupts are those of the processors that are on line.
 #[test]
 fn a_processor_that_is_off_line_does_not_move_the_columns_of_the_others() {
     let (dir, folders) = unpack("offline");
     let line = "mpstat -u -I CPU,SCPU -P 2 1 1";
     let whole = show(line, &folders).unwrap();
-    for folder in &folders {
+    for (at, folder) in folders.iter().enumerate() {
+        if at == 2 {
+            let ours = show("sar -u -I SUM -P ALL 1 2", &folders).unwrap();
+            assert_eq!(masked(&ours).join("\n"), COMING.trim_end());
+        }
         for name in ["interrupts", "softirqs"] {
             let path = folder.join("proc").join(name);
             let text = fs::read_to_string(&path).unwrap();

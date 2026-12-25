@@ -190,7 +190,7 @@ impl Args {
             args.next_if(|arg| list.iter().any(|item| arg == *item))
         };
         match word {
-            b"-u" => self.choice.all_cpu |= next_is(args, &["ALL"]).is_some(),
+            b"-u" => self.choice.all_cpu = next_is(args, &["ALL"]).is_some(),
             b"-r" => self.choice.all_memory |= next_is(args, &["ALL"]).is_some(),
             b"-F" => self.choice.mounts |= next_is(args, &["MOUNT"]).is_some(),
             b"-I" => {
@@ -250,7 +250,7 @@ impl Args {
         }
         for &flag in &word[1..] {
             match flag {
-                b'A' => self.choice.every = true,
+                b'A' => (self.choice.every, self.choice.all_cpu) = (true, true),
                 b'C' | b'D' | b't' | b'x' => self.flags.push(flag),
                 b'h' => (self.human, self.pretty) = (true, true),
                 b'p' => self.pretty = true,
@@ -259,6 +259,10 @@ impl Args {
                     self.choice.asked.insert("-q LOAD");
                 }
                 _ => {
+                    if flag == b'u' && word.len() > 2 {
+                        // The last -u decides, and ALL is no part of this one.
+                        self.choice.all_cpu = false;
+                    }
                     let option = ACTIVITIES.iter().map(|a| a.option);
                     let option = option
                         .into_iter()

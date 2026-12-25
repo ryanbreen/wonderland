@@ -1,5 +1,6 @@
 //! What sar(1) reports: where each report comes from, its columns, and its rows.
 use super::*;
+use cpu::{Ticks, Work};
 use history::Record;
 use source::sys;
 use std::borrow::Cow;
@@ -538,12 +539,14 @@ pub(super) struct Interval<'a> {
     pub old: &'a Record,
     pub now: &'a Record,
     pub dt: f64,
+    /// Whether this is the whole time, for the averages.
+    pub whole: bool,
 }
 impl Interval<'_> {
     pub fn table(&self, activity: &'static Activity) -> Table {
         let choice = self.choice;
         let columns = match activity.kind {
-            "CPU" if choice.all_cpu || choice.every => {
+            "CPU" if choice.all_cpu => {
                 "%usr %nice %sys %iowait %steal %irq %soft %guest %gnice %idle".into()
             }
             "memory" if choice.all_memory || choice.every => {
@@ -732,22 +735,27 @@ impl Interval<'_> {
         }
         rows
     }
-    /// The processors of the interrupt table that the report has columns for, each with
-    /// its place in a line.
-    fn interrupt_columns(&self) -> Vec<(String, Option<usize>)> {
+    /// The columns of the interrupt table: all processors together, and each with its places
+    /// in a line of this reading and of the one before. A processor that came since then has
+    /// no column yet.
+    fn interrupt_columns(&self) -> Vec<(String, Option<[usize; 2]>)> {
+        let [now, old] = [self.now, self.old].map(|record| {
+            let head = lines(record.get(b"interrupts")).next();
+            words(head.unwrap_or_default()).collect::<Vec<_>>()
+        });
         let mut columns = Vec::new();
         if self.choice.cpu(b"all") {
             columns.push(("all".to_owned(), None));
         }
-        let head = lines(self.now.get(b"interrupts"))
-            .next()
-            .unwrap_or_default();
-        for (i, name) in words(head).enumerate() {
-            if name
-                .strip_prefix(b"CPU")
-                .is_some_and(|id| self.choice.cpu(id))
-            {
-                columns.push((String::from_utf8_lossy(name).into_owned(), Some(i)));
+        for (i, name) in now.iter().enumerate() {
+            let before = match old.is_empty() {
+                true => Some(i),
+                false => old.iter().position(|old| old == name),
+            };
+            let shown = |id| self.choice.cpu(id);
+            if let Some(before) = before.filter(|_| name.strip_prefix(b"CPU").is_some_and(shown)) {
+                let name = String::from_utf8_lossy(name).into_owned();
+                columns.push((name, Some([i, before])));
             }
         }
         columns
@@ -801,27 +809,59 @@ fn interfaces(i: &Interval) -> Vec<Row> {
     rows
 }
 fn processors(i: &Interval) -> Vec<Row> {
-    let old = counters(i.old.get(b"stat"));
+    let table = |record: &Record, name: &[u8]| -> BTreeMap<Option<u32>, Ticks> {
+        let rows = counters(record.get(name)).into_iter();
+        rows.filter_map(|(name, ticks)| {
+            let id = name.strip_prefix(b"cpu")?;
+            let id = if id.is_empty() {
+                None
+            } else {
+                Some(parse(id).ok()?)
+            };
+            Some((id, array(&ticks)))
+        })
+        .collect()
+    };
+    let (now, there) = (table(i.now, b"stat"), table(i.old, b"stat"));
+    let mut old = table(i.old, history::GONE);
+    let start = there.is_empty();
+    old.extend(there.iter().map(|(&id, &ticks)| (id, ticks)));
+    let mut works = BTreeMap::new();
+    let mut sum = Work::default();
+    for (&id, ticks) in &now {
+        // A processor that came in this interval has no line yet.
+        let zero = start.then_some(&[0; 10]);
+        if let Some(before) = old.get(&id).or(zero) {
+            let work = Work::between(before, ticks);
+            if id.is_some() {
+                sum.add(&work);
+            }
+            works.insert(id, work);
+        }
+    }
+    // The sum of the kernel also has those that went.
+    if now.len() > 1 {
+        works.insert(None, sum);
+    }
+    if i.whole {
+        // One that went is in the averages, and did nothing.
+        for id in there.keys().filter(|id| !now.contains_key(id)) {
+            works.insert(*id, Work::default());
+        }
+    }
     let mut rows = Vec::new();
-    for line in lines(i.now.get(b"stat")) {
-        let mut words = words(line);
-        let name = words.next().unwrap_or_default();
-        let Some(id) = name.strip_prefix(b"cpu") else {
-            continue;
-        };
-        let id = if id.is_empty() { b"all" } else { id };
-        if !i.choice.cpu(id) {
+    for (id, work) in works {
+        let id = id.map_or("all".to_owned(), |id| id.to_string());
+        if !i.choice.cpu(id.as_bytes()) {
             continue;
         }
-        let now: Vec<u64> = words.map_while(|n| parse(n).ok()).collect();
-        let times = cpu(array(&now), old.get(name).map_or([0; 10], |old| array(old)));
-        let [usr, nice, sys, wait, irq, soft, steal, guest, gnice, idle] = times;
-        let values = if i.choice.all_cpu || i.choice.every {
+        let values = if i.choice.all_cpu {
+            let [usr, nice, sys, wait, irq, soft, steal, guest, gnice, idle] = work.shares();
             vec![usr, nice, sys, wait, steal, irq, soft, guest, gnice, idle]
         } else {
-            compact(times).to_vec()
+            work.compact().to_vec()
         };
-        rows.push(Row::new(id, values));
+        rows.push(Row::new(id.as_bytes(), values));
     }
     rows
 }
@@ -835,6 +875,7 @@ fn interrupts(i: &Interval) -> Vec<Row> {
     let [now, old] = i.maps("interrupts");
     let columns = i.interrupt_columns();
     let mut sum = vec![0.; columns.len()];
+    let mut totals = [0; 2];
     let mut rows = Vec::new();
     for name in lines(i.now.get(b"interrupts"))
         .skip(1)
@@ -844,18 +885,29 @@ fn interrupts(i: &Interval) -> Vec<Row> {
         let (Some(now), old) = (now.get(name), old.get(name)) else {
             continue;
         };
-        let change = |n: usize| {
-            let old = old.and_then(|old| old.get(n)).copied().unwrap_or(0);
-            now.get(n).map_or(0, |now| now.saturating_sub(old)) as f64 / i.dt
-        };
-        let value = |(_, place): &(String, Option<usize>)| match place {
-            Some(n) => change(*n),
-            None => (0..now.len()).map(change).sum(),
-        };
-        let values: Vec<f64> = columns.iter().map(value).collect();
+        let old: &[u64] = old.map_or(&[], |old| old);
+        let change = |now: u64, old: u64| now.saturating_sub(old) as f64 / i.dt;
+        let total = [now, old].map(|row| row.iter().fold(0, |sum: u64, &n| sum.saturating_add(n)));
+        let at = |row: &[u64], n: usize| row.get(n).copied().unwrap_or(0);
+        let values: Vec<f64> = columns
+            .iter()
+            .map(|(_, places)| match places {
+                Some([n, before]) => change(at(now, *n), at(old, *before)),
+                None => change(total[0], total[1]),
+            })
+            .collect();
+        for (sum, n) in totals.iter_mut().zip(total) {
+            *sum = n.saturating_add(*sum);
+        }
         sum.iter_mut().zip(&values).for_each(|(sum, n)| *sum += n);
         if !i.choice.sum && shown(name) {
             rows.push(Row::new(name, values));
+        }
+    }
+    for (sum, (_, places)) in sum.iter_mut().zip(&columns) {
+        // All together have fewer when a processor went.
+        if places.is_none() {
+            *sum = totals[0].saturating_sub(totals[1]) as f64 / i.dt;
         }
     }
     if now.is_empty() {

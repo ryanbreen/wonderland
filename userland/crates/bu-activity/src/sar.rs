@@ -227,6 +227,12 @@ impl<'a> Text<'a> {
         match self.totals.iter_mut().find(same) {
             Some(total) => {
                 for (i, &n) in row.values.iter().enumerate() {
+                    if i == total.sums.len() {
+                        // The interrupts of a processor that came.
+                        total.sums.push(0.);
+                        total.least.push(n);
+                        total.most.push(n);
+                    }
                     total.sums[i] += n;
                     total.least[i] = total.least[i].min(n);
                     total.most[i] = total.most[i].max(n);
@@ -267,11 +273,11 @@ impl<'a> Text<'a> {
                 _ => table.rows.iter_mut().find(same),
             };
             if let Some(row) = found {
-                for (i, column) in columns.split_whitespace().enumerate() {
+                let columns = columns.split_whitespace().zip(&total.sums);
+                for ((column, sum), value) in columns.zip(&mut row.values) {
                     if !rate(kind, column) {
                         // The sum of numbers with two decimals has two.
-                        let sum = (total.sums[i] * 1e6).round() / 1e6;
-                        row.values[i] = sum / f64::from(total.count);
+                        *value = (sum * 1e6).round() / 1e6 / f64::from(total.count);
                     }
                 }
             } else if lasting(kind) {
@@ -353,6 +359,7 @@ fn available(o: &Args, first: &Record) -> Vec<&'static Activity> {
         old: &nothing,
         now: first,
         dt: 1.,
+        whole: false,
     };
     let mut list = o.choice.list();
     list.retain(|activity| {
@@ -421,6 +428,7 @@ pub(super) fn report(
                 old: &old,
                 now: &first,
                 dt,
+                whole: false,
             };
             text.show(w, [&time, &time], &interval.table(activity), true)?;
         }
@@ -433,9 +441,10 @@ pub(super) fn report(
             write!(w, "\n\n")?;
             break;
         }
-        let now = read(source)?;
+        let mut now = read(source)?;
         save(&now)?;
         let old = last.as_ref().unwrap_or(&first);
+        now.follow(old);
         let dt = now.since(old)?;
         let times = [stamp(old.time, "%T")?, stamp(now.time, "%T")?];
         let interval = Interval {
@@ -443,6 +452,7 @@ pub(super) fn report(
             old,
             now: &now,
             dt,
+            whole: false,
         };
         let tables: Vec<_> = list
             .iter()
@@ -466,6 +476,7 @@ pub(super) fn report(
             old: &first,
             now: last,
             dt,
+            whole: true,
         };
         for activity in list {
             text.end(w, interval.table(activity), repeated)?;

@@ -175,7 +175,7 @@ fn places(p: &Proc) -> BTreeMap<u32, Place> {
     places
 }
 
-type Ticks = [u64; 10];
+pub(super) type Ticks = [u64; 10];
 /// The counters of /proc/interrupts or /proc/softirqs: the names, and each processor's.
 #[derive(Clone, Default)]
 struct Interrupts {
@@ -222,12 +222,12 @@ struct Reading {
 
 /// What a processor or a group of them did in an interval.
 #[derive(Default)]
-struct Work {
+pub(super) struct Work {
     parts: [f64; 10],
     total: f64,
 }
 impl Work {
-    fn between(old: &Ticks, now: &Ticks) -> Self {
+    pub fn between(old: &Ticks, now: &Ticks) -> Self {
         let mut old = *old;
         for i in [3, 4] {
             // The kernel can take back idle time. It then counts from zero.
@@ -243,14 +243,24 @@ impl Work {
         }
         Self { parts, total }
     }
-    fn add(&mut self, other: &Self) {
+    pub fn add(&mut self, other: &Self) {
         for (sum, n) in self.parts.iter_mut().zip(other.parts) {
             *sum += n;
         }
         self.total += other.total;
     }
+    /// The percentages of sar -u: a guest's time is in that of its host, and interrupts
+    /// are in the time of the system.
+    pub fn compact(&self) -> [f64; 6] {
+        let [user, nice, system, idle, wait, irq, soft, steal, ..] = self.parts;
+        if self.total == 0. {
+            return [0., 0., 0., 0., 0., 100.];
+        }
+        [user, nice, system + irq + soft, wait, steal, idle]
+            .map(|n| ratio(n.max(0.) * 100., self.total))
+    }
     /// The percentages, in the order of the columns.
-    fn shares(&self) -> [f64; 10] {
+    pub fn shares(&self) -> [f64; 10] {
         let [user, nice, system, idle, wait, irq, soft, steal, guest, gnice] = self.parts;
         if self.total == 0. {
             let mut quiet = [0.; 10];

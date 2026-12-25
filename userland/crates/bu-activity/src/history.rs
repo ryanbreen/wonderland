@@ -62,7 +62,26 @@ fn take<const N: usize>(r: &mut impl Read) -> Result<[u8; N]> {
     r.read_exact(&mut buf)?;
     Ok(buf)
 }
+/// The last counters of the processors that are off line. No file has it.
+pub(super) const GONE: &[u8] = b"gone";
 impl Record {
+    /// Keeps the counters of the processors that were in `old` and are not here, for when
+    /// they come back.
+    pub fn follow(&mut self, old: &Self) {
+        let id = |line: &&[u8]| words(line).next().map(<[u8]>::to_vec);
+        let here: BTreeSet<_> = lines(self.get(b"stat"))
+            .filter_map(|line| id(&line))
+            .collect();
+        let before = lines(old.get(b"stat")).filter(|line| line.starts_with(b"cpu"));
+        let gone = lines(old.get(GONE))
+            .chain(before)
+            .filter(|line| id(line).is_some_and(|id| !here.contains(&id)))
+            .collect::<Vec<_>>()
+            .join(&b'\n');
+        if !gone.is_empty() {
+            self.fields.insert(GONE.to_vec(), gone);
+        }
+    }
     pub fn new(time: u64) -> Self {
         Self {
             time,
