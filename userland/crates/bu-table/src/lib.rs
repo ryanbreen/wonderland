@@ -10,7 +10,10 @@ pub use tree::{Group, Tree};
 
 use bu_locale::{units, wcwidth};
 use fit::Need;
-use std::io::{self, Write};
+use std::{
+    collections::BTreeMap,
+    io::{self, Write},
+};
 use tree::Place;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,6 +25,8 @@ pub enum Kind {
     Flag,
     /// JSON shows a list of the cell's lines.
     Lines,
+    /// The same for a cell whose lines are numbers, without quotes.
+    Numbers,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,6 +92,8 @@ pub struct Table {
     pub shell: bool,
     /// The rows to show in color.
     pub marked: Vec<usize>,
+    /// What the cell in a row and a column links to, which only a table shows.
+    pub links: BTreeMap<(usize, usize), String>,
 }
 
 /// The columns a comma-separated list names. An error holds the message, or
@@ -113,9 +120,17 @@ pub fn list<T>(text: &[u8], find: impl Fn(&[u8]) -> Option<T>) -> Result<Vec<T>,
     Ok(found)
 }
 
+/// Whether each byte is a character that takes one cell, as in most tables.
+fn plain(text: &[u8]) -> bool {
+    text.iter().all(|b| matches!(b, b' '..=b'~'))
+}
+
 /// Replace what could move the cursor with `\xHH`. The raw forms name their
 /// separators in `special`, and keep only ASCII.
 pub fn escape(text: &[u8], special: &[u8]) -> Vec<u8> {
+    if plain(text) && !text.iter().any(|b| special.contains(b)) {
+        return text.to_vec();
+    }
     let mut out = Vec::with_capacity(text.len());
     for (c, bytes) in units(text) {
         let malformed = c == char::REPLACEMENT_CHARACTER && bytes.len() == 1;
@@ -136,6 +151,11 @@ fn json_string(text: &[u8]) -> String {
         match c {
             '"' => out += "\\\"",
             '\\' => out += "\\\\",
+            '\u{8}' => out += "\\b",
+            '\t' => out += "\\t",
+            '\n' => out += "\\n",
+            '\u{c}' => out += "\\f",
+            '\r' => out += "\\r",
             c if (c as u32) < 0x20 => out += &format!("\\u{:04x}", c as u32),
             c => out.push(c),
         }
@@ -145,6 +165,9 @@ fn json_string(text: &[u8]) -> String {
 
 /// The cells of the terminal that a text takes.
 pub fn width(text: &[u8]) -> usize {
+    if plain(text) {
+        return text.len();
+    }
     units(text).map(|(c, _)| wcwidth(c).max(0) as usize).sum()
 }
 
@@ -166,7 +189,11 @@ impl Table {
     }
 
     fn title(&self, column: &Column) -> String {
-        if self.shell { column.name.replace('%', "_PCT").replace([':', '-', '.'], "_") } else { column.name.into() }
+        if self.shell {
+            column.name.replace('%', "_PCT").replace([':', '-', '.'], "_")
+        } else {
+            column.name.into()
+        }
     }
 
     pub fn print(&self, out: &mut dyn Write, format: Format, headings: bool) -> io::Result<()> {
@@ -235,10 +262,10 @@ impl Table {
         if headings {
             let title = |(j, column)| [self.branch(j, &" ".repeat(indent)), self.title(column).as_bytes()].concat();
             let titles: Vec<_> = self.columns.iter().enumerate().map(|column| vec![title(column)]).collect();
-            self.row(out, &widths, &titles, "", false)?;
+            self.row(out, &widths, &titles, "", None)?;
         }
         for (place, cells) in order.iter().zip(&rows) {
-            self.row(out, &widths, cells, &place.below, self.marked.contains(&place.row))?;
+            self.row(out, &widths, cells, &place.below, Some(place.row))?;
         }
         Ok(())
     }
@@ -251,9 +278,9 @@ impl Table {
         widths: &[usize],
         cells: &[Vec<Vec<u8>>],
         below: &str,
-        marked: bool,
+        row: Option<usize>,
     ) -> io::Result<()> {
-        let print = |out: &mut dyn Write, text: &[u8]| match marked {
+        let print = |out: &mut dyn Write, text: &[u8]| match row.is_some_and(|row| self.marked.contains(&row)) {
             true => line(out, &[b"\x1b[31m", text, b"\x1b[0m"].concat()),
             false => line(out, text),
         };
@@ -286,7 +313,13 @@ impl Table {
                 if right && !(last && cell.is_empty()) {
                     text.extend(&pad);
                 }
-                text.extend(cell);
+                match row.and_then(|row| self.links.get(&(row, j))).filter(|_| !cell.is_empty()) {
+                    Some(link) => {
+                        text.extend(format!("\x1b]8;;{link}\x1b\\").bytes().chain(cell.iter().copied()));
+                        text.extend(b"\x1b]8;;\x1b\\");
+                    }
+                    None => text.extend(cell),
+                }
                 if last {
                     break;
                 }
@@ -343,9 +376,13 @@ impl Table {
             for (j, (column, cell)) in self.columns.iter().zip(&self.rows[i]).enumerate() {
                 let value = match column.kind {
                     Kind::Flag => (cell == b"1" || cell == b"yes").to_string(),
-                    Kind::Lines if cell.is_empty() => "[]".into(),
-                    Kind::Lines => {
-                        let lines: Vec<_> = cell.split(|&b| b == b'\n').map(json_string).collect();
+                    Kind::Lines | Kind::Numbers if cell.is_empty() => "[]".into(),
+                    Kind::Lines | Kind::Numbers => {
+                        let shown = |line| match column.kind {
+                            Kind::Numbers => String::from_utf8_lossy(line).into_owned(),
+                            _ => json_string(line),
+                        };
+                        let lines: Vec<_> = cell.split(|&b| b == b'\n').map(shown).collect();
                         format!("[\n{0:1$}{2}\n{0:inner$}]", "", inner + 4, lines.join(", "))
                     }
                     _ if cell.is_empty() => "null".into(),
@@ -371,7 +408,8 @@ impl Table {
 
 /// A cell of several lines as one, which the raw forms and JSON need.
 fn one_line(kind: Kind, cell: &[u8]) -> Vec<u8> {
-    cell.iter().map(|&b| if b == b'\n' && kind != Kind::Lines { b',' } else { b }).collect()
+    let list = matches!(kind, Kind::Lines | Kind::Numbers);
+    cell.iter().map(|&b| if b == b'\n' && !list { b',' } else { b }).collect()
 }
 
 /// The part of a text that fits in `room` cells of the terminal.
@@ -438,6 +476,19 @@ mod tests {
         assert_eq!(print(&sample, Format::Table, false), "   1 /a  0 x\n     /bc   \n   2 /d  1 y\n");
         assert_eq!(print(&sample, Format::Raw, false), "1 /a,/bc 0 x\n2 /d 1 y\n");
         assert!(print(&sample, Format::Json, false).contains("\"path\": \"/a,/bc\""));
+    }
+
+    #[test]
+    fn a_list_of_numbers_has_no_quotes_and_a_link_no_width() {
+        let columns = vec![Column { kind: Kind::Numbers, ..Column::text("FDS") }, Column::text("NAME")];
+        let row = |cells: [&str; 2]| cells.map(|cell| cell.as_bytes().to_vec()).to_vec();
+        let links = [((0, 1), "file:///a".to_owned())].into();
+        let rows = vec![row(["3\n4", "a"]), row(["", "bc"])];
+        let sample = Table { columns, rows, links, ..Table::default() };
+        assert!(print(&sample, Format::Json, false).contains("[\n       3, 4\n   ]"));
+        let linked = "3   \x1b]8;;file:///a\x1b\\a\x1b]8;;\x1b\\\n4   \n    bc\n";
+        assert_eq!(print(&sample, Format::Table, true), format!("FDS NAME\n{linked}"));
+        assert_eq!(print(&sample, Format::Raw, false), "3\\x0a4 a\n bc\n");
     }
 
     #[test]

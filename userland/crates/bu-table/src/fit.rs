@@ -27,7 +27,13 @@ impl Need {
     }
     /// The width a column has where there is room.
     pub fn width(&self, column: &Column) -> usize {
-        if self.widest < self.heading { self.heading } else { self.widest.max(column.least) }
+        // A column without any cell takes none of its least width.
+        let least = if self.widest == 0 { 0 } else { column.least };
+        if self.widest < self.heading {
+            self.heading
+        } else {
+            self.widest.max(least)
+        }
     }
     /// The width that holds all but the unusually long cells.
     fn usual(&self) -> usize {
@@ -63,8 +69,9 @@ pub(crate) fn fit(columns: &[Column], needs: &[Need], widths: &mut [usize], room
     loop {
         let before = total(widths);
         for &i in order.iter().filter(|&&i| gives(i)) {
-            if total(widths) > room {
-                let step = if i == uneven { 3 } else { 1 };
+            let over = total(widths).saturating_sub(room);
+            if over > 0 {
+                let step = if i == uneven { over.min(3) } else { 1 };
                 widths[i] -= step.min(widths[i].saturating_sub(needs[i].heading));
             }
         }
