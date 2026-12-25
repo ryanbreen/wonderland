@@ -301,7 +301,7 @@ pub fn person((to, place): &(Recipient, Result<Place, Reply>)) -> Option<&Vec<u8
     matches!(place, Ok(Place::Mailbox(_) | Place::Away)).then_some(&to.address)
 }
 
-fn add(found: &mut Found, recipient: Recipient, place: Result<Place, Reply>) {
+pub fn add(found: &mut Found, recipient: Recipient, place: Result<Place, Reply>) {
     let one = (recipient, place);
     if !found.contains(&one) {
         found.push(one);

@@ -341,6 +341,32 @@ fn whoever_joins_an_alias_later_has_not_had_the_message() {
     std::fs::remove_dir_all(&post.folder).unwrap();
 }
 
+/// The alias that the mail server took and the one that waits have the same list, which is
+/// longer than their names.
+#[test]
+fn whoever_joins_a_list_of_two_aliases_has_not_had_the_message() {
+    let mut post = Post::new("shared", "staff: :include:LIST\n4team: :include:LIST\n");
+    post.host = "127.0.0.1";
+    let list = post.folder.join("list");
+    let members = |count| -> String {
+        let all = (1..=count).map(|i| format!("member{i}@example.invalid\n"));
+        all.collect()
+    };
+    std::fs::write(&list, members(200)).unwrap();
+    let got = post.send(&["-i", "-f<>", "staff", "4team"], b"Subject: s\n\nbody\n");
+    assert_eq!(count(&got, b"RCPT TO:"), 2);
+    std::fs::write(&list, members(201)).unwrap();
+    // Nobody listens at this port.
+    assert!(post.command(9, &["-q"]).status().unwrap().success());
+    let out = post.command(9, &["-bp"]).output().unwrap();
+    let shown = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        shown.contains("\t <member201@example.invalid>\n"),
+        "{shown}"
+    );
+    assert_eq!(shown.matches("\t <").count(), 1, "{shown}");
+}
+
 /// The limit of the file size is an error that the caller hears of. Its signal would end
 /// the program before a word.
 #[test]

@@ -262,8 +262,8 @@ impl Service {
     }
 
     /// Whom the recipients lead to, if no mail server of this host takes them. Nobody who
-    /// has the message is among them.
-    fn expand(&self, envelope: &Envelope) -> Found {
+    /// has the message is among them. The number is the size that the envelope can grow to.
+    fn expand(&self, envelope: &Envelope) -> (Found, usize) {
         let mut theirs = Vec::new();
         for address in &envelope.had.server {
             let recipient = Recipient::new(address.clone(), false);
@@ -276,14 +276,25 @@ impl Service {
             _ => None,
         });
         let mut found = Vec::new();
+        let mut led = BTreeSet::new();
         for recipient in &envelope.recipients {
             let recipient = Recipient {
                 direct: recipient.direct || !self.aliases,
                 ..recipient.clone()
             };
+            let mut places = Vec::new();
+            self.site.resolve(&recipient, &mut places);
+            if !recipient.direct {
+                led.extend(places.iter().filter_map(address::person).cloned());
+            }
             match &unknown {
                 Some(reply) if !recipient.direct => found.push((recipient, Err(reply.clone()))),
-                _ => self.site.resolve(&recipient, &mut found),
+                _ if found.is_empty() => found = places,
+                _ => {
+                    for (to, place) in places {
+                        address::add(&mut found, to, place);
+                    }
+                }
             }
         }
         let theirs = theirs.iter().filter_map(address::person);
@@ -292,19 +303,24 @@ impl Service {
         found.retain(|(to, place)| {
             !matches!(place, Ok(Place::Mailbox(_) | Place::Away)) || !had.contains(&to.address)
         });
-        if envelope.room(&found) as u64 > queue::LIMIT {
+        led.retain(|address| !had.contains(address));
+        let led = led.iter().map(|address| address.len() + 2).sum();
+        let room = envelope.room(&found, led);
+        if room as u64 > queue::LIMIT {
             // The queue could not note who of them has the message.
             let reply = Reply::ours(554, "5.5.3 Too many recipients");
             let all = envelope.recipients.iter();
-            return all.map(|r| (r.clone(), Err(reply.clone()))).collect();
+            let found = all.map(|r| (r.clone(), Err(reply.clone()))).collect();
+            let room = envelope.room(&found, 0);
+            return (found, room);
         }
-        found
+        (found, room)
     }
 
     /// What to note about the recipients that a mail server of this host took. It goes
     /// through the aliases as they are at that moment, and they can change before the
     /// others get the message.
-    fn taken(&self, envelope: &Envelope, found: &Found, sent: &[(Recipient, Option<Fate>)]) -> Had {
+    fn taken(&self, envelope: &Envelope, sent: &[(Recipient, Option<Fate>)]) -> Had {
         let mut had = Had::default();
         for (recipient, _) in sent {
             let mut led = Vec::new();
@@ -321,16 +337,9 @@ impl Service {
         }
         had.led.sort();
         had.led.dedup();
-        // The queue made room for the longer one of these two.
-        let size = |all: &mut dyn Iterator<Item = &Vec<u8>>| all.map(|a| a.len() + 2).sum();
-        let old: usize = size(&mut envelope.recipients.iter().map(|r| &r.address));
-        let new: usize = size(&mut found.iter().map(|(r, _)| &r.address));
-        let gone: usize = size(&mut sent.iter().map(|(r, _)| &r.address));
-        let noted: usize = size(&mut had.led.iter().chain(&had.server));
-        if old - gone + noted > old.max(new) {
-            had.led.clear();
-            had.server = sent.iter().map(|(r, _)| r.address.clone()).collect();
-        }
+        // One note about each of them is enough.
+        let known: BTreeSet<_> = envelope.had.ours.iter().chain(&envelope.had.led).collect();
+        had.led.retain(|address| !known.contains(address));
         had
     }
 
@@ -347,7 +356,7 @@ impl Service {
                 Ok(relay) => {
                     self.relay(relay, envelope, to, message, &mut outcome);
                     if !outcome.refused.is_empty() {
-                        outcome.had = self.taken(envelope, &found, &outcome.sent);
+                        outcome.had = self.taken(envelope, &outcome.sent);
                     }
                     return outcome;
                 }
@@ -497,7 +506,7 @@ impl Service {
             reason: String::new(),
         };
         loop {
-            let settled = self.attempt(&own, self.expand(&own), &mut text);
+            let settled = self.attempt(&own, self.expand(&own).0, &mut text);
             // An alias can lead to several people, and one of them is enough.
             let mut told = !settled.sent.is_empty();
             if !settled.later.is_empty() {
@@ -722,7 +731,7 @@ impl Service {
                 ..Settled::default()
             }
         } else {
-            self.attempt(&envelope, self.expand(&envelope), &mut message)
+            self.attempt(&envelope, self.expand(&envelope).0, &mut message)
         };
         if !settled.later.is_empty() {
             let mut waiting = envelope.clone();
@@ -801,8 +810,8 @@ impl Service {
 
     fn again(&self, envelope: Envelope, mut message: Saved) -> io::Result<()> {
         // The queue has to know who got the message, or they would get it again.
-        let found = self.expand(&envelope);
-        let room = self.queue.reserve(&envelope, &found)?;
+        let (found, room) = self.expand(&envelope);
+        let room = self.queue.reserve(&envelope, room)?;
         let settled = self.attempt(&envelope, found, &mut message);
         let left = [&settled.later[..], &settled.never].concat();
         if left.is_empty() {
