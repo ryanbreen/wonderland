@@ -1,1 +1,5 @@
 f() { local -n arr=$1; arr+=("$2"); arr[0]=z; echo "${#arr[@]}"; }; a=(1); f a "b c"; declare -p a; declare -n r=x; r=5; echo $x ${!r}; unset -n r; declare -p x; declare -A m=([k]=v); g() { local -n q=$1; for k in "${!q[@]}"; do echo "$k=${q[$k]}"; done; }; g m; for r2 in 1; do declare -n r2=a; done; declare -n e='a[1]'; echo "$e"; e=new; echo "${a[1]}"
+# In the function of a reference, local is for the target, and the caller keeps its own.
+f() { local -n r=$1; local -a r; r+=(1); declare -p $1; }; w=keep; f w; declare -p w
+f() { local -n r=$1; declare 'r[1]=q'; local -i r+=2; declare -p $1; }; f w; declare -p w; g() { local w=mid; f w; declare -p w; }; g; readonly w; f w; echo $?
+f() { local -n r='a[1]'; local r=own; echo "$r ${a[1]}"; }; f; f() { local -n v=v; local v=new; }; v=keep; f 2> /dev/null; echo $v

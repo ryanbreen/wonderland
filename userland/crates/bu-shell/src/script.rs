@@ -9,6 +9,10 @@ use std::{
     os::{fd::AsRawFd, unix::ffi::OsStrExt},
 };
 
+/// Where the numbers for scripts start. Below them are those that the shell
+/// chooses for `{name}<file`.
+const OWN: i32 = 255;
+
 pub struct Script {
     /// Out of the way of the numbers that scripts use. The shell moves it if
     /// the script wants this one.
@@ -21,7 +25,8 @@ pub struct Script {
 impl Script {
     pub fn open(path: &[u8]) -> io::Result<Self> {
         let file = File::open(OsStr::from_bytes(path))?;
-        let fd = redirect::copy(file.as_raw_fd())?;
+        let fd = file.as_raw_fd();
+        let fd = sys::duplicate(fd, OWN).or_else(|_| redirect::copy(fd))?;
         Ok(Self {
             fd,
             text: Vec::new(),

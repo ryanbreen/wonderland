@@ -112,3 +112,12 @@ bye 1 [x y]
 = set -e; eval false > out
 bye 1 [x y]
 1
+= the statuses of the pipeline before exit
+7 1 0
+7 1 0
+7 1 0
+1 1 0 1
+bash: line 1: no: unbound variable
+127 1
+bash: line 1: exit: x: numeric argument required
+2 1 0

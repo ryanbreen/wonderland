@@ -14,6 +14,8 @@ pub struct Incremental {
     pub back: bool,
     pub text: Vec<u8>,
     failed: bool,
+    /// Whether the last look with a text found nothing.
+    lost: bool,
     /// Whether it looked at all commands from here on, so that the next look
     /// leaves out this one.
     spent: bool,
@@ -354,6 +356,7 @@ impl Editor {
             back,
             text: Vec::new(),
             failed: false,
+            lost: false,
             spent: false,
             keys: Vec::new(),
             quoted: false,
@@ -387,7 +390,7 @@ impl Editor {
         };
         if search.spent {
             let Some(other) = on(place) else {
-                search.failed = true;
+                (search.failed, search.lost) = (true, true);
                 self.region = Region::default();
                 return Alert;
             };
@@ -431,13 +434,13 @@ impl Editor {
             }
         };
         let Some((place, at)) = found else {
-            search.failed = true;
+            (search.failed, search.lost) = (true, true);
             // A match at the start of the line is found again.
             search.spent = !search.back || self.point > 0;
             self.region = Region::default();
             return Alert;
         };
-        (search.failed, search.spent) = (false, false);
+        (search.failed, search.spent, search.lost) = (false, false, false);
         self.switch(place, history);
         self.point = at;
         self.region = Region(at..at + wanted.len());
@@ -598,6 +601,10 @@ impl Editor {
         let _ = (host, &history);
         if !search.text.is_empty() {
             self.searched = search.text;
+        }
+        if search.lost {
+            // The cursor stands where the search ran out.
+            self.point = if search.back { 0 } else { self.line.len() };
         }
         self.mark = search.point.min(self.line.len());
         self.region = Region::default();

@@ -346,6 +346,10 @@ impl Shell {
                     now = outside(next);
                 }
                 Some((name, Some(subscript))) => {
+                    // `local` can have made a variable of the whole name.
+                    if self.variables.contains_key(next) {
+                        return (next.clone(), None);
+                    }
                     return (name.to_vec(), Some(subscript.to_vec()));
                 }
                 Some((name, None)) => now = name.to_vec(),

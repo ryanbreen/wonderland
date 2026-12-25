@@ -290,6 +290,9 @@ pub struct Jobs {
     /// The numbers and the statuses of jobs that ended and are not in the
     /// list any more, which `wait` of bash still knows.
     past: VecDeque<(i32, i32)>,
+    /// Jobs that ended and that a script has heard of. In bash the next `wait`
+    /// still finds one by its number or name, until a process starts.
+    told: Vec<Job>,
     /// The numbers, from the first used to the last.
     recent: Vec<usize>,
     /// Processes that `disown` took away, whose ends the system still tells.
@@ -314,10 +317,13 @@ enum Missing {
 }
 
 impl Jobs {
-    /// In bash the warning about jobs counts until another built-in runs.
+    /// In bash the warning about jobs counts until another built-in runs, and
+    /// who has just seen the list needs none.
     pub fn asks_again(&mut self, builtin: &[u8]) {
-        if ![&b"exit"[..], b"jobs", b"logout"].contains(&builtin) {
-            self.warned = 0;
+        match builtin {
+            b"exit" | b"logout" => {}
+            b"jobs" => self.warned = 2,
+            _ => self.warned = 0,
         }
     }
 
@@ -372,12 +378,33 @@ impl Jobs {
     }
 
     fn remove(&mut self, index: usize) -> Job {
-        let job = self.list.remove(index);
-        self.recent.retain(|&n| n != job.number);
+        let job = self.take(index);
         if job.ended() && !job.hidden {
             self.keep(job.last(), job.last_state());
         }
         job
+    }
+
+    fn take(&mut self, index: usize) -> Job {
+        let job = self.list.remove(index);
+        self.recent.retain(|&n| n != job.number);
+        job
+    }
+
+    /// Put the jobs that a script has heard of back into the list, and return
+    /// their numbers.
+    fn recall(&mut self) -> Vec<usize> {
+        let told = std::mem::take(&mut self.told).into_iter();
+        let back = told.map(|job| {
+            let number = job.number;
+            let place = self.list.partition_point(|other| other.number < number);
+            self.list.insert(place, job);
+            let place = self.recent.iter().position(|&other| other > number);
+            self.recent
+                .insert(place.unwrap_or(self.recent.len()), number);
+            number
+        });
+        back.collect()
     }
 
     /// Keep how a process ended for `wait`.
@@ -422,6 +449,16 @@ impl Jobs {
             self.gone.clear();
             self.list.clear();
             self.recent.clear();
+        }
+    }
+
+    /// Enter a subshell. The one of parentheses in bash knows no jobs.
+    pub fn nest(&mut self, forgets: bool) {
+        self.inherited = true;
+        self.told.clear();
+        if forgets {
+            self.disown();
+            self.inherited = true;
         }
     }
 
@@ -623,6 +660,7 @@ impl Shell {
     pub fn spawn(&mut self, job: Option<(&mut Job, bool)>) -> Flow<Fork> {
         // A subshell can list the jobs, but it cannot wait for them.
         self.poll_jobs();
+        self.jobs.told.clear();
         let mut muted = false;
         let mut place = None;
         if let Some((job, foreground)) = job {
@@ -1456,6 +1494,15 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if letters.last() != Some(&b'p') {
         // The user knows now, so an ended job can go.
         let told: Vec<_> = chosen.iter().map(|&i| shell.jobs.list[i].number).collect();
+        let script = shell.bash && !shell.interactive && !shell.jobs.inherited;
+        shell.jobs.told.clear();
+        for &number in told.iter().filter(|_| script) {
+            let index = shell.jobs.index(number);
+            if let Some(index) = index.filter(|&i| shell.jobs.list[i].ended()) {
+                let job = shell.jobs.remove(index);
+                shell.jobs.told.push(job);
+            }
+        }
         shell.drop_ended(|job| told.contains(&job.number));
         for job in &mut shell.jobs.list {
             job.changed &= !told.contains(&job.number);
@@ -1948,7 +1995,25 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
         *last = None;
         let mut named = None;
         let (index, pid) = if word.starts_with(b"%") {
-            (shell.find_job("wait", word), None)
+            let recalled = shell.jobs.recall();
+            let found = shell.find_job("wait", word);
+            let found = found.map(|index| shell.jobs.list[index].number);
+            for &number in &recalled {
+                if let Some(index) = shell.jobs.index(number) {
+                    let job = shell.jobs.take(index);
+                    shell.jobs.told.push(job);
+                }
+            }
+            if let Some(number) = found.filter(|number| recalled.contains(number)) {
+                // Nothing knows them after this.
+                let told = std::mem::take(&mut shell.jobs.told);
+                if let Some(job) = told.iter().find(|job| job.number == number) {
+                    status = job.state().status();
+                    *last = Some(job.last());
+                }
+                continue;
+            }
+            (found.and_then(|number| shell.jobs.index(number)), None)
         } else {
             let pid = number(word).and_then(|n| i32::try_from(n).ok());
             let digit = word.first().is_some_and(u8::is_ascii_digit) || !shell.bash;
@@ -2011,7 +2076,11 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
         shell.tell_changes();
         if let Some(index) = shell.jobs.index(number).filter(|_| pid.is_none()) {
             if shell.jobs.list[index].ended() {
-                shell.jobs.remove(index);
+                let job = shell.jobs.remove(index);
+                shell.jobs.told.clear();
+                if shell.bash && !shell.interactive && !job.hidden {
+                    shell.jobs.told.push(job);
+                }
             }
         }
     }

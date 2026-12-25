@@ -620,7 +620,7 @@ pub fn history(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if has(b's') {
         if !rest.is_empty() {
             shell.forget_line();
-            shell.push_history(&rest.join(&b' '));
+            shell.remember(&rest.join(&b' '));
         }
         return Ok(0);
     }
