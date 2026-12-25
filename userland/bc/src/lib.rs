@@ -11,6 +11,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     ffi::{OsStr, OsString},
+    hash::{BuildHasherDefault, Hasher},
     io::{self, BufRead, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
@@ -38,11 +39,30 @@ fn arithmetic(e: bu_num::Error) -> String {
         _ => "Number out of range".into(),
     }
 }
-type Array = Rc<RefCell<HashMap<i64, N>>>;
+/// The hash of a name or of an index. Both come from the program that bc runs, which only
+/// hurts itself with a bad choice, so a quick one will do.
+#[derive(Default)]
+struct Quick(u64);
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u64(b.into()))
+    }
+    fn write_i64(&mut self, n: i64) {
+        self.write_u64(n as u64)
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 32
+    }
+}
+type Map<K, V> = HashMap<K, V, BuildHasherDefault<Quick>>;
+type Array = Rc<RefCell<Map<i64, N>>>;
 #[derive(Default)]
 struct Scope {
-    vars: HashMap<String, N>,
-    arrays: HashMap<String, Array>,
+    vars: Map<String, N>,
+    arrays: Map<String, Array>,
 }
 enum Location<'a> {
     Scalar(usize, &'a str),
@@ -227,6 +247,11 @@ impl Machine {
                 Ok(n)
             }
             Expr::Group(inner) => self.eval(inner),
+            Expr::Var(name) if !matches!(name.as_str(), "ibase" | "obase" | "scale") => {
+                self.address += 2;
+                let value = self.scopes.iter().rev().find_map(|s| s.vars.get(name));
+                Ok(value.cloned().unwrap_or_default())
+            }
             Expr::Var(_) | Expr::Index(..) => {
                 let l = self.locate(e)?;
                 self.address += 2;

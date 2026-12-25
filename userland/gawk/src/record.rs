@@ -283,11 +283,11 @@ impl Record {
             self.find(i, how)?;
         }
         if self.changed {
-            return Ok(self.values.get(i - 1).cloned().unwrap_or_default());
+            return Ok(self.values.get(i - 1).cloned().unwrap_or(Value::Absent));
         }
         Ok(match self.spans.get(i - 1) {
             Some(span) => Value::slice(&self.text, span.clone(), true),
-            None => Value::Blank,
+            None => Value::Absent,
         })
     }
     /// The fields as values that can be replaced. OFS is what will separate
@@ -309,7 +309,7 @@ impl Record {
     pub(super) fn extend(&mut self, count: usize, how: &Splitter) -> Res<()> {
         self.find_all(how)?;
         self.convert();
-        self.values.resize(count, Value::Blank);
+        self.values.resize(count, Value::Absent);
         Ok(())
     }
     pub(super) fn is_stale(&self) -> bool {

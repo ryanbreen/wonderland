@@ -417,7 +417,7 @@ impl Editor {
                 self.in_global = before;
                 result
             }
-            Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut input, out),
+            Later::Global(ids, text) => self.over_lines(ids, (b'g', None), &text, &mut input, out),
         }
     }
     /// Run the command that came with a file's name.
@@ -657,7 +657,7 @@ impl Editor {
         mut s: &[u8],
         input: &mut Input<'_>,
         out: &mut dyn Write,
-    ) -> Result<()> {
+    ) -> Result<Option<u8>> {
         if self.in_global {
             return Err("Cannot nest global commands");
         }
@@ -669,12 +669,23 @@ impl Editor {
         let (pattern, _) = self.pattern_field(&mut s, delim)?;
         let re = self.matcher(&pattern)?;
         let positive = matches!(kind, b'g' | b'G');
+        let mut print = None;
+        if kind.is_ascii_uppercase() {
+            print = ed_suffix(None, s)?;
+            s = &[];
+        }
         let mut ids = Vec::new();
         for row in lo..=hi {
             self.checkpoint()?;
             if re.matches(&self.buffer, row)? == positive {
                 ids.push(self.buffer.lines[row - 1].id)
             }
+        }
+        if !self.options.ex {
+            // Measured: u goes back no further than to here, also when no line is left.
+            self.buffer.forget_changes();
+            self.toggle = false;
+            self.started = Some(self.buffer.dot);
         }
         if s.is_empty() {
             s = b"p"
@@ -687,7 +698,12 @@ impl Editor {
             };
         }
         self.jumped |= !ids.is_empty();
-        self.over_lines(ids, kind, s, input, out)
+        let result = self.over_lines(ids, (kind, print), s, input, out);
+        if !self.options.ex {
+            self.cut = false;
+            self.buffer.end_global(self.side.take(), self.started);
+        }
+        result.map(|()| print)
     }
     /// Put lines in the place of others as a whole. A mark stays on its row, but for :g the
     /// old lines are gone.
@@ -698,11 +714,11 @@ impl Editor {
         }
         self.buffer.replace_each(lo - 1, hi + 1 - lo, lines);
     }
-    /// Run the commands of :g on some lines.
+    /// Run the commands of :g on some lines. The kind can come with how G shows them.
     fn over_lines(
         &mut self,
         ids: Vec<u64>,
-        kind: u8,
+        (kind, how): (u8, Option<u8>),
         s: &[u8],
         input: &mut Input<'_>,
         out: &mut dyn Write,
@@ -724,7 +740,7 @@ impl Editor {
                 self.buffer.dot = row;
                 let mut list = s;
                 if kind.is_ascii_uppercase() {
-                    self.print(row, row, b'p', out)?;
+                    self.print(row, row, how.unwrap_or(b'p'), out)?;
                     out.flush().map_err(|_| WRITE)?;
                     let line = command_line(input.text())?.ok_or("Unexpected end of file")?;
                     if line.is_empty() {
@@ -744,7 +760,7 @@ impl Editor {
                         .push_back(Later::Global(ids.collect(), s.to_vec()));
                     break;
                 }
-                if self.quit {
+                if self.quit || self.cut {
                     break;
                 }
             }
@@ -927,7 +943,7 @@ impl Editor {
         if !ex && range.is_some() && b"!EHPQefhqu".contains(&cmd) {
             return Err("Unexpected address");
         }
-        if self.in_global && matches!(cmd, b'u' | b'R' | b'e' | b'E' | b'@') {
+        if ex && self.in_global && matches!(cmd, b'u' | b'R' | b'e' | b'@') {
             return Err("Invalid global command");
         }
         let force =
@@ -994,6 +1010,7 @@ impl Editor {
         let mut print = None;
         match cmd {
             b'p' | b'l' | b'n' if !ex => {
+                self.buffer.check(lo, hi)?;
                 let how = ed_suffix(Some(cmd), s)?.unwrap_or(cmd);
                 return self.print(lo, hi, how, out);
             }
@@ -1021,6 +1038,10 @@ impl Editor {
                         return Err(self.blame(s, "Trailing characters"));
                     }
                 } else {
+                    if cmd == b'c' {
+                        // Measured: ed looks at the lines first here.
+                        self.buffer.check(lo, hi)?;
+                    }
                     print = self.print_suffix(s)?;
                 }
                 let (at, remove) = match cmd {
@@ -1167,11 +1188,11 @@ impl Editor {
             b'm' | b't' => {
                 self.buffer.check(lo, hi)?;
                 let mut dest = self.address(&mut s)?.unwrap_or(dot);
+                if cmd == b'm' && (lo..hi).contains(&dest) {
+                    return Err("Invalid destination");
+                }
                 print = self.print_suffix(s)?;
                 if cmd == b'm' {
-                    if (lo..hi).contains(&dest) {
-                        return Err("Invalid destination");
-                    }
                     let block = self.buffer.lines[lo - 1..hi].to_vec();
                     self.buffer.splice(lo - 1, hi - lo + 1, vec![]);
                     if dest >= hi {
@@ -1194,7 +1215,12 @@ impl Editor {
                 // The screen has the whole history.
                 let ex = ex && !self.ask;
                 // Measured: in ex redo goes on in the direction of the last undo.
-                if ex && cmd == b'R' && self.toggle {
+                if self.in_global {
+                    // Only ed. Measured: what is undone is all that g did, and the lines that
+                    // it has not reached get no turn.
+                    self.side = Some(self.buffer.flip(self.side.take(), self.started)?);
+                    self.cut = true;
+                } else if ex && cmd == b'R' && self.toggle {
                     self.undone(crate::Buffer::undo)?;
                 } else if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle {
                     self.undone(crate::Buffer::redo)?;
@@ -1219,7 +1245,7 @@ impl Editor {
             b'V' if ex => return Err("visual requires a terminal"),
             b'O' if ex => return Err("open requires a terminal"),
             b'g' | b'v' | b'G' | b'V' => {
-                self.global(range.unwrap_or((1, len)), cmd, s, input, out)?
+                print = self.global(range.unwrap_or((1, len)), cmd, s, input, out)?
             }
             b'f' | b'r' | b'e' | b'E' | b'w' | b'W' | b'X' => {
                 if !ex && !s.is_empty() && !s[0].is_ascii_whitespace() {

@@ -286,7 +286,9 @@ impl AsFd for Ear {
 impl Drop for Ear {
     fn drop(&mut self) {
         if let Some((reach, [path, dir])) = &self.files {
-            let _ = reach.act(|| fs::remove_file(path).and_then(|()| fs::remove_dir(dir)));
+            // A program of the session may have removed the socket before.
+            let _ = reach.act(|| fs::remove_file(path));
+            let _ = reach.act(|| fs::remove_dir(dir));
         }
     }
 }

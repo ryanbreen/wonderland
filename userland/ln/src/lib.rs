@@ -112,8 +112,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut files = files;
     let mut dest = None;
     if let Some(dir) = target {
-        if !dir.is_dir() {
-            return diag.error(format!("target {} is not a directory", q(dir)), 1);
+        match fs::metadata(dir) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return diag.error(format!("target {} is not a directory", q(dir)), 1),
+            Err(e) => {
+                let reason = bu_diag::file_error(&e);
+                return diag.error(format!("failed to access {}: {reason}", q(dir)), 1);
+            }
         }
     } else if files.len() == 1 && !literal {
         target = Some(Path::new("."))
@@ -130,8 +135,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let last = Path::new(files.pop().unwrap());
         if !(literal || nofollow && last.is_symlink()) && last.is_dir() {
             target = Some(last)
+        } else if files.len() > 1 && literal {
+            return diag.usage(format!("extra operand {}", q(files.get(2).map_or(last, Path::new))), 1);
         } else if files.len() > 1 {
-            return diag.usage(format!("target {} is not a directory", q(last)), 1);
+            let reason = match fs::metadata(last) {
+                Ok(_) => "Not a directory".into(),
+                Err(e) => bu_diag::file_error(&e),
+            };
+            return diag.error(format!("target {}: {reason}", q(last)), 1);
         } else {
             dest = Some(last)
         }

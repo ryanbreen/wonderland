@@ -14,7 +14,8 @@
 //! - A PTY session is in utmp, wtmp, and lastlog while it runs, and a connection that ends without
 //!   a key the account authorizes is in btmp.
 //! - A connection has LoginGraceTime to log in, and MaxStartups limits how many can be waiting to
-//!   (`door.rs`).
+//!   (`door.rs`), and PerSourcePenalties how soon one can come again after a bad one
+//!   (`penalty.rs`).
 //! - On Breenix, `--allow-peer ADDR [--lease-done PATH]` serves one peer in the foreground and
 //!   stops after 45 seconds, or once PATH exists.
 use crate::{
@@ -26,25 +27,28 @@ use crate::{
     line::Line,
     log,
     login::{Ends, Failed, Gate, Login},
-    note, report,
+    note,
+    penalty::{Cause, Penalties},
+    report,
     session::{origin, Visit},
     Exit,
 };
 use bu_ssh::{
+    certificate,
     serve::{self, Server, Terms, EXCHANGES, MACS},
     Error, Key,
 };
 use bu_sys::{
-    shell::{fork, wait, Fork},
+    shell::{fork, Fork},
     signal::{self, Sigaction},
 };
 use bu_utmp::session::Store;
 use std::{
     io::{ErrorKind, PipeWriter, Write},
     net::{SocketAddr, TcpStream},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::process::ExitStatusExt},
     path::{Path, PathBuf},
-    process::exit,
+    process::{exit, ExitStatus},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -62,13 +66,17 @@ fn record_refusal(peer: SocketAddr, user: &str) {
     }
 }
 
-/// Collect the connections that ended, and count them.
-fn reap() -> u32 {
-    let mut ended = 0;
-    while let Ok(Some(_)) = wait(-1, false, false) {
-        ended += 1;
+/// Why there is a penalty for a connection, as the end of its process tells. One that an
+/// administrator ends is no crash.
+fn cause(status: ExitStatus) -> Option<Cause> {
+    use signal::{SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV};
+    // Of a panic too.
+    let crashed = [SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV];
+    match (status.signal(), status.code()) {
+        (Some(signal), _) => crashed.contains(&signal).then_some(Cause::Crash),
+        (_, Some(101)) => Some(Cause::Crash),
+        (_, code) => code.and_then(Cause::of),
     }
-    ended
 }
 
 /// The host keys, each with a line about it.
@@ -99,31 +107,52 @@ fn tell(key: &Key, how: &str) {
 }
 
 /// What this server has for its clients, as the configuration says.
-fn terms(config: &Config, keys: &[Arc<Key>]) -> Terms {
+fn terms(config: &Config, keys: &[(Arc<Key>, Option<Vec<u8>>)]) -> Terms {
     let list = |name| String::from_utf8_lossy(config.word(name, None)).into_owned();
     let of = |name, ours: Vec<&'static str>| -> Vec<&'static str> {
         let list = list(name);
         let has = |own: &&str| list.split(',').any(|name| name == *own);
         ours.into_iter().filter(has).collect()
     };
-    let named = |key: &Arc<Key>| {
+    let named = |(key, certificate): &(Arc<Key>, Option<Vec<u8>>)| {
         let ours = serve::algorithms(key).split(',').collect();
-        (key.clone(), of("hostkeyalgorithms", ours))
+        let own = (
+            key.clone(),
+            key.public().to_vec(),
+            of("hostkeyalgorithms", ours),
+        );
+        let certified = certificate.as_ref().map(|certificate| {
+            let ours = serve::certified(key).to_vec();
+            let names = of("hostkeyalgorithms", ours);
+            (key.clone(), certificate.clone(), names)
+        });
+        [Some(own), certified].into_iter().flatten()
     };
     let limit = config.renewal(None).0;
     Terms {
         keys: keys
             .iter()
-            .map(named)
-            .filter(|(_, names)| !names.is_empty())
+            .flat_map(named)
+            .filter(|(.., names)| !names.is_empty())
             .collect(),
         exchanges: of("kexalgorithms", EXCHANGES.to_vec()),
         ciphers: of("ciphers", serve::ciphers()),
         macs: of("macs", MACS.to_vec()),
         packed: config.says_yes("compression", None),
         limit: (limit > 0).then_some(limit),
-        signatures: list("pubkeyacceptedalgorithms"),
+        signatures: signatures(config.word("pubkeyacceptedalgorithms", None)),
     }
+}
+
+/// The signatures of a list of kinds of keys. That of a certificate has the name of a plain key.
+pub fn signatures(list: &[u8]) -> String {
+    let mut found: Vec<&[u8]> = Vec::new();
+    for name in list.split(|b| *b == b',').map(certificate::plain) {
+        if !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    String::from_utf8_lossy(&found.join(&b',')).into_owned()
 }
 
 /// Leave the foreground: the parent exits once the listener is bound and
@@ -166,14 +195,18 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     for port in ports {
         note!("sshd: starting on port {port}");
     }
-    let Some(mut door) = Door::open(&addresses, anywhere, Limits::new(&config)) else {
+    let limits = Limits::new(&config);
+    let Some(mut door) = Door::open(&addresses, anywhere, limits) else {
         return Err(log(&[b"Cannot bind any address."], 255));
     };
+    door.penalties = Penalties::new(&config, limits.bits);
     // The listeners are bound before the host key is read or generated, which
     // can wait for the random pool: early clients queue in the backlog
     // rather than being refused. A detaching server prepares the key first,
     // so a refused key fails the command that started it.
     let keys = prepare(loaded)?;
+    let certificates = keys::certificates(&config, &keys);
+    let keys: Vec<_> = keys.into_iter().zip(certificates).collect();
     // A session's SFTP server is this program again.
     let own = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/sbin/sshd"));
     #[cfg(target_os = "breenix")]
@@ -187,24 +220,42 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         detach()?;
     }
 
+    // The end of a connection interrupts the wait for the next one.
+    let _ = signal::sigaction(signal::SIGCHLD, Some(&Sigaction::counted()), None);
     // A lease looks for its end between the connections.
     let timeout = if leased { 20 } else { -1 };
     loop {
-        let ended = reap();
         #[cfg(target_os = "breenix")]
         if let Some(lease) = &mut lease {
-            if let Some(reason) = lease.stop_reason(ended) {
+            if let Some(reason) = lease.stop_reason() {
                 lease.finish(door, reason);
                 return Ok(());
             }
         }
-        let _ = ended;
         // Take the next connection. A lease then refuses any other peer.
         let (client, from) = match door.next(timeout) {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
-            Ok(Event::Gone(from)) => {
-                note!("sshd: connection from {from} ended without a login");
+            Ok(Event::Over(end)) => {
+                #[cfg(target_os = "breenix")]
+                if let Some(lease) = &mut lease {
+                    lease.active -= 1;
+                }
+                let from = end.peer;
+                if !end.known {
+                    note!("sshd: connection from {from} ended without a login");
+                }
+                let cause = end.status.and_then(cause);
+                if let (Some(cause), Some(all)) = (cause, &mut door.penalties) {
+                    if let Some(time) = all.add(from.ip(), cause, Instant::now()) {
+                        bu_sys::eprintln!(
+                            "sshd: connections from {} are refused for {} seconds: {}",
+                            from.ip(),
+                            time.as_secs(),
+                            cause.text()
+                        );
+                    }
+                }
                 continue;
             }
             Err(error) => {
@@ -222,7 +273,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             None => client,
         };
         note!("sshd: connection from {from}");
-        // The connection holds the pipe until its login.
+        // The connection writes to the pipe at its login, and holds it until it ends.
         let (waiting, login) = match std::io::pipe() {
             Ok(ends) => ends,
             Err(error) => {
@@ -236,9 +287,9 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 let status = serve_client(client, from, &keys, &config, login, &own);
                 exit(status);
             }
-            Ok(Fork::Parent(_)) => {
+            Ok(Fork::Parent(pid)) => {
                 drop((client, login));
-                door.count(waiting, from);
+                door.count(waiting, from, pid);
                 #[cfg(target_os = "breenix")]
                 if let Some(lease) = &mut lease {
                     lease.active += 1;
@@ -253,12 +304,12 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
 fn serve_client(
     client: TcpStream,
     peer: SocketAddr,
-    keys: &[Arc<Key>],
+    keys: &[(Arc<Key>, Option<Vec<u8>>)],
     config: &Config,
-    login: PipeWriter,
+    mut login: PipeWriter,
     own: &Path,
 ) -> i32 {
-    // Whoever started the server may not have wanted to hear of its children.
+    // What the listener does at the end of a child is its own.
     let usual = Sigaction::default_action();
     let _ = signal::sigaction(signal::SIGCHLD, Some(&usual), None);
     let end = match config.number("logingracetime", None) {
@@ -286,27 +337,37 @@ fn serve_client(
         Ok(line) => line,
         Err(error) => {
             bu_sys::eprintln!("sshd: no session with {peer}: {}", reason(&error));
-            return 255;
+            return if late(&error) {
+                Cause::Late
+            } else {
+                Cause::Silent
+            }
+            .status();
         }
     };
-    let mut gate = Gate::new(config, ends);
+    let mut gate = Gate::new(config, ends, end);
     let Login { account, to, grant } = match gate.run(&mut line) {
         Ok(login) => login,
         Err(failed) => {
-            if let Failed::Line(error) = failed {
-                bu_sys::eprintln!("sshd: no login from {peer}: {}", reason(&error));
+            if let Failed::Line(error) = &failed {
+                bu_sys::eprintln!("sshd: no login from {peer}: {}", reason(error));
             }
             if let Some(user) = &gate.user {
                 record_refusal(peer, user);
             }
-            return 255;
+            let cause = match failed {
+                Failed::Closed => return 255,
+                Failed::Refused => Cause::Refused,
+                Failed::Many => Cause::Failed,
+                Failed::Line(error) if late(&error) => Cause::Late,
+                Failed::Line(_) if gate.tried() => Cause::Failed,
+                Failed::Line(_) => Cause::Silent,
+            };
+            return cause.status();
         }
     };
-    line.stream().no_end();
     note!("sshd: authenticated user '{}'", account.name);
-    let mut login = login;
     let _ = login.write_all(&[1]);
-    drop(login);
     if bu_sys::user_ids().1 == 0 {
         let record = bu_accounts::session::Record {
             program: "sshd",
@@ -354,6 +415,10 @@ fn serve_client(
     }
 }
 
+/// Whether the time was over.
+pub fn late(error: &Error) -> bool {
+    matches!(error, Error::Io(error) if error.kind() == ErrorKind::TimedOut)
+}
 /// Why a connection ended, as the log of a server says it.
 fn reason(error: &Error) -> String {
     match error {
@@ -377,9 +442,10 @@ fn reason(error: &Error) -> String {
 /// What only Breenix has.
 #[cfg(target_os = "breenix")]
 mod breenix {
-    use super::{log, reap, report, tell, Arc, Door, Duration, Exit, Instant, Key, Path};
+    use super::{log, report, tell, Arc, Door, Duration, Exit, Instant, Key, Path};
     use super::{SocketAddr, TcpStream};
     use crate::{config, note, peer};
+    use bu_sys::shell::wait;
     use libbreenix::ssh::{host_keys, machine_state};
 
     pub struct Lease {
@@ -400,8 +466,7 @@ mod breenix {
         pub fn begin(&mut self) {
             self.deadline = Instant::now() + Duration::from_secs(45);
         }
-        pub fn stop_reason(&mut self, ended: u32) -> Option<&'static str> {
-            self.active -= ended;
+        pub fn stop_reason(&mut self) -> Option<&'static str> {
             if Instant::now() >= self.deadline {
                 Some("timeout")
             } else if self.lease.done.as_ref().is_some_and(|path| path.is_file()) {
@@ -418,7 +483,9 @@ mod breenix {
             drop(door);
             // Give the authenticated completion command time to send its SSH exit status.
             while self.active > 0 && Instant::now() < self.deadline {
-                self.active -= reap();
+                while let Ok(Some(_)) = wait(-1, false, false) {
+                    self.active -= 1;
+                }
                 if self.active > 0 {
                     std::thread::sleep(Duration::from_millis(20));
                 }

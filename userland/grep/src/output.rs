@@ -107,6 +107,8 @@ pub struct Output<'a, W> {
     pub show: bool,
     pub width: usize,
     pub suppressed: bool,
+    /// Whether to stop at the first match of a file.
+    pub first: bool,
     pub previous: usize,
     pub printed: &'a mut bool,
 }

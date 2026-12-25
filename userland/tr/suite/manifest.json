@@ -65,6 +65,7 @@
     {"id": "invalid-literal", "argv": [{"hex": "ffe9"}, "12"], "source": "gnu"},
     {"id": "one-set", "argv": ["a"], "source": "gnu"},
     {"id": "one-set-delete-squeeze", "argv": ["-ds", "a"], "source": "gnu"},
-    {"id": "two-sets-delete", "argv": ["-d", "a", "b"], "source": "gnu"}
+    {"id": "two-sets-delete", "argv": ["-d", "a", "b"], "source": "gnu"},
+    {"id": "doubtful-escapes", "argv": ["\\400b", "xyz\\"], "source": "gnu"}
   ]
 }

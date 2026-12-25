@@ -715,7 +715,7 @@ impl Vm {
         }
         let ofs = self.globals[OFS as usize].clone();
         let fields = self.record.fields(&self.splitter, ofs)?;
-        fields.resize(n as usize, Blank);
+        fields.resize(n as usize, Absent);
         Ok(())
     }
     #[inline]
@@ -792,10 +792,12 @@ impl Vm {
             return Err(self.array_misused(place));
         }
         if self.lint && !matches!(place, Place::Item(..)) {
-            let msg = format!(
-                "reference to uninitialized variable `{}'",
-                self.describe(place)
-            );
+            let kind = match place {
+                Place::Local(_) => "argument",
+                _ => "variable",
+            };
+            let name = self.describe(place);
+            let msg = format!("reference to uninitialized {kind} `{name}'");
             self.remark(&msg)?;
         }
         Ok(Blank)
@@ -813,8 +815,26 @@ impl Vm {
         match v {
             Num(n) => Ok(Num(*n)),
             Unset | Arr(_) | Pending(_) => self.unusual(v, &place()),
+            Blank if self.lint => self.unusual(v, &place()),
             _ => Ok(v.clone()),
         }
+    }
+    /// Read a variable, which makes it a scalar.
+    #[inline]
+    fn global(&mut self, slot: usize) -> Res<Value> {
+        let v = self.scalar(&self.globals[slot], || Place::Global(slot))?;
+        if matches!(v, Blank) {
+            self.globals[slot] = Blank;
+        }
+        Ok(v)
+    }
+    #[inline]
+    fn local(&mut self, at: usize) -> Res<Value> {
+        let v = self.scalar(&self.stack[at], || Place::Local(at))?;
+        if matches!(v, Blank) {
+            self.stack[at] = Blank;
+        }
+        Ok(v)
     }
     fn global_array(&mut self, slot: usize) -> Res<Array> {
         if let Some(a) = subscripted(&mut self.globals[slot]) {
@@ -874,9 +894,9 @@ impl Vm {
     }
     pub(super) fn read(&mut self, place: &Place) -> Res<Value> {
         match place {
-            Place::Global(slot) => self.scalar(&self.globals[*slot], || Place::Global(*slot)),
+            Place::Global(slot) => self.global(*slot),
             Place::Special(slot) => self.special(*slot),
-            Place::Local(at) => self.scalar(&self.stack[*at], || Place::Local(*at)),
+            Place::Local(at) => self.local(*at),
             Place::Field(i) => self.field(*i),
             Place::Item(array, key) => {
                 let hold;
@@ -910,7 +930,7 @@ impl Vm {
                 let ofs = self.globals[OFS as usize].clone();
                 let fields = self.record.fields(&self.splitter, ofs)?;
                 if fields.len() < i {
-                    fields.resize(i, Blank);
+                    fields.resize(i, Absent);
                 }
                 fields[i - 1] = v.kept();
             }
@@ -1136,7 +1156,7 @@ impl Vm {
                         self.stack.push(Num(*n));
                         continue;
                     }
-                    let v = self.scalar(v, || Place::Global(i as usize))?;
+                    let v = self.global(i as usize)?;
                     self.stack.push(v);
                 }
                 Op::Special(i) => {
@@ -1149,7 +1169,7 @@ impl Vm {
                         self.stack.push(Num(n));
                         continue;
                     }
-                    let v = self.scalar(&self.stack[at], || Place::Local(at))?;
+                    let v = self.local(at)?;
                     self.stack.push(v);
                 }
                 Op::GlobalAny(NF) => {
@@ -1401,7 +1421,7 @@ impl Vm {
                     let hit = match v {
                         Num(x) => compares(cmp, *x, y),
                         _ => {
-                            let v = self.scalar(v, || Place::Global(i as usize))?;
+                            let v = self.global(i as usize)?;
                             self.satisfies(cmp, &v, &Num(y))?
                         }
                     };

@@ -603,6 +603,10 @@ fn integer(text: &str, signed: bool) -> (String, usize, bool) {
         return ("0".into(), 0, false);
     }
     let end = text.len() - tail.len() + count;
+    // This is how most numbers are written already.
+    if base == 10 && count <= 18 && (end == count || signed && text.starts_with('-')) {
+        return (text[..end].to_owned(), end, false);
+    }
     let number = bu_fmt::number(if signed { "%d" } else { "%u" }, &text[..end]);
     let nearest = || match (signed, text.starts_with('-')) {
         (false, _) => u64::MAX.to_string(),

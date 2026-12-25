@@ -49,6 +49,7 @@ const FULL: usize = 4 << 20;
 /// signal that came just before the wait began.
 const SOON: Duration = Duration::from_millis(20);
 const LATER: Duration = Duration::from_secs(1);
+const SILENT: &str = "timeout, client not responding";
 /// The reasons of section 5.1 for a channel that is of no known kind, and for one too many.
 const UNKNOWN: u32 = 3;
 
@@ -260,6 +261,7 @@ impl<'a> Connection<'a> {
             piece: vec![0; PIECE + 13],
         };
         this.limit = this.timeout(None);
+        this.line.stream().be_patient(this.pulse.patience());
         this
     }
     /// The time of ChannelTimeout for a kind of channel, or for all of them.
@@ -284,20 +286,30 @@ impl<'a> Connection<'a> {
         let ended = signal::Sigaction::counted();
         signal::sigaction(signal::SIGCHLD, Some(&ended), None)?;
         loop {
+            // What has come counts before the time that a channel had for it.
+            let all = self.messages()?;
+            self.time(all)?;
             // New keys can bring messages with them, which must not lie there during the wait.
-            self.time()?;
-            while self.line.waiting() < FULL {
-                let Some(message) = self.line.come()? else {
-                    break;
-                };
-                self.message(&message)?;
-            }
+            self.messages()?;
             self.reap();
             self.drain()?;
             self.settle()?;
             self.line.push()?;
-            self.wait()?;
+            if !self.line.due() {
+                self.wait()?;
+            }
         }
+    }
+    /// Do what the messages that have come ask for. The answer is whether that is all of them:
+    /// some stay while there is too much on its way to the client.
+    fn messages(&mut self) -> Result<bool> {
+        while self.line.waiting() < FULL {
+            let Some(message) = self.line.come()? else {
+                return Ok(true);
+            };
+            self.message(&message)?;
+        }
+        Ok(false)
     }
 
     fn message(&mut self, message: &[u8]) -> Result<()> {
@@ -676,15 +688,20 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
-    /// Do what the clock asks for.
-    fn time(&mut self) -> Result<()> {
+    /// Do what the clock asks for. A channel does not end for its silence while messages are left
+    /// that could be for it.
+    fn time(&mut self, read: bool) -> Result<()> {
         let now = Instant::now();
         let past = |since: Instant, limit: Option<Duration>| {
             limit.is_some_and(|limit| now.duration_since(since) >= limit)
         };
         if self.line.due() || past(self.keyed, self.renew) {
-            self.line.renew()?;
+            match self.line.renew() {
+                Err(error) if crate::server::late(&error) => return self.leave(SILENT),
+                done => done?,
+            }
             self.keyed = Instant::now();
+            self.pulse.heard(self.keyed);
         }
         match self.pulse.beat(now) {
             Beat::Quiet => {}
@@ -696,7 +713,10 @@ impl<'a> Connection<'a> {
                 message.push(1);
                 self.line.say(&message)?;
             }
-            Beat::Gone => return self.leave("timeout, client not responding"),
+            Beat::Gone => return self.leave(SILENT),
+        }
+        if !read {
+            return Ok(());
         }
         if self.idle.is_some_and(|since| past(since, self.unused)) {
             return self.leave("terminating inactive connection");

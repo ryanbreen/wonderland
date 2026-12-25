@@ -5,6 +5,7 @@ sshd \- serve SSH logins, commands, file transfers, and forwarding
 .B sshd
 .RB [ \-46DeGqTtV ]
 .RB [ \-C " CONNECTION" "] ..."
+.RB [ \-c " CERTIFICATE" "] ..."
 .RB [ \-f " CONFIG" ]
 .RB [ \-g " TIME" ]
 .RB [ \-h " HOST_KEY" "] ..."
@@ -17,9 +18,10 @@ A connection can have many sessions at once, as with ControlMaster of ssh.
 It reads its settings from /etc/ssh/sshd_config, or from the file
 named with \-f, and then the options on its command line, which win.
 .PP
-Logins use public keys only. The client must prove it holds an Ed25519, ECDSA,
-or RSA key listed in the account's ~/.ssh/authorized_keys, or in the files
-that AuthorizedKeysFile names. There are no certificates and no keys of security
+Logins use public keys and certificates only. The client must prove it holds an
+Ed25519, ECDSA, or RSA key listed in the account's ~/.ssh/authorized_keys, in the files
+that AuthorizedKeysFile names, or by AuthorizedKeysCommand, or one with a certificate
+of an authority that these lines or TrustedUserCAKeys name. There are no keys of security
 devices. There is no password or keyboard-interactive login, unknown users are refused, and
 root does not log in. The account must also pass the checks login makes:
 the account must not be expired, and its shell must be listed in /etc/shells.
@@ -36,7 +38,8 @@ A connection that ends without a key the account authorizes is recorded
 in btmp. Each session start is logged in /var/log/auth.log.
 .PP
 A connection has two minutes to log in, or the time that LoginGraceTime
-gives. MaxStartups limits how many connections may be waiting to.
+gives. MaxStartups limits how many connections may be waiting to. An address whose
+logins fail again and again is refused for a while, as PerSourcePenalties says.
 .PP
 Without \-D, sshd binds its listeners, prepares its host key, and then
 detaches into a new session, so the command returns once they are ready.
@@ -95,6 +98,14 @@ No terminal, no forwarding of ports and Unix sockets, or none of the agent.
 All three of them. pty, port\-forwarding, and agent\-forwarding after it allow one
 again.
 .TP
+.B cert\-authority
+The key is one of an authority, and logs in who has a certificate of it. The
+certificate must have the name of the user, or no names at all.
+.TP
+.B principals="LIST"
+With cert\-authority: the names of which the certificate must have one, in place of
+the name of the user. A line that has it without cert\-authority logs nobody in.
+.TP
 .BR permitopen="HOST:PORT" ", " permitlisten="[HOST:]PORT"
 The only places that a forwarding may lead to, or listen on. Each can be
 there several times. They count beside PermitOpen and PermitListen. A key with
@@ -102,10 +113,11 @@ permitopen connects to no Unix socket, and one with permitlisten listens on none
 OpenSSH does the same for permitopen only.
 .PP
 no\-user\-rc, no\-X11\-forwarding, user\-rc, and X11\-forwarding change nothing,
-because sshd has neither, and so do no\-touch\-required, verify\-required,
-principals, and tunnel. environment has no effect, as with the default of
-PermitUserEnvironment. A line with cert\-authority logs nobody in, and a line
-with an unknown option is left out.
+because sshd has neither, and so do no\-touch\-required, verify\-required, and
+tunnel. environment has no effect, as with the default of
+PermitUserEnvironment. A line with an unknown option is left out. What a certificate
+limits counts beside the options of its line. When both name a command, it must be the
+same, or nobody logs in.
 .SH OPTIONS
 .TP
 .BR \-4 ", " \-6
@@ -116,6 +128,10 @@ With \-T, print the configuration for a connection: parts with commas between
 them, of user=NAME, host=NAME, addr=ADDRESS, laddr=ADDRESS, lport=PORT,
 rdomain=NAME, and invalid\-user. It can be repeated. Match lines that ask for
 LocalPort need lport.
+.TP
+.B \-c CERTIFICATE
+Show clients this certificate of a host key, as a HostCertificate line does. It can
+be repeated, once for each host key.
 .TP
 .B \-D
 Stay in the foreground instead of detaching.
@@ -171,7 +187,7 @@ Display the program version.
 .B \-\-help
 Display usage information.
 .PP
-The options \-c, \-d, \-E, \-i, and \-u of OpenSSH are refused.
+The options \-d, \-E, \-i, and \-u of OpenSSH are refused.
 .SS Options for tests
 Breenix's sshd takes two more options, which its own tests use.
 Other systems refuse them.

@@ -547,6 +547,11 @@ impl Prog {
 /// + and ? repeat unless quoted, a brace is only a brace, and a bracket set has
 /// no character classes.
 pub fn emacs(pattern: &[u8]) -> Vec<u8> {
+    emacs_with(pattern, b".")
+}
+
+/// The same with what a period stands for.
+fn emacs_with(pattern: &[u8], period: &[u8]) -> Vec<u8> {
     let mut result = Vec::new();
     let mut rest = pattern;
     while let Some((&c, after)) = rest.split_first() {
@@ -560,6 +565,7 @@ pub fn emacs(pattern: &[u8]) -> Vec<u8> {
                 rest = &rest[1..];
             }
             (b'+' | b'?', _) => result.extend([b'\\', c]),
+            (b'.', _) => result.extend(period),
             (b'[', _) => {
                 result.push(c);
                 rest = emacs_set(rest, &mut result);
@@ -638,7 +644,9 @@ pub fn in_syntax(
     places: OfLocale,
 ) -> Result<Regex, Error> {
     let pattern = match name {
-        "emacs" | "findutils-default" => emacs(pattern),
+        // Measured: in the syntax of Emacs alone, a period is no newline.
+        "emacs" => emacs_with(pattern, b"[^\n]"),
+        "findutils-default" => emacs(pattern),
         "posix-minimal-basic" => {
             let mut result = Vec::new();
             let mut source = pattern.iter().copied();

@@ -951,6 +951,8 @@
     {"id": "perl-behind-name", "argv": ["-nP", "^(\\w+):(?<sep>[|;]).*(?<=\\k<sep>)$"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
     {"id": "perl-behind-calls", "argv": ["-noP", "(?<=(?&a))x(?:(?<a>(?&b))(?<b>c(?&d))(?<d>d))?"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
     {"id": "perl-behind-same-number", "argv": ["-nP", "(?|(a)|(b)).(?<=\\1)"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
-    {"id": "perl-not-empty-reset", "argv": ["-nP", "(*NOTEMPTY_ATSTART)^key:\\K.*"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"}
+    {"id": "perl-not-empty-reset", "argv": ["-nP", "(*NOTEMPTY_ATSTART)^key:\\K.*"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "directory-count", "argv": ["-cH", "x", "."], "source": "gnu"},
+    {"id": "perl-utf-in-c", "argv": ["-anP", "(*UTF)^é$"], "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

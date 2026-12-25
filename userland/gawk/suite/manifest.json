@@ -650,6 +650,8 @@
     {"id": "unknown-zones", "argv": ["BEGIN { n = split(\"Bogus/Zone||A/B|UTC|ABC-3DEF|EST5EDT,garbage|<A>3|5|Etc/\", z, \"|\"); for (i = 1; i <= n; i++) { ENVIRON[\"TZ\"] = z[i]; print z[i], strftime(\"%F %T %Z %z\", 1720000000) } }"], "source": "gnu"},
     {"id": "parameter-called", "argv": ["function f(and) { return and() } BEGIN { print f(1) }"], "source": "gnu"},
     {"id": "namespace-reserved", "argv": ["BEGIN { print report::length }"], "source": "gnu"},
-    {"id": "environment-copied-path", "argv": ["BEGIN { ENVIRON[\"X\"] = ENVIRON[\"AWKPATH\"]; system(\"echo $X\") }"], "source": "gnu"}
+    {"id": "environment-copied-path", "argv": ["BEGIN { ENVIRON[\"X\"] = ENVIRON[\"AWKPATH\"]; system(\"echo $X\") }"], "source": "gnu"},
+    {"id": "read-is-scalar", "argv": ["BEGIN { x; print typeof(x); y = x; x[1] = 1 }"], "source": "gnu"},
+    {"id": "read-is-scalar-lint", "argv": ["--lint", "BEGIN { y = x; z = y; w = x; x[1] = 1 }"], "source": "gnu"}
   ]
 }

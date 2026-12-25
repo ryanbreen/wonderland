@@ -107,8 +107,12 @@ fn render(body: &[u8], quiet: bool, root: bool) -> Vec<u8> {
             b"):",
         ]
         .concat();
-        out.extend_from_slice(b"\r\x07\x07");
+        // An empty row covers what stood on the line, and the bells end the heading.
+        out.push(b'\r');
+        row(&mut out, b"");
         row(&mut out, &title);
+        let end = out.len() - 2;
+        out.splice(end..end, *b"\x07\x07");
     }
     row(&mut out, b"");
     for line in body.split_inclusive(|&c| c == b'\n') {

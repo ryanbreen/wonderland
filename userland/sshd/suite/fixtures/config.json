@@ -127,6 +127,12 @@
       "text": "AllowUsers bob@10.0.0.1/8\n"
     },
     {
+      "path": "command",
+      "kind": "file",
+      "mode": "0644",
+      "text": "AuthorizedKeysCommand /usr/bin/true\n"
+    },
+    {
       "path": "old",
       "kind": "file",
       "mode": "0644",

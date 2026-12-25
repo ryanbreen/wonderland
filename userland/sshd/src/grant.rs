@@ -1,7 +1,8 @@
 //! What a login may do, as the options in front of a key in an authorized_keys file say
 //! (sshd(8), AUTHORIZED_KEYS FILE FORMAT), and the places of a forwarding that these options
 //! and PermitOpen and PermitListen name.
-use crate::{keywords::port_number, patterns};
+use crate::{config::shown, keywords::port_number, patterns};
+use bu_ssh::certificate::{value, Certificate};
 use std::net::IpAddr;
 
 /// HOST:PORT, where a `*` stands for any host or port.
@@ -71,8 +72,10 @@ pub struct Grant {
     pub agent: bool,
     opens: Vec<Place>,
     listens: Vec<Place>,
-    /// The key is not one to log in with, but one that signs certificates.
+    /// The key is not one to log in with, but one that signs certificates, and those with one of
+    /// these names are good.
     pub authority: bool,
+    pub principals: Option<Vec<u8>>,
 }
 impl Default for Grant {
     fn default() -> Self {
@@ -86,6 +89,7 @@ impl Default for Grant {
             opens: Vec::new(),
             listens: Vec::new(),
             authority: false,
+            principals: None,
         }
     }
 }
@@ -115,6 +119,66 @@ impl Grant {
         }
         let (until, utc) = self.until.as_ref()?;
         (now(*utc) >= *until).then_some("the key has expired")
+    }
+    /// What is left of this with a certificate, which has limits of its own and only gives what it
+    /// names. An error says why nothing is.
+    pub fn within(
+        mut self,
+        certificate: &Certificate,
+        from: Option<IpAddr>,
+    ) -> Result<Self, String> {
+        for (at, (name, data)) in certificate.limits.iter().enumerate() {
+            let wrong =
+                |what: &str| format!("the certificate has {what} the limit {}", shown(name));
+            // Those before this one are known, so there are few of them.
+            if certificate.limits[..at].iter().any(|(old, _)| old == name) {
+                return Err(wrong("more than once"));
+            }
+            let value = || value(data).ok_or_else(|| wrong("malformed data for"));
+            match *name {
+                b"force-command" => match (&self.command, value()?) {
+                    (Some(own), forced) if own != forced => {
+                        return Err("two forced commands".into())
+                    }
+                    (_, forced) => self.command = Some(forced.to_vec()),
+                },
+                b"source-address" => {
+                    let list = value()?;
+                    if !from.is_some_and(|from| patterns::networks(list, from)) {
+                        return Err("the certificate is not for this address".into());
+                    }
+                }
+                // It is about security keys, which do not log in here.
+                b"verify-required" if data.is_empty() => {}
+                b"verify-required" => return Err(wrong("malformed data for")),
+                name => {
+                    let name = shown(name);
+                    return Err(format!("the certificate has the unknown limit {name}"));
+                }
+            }
+        }
+        // The permissions of OpenSSH have no data. Any other extension means nothing here.
+        let ours: [&[u8]; 6] = [
+            b"permit-pty",
+            b"permit-port-forwarding",
+            b"permit-agent-forwarding",
+            b"permit-user-rc",
+            b"permit-X11-forwarding",
+            b"no-touch-required",
+        ];
+        let extensions = &certificate.extensions;
+        let mut wrong = extensions
+            .iter()
+            .filter(|(name, data)| !data.is_empty() && ours.contains(name));
+        if let Some((name, _)) = wrong.next() {
+            let name = shown(name);
+            return Err(format!("the certificate has malformed data for {name}"));
+        }
+        let gives = |name: &[u8]| extensions.iter().any(|(own, _)| *own == name);
+        self.terminal &= gives(b"permit-pty");
+        self.forwards &= gives(b"permit-port-forwarding");
+        self.agent &= gives(b"permit-agent-forwarding");
+        Ok(self)
     }
     /// The options at the start of a line. None when one of them is unknown or wrong: a key
     /// whose limits are not known is no key.
@@ -158,8 +222,9 @@ impl Grant {
                 (b"permitlisten", Some(value)) => this.listens.push(Place::read(&value, true)?),
                 // It has no effect while PermitUserEnvironment is no, as it always is.
                 (b"environment", Some(value)) if value.contains(&b'=') => {}
-                // It names the signed names of a certificate.
-                (b"principals", Some(_)) => {}
+                (b"principals", Some(value)) if this.principals.is_none() => {
+                    this.principals = Some(value);
+                }
                 // No tunnel is there to have the number.
                 (b"tunnel", Some(value)) if value.iter().all(u8::is_ascii_digit) => {}
                 _ => return None,

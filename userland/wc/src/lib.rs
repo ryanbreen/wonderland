@@ -82,7 +82,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         if !names.is_empty() {
             let extra = bu_quote::diagnostic(&names[0]);
             return diag.usage(
-                format!("extra operand {extra}\nfile operands cannot be combined with --files0-from"),
+                format!(
+                    "extra operand {extra}\nfile operands cannot be combined with --files0-from"
+                ),
                 1,
             );
         }
@@ -180,7 +182,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             if let Some(s) = label {
                 out.write_all(b" ")?;
-                out.write_all(s.as_bytes())?
+                // Measured: only a newline has a name quoted, so that it stays on its line.
+                match s.as_bytes().contains(&b'\n') {
+                    true => out.write_all(bu_quote::diagnostic(s).as_bytes())?,
+                    false => out.write_all(s.as_bytes())?,
+                }
             }
             writeln!(out)?;
             // Each line goes out before the errors that follow it.

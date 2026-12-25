@@ -20,6 +20,8 @@ pub(crate) use note;
 
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
 mod access;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod command;
 mod config;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod connection;
@@ -41,6 +43,10 @@ mod login;
 mod patterns;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod penalty;
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+mod revoked;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod server;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
@@ -61,14 +67,16 @@ use std::{
 };
 
 const HELP: &str = "\
-Usage: sshd [-46DeGqTtV] [-C CONNECTION] [-f CONFIG] [-g TIME] [-h HOST_KEY]
-            [-o LINE] [-p PORT]
+Usage: sshd [-46DeGqTtV] [-C CONNECTION] [-c CERTIFICATE] [-f CONFIG] [-g TIME]
+            [-h HOST_KEY] [-o LINE] [-p PORT]
 Serve SSH logins, commands, SFTP, and forwarding for the accounts on this system.
-Logins use public keys only, from each account's ~/.ssh/authorized_keys.
+Logins use public keys and certificates only, by default those that each account's
+~/.ssh/authorized_keys lists.
 
   -4, -6         listen on IPv4 or on IPv6 addresses only
   -C CONNECTION  with -T, show the configuration for a connection, such as
                  user=NAME,addr=ADDRESS
+  -c CERTIFICATE show clients this certificate of a host key
   -D             stay in the foreground instead of detaching
   -e             write the log to standard error (it always goes there)
   -f CONFIG      read CONFIG instead of /etc/ssh/sshd_config
