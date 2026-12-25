@@ -25,12 +25,19 @@ const STATES: [&str; 12] = [
 const PROGRAM: &str = " PID/Program name    ";
 const PROGRAM_WIDTH: usize = 20;
 
-pub fn print(n: &Net, o: &Options, names: &Names, w: &mut dyn Write) -> Result<()> {
+pub fn print(n: &mut Net, o: &Options, names: &Names, w: &mut dyn Write) -> Result<()> {
     let none = o.families.iter().all(|f| *f == "ddp") && !o.protocols();
     let (v4, v6) = (o.family("inet"), o.family("inet6"));
     let any = !v4 && !v6;
     let groups = o.has("groups");
     let verbose = o.has("verbose") && none && !groups;
+    let unix = none && !groups || o.family("unix");
+    let broken = if unix {
+        broken_names(n)
+    } else {
+        HashMap::new()
+    };
+    let n = &*n;
     let show = Show {
         n,
         o,
@@ -50,6 +57,7 @@ pub fn print(n: &Net, o: &Options, names: &Names, w: &mut dyn Write) -> Result<(
         } else {
             users(n)?
         },
+        broken,
     };
     let internet = v4 || v6 || o.protocols();
     if internet || none && !groups {
@@ -58,7 +66,7 @@ pub fn print(n: &Net, o: &Options, names: &Names, w: &mut dyn Write) -> Result<(
     if groups {
         groups::print(n, v4 || any, v6 || any, names, w)?
     }
-    if none && !groups || o.family("unix") {
+    if unix {
         show.unix(w)?
     }
     if verbose {
@@ -92,6 +100,8 @@ struct Show<'a> {
     /// raw sockets.
     services: HashMap<(u32, &'static str), Vec<u8>>,
     users: HashMap<u32, Vec<u8>>,
+    /// The names of Unix sockets that hold a newline.
+    broken: HashMap<u64, usize>,
 }
 impl Show<'_> {
     /// Which sockets the heading says are shown.
@@ -383,7 +393,7 @@ impl Show<'_> {
             }
             data => data?,
         };
-        for row in local_rows(&data) {
+        for row in local_rows(&data, &self.broken) {
             let Ok(socket) = row else {
                 w.flush()?;
                 io::stderr().write_all(b"warning, got bogus unix line.\n")?;

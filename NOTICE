@@ -28,7 +28,7 @@ names start with Idna from https://www.unicode.org/Public/17.0.0/idna/.
 userland/crates/bu-locale/src/width.rs,
 userland/crates/bu-pcre/src/folds.rs,
 userland/crates/bu-pcre/src/properties.rs, and
-userland/crates/bu-http/src/idn/tables.rs are generated from them.
+userland/crates/bu-idn/src/tables.rs are generated from them.
 userland/crates/bu-locale/src/tables.rs comes from the Unicode Consortium's
 mapping files at https://www.unicode.org/Public/MAPPINGS/.
 The other files in userland/crates/bu-locale/src/east_asian,

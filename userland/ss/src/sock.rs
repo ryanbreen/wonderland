@@ -6,6 +6,7 @@ use bu_netcfg::kernel::{
     strerror, word, Answer, Attrs, KernelError, Netlink, Request, DUMP, SOCK_DESTROY,
 };
 use bu_netcfg::{fields, hex, invalid, local_rows, num, refuse, Net, Result};
+use std::collections::HashMap;
 use std::io::Read;
 use std::net::IpAddr;
 
@@ -264,10 +265,12 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
         }
         list.extend(others(net, wanted, Kind::Mptcp)?)
     }
-    // The kernel chose associations by the states of their sockets, and a socket
-    // that is only bound is among the closed ones once it is listed.
+    // The kernel chose associations by the states of their sockets, and lists
+    // raw sockets in every state. A socket that is only bound is among the
+    // closed ones once it is listed.
     let state = |s: &Socket| {
         s.association.is_some()
+            || s.kind == Kind::Raw && s.cookie.is_some()
             || s.kind as u16 & CONNECTED != 0 && s.state == 7 && wanted.states & BOUND != 0
             || s.state == 3 && wanted.states & NEW_RECEIVED != 0
             || wanted.states & (1 << s.state) != 0
@@ -482,6 +485,31 @@ pub fn close(net: &mut Net, s: &Socket) -> Result<bool> {
             Err(refuse(format!("SOCK_DESTROY answers: {why}\n"), 1))
         }
     }
+}
+/// Whether the kernel, asked to close the raw socket `s`, may close `other`: it
+/// takes the first one with this protocol whose own addresses and interface,
+/// where it has any, are those of `s`, and does not compare the cookies.
+pub fn mistaken(s: &Socket, other: &Socket) -> bool {
+    let fits = |own: &End, asked: &End| match (own, asked) {
+        (End::Inet(a, _), End::Inet(b, _)) => {
+            a.is_ipv4() == b.is_ipv4() && (a.is_unspecified() || a == b)
+        }
+        _ => false,
+    };
+    let protocol = |s: &Socket| match s.local {
+        End::Inet(_, n) => n,
+        _ => 0,
+    };
+    (s.kind, other.kind) == (Kind::Raw, Kind::Raw)
+        && protocol(s) == protocol(other)
+        && fits(&other.local, &s.local)
+        && fits(&other.peer, &s.peer)
+        && [0, s.interface].contains(&other.interface)
+}
+/// How many of its addresses and interface a socket has set.
+pub fn settled(s: &Socket) -> usize {
+    let set = |e: &End| matches!(e, End::Inet(ip, _) if !ip.is_unspecified());
+    usize::from(set(&s.local)) + usize::from(set(&s.peer)) + usize::from(s.interface != 0)
 }
 /// The multicast groups that tell of the sockets of these kinds as they close.
 pub fn groups(kinds: u16) -> Vec<u32> {
@@ -717,7 +745,8 @@ fn unix_table(net: &Net) -> Result<Vec<Socket>> {
     let data = table(net, "unix")?;
     let mut list = vec![];
     let mut unread = 0;
-    for row in local_rows(&data) {
+    // This is read where sock_diag(7) cannot tell the names.
+    for row in local_rows(&data, &HashMap::new()) {
         let Ok(row) = row else {
             unread += 1;
             continue;
@@ -836,5 +865,31 @@ mod tests {
         };
         assert_eq!(ip, std::net::Ipv6Addr::LOCALHOST);
         assert!(end(b"0100007F").is_err() && end(b"01:1").is_err());
+    }
+
+    #[test]
+    fn a_raw_socket_may_be_closed_in_place_of_a_narrower_one() {
+        let raw = |local: [u8; 4], peer: [u8; 4], interface: u32| Socket {
+            interface,
+            ..Socket::new(
+                Kind::Raw,
+                7,
+                End::Inet(local.into(), 253),
+                End::Inet(peer.into(), 0),
+            )
+        };
+        let (any, home, far) = ([0; 4], [127, 0, 0, 1], [127, 0, 0, 2]);
+        let bound = raw(home, any, 0);
+        for (other, may) in [
+            (raw(home, any, 0), true),
+            (raw(any, any, 0), true),
+            (raw(home, far, 0), false),
+            (raw(far, any, 0), false),
+            (raw(any, any, 1), false),
+        ] {
+            assert_eq!(mistaken(&bound, &other), may);
+        }
+        assert!(mistaken(&raw(home, far, 1), &raw(any, any, 1)));
+        assert!(!mistaken(&raw(any, any, 0), &bound));
     }
 }

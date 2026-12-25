@@ -1,0 +1,47 @@
+[ {
+        "ifindex": 110,
+        "ifname": "br0",
+        "group": "xstats",
+        "subgroup": "bridge",
+        "suite": "mcast",
+        "multicast": {
+            "igmp_queries": {
+                "rx_v1": 0,
+                "rx_v2": 0,
+                "rx_v3": 0,
+                "tx_v1": 0,
+                "tx_v2": 0,
+                "tx_v3": 0
+            },
+            "igmp_reports": {
+                "rx_v1": 0,
+                "rx_v2": 0,
+                "rx_v3": 0,
+                "tx_v1": 0,
+                "tx_v2": 0,
+                "tx_v3": 0
+            },
+            "igmp_leaves": {
+                "rx": 0,
+                "tx": 0
+            },
+            "igmp_parse_errors": 0,
+            "mld_queries": {
+                "rx_v1": 0,
+                "rx_v2": 0,
+                "tx_v1": 0,
+                "tx_v2": 0
+            },
+            "mld_reports": {
+                "rx_v1": 0,
+                "rx_v2": 0,
+                "tx_v1": 0,
+                "tx_v2": 0
+            },
+            "mld_leaves": {
+                "rx": 0,
+                "tx": 0
+            },
+            "mld_parse_errors": 0
+        }
+    } ]

@@ -12,7 +12,8 @@ Ask a name server for the IPv4 and IPv6 addresses of NAME, or for the name of an
 .PP
 SERVER is an address or a name.
 Without one, nslookup asks the servers in /etc/resolv.conf, or this host when it lists none.
-A server that fails is passed over for the next one.
+A server that fails is passed over for the next one, and so is one from that file that does not ask
+other servers for us, unless \-norecurse is set. nslookup says so, and takes the last one's reply as it is.
 .PP
 Without NAME, or with \- in its place, read names and commands from the standard input, one a line.
 On a terminal, nslookup shows a prompt, and an empty line ends the conversation.
@@ -23,6 +24,8 @@ no before them, can be cut short.
 .TP
 .B \-type=TYPE (ty, querytype, query, qu, q)
 Ask for this type, by its name or as TYPE and a number. AXFR shows a whole zone.
+IXFR shows what changed in it since serial number 0, which is most often all of it. Over UDP that is one reply, which holds only
+the SOA record when the changes do not fit, and \-vc asks for all of them.
 Without a type, ask for A and AAAA records, or for the PTR record of an address.
 .TP
 .B \-class=CLASS (cl)
@@ -55,6 +58,8 @@ Ask over TCP, or over UDP. The default is UDP.
 .TP
 .B \-fail, \-nofail
 Take a server's failure (SERVFAIL) as the answer, or try the next server. The default is to try.
+As in the original, a failure from a server of /etc/resolv.conf that does not ask other servers for us is
+still passed over, unless \-norecurse is set.
 .TP
 .B \-debug, \-nodebug
 Show every section of the replies, or do not. The default is not to.
@@ -84,6 +89,10 @@ Both words find NAME with this host's own resolver.
 .TP
 .B exit
 End the conversation. So does the end of the input.
+.SH INTERNATIONAL NAMES
+International names are for a UTF\-8 locale, and not when IDN_DISABLE is in the environment, whatever its
+value. A name with other letters than those of ASCII is then asked for in its xn\-\- form (UTS 46), and one
+that has no such form as it is. The names in replies are shown in their xn\-\- form.
 .SH EXIT STATUS
 0 when every question got an answer, 1 when one failed, when none was asked, or when some output could not
 be written, and 10 when a name cannot exist, such as one with a label of more than 63 bytes.
@@ -103,9 +112,9 @@ The mail servers of a domain.
 .B nslookup \- 192.0.2.1
 A conversation with one server.
 .SH LIMITS
-The type IXFR and the option d2 are refused. \*(lqdig \-t IXFR=SERIAL\*(rq has the first.
+The option d2 is refused.
 The commands finger, help, ls, root, view, and ? only say that they are missing, as in the original.
-There is no line editing and no history at the prompt, and international names are not converted.
+There is no line editing and no history at the prompt.
 .PP
 A reply over UDP that ends in the middle of a record is an error, even when it says that it is cut
 short, as in the original. dig(1) asks again over TCP then, and so does \-vc from the start.

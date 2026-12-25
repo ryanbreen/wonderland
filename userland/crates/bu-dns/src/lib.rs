@@ -50,6 +50,17 @@ fn question(id: u16, name: &[u8], ty: u16, class: u16, rd: bool) -> Vec<u8> {
     q.extend(class.to_be_bytes());
     q
 }
+/// The SOA record that a client has, of which only the serial number counts
+/// (RFC 1995). Its name is the question's.
+pub fn held(class: u16, serial: u32) -> Vec<u8> {
+    let mut r = vec![0xc0, 12];
+    r.extend(wire::SOA.to_be_bytes());
+    r.extend(class.to_be_bytes());
+    r.extend([0, 0, 0, 0, 0, 22, 0, 0]);
+    r.extend(serial.to_be_bytes());
+    r.extend([0; 16]);
+    r
+}
 pub fn query(id: u16, name: &[u8], ty: u16, rd: bool, edns: bool) -> Result<Vec<u8>> {
     let name = wire::name(name, &[0]).map_err(|_| malformed())?;
     let mut q = question(id, &name, ty, 1, rd);

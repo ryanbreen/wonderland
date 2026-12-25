@@ -1,7 +1,7 @@
 //! ip neighbour: ip-neighbour(8). Attribute numbers are those of the
 //! kernel's published rt-neigh netlink specification.
 use crate::args::*;
-use crate::link::{hexadecimal, pad, Filter, Link};
+use crate::link::{hexadecimal, pad, Filter, Link, NOT_VRF};
 use crate::names::Set;
 use crate::out::{Json, Paint};
 use crate::{help, Ip};
@@ -144,7 +144,7 @@ impl Ip<'_> {
             match key {
                 b"dev" => wanted.device = Some(self.index(words.value()?)?),
                 b"master" => wanted.master = Some(self.master(words)?),
-                b"vrf" => return Err(wrong(words.value()?, "Not a valid VRF name\n")),
+                b"vrf" => wanted.master = Some(self.vrf(words, NOT_VRF)?),
                 b"nomaster" => wanted.alone = true,
                 b"unused" => wanted.unused = true,
                 b"proxy" => wanted.proxy = true,

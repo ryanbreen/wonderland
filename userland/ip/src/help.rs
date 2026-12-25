@@ -33,23 +33,24 @@ const LINK: &str = "Usage: ip link [show [[dev] NAME] [SELECTOR]...]
   SELECTOR  up | group GROUP | master NAME | nomaster | vrf NAME | type KIND
   SETTING   up | down | name NAME | alias TEXT | address LLADDR | mtu NUMBER |
             txqueuelen NUMBER | group GROUP | master NAME | nomaster |
-            netns {NAME | PID} | ... (ip(8) has them all)
+            netns {NAME | PID} | vf NUMBER FUNCTION... | ... (ip(8) has them
+            all)
 ";
 const ROUTE: &str = "Usage: ip route [show [SELECTOR]...]
-       ip route get ADDRESS [from ADDRESS] [iif NAME] [oif NAME] [mark NUMBER]
-          [tos TOS] [uid NUMBER] [ipproto PROTO] [sport PORT] [dport PORT]
-          [fibmatch] [connected]
+       ip route get ADDRESS [from ADDRESS] [iif NAME] [oif NAME | vrf NAME]
+          [mark NUMBER] [tos TOS] [uid NUMBER] [ipproto PROTO] [sport PORT]
+          [dport PORT] [fibmatch] [connected]
        ip route {add | del | change | append | replace} [TYPE] PREFIX HOP
-          [table TABLE] [metric NUMBER] [proto PROTO] [scope SCOPE] [tos TOS]
-          [src ADDRESS] [from PREFIX] [pref {low | medium | high}]
+          [table TABLE | vrf NAME] [metric NUMBER] [proto PROTO] [scope SCOPE]
+          [tos TOS] [src ADDRESS] [from PREFIX] [pref {low | medium | high}]
           [expires SECONDS] [METRIC [lock] NUMBER]... [nexthop HOP]...
        ip route flush SELECTOR...
        ip route save [SELECTOR]... >FILE
        ip route {restore | showdump} <FILE
 
   SELECTOR  [to] [root | match | exact] PREFIX | dev NAME | via PREFIX |
-            table TABLE | proto PROTO | type TYPE | scope SCOPE | src PREFIX |
-            from PREFIX | metric NUMBER | tos TOS | realms REALMS
+            table TABLE | vrf NAME | proto PROTO | type TYPE | scope SCOPE |
+            src PREFIX | from PREFIX | metric NUMBER | tos TOS | realms REALMS
   HOP       [via ADDRESS] [dev NAME] [weight NUMBER] [onlink] [realms REALMS] |
             nhid NUMBER
 ";
@@ -60,8 +61,8 @@ const NEIGHBOUR: &str = "Usage: ip neigh [show [SELECTOR]...]
           [protocol PROTO]
        ip neigh flush SELECTOR...
 
-  SELECTOR  [to] PREFIX | dev NAME | nud STATE | master NAME | nomaster |
-            proxy | unused | protocol PROTO
+  SELECTOR  [to] PREFIX | dev NAME | nud STATE | master NAME | vrf NAME |
+            nomaster | proxy | unused | protocol PROTO
 ";
 const RULE: &str = "Usage: ip rule [show [SELECTOR]... [table TABLE]]
        ip rule {add | del} [SELECTOR]... [priority NUMBER] [ACTION]
