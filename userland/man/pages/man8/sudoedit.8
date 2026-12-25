@@ -2,7 +2,7 @@
 .SH NAME
 sudoedit \- edit files as another user
 .SH SYNOPSIS
-.B sudoedit [\-BkNnS] [\-C NUM] [\-g GROUP] [\-p PROMPT] [\-T TIME] [\-u USER] FILE...
+.B sudoedit [\-ABkNnS] [\-C NUM] [\-g GROUP] [\-p PROMPT] [\-T TIME] [\-u USER] FILE...
 .br
 .B sudoedit \-h | \-V
 .SH DESCRIPTION
@@ -10,7 +10,7 @@ sudoedit edits files that another user, root by default, may read and write. It 
 .PP
 It copies each FILE to a temporary file that belongs to you, runs your editor on the copies with your own rights, and writes back each copy that changed. So the editor, and what you start from it, never has the rights of the other user. A FILE that does not exist is made when its copy has changed.
 .PP
-A rule in /etc/sudoers has to allow the command sudoedit for the files, by their absolute paths. sudoers(5) describes this. sudoedit asks for your password as sudo(8) does.
+A rule in /etc/sudoers has to allow the command sudoedit for the files, by their absolute paths. sudoers(5) describes this. sudoedit asks for your password as sudo(8) does. A static build cannot check a password with the yescrypt hash ($y$) that Debian's passwd writes, and refuses it. passwd(5) says which hashes the builds check.
 .PP
 The file keeps its owner, its mode, and its other names, because sudoedit writes into the file itself. Before that it puts the old contents and the new ones next to the file, each in a hidden file with the same name and eight random characters behind it. Without room for both, it changes nothing. Where the other user cannot make files, the old contents go to /var/tmp or /tmp. If a write into the file fails all the same, sudoedit puts the old contents back. When there is no room for that, the saved file takes the place of the file, with the same owner and mode, but without access control lists and extended attributes, and other names of the file keep the damaged contents. If even that fails, sudoedit says that the file is damaged and where the old contents are. The original takes no such care, and can leave a file half written.
 .PP
@@ -62,6 +62,9 @@ Ask with PROMPT, as sudo(8) describes.
 .B \-S, \-\-stdin
 Read the password from standard input.
 .TP
+.B \-A, \-\-askpass
+Let the program that SUDO_ASKPASS or /etc/sudo.conf names ask for the password, as sudo(8) describes.
+.TP
 .B \-B, \-\-bell
 Ring the bell with the prompt.
 .TP
@@ -74,7 +77,7 @@ Show the version.
 .B \-\-
 End the options.
 .PP
-sudoedit refuses \-A (askpass), because no such program can be named here, and \-D (chdir) and \-R (chroot), because it edits files only in its own root directory and names them from where the caller is. \-r (role) and \-t (type) are for SELinux, and are not options here.
+sudoedit refuses \-D (chdir) and \-R (chroot), because it edits files only in its own root directory and names them from where the caller is. \-r (role) and \-t (type) are for SELinux, and are not options here.
 .SH EXIT STATUS
 The status of the editor, or 1 if sudoedit refuses, if it can open none of the files, or if it cannot write one back. If the editor ends by a signal, sudoedit ends by the same one.
 .SH EXAMPLES

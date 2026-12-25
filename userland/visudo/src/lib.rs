@@ -210,7 +210,7 @@ fn host() -> Vec<u8> {
 /// Standard input, up to the size of any other policy file.
 fn standard_input() -> Result<Vec<u8>, String> {
     let file = io::stdin().as_fd().try_clone_to_owned();
-    bu_sudoers::bounded(
+    bu_sudoers::whole(
         file.map_err(|e| format!(": {}", bu_diag::file_error(&e)))?
             .into(),
     )
@@ -220,7 +220,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     if !fs::metadata(path).map_err(failed)?.is_file() {
         return Err(" is not a regular file".into());
     }
-    bu_sudoers::bounded(File::open(path).map_err(failed)?)
+    bu_sudoers::whole(File::open(path).map_err(failed)?)
 }
 
 type Loaded = Result<Policy, (Vec<bu_sudoers::File>, Vec<Error>)>;
@@ -269,11 +269,11 @@ impl Options {
             if stdin && main {
                 return standard_input();
             }
-            // What sudo refuses is an error here even when the text is good.
-            if self.owner && self.mode {
-                bu_sudoers::trusted(path, directory)?;
-            }
             if directory {
+                // One that sudo refuses is an error here too.
+                if self.owner && self.mode {
+                    bu_sudoers::trusted(path, true)?;
+                }
                 return Ok(Vec::new());
             }
             let bytes = read(path)?;
@@ -281,7 +281,7 @@ impl Options {
                 if self.owner && (meta.uid(), meta.gid()) != (0, 0) {
                     unsafe_files.push((path.to_owned(), "wrong owner (uid, gid) should be (0, 0)"));
                 }
-                if self.mode && main && meta.mode() & 0o7777 != MODE {
+                if self.mode && meta.mode() & 0o7777 != MODE {
                     unsafe_files.push((path.to_owned(), "bad permissions, should be mode 0440"));
                 }
             }
@@ -302,19 +302,19 @@ impl Options {
                 bare(&[path.as_os_str().as_bytes(), b": ", why.as_bytes()]);
             }
         }
-        if !unsafe_files.is_empty() {
-            return Err(1);
-        }
+        let status = if unsafe_files.is_empty() { Ok(()) } else { Err(1) };
         if self.quiet {
-            return Ok(());
+            return status;
         }
+        let good = |file: &&bu_sudoers::File| unsafe_files.iter().all(|(path, _)| *path != file.path);
         bu_diag::stdout(|out| {
-            files.iter().try_for_each(|file| {
+            files.iter().filter(good).try_for_each(|file| {
                 out.write_all(file.path.as_os_str().as_bytes())?;
                 out.write_all(b": parsed OK\n")
             })
         })
-        .map_err(|e| fail(&[b"write error: ", bu_diag::file_error(&e).as_bytes()]))
+        .map_err(|e| fail(&[b"write error: ", bu_diag::file_error(&e).as_bytes()]))?;
+        status
     }
 
     /// Load the policy with the edited copies in place. `strict` also refuses
@@ -360,7 +360,8 @@ impl Options {
                 errors.retain(|error| error.kind != Kind::Lacking);
                 // So can one for a netgroup. One that is not known here can be known
                 // where the policy is for, and sudo tells of it.
-                let _ = policy.find_netgroups(Path::new("/"));
+                policy.read_netgroups(Path::new("/"), None);
+                let _ = policy.settle_netgroups(None);
                 (policy.defaults(None), policy.files, errors)
             }
             Err((files, errors)) => (Defaults::default(), files, errors),
@@ -595,7 +596,7 @@ impl Draft {
                 let meta = file.metadata().map_err(failed(name))?;
                 let bytes = match file.try_clone() {
                     _ if !meta.is_file() => Err(" is not a regular file".into()),
-                    Ok(copy) => bu_sudoers::bounded(copy),
+                    Ok(copy) => bu_sudoers::whole(copy),
                     Err(e) => Err(format!(": {}", bu_diag::file_error(&e))),
                 }
                 .map_err(|why| fail(&[name.as_os_str().as_bytes(), why.as_bytes()]))?;

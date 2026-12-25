@@ -278,6 +278,9 @@ def test_fields_that_nothing_matches():
         for name in ("login", "sudo", "passwd", "chsh", "vlock as ua", "newgrp"):
             if name == "newgrp" and stored not in damaged:
                 continue
+            # Without a password, passwd has nothing to ask for.
+            if name == "passwd" and not stored:
+                continue
             assert not ALL[name](GOOD), (stored, name)
         shadow("root", 1, "!")
         assert b"no password could unlock" in Terminal(BINS / "vlock", env={"USER": "ua"}).end(1), stored
@@ -299,15 +302,16 @@ def test_ages():
     assert not su(GOOD) and not login(GOOD)
     if DYNAMIC:
         assert "refused:account-expired " in log().splitlines()[-1], log()
-    assert b"may not use sudo" in Terminal("/usr/bin/sudo", "id", uid=2001).end(1)
+    assert b"account validation failure" in Terminal("/usr/bin/sudo", "id", uid=2001).end(1)
     shadow("ua", 7, "")
     shadow("ua", 2, "0")
     if not DYNAMIC:
         assert not su(GOOD)
         return
-    assert b"has expired; change it with passwd" in Terminal("/usr/bin/sudo", "id", uid=2001).password(GOOD, ASK).end(1)
+    t = Terminal("/usr/bin/sudo", "id", uid=2001).password(GOOD, ASK).password(b"wrong", b"Current password: ")
+    assert b"unable to change expired password" in t.end(1)
     Terminal("/bin/su", "ua", uid=2002).password(b"wrong").end(1)
-    t = Terminal("/bin/su", "ua", "-c", "true", uid=2002).password()
+    t = Terminal("/bin/su", "ua", "-c", "true", uid=2002).password().password(GOOD, b"Current password: ")
     t.password(NEW, b"New password: ").password(NEW, b"new password: ").end(0)
     assert field("ua").startswith("$6$") and su(NEW)
     # Past the grace period not even the right password changes it.

@@ -33,7 +33,7 @@
 //! A saved file gets its name when it is whole, so recovery has no use for a copy
 //! that is cut short. A directory that is not empty and has no state file, or
 //! that lacks any other file that its state implies, is a refusal.
-use crate::store::{MAX_DATABASE, flush, keep_old};
+use crate::store::{flush, keep_old};
 use crate::{replace_set, Result};
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -138,11 +138,11 @@ fn unlink(path: &Path, hook: Hook) -> Result<()> {
 fn copy(path: &Path, hook: Hook) -> Result<Option<Vec<u8>>> {
     match lookup(path, hook)? {
         None => Ok(None),
-        Some(m) if m.is_file() && m.len() <= MAX_DATABASE => hook("read")
+        Some(m) if m.is_file() => hook("read")
             .and_then(|()| fs::read(path))
             .map(Some)
             .map_err(failure),
-        Some(_) => Err("a saved copy is not a file of at most 1 MiB".into()),
+        Some(_) => Err("a saved copy is not a file".into()),
     }
 }
 
@@ -274,7 +274,14 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
     let old = displaced(dir, path);
     let marker = dir.join(PID);
     fs::hard_link(&marker, &old).map_err(failure)?;
-    let taken = bu_sys::storage::exchange(&old, path)
+    let taken = match bu_sys::storage::exchange(&old, path) {
+        // Such as UFS of FreeBSD.
+        Err(e) if matches!(e.kind(), io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput) => {
+            return supplant_stepwise(dir, path);
+        }
+        swapped => swapped,
+    };
+    let taken = taken
         .map_err(|e| format!("cannot replace lock {}: {}", path.display(), failure(e)))
         .and_then(|()| held(&old, path));
     if taken.is_err() {
@@ -283,6 +290,21 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
     }
     fs::remove_file(&old).map_err(failure)?;
     taken
+}
+
+/// The same on a file system that cannot exchange two names. The lock is away for a
+/// moment. No program that takes .pwd.lock can use that, as this process has it, and
+/// a program without it finds its own lock here and gets it back.
+fn supplant_stepwise(dir: &Path, path: &Path) -> Result<()> {
+    let old = displaced(dir, path);
+    let marker = dir.join(PID);
+    let failed = |e| format!("cannot replace lock {}: {}", path.display(), failure(e));
+    fs::rename(path, &old).map_err(failed)?;
+    let free = held(&old, path);
+    let put = if free.is_ok() { &marker } else { &old };
+    let linked = fs::hard_link(put, path).map_err(failed);
+    fs::remove_file(&old).map_err(failure)?;
+    free.and(linked)
 }
 
 /// Where the lock file at `path` is while it is being replaced.
@@ -393,10 +415,6 @@ fn save_set(
     for (name, mode) in TABLES {
         let write = writes.iter().find(|w| w.0 == name);
         let new = write.map(|w| w.2.clone());
-        // Neither a commit nor a recovery would read it back.
-        if new.as_ref().is_some_and(|new| new.len() as u64 > MAX_DATABASE) {
-            return Err(format!("{name} would exceed 1 MiB"));
-        }
         let range = lock_of_range(name).is_some();
         if range && new.is_none() {
             continue;
@@ -406,7 +424,8 @@ fn save_set(
         if range && now.as_ref() != write.map(|w| &w.3) {
             return Err(format!("{name} changed in the meantime"));
         }
-        if now.is_none() && (name != "gshadow" || new.is_some()) {
+        let optional = matches!(name, "shadow" | "gshadow");
+        if now.is_none() && (!optional || new.is_some()) {
             return Err(format!("missing {name}"));
         }
         tables.push(Table {
@@ -474,23 +493,51 @@ pub fn moving(root: &Path, from: &Path, to: &Path) -> Result<()> {
     sync(&dir, &mut no_hook)
 }
 
+/// Before an old home is removed, make sure that the loss of the system cannot
+/// lead to the originals, which name that home.
+pub fn committed(root: &Path) -> Result<()> {
+    sync(&own(root), &mut no_hook)
+}
+
 /// Give a home that a lost writer moved its old place again. One that somebody has
-/// put elsewhere since, or whose old place is taken, stays where it is.
-fn move_back(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
+/// put elsewhere since, or whose old place is taken, stays where it is. The answer
+/// says so where the account may have no home now.
+fn move_back(root: &Path, dir: &Path, hook: Hook) -> Result<Option<String>> {
     let Some(text) = copy(&dir.join(MOVED), hook)? else {
-        return Ok(());
+        return Ok(None);
     };
     let mut fields = text.split(|b| *b == 0).map(<[u8]>::to_vec).map(OsString::from_vec);
     let (Some(id), Some(from), Some(to)) = (fields.next(), fields.next(), fields.next()) else {
         return Err("the account journal has a damaged place of a home".into());
     };
     let (from, to) = (root.join(from), root.join(to));
-    let same = |m: fs::Metadata| m.is_dir() && id == *format!("{} {}", m.dev(), m.ino()).as_str();
-    if lookup(&from, hook)?.is_none() && lookup(&to, hook)?.is_some_and(same) {
-        rename(&to, &from, hook)?;
-        for place in [&from, &to] {
-            sync(place.parent().unwrap_or(root), hook)?;
+    let same = |m: &fs::Metadata| m.is_dir() && id == *format!("{} {}", m.dev(), m.ino()).as_str();
+    let state = match (lookup(&from, hook)?, lookup(&to, hook)?) {
+        // It had not moved.
+        (Some(_), None) => return Ok(None),
+        (None, Some(home)) if same(&home) => {
+            rename(&to, &from, hook)?;
+            for place in [&from, &to] {
+                sync(place.parent().unwrap_or(root), hook)?;
+            }
+            return Ok(None);
         }
+        // A copy to another file system, or a name that was taken since.
+        (Some(_), Some(_)) => "both exist, and the account has the first",
+        // The number of a device can change when the system starts.
+        (None, Some(_)) => "the account has the first, but only the second exists",
+        (None, None) => "neither exists, or its file system is not mounted",
+    };
+    let (from, to) = (from.display(), to.display());
+    Ok(Some(format!("an edit that did not end was moving the home {from} to {to}: {state}")))
+}
+
+/// Do that, and say what is left to do by hand.
+fn give_home_back(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
+    if let Some(why) = move_back(root, dir, hook)? {
+        let tool = std::env::args_os().next().unwrap_or_default();
+        let tool = Path::new(&tool).file_name().unwrap_or_default();
+        bu_sys::eprintln!("{}: warning: {why}", tool.display());
     }
     Ok(())
 }
@@ -560,7 +607,7 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
         }
     }
     sync(&root.join("etc"), hook)?;
-    move_back(root, dir, hook)?;
+    give_home_back(root, dir, hook)?;
     settle(dir, PENDING, hook)
 }
 
@@ -604,7 +651,7 @@ fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()>
     }
     if locked {
         scratch(root, dir, hook)?;
-        move_back(root, dir, hook)?;
+        give_home_back(root, dir, hook)?;
     }
     settle(dir, EDITING, hook)
 }
@@ -751,18 +798,13 @@ pub fn read(root: &Path, name: &str, mode: u32) -> Result<Option<Vec<u8>>> {
             "unsafe {name} ownership, type, link count, or mode"
         ));
     }
-    let file = File::open(path).map_err(failure)?;
+    let mut file = File::open(path).map_err(failure)?;
     let opened = file.metadata().map_err(failure)?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
         return Err("account database changed".into());
     }
     let mut bytes = Vec::new();
-    file.take(MAX_DATABASE + 1)
-        .read_to_end(&mut bytes)
-        .map_err(failure)?;
-    if bytes.len() as u64 > MAX_DATABASE {
-        return Err(format!("{name} exceeds 1 MiB"));
-    }
+    file.read_to_end(&mut bytes).map_err(failure)?;
     Ok(Some(bytes))
 }
 
@@ -777,18 +819,53 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let path = dir.join("passwd.lock");
         fs::write(dir.join(PID), "own").unwrap();
-        // Process 1 always runs. The other number is over the kernel's limit.
-        fs::write(&path, "1").unwrap();
-        let theirs = fs::metadata(&path).unwrap().ino();
-        let why = supplant(&dir, &path).unwrap_err();
-        assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
-        assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
-        assert!(!displaced(&dir, &path).exists());
-        fs::write(&path, "2147483646").unwrap();
-        supplant(&dir, &path).unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"own");
-        assert!(!displaced(&dir, &path).exists());
+        for replace in [supplant, supplant_stepwise] {
+            // Process 1 always runs. The other number is over the kernel's limit.
+            fs::write(&path, "1").unwrap();
+            let theirs = fs::metadata(&path).unwrap().ino();
+            let why = replace(&dir, &path).unwrap_err();
+            assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
+            assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
+            assert!(!displaced(&dir, &path).exists());
+            fs::write(&path, "2147483646").unwrap();
+            replace(&dir, &path).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"own");
+            assert!(!displaced(&dir, &path).exists());
+            fs::remove_file(&path).unwrap();
+        }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A home that does not get its old place again must not be lost in silence.
+    #[test]
+    fn a_home_that_cannot_go_back_is_named() {
+        let root = std::env::temp_dir().join(format!("bu-accounts-home-{}", std::process::id()));
+        let (dir, from, to) = (root.join("journal"), root.join("home/ann"), root.join("srv/ann"));
+        let named = |id: &str| {
+            fs::write(dir.join(MOVED), format!("{id}\0home/ann\0srv/ann")).unwrap();
+            let why = move_back(&root, &dir, &mut no_hook).unwrap();
+            why.map(|why| why.rsplit_once(": ").unwrap().1.to_string())
+        };
+        for new in [&dir, &root.join("home"), &to] {
+            fs::create_dir_all(new).unwrap();
+        }
+        let m = fs::metadata(&to).unwrap();
+        let (id, restarted) = (
+            format!("{} {}", m.dev(), m.ino()),
+            format!("{} {}", m.dev() + 1, m.ino()),
+        );
+        let only_second = "the account has the first, but only the second exists";
+        assert_eq!(named(&restarted).as_deref(), Some(only_second));
+        assert!(to.exists() && !from.exists());
+        assert_eq!(named(&id), None);
+        assert!(from.exists() && !to.exists());
+        assert_eq!(named(&id), None);
+        fs::create_dir(&to).unwrap();
+        assert!(named(&id).unwrap().starts_with("both exist"));
+        fs::remove_dir(&to).unwrap();
+        fs::remove_dir(&from).unwrap();
+        assert!(named(&id).unwrap().starts_with("neither exists"));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     /// The loss of the writer between the two exchanges leaves the live lock of

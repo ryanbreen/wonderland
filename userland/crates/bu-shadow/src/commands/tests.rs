@@ -1,10 +1,15 @@
 use super::*;
 
+/// The records of a database that has nothing else.
+fn decode(bytes: &[u8], name: &str) -> Option<Table> {
+    let (rows, kept) = split(bytes, name);
+    kept.is_empty().then_some(rows)
+}
 #[test]
 fn passwd_default_cost() {
     let secret = Secret(b"new\xffpassword".to_vec());
     let mut ask = |_: &str| Ok(Secret(secret.0.clone()));
-    let field = passwords::new_password_from(8, &mut ask).unwrap();
+    let field = passwords::new_password(6, None, &mut ask).unwrap();
     assert!(field.starts_with(b"$6$rounds=500000$"));
 }
 
@@ -15,8 +20,37 @@ fn chpasswd_default_cost() {
         options: vec![],
         operands: vec![],
     });
-    passwords::batch_from(&mut db, &args, &b"ann:new\xffpassword\n"[..]).unwrap();
+    passwords::batch_from(Path::new("/"), &mut db, &args, &b"ann:new\xffpassword\n"[..]).unwrap();
     assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
+}
+
+/// Options come before login.defs, whose method counts for chpasswd with -P only.
+#[test]
+fn login_defs_names_the_method_and_its_rounds() {
+    let mut config = edit::Defaults::default();
+    config.parse(b"ENCRYPT_METHOD SHA256\nSHA_CRYPT_MIN_ROUNDS 6000\nSHA_CRYPT_MAX_ROUNDS 7000\n");
+    let method = |tool: &str, options: &[(&'static str, &'static str)], c: &edit::Defaults| {
+        let option = |&(name, value): &(&'static str, &'static str)| bu_opt::OptionValue {
+            name,
+            value: Some(OsStr::new(value)),
+        };
+        let args = Args(bu_opt::Parsed {
+            options: options.iter().map(option).collect(),
+            operands: vec![],
+        });
+        let hash = passwords::Method::asked(tool, &args, c).unwrap().hash(b"new").unwrap();
+        let text = String::from_utf8(hash).unwrap();
+        text.rsplitn(3, '$').last().unwrap().to_string()
+    };
+    assert_eq!(method("chgpasswd", &[], &config), "$5$rounds=7000");
+    assert_eq!(method("chpasswd", &[], &config), "$6$rounds=7000");
+    assert_eq!(method("chpasswd", &[("prefix", "/x")], &config), "$5$rounds=7000");
+    let sha = ("crypt-method", "SHA512");
+    assert_eq!(method("chgpasswd", &[sha], &config), "$6$rounds=7000");
+    assert_eq!(method("chgpasswd", &[sha, ("sha-rounds", "2000")], &config), "$6$rounds=2000");
+    let mut config = edit::Defaults::default();
+    config.parse(b"ENCRYPT_METHOD YESCRYPT\n");
+    assert_eq!(method("chgpasswd", &[], &config), "$6$rounds=500000");
 }
 
 fn password_db() -> Db {
@@ -34,9 +68,26 @@ fn renewal_default_cost() {
     let old = Secret(b"old password".to_vec());
     let new = Secret(b"new\xffpassword".to_vec());
     db.passwords[0][1] = passwords::Method::default().hash(&old.0).unwrap();
-    renew_row(&mut db, "ann", &old, &new).unwrap();
+    let mut answers = [&old, &new, &new].into_iter();
+    let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().0.clone()));
+    renew_row(Path::new("/"), &mut db, "ann", &mut ask).unwrap();
     assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
     passwords::verify(&db.passwords[0][1], &new).unwrap();
+}
+
+/// Nothing says how old a password without an entry in shadow(5) is.
+#[test]
+fn a_minimum_age_holds_no_password_of_passwd() {
+    let root = tree("undated", false);
+    fs::write(root.join("etc/login.defs"), b"PASS_MIN_DAYS 5\n").unwrap();
+    let mut db = password_db();
+    db.passwords.clear();
+    db.users[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
+    let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
+    renew_row(&root, &mut db, "ann", &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
+    let today = ac::today().to_string().into_bytes();
+    assert_eq!(db.passwords[0][2..4], [today, b"5".to_vec()]);
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -46,7 +97,7 @@ fn a_first_password_fills_only_an_install_lock_or_an_empty_field() {
         let mut db = password_db();
         db.passwords[0][1] = field.to_vec();
         db.passwords[0][2] = b"1".to_vec();
-        first_row(&mut db, "ann", &new).unwrap();
+        first_row(Path::new("/"), &mut db, "ann", &new).unwrap();
         assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
         passwords::verify(&db.passwords[0][1], &new).unwrap();
         assert_eq!(db.passwords[0][2], ac::today().to_string().into_bytes());
@@ -57,13 +108,13 @@ fn a_first_password_fills_only_an_install_lock_or_an_empty_field() {
     for field in [set, locked, b"*".to_vec(), b"!!".to_vec(), b"!*".to_vec()] {
         let mut db = password_db();
         db.passwords[0][1] = field.clone();
-        assert!(first_row(&mut db, "ann", &new).is_err());
+        assert!(first_row(Path::new("/"), &mut db, "ann", &new).is_err());
         assert_eq!(db.passwords[0][1], field);
     }
     let mut db = password_db();
-    assert!(first_row(&mut db, "ann", &Secret(b"seven c".to_vec())).is_err());
+    assert!(first_row(Path::new("/"), &mut db, "ann", &Secret(b"short".to_vec())).is_err());
     assert_eq!(db.passwords[0][1], b"!");
-    assert!(first_row(&mut db, "bob", &new).is_err());
+    assert!(first_row(Path::new("/"), &mut db, "bob", &new).is_err());
 }
 
 #[test]
@@ -97,7 +148,7 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         operands: vec![OsStr::new("bob")],
     });
     assert!(groups::manage(&mut db, &delegate, 1001, b"staff").is_err());
-    assert!(target(&db, &delegate, 1001).is_err());
+    assert!(target(&db, "passwd", &delegate, 1001).is_err());
     let lock = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {
             name: "delete",
@@ -105,7 +156,7 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         }],
         operands: vec![],
     });
-    assert!(passwords::change(&mut db, &lock, 1001, b"ann").is_err());
+    assert!(passwords::change(Path::new("/"), &mut db, &lock, 1001, b"ann").is_err());
     assert_eq!(db.passwords[0][1], b"!");
 }
 
@@ -252,7 +303,6 @@ fn a_killed_publication_leaves_a_whole_pair() {
                 now == new || pair == "first gshadow" || original(&root),
                 "{pair}, step {stop}: other bytes"
             );
-            now.validate_edit().unwrap();
             assert!(names(&root).is_empty(), "{pair}, step {stop}");
             if finished {
                 for (name, _, data) in TABLES {
@@ -818,22 +868,6 @@ fn a_refused_command_leaves_the_staged_files_of_another() {
             assert!(file(name).exists(), "{line} removed {name}");
         }
     }
-    fs::remove_dir_all(&root).unwrap();
-}
-
-/// A new subuid that the journal could not read back would leave every later
-/// edit of the accounts to an administrator.
-#[test]
-fn a_file_that_grows_past_the_limit_changes_nothing() {
-    let root = tree("ranges-limit", true);
-    let line = "svc:100000:65536\n";
-    let text = line.repeat((1 << 20) / line.len());
-    fs::write(root.join("etc/subuid"), &text).unwrap();
-    let done = attempt(&root, "usermod --add-subuids 200000-265535 ann");
-    let said = String::from_utf8_lossy(&done.stderr);
-    assert!(said.contains("subuid would exceed 1 MiB"), "{said}");
-    assert_eq!(fs::read_to_string(root.join("etc/subuid")).unwrap(), text);
-    command(&root, "groupadd new");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1409,30 +1443,29 @@ fn a_failed_home_changes_no_account() {
 }
 
 #[test]
-fn system_accounts_omit_the_regular_maximum_age() {
+fn system_accounts_of_newusers_age_like_the_others() {
     let root = tree("system-age", false);
     fs::write(root.join("etc/login.defs"), b"PASS_MAX_DAYS 90\n").unwrap();
     let result = pinned(&root, "newusers -r", b"service::::Service:/:/bin/sh\n");
     assert!(result.status.success(), "{result:?}");
     let db = snapshot(&root).unwrap();
-    assert!(db.passwords[lookup(&db.passwords, b"service").unwrap()][4].is_empty());
+    // As in the original. useradd -r gives its accounts no days.
+    assert_eq!(db.passwords[lookup(&db.passwords, b"service").unwrap()][4], b"90");
     fs::remove_dir_all(root).unwrap();
 }
 
-/// No copy of shadow stays, so nothing goes while a line that cannot move, or a
-/// passwd that would be too long to read, would take a password with it.
+/// No copy of shadow stays, so nothing goes while a line that cannot move would
+/// take a password with it.
 #[test]
 fn pwunconv_loses_no_password() {
     let root = tree("unconv-damaged", true);
     let file = |name: &str| root.join("etc").join(name);
     let ann = "ann:x:1:10::/:/bin/sh\n";
-    let long = format!("ann:x:1:10:{}:/:/bin/sh\n", "g".repeat((1 << 20) - 100));
     for (passwd, shadow, why) in [
         (ann, "ann:secret:1:x:::::\n", "/etc/shadow has a damaged line of 'ann'"),
         (ann, "ann:secret:1\n", "/etc/shadow has a damaged line of 'ann'"),
         (ann, "ann:!:1::::::\nann:secret:1::::::\n", "/etc/shadow has a damaged line of 'ann'"),
         ("ann:x:one:10::/:/bin/sh\n", "ann:secret:1::::::\n", "/etc/passwd has a damaged line of 'ann'"),
-        (&long, &format!("ann:{}:1::::::\n", "s".repeat(200)), "it would exceed 1 MiB"),
     ] {
         fs::write(file("passwd"), passwd).unwrap();
         fs::write(file("shadow"), shadow).unwrap();
@@ -1447,31 +1480,6 @@ fn pwunconv_loses_no_password() {
     convert::run(&root, "pwunconv", true).unwrap();
     assert_eq!(fs::read_to_string(file("passwd")).unwrap(), "ann:own:1:10::/:/bin/sh\n");
     assert!(!file("shadow").exists());
-    fs::remove_dir_all(root).unwrap();
-}
-
-/// The readers take a file of at most 1 MiB, and the last line break is not needed.
-#[test]
-fn pwconv_makes_a_shadow_that_can_be_read() {
-    let root = tree("conv-limit", true);
-    let file = |name: &str| root.join("etc").join(name);
-    // The hash moves, so its length sets that of the new file, whose end is `:DAY:0:99999:7:::`.
-    let convert = |hash: usize| {
-        let _ = fs::remove_file(file("shadow"));
-        fs::write(file("passwd"), format!("ann:{}:1:10::/:/bin/sh\n", "h".repeat(hash))).unwrap();
-        convert::run(&root, "pwconv", true)
-    };
-    convert(8).unwrap();
-    let rest = fs::read(file("shadow")).unwrap().len() - 8;
-    for (over, size) in [(0, 1 << 20), (1, 1 << 20)] {
-        let hash = (1 << 20) + over - rest;
-        // passwd is too long as well then, and it becomes short.
-        convert(hash).unwrap();
-        assert_eq!(fs::metadata(file("shadow")).unwrap().len(), size, "{over}");
-        let db = ac::Database::read_for_login(&root).unwrap();
-        assert_eq!(db.shadow("ann").unwrap().fields[1].len(), hash);
-    }
-    assert!(convert((1 << 20) + 2 - rest).is_err() && !file("shadow").exists());
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1545,9 +1553,38 @@ fn a_login_finds_a_password_after_pwunconv() {
 }
 
 #[test]
-fn pwunconv_offline_diagnosis() {
+fn accounts_without_shadow_can_change() {
     let root = tree("offline-unconv", true);
     convert::run(&root, "pwunconv", false).unwrap();
-    assert_eq!(Db::load(&root).err().unwrap(), "missing shadow".into());
+    // The accounts can still be changed, and the file of the days is not made.
+    let mut db = Db::load(&root).unwrap();
+    let old = db.clone();
+    let user = db.users[0][0].clone();
+    let at = db.password(&user, |_| unreachable!()).unwrap();
+    db.passwords[at][1] = b"!new".to_vec();
+    guarded(&root, &old, |_| publish(&root, &old, &db)).unwrap();
+    let passwd = fs::read(root.join("etc/passwd")).unwrap();
+    assert!(passwd.starts_with(&[&user[..], b":!new:"].concat()));
+    assert!(!root.join("etc/shadow").exists());
     fs::remove_dir_all(root).unwrap();
+}
+
+/// The minimum age holds a password that is current, and no other.
+#[test]
+fn a_password_that_has_to_be_changed_can_be() {
+    let today = ac::today();
+    let hash = String::from_utf8(passwords::Method::default().hash(b"Old-word-1").unwrap()).unwrap();
+    for (last, min, max, inactive, taken) in [
+        (today - 5, "20", "99999", "", false),
+        (today - 5, "20", "3", "", true),
+        (today - 5, "0", "3", "1", false),
+        (0, "20", "99999", "", true),
+        (today + 40, "0", "99999", "", true),
+    ] {
+        let line = format!("ann:{hash}:{last}:{min}:{max}:7:{inactive}::");
+        let row: Row = line.split(':').map(|field| field.as_bytes().to_vec()).collect();
+        let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
+        let new = passwords::own(&row, true, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
+        assert_eq!(new.is_ok(), taken, "{last} {min} {max}");
+    }
 }

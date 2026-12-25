@@ -18,7 +18,6 @@ unknown-option	run	unprivileged
 no-file	run	unprivileged
 no-list	run	unprivileged
 one-user-only	run	unprivileged
-refuses-askpass	run	unprivileged
 refuses-chdir	run	unprivileged
 refuses-chroot	run	unprivileged
 refuses-timeout	unsupported	privileged

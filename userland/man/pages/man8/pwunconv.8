@@ -10,14 +10,13 @@ The aging of the passwords is lost.
 The old passwd is kept as passwd\-, which only root can read. No copy of shadow is made. Without shadow, pwunconv does nothing.
 .PP
 su(1), login(1), sudo(8), sshd(8), sulogin(8), vlock(1), and the other commands that ask for a password then find it in passwd.
-The commands that change an account, such as passwd(1), chage(1), and usermod(8), need shadow, and refuse until pwconv(8) makes it again.
+The commands that change an account then keep its password in passwd. What has no place there is refused until pwconv(8) makes shadow again: chage(1), the options of passwd(1) for days, and \-e and \-f of useradd(8) and usermod(8).
 .PP
 A line of passwd that is no entry stays in its place. Lines of shadow for a name that passwd does not have go with the file.
 When passwd has two lines of one name, pwunconv changes nothing, and its exit status is 3.
 The same happens when passwd has x for a name, and the line of that name is damaged in either file, or shadow has two of them, because a password would be lost.
 pwck(8) can delete such a line, and vipw(8) can correct it.
 pwunconv also refuses with status 3 when passwd has an empty field for a name with a password in shadow. A login asks for that password as long as there is a shadow, and without it the account would open to everybody. Put an x in the field with vipw(8).
-A new passwd over 1 MiB, which no login reads, is refused with exit status 5, and nothing changes.
 If pwunconv is stopped between the two files, both are there. A login then takes the password of passwd where the field is neither x nor empty, and otherwise that of shadow, and pwunconv can be run again.
 The locks of vipw(8) and the other account commands guard the change. While another program has one of them, pwunconv changes nothing and its exit status is 5.
 .SH OPTIONS
