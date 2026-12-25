@@ -459,7 +459,7 @@ fn format(
         .or_else(|| pe::object(start))
         .or_else(|| picture::guess(head))
         .or_else(|| language::print_job(head, text.is_some()))
-        .or_else(|| pack::zip_behind(start))
+        .or_else(|| pack::zip_behind(start, text.is_some()))
         .or_else(|| archive::zlib(head).filter(|_| text.is_none()))
         .or_else(|| language::marked(head, text?))
 }

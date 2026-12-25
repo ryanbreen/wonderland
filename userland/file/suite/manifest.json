@@ -189,6 +189,7 @@
     {"id": "own-more", "argv": ["-f", "LIST"], "source": "manual", "fixture": "own-more"},
     {"id": "own-more-mime", "argv": ["-i", "-f", "LIST"], "source": "manual", "fixture": "own-more"},
     {"id": "own-uncompress-text", "argv": ["-z", "airports.csv", "square.txt", "bzhello.txt"], "source": "manual", "fixture": "own-look-alikes"},
-    {"id": "old-cpio", "argv": ["linked", "device"], "source": "gnu", "fixture": "old-cpio"}
+    {"id": "old-cpio", "argv": ["linked", "device"], "source": "gnu", "fixture": "old-cpio"},
+    {"id": "script-archive", "argv": ["app.pyz", "install.sh"], "source": "gnu", "fixture": "script-archive"}
   ]
 }
