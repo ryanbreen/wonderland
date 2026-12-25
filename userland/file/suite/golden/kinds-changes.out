@@ -1,0 +1,16 @@
+git-diff:     unified diff output text, 1st line "diff --git a/x b/x", 2nd line "index 9748544..a7a585f 100644", 3rd line "--- a/x", ASCII text
+git-show:     Git commit 1f09041c6abf6d196b172e0ded67c8a881022c54
+git-log:      Git commit 1f09041c6abf6d196b172e0ded67c8a881022c54
+git-tree:     Git tree 1f09041c6abf6d196b172e0ded67c8a881022c54
+format-patch: Mailbox text, 1st line "From 1f09041c6abf6d196b172e0ded67c8a881022c54 Mon Sep 17 00:00:00 2001"
+hg:           unified diff output text, 1st line "# HG changeset patch", 2nd line "# User A", 3rd line "diff -r 1 x", ASCII text
+svn:          unified diff output text, 1st line "Index: x", 2nd line "===================================================================", 3rd line "--- a/x", ASCII text
+quilt:        unified diff output text, 1st line "Description: Say it", 2nd line "Author: A <a@example.com>", 3rd line "", ASCII text
+script:       unified diff output text, 1st line "#!/bin/sh", 2nd line "patch <<E", 3rd line "--- a/x", ASCII text
+crlf:         unified diff output text, 1st line "line", 2nd line "", 3rd line "--- a/x", ASCII text, with CRLF line terminators
+far-hunk:     ASCII text
+names-only:   ASCII text
+shar:         shell archive text
+uu-full:      uuencoded text, file name "a", ASCII text
+xx-full:      xxencoded text, file name "a", ASCII text
+patterns:     magic text file for file(1) cmd, ASCII text

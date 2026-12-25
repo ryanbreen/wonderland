@@ -295,6 +295,7 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
             kinds.extend(language::written(head, text));
         }
         kinds.extend(general);
+        language::changes_first(&mut kinds);
         kinds.retain(|kind| match kind.end {
             language::Bare => true,
             _ if !tests.encoding && AFTER.iter().any(|word| kind.text.starts_with(word)) => false,
@@ -315,6 +316,7 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
             _ if kind.end == language::Bare => {}
             Some(text) if i == last => say!(words, ", {}", text.describe(executable)),
             _ if executable => words.extend(b" text executable"),
+            _ if words.starts_with(language::CHANGES) => {}
             _ => words.extend(b" text"),
         }
         let mut answer = Match::new(words, kind.mime).extensions(kind.extensions);

@@ -250,7 +250,7 @@ execve(2), with names for common shells, awk, Lua, Node.js, Perl, PHP, Python,
 Ruby, and Tcl/Tk
 .TP
 .B Languages
-JSON, CSV, XML, HTML, SGML, SVG, PHP, mail, news, diffs, C, C++, Objective-C, Java,
+JSON, CSV, XML, HTML, SGML, SVG, PHP, mail, news, diffs, commits and trees of git, shell archives, C, C++, Objective-C, Java,
 JavaScript, Python, Perl, Ruby, Pascal, Fortran, Lisp, Tcl, shell, awk, M4, Makefiles,
 assembler, TeX, LaTeX, Texinfo, BibTeX, troff, PostScript, DOS batch files, INF files,
 gettext sources, calendars, contacts, subtitles, uuencoded files, and others. A
@@ -273,6 +273,10 @@ another reason, if a pattern is wrong, or if the arguments are wrong.
 Every format that is not known is called data, or text if it is made of characters.
 Among them are SIMH tapes, fax pages, Lotus Word Pro and WinHelp files, ZFS, Zoo archives,
 and gcov and perf data.
+.PP
+Text that starts with commit, tree, or blob is an object of git only if a name of
+at least four hexadecimal digits comes next, so that a note such as "commit all
+changes" stays plain text.
 .PP
 A gzip file does not store its size reliably. The answer gives the size modulo
 2^32, as the format does, and only for the last member.

@@ -48,7 +48,7 @@ const PLAIN: &str = "text/plain";
 const REACH: usize = 8192;
 
 type Find = fn(&[u8]) -> Option<Kind>;
-const FORMATS: [Find; 7] = [data, markup, message, difference, page, key, image];
+const FORMATS: [Find; 9] = [data, markup, message, object, patterns, difference, page, key, image];
 
 /// Text that its first bytes name, so that no words about its characters follow.
 pub fn marked(head: &[u8], text: &Text) -> Option<Match> {
@@ -62,8 +62,23 @@ pub fn written(head: &[u8], text: &Text) -> Vec<Kind> {
     let start = text.decode(&head[..head.len().min(4 * REACH)]);
     let found = FORMATS.iter().find_map(|find| find(&start));
     let mut found: Vec<Kind> = found.filter(|kind| kind.end != Bare).into_iter().collect();
+    found.extend(changes(&start));
     found.extend(program(&start[..start.len().min(2 * REACH)]));
     found
+}
+
+/// Changes to files say more than the text in front of them does: a script, a
+/// page, or the note of who made them. Only what holds them whole comes first.
+pub fn changes_first(kinds: &mut [Kind]) {
+    let Some(at) = kinds.iter().position(|kind| kind.text.starts_with(CHANGES)) else {
+        return;
+    };
+    let whole = |kind: &Kind| {
+        kind.end == Bare || kind.text.starts_with(b"XML") || kind.text.starts_with(b"SMTP")
+    };
+    if !kinds[..at].iter().any(whole) {
+        kinds[..=at].rotate_right(1);
+    }
 }
 
 pub fn objects(head: &[u8], text: &Text) -> Option<Match> {
@@ -462,31 +477,65 @@ fn message(text: &[u8]) -> Option<Kind> {
     Some(kind(words, mime))
 }
 
+/// The first line of the files that file(1) reads its patterns from: magic(5).
+fn patterns(text: &[u8]) -> Option<Kind> {
+    let title = string(text.strip_prefix(b"# Magic ")?, 256);
+    (has(title, "data") || has(title, "file(1)"))
+        .then(|| kind("magic text file for file(1) cmd", "text/x-file"))
+}
+
+/// git-log(1) and git-cat-file(1): what a commit, or a tree in one, starts with.
+/// A name has at least the four digits that git-rev-parse(1) can cut it to.
+fn object(text: &[u8]) -> Option<Kind> {
+    let what = [&b"commit "[..], b"tree ", b"blob "];
+    let what = what.into_iter().find(|what| text.starts_with(what))?;
+    let name = &text[what.len()..];
+    let digit = |b: &u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    let end = name.iter().position(|b| !digit(b)).unwrap_or(name.len());
+    let ends = name.get(end).is_none_or(|&b| b <= b' ');
+    let mime = changes(text).map_or(PLAIN, |found| found.mime);
+    (end >= 4 && ends).then(|| kind([b"Git ", what, &name[..end]].concat(), mime).end(Bare))
+}
+
+pub const CHANGES: &[u8] = b"unified diff output text";
+/// The unified form with other text in front, as from git-diff(1), git-show(1),
+/// Subversion, Mercurial, and quilt: the names of the two files, and right after
+/// them the first place that changes.
+fn changes(text: &[u8]) -> Option<Kind> {
+    let find = |from: usize, most: usize, word: &[u8]| {
+        let part = &text[from..text.len().min(most.max(from))];
+        part.windows(4).position(|w| w == word).map(|at| from + at)
+    };
+    let old = find(0, 11_058, b"--- ").filter(|&old| old > 0)?;
+    let new = find(old + 4, 11_088, b"+++ ")?;
+    let end = text[new..].iter().take(1029).position(|&b| b == b'\n')?;
+    find(new + end, new + end + 7, b"@@ -")?;
+    let mut out = CHANGES.to_vec();
+    let mut rest = text;
+    for place in ["1st", "2nd", "3rd"] {
+        let line = rest
+            .iter()
+            .take(127)
+            .position(|b| matches!(b, b'\r' | b'\n'));
+        let (line, after) = rest.split_at(line.unwrap_or(rest.len().min(127)));
+        say!(out, ", {place} line \"");
+        out.extend(line);
+        out.push(b'"');
+        rest = after.get(1..).unwrap_or_default();
+    }
+    Some(kind(out, DIFF).extensions(DIFFS))
+}
+const DIFF: &str = "text/x-diff";
+const DIFFS: &str = "diff/patch/dif/pch/rej";
+
 /// POSIX diff, "Stdout", for the context and unified forms, git-diff(1), and
 /// the lines that diff -r and CVS put in front.
 fn difference(text: &[u8]) -> Option<Kind> {
-    const MIME: &str = "text/x-diff";
-    const EXTENSIONS: &str = "diff/patch/dif/pch/rej";
     let mut all = lines(text);
-    let lines = [(); 4].map(|()| all.next().unwrap_or_default());
-    let pair = |old: usize, new: &[u8], words: &[u8], mark: &[u8]| {
-        lines[old].starts_with(words)
-            && lines[old + 1].starts_with(new)
-            && lines
-                .get(old + 2)
-                .is_some_and(|line| line.starts_with(mark))
-    };
-    if pair(0, b"+++ ", b"--- ", b"@@") {
-        return Some(kind("unified diff output", MIME).extensions(EXTENSIONS));
-    }
-    if pair(1, b"+++ ", b"--- ", b"@@") {
-        let mut out = b"unified diff output text".to_vec();
-        for (place, line) in ["1st", "2nd", "3rd"].iter().zip(lines) {
-            say!(out, ", {place} line \"");
-            out.extend(line);
-            out.push(b'"');
-        }
-        return Some(kind(out, MIME).extensions(EXTENSIONS));
+    let lines = [(); 3].map(|()| all.next().unwrap_or_default());
+    if lines[0].starts_with(b"--- ") && lines[1].starts_with(b"+++ ") && lines[2].starts_with(b"@@")
+    {
+        return Some(kind("unified diff output", DIFF).extensions(DIFFS));
     }
     let first = lines[0];
     let (words, extensions) = match () {
@@ -499,7 +548,7 @@ fn difference(text: &[u8]) -> Option<Kind> {
         () if first.starts_with(b"Common subdirectories: ") => ("diff output", ""),
         () => return None,
     };
-    Some(kind(words, MIME).extensions(extensions))
+    Some(kind(words, DIFF).extensions(extensions))
 }
 
 /// The same after the control character that ends a job on a serial line, which
@@ -766,6 +815,7 @@ fn program(text: &[u8]) -> Vec<Kind> {
     let [mut opened, mut tried, mut guarded] = [None; 3];
     let mut at = 0;
     let mut encoded = &b""[..];
+    let mut alphabet = None;
     for (number, line) in lines(text).enumerate() {
         let bare = line.trim_ascii_start();
         let early = at < REACH;
@@ -776,6 +826,9 @@ fn program(text: &[u8]) -> Vec<Kind> {
         }
         if known[UUENCODED] && !before {
             encoded = string(&line[10..], 256);
+        }
+        if alphabet.is_none() && at + line.len() + 1 < text.len() {
+            alphabet = full_line(line);
         }
         // Ruby ends with a word what Python ends with a smaller margin.
         let word = line.trim_ascii();
@@ -841,6 +894,9 @@ fn program(text: &[u8]) -> Vec<Kind> {
         }];
         let mut words = words.as_bytes().to_vec();
         if index == UUENCODED {
+            if let Some(name) = alphabet {
+                words = format!("{name} text").into_bytes();
+            }
             words.extend(b", file name \"");
             words.extend(encoded);
             words.push(b'"');
@@ -853,6 +909,18 @@ fn program(text: &[u8]) -> Vec<Kind> {
         kind(words, mime).extensions(extensions).end(end)
     });
     kinds.collect()
+}
+
+/// The alphabet of a line that holds 45 bytes: POSIX uuencode, "Stdout", counts
+/// from the space, and xxencode has the letters and digits.
+fn full_line(line: &[u8]) -> Option<&'static str> {
+    let (&count, rest) = line.split_first().filter(|_| line.len() == 61)?;
+    let letters = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-');
+    match count {
+        b'M' if rest.iter().all(|b| (b' '..=b'`').contains(b)) => Some("uuencoded"),
+        b'h' if rest.iter().all(letters) => Some("xxencoded"),
+        _ => None,
+    }
 }
 
 /// Oren Patashnik, "BibTeXing", section 3.1, "Entry Types".

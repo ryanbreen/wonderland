@@ -79,8 +79,9 @@ pub fn identify(head: &[u8], readable: bool) -> Vec<Kind> {
         Executable => "",
     };
     let end = if readable { end } else { Bare };
-    vec![
-        kind(format!("{language} script{after}"), mime).end(end),
-        general,
-    ]
+    // The archives that shar programs write are scripts that unpack themselves.
+    let archive = head.starts_with(b"#!/bin/sh\n# This is a shell archive");
+    let archive = archive.then(|| kind("shell archive text", "application/octet-stream").end(Bare));
+    let script = kind(format!("{language} script{after}"), mime).end(end);
+    archive.into_iter().chain([script, general]).collect()
 }
