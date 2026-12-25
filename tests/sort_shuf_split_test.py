@@ -5,6 +5,7 @@ Run by itself, this file is also the compressor that sort starts in one of the t
 """
 import os
 from pathlib import Path
+import shlex
 import signal
 import subprocess
 import sys
@@ -13,13 +14,29 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 binary = ROOT / "userland/target/debug"
+# Cargo starts programs with this command where it is set: some Macs run them in a machine of their own.
+RUNNER = shlex.split(os.environ.get("CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER", "")) if sys.platform == "darwin" else []
 
 
 def setUpModule():
+    if "STREAM_TESTS_BUILT" in os.environ:
+        return
     subprocess.run(
         ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--offline", "--locked",
          "--quiet", "--target-dir", ROOT / "userland/target", "-p", "sort", "-p", "shuf", "-p", "split"],
         check=True, timeout=600)
+
+
+class InRunner(unittest.TestCase):
+    """These tests watch the programs' memory and signals, so the tests go to the runner with them."""
+
+    def test_all(self):
+        done = subprocess.run([*RUNNER, "python3", __file__], env={**os.environ, "STREAM_TESTS_BUILT": "1"})
+        self.assertEqual(done.returncode, 0)
+
+
+def load_tests(loader, tests, pattern):
+    return loader.loadTestsFromTestCase(InRunner if RUNNER else StreamTests)
 
 
 class StreamTests(unittest.TestCase):
