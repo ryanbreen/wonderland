@@ -77,6 +77,8 @@ const PIECE: usize = 32 << 10;
 const AHEAD: usize = 128;
 /// The most that a message can have.
 const MOST: usize = 1 << 20;
+/// The most that answers ahead of their turn can have together.
+const EARLY: usize = 2 * AHEAD * PIECE;
 
 /// Why a request failed.
 #[derive(Debug)]
@@ -233,6 +235,8 @@ pub struct Sftp<S> {
     last: u32,
     /// The answers that came ahead of the one that something waits for.
     early: HashMap<u32, Answer>,
+    /// The bytes of these.
+    waiting: usize,
     /// Whether the server takes the names of a new link the other way round than the
     /// draft has them, which those of OpenSSH do.
     swapped: bool,
@@ -252,6 +256,7 @@ impl<S: Read + Write> Sftp<S> {
             session,
             last: 0,
             early: HashMap::new(),
+            waiting: 0,
             swapped,
             spacious: false,
         };
@@ -297,6 +302,7 @@ impl<S: Read + Write> Sftp<S> {
     }
     fn answer(&mut self, id: u32) -> Result<Answer> {
         if let Some(answer) = self.early.remove(&id) {
+            self.waiting -= answer.0.len();
             return Ok(answer);
         }
         loop {
@@ -305,11 +311,12 @@ impl<S: Read + Write> Sftp<S> {
             if number == id {
                 return Ok(Answer(message));
             }
-            // No more can be early than are on their way.
-            if self.early.len() > 2 * AHEAD {
+            // No more can be early than are on their way, and none comes twice.
+            self.waiting += message.len();
+            let much = self.early.len() > 2 * AHEAD || self.waiting > EARLY;
+            if much || self.early.insert(number, Answer(message)).is_some() {
                 return Err(WRONG.into());
             }
-            self.early.insert(number, Answer(message));
         }
     }
     fn ask(&mut self, kind: u8, fill: impl FnOnce(&mut Vec<u8>)) -> Result<Answer> {
@@ -330,18 +337,33 @@ impl<S: Read + Write> Sftp<S> {
         let handle = answer.of(HANDLE)?.string()?.to_vec();
         Ok(Handle(handle))
     }
-    /// What the server tells about an open file, which can be nothing. Its path can
-    /// lead to another file by now.
-    pub fn known(&mut self, handle: &Handle) -> Result<Attributes> {
+    /// What the server tells about an open file, which can be nothing. The path of it
+    /// can lead to another file by now, and counts only for what the server does not
+    /// tell about an open one, if that is the size. The second value says whether it did.
+    pub fn known(&mut self, handle: &Handle, path: &[u8]) -> Result<(Attributes, bool)> {
         let id = self.send(FSTAT, |message| message.string(&handle.0))?;
-        self.told(id)
+        self.told(id, path)
     }
-    fn told(&mut self, id: u32) -> Result<Attributes> {
-        match self.answer(id)?.of(ATTRS) {
-            Ok(mut fields) => Ok(Attributes::read(&mut fields)?),
-            Err(Error::Status(_)) => Ok(Attributes::default()),
-            Err(error) => Err(error),
+    fn told(&mut self, id: u32, path: &[u8]) -> Result<(Attributes, bool)> {
+        let own = match self.answer(id)?.of(ATTRS) {
+            Ok(mut fields) => Attributes::read(&mut fields)?,
+            Err(Error::Status(_)) => Attributes::default(),
+            Err(error) => return Err(error),
+        };
+        if own.size.is_some() {
+            return Ok((own, false));
         }
+        let there = match self.stat(path, true) {
+            Err(Error::Status(_)) => Attributes::default(),
+            known => known?,
+        };
+        let known = Attributes {
+            size: there.size,
+            owner: own.owner.or(there.owner),
+            mode: own.mode.or(there.mode),
+            times: own.times.or(there.times),
+        };
+        Ok((known, true))
     }
     pub fn open_dir(&mut self, path: &[u8]) -> Result<Handle> {
         let answer = self.ask(OPENDIR, |message| message.string(path))?;
@@ -451,9 +473,11 @@ impl<S: Read + Write> Sftp<S> {
             asked: VecDeque::new(),
             ahead: 1,
             over: false,
+            guessed: false,
         };
         file.request(from, PIECE, false)?;
-        let known = file.sftp.told(id)?;
+        let (known, guessed) = file.sftp.told(id, path)?;
+        file.guessed = guessed;
         Ok((file, known))
     }
     /// Write a file from here on.
@@ -500,6 +524,9 @@ pub struct Download<'a, S> {
     /// How many can be, which grows as the answers come.
     ahead: usize,
     over: bool,
+    /// Whether the size that is known of the file is that of its path, where another
+    /// one can be by now.
+    pub guessed: bool,
 }
 impl<S: Read + Write> Download<'_, S> {
     fn request(&mut self, from: u64, size: usize, first: bool) -> Result<()> {
@@ -514,6 +541,23 @@ impl<S: Read + Write> Download<'_, S> {
             false => self.asked.push_back((id, from, size)),
         }
         Ok(())
+    }
+    /// Whether the open file ends here.
+    pub fn ends(&mut self, place: u64) -> Result<bool> {
+        let handle = &self.handle.0;
+        // It can also end earlier. The byte in front tells.
+        for (from, there) in [(place.checked_sub(1), true), (Some(place), false)] {
+            let Some(from) = from else { continue };
+            let answer = self.sftp.ask(READ, |message| {
+                message.string(handle);
+                message.long(from);
+                message.number(1);
+            })?;
+            if there != (answer.status()? != Some(END)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// Read from here on, up to `size` bytes, or to the end. This comes ahead of the
     /// first piece.

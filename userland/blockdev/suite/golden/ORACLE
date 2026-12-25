@@ -3,3 +3,9 @@ getsize64	sha256:7e4a6f986aa4e597e4aa85fef5060a0cfe6e0de4d76ae47fbb68a614474a64d
 setro	sha256:7e4a6f986aa4e597e4aa85fef5060a0cfe6e0de4d76ae47fbb68a614474a64d8 blockdev	util-linux 2.41.5-0+deb13u1
 rereadpt	sha256:7e4a6f986aa4e597e4aa85fef5060a0cfe6e0de4d76ae47fbb68a614474a64d8 blockdev	util-linux 2.41.5-0+deb13u1
 report	sha256:7e4a6f986aa4e597e4aa85fef5060a0cfe6e0de4d76ae47fbb68a614474a64d8 blockdev	util-linux 2.41.5-0+deb13u1
+size-of-a-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blockdev	util-linux 2.41.5-0+deb13u1
+setrw	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blockdev	util-linux 2.41.5-0+deb13u1
+the-first-failure-ends-it	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blockdev	util-linux 2.41.5-0+deb13u1
+wrong-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blockdev	util-linux 2.41.5-0+deb13u1
+missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blockdev	util-linux 2.41.5-0+deb13u1
+report-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blockdev	util-linux 2.41.5-0+deb13u1

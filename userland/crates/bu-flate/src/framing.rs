@@ -131,7 +131,18 @@ pub fn decode(
     format: Format,
     work: &mut Work,
 ) -> io::Result<Stats> {
-    decode_inner(input, out, format, work, false)
+    decode_inner::<inflate::Inflater>(input, out, format, work, false)
+}
+
+/// Decode as `decode` does, for data that come slowly. Before this asks for more of the input,
+/// all that the last part of it holds goes out. That is so before an error too.
+pub fn decode_live(
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+    format: Format,
+    work: &mut Work,
+) -> io::Result<Stats> {
+    decode_inner::<Unpacker>(input, out, format, work, false)
 }
 
 /// Decode one gzip member, and leave what follows it in the reader.
@@ -140,10 +151,62 @@ pub fn decode_member(
     out: &mut impl Write,
     work: &mut Work,
 ) -> io::Result<Stats> {
-    decode_inner(input, out, Format::Gzip, work, true)
+    decode_inner::<inflate::Inflater>(input, out, Format::Gzip, work, true)
 }
 
-fn decode_inner(
+/// A way to decode the DEFLATE data of one member.
+trait Inflate {
+    fn new() -> Self;
+    fn inflate(
+        &mut self,
+        input: &mut impl BufRead,
+        out: &mut impl Write,
+        window: usize,
+        work: &mut Work,
+    ) -> io::Result<()>;
+}
+impl Inflate for inflate::Inflater {
+    #[inline(always)]
+    fn new() -> Self {
+        Self::new()
+    }
+    #[inline(always)]
+    fn inflate(
+        &mut self,
+        input: &mut impl BufRead,
+        out: &mut impl Write,
+        window: usize,
+        work: &mut Work,
+    ) -> io::Result<()> {
+        self.inflate(input, out, window, work)
+    }
+}
+impl Inflate for Unpacker {
+    fn new() -> Self {
+        Self::new()
+    }
+    fn inflate(
+        &mut self,
+        input: &mut impl BufRead,
+        out: &mut impl Write,
+        window: usize,
+        work: &mut Work,
+    ) -> io::Result<()> {
+        self.again(window);
+        while !self.over() {
+            let part = input.fill_buf()?;
+            if part.is_empty() {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            let size = part.len();
+            self.unpack_to(part, out, work)?;
+            input.consume(size - self.after());
+        }
+        Ok(())
+    }
+}
+
+fn decode_inner<I: Inflate>(
     input: &mut impl BufRead,
     out: &mut impl Write,
     format: Format,
@@ -151,7 +214,7 @@ fn decode_inner(
     single: bool,
 ) -> io::Result<Stats> {
     let mut first = Stats::default();
-    let mut inflater = inflate::Inflater::new();
+    let mut inflater = I::new();
     loop {
         work.charge(1)?;
         let mut stats = Stats {

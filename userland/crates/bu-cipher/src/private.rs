@@ -59,7 +59,14 @@ impl Private {
         let n = seq.integer()?;
         let e = seq.number()?;
         let d = seq.integer()?;
-        rsa::Private::new(n, e, d).map(Self::Rsa)
+        let mut own = rsa::Private::new(n, e, d)?;
+        // The two between them follow from the others.
+        if let [Some(p), Some(q), Some(_), Some(_), Some(inverse)] =
+            std::array::from_fn(|_| seq.integer())
+        {
+            own = own.with(p, q, inverse);
+        }
+        Some(Self::Rsa(own))
     }
     /// PrivateKeyInfo (RFC 5208 section 5).
     fn pkcs8(raw: &[u8]) -> Option<Self> {

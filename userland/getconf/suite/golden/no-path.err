@@ -1,0 +1,2 @@
+Usage: getconf [-v SPEC] NAME [PATH]
+       getconf [-v SPEC] -a [PATH]
