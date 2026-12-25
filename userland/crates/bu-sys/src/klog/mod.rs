@@ -76,6 +76,19 @@ pub fn monotonic() -> io::Result<Timespec> {
     Ok(Timespec { tv_sec, tv_nsec })
 }
 
+/// A clock that nothing steps, and that goes on while the machine sleeps, unlike
+/// `std::time::Instant`: CLOCK_BOOTTIME of clock_gettime(2), or CLOCK_MONOTONIC where
+/// that one counts sleep, as macOS says of its own.
+pub fn boot_time() -> io::Result<Timespec> {
+    let id = if cfg!(any(target_os = "breenix", target_os = "linux")) {
+        7
+    } else {
+        1
+    };
+    let [[tv_sec, tv_nsec], _] = crate::util::clock(id)?;
+    Ok(Timespec { tv_sec, tv_nsec })
+}
+
 /// An adjtimex(2) request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Request {
