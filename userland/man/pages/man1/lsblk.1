@@ -49,7 +49,12 @@ Devices without a value are always shown, and so are partitions that have the
 value of their disk
 .TP
 .B \-e, \-\-exclude LIST
-Leave out the devices with these major numbers, instead of RAM disks
+Leave out the devices with these major numbers, instead of RAM disks. A
+partition follows its disk, whatever its own number is. A device built on others,
+such as a mapped device, counts by its own number. In the original it depends on
+the order in which the kernel lists the devices whether it is left out. With
+.B \-s
+the numbers are those of the devices where a tree starts
 .TP
 .B \-f, \-\-fs
 Show file system identity, usage, and mount points
@@ -62,7 +67,7 @@ Show the devices that match in red. This is only for a table on a terminal, and
 not if TERM is dumb, empty, or not set
 .TP
 .B \-I, \-\-include LIST
-Show only the devices with these major numbers
+Show only the devices with these major numbers, in the same way
 .TP
 .B \-i, \-\-ascii
 Draw the tree in ASCII, as is done outside UTF\-8 locales

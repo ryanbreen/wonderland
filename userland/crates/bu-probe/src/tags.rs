@@ -43,6 +43,22 @@ pub fn device(source: &OsStr) -> Option<PathBuf> {
         .flatten()
 }
 
+/// Each device that a tag names, with the one that `device` gives first.
+pub fn devices(source: &OsStr) -> Vec<PathBuf> {
+    let mut found = Vec::from_iter(device(source));
+    let Some((tag, value)) = split(source).filter(|_| !found.is_empty()) else {
+        return found;
+    };
+    let plain = [tag.as_bytes(), b"=", value].concat();
+    let named = crate::devices::named(Path::new("/"), OsStr::from_bytes(&plain));
+    for more in named.into_iter().flatten() {
+        if !found.contains(&more) {
+            found.push(more);
+        }
+    }
+    found
+}
+
 /// The value of a tag for a source.
 pub fn of(source: &OsStr, tag: &str) -> Option<Vec<u8>> {
     let device = match split(source) {
@@ -58,8 +74,16 @@ pub fn of(source: &OsStr, tag: &str) -> Option<Vec<u8>> {
             return Some(decode(entry.file_name().as_bytes()));
         }
     }
-    if tag.starts_with("PART") || !is_block(&device) {
+    if !is_block(&device) {
         return None;
+    }
+    if tag.starts_with("PART") {
+        let root = Path::new("/");
+        let all = crate::devices::list(root).ok()?;
+        let d = all.iter().find(|d| d.path(root) == device)?;
+        let found = crate::entry::entry(root, d.major.into(), d.minor.into())?;
+        let value = if tag == "PARTUUID" { found.uuid } else { found.name };
+        return Some(value.into_bytes());
     }
     let found = crate::identify(&mut File::open(device).ok()?).ok()?;
     let found = found.into_iter().find(|s| !s.partition)?;

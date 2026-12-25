@@ -59,4 +59,5 @@ directory	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0
 no-device	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
 extra	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
 bad-option	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
+check-quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkswap	util-linux 2.41.5-0+deb13u1
 no-value	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1

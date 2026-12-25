@@ -288,6 +288,7 @@
     {"id": "all-exclude", "argv": ["--sysroot", "root", "-a", "-e", "8", "-o", "NAME,TYPE"], "source": "gnu", "fixture": "server"},
     {"id": "exclude-below", "argv": ["--sysroot", "root", "-e", "9", "-o", "NAME,TYPE"], "source": "gnu", "fixture": "server"},
     {"id": "include-two", "argv": ["--sysroot", "root", "-I", "8, 9,", "-o", "NAME,TYPE"], "source": "gnu", "fixture": "server"},
+    {"id": "include-partition", "argv": ["--sysroot", "root", "-I", "7", "-o", "NAME,MAJ:MIN"], "source": "gnu", "fixture": "loop"},
     {"id": "noempty", "argv": ["--sysroot", "root", "-A", "-a", "-o", "NAME,TYPE"], "source": "gnu", "fixture": "server"},
     {"id": "dedup-major", "argv": ["--sysroot", "root", "-E", "MAJ", "-o", "NAME,TYPE"], "source": "gnu", "fixture": "server"},
     {"id": "dedup-vendor", "argv": ["--sysroot", "root", "-E", "VENDOR", "-o", "NAME,VENDOR"], "source": "gnu", "fixture": "server"},

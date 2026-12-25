@@ -1,8 +1,11 @@
 //! UEFI 2.10 chapter 5. Classic four-slot MBR and mirrored GPT with
-//! 128 entries. Validate both copies before editing. Sectors are 512 bytes.
-//! The logical partitions of an MBR are read, and never changed.
+//! 128 entries. Sectors are 512 bytes.
+//! The logical partitions of an MBR follow the four primary ones, each with a
+//! boot record of its own.
 #![forbid(unsafe_code)]
 mod dos;
+pub use dos::ANOTHER;
+mod gpt;
 pub mod list;
 pub mod types;
 pub mod units;
@@ -93,15 +96,23 @@ pub struct Table {
     pub last: usize,
     /// On a DOS disk, the logical partitions follow the four primary ones.
     pub slots: Vec<Option<Partition>>,
-    /// The sectors of the boot records of the logical partitions.
+    /// The sectors of the boot records of the logical partitions, in the same
+    /// order. The first one is where the extended partition starts.
     pub records: Vec<usize>,
+    /// The sectors of every boot record that was read, also of one that has only
+    /// a link to the next.
+    pub chain: Vec<usize>,
     /// What is odd about the table that was read.
     pub notes: Vec<String>,
+    /// A new DOS table leaves a GPT where it is.
+    pub spare: bool,
     /// The table is one that `load` read.
     loaded: bool,
-    /// A boot record of an extended partition holds something, even if no
-    /// logical partition can be made out.
-    chained: bool,
+    /// The boot records of the logical partitions hold something that a new
+    /// chain of them would lose.
+    odd: bool,
+    /// The second copy of a GPT is not at the end of the disk, which has grown.
+    pub displaced: bool,
     /// The disk has a GPT that its MBR hides.
     hidden: bool,
 }
@@ -136,9 +147,12 @@ impl Table {
             last: sectors - if gpt { 34 } else { 1 },
             slots: vec![None; if gpt { 128 } else { 4 }],
             records: Vec::new(),
+            chain: Vec::new(),
             notes: Vec::new(),
+            spare: false,
             loaded: false,
-            chained: false,
+            odd: false,
+            displaced: false,
             hidden: false,
         })
     }
@@ -179,26 +193,26 @@ impl Table {
             .enumerate()
             .filter_map(|(i, p)| p.as_ref().map(|p| (i + 1, p)))
     }
-    /// Refuse to change a table with logical partitions, or one that stands in
-    /// the way of a GPT.
+    /// Refuse to change a table whose logical partitions could not all be read,
+    /// or one that stands in the way of a GPT.
     pub fn changeable(&self) -> Result<()> {
         if self.hidden {
             return Err(Error::other(
                 "the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed",
             ));
         }
-        if !self.chained {
+        if !self.odd {
             return Ok(());
         }
         Err(Error::other(
-            "a table with logical partitions can only be shown or replaced, not changed",
+            "the boot records of the logical partitions are damaged; the table can only be shown or replaced, not changed",
         ))
     }
     /// Delete every partition.
     pub fn clear(&mut self) {
         self.slots = vec![None; if self.gpt { 128 } else { 4 }];
         self.records.clear();
-        self.chained = false;
+        self.odd = false;
     }
     /// What `save` requires of a table.
     pub fn validate(&self) -> Result<()> {
@@ -230,114 +244,52 @@ impl Table {
             {
                 return Err(invalid());
             }
-            for (_, q) in self.parts().take_while(|(j, _)| *j < i) {
+            for (j, q) in self.parts().take_while(|(j, _)| *j < i) {
+                // A logical partition lies in the extended one.
+                let inside = !self.gpt && i > 4 && j <= 4 && q.extended();
                 if (!self.gpt && p.extended() && q.extended())
                     || (self.gpt && p.uuid == q.uuid)
-                    || (q.start < p.start + p.size && p.start < q.start + q.size)
+                    || (!inside && q.start < p.start + p.size && p.start < q.start + q.size)
                 {
                     return Err(Error::other("overlapping partitions or duplicate UUID"));
                 }
             }
         }
-        Ok(())
+        dos::validate(self)
     }
     pub fn load(f: &mut File) -> Result<Option<Self>> {
         let bytes = bu_probe::size(f)?;
         let sectors = (bytes / 512) as usize;
+        // One sector has no room for a partition after the table.
         if sectors < 2 {
-            return Err(invalid());
+            return Ok(None);
         }
         let m = read(f, 0, 512)?;
         let h = read(f, 512, 512)?;
         let protective = m[446..510].chunks_exact(16).any(|e| e[4] == 0xee);
-        let gpt = &h[..8] == b"EFI PART" && (protective || m[510..] != [85, 170]);
+        // Without its signature an MBR shows nothing, a GPT behind it included.
         if m[510..] != [85, 170] {
-            return if gpt { Err(invalid()) } else { Ok(None) };
+            return Ok(None);
         }
-        let mut t = Self::empty(sectors, gpt)?;
+        if protective && gpt::is_there(f, &h, sectors)? {
+            return gpt::load(f, &m, sectors).map(Some);
+        }
+        let mut t = Self::empty(sectors, false)?;
         t.loaded = true;
-        if !gpt {
-            dos::load(f, &m, &mut t)?;
-            // The protective entry with a damaged type, without its entry, or
-            // before a damaged header. A DOS table that took the place of a
-            // GPT has partitions elsewhere.
-            t.hidden = (protective || t.parts().all(|(_, p)| p.start == 1))
-                && (intact(f, 1)? || intact(f, sectors - 1)?);
-            if t.hidden {
-                let note = "The disk has a GPT that its MBR does not show, or whose first header is damaged.";
-                t.notes.push(note.into());
-            }
-            return Ok(Some(t));
-        } else {
-            // Replacing a hybrid MBR would silently discard its other slots.
-            if m[450] != 238 || m[462..510].iter().any(|&v| v != 0) {
-                return Err(invalid());
-            }
-            // Validate both copies against the geometry recorded before growth.
-            let end = quad(&h, 32);
-            if end < 67 || end >= sectors {
-                return Err(invalid());
-            }
-            let sectors = end + 1;
-            t.sectors = sectors;
-            let backup = read(f, (sectors - 1) * 512, 512)?;
-            let entries = read(f, 1024, 16384)?;
-            if entries != read(f, (sectors - 33) * 512, 16384)? || h[40..72] != backup[40..72] {
-                return Err(invalid());
-            }
-            for (mut header, here, other, pos) in [
-                (h.clone(), 1, sectors - 1, 2),
-                (backup, sectors - 1, 1, sectors - 33),
-            ] {
-                let check = long(&header, 16);
-                put32(&mut header, 16, 0);
-                if &header[..8] != b"EFI PART"
-                    || long(&header, 12) != 92
-                    || crc32(0, &header[..92]) as usize != check
-                    || quad(&header, 24) != here
-                    || quad(&header, 32) != other
-                    || quad(&header, 72) != pos
-                    || long(&header, 80) != 128
-                    || long(&header, 84) != 128
-                    || long(&header, 88) != crc32(0, &entries) as usize
-                {
-                    return Err(invalid());
-                }
-            }
-            t.first = quad(&h, 40);
-            t.last = quad(&h, 48);
-            t.id = guid(&h[56..]).to_string().to_ascii_uppercase();
-            for (slot, e) in t.slots.iter_mut().zip(entries.chunks_exact(128)) {
-                if e[..16] == [0; 16] {
-                    continue;
-                }
-                let start = quad(e, 32);
-                let size = quad(e, 40)
-                    .checked_sub(start)
-                    .and_then(|v| v.checked_add(1))
-                    .ok_or_else(invalid)?;
-                let name = String::from_utf16(
-                    &e[56..]
-                        .chunks_exact(2)
-                        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-                        .take_while(|v| *v != 0)
-                        .collect::<Vec<_>>(),
-                )
-                .map_err(|_| invalid())?;
-                *slot = Some(Partition {
-                    start,
-                    size,
-                    kind: guid(e).to_string().to_ascii_uppercase(),
-                    uuid: guid(&e[16..]),
-                    name,
-                    attributes: quad(e, 48),
-                    boot: false,
-                    entry: None,
-                })
-            }
+        dos::load(f, &m, &mut t)?;
+        // The protective entry with a damaged type, or without its entry. A DOS
+        // table that took the place of a GPT has partitions elsewhere.
+        t.hidden = t.parts().all(|(_, p)| p.start == 1)
+            && (intact(f, 1)? || intact(f, sectors - 1)?);
+        if t.hidden {
+            let note = "The disk has a GPT that its MBR does not show.";
+            t.notes.push(note.into());
         }
-        t.validate()?;
         Ok(Some(t))
+    }
+    /// Whether this table was made here, and not read from a disk.
+    pub fn is_new(&self) -> bool {
+        !self.loaded
     }
     /// Whether `save` can write this table here, before anything is changed.
     pub fn check(&self, f: &mut File) -> Result<()> {
@@ -350,6 +302,19 @@ impl Table {
         }
         dos::check(f, self)?;
         Ok(())
+    }
+    /// Give the kernel these partitions one by one, for a disk that it does not read
+    /// again. What it refused comes back.
+    pub fn inform(&self, f: &File) -> Result<Vec<bu_probe::Refused>> {
+        let span = |(i, p): (usize, &Partition)| {
+            // Of an extended partition, the kernel only has the first 1024 bytes.
+            let size = match !self.gpt && i <= 4 && p.extended() {
+                true => p.size.min(2),
+                false => p.size,
+            };
+            (i as u32, [p.start as u64 * 512, size as u64 * 512])
+        };
+        bu_probe::update(f, &self.parts().map(span).collect::<Vec<_>>())
     }
     pub fn save(&self, f: &mut File) -> Result<()> {
         self.check(f)?;
@@ -394,29 +359,19 @@ impl Table {
                 put32(&mut h, 16, check as usize);
                 write(f, pos * 512, &a)?;
                 write(f, here * 512, &h)?;
+                // One whole copy is on the disk before the other one changes.
+                f.sync_all()?;
             }
         } else {
             let id =
                 u32::from_str_radix(self.id.trim_start_matches("0x"), 16).map_err(|_| invalid())?;
             put32(&mut m, 440, id as usize);
-            for (i, p) in self.parts() {
-                let e = &mut m[446 + (i - 1) * 16..];
-                let [first, last] = dos::positions(p);
-                e[0] = if p.boot { 128 } else { 0 };
-                e[1..4].copy_from_slice(&first);
-                e[4] = u8::from_str_radix(&p.kind, 16).map_err(|_| invalid())?;
-                e[5..8].copy_from_slice(&last);
-                put32(e, 8, p.start);
-                put32(e, 12, p.size)
+            for (i, p) in self.parts().take_while(|(i, _)| *i <= 4) {
+                m[446 + (i - 1) * 16..][..16].copy_from_slice(&dos::entry(p, 0)?);
             }
-            for (_, p) in self.parts().filter(|(_, p)| p.extended() && !p.kept()) {
-                // An empty boot record, whatever the disk had there before.
-                let mut record = [0; 72];
-                record[70..].copy_from_slice(&[85, 170]);
-                write(f, p.start * 512 + 440, &record)?;
-            }
+            dos::save(f, self)?;
             for at in [n - 1, 1] {
-                if !self.loaded && read(f, at * 512, 8)? == b"EFI PART" {
+                if !self.loaded && !self.spare && read(f, at * 512, 8)? == b"EFI PART" {
                     write(f, at * 512, &[0; 8])?
                 }
             }

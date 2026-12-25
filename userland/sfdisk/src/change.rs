@@ -1,14 +1,15 @@
 //! Writing a table: the script on standard input, the options that change one
 //! field, and the reports on either side of the write.
 use super::*;
+use crate::wipe::{Found, Manner, Wipe};
 use std::{
     fs::File,
-    io::{BufRead, IsTerminal},
+    io::{BufRead, IsTerminal, Seek},
 };
 
 /// The options that decide how a changed table is written.
 #[derive(Clone, Copy, Default)]
-pub struct Mode {
+pub struct Mode<'a> {
     pub quiet: bool,
     pub no_act: bool,
     pub force: bool,
@@ -16,6 +17,27 @@ pub struct Mode {
     pub unchecked: bool,
     /// Do not tell the kernel about the new table.
     pub silent: bool,
+    /// Whether to remove what else the disk holds, and what its new partitions do.
+    pub wipe: Wipe,
+    pub wipe_partitions: Wipe,
+    /// Copy the table before a change, to files whose names may start with this.
+    pub backup: Option<Option<&'a OsStr>>,
+}
+
+/// Copy the table that is to change, if there is one and --backup asks for it.
+pub fn copied(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -> Result<bool> {
+    let Some(prefix) = mode.backup else {
+        return Ok(true);
+    };
+    let Some(mut f) = open(name, path, false)? else {
+        return Ok(false);
+    };
+    // One that cannot be read ends this: the change would lose it. On a disk that has
+    // grown, its second copy is still where the disk ended.
+    let Some(t) = Table::load(&mut f)? else {
+        return Ok(true);
+    };
+    Ok(backup::save(name, path, &mut f, &t, prefix, mode.quiet, out)? == 0)
 }
 
 /// Open the disk for writing. Without --force or --no-reread, one that is in
@@ -23,7 +45,7 @@ pub struct Mode {
 pub fn open_disk(
     name: &str,
     path: &OsStr,
-    mode: Mode,
+    mode: Mode<'_>,
     checked: bool,
     out: &mut impl Write,
 ) -> Result<Option<File>> {
@@ -71,7 +93,7 @@ pub fn open_shared(name: &str, path: &OsStr) -> Result<Option<File>> {
 }
 
 /// Write the table, and have the kernel read it if the disk is a device.
-pub fn write(t: &Table, f: &mut File, mode: Mode, out: &mut impl Write) -> Result<()> {
+pub fn write(t: &Table, f: &mut File, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
     let mut say = |text: &str| {
         if mode.quiet {
             return Ok(());
@@ -131,12 +153,13 @@ pub fn created(t: &Table) -> String {
 pub fn changeable(name: &str, path: &OsStr, table: Option<&Table>, n: usize) -> Result<bool> {
     let why = match table {
         None => "no partition table was found".to_string(),
-        Some(t) if n > t.slots.len() => {
+        // The next logical partition can be made, after the four primary ones.
+        Some(t) if n > t.slots.len() + usize::from(!t.gpt) => {
             let most = t.slots.len();
             format!("partition table contains only {most} partitions")
         }
         Some(t) => {
-            if t.slots[n - 1].is_none() {
+            if t.slots.get(n - 1).is_none_or(Option::is_none) {
                 let lines = [b"warning: ".as_slice(), path.as_bytes(), b": partition "].concat();
                 bu_sys::messages().write_all(&lines)?;
                 writeln!(bu_sys::messages(), "{n} is not defined yet")?;
@@ -155,10 +178,20 @@ pub fn from_script(
     old: Option<Table>,
     path: &[u8],
     plan: Plan,
-    mode: Mode,
+    mode: Mode<'_>,
     out: &mut impl Write,
 ) -> Result<u8> {
     let bytes = bu_probe::size(f)? as usize;
+    let terminal = io::stdin().is_terminal();
+    let manner = Manner {
+        disk: mode.wipe,
+        partitions: mode.wipe_partitions,
+        terminal,
+        editor: false,
+        quiet: mode.quiet,
+    };
+    let mut found = Found::new(f, old.as_ref(), manner)?;
+    found.warn(out, None, matches!(plan, Plan::Replace(_)))?;
     if !mode.quiet {
         head(out, path, bytes)?;
         if let Some(t) = &old {
@@ -170,11 +203,11 @@ pub fn from_script(
         out.flush()?;
     }
     let mut input = io::stdin().lock();
-    let terminal = io::stdin().is_terminal();
     let talk = Talk {
         out,
         quiet: mode.quiet,
         terminal,
+        found: &mut found,
     };
     let done = script(bytes / 512, old, plan, path, &mut input, talk);
     if done.is_err() && !mode.quiet {
@@ -187,28 +220,40 @@ pub fn from_script(
         if let Some(t) = &done.table {
             identity(out, t)?;
             parts(out, path, t, View::default())?;
+            found.list(out, t)?;
         }
     }
     // Nothing made a table, so there is nothing to write.
     let Some(table) = done.table else {
         return Ok(1);
     };
-    if terminal && !done.sure && !agreed(&mut input, out)? {
+    if terminal && !done.sure && !agreed(&mut input, out, WRITE)? {
         if !mode.quiet {
             writeln!(out, "Leaving.")?;
         }
         return Ok(0);
     }
+    if !mode.no_act {
+        // A table that cannot be written costs nothing.
+        table.check(f)?;
+        found.remove(&table)?;
+        // This also removes the boot code of the old table.
+        if mode.wipe == Wipe::Always && table.is_new() {
+            f.rewind()?;
+            f.write_all(&[0; 440])?;
+        }
+    }
     write(&table, f, mode, out)?;
     Ok(0)
 }
 
-/// Ask whether to write, until the answer is yes or no. The end of the input
-/// is a no.
-fn agreed(input: &mut impl BufRead, out: &mut impl Write) -> Result<bool> {
+const WRITE: &str = "\nDo you want to write this to disk? [Y]es/[N]o: ";
+
+/// Ask, until the answer is yes or no. The end of the input is a no.
+fn agreed(input: &mut impl BufRead, out: &mut impl Write, text: &str) -> Result<bool> {
     writeln!(out)?;
     loop {
-        write!(out, "Do you want to write this to disk? [Y]es/[N]o: ")?;
+        write!(out, "{}", text.trim_start())?;
         out.flush()?;
         let mut answer = Vec::new();
         if io::Read::take(&mut *input, 4096).read_until(b'\n', &mut answer)? == 0 {
@@ -256,6 +301,8 @@ pub struct Talk<'a, W: Write> {
     pub out: &'a mut W,
     pub quiet: bool,
     pub terminal: bool,
+    /// What the disk holds.
+    pub found: &'a mut Found,
 }
 
 /// The table a finished script leaves, or `None` when there is none: the disk
@@ -299,6 +346,19 @@ impl Header {
         Ok(true)
     }
 
+    /// What keeps the headers from making a table of N sectors.
+    fn refused(&self, n: usize, other: bool) -> Option<&'static str> {
+        if !self.label.unwrap_or(other) || n < 68 {
+            return None;
+        }
+        let good = |at: Option<usize>| at.is_none_or(|at| (34..=n - 34).contains(&at));
+        match (good(self.first), good(self.last)) {
+            (false, _) => Some("First LBA specified by script is out of range."),
+            (_, false) => Some("Last LBA specified by script is out of range."),
+            _ => None,
+        }
+    }
+
     fn table(&self, n: usize, other: bool) -> Result<Table> {
         let mut t = Table::new(n, self.label.unwrap_or(other))?;
         if let Some(id) = &self.id {
@@ -330,6 +390,7 @@ pub fn script<W: Write>(
         out,
         quiet,
         terminal,
+        found,
     } = talk;
     let replace = matches!(plan, Plan::Replace(_));
     let other = match plan {
@@ -357,6 +418,7 @@ pub fn script<W: Write>(
     };
     let mut input = io::Read::take(input, 65537);
     let mut line = Vec::new();
+    let mut count = 0;
     loop {
         // Nothing fits into a full table, so what follows is not read. With an
         // extended partition, the lines for logical ones can follow.
@@ -375,6 +437,7 @@ pub fn script<W: Write>(
         if input.limit() == 0 {
             return Err(Error::other("script exceeds 64 KiB"));
         }
+        count += 1;
         let mut bytes = line.trim_ascii();
         if read > 0 && (bytes.is_empty() || bytes.starts_with(b"#")) {
             continue;
@@ -388,10 +451,14 @@ pub fn script<W: Write>(
             }
             // A label by itself makes an empty table.
             if replace && table.is_none() && header.label.is_some() {
-                let t = header.table(n, other)?;
+                if let Some(why) = header.refused(n, other) {
+                    return give_up(out, &[why, NO_HEADERS], quiet);
+                }
+                let mut t = header.table(n, other)?;
                 if !quiet {
                     out.write_all(created(&t).as_bytes())?;
                 }
+                found.label(out, &mut t)?;
                 table = Some(t);
             }
             let table = table.or(old);
@@ -409,15 +476,10 @@ pub fn script<W: Write>(
                 sure: false,
             }));
         }
-        let leave = |out: &mut W| {
-            if quiet {
-                return Ok(None);
-            }
-            writeln!(out, "Leaving.\n").map(|()| None)
-        };
         if bytes == b"abort" {
-            return leave(out);
+            return give_up(out, &[], quiet);
         }
+        let unknown = format!("line {count}: unsupported command");
         if bytes == b"print" || bytes == b"help" {
             if quiet {
                 continue;
@@ -435,7 +497,12 @@ pub fn script<W: Write>(
         let device = bytes.starts_with(b"device:");
         if let Some(rest) = bytes
             .strip_prefix(path)
-            .filter(|r| r.contains(&b':'))
+            .filter(|rest| {
+                // A header can start like the name of the disk.
+                let name = rest.split(|&b| b == b':').next().unwrap_or_default();
+                let number = name.strip_prefix(b"p").unwrap_or(name).trim_ascii_end();
+                rest.contains(&b':') && number.first().is_some_and(u8::is_ascii_digit)
+            })
             .or_else(|| {
                 let colon = bytes.iter().position(|b| *b == b':')?;
                 let prefix = bytes[..colon].trim_ascii_end();
@@ -469,7 +536,10 @@ pub fn script<W: Write>(
             }
             // A table that stays keeps its own label, whatever the headers of
             // a dump say.
-            if header.take(key.trim(), v.trim())? {
+            let Ok(known) = header.take(key.trim(), v.trim()) else {
+                return give_up(out, &[&unknown], quiet);
+            };
+            if known {
                 if !quiet {
                     writeln!(out, "Script header accepted.")?;
                 }
@@ -482,46 +552,76 @@ pub fn script<W: Write>(
         }
         let line = std::str::from_utf8(bytes).map_err(|_| invalid())?;
         if replace && table.is_none() {
-            let t = header.table(n, other)?;
+            if let Some(why) = header.refused(n, other) {
+                return give_up(out, &[why, NO_HEADERS], quiet);
+            }
+            let mut t = header.table(n, other)?;
             if !quiet {
                 out.write_all(created(&t).as_bytes())?;
-                if !terminal {
-                    out.write_all(&prompt(next, true))?;
-                }
+            }
+            found.label(out, &mut t)?;
+            if !quiet && !terminal {
+                out.write_all(&prompt(next, true))?;
             }
             table = Some(t);
         }
         // There is nothing to add to, and no label was asked for.
         let Some(t) = &mut table else {
-            out.flush()?;
-            writeln!(
-                bu_sys::messages(),
-                "Failed to add #{next} partition: Invalid argument"
-            )?;
-            return leave(out);
+            let text = format!("Failed to add #{next} partition: Invalid argument");
+            return give_up(out, &[&text], quiet);
         };
         let was = match plan {
             Plan::One(i) => {
                 slot = Some(i - 1);
-                t.slots.get_mut(i - 1).ok_or_else(invalid)?.take()
+                t.slots.get_mut(i - 1).and_then(Option::take)
             }
             _ => None,
         };
         let changed = was.is_some();
-        let Some(i) = add(t, slot, was, line)? else {
-            out.flush()?;
-            writeln!(bu_sys::messages(), "Failed to resize partition #{next}.")?;
-            return leave(out);
+        let i = match add(t, slot, was, line) {
+            Ok(Made::Number(i)) => i,
+            Ok(Made::No(text, why)) => {
+                let end = match plan {
+                    Plan::One(_) if text.is_some() => None,
+                    Plan::One(_) => Some(format!("Failed to resize partition #{next}.")),
+                    _ => Some(format!("Failed to add #{next} partition: {why}")),
+                };
+                let said: Vec<_> = text.iter().chain(&end).map(String::as_str).collect();
+                return give_up(out, &said, quiet);
+            }
+            Err(e) if e.to_string() == invalid().to_string() => {
+                return give_up(out, &[&unknown], quiet);
+            }
+            Err(e) => return Err(e),
         };
         if !changed && !quiet {
             let p = t.slots[i - 1].as_ref().ok_or_else(invalid)?;
             writeln!(out, "{}", added(t.gpt, i, p))?;
+        }
+        // One that only changes keeps what it holds.
+        if !matches!(plan, Plan::One(_)) {
+            found.partition(out, t, i, |out, text| agreed(&mut input, out, text))?;
         }
         if matches!(plan, Plan::One(_)) {
             return Ok(Some(Done { table, sure: false }));
         }
         next = i + 1;
     }
+}
+
+/// What follows the reason why the headers of a script make no table.
+const NO_HEADERS: &str = "Failed to apply script headers, disk label not created: Numerical result out of range";
+
+/// Tell why a script ends here, and that nothing is written.
+fn give_up(out: &mut impl Write, why: &[&str], quiet: bool) -> Result<Option<Done>> {
+    out.flush()?;
+    for text in why {
+        writeln!(bu_sys::messages(), "{text}")?
+    }
+    if !quiet {
+        writeln!(out, "Leaving.\n")?
+    }
+    Ok(None)
 }
 
 /// The numbers of the partitions an option names.
@@ -548,7 +648,7 @@ pub fn action(
     name: &str,
     what: &str,
     operands: &[&OsStr],
-    mode: Mode,
+    mode: Mode<'_>,
     out: &mut impl Write,
 ) -> Result<u8> {
     let [path, rest @ ..] = operands else {
@@ -556,10 +656,13 @@ pub fn action(
         return Ok(1);
     };
     let modify = match what {
-        "delete" => true,
+        "delete" | "reorder" | "relocate" => true,
         "activate" | "disk-id" => !rest.is_empty(),
         _ => rest.len() > 1,
     };
+    if modify && !copied(name, path, mode, out)? {
+        return Ok(1);
+    }
     let Some(mut f) = (if modify {
         open_disk(
             name,
@@ -580,7 +683,11 @@ pub fn action(
         report(name, &[&[path.as_bytes(), b": "], parts].concat())?;
         Ok(1)
     };
-    let Some(mut t) = Table::load(&mut f)? else {
+    let table = match modify {
+        true => load_grown(&mut f)?,
+        false => Table::load(&mut f)?,
+    };
+    let Some(mut t) = table else {
         return refuse(&[b"does not contain a recognized partition table"]);
     };
     notes(Some(&t))?;
@@ -596,17 +703,38 @@ pub fn action(
     };
     match what {
         "delete" => {
-            let Some(list) = chosen(name, rest)? else {
+            let Some(mut list) = chosen(name, rest)? else {
                 return Ok(1);
             };
             if list.is_empty() {
                 t.clear();
             }
-            for n in list {
-                if t.slots.get_mut(n - 1).and_then(Option::take).is_none() {
-                    let which = format!("partition {n}: failed to delete");
-                    return refuse(&[which.as_bytes()]);
-                }
+            let there = |n: usize| t.slots.get(n - 1).is_some_and(Option::is_some);
+            let twice = |i: usize| list[..i].contains(&list[i]);
+            if let Some(i) = (0..list.len()).find(|&i| !there(list[i]) || twice(i)) {
+                let which = format!("partition {}: failed to delete", list[i]);
+                return refuse(&[which.as_bytes()]);
+            }
+            // Those after a logical one get other numbers, so the last goes first.
+            list.sort_unstable();
+            for n in list.into_iter().rev() {
+                t.remove(n - 1);
+            }
+        }
+        "reorder" | "relocate" if !rest.is_empty() => {
+            report(name, &[b"unexpected arguments"])?;
+            return Ok(1);
+        }
+        // The table was given the whole disk above.
+        "relocate" => {}
+        "reorder" => {
+            let text = match t.reorder() {
+                true => "Partitions order fixed.",
+                false => "Nothing to do. Ordering is correct already.",
+            };
+            say(out, text.into())?;
+            if text.starts_with('N') {
+                return Ok(0);
             }
         }
         "activate" => {
@@ -684,6 +812,12 @@ pub fn action(
             if n > most {
                 return refuse(&format!("partition table contains only {most} partitions"));
             }
+            if let ("part-type", Some(Ok(kind))) = (what, value.map(|v| kind(gpt, v))) {
+                if let Err(e) = t.retype(n - 1, &kind) {
+                    writeln!(bu_sys::messages(), "{e}")?;
+                    return refuse("failed to set partition type");
+                }
+            }
             let Some(p) = t.slots.get_mut(n - 1).and_then(Option::as_mut) else {
                 return refuse("partition is unused");
             };
@@ -714,7 +848,7 @@ pub fn action(
                 },
                 ("part-label", _) if !gpt => return refuse("failed to get partition name"),
                 ("part-label", None) => {
-                    writeln!(out, "{}", p.name)?;
+                    writeln!(out, "{}", plain(&p.name))?;
                     return Ok(0);
                 }
                 ("part-label", Some(v)) => {
@@ -724,7 +858,11 @@ pub fn action(
                     let before = std::mem::replace(&mut p.name, v.to_owned());
                     say(
                         out,
-                        format!("Partition name changed from '{before}' to '{v}'."),
+                        format!(
+                            "Partition name changed from '{}' to '{}'.",
+                            plain(&before),
+                            plain(v)
+                        ),
                     )?;
                 }
                 (_, _) if !gpt => return refuse("failed to get partition UUID"),
@@ -760,6 +898,7 @@ fn a_size_of_plus_never_shrinks_a_partition() {
             out: &mut io::sink(),
             quiet: true,
             terminal: false,
+            found: &mut Found::default(),
         };
         let done = script(131072, old, plan, b"d", &mut text.as_bytes(), talk);
         done.unwrap().unwrap().table.unwrap()
@@ -784,6 +923,7 @@ fn a_primary_partition_stays_out_of_an_extended_one() {
         out: &mut out,
         quiet: true,
         terminal: false,
+        found: &mut Found::default(),
     };
     let text = "label: dos\nstart=2048,size=40960,type=5\n,10M\n";
     let plan = Plan::Replace(None);
