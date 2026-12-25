@@ -672,6 +672,8 @@
     {"id": "git-two-diffs", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-two-diffs", "tree": ["a", "b", "d/g", "h", "z"]},
     {"id": "git-create-blank", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-create-blank", "tree": ["f"]},
     {"id": "new-file-old-side", "argv": ["-p0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "new-file-old-side", "tree": ["a"]},
-    {"id": "svn-properties", "argv": ["-p0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "svn-properties", "tree": ["src"]}
+    {"id": "svn-properties", "argv": ["-p0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "svn-properties", "tree": ["src"]},
+    {"id": "first-line-endings", "argv": ["--binary", "-p1", "-i", "change"], "source": "gnu", "fixture": "cr-first", "tree": ["f", "f.rej"]},
+    {"id": "verbose-nothing", "argv": ["--verbose", "-i", "/dev/null", "f"], "source": "gnu", "fixture": "cr-first", "tree": ["f"]}
   ]
 }

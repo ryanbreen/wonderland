@@ -2,7 +2,7 @@
 use crate::headers::{Git, Kind, Move, Unusable, epoch, git, header, hunks, named, sections};
 use crate::later::{Change, Keeper, Later, What, same_entry};
 use crate::write::{Look, contents, same_file, text_of, writable, write_output};
-use crate::{GARBAGE, indent, invalid};
+use crate::{GARBAGE, NO_PATCH, indent, invalid};
 use bu_diff::{Outcome, PatchError, PatchOptions, Style, apply_defined};
 use bu_opt::Parsed;
 use bu_time::{Timestamp, Zone};
@@ -432,9 +432,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     bu_io::input(input)
         .map_err(|e| os_reason("open patch file", input, &e))?
         .read_to_end(&mut data)?;
-    if data.is_empty() {
-        return Ok(0);
-    }
     let sent = data;
     // An ed script can add text that has such a patch in it.
     let plain = if has("ed") { None } else { indent::plain(&sent) };
@@ -457,6 +454,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         dry: has("dry-run"),
         quoting,
     };
+    if data.is_empty() {
+        s.detail(&[NO_PATCH])?;
+        return Ok(0);
+    }
     let dry = s.dry;
     // POSIX patch deletes no file, and with -o the input stays.
     let posix = has("posix") || std::env::var_os("POSIXLY_CORRECT").is_some();
@@ -484,7 +485,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     // Bytes of the input that earlier hunks and their headers have used.
     let mut used = 0;
     let garbage = |s: &Session| {
-        s.detail(&[b"Hmm...  I can't seem to find a patch in there anywhere."])
+        s.detail(&[NO_PATCH])
             .err()
             .unwrap_or_else(|| invalid(GARBAGE))
     };

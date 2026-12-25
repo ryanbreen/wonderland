@@ -1,7 +1,7 @@
 //! Single-file text patches. Parsing and placement finish in memory, so
 //! a rejected or malformed hunk never leaves a partially written file.
 use super::content;
-use std::{borrow::Cow, cell::Cell, ops::Range};
+use std::{borrow::Cow, ops::Range};
 use Trouble::{Address, End, Line, Lost, Mangled, Mark};
 
 mod merge;
@@ -558,8 +558,8 @@ pub struct Partial {
     pub ranges: Vec<Range<usize>>,
     /// For each hunk, the net number of lines earlier hunks added.
     pub shifts: Vec<isize>,
-    /// Rejected hunks that would fit if carriage returns at line ends did
-    /// not count.
+    /// Rejected hunks whose first line ends in a carriage return where the
+    /// file's line at the place tried does not, or the other way around.
     pub endings: Vec<usize>,
 }
 /// Preserve the original input at rejected hunks, returning one-based indices.
@@ -585,16 +585,7 @@ pub fn apply_defined(
     let (mut shifts, mut endings) = (Vec::new(), Vec::new());
     let mut shift = 0;
     let src = split(source);
-    let bare = |s: &[u8]| s.strip_suffix(b"\r\n").map(<[u8]>::len);
-    let fold = Cell::new(false);
-    let same = |a: &[u8], b: &[u8]| {
-        a == b
-            || loose && loose_match(a, b)
-            || fold.get() && a.ends_with(b"\n") == b.ends_with(b"\n") && {
-                let cut = |s: &[u8]| bare(s).unwrap_or(content(s).len());
-                a[..cut(a)] == b[..cut(b)]
-            }
-    };
+    let same = |a: &[u8], b: &[u8]| a == b || loose && loose_match(a, b);
     let mut result = Applied {
         bytes: Vec::new(),
         hunks: Vec::new(),
@@ -609,11 +600,14 @@ pub fn apply_defined(
         shifts.push(shift);
         let Some(p) = locate(&src, &h, cursor, offset, options.fuzz, &same) else {
             rejected.push(i + 1);
-            fold.set(true);
-            if locate(&src, &h, cursor, offset, options.fuzz, &same).is_some() {
+            // The place is the one the report names, or the last line.
+            let at = h.old.range.start.saturating_add_signed(shift);
+            let returns = |line: &[u8]| line.ends_with(b"\r\n");
+            let line = src.get(at).or(src.last()).map(|line| returns(line));
+            let first = h.old.rows.first().map(|row| returns(row.1));
+            if line.zip(first).is_some_and(|(a, b)| a != b) {
                 endings.push(i + 1);
             }
-            fold.set(false);
             continue;
         };
         shift += h.new.rows.len() as isize - h.old.rows.len() as isize;
