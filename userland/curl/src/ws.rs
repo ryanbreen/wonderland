@@ -190,7 +190,7 @@ fn take(this: &mut Try, line: &mut Line) -> Result<()> {
     let opts = this.opts;
     let most = opts.size("max-filesize").unwrap_or(u64::MAX);
     let mut paced =
-        Paced::new(&mut *this.sink, opts.size("limit-rate"), this.deadline).since(this.info.start);
+        Paced::new(&mut *this.sink, opts.size("limit-rate"), this.deadline).since(this.info.start).whole();
     let mut frames = Frames::default();
     let mut text = Vec::new();
     this.info.size = 0;

@@ -545,7 +545,7 @@ impl Talk {
         let written = Cell::new(0);
         let counted = Counted::new(&mut *this.sink, opts, &written);
         let mut paced =
-            Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
+            Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start).whole();
         let mut text = Vec::new();
         let result = loop {
             if self.at == self.end {

@@ -532,7 +532,7 @@ fn get(this: &mut Try, session: &mut Session, file: [u8; 2], size: u64) -> Resul
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
     let mut out =
-        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
+        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start).whole();
     // An empty file is read too, as a folder can look like one.
     let mut asked = session.want(file, at, left);
     let result = loop {

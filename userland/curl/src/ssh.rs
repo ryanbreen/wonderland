@@ -828,7 +828,7 @@ fn receive(this: &mut Try, mut piece: impl FnMut() -> Result<Vec<u8>>) -> Result
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
     let mut paced =
-        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
+        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start).whole();
     let result = loop {
         let bytes = match piece() {
             Ok(bytes) if bytes.is_empty() => break Ok(()),

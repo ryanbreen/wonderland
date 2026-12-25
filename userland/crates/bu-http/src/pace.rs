@@ -81,11 +81,23 @@ impl Pace {
 pub struct Paced<W> {
     out: W,
     pace: Pace,
+    /// Whether what waits still goes out when the time is over.
+    whole: bool,
 }
 impl<W: Write> Paced<W> {
     pub fn new(out: W, rate: Option<u64>, deadline: Option<Instant>) -> Self {
         let pace = Pace::new(rate, deadline);
-        Self { out, pace }
+        Self {
+            out,
+            pace,
+            whole: false,
+        }
+    }
+    /// The bytes are here already, and only the rate holds them. So none is lost at the
+    /// deadline.
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
+        self
     }
     /// The average counts from this time on.
     pub fn since(mut self, start: Instant) -> Self {
@@ -95,7 +107,11 @@ impl<W: Write> Paced<W> {
 }
 impl<W: Write> Write for Paced<W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.pace.write(data, |data| self.out.write(data))
+        let result = self.pace.write(data, |data| self.out.write(data));
+        if self.whole && matches!(&result, Err(e) if e.kind() == io::ErrorKind::TimedOut) {
+            self.out.write_all(data)?;
+        }
+        result
     }
     fn flush(&mut self) -> io::Result<()> {
         self.out.flush()
@@ -132,7 +148,11 @@ fn rate_and_deadline() {
     let mut late = Paced::new(io::sink(), Some(10), Some(end));
     let error = late.write_all(&[0; 1000]).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-    // So does one that is closer than the shortest pause.
+    // What has come goes out all the same, where the caller asks for that.
+    let mut late = Paced::new(Vec::new(), Some(10), Some(end)).whole();
+    let error = late.write_all(&[7; 1000]).unwrap_err();
+    assert_eq!((error.kind(), late.out), (io::ErrorKind::TimedOut, vec![7; 1000]));
+    // A deadline that is closer than the shortest pause counts too.
     let end = Instant::now() + SHORT / 2;
     let mut late = Paced::new(io::sink(), Some(100), Some(end));
     let error = late.write_all(&[0; 1000]).unwrap_err();

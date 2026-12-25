@@ -119,6 +119,12 @@ pub(crate) fn transport(e: io::Error) -> Error {
                 56,
                 format!("Too large response headers: {size} > {}", bu_http::HEADER),
             ),
+            Malformed::Rows => message(
+                100,
+                format!("Too many response headers, {} is max", bu_http::ROWS),
+            ),
+            Malformed::Digits => (56, "chunk hex-length longer than 16"),
+            Malformed::Trailer => (43, "Invalid response header"),
             Malformed::Size(byte) => message(
                 56,
                 format!("chunk hex-length char not a hex digit: 0x{byte:x}"),
@@ -1610,8 +1616,13 @@ impl Try<'_, '_> {
                 self.sink.same()?;
                 trace::info("The entire document is already downloaded");
                 self.info.expected = None;
-                let many = !line.old();
-                line.leave(many, self.pool);
+                let mut lasts = !line.old();
+                if status == 416 {
+                    // What the server says about it counts, but goes nowhere.
+                    (lasts, self.info.size) = line.skip(reply, false)?;
+                    line.tally(self.info);
+                }
+                line.leave(lasts, self.pool);
                 self.sink.finish()?;
                 return match status >= 400 && opts.has("fail-with-body") {
                     true => http_error(),
@@ -1920,7 +1931,7 @@ impl Try<'_, '_> {
             out: counted,
             three,
         };
-        let mut paced = Paced::new(tended, rate, self.deadline).since(self.info.start);
+        let mut paced = Paced::new(tended, rate, self.deadline).since(self.info.start).whole();
         let result = if raw {
             let mut body = reply.body(&mut tap);
             let mut held = vec![0; 1 << 16];
