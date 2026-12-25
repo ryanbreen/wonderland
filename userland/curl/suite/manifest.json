@@ -16068,6 +16068,65 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "site-upload-moved",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "-T",
+        "up.txt",
+        "-w",
+        "%{size_upload} %{http_code} %{exitcode}\n",
+        "http://127.0.0.1:29416/to/303"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-moved-resume",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "-C",
+        "-",
+        "-T",
+        "up.txt",
+        "-w",
+        "%{size_upload} %{http_code} %{exitcode}\n",
+        "http://127.0.0.1:29416/to/303"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-moved-again",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "-T",
+        "up.txt",
+        "-w",
+        "%{size_upload} %{http_code} %{exitcode}\n",
+        "http://127.0.0.1:29416/to/307"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

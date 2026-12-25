@@ -386,6 +386,10 @@ impl Cursor {
     pub(crate) fn left(&self) -> Option<u64> {
         Some(self.body.size - self.at).filter(|_| self.body.size != ENDLESS)
     }
+    /// How many bytes were taken.
+    pub(crate) fn at(&self) -> u64 {
+        self.at
+    }
     pub(crate) fn over(&self) -> bool {
         self.ended || self.left() == Some(0)
     }
@@ -410,6 +414,14 @@ impl Cursor {
     pub(crate) fn consume(&mut self, count: usize) {
         self.at += count as u64;
         self.used += if self.body.lies() { count } else { 0 };
+    }
+}
+
+impl Read for Cursor {
+    fn read(&mut self, room: &mut [u8]) -> io::Result<usize> {
+        let count = self.next(PIECE)?.read(room)?;
+        self.consume(count);
+        Ok(count)
     }
 }
 

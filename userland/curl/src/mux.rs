@@ -760,13 +760,8 @@ impl Handle {
         Ok(())
     }
     /// The reply is complete, but the server can still want the rest of the body.
-    /// Wait until it does, unless it takes nothing for a while.
+    /// Wait until it does, or says that it needs no more.
     fn wait(&mut self, id: u64) -> io::Result<()> {
-        const QUIET: Duration = Duration::from_secs(5);
-        let soon = Instant::now() + QUIET;
-        let own = self.view.deadline.get().filter(|own| *own < soon);
-        let view = self.view.view();
-        view.until(own.or(Some(soon)));
         let want = Want::Room(id);
         let look = |state: &mut State| {
             // A connection that is lost takes nothing more, which is an error
@@ -774,13 +769,7 @@ impl Handle {
             let over = state.core.room(id).is_none();
             (over || state.lost.is_none() && state.stirs(want)).then_some(Ok(()))
         };
-        match self.hub.until(&view, want, look) {
-            Err(error) if error.kind() == io::ErrorKind::TimedOut && own.is_none() => {
-                (self.rest, self.cut) = (None, true);
-                Ok(())
-            }
-            done => done,
-        }
+        self.hub.until(&self.view, want, look)
     }
     /// Send no more of the body. The result is how much of it went out, if that
     /// is not all.

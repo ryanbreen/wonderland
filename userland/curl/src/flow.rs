@@ -33,18 +33,20 @@ pub(crate) struct Flow {
 }
 struct Source {
     file: File,
-    /// Which file it is, and where it was when the transfer began. It can go
-    /// back there.
-    start: Option<(Place, u64)>,
+    /// Which file it is. A pipe is none, and cannot go back.
+    place: Option<Place>,
     state: Mutex<State>,
 }
 #[derive(Default)]
 struct State {
     /// When the transfer has to be over.
     end: Option<Instant>,
+    /// Where the file is when the first request begins, and goes back to. What
+    /// was read before, such as a password, belongs to someone else.
+    start: u64,
     /// What the file has from its start on, once an output takes its place.
     saved: Option<io::Cursor<Vec<u8>>>,
-    /// A request began, so the source may not be at its start.
+    /// Some of it was read, so the source is not at its start.
     touched: bool,
     /// How many bytes were left out, as long as none came after them.
     begun: Option<u64>,
@@ -68,11 +70,11 @@ pub(crate) fn save(file: &Metadata) -> io::Result<()> {
     let mut all = held(&FILES);
     all.retain(|own| own.strong_count() > 0);
     for own in all.iter().filter_map(Weak::upgrade) {
-        let start = own.start.filter(|(place, _)| *place == body::place(file));
         let mut state = held(&own.state);
-        let Some((_, start)) = start.filter(|_| state.saved.is_none()) else {
+        if own.place != Some(body::place(file)) || state.saved.is_some() {
             continue;
-        };
+        }
+        let start = state.start;
         let place = (&own.file).stream_position()?;
         let bytes = body::load(&own.file, start, file.len().saturating_sub(start))?;
         let mut saved = io::Cursor::new(bytes);
@@ -83,16 +85,16 @@ pub(crate) fn save(file: &Metadata) -> io::Result<()> {
 }
 
 impl Flow {
-    pub(crate) fn new(mut file: File) -> Self {
+    pub(crate) fn new(file: File) -> Self {
         // A pipe has no place, and that of a device means nothing.
         let meta = file.metadata().ok().filter(Metadata::is_file);
-        let start = meta.and_then(|meta| Some((body::place(&meta), file.stream_position().ok()?)));
         let source = Arc::new(Source {
-            file,
-            start,
+            place: meta.map(|meta| body::place(&meta)),
             state: Mutex::default(),
+            file,
         });
-        if start.is_some() {
+        held(&source.state).start = source.position();
+        if source.place.is_some() {
             let mut all = held(&FILES);
             all.retain(|own| own.strong_count() > 0);
             all.push(Arc::downgrade(&source));
@@ -123,8 +125,8 @@ impl Flow {
     }
     /// Whether this file has the bytes, and each goes out from its own place.
     pub(crate) fn within(&self, file: &Metadata) -> bool {
-        let same = self.source.start == Some((body::place(file), 0));
-        same && self.skip == 0 && !self.text
+        let same = self.source.place == Some(body::place(file));
+        same && held(&self.source.state).start == 0 && self.skip == 0 && !self.text
     }
     /// Get ready for a request that begins with the first byte.
     pub(crate) fn begin(&self) -> Result<()> {
@@ -133,23 +135,24 @@ impl Flow {
             return Ok(());
         }
         if state.touched {
-            let back = match (&mut state.saved, self.source.start) {
-                (Some(saved), _) => saved.rewind().is_ok(),
-                (None, Some((_, start))) => {
-                    (&self.source.file).seek(SeekFrom::Start(start)).is_ok()
-                }
-                (None, None) => false,
+            let start = SeekFrom::Start(state.start);
+            let back = match &mut state.saved {
+                Some(saved) => saved.rewind().is_ok(),
+                None if self.source.place.is_some() => (&self.source.file).seek(start).is_ok(),
+                None => false,
             };
             if !back {
                 trace::info(SPENT.1);
                 trace::info("rewind of client reader 'cr-in' failed: 65");
                 return Err(SPENT);
             }
+        } else if state.saved.is_none() {
+            state.start = self.source.position();
         }
         *state = State {
             end: state.end,
+            start: state.start,
             saved: state.saved.take(),
-            touched: true,
             ..State::default()
         };
         let mut room = vec![0; self.skip.min(MOST as u64) as usize];
@@ -175,7 +178,7 @@ impl Flow {
     pub(crate) fn spent(&self) -> bool {
         let state = held(&self.source.state);
         let gone = state.touched && state.begun.is_none() && state.whole.is_none();
-        gone && self.source.start.is_none()
+        gone && self.source.place.is_none()
     }
     /// Whether a read finds something, or the end, without a wait.
     pub(crate) fn ready(&self) -> bool {
@@ -250,9 +253,19 @@ impl Flow {
     }
 }
 impl Source {
+    /// Where a file is now.
+    fn position(&self) -> u64 {
+        let file = Some(&self.file).filter(|_| self.place.is_some());
+        file.map_or(0, |mut file| file.stream_position().unwrap_or(0))
+    }
     /// The next bytes as they are, and none only at the end. A source that fails
     /// has no end: what the server has by then is not all of it.
     fn take(&self, state: &mut State, room: &mut [u8]) -> io::Result<usize> {
+        let got = self.next(state, room)?;
+        state.touched |= got > 0;
+        Ok(got)
+    }
+    fn next(&self, state: &mut State, room: &mut [u8]) -> io::Result<usize> {
         if let Some(saved) = &mut state.saved {
             return saved.read(room);
         }
@@ -335,9 +348,9 @@ fn a_file_starts_again_and_a_pipe_does_not() {
     std::fs::write(&path, "head\na\r\nb\nc").unwrap();
     let mut file = File::open(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
-    // Someone read the first line before.
+    // Someone reads the first line before a request does.
+    let flow = Flow::new(file.try_clone().unwrap());
     file.read_exact(&mut [0; 5]).unwrap();
-    let flow = Flow::new(file);
     for _ in 0..2 {
         flow.begin().unwrap();
         assert_eq!(read(&flow, 0), Ok(b"a\r\nb".to_vec()));
@@ -389,4 +402,16 @@ fn a_source_that_fails_has_no_end() {
     flow.limit(None);
     assert!(later.spent());
     assert_eq!(status(later.begin()), Err(65));
+
+    // One from which nothing came is as good as new.
+    let (out, mut input) = io::pipe().unwrap();
+    let flow = Flow::new(std::os::fd::OwnedFd::from(out).into());
+    let later = flow.after(1);
+    flow.limit(Instant::now().checked_add(Duration::from_millis(50)));
+    assert_eq!(status(later.begin()), Err(28));
+    assert!(!later.spent());
+    flow.limit(None);
+    io::Write::write_all(&mut input, b"abc").unwrap();
+    drop(input);
+    assert_eq!(later.whole(), Ok(b"bc".to_vec()));
 }

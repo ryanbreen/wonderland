@@ -1481,6 +1481,8 @@ impl Try<'_, '_> {
                     gate.turn();
                 }
                 self.over(line, reply, body, false)?;
+                // As in the reference, what went out is that of the last request.
+                self.info.uploaded = 0;
                 continue;
             }
 
@@ -1489,6 +1491,11 @@ impl Try<'_, '_> {
                 let text = format!("The requested URL returned error: {status}");
                 Err(message(22, text))
             };
+            // The server of the page after a 303 cannot tell where an upload
+            // goes on.
+            if self.put && !put && !head && opts.get("continue-at") == Some(b"-") {
+                return Err(RANGE);
+            }
             let begun = offset > 0 && !put && !head;
             let here = begun && complete(&reply, offset);
             if status >= 400 && opts.has("fail") && !(here && status == 416) {

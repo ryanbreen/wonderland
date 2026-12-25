@@ -183,7 +183,7 @@ The name can be a pattern, as in {one,two}. A dot sends standard input too. The 
 file goes ahead of it, and one that gets shorter on the way ends the transfer with status 26.
 .IP
 Standard input, a pipe, and a device have no length, and go out as they are read: in chunks over HTTP/1.1,
-in frames over HTTP/2 and HTTP/3, and as they are to an FTP server. The reply shows while the upload is still on its
+in frames over HTTP/2 and HTTP/3, in blocks over TFTP, and as they are to an FTP or a mail server. The reply shows while the upload is still on its
 way. For standard input, this is so with a dash and with a dot, and
 .B \-s
 hides the progress meter with either, where the original shows it with a dot. When you know the length, give it with
@@ -192,9 +192,9 @@ and leave the chunks out with
 .BR "\-H Transfer\-Encoding:" .
 With the first of these alone, the request has both chunks and a length, as in the original, and servers can
 disagree about its end. HTTP/1.0, HTTP/1.1 with only the second, a server that wants a Digest over the body (auth\-int),
-and the protocols other than HTTP and FTP get nothing before the command has read all of the
+and MQTT get nothing before the command has read all of the
 input. For HTTP/1.0 the original ends with status 25, for that field it sends an empty body, and its Digest is always
-that of an empty body.
+that of an empty body. An IMAP server has to know the length of a mail, so the input ends with status 25 there.
 .IP
 A read error ends the transfer with status 26, and no server hears that the upload is complete, except over
 FTP, which has no way to say so: there, the server keeps what came before the error. A directory is refused before anything
@@ -206,8 +206,13 @@ is read before the file is emptied. The original loses it.
 A server can reply over HTTP/1.1 before it has all of the upload. The rest goes out while the reply shows. If the server
 goes away before that, the status is 55, unless the reply said that the connection ends with it.
 .IP
-After a redirect or a request for a login, a server needs the body again. A file on standard input starts over. What came through a pipe is gone,
-and the transfer ends with status 65.
+After a redirect or a request for a login, a server needs the body again. A file on standard input starts over, without
+a password that the command read from it before. What came through a pipe is gone,
+and the transfer ends with status 65. A second try with
+.B \-\-retry
+needs it too, unless nothing came yet. After a redirect with status 303, which asks for a page, no server can tell where
+.B "\-C \-"
+goes on, and the status is 33.
 .TP
 .B \-\-crlf
 End each line of an upload with a carriage return and a line feed. This counts for the data of
@@ -414,7 +419,9 @@ below. One of these counts, and
 .BR \-\-proxy\-ntlm ,
 and
 .B \-\-proxy\-digest
-come first, in this order.
+come first, in this order. When a proxy asks for no login, the body of a request goes to it all the same. The
+original sends an empty one with
+.BR \-\-proxy\-digest .
 .TP
 .B \-\-proxy\-header FIELD
 Add a header for the proxy alone, but not for one that reads an ftp:// URL. A Proxy-Authorization field from
@@ -1437,8 +1444,11 @@ holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over
 a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server
 push. A reply with status 300 or higher ends a body that is still on
 its way, and over HTTP/1.1 the connection with it. After any other reply, the rest of the body goes
-out first. Over HTTP/2 and HTTP/3, a server that has sent all of its reply and then takes nothing for five
-seconds does not get that rest, where the original waits for as long as the server does. There
+out first, also when something follows the reply over HTTP/1.1, where the original stops with status 0
+though the server does not have all of it. A server that takes nothing more can keep the command waiting, as it
+does with the original, until
+.B \-m
+ends the transfer. Over HTTP/2 and HTTP/3,
 .B %{size_upload}
 is what went out, where the original adds what it still held.
 .PP
