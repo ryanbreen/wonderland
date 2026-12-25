@@ -11,8 +11,8 @@ missing, and how to tell when each stage is done. It is a direction, not a sched
 
 Breenix has a compiler chain of its own, written in Rust, for x86-64 and ARM64. It
 lives in the Breenix repository, in
-[`toolchain/`](https://github.com/ryanbreen/breenix/tree/4d9c9730ebd4c2b20272523a70ba2f10139f2054/toolchain),
-under the same two licenses as Wonderland. None of it is in this repository yet.
+[`toolchain/`](https://github.com/ryanbreen/breenix/tree/main/toolchain),
+under Breenix's license, GPL-2.0-only. None of it is in this repository yet.
 
 | Tool | What it does | What it does not do |
 |---|---|---|
@@ -51,7 +51,8 @@ Each stage has a finish line that someone else can check.
 2. **The tools live here.** The assembler, linker, make, and C compiler build from this
    repository, under its license and its clean-room rule, and pass their suites on
    Linux.
-   *Today:* they compile for Linux. Passing their suites there is still to do.
+   *Today:* they compile for Linux. Passing their suites there is still to do. They are
+   under Breenix's license, so their author has to give them Wonderland's when they move.
 3. **Wonderland links itself.** `bu` for Linux, linked by our linker and no other,
    passes its suites on x86-64 and ARM64.
    *Today:* `bld` cannot link a Rust program for Linux. The first gaps are known, among
