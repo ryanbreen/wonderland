@@ -840,17 +840,16 @@ fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
         obase: 10,
         scopes: vec![Scope::default()],
         strict: std::env::var_os("POSIXLY_CORRECT").is_some(),
-        width: std::env::var_os("BC_LINE_LENGTH")
-            .map_or(70, |s| {
-                let bytes = s.as_bytes().trim_ascii_start();
-                if bytes.starts_with(b"-") {
-                    return 70;
-                }
-                // What is no number counts as 0, for lines without an end.
-                let n = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-                let digits = std::str::from_utf8(&bytes[..n]).unwrap_or_default();
-                digits.parse().unwrap_or(0)
-            }),
+        width: std::env::var_os("BC_LINE_LENGTH").map_or(70, |s| {
+            let bytes = s.as_bytes().trim_ascii_start();
+            if bytes.starts_with(b"-") {
+                return 70;
+            }
+            // What is no number counts as 0, for lines without an end.
+            let n = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            let digits = std::str::from_utf8(&bytes[..n]).unwrap_or_default();
+            digits.parse().unwrap_or(0)
+        }),
         stack,
         ..Default::default()
     };

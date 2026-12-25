@@ -12,7 +12,7 @@ const WHATIS: &str = "cp\t1\tcopy files\ncpio\t1\tcopy files to and from archive
 fn conventions() {
     let host = Host::new("apropos");
     host.conventions(BIN, "apropos");
-    let nothing = (1, String::new(), "apropos what?\n".to_owned());
+    let nothing = (1, "apropos what?\n".to_owned(), String::new());
     assert_eq!(host.run(BIN, &[]), nothing);
 }
 

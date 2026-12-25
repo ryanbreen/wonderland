@@ -68,8 +68,8 @@ impl Encoding {
 }
 
 pub struct Format {
-    /// Columns to a line.
-    pub width: usize,
+    /// Columns to a line. Without one, the text is as nroff(1) writes it.
+    pub width: Option<usize>,
     pub encoding: Encoding,
     pub hyphenate: bool,
     pub justify: bool,
@@ -163,7 +163,6 @@ pub fn format(
     language: Option<(String, String)>,
     how: &Format,
 ) -> Result<Vec<u8>, Trouble> {
-    let width = format!("{}n", how.width);
     let mut settings = Settings {
         device: how.encoding.device,
         plain: how.plain,
@@ -172,9 +171,14 @@ pub fn format(
         man: true,
         mandoc: true,
         tables: true,
-        registers: vec![("LL".into(), width.clone()), ("LT".into(), width)],
         ..Settings::default()
     };
+    if let Some(columns) = how.width {
+        for register in ["LL", "LT"] {
+            let width = format!("{columns}n");
+            settings.registers.push((register.into(), width));
+        }
+    }
     if let Some((language, hyphens)) = language {
         settings.locales.push(language);
         settings.hyphens = Some(hyphens);

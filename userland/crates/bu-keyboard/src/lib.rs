@@ -172,6 +172,25 @@ pub fn error(msg: &str) -> io::Error {
     io::Error::other(msg.to_owned())
 }
 
+/// A command line that is wrong, which the usage follows.
+#[derive(Debug)]
+struct Usage(String);
+
+impl std::fmt::Display for Usage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Usage {}
+
+fn usage(message: impl Into<String>) -> io::Error {
+    io::Error::other(Usage(message.into()))
+}
+
+/// The status of a command line that is wrong, as sysexits.h numbers it.
+const USAGE: u8 = 64;
+
 #[derive(Default)]
 pub struct Args {
     pub console: Option<OsString>,
@@ -201,7 +220,7 @@ impl Args {
 
 fn seconds(value: &[u8]) -> io::Result<u64> {
     let number = std::str::from_utf8(value).ok().and_then(|v| v.parse().ok());
-    number.ok_or_else(|| error("a timeout is a number of seconds"))
+    number.ok_or_else(|| usage("a timeout is a number of seconds"))
 }
 
 pub fn command(
@@ -243,7 +262,10 @@ pub fn command(
                         options
                             .iter()
                             .find(|(s, _)| s.as_bytes() == opt)
-                            .ok_or_else(|| error("unknown option"))?
+                            .ok_or_else(|| {
+                                let option = OsStr::from_bytes(&bytes[..opt.len() + 2]);
+                                usage(format!("unknown option '{}'", option.display()))
+                            })?
                             .1
                     }
                 };
@@ -253,7 +275,7 @@ pub fn command(
                         continue;
                     }
                     if flag != b'C' {
-                        return Err(error("unexpected option value"));
+                        return Err(usage("unexpected option value"));
                     }
                     args.console = Some(OsStr::from_bytes(value).to_owned());
                     continue;
@@ -277,7 +299,7 @@ pub fn command(
                         } else {
                             words
                                 .next()
-                                .ok_or_else(|| error("missing console device"))?
+                                .ok_or_else(|| usage("option requires an argument -- 'C'"))?
                         };
                         args.console = Some(path);
                         break;
@@ -286,7 +308,7 @@ pub fn command(
                         let value = match &flags[i + 1..] {
                             [] => words
                                 .next()
-                                .ok_or_else(|| error("option requires an argument -- 't'"))?,
+                                .ok_or_else(|| usage("option requires an argument -- 't'"))?,
                             rest => OsStr::from_bytes(rest).to_owned(),
                         };
                         args.timeout = Some(seconds(value.as_bytes())?);
@@ -296,12 +318,15 @@ pub fn command(
                         return Err(error("BusyBox binary keymaps are unsupported"))
                     }
                     _ if options.iter().any(|(_, b)| *b == flag) => args.flags.push(flag),
-                    _ => return Err(error("unknown option")),
+                    _ => {
+                        let option = flag.escape_ascii();
+                        return Err(usage(format!("unknown option -- '{option}'")));
+                    }
                 }
             }
         }
         if !matches!(name, "loadkeys" | "setkeycodes") && !args.operands.is_empty() {
-            return Err(error("unexpected argument"));
+            return Err(usage("unexpected argument"));
         }
         run(args)
     };
@@ -313,6 +338,10 @@ pub fn command(
                 Some(missing) => err.write_all(&[missing.message(), b"\n".to_vec()].concat()),
                 None => writeln!(err, "{name}: {}", bu_diag::file_error(&e)),
             };
+            if e.get_ref().is_some_and(|e| e.is::<Usage>()) {
+                let _ = writeln!(err, "{help}");
+                return USAGE.into();
+            }
             ExitCode::FAILURE
         }
     }

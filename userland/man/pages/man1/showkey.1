@@ -30,5 +30,7 @@ signal ends it. Character mode takes the option too, and does not use it.
 On Linux, showkey sets the same keyboard modes. macOS has no console keyboard. When no console can be found, \-k and \-s print "Couldn't get a file descriptor referring to the console." and exit 1.
 .PP
 When standard input is not a terminal, \-a reports that it cannot read or restore the terminal settings, shows the bytes it reads up to Ctrl-D or the end of input, and exits 0. Linux names the reason "Inappropriate ioctl for device"; macOS answers "No such device" for /dev/null.
+.SH EXIT STATUS
+0 on success, 1 when a request failed, and 64 when an option or an argument is wrong.
 .SH SEE ALSO
 .BR dumpkeys (1), " " setkeycodes (8)

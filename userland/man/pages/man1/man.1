@@ -114,6 +114,11 @@ Leave the right margin ragged.
 \fB\-P\fR, \fB\-\-pager\fR=\fIPAGER\fR
 Show the text with this program, whose options may follow its name.
 .TP
+\fB\-T\fR, \fB\-\-troff\-device\fR=\fINAME\fR
+Write the page as nroff \-T \fINAME\fR formats it, with the sequences for bold and
+underlined text, 80 columns to a line, and without a pager. \fINAME\fR is ascii, latin1,
+or utf8; no other device is available, nor is \-T without a name.
+.TP
 \fB\-p\fR, \fB\-\-preprocessor\fR=\fILIST\fR
 Only t, for tables, is available, and it is always used.
 .TP
@@ -229,7 +234,7 @@ that could not be read or a wrong expression, 3 when the formatter or the pager
 failed, and 16 when nothing matched. When some pages are missing and others fail,
 the status is that of the failure. With \-l, the status is that of the last file.
 .SH LIMITS
-These options are refused with an error: \-c, \-d, \-H, \-T, \-t, \-u, \-W, \-X, \-Z,
+These options are refused with an error: \-c, \-d, \-H, \-t, \-u, \-W, \-X, \-Z,
 \-\-location\-cat, and \-\-warnings. Text for a terminal is the only output. Pages
 that catman(8) has formatted ahead of time are not used.
 .PP

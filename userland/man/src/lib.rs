@@ -11,6 +11,7 @@ use bu_man::{
     encoding, page, search,
 };
 use bu_opt::{Arg::*, Parsed, Spec};
+use bu_roff::Device;
 use find::{Finder, Page, Wanted};
 use std::{
     collections::HashSet,
@@ -61,6 +62,8 @@ Showing pages:
   -p, --preprocessor=LIST  tables (t) are always set; no other is available
   -P, --pager=PAGER        use this program and its options to show the text
   -r, --prompt=STRING      the prompt for less
+  -T, --troff-device=NAME  write what nroff -T NAME does, without a pager; NAME
+                           is ascii, latin1, or utf8
 
 Other options:
   -C, --config-file=FILE   read FILE instead of ~/.manpath
@@ -125,6 +128,16 @@ Other options:
 const NO_MATCH: u8 = 16;
 /// The formatter or the pager failed.
 const CHILD: u8 = 3;
+
+/// A terminal that the formatter knows (-T).
+fn device(name: &str) -> Option<Device> {
+    Some(match name {
+        "ascii" => Device::Ascii,
+        "latin1" => Device::Latin1,
+        "utf8" => Device::Utf8,
+        _ => return None,
+    })
+}
 
 /// Why an option that is known is not available.
 fn unavailable(option: &str) -> Option<&'static str> {
@@ -292,7 +305,10 @@ impl Session {
                 }
             },
         };
-        let text = view::squeeze(&text);
+        let text = match self.format.width {
+            Some(_) => view::squeeze(&text),
+            None => text,
+        };
         if !self.terminal {
             return bu_sys::stdout().write_all(&text);
         }
@@ -571,7 +587,7 @@ fn run(parsed: &Parsed<'_>) -> Result<u8, ExitCode> {
     if exact || keyword {
         if parsed.operands.is_empty() {
             let command = if exact { "whatis" } else { "apropos" };
-            let _ = writeln!(io::stderr(), "{command} what?");
+            let _ = writeln!(bu_sys::stdout(), "{command} what?");
             return Err(FAILURE.into());
         }
         let options = search::Options {
@@ -649,8 +665,15 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
     if let Some(other) = filters.chars().find(|c| *c != 't') {
         return Err(COMMAND.usage(format!("-p: preprocessor '{other}' is not available")));
     }
-    let terminal = io::stdout().is_terminal();
-    let encoding = if let Some(name) = text(parsed, "encoding") {
+    // -T asks for what the formatter writes, as it is.
+    let raw = text(parsed, "troff-device").and_then(|name| device(&name));
+    let terminal = raw.is_none() && io::stdout().is_terminal();
+    let encoding = if let Some(device) = raw {
+        Some(Encoding {
+            device,
+            convert: None,
+        })
+    } else if let Some(name) = text(parsed, "encoding") {
         let known = Encoding::named(&name);
         if known.is_none() {
             return Err(COMMAND.usage(format!("-E: unknown character set '{name}'")));
@@ -666,11 +689,13 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
     Ok(Session {
         format: Format {
             // The last column stays free, so that a full line does not wrap.
-            width: search::width().saturating_sub(1).max(1),
+            width: raw
+                .is_none()
+                .then(|| search::width().saturating_sub(1).max(1)),
             encoding: encoding.unwrap_or_else(Encoding::of_locale),
             hyphenate: !(parsed.has("no-hyphenation") || parsed.has("nh")),
             justify: !(parsed.has("no-justification") || parsed.has("nj")),
-            plain: !terminal && !kept("MAN_KEEP_FORMATTING"),
+            plain: raw.is_none() && !terminal && !kept("MAN_KEEP_FORMATTING"),
             warnings: !terminal || kept("MAN_KEEP_STDERR"),
         },
         terminal,
@@ -699,7 +724,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(last) = parsed.options.iter().rposition(|o| o.name == "default") {
         parsed.options.drain(..=last);
     }
-    if let Some(reason) = parsed.options.iter().find_map(|o| unavailable(o.name)) {
+    let named = text(&parsed, "troff-device").and_then(|name| device(&name));
+    let refused = |name| match name {
+        "troff-device" if named.is_some() => None,
+        _ => unavailable(name),
+    };
+    if let Some(reason) = parsed.options.iter().find_map(|o| refused(o.name)) {
         return Diagnostics(NAME).error(reason, FAILURE);
     }
     if let Err(e) = bu_sys::outlive_reader() {

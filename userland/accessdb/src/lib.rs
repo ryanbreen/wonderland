@@ -82,7 +82,7 @@ pub fn listing(index: &Index) -> String {
     for (key, entry) in &keyed {
         let lower = entry.name.to_lowercase();
         let alone = *key == lower;
-        rows.push((key.clone(), row(key, entry, alone)));
+        rows.push((key.clone(), row(&key.replace('\t', "~"), entry, alone)));
         if alone {
             continue;
         }
