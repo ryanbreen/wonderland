@@ -32,6 +32,15 @@ impl Operand {
         &self.pattern.text
     }
 
+    /// Whether the name was said to be a pattern, or to be none.
+    pub fn wild(&self) -> Option<bool> {
+        self.pattern.flags.wild
+    }
+
+    pub fn selects(&self, name: &[u8]) -> bool {
+        self.pattern.matches(name, false)
+    }
+
     pub(super) fn ignore_sources<'a>(&self, s: &'a Selection) -> &'a [ignore::Source] {
         &s.ignores[..self.ignores]
     }

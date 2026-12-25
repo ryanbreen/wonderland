@@ -460,8 +460,17 @@ impl Response {
     }
     pub fn copy_body(self, input: &mut impl BufRead, mut out: impl Write) -> io::Result<u64> {
         let mut body = self.body(input);
-        // Each part goes out as it lies in the input.
+        let mut small = Vec::new();
+        // Each part goes out as it lies in the input, and small chunks that are there together.
         loop {
+            match body.gather(usize::MAX, |part| small.extend(part)) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                gathered => gathered?,
+            }
+            if !small.is_empty() {
+                out.write_all(&small)?;
+                small.clear();
+            }
             let part = match body.fill_buf() {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 part => part?,
@@ -556,6 +565,15 @@ impl Response {
     }
 }
 
+/// A chunk of at most 4095 bytes that is not the last one, and what comes after it.
+fn small(text: &[u8]) -> Option<(&[u8], &[u8])> {
+    let digits = text.iter().take(3).take_while(|b| b.is_ascii_hexdigit());
+    let (digits, rest) = text.split_at(digits.count());
+    let size = usize::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?;
+    let (part, rest) = rest.strip_prefix(b"\r\n")?.split_at_checked(size)?;
+    Some((part, rest.strip_prefix(b"\r\n")?)).filter(|_| size > 0)
+}
+
 enum State {
     /// The end of the connection ends the body.
     Close,
@@ -577,6 +595,14 @@ impl<R: BufRead> Read for Body<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if buf.is_empty() {
             return Ok(0);
+        }
+        let mut at = 0;
+        self.gather(buf.len(), |part| {
+            buf[at..][..part.len()].copy_from_slice(part);
+            at += part.len();
+        })?;
+        if at > 0 {
+            return Ok(at);
         }
         let n = match self.left()? {
             Some(0) => return Ok(0),
@@ -606,6 +632,34 @@ impl<R: BufRead> BufRead for Body<R> {
     }
 }
 impl<R: BufRead> Body<R> {
+    /// Take the small chunks that come next and lie in the input as a whole, without a wait for
+    /// more. Anything out of the ordinary is left to the reader of one chunk.
+    fn gather(&mut self, room: usize, mut put: impl FnMut(&[u8])) -> io::Result<()> {
+        let ended = matches!(self.state, State::Counted(0));
+        if !self.chunked || !ended && !matches!(self.state, State::Size) {
+            return Ok(());
+        }
+        let text = self.input.fill_buf()?;
+        let (mut rest, mut size) = (text, 0);
+        if ended {
+            let Some(after) = rest.strip_prefix(b"\r\n") else {
+                return Ok(());
+            };
+            rest = after;
+        }
+        while let Some((part, after)) = small(rest).filter(|(part, _)| part.len() <= room - size) {
+            put(part);
+            size += part.len();
+            rest = after;
+        }
+        if size > 0 {
+            let used = text.len() - rest.len();
+            self.input.consume(used);
+            self.count += size as u64;
+            self.state = State::Size;
+        }
+        Ok(())
+    }
     fn took(&mut self, n: usize) -> io::Result<usize> {
         self.count += n as u64;
         if let State::Counted(left) = &mut self.state {

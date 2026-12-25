@@ -189,12 +189,16 @@ pub fn command(
             profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:*"))"#);
         }
         if program == "curl"
-            && (case.id.starts_with("web-kerberos")
+            && (case.id.contains("-kerberos")
                 || matches!(&case.id[..], "refused-tftp" | "refused-tftp-report"))
         {
             // Waiting for a reply needs the right to receive one.
             profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
             profile.push_str(r#"(allow network-inbound (local udp "localhost:*"))"#);
+        }
+        if program == "curl" && case.id.contains("-kerberos") {
+            // The realm is always here.
+            profile.push_str(r#"(allow network-outbound (remote udp "localhost:29433"))"#);
         }
         // These choose where the connection starts.
         if matches!(

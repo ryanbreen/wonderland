@@ -109,6 +109,36 @@ fn copy_pass_stays_below_its_directory() {
     assert_eq!(fs::read(dir.join("outside/file")).unwrap(), b"new\n");
 }
 
+/// A limit on the size of files stands for the full disk.
+#[test]
+fn a_full_disk_does_not_open_a_private_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("full-disk");
+    fs::create_dir_all(dir.join("from/private")).unwrap();
+    fs::create_dir(dir.join("to")).unwrap();
+    fs::write(dir.join("from/private/file"), "secret\n").unwrap();
+    symlink("file", dir.join("from/private/link")).unwrap();
+    fs::write(dir.join("from/large"), [1; 100_000]).unwrap();
+    let private = |name| dir.join(name).join("private");
+    fs::set_permissions(private("from"), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "trap '' XFSZ; ulimit -f 8; exec \"$0\" -pdm --quiet ../to"])
+        .arg(env!("CARGO_BIN_EXE_cpio"))
+        .current_dir(dir.join("from"))
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let names = b"private\nprivate/file\nprivate/link\nlarge\n";
+    child.stdin.take().unwrap().write_all(names).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("write error: "));
+    let mode = fs::metadata(private("to")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    assert_eq!(fs::read(private("to").join("link")).unwrap(), b"secret\n");
+}
+
 #[test]
 fn append_keeps_what_follows_the_archive() {
     let dir = scratch("append-after");

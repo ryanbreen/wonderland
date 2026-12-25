@@ -179,6 +179,33 @@ impl Link<'_> {
                 }
                 known
             }
+            // The second one never takes a session without a layer.
+            "GSSAPI" | "GSSAPI-FALSE" => {
+                self.challenge(lead, b"")?;
+                let token = unbase64(&self.unnoted()?.unwrap_or_default()).unwrap_or_default();
+                let Some((mut guest, answer)) = bu_krb5::fixture::accept(&token, b"") else {
+                    self.note("(no ticket)".into());
+                    return Ok(false);
+                };
+                self.note(format!("({} for {})", guest.client, guest.server));
+                if !answer.is_empty() {
+                    self.challenge(lead, &answer)?;
+                    self.unnoted()?;
+                }
+                // Every layer is there, or only that with secrets, and room for 4096 bytes.
+                let all = if name == "GSSAPI" { 7 } else { 4 };
+                let layers = guest.context.wrap(&[all, 0, 16, 0], false);
+                self.challenge(lead, &layers.map_err(io::Error::other)?)?;
+                let token = self.unnoted()?.unwrap_or_default();
+                if token == b"*" {
+                    self.note("*".into());
+                    return Ok(false);
+                }
+                let token = unbase64(&token).unwrap_or_default();
+                let choice = guest.context.unwrap(&token).map_err(io::Error::other)?.0;
+                self.note(format!("({})", choice.escape_ascii()));
+                choice.starts_with(&[1])
+            }
             "NTLM" => {
                 early(self, b"")?;
                 let answer = self.ask(lead, &super::web::plain_challenge())?;

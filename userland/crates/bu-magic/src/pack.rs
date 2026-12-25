@@ -216,8 +216,16 @@ pub fn cpio(head: &[u8]) -> Option<Match> {
     let (&0, name) = name.split_last()? else {
         return None;
     };
+    let links = match word(6)? {
+        1 => String::new(),
+        n => format!("{n} links, "),
+    };
+    let device = match word(7)? {
+        0 => String::new(),
+        n => format!("device {n:#06x}, "),
+    };
     let mut text = format!(
-        "{swapped}cpio archive; device {}, inode {}, mode {:o}, uid {}, gid {}, modified {}, {} bytes \"",
+        "{swapped}cpio archive; device {}, inode {}, mode {:o}, uid {}, gid {}, {links}{device}modified {}, {} bytes \"",
         word(1)?,
         word(2)?,
         word(3)?,

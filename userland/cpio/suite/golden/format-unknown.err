@@ -1,3 +1,3 @@
 {prog}: invalid archive format `fat'; valid formats are:
 crc newc odc bin ustar tar (all-caps also recognized)
-Try '{prog} --help' or '/usr/bin/cpio --usage' for more information.
+Try '{prog} --help' or '{prog} --usage' for more information.

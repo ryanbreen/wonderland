@@ -2,22 +2,25 @@
 //! below the archive decoder. It lists the first label and consumes
 //! continuation headers before forwarding the next payload bytes.
 use super::*;
-use blocking::USAGE;
+use blocking::hint;
 use bu_bytes::ByteSlice;
+use bu_quote::locale;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ffi::OsStr,
     fs::{File, OpenOptions},
     io::{BufRead, Seek},
     os::{
         fd::{AsFd, AsRawFd},
-        unix::fs::{MetadataExt, PermissionsExt},
+        unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
     },
     process::Command,
 };
 use write::{emit, num, prefix, put, record};
 
 const FATAL: &str = "tar: Error is not recoverable: exiting now";
+const EXITING: &str = "Error is not recoverable: exiting now";
+const NOT_TAR: &str = "This does not look like a tar archive";
 const COMPRESSED: &str = "Cannot use multi-volume compressed archives";
 
 #[derive(Default)]
@@ -34,6 +37,10 @@ pub(crate) struct Config {
     // extension. Check the decoded name and size before exposing the entry.
     expected: RefCell<Option<(Vec<u8>, u64)>>,
     output: RefCell<Option<Identity>>,
+    /// How many global headers the archive has.
+    globals: Cell<u64>,
+    /// Whether a header is read next, and not what belongs to the last one.
+    pub(super) header: Cell<bool>,
 }
 
 struct Body {
@@ -48,6 +55,19 @@ pub(crate) struct Part<'a> {
     name: &'a [u8],
     offset: u64,
     left: u64,
+}
+
+/// Why a volume is not the next one, in the original's words.
+fn refusal(text: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, text)
+}
+
+/// A volume that has something else where the rest of a file must be.
+fn elsewhere(name: &[u8]) -> io::Error {
+    refusal(format!(
+        "{} is not continued on this volume",
+        locale(OsStr::from_bytes(name))
+    ))
 }
 
 impl Body {
@@ -73,7 +93,7 @@ pub(crate) fn local(name: &[u8]) -> Result<()> {
 }
 
 fn usage(reason: &str) -> io::Error {
-    io::Error::other(format!("{reason}\n{USAGE}"))
+    io::Error::other(format!("{reason}\n{}", hint()))
 }
 
 impl Config {
@@ -149,7 +169,7 @@ impl Config {
                 &e.name
             };
             if name != actual || size != e.stored {
-                return Err(bad("wrong multi-volume continuation"));
+                return Err(elsewhere(&e.name));
             }
         }
         self.payload(start, &e.name, e.offset + e.stored);
@@ -175,12 +195,18 @@ impl Config {
     }
 
     pub fn check(&self, label: Option<&[u8]>) -> Result<()> {
+        self.fits(label)
+            .map_err(|err| io::Error::other(format!("{err}\n{FATAL}")))
+    }
+
+    /// Compare a volume's label with the one that is asked for.
+    fn fits(&self, label: Option<&[u8]>) -> Result<()> {
         let Some(pattern) = &self.label else {
             return Ok(());
         };
         let Some(name) = label else {
-            return Err(io::Error::other(format!(
-                "Archive not labeled to match ‘{}’\n{FATAL}",
+            return Err(refusal(format!(
+                "Archive not labeled to match ‘{}’",
                 pattern.diagnostic()
             )));
         };
@@ -194,9 +220,9 @@ impl Config {
         {
             return Ok(());
         }
-        Err(io::Error::other(format!(
-            "Volume ‘{}’ does not match ‘{}’\n{FATAL}",
-            name.diagnostic(),
+        Err(refusal(format!(
+            "Volume {} does not match ‘{}’",
+            locale(OsStr::from_bytes(name)),
             pattern.diagnostic()
         )))
     }
@@ -249,8 +275,10 @@ pub(crate) fn header(
         .unwrap_or_default()
         .as_secs() as i64;
     if o.format == Some(Format::Pax) {
+        let globals = &o.volume.globals;
         if ordinal == 1 {
-            return o.metadata.pax.start(w, label.as_deref(), now);
+            globals.set(o.metadata.pax.start(w, label.as_deref(), now)?);
+            return Ok(());
         }
         // GNU tar, pax global header and GNUFileParts names, as seen in
         // the pax volume capture described in the suite README.
@@ -268,19 +296,18 @@ pub(crate) fn header(
             )?;
         }
         if !p.is_empty() {
-            prefix(
-                w,
-                format!("/tmp/GlobalHead.{ordinal}").as_bytes(),
-                b'g',
-                &p,
-                now,
-            )?;
+            globals.set(globals.get() + 1);
+            let name = o.metadata.pax.global_label(globals.get())?;
+            prefix(w, &name, b'g', &p, now)?;
         }
         if let Some(body) = part {
             let e = Entry {
                 name: part_name(body.name, ordinal),
                 mode: FILE | 0o644,
                 stored: body.left,
+                // The part belongs to user and group 0, whose names it has like any member.
+                user: owner(o, bu_sys::owner_name(0)),
+                group: owner(o, bu_sys::group_name(0)),
                 // test_pax_parts: apply the same time filters as for members.
                 times: Some([(0, 0); 2]),
                 ..Entry::default()
@@ -310,11 +337,24 @@ pub(crate) fn header(
     Ok(())
 }
 
+fn owner(o: &Options, name: Option<std::ffi::OsString>) -> Vec<u8> {
+    let name = name.filter(|_| !o.numeric).unwrap_or_default();
+    name.as_bytes().to_vec()
+}
+
 // The label ordinal starts at one even when --volno-file seeds a
 // different number for the prompt and TAR_VOLUME (GNU tar §9.6).
 struct Media<'a> {
     o: &'a Options,
     name: Vec<u8>,
+    /// The names of -f. One that the user or the script gives takes the place of the one
+    /// that it was asked for.
+    names: Vec<Vec<u8>>,
+    /// The names that the script gave for this volume.
+    tried: Vec<Vec<u8>>,
+    /// The place in the list of names. Unlike the volume's number, it goes on after a
+    /// volume that is not the right one.
+    turn: usize,
     ordinal: u64,
     number: u64,
     counter: Option<File>,
@@ -361,6 +401,13 @@ impl<'a> Media<'a> {
         Ok(Self {
             o,
             name: o.archive.clone(),
+            names: if o.volume.files.is_empty() {
+                vec![o.archive.clone()]
+            } else {
+                o.volume.files.clone()
+            },
+            tried: Vec::new(),
+            turn: 0,
             ordinal: 1,
             number,
             counter,
@@ -406,27 +453,57 @@ impl<'a> Media<'a> {
             .number
             .checked_add(1)
             .ok_or_else(|| bad("volume number overflow"))?;
-        let files = &self.o.volume.files;
-        let index = (self.ordinal - 1) as usize % files.len().max(1);
-        if index != 0 {
-            self.name.clone_from(&files[index]);
-        } else {
-            if let Some(first) = files.first() {
-                if files.len() > 1 {
-                    self.name.clone_from(first)
-                }
-            }
+        self.tried.clear();
+        self.choose(false)
+    }
+
+    /// Take the next name for this volume from the list. From its end on, each name has had
+    /// a volume, so ask the script or the user every time. With `again` the last name could
+    /// not be opened: ask at once.
+    fn choose(&mut self, again: bool) -> Result<()> {
+        self.turn += usize::from(!again);
+        let index = self.turn % self.names.len();
+        self.name.clone_from(&self.names[index]);
+        if again || self.turn >= self.names.len() {
             if let Some(command) = &self.o.volume.command {
                 self.save()?;
                 self.script(command)?;
+                // A script that gives a file again could do so for ever. In the same drive
+                // there can be another tape.
+                if self.tried.contains(&self.name) {
+                    return Err(bad(EXITING));
+                }
+                if !drive(&self.name) {
+                    self.tried.push(self.name.clone());
+                }
             } else {
                 self.prompt()?;
             }
+            self.names[index].clone_from(&self.name);
         }
         if !self.o.volume.force_local {
             local(&self.name)?;
         }
         Ok(())
+    }
+
+    /// Say why the volume cannot be used, and choose another for the same number.
+    fn refuse(&mut self, err: &io::Error, unopened: bool) -> Result<()> {
+        let reason = bu_diag::file_error(err);
+        if unopened {
+            let name = reporting::tar_name(&self.name);
+            let end = format!(": Warning: Cannot open: {reason}\n");
+            report(&[b"tar: ", &name, end.as_bytes()]);
+        } else if err.raw_os_error().is_some() {
+            let name = reporting::tar_name(&self.name);
+            let end = format!(": Cannot read: {reason}\n");
+            report(&[b"tar: ", &name, end.as_bytes()]);
+        } else if err.kind() == io::ErrorKind::UnexpectedEof {
+            bu_sys::eprintln!("tar: {NOT_TAR}");
+        } else {
+            bu_sys::eprintln!("tar: {}", bu_quote::marks(&reason));
+        }
+        self.choose(unopened)
     }
 
     fn prompt(&mut self) -> Result<()> {
@@ -450,25 +527,48 @@ impl<'a> Media<'a> {
                 .read_until(b'\n', &mut reply)?
                 == 0
             {
-                return Err(io::Error::other(format!("EOF where user reply was expected\ntar: WARNING: Archive is incomplete\n{FATAL}")));
+                return Err(self.abandon("EOF where user reply was expected"));
             }
-            match reply.trim_ascii() {
-                b"" | b"y" | b"Y" => return Ok(()),
-                b"q" | b"Q" => return Err(bad("No new volume. Exiting.")),
-                [b'n' | b'N', rest @ ..] if !rest.trim_ascii().is_empty() => {
-                    self.name = rest.trim_ascii().to_vec();
-                    return Ok(());
-                }
-                b"!" if self.o.restrict => bu_sys::eprintln!("Invalid input. Type ? for help."),
-                b"!" => {
+            let reply = reply.strip_suffix(b"\n").unwrap_or(&reply);
+            // The first letter alone counts.
+            match reply {
+                [] | [b'y' | b'Y', ..] => return Ok(()),
+                [b'q' | b'Q', ..] => return Err(self.abandon("No new volume; exiting.\n")),
+                [b'n' | b'N', rest @ ..] => match rest.trim_ascii_start() {
+                    b"" => bu_sys::eprintln!("File name not specified. Try again."),
+                    name => {
+                        self.name = name.to_vec();
+                        return Ok(());
+                    }
+                },
+                [b'?', ..] => bu_sys::eprint!(
+                    " n name        Give a new file name for the next (and subsequent) volume(s)\n \
+                     q             Abort tar\n \
+                     y or newline  Continue operation\n{} \
+                     ?             Print this list\n",
+                    if self.o.restrict {
+                        ""
+                    } else {
+                        " !             Spawn a subshell\n"
+                    }
+                ),
+                [b'!', ..] if !self.o.restrict => {
                     Command::new(std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into()))
                         .status()?;
                 }
-                _ => bu_sys::eprintln!(
-                    "Return or y to continue, n FILE to change files, ! for a shell, or q to quit."
-                ),
+                _ => bu_sys::eprintln!("Invalid input. Type ? for help."),
             }
         }
+    }
+
+    /// The error for the lack of a volume. An archive that is being written is cut short.
+    fn abandon(&self, reason: &str) -> io::Error {
+        let cut = if self.o.op == b'c' {
+            "\ntar: WARNING: Archive is incomplete"
+        } else {
+            ""
+        };
+        io::Error::other(format!("{reason}{cut}\n{FATAL}"))
     }
 
     fn script(&mut self, command: &[u8]) -> Result<()> {
@@ -538,18 +638,21 @@ impl Writer<'_> {
         if self.used >= self.capacity {
             return Err(bad("volume too small for continuation and data"));
         }
-        if self.media.name == b"-" {
-            Stdout::archive(true).write_all(&prefix)?;
-        } else {
+        // The answer to a file that cannot be opened can be standard output, too.
+        while self.media.name != b"-" {
             o.backup.archive(o, path(&self.media.name))?;
-            let mut f = output(path(&self.media.name))?;
-            o.volume
-                .output
-                .replace(Some(self.media.prepare_output(&f)?));
-            f.write_all(&prefix)?;
-            self.file = Some(f);
+            match output(path(&self.media.name)) {
+                Ok(mut f) => {
+                    let id = self.media.prepare_output(&f)?;
+                    o.volume.output.replace(Some(id));
+                    f.write_all(&prefix)?;
+                    self.file = Some(f);
+                    return Ok(());
+                }
+                Err(err) => self.media.refuse(&err, true)?,
+            }
         }
-        Ok(())
+        Stdout::archive(true).write_all(&prefix)
     }
 
     fn send(&mut self, buf: &[u8]) -> Result<usize> {
@@ -657,16 +760,42 @@ fn open(name: &[u8]) -> Result<Box<dyn Read>> {
     if name == b"-" {
         Ok(Box::new(io::stdin()))
     } else {
-        let file = File::open(path(name)).map_err(|err| display::open_error(name, err))?;
-        Ok(Box::new(file))
+        Ok(Box::new(File::open(path(name))?))
     }
+}
+
+/// Whether a name can lead to something else the next time that it is opened.
+fn drive(name: &[u8]) -> bool {
+    name == b"-"
+        || std::fs::metadata(path(name)).is_ok_and(|m| {
+            let kind = m.file_type();
+            kind.is_char_device() || kind.is_block_device() || kind.is_fifo()
+        })
 }
 
 impl Reader<'_> {
     fn next(&mut self) -> Result<()> {
         self.source = Box::new(io::empty());
         self.media.change()?;
-        self.source = open(&self.media.name)?;
+        loop {
+            let (err, unopened) = match open(&self.media.name) {
+                Err(err) => (err, true),
+                Ok(source) => {
+                    self.source = source;
+                    match self.enter() {
+                        Ok(()) => return Ok(()),
+                        Err(err) => (err, false),
+                    }
+                }
+            };
+            self.source = Box::new(io::empty());
+            self.media.refuse(&err, unopened)?;
+        }
+    }
+
+    /// Read the headers of a volume up to the data that goes on from the last one. An
+    /// error means that this is not the next volume, and leaves everything as it was.
+    fn enter(&mut self) -> Result<()> {
         let mut h = block(&mut self.source)?;
         let config = &self.media.o.volume;
         let body = config.body.borrow();
@@ -674,7 +803,7 @@ impl Reader<'_> {
         let mut pax = Pax::default();
         let mut replay = Vec::new();
         if h[156] == b'V' && valid(&h) {
-            config.check(Some(field(&h[..100])))?;
+            config.fits(Some(field(&h[..100])))?;
             h = block(&mut self.source)?;
         } else if h[156] == b'g' && valid(&h) {
             // Retain the full global record between members so ordinary
@@ -682,7 +811,7 @@ impl Reader<'_> {
             let size = unsigned(&h[124..136])?;
             let raw = bytes(&mut self.source, size + pad(size, 512), EXT_LIMIT)?;
             pax.parse(&raw[..size as usize], None, None)?;
-            config.check(pax.label.as_deref())?;
+            config.fits(pax.label.as_deref())?;
             if part.is_none() && pax.volume_name.is_none() {
                 if pax.volume_offset.is_some() || pax.volume_size.is_some() {
                     return Err(bad("unexpected pax continuation"));
@@ -694,18 +823,24 @@ impl Reader<'_> {
             }
             h = block(&mut self.source)?;
         } else {
-            config.check(None)?;
+            config.fits(None)?;
         }
-        if part.is_some() || pax.volume_name.is_some() || h[156] == b'M' {
-            if !valid(&h) {
-                return Err(bad("invalid continuation checksum"));
-            }
-            let wrong = || bad("wrong multi-volume continuation");
+        // Between members the volume can start with a block of a long name, which can have
+        // any byte in the place of the type.
+        let continued = h[156] == b'M' && valid(&h);
+        let damaged = part.is_some() || h[156] == b'M' && config.header.get();
+        if damaged && !valid(&h) && h != [0; 512] {
+            return Err(bad(NOT_TAR));
+        }
+        if part.is_some() || pax.volume_name.is_some() || continued {
+            let expected = part.as_ref().map_or(field(&h[..100]), |part| part.name);
+            let expected = expected.to_vec();
+            let wrong = || elsewhere(&expected);
             let (name, offset, left) = if let Some(name) = pax.volume_name.as_deref() {
                 // GNUFileParts is a regular file header. Long names and
                 // large sizes can have a local pax extension.
                 let mut local = Pax::default();
-                if h[156] == b'x' {
+                if h[156] == b'x' && valid(&h) {
                     let size = unsigned(&h[124..136])?;
                     local.parse(&bytes(&mut self.source, size, EXT_LIMIT)?, None, None)?;
                     skip(&mut self.source, pad(size, 512))?;
@@ -737,12 +872,27 @@ impl Reader<'_> {
                 } else {
                     &part.name[..part.name.len().min(100)]
                 };
-                if name != actual || offset != part.offset || left != part.left {
+                if name != actual {
                     return Err(wrong());
+                }
+                let size = part.offset + part.left;
+                if left.checked_add(offset) != Some(size) {
+                    let name = locale(OsStr::from_bytes(name));
+                    return Err(refusal(format!(
+                        "{name} is the wrong size ({size} != {left} + {offset})"
+                    )));
+                }
+                if offset != part.offset {
+                    return Err(refusal(format!(
+                        "This volume is out of sequence ({size} - {} != {offset})",
+                        part.left
+                    )));
                 }
             } else {
                 if offset != 0 || config.expected.borrow().is_some() {
-                    return Err(wrong());
+                    return Err(refusal(format!(
+                        "This volume is out of sequence (0 - 0 != {offset})"
+                    )));
                 }
                 config.expected.replace(Some((name.to_vec(), left)));
             }
@@ -786,7 +936,7 @@ impl Read for Reader<'_> {
 
 pub(crate) fn read(o: &Options, consume: impl FnOnce(&mut dyn Read) -> Result<()>) -> Result<()> {
     let mut media = Media::new(o)?;
-    let mut source = open(&media.name)?;
+    let mut source = open(&media.name).map_err(|err| display::open_error(&media.name, err))?;
     let h = block(&mut source)?;
     if filter::detect(&h, b"").is_some() {
         return Err(usage(COMPRESSED));

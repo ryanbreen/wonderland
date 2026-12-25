@@ -41,6 +41,8 @@ pub struct Ask<'a> {
     pub give: Give,
     /// What ties the token to the connection under it, if anything does.
     pub binding: &'a [u8],
+    /// Whether the server has to prove itself before anything else.
+    pub mutual: bool,
     /// When to give up.
     pub until: Option<Instant>,
 }
@@ -91,7 +93,7 @@ impl Client {
                         _ => None,
                     };
                     let time = self.time(at);
-                    return Context::new(&ticket, gift.as_ref(), ask.binding, time);
+                    return Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
                 }
                 Err(error) => trouble = trouble.or(Some(error)),
             }
@@ -384,7 +386,7 @@ impl Place {
 /// The canonical name of a host, and its addresses.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
-    bu_sys::resolve_host(host.as_bytes())
+    bu_inet::host(host.as_bytes())
 }
 /// The same where the system tells only addresses. The name is then the first one of the line
 /// in /etc/hosts that has the host, or the one at the end of the aliases that DNS gives for

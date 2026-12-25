@@ -356,11 +356,15 @@ pub fn read(
     // --seek also permits skipping records on redirected standard input.
     // Read its probe through the same descriptor so stdin buffering cannot
     // move the underlying offset ahead of the archive parser.
-    if o.seek == Some(true) && file.is_none() && o.compression.is_none() {
+    // The next command may read what follows the archive there.
+    let mut input = None;
+    if file.is_none() && o.compression.is_none() {
         use std::os::fd::AsFd;
-        let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-        if input.metadata()?.is_file() {
-            file = Some(input);
+        let stdin = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+        if o.seek == Some(true) && stdin.metadata()?.is_file() {
+            file = Some(stdin);
+        } else {
+            input = Some(stdin);
         }
     }
     let mut prefix = Vec::new();
@@ -368,10 +372,8 @@ pub fn read(
     if o.tar && codec.is_none() {
         // Probe one POSIX block, including short reads. Replay on plain
         // streams so the first header and the btest meter stay intact.
-        if let Some(f) = &mut file {
+        if let Some(f) = file.as_mut().or(input.as_mut()) {
             f.take(512).read_to_end(&mut prefix)?;
-        } else {
-            io::stdin().lock().take(512).read_to_end(&mut prefix)?;
         }
         codec = detect(&prefix, &o.archive);
         // The initial probe reports EOF before a suffix-selected decoder
@@ -407,7 +409,7 @@ pub fn read(
     }
     match codec {
         None => {
-            let source: Box<dyn Read> = match file.as_ref() {
+            let source: Box<dyn Read> = match file.as_ref().or(input.as_ref()) {
                 Some(f) => Box::new(f),
                 None => Box::new(io::stdin().lock()),
             };
