@@ -1,7 +1,7 @@
 //! Short Weierstrass curves with cofactor one (SP 800-186 and RFC 5639).
 //! Field elements use Montgomery form, while wire values and scalar bits use
 //! ordinary integers.
-use super::num::{Field, Num};
+use super::num::{same, Field, Num};
 
 #[derive(Clone, Copy)]
 struct Affine<const N: usize>(Num<N>, Num<N>);
@@ -39,53 +39,40 @@ impl<const N: usize> Point<N> {
         Self(u, v, f.twice(f.mul(y, z)))
     }
 
-    fn add(self, Affine(a, b): Affine<N>, curve: &Curve<N>) -> Self {
-        let f = &curve.field;
-        let Self(x, y, z) = self;
-        let zz = f.square(z);
-        let dx = f.sub(f.mul(a, zz), x);
-        let dy = f.sub(f.mul(b, f.mul(zz, z)), y);
-        let hh = f.square(dx);
-        let hhh = f.mul(hh, dx);
-        let v = f.mul(x, hh);
-        let u = f.sub(f.sub(f.square(dy), hhh), f.twice(v));
-        let sum = Self(
-            u,
-            f.sub(f.mul(dy, f.sub(v, u)), f.mul(y, hhh)),
-            f.mul(z, dx),
-        );
-        // Opposite points already give Z=0. Compute the equal-point
-        // and identity results regardless of the accumulator's value.
-        sum.select(self.double(curve), dx.zero_bit() & dy.zero_bit())
-            .select(Self(a, b, f.one()), z.zero_bit())
-    }
-
     /// The sum of any two points, which are public.
     fn plus(self, other: Self, curve: &Curve<N>) -> Self {
-        let f = &curve.field;
         if self.2 == Num::ZERO {
             return other;
         }
         if other.2 == Num::ZERO {
             return self;
         }
+        match self.add(other, curve) {
+            (_, 1) => self.double(curve),
+            (sum, _) => sum,
+        }
+    }
+
+    /// The sum of two points, and whether they are the same one. The sum is wrong then, and also
+    /// when one of them is infinity.
+    fn add(self, other: Self, curve: &Curve<N>) -> (Self, u64) {
+        let f = &curve.field;
         let (zz, ww) = (f.square(self.2), f.square(other.2));
         let x = f.mul(self.0, ww);
         let y = f.mul(self.1, f.mul(ww, other.2));
         let dx = f.sub(f.mul(other.0, zz), x);
         let dy = f.sub(f.mul(other.1, f.mul(zz, self.2)), y);
-        if dx == Num::ZERO && dy == Num::ZERO {
-            return self.double(curve);
-        }
         let hh = f.square(dx);
         let hhh = f.mul(hh, dx);
         let v = f.mul(x, hh);
         let u = f.sub(f.sub(f.square(dy), hhh), f.twice(v));
-        Self(
+        // Opposite points give Z=0.
+        let sum = Self(
             u,
             f.sub(f.mul(dy, f.sub(v, u)), f.mul(y, hhh)),
             f.mul(f.mul(self.2, other.2), dx),
-        )
+        );
+        (sum, dx.zero_bit() & dy.zero_bit())
     }
 
     fn affine(self, f: &Field<N>) -> Affine<N> {
@@ -335,14 +322,34 @@ impl<const N: usize> Secret<N> {
         (fits && d.zero_bit() == 0).then_some(Self(d, curve))
     }
 
-    fn multiply(&self, point: Affine<N>) -> Affine<N> {
+    /// A public point as often as this secret number says, four bits at a time.
+    fn multiply(&self, Affine(x, y): Affine<N>) -> Affine<N> {
+        let curve = self.1;
+        let point = Point(x, y, curve.field.one());
+        let mut multiples = [Point::INFINITY; 16];
+        for i in 1..16 {
+            multiples[i] = multiples[i - 1].plus(point, curve);
+        }
         let mut acc = Point::INFINITY;
-        for bit in self.0.bits() {
-            let doubled = acc.double(self.1);
-            acc = doubled.select(doubled.add(point, self.1), bit);
+        for i in (0..16 * N).rev() {
+            for _ in 0..4 {
+                acc = acc.double(curve);
+            }
+            let digit = self.0 .0[i / 16] >> (4 * (i % 16)) & 15;
+            // Every entry is read, so that no address tells which one it is.
+            let mut multiple = multiples[0];
+            for (j, other) in (0..).zip(&multiples) {
+                multiple = multiple.select(*other, same(digit, j));
+            }
+            // The two are never the same point. The first is a multiple of sixteen, or
+            // infinity, and with the digit it is at most the number, which is below the order.
+            let (sum, _) = acc.add(multiple, curve);
+            acc = sum
+                .select(multiple, acc.2.zero_bit())
+                .select(acc, same(digit, 0));
         }
         // Nonzero scalar, validated finite point, and prime order.
-        acc.affine(&self.1.field)
+        acc.affine(&curve.field)
     }
 
     /// A number in as many bytes as a coordinate has.
