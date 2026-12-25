@@ -20,6 +20,8 @@ pub(super) enum What {
     /// Its type in the mode, and the number of a device.
     Node(usize, (u64, u64)),
 }
+/// The number for the start of the name, the rest of the name, and the value.
+type Attribute = (u8, Vec<u8>, Vec<u8>);
 pub(super) struct Item {
     pub name: Vec<u8>,
     pub path: PathBuf,
@@ -28,8 +30,8 @@ pub(super) struct Item {
     pub owner: (u32, u32),
     /// When it was read, changed, and changed in its inode.
     pub times: [i64; 3],
-    /// By the numbers and the rest of their names, in the order of the source.
-    pub attributes: Vec<(u8, Vec<u8>, Vec<u8>)>,
+    /// In the order of the source.
+    pub attributes: Vec<Attribute>,
     /// What several names in the source can share.
     pub shared: Option<(u64, u64)>,
 }
@@ -140,7 +142,7 @@ fn device_number(meta: &Metadata) -> (u64, u64) {
 
 /// The attributes of a file that have a place on ext4. Those of other systems have
 /// names without one, and stay behind.
-fn attributes(path: &Path) -> Result<Vec<(u8, Vec<u8>, Vec<u8>)>> {
+fn attributes(path: &Path) -> Result<Vec<Attribute>> {
     use bu_sys::xattr::path as xattr;
     let mut names = vec![0; 65536];
     let len = match xattr::list(path, true, &mut names) {

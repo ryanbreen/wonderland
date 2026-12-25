@@ -69,8 +69,8 @@ Valid extended options are:
 /// The offset that lists give, by which the size is known that the rest is about.
 pub fn offset(lists: &[&str]) -> usize {
     let words = lists.iter().flat_map(|list| list.split(','));
-    let offsets = words.filter_map(|word| word.strip_prefix("offset=")?.parse().ok());
-    offsets.last().unwrap_or(0)
+    let mut offsets = words.filter_map(|word| word.strip_prefix("offset=")?.parse().ok());
+    offsets.next_back().unwrap_or(0)
 }
 
 /// Read one or more lists, for a filesystem of this many blocks of a size.
