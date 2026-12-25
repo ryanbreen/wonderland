@@ -254,9 +254,12 @@ With mget and mdelete the server chooses the names. ftp skips each one that the
 pattern does not stand for, and hidden files unless the pattern has the dot. If
 the server does not finish the list, ftp takes no name from it.
 .PP
-Some servers leave the directory out of the names. ftp puts it back only if you
-typed one name without a pattern, and the list has other names than that one.
-For a pattern such as dir/*, it skips names without the directory. If the only
+Some servers leave the directory out of the names. ftp puts it back only if it
+is certain which one it is: for a pattern such as dir/*.txt or dir/{a,b}, whose
+only directory has no wildcards, and for one name without a pattern, if the list
+has other names than that one. For {old,new}/*.txt it skips names without the
+directory. A word that ends with a slash, also one in braces, stands for a
+directory and never for a file of that name. If the only
 name is yours with other capital letters, mget takes yours, and mdelete deletes
 nothing, because the name can be that of a file in a directory.
 .PP
