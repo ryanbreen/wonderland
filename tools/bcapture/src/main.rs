@@ -1,8 +1,10 @@
 // Byte conversions that need unsafe code come from bu-sys.
 #![forbid(unsafe_code)]
 use bu_case::{Case, Fixture, Goldens, Stdout, Suite, MAX_OUTPUT};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -1057,6 +1059,70 @@ fn capture(
     })
 }
 
+/// A new file in `golden`, with the mode that any program gives a file. tempfile's own mode is for its owner alone.
+fn golden_file(golden: &Path) -> io::Result<NamedTempFile> {
+    tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o666)).tempfile_in(golden)
+}
+
+/// The rows of a manifest by their IDs.
+fn rows(manifest: &str) -> Result<HashMap<String, String>> {
+    use bu_case::json::Json;
+    let Json::Object(mut suite) = Json::parse(manifest)? else {
+        return Err("expected a suite".into());
+    };
+    let Some(Json::Array(cases)) = suite.remove("cases") else {
+        return Err("expected cases".into());
+    };
+    let row = |case: Json| {
+        let text = case.to_string();
+        let Json::Object(mut fields) = case else { return None };
+        let Some(Json::String(id)) = fields.remove("id") else { return None };
+        Some((id, text))
+    };
+    Ok(cases.into_iter().filter_map(row).collect())
+}
+
+/// Whether a case has no golden yet, or its row, input, or fixture is not the one of the last commit.
+fn changed<'a>(
+    dir: &Path,
+    manifest: &str,
+    recorded: &'a HashMap<&str, &str>,
+) -> Result<impl Fn(&Case) -> bool + 'a> {
+    let git = |args: &[&str]| -> Result<String> {
+        let output = Command::new("git").current_dir(dir).args(args).output()?;
+        // Outside a repository, or in a new suite, every case is new.
+        Ok(if output.status.success() { String::from_utf8(output.stdout)? } else { String::new() })
+    };
+    let committed = git(&["show", "HEAD:./manifest.json"])?;
+    let old = if committed.is_empty() { HashMap::new() } else { rows(&committed)? };
+    let new = rows(manifest)?;
+    let status = git(&["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", "inputs", "fixtures"])?;
+    let touched: Vec<PathBuf> = status.split('\0').filter_map(|line| line.get(3..)).map(PathBuf::from).collect();
+    Ok(move |case: &Case| {
+        let id = case.input_id();
+        !recorded.contains_key(case.id.as_str())
+            || old.get(id) != new.get(id)
+            || touched.iter().any(|path| {
+                path.ends_with(format!("inputs/{id}.in"))
+                    || case.fixture.as_ref().is_some_and(|name| path.ends_with(format!("fixtures/{name}.json")))
+            })
+    })
+}
+
+/// Keep these cases of the suite, and those that share a private network with one, because they record it together.
+fn select(dir: &Path, suite: &mut Suite, wanted: impl Fn(&Case) -> bool) -> Result<()> {
+    let mut networks = HashSet::new();
+    for name in suite.cases.iter().filter(|case| wanted(case)).filter_map(|case| case.fixture.clone()) {
+        let path = dir.join("fixtures").join(format!("{name}.json"));
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if text.contains("\"network.sh\"") {
+            networks.insert(name);
+        }
+    }
+    suite.cases.retain(|case| wanted(case) || case.fixture.as_ref().is_some_and(|name| networks.contains(name)));
+    Ok(())
+}
+
 mod revisions;
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -1065,22 +1131,25 @@ fn run() -> Result<()> {
             return battery::capture(Path::new(dir));
         }
     }
-    let (flag, decoder, dir) = match args.as_slice() {
-        [dir] => (None, None, dir),
-        [flag, dir] if flag == "--debian" || flag == "--linux" => (flag.to_str(), None, dir),
-        [linux, cross, decoder, dir] if linux == "--linux" && cross == "--cross-decode" => (
+    let (flag, decoder, rest) = match args.as_slice() {
+        [linux, cross, decoder, rest @ ..] if linux == "--linux" && cross == "--cross-decode" => (
             Some("--linux"),
             Some(decoder.to_str().ok_or("invalid decoder name")?),
-            dir,
+            rest,
         ),
+        [flag, rest @ ..] if flag == "--debian" || flag == "--linux" => (flag.to_str(), None, rest),
+        rest => (None, None, rest),
+    };
+    let (dir, wanted) = match rest {
+        [dir, wanted @ ..] if !dir.as_encoded_bytes().starts_with(b"-") => (Path::new(dir), wanted),
         _ => {
             return Err(
-                "usage: bcapture [--linux [--cross-decode DECODER]|--debian] SUITE_DIR\n       bcapture --linux --battery BATTERY_DIR".into(),
+                "usage: bcapture [--linux [--cross-decode DECODER]|--debian] SUITE_DIR [--all|CASE ...]\n       bcapture --linux --battery BATTERY_DIR".into(),
             )
         }
     };
-    let dir = Path::new(dir);
-    let mut suite = Suite::parse(&fs::read_to_string(dir.join("manifest.json"))?)?;
+    let manifest = fs::read_to_string(dir.join("manifest.json"))?;
+    let mut suite = Suite::parse(&manifest)?;
     if !suite.cases.iter().any(|c| c.source == "gnu") {
         return Err("suite has no GNU cases".into());
     }
@@ -1094,12 +1163,27 @@ fn run() -> Result<()> {
         String::new()
     };
     let coreutils = previous.contains("\tcoreutils ");
-    // A manual case's record names the reference command line and why
-    // bcapture cannot run it. Recaptures keep those rows.
-    let mut manual: std::collections::HashMap<&str, &str> = previous
+    // The rows of the cases that this run does not capture stay. A manual case's
+    // names the reference command line and why bcapture cannot run it.
+    let recorded: HashMap<&str, &str> = previous
         .lines()
         .filter_map(|row| Some((row.split_once('\t')?.0, row)))
         .collect();
+    let ids: Vec<String> = suite.cases.iter().map(|case| case.id.clone()).collect();
+    suite.cases.retain(|case| case.source == "gnu");
+    let total = suite.cases.len();
+    if wanted.is_empty() {
+        let changed = changed(dir, &manifest, &recorded)?;
+        select(dir, &mut suite, changed)?;
+        if suite.cases.is_empty() {
+            return Err("no case is new or changed since the last commit: name cases, or give --all".into());
+        }
+    } else if wanted != ["--all"] {
+        if let Some(name) = wanted.iter().find(|name| !suite.cases.iter().any(|case| *name == case.id.as_str())) {
+            return Err(format!("{} is not a GNU case of the suite", name.display()).into());
+        }
+        select(dir, &mut suite, |case| wanted.iter().any(|name| name == case.id.as_str()))?;
+    }
     let oracle = if flag == Some("--linux") || coreutils {
         // Docker's filter of system calls admits personality(2) for only a few values and answers
         // the rest with EPERM, which the guest's kernel never does. setarch's cases run without
@@ -1128,23 +1212,23 @@ fn run() -> Result<()> {
     }
     let mut staged = Vec::new();
     let mut stage = |name: String, bytes: &[u8]| -> Result<()> {
-        let mut file = NamedTempFile::new_in(&golden)?;
+        let mut file = golden_file(&golden)?;
         file.write_all(bytes)?;
         staged.push((file, golden.join(name)));
         Ok(())
     };
     let mut networks = network::capture(dir, &suite, &oracle)?;
-    let mut captured = std::collections::HashMap::new();
+    let mut captured = HashMap::new();
     let mut batch = if debian
         && suite.binary == "diff"
         && std::env::var_os("BCAPTURE_DIFF_HISTORY").is_some()
     {
-        let cases: Vec<_> = suite.cases.iter().filter(|c| c.source == "gnu").collect();
+        let cases: Vec<_> = suite.cases.iter().collect();
         Some(revisions::capture(dir, &oracle, &cases)?.into_iter())
     } else {
         None
     };
-    for case in suite.cases.iter_mut().filter(|c| c.source == "gnu") {
+    for case in &mut suite.cases {
         let id = &case.id;
         // Compression admits multiple encodings. Keep the workspace bytes
         // only after the reference has recovered the entire fixture.
@@ -1249,24 +1333,26 @@ fn run() -> Result<()> {
         captured.insert(id.clone(), format!("{id}\t{provenance}\n"));
     }
     let mut records = String::new();
-    for case in &suite.cases {
-        if let Some(row) = captured.remove(&case.id) {
-            records.push_str(&row);
-        } else if let Some(row) = manual.remove(case.id.as_str()) {
-            if case.source == "manual" {
-                records.push_str(row);
-                records.push('\n');
-            }
+    for id in &ids {
+        if let Some(row) = captured.get(id) {
+            records.push_str(row);
+        } else if let Some(row) = recorded.get(id.as_str()) {
+            records.push_str(row);
+            records.push('\n');
         }
     }
     stage("ORACLE".into(), records.as_bytes())?;
     for (path, text) in networks.fixtures {
-        let mut file = NamedTempFile::new_in(&golden)?;
+        let mut file = golden_file(&golden)?;
         file.write_all(text.as_bytes())?;
         staged.push((file, path));
     }
     for (file, path) in staged {
         file.persist(path)?;
+    }
+    let names: Vec<_> = suite.cases.iter().map(|case| case.id.as_str()).collect();
+    if names.len() < total {
+        println!("captured {} of {total} cases: {}", names.len(), names.join(", "));
     }
     Ok(())
 }

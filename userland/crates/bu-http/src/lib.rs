@@ -125,11 +125,29 @@ enum Form {
     Two,
     Three,
 }
+/// The error of a header that ends before its empty line.
+#[derive(Debug)]
+pub struct Cut;
+impl std::error::Error for Cut {}
+impl std::fmt::Display for Cut {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        bad().fmt(f)
+    }
+}
+impl Cut {
+    /// Whether an error is this one.
+    pub fn is(error: &io::Error) -> bool {
+        error.get_ref().is_some_and(|own| own.is::<Self>())
+    }
+}
 fn line(input: &mut impl BufRead, budget: &mut u64) -> io::Result<Vec<u8>> {
     let mut row = Vec::new();
     *budget -= input.take(*budget).read_until(10, &mut row)? as u64;
     if !row.ends_with(b"\r\n") {
-        return Err(bad());
+        return Err(match row.ends_with(b"\n") || *budget == 0 {
+            true => bad(),
+            false => io::Error::new(io::ErrorKind::InvalidData, Cut),
+        });
     }
     row.truncate(row.len() - 2);
     if row.iter().any(|b| b.is_ascii_control() && *b != 9) {

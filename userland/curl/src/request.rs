@@ -48,7 +48,6 @@ impl Since {
             _ => ("If-Modified-Since", text),
         };
         let unmodified = field == "If-Unmodified-Since";
-        let midnight = || date::parse(&[text, b" 00:00"].concat());
         let seconds = |time: SystemTime| {
             let after = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
             i64::try_from(after.as_secs()).ok()
@@ -61,7 +60,7 @@ impl Since {
                 None
             }
         };
-        let at = date::parse(text).or_else(midnight).or_else(file);
+        let at = super::date::read(text).or_else(file);
         if at.is_none() {
             super::console::warn("Illegal date format for -z, --time-cond (and not a filename). ");
             super::console::warn(

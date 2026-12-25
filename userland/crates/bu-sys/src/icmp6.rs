@@ -311,7 +311,7 @@ impl Socket {
 }
 
 /// Read a sockaddr_in6.
-fn address(bytes: &[u8]) -> Option<SocketAddrV6> {
+pub(crate) fn address(bytes: &[u8]) -> Option<SocketAddrV6> {
     let bytes: &[u8; 28] = bytes.try_into().ok()?;
     let family = if cfg!(any(target_os = "linux", target_os = "breenix")) {
         u16::from_ne_bytes([bytes[0], bytes[1]])
@@ -363,7 +363,7 @@ fn details(mut control: &[u8]) -> Message {
 }
 
 /// The length, level, and type of the first cmsghdr.
-fn control_header(control: &[u8]) -> Option<(usize, i32, i32)> {
+pub(crate) fn control_header(control: &[u8]) -> Option<(usize, i32, i32)> {
     let width = size_of::<Length>();
     let length = control.get(..width)?.iter().rev().fold(0usize, |n, b| n << 8 | usize::from(*b));
     let word = |at: usize| control.get(at..at + 4).map(|b| i32::from_ne_bytes([b[0], b[1], b[2], b[3]]));

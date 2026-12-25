@@ -6,6 +6,8 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-bytes = { path = "../crates/bu-bytes" }
+bu-locale = { path = "../crates/bu-locale" }
 bu-collate = { path = "../crates/bu-collate" }
 bu-nls = { path = "../crates/bu-nls" }
 bu-quote = { path = "../crates/bu-quote" }

@@ -12,6 +12,7 @@ use bu_regex::Regex;
 use bu_time::{Times, Timestamp, Zone};
 use bu_walk::Follow;
 use std::{
+    cell::OnceCell,
     collections::{HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
@@ -112,10 +113,26 @@ struct Entry<'a> {
     identity: (u64, u64),
     root: &'a Path,
     depth: usize,
-    meta: Metadata,
+    /// The bits of the mode that say the kind, as the file has them or its
+    /// directory does.
+    kind: u32,
+    /// Looked for when a test or an action asks, because that takes longer than
+    /// to read the name.
+    meta: OnceCell<Metadata>,
     follow: bool,
 }
+const KIND: u32 = 0o170000;
+const DIRECTORY: u32 = 0o040000;
+const REGULAR: u32 = 0o100000;
+const SYMLINK: u32 = 0o120000;
 impl Entry<'_> {
+    fn meta(&self) -> io::Result<&Metadata> {
+        if let Some(meta) = self.meta.get() {
+            return Ok(meta);
+        }
+        let meta = metadata(self.leaf, self.follow, true)?;
+        Ok(self.meta.get_or_init(|| meta))
+    }
     fn at(&self) -> bu_sys::Entry<'_> {
         bu_sys::Entry {
             parent: Some(self.parent),
@@ -130,12 +147,9 @@ impl Entry<'_> {
         }
     }
     fn directory(&self) -> io::Result<File> {
-        open_directory(
-            self.leaf,
-            self.follow,
-            self.identity,
-            (self.meta.dev(), self.meta.ino()),
-        )
+        let meta = self.meta()?;
+        let expected = (meta.dev(), meta.ino());
+        open_directory(self.leaf, self.follow, self.identity, expected)
     }
     fn name(&self) -> &OsStr {
         let bytes = self.path.as_os_str().as_bytes();
@@ -164,11 +178,11 @@ impl Entry<'_> {
     }
     fn kind(&self, follow: bool) -> char {
         // A link that was followed and is still a link leads nowhere.
-        if follow == self.follow && !(follow && self.meta.is_symlink()) {
-            return kind(&self.meta);
+        if follow == self.follow && !(follow && self.kind == SYMLINK) {
+            return kind(self.kind);
         }
         match metadata(self.leaf, follow, false) {
-            Ok(m) => kind(&m),
+            Ok(m) => kind(m.mode()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => 'N',
             Err(e) if e.kind() == io::ErrorKind::NotADirectory => 'N',
             Err(e) if e.raw_os_error() == Some(bu_sys::errno::ELOOP) => 'L',
@@ -176,7 +190,7 @@ impl Entry<'_> {
         }
     }
     fn link(&self) -> OsString {
-        if self.meta.is_symlink() {
+        if self.kind == SYMLINK {
             fs::read_link(self.leaf)
                 .unwrap_or_default()
                 .into_os_string()
@@ -185,7 +199,7 @@ impl Entry<'_> {
         }
     }
     fn filesystem(&self) -> OsString {
-        let base = if self.meta.is_symlink() {
+        let base = if self.kind == SYMLINK {
             Path::new(".")
         } else {
             self.leaf
@@ -214,14 +228,14 @@ impl Entry<'_> {
             .unwrap_or_default()
     }
 }
-fn kind(m: &Metadata) -> char {
-    match m.mode() & 0o170000 {
+fn kind(mode: u32) -> char {
+    match mode & KIND {
         0o010000 => 'p',
         0o020000 => 'c',
-        0o040000 => 'd',
+        DIRECTORY => 'd',
         0o060000 => 'b',
-        0o100000 => 'f',
-        0o120000 => 'l',
+        REGULAR => 'f',
+        SYMLINK => 'l',
         0o140000 => 's',
         _ => 'U',
     }
@@ -297,7 +311,6 @@ impl Expr {
         if s.quit {
             return Ok(false);
         }
-        let m = &e.meta;
         Ok(match self {
             Self::And(v) => {
                 for x in v {
@@ -328,7 +341,7 @@ impl Expr {
                 let link;
                 let text = match which.as_str() {
                     "name" => e.name(),
-                    "lname" if !m.is_symlink() => return Ok(false),
+                    "lname" if e.kind != SYMLINK => return Ok(false),
                     "lname" => {
                         link = e.link();
                         &link
@@ -350,37 +363,45 @@ impl Expr {
                         k => k,
                     }
                 } else {
-                    kind(m)
+                    kind(e.kind)
                 };
                 types.contains(k)
             }
             Self::Empty => {
-                if m.is_dir() {
+                if e.kind == DIRECTORY {
                     bu_sys::directory_names(&e.directory()?)?.is_empty()
                 } else {
-                    m.is_file() && m.len() == 0
+                    e.kind == REGULAR && e.meta()?.len() == 0
                 }
             }
-            Self::Size(n, unit) => n.test((i128::from(m.len()) + *unit - 1) / *unit),
+            Self::Size(n, unit) => n.test((i128::from(e.meta()?.len()) + *unit - 1) / *unit),
             Self::Perm(how, bits) => {
-                let actual = m.mode() & 0o7777;
+                let actual = e.meta()?.mode() & 0o7777;
                 match how {
                     '-' => actual & *bits == *bits,
                     '/' => *bits == 0 || actual & *bits != 0,
                     _ => actual == *bits,
                 }
             }
-            Self::Count(field, n) => n.test(match field.as_str() {
-                "-uid" => m.uid() as i128,
-                "-gid" => m.gid() as i128,
-                "-inum" => m.ino() as i128,
-                _ => m.nlink() as i128,
-            }),
+            Self::Count(field, n) => {
+                let m = e.meta()?;
+                n.test(match field.as_str() {
+                    "-uid" => m.uid() as i128,
+                    "-gid" => m.gid() as i128,
+                    "-inum" => m.ino() as i128,
+                    _ => m.nlink() as i128,
+                })
+            }
             Self::Unknown(user) => {
+                let m = e.meta()?;
+                // What follows may remove the file, so only a new answer says
+                // that there is no account. One that cannot be had is an error.
                 if *user {
-                    bu_sys::owner_name(m.uid()).is_none()
+                    bu_sys::listed_owner(m.uid()).is_none()
+                        && bu_sys::find_owner(m.uid())?.is_none()
                 } else {
-                    bu_sys::group_name(m.gid()).is_none()
+                    bu_sys::listed_group(m.gid()).is_none()
+                        && bu_sys::find_group(m.gid())?.is_none()
                 }
             }
             Self::Access(mode) => {
@@ -388,19 +409,28 @@ impl Expr {
             }
             Self::Filesystem(name) => {
                 // A device has one file system. A rejected type often comes with others.
-                let kind = s
-                    .kinds
-                    .entry(e.meta.dev())
-                    .or_insert_with(|| e.filesystem());
-                *kind == *name
+                let device = e.meta()?.dev();
+                if let Some(kind) = s.kinds.get(&device) {
+                    return Ok(*kind == *name);
+                }
+                let kind = e.filesystem();
+                let is_same = kind == *name;
+                // It is empty if it cannot be had for this file.
+                if !kind.is_empty() {
+                    s.kinds.insert(device, kind);
+                }
+                is_same
             }
-            Self::Same(dev, ino) => m.dev() == *dev && m.ino() == *ino,
-            Self::Newer(k, t) => stamp(m, *k).is_some_and(|a| a > *t),
+            Self::Same(dev, ino) => {
+                let m = e.meta()?;
+                m.dev() == *dev && m.ino() == *ino
+            }
+            Self::Newer(k, t) => stamp(e.meta()?, *k).is_some_and(|a| a > *t),
             Self::Age(k, n, base, unit) => {
-                stamp(m, *k).is_some_and(|a| n.test((*base - nanos(a)).div_euclid(*unit)))
+                stamp(e.meta()?, *k).is_some_and(|a| n.test((*base - nanos(a)).div_euclid(*unit)))
             }
             // A file that was read as it was changed counts in the first day.
-            &mut Self::Used(sign, time) => match (stamp(m, 'a'), stamp(m, 'c')) {
+            &mut Self::Used(sign, time) => match (stamp(e.meta()?, 'a'), stamp(e.meta()?, 'c')) {
                 (Some(read), Some(changed)) => {
                     let used = nanos(read) - nanos(changed);
                     used >= 0
@@ -426,8 +456,9 @@ impl Expr {
                 }
                 // A followed directory needs rmdir even below the start.
                 // A no-follow status would instead unlink the link itself.
-                let result = if (e.depth == 0 || e.follow) && m.is_dir() {
-                    e.at().remove(true)
+                let is_directory = e.kind == DIRECTORY;
+                let result = if e.depth == 0 && is_directory || e.follow == is_directory {
+                    e.at().remove(is_directory)
                 } else {
                     e.relative()
                         .status()
@@ -516,7 +547,8 @@ struct Frame {
     dir: Option<Rc<File>>,
 }
 enum Step {
-    Enter(PathBuf),
+    /// A name, and its kind if the directory says it.
+    Enter(PathBuf, u32),
     Leave,
 }
 
@@ -532,7 +564,12 @@ fn pin(path: &Path) -> io::Result<File> {
 // A queued -execdir owns its own pin. On ascent refill a window at a time,
 // checking every component exactly as on descent, never reopening a display path.
 const WINDOW: usize = 3;
-fn parent_dir(base: &Rc<File>, frames: &mut [Frame], plan: &Plan) -> io::Result<Rc<File>> {
+fn parent_dir(
+    base: &Rc<File>,
+    frames: &mut [Frame],
+    plan: &Plan,
+    place: &mut Option<Rc<File>>,
+) -> io::Result<Rc<File>> {
     let Some(last) = frames.last() else {
         return Ok(base.clone());
     };
@@ -540,6 +577,7 @@ fn parent_dir(base: &Rc<File>, frames: &mut [Frame], plan: &Plan) -> io::Result<
         return Ok(dir.clone());
     }
     let keep = frames.len().saturating_sub(WINDOW);
+    *place = None;
     let mut parent = base.clone();
     for (i, frame) in frames.iter_mut().enumerate() {
         if let Some(dir) = &frame.dir {
@@ -674,7 +712,9 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 continue;
             }
         };
-        let mut stack = vec![Step::Enter(first.leaf)];
+        // The directory that is the current one now, if it is known.
+        let mut place: Option<Rc<File>> = None;
+        let mut stack = vec![Step::Enter(first.leaf, 0)];
         let mut display = root.clone();
         let mut frames: Vec<Frame> = Vec::new();
         let mut ancestors = HashSet::new();
@@ -687,8 +727,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 bytes.truncate(frame.display_len);
                 display = OsString::from_vec(bytes).into();
             }
-            let (v, previous) = match step {
-                Step::Enter(leaf) => {
+            let (v, told, previous) = match step {
+                Step::Enter(leaf, kind) => {
                     if !frames.is_empty() {
                         display.push(&leaf);
                     }
@@ -697,6 +737,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                             leaf,
                             depth: frames.len(),
                         },
+                        kind,
                         None,
                     )
                 }
@@ -713,6 +754,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     // differs, parent_dir must replay the verified descent.
                     if let (Some(child), Some(parent)) = (dir, frames.last_mut()) {
                         if parent.dir.is_none() {
+                            place = None;
                             let up = bu_sys::change_directory(child.as_fd())
                                 .and_then(|_| pin(Path::new("..")));
                             if let Ok(file) = up {
@@ -731,7 +773,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     if !plan.depth {
                         continue;
                     }
-                    (v, Some((meta, identity)))
+                    (v, 0, Some((meta, identity)))
                 }
             };
             // find is single-threaded. Resolve std metadata, link and access
@@ -744,14 +786,25 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 );
             }
             let result = (|| -> io::Result<()> {
-                let parent = parent_dir(&base, &mut frames, plan)?;
-                bu_sys::change_directory(parent.as_fd())?;
+                let parent = parent_dir(&base, &mut frames, plan, &mut place)?;
+                if !place.as_ref().is_some_and(|dir| Rc::ptr_eq(dir, &parent)) {
+                    place = None;
+                    bu_sys::change_directory(parent.as_fd())?;
+                    place = Some(parent.clone());
+                }
                 let trailing = v.depth == 0 && root.as_os_str().as_bytes().ends_with(b"/");
                 let follow = plan.follow(v.depth) || trailing;
                 let entering = previous.is_none();
                 // Postorder visits still describe the original directory.
-                let (meta, identity) = if let Some(saved) = previous {
-                    saved
+                let is_enough = match told {
+                    0 | DIRECTORY => false,
+                    SYMLINK => !follow,
+                    _ => true,
+                };
+                let (meta, identity) = if let Some((meta, identity)) = previous {
+                    (Some(meta), identity)
+                } else if is_enough && !plan.trace("stat") {
+                    (None, (0, 0))
                 } else {
                     if plan.trace("stat") {
                         eprintln!("stat: {}", display.as_os_str().as_bytes().diagnostic());
@@ -766,15 +819,17 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     if trailing && !meta.is_dir() {
                         return Err(io::Error::from_raw_os_error(20));
                     }
-                    (meta, identity)
+                    (Some(meta), identity)
                 };
-                let id = (meta.dev(), meta.ino());
-                let descend = entering
-                    && meta.is_dir()
+                let kind = meta.as_ref().map_or(told, |meta| meta.mode() & KIND);
+                let id = meta
+                    .as_ref()
+                    .map_or((0, 0), |meta| (meta.dev(), meta.ino()));
+                let is_directory = entering && kind == DIRECTORY;
+                let descend = is_directory
                     && v.depth < plan.max
-                    && (!plan.walk.one_file_system
-                        || *device.get_or_insert(meta.dev()) == meta.dev());
-                if entering && meta.is_dir() && ancestors.contains(&id) {
+                    && (!plan.walk.one_file_system || *device.get_or_insert(id.0) == id.0);
+                if is_directory && ancestors.contains(&id) {
                     let folder = |f: &&Frame| (f.meta.dev(), f.meta.ino()) == id;
                     let len = frames.iter().find(folder).map_or(0, |f| f.display_len);
                     let above = &display.as_os_str().as_bytes()[..len];
@@ -794,7 +849,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     path: &display,
                     root,
                     depth: v.depth,
-                    meta,
+                    kind,
+                    meta: meta.map(OnceCell::from).unwrap_or_default(),
                     follow,
                     parent: &parent,
                     leaf: &v.leaf,
@@ -811,6 +867,11 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                         Ok(true) if plan.implicit && !s.quit => {
                             output::print(s.out, &display, b'\n', terminal)?
                         }
+                        // The look at a file can wait until here.
+                        Err(err)
+                            if v.depth > 0
+                                && plan.ignore_race
+                                && err.kind() == io::ErrorKind::NotFound => {}
                         Err(err) => s.error(&display, err),
                         _ => {}
                     }
@@ -819,22 +880,26 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     if !s.prune {
                         let children = entry
                             .directory()
-                            .and_then(|dir| Ok((bu_sys::directory_names(&dir)?, Rc::new(dir))));
+                            .and_then(|dir| Ok((bu_sys::children(&dir)?, Rc::new(dir))));
                         let depth = frames.len();
                         if depth > WINDOW {
                             frames[depth - WINDOW].dir = None;
                         }
+                        let Some(meta) = entry.meta.into_inner() else {
+                            return Ok(());
+                        };
                         frames.push(Frame {
                             visit: v.clone(),
                             display_len: display.as_os_str().len(),
-                            meta: entry.meta,
+                            meta,
                             identity,
                             dir: children.as_ref().ok().map(|(_, dir)| dir.clone()),
                         });
                         stack.push(Step::Leave);
                         // In the order of the file system, as the reference has it.
                         let (names, _) = children?;
-                        stack.extend(names.into_iter().rev().map(|name| Step::Enter(name.into())));
+                        let steps = names.into_iter().rev();
+                        stack.extend(steps.map(|child| Step::Enter(child.name.into(), child.kind)));
                     } else {
                         ancestors.remove(&id);
                     }

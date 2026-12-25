@@ -320,7 +320,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         Some(offset) => i64::try_from(offset).unwrap_or(i64::MAX),
         None => 0,
     };
-    let ready = prepare(job).and_then(|ready| Ok((ready, job.plan.body(&job.url)?)));
+    let ready = prepare(job).and_then(|ready| Ok((ready, job.body()?)));
     let (upload, mut sink, body) = match ready {
         Ok((Ready::Go(upload, sink), body)) => (upload, sink, body),
         Ok((Ready::Skip(name, offset), _)) => {
@@ -569,12 +569,6 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
     let guard = job.output.is_none();
     let mut sink = Sink::new(opts, name, guard, how);
     sink.waits = own;
-    if let Some(upload) = &mut upload {
-        // A server can reply before it has all of the file, which the reply replaces.
-        if upload.bytes.place().is_some_and(|file| sink.empties(&file)) {
-            upload.bytes = upload.bytes.whole()?.into_owned().into();
-        }
-    }
     sink.exact = opts.get("continue-at") == Some(b"-") && upload.is_none();
     let begins = |name: &OsString| {
         let mut start = Vec::new();
@@ -1234,7 +1228,7 @@ impl Try<'_, '_> {
                 // As the reference does it, whatever the request asks for: once
                 // when a kept connection ends, and up to five times when an
                 // HTTP/2 server did not take the request.
-                Err((Again::Silent, error)) if reused && error != TIME => {
+                Err((Again::Silent, error)) if (reused || line.later()) && error != TIME => {
                     if deaths == 5 {
                         return Err((55, "Connection died, tried 5 times before giving up"));
                     }
@@ -1263,7 +1257,13 @@ impl Try<'_, '_> {
                     self.pool.0.clear();
                     continue;
                 }
-                Err((_, error)) => return Err(error),
+                Err((_, error)) => {
+                    let end = headers.windows(4).rposition(|w| w == b"\r\n\r\n");
+                    if let Some(end) = end {
+                        self.interim(&headers[..end + 4], &early, include)?;
+                    }
+                    return Err(error);
+                }
             };
             let status = reply.status;
             self.note(&reply, &headers);
@@ -1611,6 +1611,34 @@ impl Try<'_, '_> {
         let known = info.header.split(|b| *b == b'\n').find_map(named);
         let failing = info.status >= 400 && self.opts.has("fail");
         meter::expect(known.or(info.expected).filter(|_| !failing));
+    }
+    /// Show the interim replies of a server that said nothing more, as they are
+    /// all that there is.
+    fn interim(&mut self, headers: &[u8], early: &[u8], include: bool) -> Result<()> {
+        let info = &mut *self.info;
+        let mut last = headers[..headers.len() - 4].windows(4);
+        let last = last.rposition(|w| w == b"\r\n\r\n").map_or(0, |at| at + 4);
+        info.header = headers[last..].to_vec();
+        let (version, status) = split(&info.header, b' ');
+        info.version = match version {
+            b"HTTP/3" => "3",
+            b"HTTP/2" => "2",
+            b"HTTP/1.0" => "1",
+            _ => "1.1",
+        };
+        let status = status.get(..3);
+        let status = status.and_then(|text| std::str::from_utf8(text).ok()?.parse().ok());
+        info.status = status.unwrap_or(0);
+        info.answered += headers.len() as u64;
+        self.tell(headers, (false, false), false);
+        let text = [early, headers].concat();
+        if let Some(file) = &mut *held(&self.job.plan.dump) {
+            file.write_all(&text).map_err(|_| FULL)?;
+        }
+        match include && self.sink.name.is_none() && !self.sink.waits {
+            true => self.put(&[early, &self.styled(headers)].concat()),
+            false => Ok(()),
+        }
     }
     /// Show the header of a reply. `over` tells that its body does not matter,
     /// and `passes` that it goes by, as the connection stays.

@@ -1,6 +1,6 @@
 //! Where a transfer writes: a file, which opens with the first byte, or
 //! standard output.
-use super::{console, reason, Error, Options, Result};
+use super::{body, console, reason, Error, Options, Result};
 use std::{
     ffi::{OsStr, OsString},
     fs::{File, Metadata},
@@ -150,7 +150,7 @@ impl<'a> Sink<'a> {
         };
         directories(self.opts, name)?;
         let file = match self.how {
-            How::Replace => File::create(name)?,
+            How::Replace => create(name)?,
             How::Resume(offset) => {
                 // What follows the first part makes no sense without it.
                 let whole = self.exact && offset > 0;
@@ -282,6 +282,15 @@ impl Write for Direct {
     }
 }
 
+/// Open a file, and empty it if it is there. A server can reply before it has
+/// all of a request, so what the request still takes from the file stays.
+fn create(name: &OsStr) -> io::Result<File> {
+    if let Ok(there) = std::fs::metadata(name) {
+        body::save(&there)?;
+    }
+    File::create(name)
+}
+
 /// Make the directories that a file needs, for --create-dirs.
 fn directories(opts: &Options, path: &OsStr) -> io::Result<()> {
     let parent = std::path::Path::new(path).parent();
@@ -300,6 +309,6 @@ pub(crate) fn side(name: &[u8]) -> io::Result<Box<dyn Write + Send>> {
     Ok(if name == b"-" {
         Box::new(io::stdout())
     } else {
-        Box::new(File::create(OsStr::from_bytes(name))?)
+        Box::new(create(OsStr::from_bytes(name))?)
     })
 }

@@ -72,8 +72,12 @@ of the first. So does a patch that renames a file after a part that changes it. 
 .PP
 A folder that a rename or a deletion leaves empty is removed.
 .PP
-In a patch that renames or copies, all of the new files are written before any takes
-its place. If one cannot be written, no file changes, and the exit status is 2.
+In a patch that renames or copies, all of the new files and backups are written, in a
+folder beside their places whose name starts with .patch\-, before any file changes. If
+one cannot be written, or two of them have one place, no file changes, and the exit status
+is 2. If one cannot take its place, or a mode cannot be set, the files that have changed by
+then get their old text and mode back. Two names have one place when the file system takes them for one, as README and
+Readme on most Macs.
 .SS Backups
 .TP
 .B \-b
@@ -87,6 +91,12 @@ only when a numbered one is there.
 Put TEXT before the whole path, before the last component, or after the name.
 These make simple names, and combine. Missing directories are created. They
 do not ask for a backup, which takes \-b or an imperfect match.
+.PP
+A backup or a reject file never replaces a file that the patch names, or that patch has read
+or written, such as the patch file, another backup, or another reject file. The file system
+says which file a name has, so the spelling of the name does not matter. The backup is
+numbered then, as in x.~1~, and the reject file for x is x.rej.rej. A file that the patch
+makes later gets its name too, and the backup or the rejects move to another one.
 .TP
 .B \-\-backup\-if\-mismatch, \-\-no\-backup\-if\-mismatch
 Decide whether a patch that does not fit exactly causes a backup. It does,
@@ -99,7 +109,8 @@ rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
 .TP
 .B \-o FILE, \-r FILE, \-E
 Redirect the result or the rejected changes, or remove empty files. A FILE of
-\- means standard output, and with \-r it discards the rejects. With \-E, an empty
+\- means standard output, and with \-r it discards the rejects. The FILE for \-r cannot be a
+symbolic link, or a file that the patch names or that patch reads or writes. With \-E, an empty
 file that a Git patch renames goes too. A FILE that you
 may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
 changed then. A result in a new file is readable by you alone. The rejects of
@@ -143,6 +154,18 @@ rename or the deletion of that file is refused, it is kept too. If it has a back
 earlier in the input, the next one is numbered. A folder or a symbolic link in its place
 is an error, but see \-\-follow\-symlinks.
 .TP
+A backup in the place of a file of the patch
+With \-b, a patch for x and x.orig gives x the backup x.~1~. GNU patch writes it over
+x.orig, also when x.orig is the patch file.
+.TP
+A symbolic link in the place of a backup or a reject file
+It is an error. GNU patch replaces the link, but gives the same error for \-r.
+.TP
+A reject file in the place of a file of the patch, or of its own file
+With a patch for x that is refused and one for x.rej, the rejects of x go to x.rej.rej.
+With \-r ./x they do not replace x, and the exit status is 2. GNU patch writes them over
+both files, and over the patch file.
+.TP
 Several commits in one input
 They apply one after another when there is text between them. GNU patch loses the first
 change to a file that a later commit renames. Without text between them, a file that is
@@ -150,12 +173,17 @@ changed and then copied is copied as it was before.
 .TP
 Other commands in an ed script
 GNU patch passes over them, also over the s/^\e.// of its own diff3, and the text is then
-not what the script is for.
+not what the script is for. After the first command, one without a line number is about the
+current line, so it is an error too.
 .TP
 Lines after a hunk
 A hunk that follows text after a hunk of the same file still applies. A line there that
 starts with +, \-, <, >, *, or ! is more than the hunk counts, and is an error.
 GNU patch passes over both.
+.TP
+A patch that ends in the line that starts a hunk
+The hunk is missing, so the exit status is 2. GNU patch passes over it, and ends with
+status 0 if an earlier hunk applied.
 .TP
 \-\-merge
 The line numbers in messages are those of the result, also after hunks that removed

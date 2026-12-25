@@ -141,6 +141,11 @@ impl Colors {
     pub fn get(&self, key: &str) -> Option<&[u8]> {
         self.codes.get(key.as_bytes()).map(Vec::as_slice)
     }
+    /// Whether a key has a color. An empty code and 0 are none.
+    pub fn is_set(&self, key: &str) -> bool {
+        self.get(key)
+            .is_some_and(|code| !matches!(code, b"" | b"0" | b"00"))
+    }
     pub fn link_target(&self) -> bool {
         self.get("ln") == Some(b"target")
     }
@@ -185,34 +190,48 @@ pub struct Stream<'a> {
 impl Stream<'_> {
     pub fn paint(&mut self, kind: &str, name: impl AsRef<[u8]>) -> Vec<u8> {
         let name = name.as_ref();
-        let c = self.colors;
-        let Some(code) = c
-            .for_name(kind, name)
-            .filter(|v| self.enabled && !matches!(*v, b"" | b"0" | b"00"))
-        else {
-            return name.to_vec();
-        };
-        let lc = c.get("lc").unwrap();
-        let rc = c.get("rc").unwrap();
         let mut out = Vec::new();
-        let reset = |out: &mut Vec<u8>| {
-            if let Some(ec) = c.get("ec") {
-                out.extend_from_slice(ec)
-            } else {
-                out.extend_from_slice(lc);
-                out.extend_from_slice(c.get("rs").unwrap());
-                out.extend_from_slice(rc)
-            }
+        let is_colored = self.start(&mut out, kind, name);
+        out.extend_from_slice(name);
+        if is_colored {
+            self.end(&mut out);
+        }
+        out
+    }
+    /// Write what turns the color of a file on, if it has one. A program can
+    /// show the name in another form, which has no part in its color.
+    pub fn start(&mut self, out: &mut Vec<u8>, kind: &str, name: &[u8]) -> bool {
+        let c = self.colors;
+        if !self.enabled {
+            return false;
+        }
+        let Some(code) = c.for_name(kind, name) else {
+            return false;
         };
         if !self.started {
-            reset(&mut out);
+            self.end(out);
             self.started = true;
         }
-        out.extend_from_slice(lc);
+        out.extend_from_slice(c.get("lc").unwrap());
         out.extend_from_slice(code);
-        out.extend_from_slice(rc);
-        out.extend_from_slice(name);
-        reset(&mut out);
-        out
+        out.extend_from_slice(c.get("rc").unwrap());
+        true
+    }
+    /// Whether a name with a color was written. The first one has the code that
+    /// ends a color before it too, which the caller writes itself where that
+    /// name is not the first one that it shows.
+    pub fn replace_started(&mut self, started: bool) -> bool {
+        std::mem::replace(&mut self.started, started)
+    }
+    /// Write what turns the color off.
+    pub fn end(&self, out: &mut Vec<u8>) {
+        let c = self.colors;
+        if let Some(ec) = c.get("ec") {
+            out.extend_from_slice(ec)
+        } else {
+            out.extend_from_slice(c.get("lc").unwrap());
+            out.extend_from_slice(c.get("rs").unwrap());
+            out.extend_from_slice(c.get("rc").unwrap())
+        }
     }
 }

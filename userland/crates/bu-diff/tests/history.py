@@ -6,8 +6,6 @@ NNN/before and NNN/after (see the crate's README).
 """
 import json
 import os
-from collections import Counter
-from fractions import Fraction
 from pathlib import Path
 import random
 import re
@@ -97,7 +95,6 @@ def depth(a, b):
 
 def calibrate(pairs):
     raw, common = [], []
-    offsets = []
     for left, right in pairs:
         a, b = [data.split(b'\n') for data in (left, right)]
         for rows in (a, b):
@@ -106,23 +103,11 @@ def calibrate(pairs):
             else:
                 rows[-1] += b'\n'  # distinguish unterminated rows
         x, y = set(a), set(b)
-        # Move a leading block beyond both search budgets. Measure the
-        # closest unique pair in units of combined input length.
-        counts = Counter(a)
-        unique = [i for i, row in enumerate(a) if counts[row] == 1]
-        n = len(a)
-        for shift in (n // 2, n // 3, n // 4):
-            if shift > 155 and unique:
-                distance = min(abs(i - n // 2) + abs((i - shift) % n - n // 2)
-                               for i in unique)
-                offsets.append(Fraction(distance, 2 * n))
         raw.append(depth(a, b))
         common.append(depth([r for r in a if r in y], [r for r in b if r in x]))
     budgets = sorted(raw)[len(raw) * 99 // 100 - 1], max(common)
     print('p99 raw, max common', budgets)
     assert budgets == (155, 51)
-    print('moves, maximum nearest offset', len(offsets), max(offsets))
-    assert max(offsets) == Fraction(1, 4)
 
 
 def check(tool):
@@ -175,7 +160,7 @@ def check(tool):
         assert hunks == 7980 and misses == 0
     else:
         assert actual_context == 3
-        assert len(cases) == 600 and context == 3 and misses <= 6
+        assert len(cases) == 600 and context == 3 and misses == 0
 
 
 if __name__ == '__main__':

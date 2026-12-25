@@ -1,17 +1,19 @@
 //! What a request sends: bytes, or a large file, which stays where it is until
 //! its bytes go out. Several requests can send one body.
-use super::{message, Error, Result};
+use super::{message, transfer::held, Error, Result};
 use std::{
     borrow::Cow,
+    ffi::OsStr,
     fmt,
     fs::{File, Metadata},
     io::{self, Read},
-    os::unix::fs::FileExt,
-    sync::Arc,
+    os::unix::fs::{FileExt, MetadataExt},
+    path::PathBuf,
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
-/// The most bytes to take from a file at once.
-const PIECE: usize = 1 << 16;
+/// How much of a file goes out at once, or twice that where there is room.
+pub(crate) const PIECE: usize = 1 << 16;
 /// A file with fewer bytes than this is read at once.
 const LARGE: u64 = 1 << 20;
 
@@ -25,25 +27,142 @@ pub(crate) struct Body {
 #[derive(Clone)]
 enum Source {
     Held(Arc<Vec<u8>>),
-    File(Arc<File>),
+    File(Arc<Large>),
+    /// One after the other.
+    Parts(Arc<Vec<Body>>),
+}
+
+/// The device and the number of a file, which all of its names have in common.
+type Place = (u64, u64);
+fn place(file: &Metadata) -> Place {
+    (file.dev(), file.ino())
+}
+/// A file that stays where it is.
+struct Large {
+    file: Mutex<Option<Arc<File>>>,
+    /// Where to open it again. It is closed then unless its bytes are on their
+    /// way, as a form can have more files than a process may open.
+    path: Option<PathBuf>,
+    place: Place,
+    size: u64,
+    /// The bytes, once an output takes the place of the file.
+    saved: OnceLock<Vec<u8>>,
+}
+/// All of them, for `save`.
+static FILES: Mutex<Vec<Weak<Large>>> = Mutex::new(Vec::new());
+/// Take the bytes of a file that is about to lose them into memory, if some
+/// request still sends them.
+pub(crate) fn save(file: &Metadata) -> io::Result<()> {
+    let mut all = held(&FILES);
+    all.retain(|own| own.strong_count() > 0);
+    let own = all.iter().filter_map(Weak::upgrade);
+    for own in own.filter(|own| own.place == place(file) && own.saved.get().is_none()) {
+        let mut bytes = Vec::new();
+        let size = usize::try_from(own.size).map_err(|_| io::ErrorKind::OutOfMemory)?;
+        bytes.try_reserve_exact(size)?;
+        bytes.resize(size, 0);
+        let file = own.open()?;
+        let mut got = 0;
+        while got < size {
+            match read_at(&file, got as u64, &mut bytes[got..])? {
+                0 => break,
+                count => got += count,
+            }
+        }
+        bytes.truncate(got);
+        own.close();
+        let _ = own.saved.set(bytes);
+    }
+    Ok(())
+}
+fn read_at(file: &File, at: u64, room: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match file.read_at(room, at) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            done => return done,
+        }
+    }
+}
+impl Large {
+    fn new(file: File, meta: &Metadata, path: Option<PathBuf>) -> Arc<Self> {
+        let own = Arc::new(Self {
+            file: Mutex::new(path.is_none().then(|| file.into())),
+            path,
+            place: place(meta),
+            size: meta.len(),
+            saved: OnceLock::new(),
+        });
+        let mut all = held(&FILES);
+        all.retain(|other| other.strong_count() > 0);
+        all.push(Arc::downgrade(&own));
+        own
+    }
+    fn open(&self) -> io::Result<Arc<File>> {
+        let mut own = held(&self.file);
+        if let Some(file) = &*own {
+            return Ok(file.clone());
+        }
+        let file = File::open(self.path.as_deref().ok_or(io::ErrorKind::NotFound)?)?;
+        // The size that the server knows is not that of another file.
+        if place(&file.metadata()?) != self.place {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(own.insert(file.into()).clone())
+    }
+    fn close(&self) {
+        if self.path.is_some() {
+            *held(&self.file) = None;
+        }
+    }
+    /// Copy some of the bytes. None are left at the end.
+    fn read(&self, at: u64, room: &mut [u8]) -> io::Result<usize> {
+        let mut got = match self.saved.get() {
+            Some(_) => Ok(0),
+            None => self.open().and_then(|file| read_at(&file, at, room)),
+        };
+        // The file may have lost them since the first look.
+        if let Some(saved) = self.saved.get() {
+            got = saved.get(at as usize..).unwrap_or_default().read(room);
+        }
+        if !matches!(got, Ok(count @ 1..) if at + (count as u64) < self.size) {
+            self.close();
+        }
+        got
+    }
+}
+impl Default for Body {
+    fn default() -> Self {
+        Vec::new().into()
+    }
 }
 impl From<Vec<u8>> for Body {
     fn from(bytes: Vec<u8>) -> Self {
-        let size = bytes.len() as u64;
+        Arc::new(bytes).into()
+    }
+}
+impl From<Arc<Vec<u8>>> for Body {
+    fn from(bytes: Arc<Vec<u8>>) -> Self {
         Self {
-            source: Source::Held(Arc::new(bytes)),
+            size: bytes.len() as u64,
+            source: Source::Held(bytes),
             start: 0,
-            size,
         }
     }
 }
 impl Body {
     /// All that a file has now.
-    pub(crate) fn of(mut file: File) -> io::Result<Self> {
+    pub(crate) fn of(file: File) -> io::Result<Self> {
+        Self::read(file, None)
+    }
+    /// The same for a file that opens again when its bytes go out.
+    pub(crate) fn at(path: &OsStr) -> io::Result<Self> {
+        Self::read(File::open(path)?, Some(path.into()))
+    }
+    fn read(mut file: File, path: Option<PathBuf>) -> io::Result<Self> {
         let meta = file.metadata()?;
         if meta.is_file() && meta.len() >= LARGE {
             return Ok(Self {
-                source: Source::File(Arc::new(file)),
+                source: Source::File(Large::new(file, &meta, path)),
                 start: 0,
                 size: meta.len(),
             });
@@ -51,6 +170,19 @@ impl Body {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         Ok(bytes.into())
+    }
+    /// One after the other.
+    pub(crate) fn join(parts: Vec<Body>) -> Self {
+        // Those in memory can as well be one.
+        if !parts.iter().any(Self::lies) {
+            let held: Vec<_> = parts.iter().map(Self::held).collect();
+            return held.concat().into();
+        }
+        Self {
+            size: parts.iter().map(Self::len).sum(),
+            source: Source::Parts(Arc::new(parts)),
+            start: 0,
+        }
     }
     pub(crate) fn len(&self) -> u64 {
         self.size
@@ -67,33 +199,36 @@ impl Body {
             size: self.size - count,
         }
     }
-    /// Whether the bytes are in a file.
+    /// Whether bytes are in a file.
     pub(crate) fn lies(&self) -> bool {
-        matches!(self.source, Source::File(_))
+        !matches!(self.source, Source::Held(_))
     }
-    /// The file that has the bytes, unless they are in memory.
-    pub(crate) fn place(&self) -> Option<Metadata> {
+    /// The bytes that are in memory.
+    pub(crate) fn held(&self) -> &[u8] {
         match &self.source {
-            Source::Held(_) => None,
-            Source::File(file) => file.metadata().ok(),
+            Source::Held(bytes) => &bytes[self.start as usize..],
+            _ => &[],
         }
+    }
+    /// Whether this file has the bytes.
+    pub(crate) fn within(&self, file: &Metadata) -> bool {
+        matches!(&self.source, Source::File(own) if own.place == place(file))
     }
     /// All of the bytes, in memory.
     pub(crate) fn whole(&self) -> Result<Cow<'_, [u8]>> {
-        let file = match &self.source {
-            Source::Held(bytes) => return Ok(Cow::Borrowed(&bytes[self.start as usize..])),
-            Source::File(file) => file,
-        };
+        if !self.lies() {
+            return Ok(Cow::Borrowed(self.held()));
+        }
         let mut all = vec![0; usize::try_from(self.size).map_err(|_| super::BAD)?];
         let mut got = 0;
         while got < all.len() {
-            let some = self.take(file, got as u64, &mut all[got..]);
+            let some = self.take(got as u64, &mut all[got..]);
             got += some.map_err(|error| short(&error).unwrap_or(super::BAD))?;
         }
         Ok(Cow::Owned(all))
     }
     /// Up to `most` of the bytes from this place on, and none only at the end.
-    /// `room` takes those of a file.
+    /// `room` takes those of a file, which come in pieces.
     pub(crate) fn piece<'a>(
         &'a self,
         at: u64,
@@ -106,29 +241,69 @@ impl Body {
                 let from = (self.start + at.min(self.size)) as usize;
                 Ok(&bytes[from..from + left])
             }
-            Source::File(file) => {
-                room.resize(left.min(PIECE), 0);
+            Source::File(_) | Source::Parts(_) => {
+                room.resize(left.min(2 * PIECE), 0);
                 if left > 0 {
-                    let got = self.take(file, at, room)?;
+                    let got = self.take(at, room)?;
                     room.truncate(got);
                 }
                 Ok(room)
             }
         }
     }
-    /// Read some of the bytes of the file.
-    fn take(&self, file: &File, at: u64, room: &mut [u8]) -> io::Result<usize> {
-        loop {
-            match file.read_at(room, self.start + at) {
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Ok(count @ 1..) => return Ok(count),
-                // The file lost them since the transfer began.
-                Ok(0) | Err(_) => {
-                    let size = self.size;
-                    return Err(io::Error::other(Short { got: at, size }));
+    /// Copy some of the bytes, as far as there is room.
+    fn take(&self, at: u64, room: &mut [u8]) -> io::Result<usize> {
+        let file = match &self.source {
+            Source::Held(_) => return (&self.held()[at as usize..]).read(room),
+            Source::File(file) => file,
+            Source::Parts(parts) => return self.gather(parts, at, room),
+        };
+        match file.read(self.start + at, room) {
+            Ok(count @ 1..) => Ok(count),
+            // The file lost them since the transfer began.
+            Ok(0) | Err(_) => Err(io::Error::other(Short {
+                got: at,
+                size: self.size,
+                form: false,
+            })),
+        }
+    }
+}
+
+impl Body {
+    /// Take from each part that begins before the room is full.
+    fn gather(&self, parts: &[Body], at: u64, room: &mut [u8]) -> io::Result<usize> {
+        let mut skip = self.start + at;
+        let mut got = 0;
+        for part in parts {
+            if skip >= part.size {
+                skip -= part.size;
+                continue;
+            }
+            while skip < part.size && got < room.len() {
+                let end = room.len().min(got + (part.size - skip) as usize);
+                match part.take(skip, &mut room[got..end]) {
+                    Ok(count) => {
+                        got += count;
+                        skip += count as u64;
+                    }
+                    // What came before it goes out first.
+                    Err(_) if got > 0 => return Ok(got),
+                    Err(error) => {
+                        // As in the original, the rest of the form counts too.
+                        let cut = error.get_ref().and_then(|e| e.downcast_ref::<Short>());
+                        let lost = cut.map_or(0, |cut| cut.size - cut.got);
+                        return Err(io::Error::other(Short {
+                            got: self.size - lost,
+                            size: self.size,
+                            form: true,
+                        }));
+                    }
                 }
             }
+            skip = 0;
         }
+        Ok(got)
     }
 }
 
@@ -155,13 +330,14 @@ impl Cursor {
     pub(crate) fn over(&self) -> bool {
         self.left() == 0
     }
-    /// The next bytes, and none only at the end.
-    pub(crate) fn next(&mut self) -> io::Result<&[u8]> {
+    /// The next bytes, and none only at the end. There is room for `most`, so a
+    /// file is read in parts that go out whole.
+    pub(crate) fn next(&mut self, most: usize) -> io::Result<&[u8]> {
         if !self.body.lies() {
             return self.body.piece(self.at, usize::MAX, &mut self.room);
         }
         if self.used == self.room.len() {
-            self.body.piece(self.at, PIECE, &mut self.room)?;
+            self.body.piece(self.at, most, &mut self.room)?;
             self.used = 0;
         }
         Ok(&self.room[self.used..])
@@ -177,13 +353,15 @@ impl Cursor {
 struct Short {
     got: u64,
     size: u64,
+    form: bool,
 }
 impl fmt::Display for Short {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let Self { got, size } = self;
+        let Self { got, size, form } = self;
+        let what = if *form { "mime read" } else { "read function" };
         write!(
             f,
-            "client read function EOF fail, only {got}/{size} of needed bytes read"
+            "client {what} EOF fail, only {got}/{size} of needed bytes read"
         )
     }
 }
@@ -203,29 +381,69 @@ fn files() {
     assert!(body.lies());
     assert_eq!(&*body.whole().unwrap(), &bytes);
     // Another request starts again, and -C leaves bytes out.
+    let text = |text: &str| Body::from(text.as_bytes().to_vec());
+    let form = Body::join(vec![
+        text("begin"),
+        Body::join(vec![body.clone(), text("middle")]),
+        body.after(70_000),
+        text("end"),
+    ]);
+    let formed = [b"begin", &bytes[..], b"middle", &bytes[70_000..], b"end"].concat();
+    assert_eq!(&*form.whole().unwrap(), &formed);
     for (body, bytes) in [
         (body.clone(), &bytes[..]),
         (body.after(70_000), &bytes[70_000..]),
+        (form.clone(), &formed[..]),
+        (form.after(1_200_000), &formed[1_200_000..]),
     ] {
         let mut cursor = Cursor::new(body);
         let mut out: Vec<u8> = Vec::new();
         while !cursor.over() {
-            let piece = cursor.next().unwrap();
+            let piece = cursor.next(PIECE).unwrap();
             let count = piece.len().min(40_000);
             out.extend(&piece[..count]);
             cursor.consume(count);
         }
         assert!(out == bytes);
-        assert!(cursor.next().unwrap().is_empty());
+        assert!(cursor.next(PIECE).unwrap().is_empty());
     }
     assert!(body.after(u64::MAX).is_empty());
+    // Whatever the room is, a file is never in memory as a whole.
+    let mut room = Vec::new();
+    assert!(form.piece(0, usize::MAX, &mut room).unwrap().len() <= 2 * PIECE);
+    // The bytes that an output takes the place of are still there. A file with a
+    // name is open only while its bytes are on their way.
+    let named = Body::at(path.as_os_str()).unwrap();
+    let open = || matches!(&named.source, Source::File(own) if held(&own.file).is_some());
+    assert!(!open());
+    named.piece(0, PIECE, &mut room).unwrap();
+    assert!(open());
+    assert_eq!(&*named.whole().unwrap(), &bytes);
+    assert!(!open());
+    let copy = path.with_extension("copy");
+    std::fs::copy(&path, &copy).unwrap();
+    let saved = Body::join(vec![text("begin"), Body::at(copy.as_os_str()).unwrap()]);
+    save(&copy.metadata().unwrap()).unwrap();
+    std::fs::write(&copy, "short").unwrap();
+    assert_eq!(&*saved.whole().unwrap(), &formed[..5 + bytes.len()]);
+    // Another file of that name is not the one that the request began with.
+    std::fs::remove_file(&copy).unwrap();
+    std::fs::copy(&path, &copy).unwrap();
+    let replaced = Body::at(copy.as_os_str()).unwrap();
+    std::fs::rename(&copy, copy.with_extension("old")).unwrap();
+    std::fs::copy(&path, &copy).unwrap();
+    assert_eq!(replaced.whole().map_err(|error| error.0), Err(26));
+    std::fs::remove_file(copy.with_extension("old")).unwrap();
+    std::fs::remove_file(&copy).unwrap();
     // What is still there goes out, and then the transfer ends.
     let file = File::options().write(true).open(&path).unwrap();
     file.set_len(1000).unwrap();
     std::fs::remove_file(&path).unwrap();
-    let mut room = Vec::new();
     assert_eq!(body.piece(0, PIECE, &mut room).unwrap(), &bytes[..1000]);
     let error = body.piece(1000, PIECE, &mut room).unwrap_err();
+    assert_eq!(short(&error).map(|error| error.0), Some(26));
+    assert_eq!(form.piece(0, PIECE, &mut room).unwrap(), &formed[..1005]);
+    let error = form.piece(1005, PIECE, &mut room).unwrap_err();
     assert_eq!(short(&error).map(|error| error.0), Some(26));
     assert_eq!(body.whole().map_err(|error| error.0), Err(26));
 }

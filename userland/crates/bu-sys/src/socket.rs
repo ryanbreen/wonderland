@@ -56,6 +56,9 @@ pub enum Setting {
     FastOpen,
     /// The priority of packets in the system, from which a VLAN takes its own.
     Priority,
+    /// Acknowledge what arrived at once, and not with the next data. The system goes back to
+    /// its own ways later (tcp(7)).
+    QuickAck,
 }
 impl Setting {
     /// The level and the option.
@@ -91,6 +94,7 @@ impl Setting {
             Self::LeastHopLimit if linux => Some((41, 73)),
             Self::FastOpen if linux => Some((6, 30)),
             Self::Priority if linux => Some((1, 12)),
+            Self::QuickAck if cfg!(target_os = "linux") => Some((6, 12)),
             _ => None,
         }
     }

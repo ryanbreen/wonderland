@@ -1,5 +1,11 @@
-//! Options of UDP sockets that QUIC needs and the standard library lacks.
+//! Options of UDP sockets that QUIC and tracepath need and the standard library
+//! lacks.
 use std::{io, net::UdpSocket, os::fd::AsRawFd};
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod trouble;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub use trouble::{trouble, watch, Trouble};
 
 // SAFETY: setsockopt(2) takes a descriptor, a level, an option name, and a
 // pointer to the option's len bytes, which it only reads.

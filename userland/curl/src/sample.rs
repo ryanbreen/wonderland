@@ -396,7 +396,7 @@ const LINK: &[Setting] = &[
 const MANY: &[Setting] = &[
     ("POSTFIELDS", |o, _| {
         let data = o.data.clone().filter(|_| !o.has("get"));
-        data.map_or(Value::None, Text)
+        data.map_or(Value::None, |data| Text(data.to_vec()))
     }),
     ("POSTFIELDSIZE_LARGE", |o, _| {
         let data = o.data.as_ref().filter(|_| !o.has("get"));
@@ -847,7 +847,7 @@ impl Code {
     fn content(&mut self, n: usize, name: &[u8], part: &form::Part, from: form::From) {
         self.part(n);
         let file = from != form::From::Text;
-        if file && part.bytes == b"-" {
+        if file && part.bytes.held() == b"-" {
             let indent = " ".repeat(20);
             let call = format!(
                 "  curl_mime_data_cb(part{n}, -1, (curl_read_callback) fread, \\\n{indent}\
@@ -855,12 +855,15 @@ impl Code {
             );
             self.calls.extend(call.bytes());
         } else if file {
-            self.call(format!("curl_mime_filedata(part{n}, "), Some(&part.bytes));
+            self.call(
+                format!("curl_mime_filedata(part{n}, "),
+                Some(part.bytes.held()),
+            );
             if from == form::From::Content && part.file.is_none() {
                 self.call(format!("curl_mime_filename(part{n}, NULL"), None);
             }
         } else {
-            let text = literal(&part.bytes);
+            let text = literal(part.bytes.held());
             let call = format!("  curl_mime_data(part{n}, ");
             let call = [call.as_bytes(), &text, b", CURL_ZERO_TERMINATED);\n"];
             self.calls.extend(call.concat());
