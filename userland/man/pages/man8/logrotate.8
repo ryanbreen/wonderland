@@ -70,7 +70,7 @@ Overwrite a file with shred(1) before it is removed.
 .SH THE LOG FILE
 .TP
 .B create [MODE [OWNER GROUP]], create OWNER GROUP
-Create a new log before the postrotate script runs. What is not given stays as it was.
+Create a new log before the postrotate script runs. What is not given stays as it was. Without a MODE that includes the access control list, as setfacl(1) sets it, and the list also goes to archives that are compressed or copied. With a MODE, the new log has the default list of its folder, if there is one.
 .TP
 .B copy, copytruncate, renamecopy
 Copy the log and leave it, copy it and then empty it, or rename it and copy it after the postrotate script. A program can write between the copy and the emptying, and those lines are lost.
@@ -127,11 +127,11 @@ Wait for the current state writer. Otherwise lock contention exits with status 3
 Explain each decision.
 .TP
 .B \-l, \-\-log FILE
-Write progress to a fresh log. Scripts can write to it as descriptor 3, unless the caller has that open already. With the word syslog, use the system log.
+Write progress to this file, which is emptied first. A new one has mode 0644, less the umask. It can be /dev/stdout. Scripts can write to it as descriptor 3, unless the caller has that open already. With the word syslog, use the system log.
 .SH EXIT STATUS
 0 if all went well, 1 if something was reported, 2 for a wrong option, and 3 if the state file cannot be opened or is locked.
 .SH LIMITS
-Access control lists and SELinux contexts of a log are not given to the new one.
+SELinux contexts of a log are not given to the new one.
 .PP
 In some cases the reference loses an archive that this command keeps. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. The LOG.tmp that an interrupted run with renamecopy left is renamed like a compressed file that is in the way, where the reference writes over it, and a second such file in the same hour gets a number after its name. A state file with an unknown first line is reported and replaced, so that logs still rotate, but the old one is kept with .damaged added to its name, or .damaged.1 and so on if there is one already. A wrong line in it costs only that entry, not those after it.
 .PP
