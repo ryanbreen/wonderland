@@ -2,7 +2,7 @@
 .SH NAME
 pinky \- display login and account details
 .SH SYNOPSIS
-.B pinky [\-sfwiq] [USER]... | \-l [\-bhp] USER...
+.B pinky [\-sfwiq] [\-\-lookup] [USER]... | \-l [\-bhp] USER...
 .SH DESCRIPTION
 With no names, list every active session. Otherwise select the named accounts.
 The sessions come from the same source as those of who(1).
@@ -23,6 +23,9 @@ Suppress headings.
 .B \-w, \-i, \-q
 Hide full names. The second option also hides remote hosts.
 The third hides both fields and the idle time.
+.TP
+.B \-\-lookup
+Show the full names of remote hosts, as who(1) does.
 .SH EXAMPLE
 .EX
 pinky -s

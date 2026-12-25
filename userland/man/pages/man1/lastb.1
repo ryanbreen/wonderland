@@ -8,14 +8,26 @@ Read /var/log/btmp and show each attempt separately.
 Show newest records first. Match any supplied login name or terminal.
 .SH OPTIONS
 .TP
-.B \-n N, \-\-limit N
-Stop after N matching rows.
+.B \-n N, \-\-limit N, \-N
+Stop after N matching rows. 0 and a number below it show all.
 .TP
 .B \-f FILE, \-\-file FILE
 Read the specified log. Repeat to read several logs.
 .TP
+.B \-s TIME, \-\-since TIME
+Show only the attempts at this time or later.
+.TP
+.B \-t TIME, \-\-until TIME
+Show only the attempts up to this time.
+.TP
+.B \-p TIME, \-\-present TIME
+Show only the attempts at this second.
+.TP
 .B \-F, \-\-fulltimes
 Show both dates with seconds and years.
+.TP
+.B \-\-time\-format FORMAT
+Show the times in one of these forms: notime for only the length of a session, short, which is the default, full, which is that of \-F, and iso for ISO 8601. notime leaves out the last line too, and \-F cannot come with this option.
 .TP
 .B \-x, \-\-system
 Include shutdowns and run level changes in session history.
@@ -26,8 +38,31 @@ Keep long names and remote fields.
 .B \-a, \-\-hostlast
 Print the remote field last.
 .TP
-.B \-R, \-i
-Hide the remote field or use a numeric address.
+.B \-R, \-\-nohostname
+Leave the remote field out.
+.TP
+.B \-i, \-\-ip
+Show the address of the remote host.
+.TP
+.B \-d, \-\-dns
+Show the name that /etc/hosts or a name server gives for the address. Without an answer, or without an address, the name in the log stays. \-i goes before \-d.
+.SH TIMES
+TIME is one of these. A part of a day that is left out is 0.
+.PP
+.nf
+2026\-12\-24
+2026\-12\-24 15:04
+2026\-12\-24 15:04:05
+2026\-12\-24T15:04:05
+20261224150405
+15:04 or 15:04:05       today
+now
+today, yesterday, or tomorrow, at midnight
++5min                   from now
+\-5days or 5days ago    before now
+.fi
+.PP
+A date can have a year of two digits, and a day of the week in front that has to be the right one. A length of time has one or more numbers with a unit each: s, min, h, d, w, month, or y, or the longer names of these, ms, and us.
 .SH EXAMPLE
 .EX
 lastb -n 5 -F

@@ -141,6 +141,11 @@ fn lookup(name: &[u8]) -> Option<Record> {
     })
 }
 
+/// The full name of a host, as /etc/hosts or a name server gives it.
+pub fn full_name(name: &[u8]) -> Option<Vec<u8>> {
+    resolve(name).map(|record| record.canonical)
+}
+
 pub fn query(name: &[u8], field: &str) -> io::Result<Vec<u8>> {
     resolve(name)
         .map(|r| r.render(field))

@@ -14,6 +14,7 @@ List login sessions, optionally from FILE. Two words imply -m.
   -d, --dead       Show terminated sessions
   -H, --heading    Label the columns
   -l, --login      List login prompts
+      --lookup     Look up the full names of remote hosts
   -m               Select the terminal on standard input
   -p, --process    Show processes started by init
   -q, --count      Give names and a total
@@ -35,6 +36,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Spec::new("dead", Some('d'), Flag),
             Spec::new("heading", Some('H'), Flag),
             Spec::new("login", Some('l'), Flag),
+            Spec::new("lookup", None, Flag),
             Spec::short_only("mine", 'm'),
             Spec::new("process", Some('p'), Flag),
             Spec::new("count", Some('q'), Flag),
@@ -49,6 +51,17 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         HELP,
         run,
     )
+}
+/// The remote host of a session with its full name, for --lookup. A display after a colon
+/// stays, and so does a name that nobody knows. What a name server says goes to a
+/// terminal, so it has to be printable.
+pub fn full_name(host: &[u8]) -> Vec<u8> {
+    let (name, display) = host.split_at(host.iter().position(|&b| b == b':').unwrap_or(host.len()));
+    let full = (!name.is_empty()).then(|| hostname::full_name(name));
+    let full = full
+        .flatten()
+        .filter(|full| full.iter().all(u8::is_ascii_graphic));
+    [full.as_deref().unwrap_or(name), display].concat()
 }
 fn run(p: Parsed<'_>) -> io::Result<()> {
     let has = |key| p.options.iter().any(|o| o.name == key);
@@ -172,7 +185,11 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
             }
             if r.active() && !r.host.is_empty() {
                 line.extend_from_slice(b" (");
-                line.extend(&r.host);
+                if has("lookup") {
+                    line.extend(full_name(&r.host));
+                } else {
+                    line.extend(&r.host);
+                }
                 line.push(b')');
             }
             if !r.active() {

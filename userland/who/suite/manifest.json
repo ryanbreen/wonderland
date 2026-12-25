@@ -137,6 +137,7 @@
       ],
       "source": "manual",
       "fixture": "locked"
-    }
+    },
+    {"id": "lookup", "argv": ["--lookup", "-H", "hosts"], "source": "gnu", "fixture": "hosts"}
   ]
 }

@@ -1,0 +1,5 @@
+MESSAGE=one  
+PRIORITY=3
+MESSAGE=two
+
+MESSAGE=after

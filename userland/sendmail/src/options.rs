@@ -1,0 +1,386 @@
+//! The command line, as sendmail(8) describes it.
+use crate::{message::addresses, queue, said, usage};
+use std::{
+    ffi::{OsStr, OsString},
+    io::{self, Write},
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::PathBuf,
+    time::Duration,
+};
+
+const HELP: &str = "Usage: sendmail [OPTION]... [RECIPIENT]...
+       sendmail -q[TIME] [-qI ID] [-qR PART] [-qS PART]
+       mailq
+       newaliases
+Send standard input as mail: to this host's mail server or another relay, or to
+the mailboxes of this host. SMTPHOST and SMTPPORT name the relay (port 25 here).
+  -t             include recipients from To, Cc, and Bcc fields
+  -f, -r ADDRESS  select the return address for the envelope
+  -F NAME        give the sender's full name, for a message without a From field
+  -i, -oi        read through EOF, even across a single-dot line
+  -B TYPE        send the body as 8BITMIME (default) or cut it to 7BIT
+  -bm            submit one message, as without it
+  -bv            say where mail for the recipients would go
+  -bp            list the messages that wait, as mailq does
+  -bi            check the aliases and count them, as newaliases does
+  -q[TIME]       try the waiting messages now, or every TIME in the background
+  -qI, -qR, -qS  try only those with an ID, a recipient, or a sender like this;
+                 with ! before the letter, only the others
+  -qf            stay in the foreground
+  -odb, -odi     deliver at once, as without them; -odq and -odd only queue
+  -oeX           on a refusal, mail a report (m, p, or w), do so and end with
+                 status 0 (e), or only set the status (q)
+  -N WHEN        report never, or on success, failure, or both
+  -R full|hdrs   return the whole message with a report, or its header
+  -V KEY         put a key of your own into the reports
+  -n             leave the aliases out
+  -h N           say that N mail servers had the message already
+  -G             leave the addresses in the header as they are
+  -L TAG         sign the lines in the system log with TAG
+  -v             show the conversation with the relay
+  -O NAME=VALUE, -oXVALUE  set AliasFile (A), DeliveryMode (d), ErrorMode (e),
+                 IgnoreDots (i), MeToo (m), QueueDirectory (Q), or Verbose (v)
+  -Ac, -Am       choose a configuration, of which there is one here
+Blind addresses are removed from the message.";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Deliver,
+    Verify,
+    Queue,
+    Aliases,
+}
+
+/// What -q asks for.
+#[derive(Default)]
+pub struct Run {
+    pub every: Option<Duration>,
+    /// Stay in the foreground.
+    pub here: bool,
+    /// The letter, whether it is an exclusion, and the text to look for.
+    only: Vec<(u8, bool, OsString)>,
+}
+impl Run {
+    pub fn takes(&self, envelope: &queue::Envelope) -> bool {
+        self.only.iter().all(|(letter, not, part)| {
+            let found = match letter {
+                b'I' => queue::has(envelope.id.as_bytes(), part),
+                b'S' => queue::has(&envelope.sender, part),
+                _ => envelope
+                    .recipients
+                    .iter()
+                    .any(|r| queue::has(&r.address, part)),
+            };
+            found != *not
+        })
+    }
+}
+
+pub struct Options {
+    pub mode: Mode,
+    pub run: Option<Run>,
+    pub extract: bool,
+    pub ignore_dot: bool,
+    pub seven: bool,
+    pub verbose: bool,
+    /// -n
+    pub plain: bool,
+    pub gateway: bool,
+    /// Only queue the message.
+    pub wait: bool,
+    pub hops: usize,
+    /// The letter of -oe.
+    pub errors: u8,
+    pub sender: Option<Vec<u8>>,
+    pub name: Vec<u8>,
+    pub notify: Option<String>,
+    pub headers: Option<bool>,
+    pub key: Vec<u8>,
+    pub tag: String,
+    pub queue: Option<PathBuf>,
+    pub aliases: Option<PathBuf>,
+    pub recipients: Vec<Vec<u8>>,
+}
+
+pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
+    let called = argv
+        .first()
+        .map(|a| a.as_bytes().rsplit(|&b| b == b'/').next());
+    let mut set = Options {
+        mode: match called.flatten() {
+            Some(b"mailq") => Mode::Queue,
+            Some(b"newaliases") => Mode::Aliases,
+            _ => Mode::Deliver,
+        },
+        run: None,
+        extract: false,
+        ignore_dot: false,
+        seven: false,
+        verbose: false,
+        plain: false,
+        gateway: false,
+        wait: false,
+        hops: 0,
+        errors: b'p',
+        sender: None,
+        name: Vec::new(),
+        notify: None,
+        headers: None,
+        key: Vec::new(),
+        tag: "sendmail".into(),
+        queue: None,
+        aliases: None,
+        recipients: Vec::new(),
+    };
+    let mut args = argv.iter().skip(1);
+    let mut options = true;
+    while let Some(word) = args.next() {
+        let bytes = word.as_bytes();
+        if !options || !bytes.starts_with(b"-") {
+            addresses(bytes, &mut set.recipients)?;
+            continue;
+        }
+        match bytes {
+            b"--version" => {
+                let line = bu_diag::version_line("sendmail", env!("CARGO_PKG_VERSION"));
+                writeln!(io::stdout(), "{line}")?;
+                return Ok(None);
+            }
+            b"--help" => {
+                writeln!(io::stdout(), "{HELP}")?;
+                return Ok(None);
+            }
+            b"--" => {
+                options = false;
+                continue;
+            }
+            _ => {}
+        }
+        for (i, &flag) in bytes.iter().enumerate().skip(1) {
+            let rest = &bytes[i + 1..];
+            if b"ABCDFLNOPRVXbfhopr".contains(&flag) {
+                let value = if rest.is_empty() {
+                    let missing = || {
+                        usage(format!(
+                            "option requires an argument -- {}",
+                            char::from(flag)
+                        ))
+                    };
+                    args.next().ok_or_else(missing)?.as_bytes()
+                } else {
+                    rest
+                };
+                set.take(flag, value)?;
+                break;
+            }
+            // Their values are optional, so they are never the next word.
+            if matches!(flag, b'q' | b'd' | b'Q') {
+                if flag != b'q' {
+                    return Err(unsupported(flag, rest));
+                }
+                set.queue_run(rest)?;
+                break;
+            }
+            match flag {
+                b't' => set.extract = true,
+                b'i' => set.ignore_dot = true,
+                b'v' => set.verbose = true,
+                b'n' => set.plain = true,
+                b'G' => set.gateway = true,
+                b'm' => {}
+                b's' | b'U' | b'M' | b'c' | b'T' | b'e' => return Err(unsupported(flag, b"")),
+                _ => return Err(usage(format!("illegal option -- {}", char::from(flag)))),
+            }
+        }
+    }
+    Ok(Some(set))
+}
+
+fn unsupported(flag: u8, value: &[u8]) -> io::Error {
+    let value = String::from_utf8_lossy(value);
+    usage(format!(
+        "option -{}{} is not supported",
+        char::from(flag),
+        value.escape_debug()
+    ))
+}
+
+/// A time such as 1h30m. A number alone counts minutes.
+fn interval(text: &[u8]) -> io::Result<Duration> {
+    let mut total = 0u64;
+    let mut number: Option<u64> = None;
+    for &b in text {
+        if b.is_ascii_digit() {
+            let next = number.unwrap_or(0).saturating_mul(10);
+            number = Some(next.saturating_add(u64::from(b - b'0')));
+            continue;
+        }
+        let unit = match b {
+            b's' => 1,
+            b'm' => 60,
+            b'h' => 3600,
+            b'd' => 86400,
+            b'w' => 604_800,
+            _ => 0,
+        };
+        let Some(count) = number.take().filter(|_| unit > 0) else {
+            return Err(said(
+                format!("Invalid time unit \x60{}'", b.escape_ascii()),
+                64,
+            ));
+        };
+        total = total.saturating_add(count.saturating_mul(unit));
+    }
+    total = total.saturating_add(number.unwrap_or(0).saturating_mul(60));
+    if total == 0 {
+        return Err(said("The time between two queue runs must not be zero", 64));
+    }
+    Ok(Duration::from_secs(total.min(366 * 86400)))
+}
+
+impl Options {
+    fn queue_run(&mut self, value: &[u8]) -> io::Result<()> {
+        let run = self.run.get_or_insert_default();
+        let (not, chosen) = match value.strip_prefix(b"!") {
+            Some(rest) => (true, rest),
+            None => (false, value),
+        };
+        match chosen {
+            b"" if !not => {}
+            b"f" if !not => run.here = true,
+            [letter @ (b'I' | b'R' | b'S'), part @ ..] => {
+                run.only
+                    .push((*letter, not, OsStr::from_bytes(part).to_owned()));
+            }
+            [b'p' | b'G' | b'Q', ..] => return Err(unsupported(b'q', value)),
+            time => run.every = Some(interval(time)?),
+        }
+        Ok(())
+    }
+
+    fn take(&mut self, flag: u8, value: &[u8]) -> io::Result<()> {
+        let text = || String::from_utf8_lossy(value).into_owned();
+        match (flag, value) {
+            (b'A', b"c" | b"m") => {}
+            (b'F', _) => self.name = value.to_vec(),
+            (b'f' | b'r', _) => self.sender = Some(value.to_vec()),
+            (b'B', kind) if kind.eq_ignore_ascii_case(b"8BITMIME") => self.seven = false,
+            (b'B', kind) if kind.eq_ignore_ascii_case(b"7BIT") => self.seven = true,
+            (b'B', _) => return Err(usage(format!("Illegal body type {}", text()))),
+            (b'L', _) => self.tag = text().replace(char::is_control, "?"),
+            (b'N', _) => self.notify = Some(notify(value)?),
+            (b'R', kind) => {
+                self.headers = match kind.to_ascii_lowercase().as_slice() {
+                    b"full" => Some(false),
+                    b"hdrs" => Some(true),
+                    _ => return Err(said("Invalid -R value", 64)),
+                }
+            }
+            (b'V', key) if xtext(key) => self.key = key.to_vec(),
+            (b'V', _) => return Err(said("Invalid syntax in -V flag", 64)),
+            (b'h', _) => {
+                let hops = text().parse();
+                self.hops = hops.map_err(|_| said(format!("Bad hop count ({})", text()), 64))?;
+            }
+            (b'b', b"m") => self.mode = Mode::Deliver,
+            (b'b', b"v") => self.mode = Mode::Verify,
+            (b'b', b"p") => self.mode = Mode::Queue,
+            (b'b', b"i") => self.mode = Mode::Aliases,
+            (b'b', [b'a' | b'd' | b'D' | b'h' | b'H' | b'P' | b's' | b't', ..]) => {
+                return Err(unsupported(flag, value));
+            }
+            (b'b', _) => {
+                let mode = text().chars().next().unwrap_or(' ');
+                let what = format!("Invalid operation mode {}", mode.escape_debug());
+                return Err(said(what, 64));
+            }
+            (b'o', [letter, value @ ..]) => self.set(*letter, value)?,
+            (b'O', _) => {
+                let (name, value) =
+                    value.split_at(value.iter().position(|&b| b == b'=').unwrap_or(value.len()));
+                let letter = match name.trim_ascii().to_ascii_lowercase().as_slice() {
+                    b"aliasfile" => b'A',
+                    b"deliverymode" => b'd',
+                    b"errormode" => b'e',
+                    b"ignoredots" => b'i',
+                    b"metoo" => b'm',
+                    b"queuedirectory" => b'Q',
+                    b"verbose" => b'v',
+                    _ => return Err(unsupported(flag, name)),
+                };
+                self.set(letter, value.get(1..).unwrap_or_default().trim_ascii())?;
+            }
+            _ => return Err(unsupported(flag, value)),
+        }
+        Ok(())
+    }
+
+    /// An option of the configuration, by its letter.
+    fn set(&mut self, letter: u8, value: &[u8]) -> io::Result<()> {
+        // A switch without a value is on.
+        let on = || match value.first() {
+            None | Some(b't' | b'T' | b'y' | b'Y') => Ok(true),
+            Some(b'f' | b'F' | b'n' | b'N') => Ok(false),
+            _ => Err(unsupported(b'o', &[&[letter], value].concat())),
+        };
+        let path = || Some(PathBuf::from(OsString::from_vec(value.to_vec())));
+        match (letter, value) {
+            (b'i', _) => self.ignore_dot = on()?,
+            (b'v', _) => self.verbose = on()?,
+            // The sender is never taken out of an alias that names the sender.
+            (b'm', _) if on()? => {}
+            (b'd', b"" | [b'b' | b'i', ..]) => self.wait = false,
+            (b'd', [b'q' | b'd', ..]) => self.wait = true,
+            (b'd', [mode, ..]) => {
+                let mode = mode.escape_ascii();
+                return Err(said(format!("Unknown delivery mode {mode}"), 64));
+            }
+            (b'e', [how @ (b'e' | b'm' | b'p' | b'q' | b'w'), ..]) => self.errors = *how,
+            (b'A', [_, ..]) => self.aliases = path(),
+            (b'Q', [_, ..]) => self.queue = path(),
+            _ => return Err(unsupported(b'o', &[&[letter], value].concat())),
+        }
+        Ok(())
+    }
+}
+
+/// The words of -N in the form that RFC 3461 gives them.
+fn notify(value: &[u8]) -> io::Result<String> {
+    let mut words = Vec::new();
+    for word in value.split(|&b| b == b',') {
+        words.push(match word.trim_ascii().to_ascii_lowercase().as_slice() {
+            b"never" => "NEVER",
+            b"success" => "SUCCESS",
+            b"failure" => "FAILURE",
+            b"delay" => return Err(unsupported(b'N', value)),
+            _ => return Err(said("Invalid -N argument", 64)),
+        });
+    }
+    if words.len() > 1 && words.contains(&"NEVER") {
+        return Err(said("Invalid -N argument", 64));
+    }
+    Ok(words.join(","))
+}
+
+/// RFC 3461, section 4: printable, and a plus sign only before two hexadecimal digits.
+fn xtext(key: &[u8]) -> bool {
+    let hex = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(b));
+    key.iter().enumerate().all(|(i, &b)| {
+        b.is_ascii_graphic()
+            && b != b'='
+            && (b != b'+' || hex(key.get(i + 1)) && hex(key.get(i + 2)))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_and_keys() {
+        assert_eq!(interval(b"1h30m").unwrap().as_secs(), 5400);
+        assert_eq!(interval(b"15").unwrap().as_secs(), 900);
+        assert!(interval(b"m").is_err() && interval(b"0s").is_err() && interval(b"3x").is_err());
+        assert!(xtext(b"a+2Bb") && !xtext(b"a+1") && !xtext(b"a b"));
+    }
+}
