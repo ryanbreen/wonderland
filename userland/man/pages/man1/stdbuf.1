@@ -25,6 +25,7 @@ COMMAND starts in its turn, for example with env or timeout, is not checked.
 The GNU stdbuf too changes nothing for a program that is linked statically, or that is
 set-user-ID for another user. It gives no warning.
 .SH EXAMPLE
+Run a program that writes each line at once.
 .EX
 stdbuf -oL printenv
 .EE

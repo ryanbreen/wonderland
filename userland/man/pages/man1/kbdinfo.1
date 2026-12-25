@@ -61,9 +61,14 @@ kbdinfo uses the KDGETMODE, KDGKBMODE, KDGKBMETA, and KDGKBLED requests of
 ioctl_console(2). Where the kernel lacks one, kbdinfo reports the refusal and
 exits 1.
 .SH EXAMPLES
-.nf
+Show which of the lock keys are on.
+.EX
 kbdinfo gkbled
+.EE
+.PP
+Ask in a script whether the keyboard sends UTF-8.
+.EX
 if kbdinfo gkbmode unicode; then echo UTF-8; fi
-.fi
+.EE
 .SH SEE ALSO
 .BR kbd_mode (1), " " setleds (1)

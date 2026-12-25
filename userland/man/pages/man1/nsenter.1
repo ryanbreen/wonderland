@@ -89,9 +89,14 @@ needs its capabilities for the others.
 .SH EXIT STATUS
 The program's own status. 1 when nsenter fails, 126 when the program cannot be
 run, and 127 when it is not found.
-.SH EXAMPLE
+.SH EXAMPLES
+Start a shell in all of the namespaces of a process.
 .EX
 nsenter \-t 1234 \-a sh
+.EE
+.PP
+See which ports are open in its network.
+.EX
 nsenter \-t 1234 \-n ss \-tln
 .EE
 .SH SEE ALSO

@@ -117,5 +117,10 @@ deletes the default route.
 On Linux the routes come from procfs, and changes go through the kernel's route
 requests. macOS has neither, so a live read or change there fails with "network
 configuration is not supported on this host".
+.SH EXAMPLE
+Show the routes, with numbers in place of names.
+.EX
+route \-n
+.EE
 .SH SEE ALSO
 ip(8), netstat(8), proc_pid_net(5)

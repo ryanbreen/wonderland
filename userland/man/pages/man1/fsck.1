@@ -127,12 +127,25 @@ How many checkers may run at the same time
 .B FSCK_FORCE_ALL_PARALLEL
 When it is there, check all volumes of a pass at the same time, whatever disks they are on
 .SH EXAMPLES
-.nf
+Check a file system, and repair what is wrong without questions.
+.EX
 fsck \-fy /dev/sdb1
+.EE
+.PP
+Check all that /etc/fstab lists, with safe repairs only.
+.EX
 fsck \-A \-T \-p
+.EE
+.PP
+Check one by its mount point, and show the progress.
+.EX
 fsck \-C /home
+.EE
+.PP
+Give an option to the checker of the type, here \-n to change nothing.
+.EX
 fsck \-t ext4 backup.img \-\- \-n
-.fi
+.EE
 .SH LIMITS
 MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.
 A mount table of more than 256 MiB is refused.

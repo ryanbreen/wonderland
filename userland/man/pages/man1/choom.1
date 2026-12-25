@@ -26,6 +26,7 @@ Breenix keeps the adjustment in /proc/PID/oom_score_adj but has no
 out-of-memory killer and no /proc/PID/oom_score, so showing a process
 with \-p alone reports that the score cannot be read.
 .SH EXAMPLE
+Run a build that the system ends sooner than other programs when memory runs out.
 .EX
 choom \-n 500 \-\- make
 .EE

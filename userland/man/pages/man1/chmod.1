@@ -32,9 +32,15 @@ still the one that it looked at. So when somebody puts a link in the place of a 
 meanwhile, chmod says that it cannot read the directory, and changes nothing behind the link.
 That does not hold for -L, which follows every link. Do not use -L on
 directories that others can change.
-.SH EXAMPLE
+.SH EXAMPLES
+Let the owner run a script, and let nobody else change it.
 .EX
 chmod u+x,go-w build.sh
+.EE
+.PP
+Let only the owner read and write a file.
+.EX
+chmod 600 secrets
 .EE
 .SH SEE ALSO
 chown(1), stat(1)

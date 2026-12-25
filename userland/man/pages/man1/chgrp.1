@@ -40,6 +40,7 @@ meanwhile, chgrp says that it cannot read the directory, and changes nothing beh
 That does not hold for -L, which follows every link, and for the links that -H lets it change. Do not use -L or -H on
 directories that others can change.
 .SH EXAMPLE
+Give a file the same group as another one.
 .EX
 chgrp --reference=source copy
 .EE

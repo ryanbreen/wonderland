@@ -17,9 +17,15 @@ Count NUL-delimited records instead of lines.
 .TP
 .B \-q, \-\-silent, \-v
 Hide file headings or request them even for one file.
-.SH EXAMPLE
+.SH EXAMPLES
+Print all but the last two lines.
 .EX
 head -n -2 notes
+.EE
+.PP
+Print the first five lines of each file.
+.EX
+head \-n 5 *.txt
 .EE
 .SH SEE ALSO
 tail(1)

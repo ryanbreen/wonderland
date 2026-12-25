@@ -25,9 +25,15 @@ A number for \-q must fit in 32 bits, where the original cuts a longer one.
 macOS cannot send a number with a signal, so \-q fails there.
 A real\-time signal is RTMIN, RTMIN+N, or its number. On Linux, RTMIN is 34. The lists of \-l and \-L leave these signals out, as those of the original do.
 
-.SH EXAMPLE
+.SH EXAMPLES
+Print the number of a signal.
 .EX
 kill -l TERM
+.EE
+.PP
+Ask a process to end.
+.EX
+kill 1234
 .EE
 .SH SEE ALSO
 pgrep(1), pkill(1)

@@ -19,6 +19,7 @@ In every locale expand counts the columns that UTF\-8 text takes on a terminal, 
 that the text after a tab lines up. The expand of GNU Coreutils 9.7 counts each
 byte as a column, and puts in fewer spaces after accented or East Asian text.
 .SH EXAMPLE
+Turn tabs into spaces, with a stop after every four columns.
 .EX
 expand -t 4 source
 .EE

@@ -38,6 +38,7 @@ with status 1, as in bzip2 1.0.8. There is one exception. When the only operand
 is a bzip2 file and its plain file is missing, diff reports that file on
 standard error with status 2. Damaged data gives status 2.
 .SH EXAMPLE
+Show what changed between two compressed files.
 .EX
 bzdiff -u before.bz2 after.bz2
 .EE

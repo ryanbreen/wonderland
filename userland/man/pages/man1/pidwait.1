@@ -48,6 +48,7 @@ requires pkill.
 A process name is at most 15 bytes long, and the rest of a longer one is cut off.
 Use -f to match a longer name in the command line, of which the first 128 KiB are read.
 .SH EXAMPLE
+Wait until the process whose number is in a file ends.
 .EX
 pidwait -F job.pid
 .EE

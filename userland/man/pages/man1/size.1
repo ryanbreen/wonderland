@@ -32,5 +32,10 @@ in the report.
 .SH LIMITS
 This command reads little-endian ELF64 files, and archives of them. It reads
 no other format, so \-\-target=binary is refused.
+.SH EXAMPLE
+Show how much code and data a program has.
+.EX
+size app
+.EE
 .SH SEE ALSO
 nm(1), objdump(1), readelf(1)

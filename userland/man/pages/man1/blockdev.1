@@ -95,9 +95,18 @@ Linux answers every request. Breenix answers \-\-getsz, \-\-getsize64, \-\-getss
 \-\-getsz of a plain file works. A request that the system does not know fails with
 "Inappropriate ioctl for device".
 .SH EXAMPLES
+Make a device read-only.
 .EX
 blockdev \-\-setro /dev/loop0
+.EE
+.PP
+Let it be written again.
+.EX
 blockdev \-\-setrw /dev/loop0
+.EE
+.PP
+Show the sector size and the length of a disk, with a label for each.
+.EX
 blockdev \-v \-\-getss \-\-getsz /dev/sda
 .EE
 .SH SEE ALSO

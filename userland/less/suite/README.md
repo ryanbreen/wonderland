@@ -12,7 +12,7 @@ Of the 90 entries, the 88 below cover interactive paging. Help and version are o
 The history file has the full name of a file with each mark, so the [host PTY cases](../tests/pager.py) test
 `--save-marks`. The compiled-keys case loads the binary format observed with lesskey 668 through bcapture.
 
-[less(1)](../../man/pages/man1/less.1) lists what is missing under LIMITS. Our page for `h` is in our own
+[less(1)](../../../docs/commands/less.md) lists what is missing under Limits. Our page for `h` is in our own
 words, so no case shows it. The case help-files opens other files from it. After `:e` there, the original
 counts its page as one of the files, and goes back to it with `:p`. Ours does not.
 

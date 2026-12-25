@@ -170,11 +170,24 @@ the file; when the owner cannot be changed it reports that and sets the mode
 all the same. It also returns 0 when the output of
 .B \-\-test
 is lost.
-.SH EXAMPLE
+.SH EXAMPLES
+Let lisa read a file.
 .EX
 setfacl \-m u:lisa:r file
+.EE
+.PP
+Limit what all but the owner and others may do.
+.EX
 setfacl \-m m::rx file
+.EE
+.PP
+Take the entry of a group away.
+.EX
 setfacl \-x g:staff file
+.EE
+.PP
+Give a file the same list as another one.
+.EX
 getfacl file1 | setfacl \-\-set\-file=\- file2
 .EE
 .SH SEE ALSO

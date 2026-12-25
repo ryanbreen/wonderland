@@ -73,14 +73,14 @@ and the commands of another one above it, and the family and the method can be
 left out.
 .SS Patterns for interfaces
 In auto, allow-, and rename lines, and among the arguments of ifup, a word
-.RI [ VARIABLE ]\fB/\fI VALUE [\fB/\fI NUMBER ][\fB=\fI LOGICAL ]
+.B [VARIABLE]/VALUE[/NUMBER][=LOGICAL]
 stands for the present devices that match it.
 .I VALUE
 is a pattern of the shell for the name of the device; or for its hardware
 address, when
 .I VARIABLE
 is mac; or for the text of the file
-.IR /sys/class/net/ DEVICE / VARIABLE .
+.BR /sys/class/net/DEVICE/VARIABLE .
 It can have the groups ?(\fIA\fR|\fIB\fR), *(\fIA\fR|\fIB\fR), +(\fIA\fR|\fIB\fR), @(\fIA\fR|\fIB\fR), and !(\fIA\fR|\fIB\fR), so
 /!(lo|wl*) stands for all devices but these.
 .I NUMBER
@@ -292,8 +292,9 @@ of the families can and ipx.
 Stanzas with them are read, so other interfaces of the same file work.
 On Breenix, only IPv4 addresses, default routes, MTU, and DHCP without options
 can be set, and every other command of a method fails with a message.
-.SH EXAMPLES
-.nf
+.SH EXAMPLE
+One interface has a fixed address for IPv4 and one for IPv6. A VLAN on it asks for its own. More files are read from a directory.
+.EX
 auto eth0
 iface eth0 inet static
     address 192.0.2.5/24
@@ -304,6 +305,6 @@ iface eth0 inet6 static
 iface eth0.5 inet dhcp
 
 source interfaces.d/*
-.fi
+.EE
 .SH SEE ALSO
 ifup(8), ifdown(8), ifquery(8), ip(8), run\-parts(8)

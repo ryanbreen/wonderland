@@ -60,10 +60,19 @@ not found.
 Reading or changing the cookie of another user's task needs the permissions
 of ptrace(2). Breenix has no core scheduling. There, and on a machine whose
 cores have one thread, coresched says that the system does not support it.
-.SH EXAMPLE
+.SH EXAMPLES
+Run a program that shares a processor core with no other.
 .EX
 coresched new -- ./untrusted --flag
+.EE
+.PP
+Show the cookie of a process.
+.EX
 coresched get -s 1234
+.EE
+.PP
+Give one process the cookie of another, so that they can share a core.
+.EX
 coresched copy -s 1234 -d 5678
 .EE
 .SH SEE ALSO

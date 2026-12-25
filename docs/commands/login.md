@@ -1,0 +1,90 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/login.1. Do not edit it by hand. -->
+
+# login
+
+Start a session.
+
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 1 of its [2 test cases](../../userland/login/suite).
+
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
+
+> [!NOTE]
+> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+
+## Usage
+
+```
+login [-p] [-s SHELL] [-h HOST] [-H] [[-f] USER]
+```
+
+login asks for a password, checks the account, and replaces itself with the account's shell. It is started by getty as root.
+
+A refusal prints the same line whatever the reason, after the delay that `FAIL_DELAY` sets. The reason goes to the authentication log. An account whose password is due for a change must type it again and choose another one, also with `-f`. login warns in the days before that. An expired or inactive account is told so after the right password. One without a password is refused, where Debian's login lets it in. Root logs in on the console, and on other lines unless `ROOT_LOGIN` in `/etc/login.defs` is no.
+
+login checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. Any other hash is refused, and the log says so. While an account here has such a hash, a refusal of any name says that login cannot check some passwords. [passwd(5)](passwd.5.md) says more.
+
+A file named `.hushlogin` in the home directory leaves out the last login time and the message of the day.
+
+TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
+
+## Options
+
+- **`-p`**\
+  Keep the environment, with HOME, where the shell then starts.
+
+- **`-f`**\
+  Do not ask for a password. An expired or inactive account is refused all the same, and so is each one but root's while `/etc/nologin` exists.
+
+- **`-h HOST`**\
+  Record HOST as where the user comes from.
+
+- **`-H`**\
+  Leave the host name out of the login prompt.
+
+- **`-s`**, **`--shell=SHELL`**\
+  Run SHELL instead of the one in the account.
+
+- **`--help`**\
+  Show this help and exit.
+
+- **`-V`**, **`--version`**\
+  Show version information and exit.
+
+## Configuration
+
+These items in `/etc/login.defs` change what login does.
+
+- **`FAIL_DELAY`**, **`LOGIN_RETRIES`**, **`LOGIN_TIMEOUT`**\
+  Seconds to wait after a refusal (2), attempts before login ends (3), and seconds for the whole login (60).
+
+- **`ROOT_LOGIN`**, **`UMASK`**\
+  Whether root may log in away from the console (yes, and on Breenix no), and the umask of the session, as in [su(1)](su.md).
+
+- **`TTYGROUP`**, **`TTYPERM`**\
+  The group of the terminal during the session, as a name or a number (tty), and its mode in octal (0620).
+
+- **`MOTD_FILE`**, **`MOTD_FIRSTONLY`**, **`HUSHLOGIN_FILE`**\
+  Files to print, separated by colons, whether to stop after the first, and the file that makes a login quiet.
+
+- **`ENV_PATH`**, **`ENV_SUPATH`**, **`ENV_ROOTPATH`**, **`LOGIN_ENV_SAFELIST`**\
+  The PATH of a user and of root, where `ENV_ROOTPATH` wins over `ENV_SUPATH`, and variables to keep, separated by commas.
+
+- **`LOGIN_KEEP_USERNAME`**, **`LOGIN_PLAIN_PROMPT`**\
+  Ask for a password again without asking for the name, and leave the host name out of the prompt.
+
+- **`LASTLOG_UID_MAX`**, **`LOG_UNKFAIL_ENAB`**\
+  The highest user ID to keep in lastlog, and whether an unknown name is written to btmp as typed.
+
+## Files
+
+- **`/run/utmp`**, **`/var/log/wtmp`**\
+  The sessions that are open, and their history.
+
+- **`/var/log/btmp`**\
+  Refused attempts. Only root can read this file.
+
+## Where it works
+
+On macOS login refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's login(1).
+
+[Manual page](../../userland/man/pages/man1/login.1) · [All commands](README.md)

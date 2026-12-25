@@ -226,8 +226,13 @@ or the output could not be written.
 64
 There are no input files, or the names of the files or of the output are wrong.
 .SH EXAMPLES
+Pack the C files here into a script that unpacks them.
 .EX
 shar *.c > programs.shar
+.EE
+.PP
+Pack a tree into several scripts of at most 50 KiB.
+.EX
 find src \-type f | shar \-S \-L 50 \-o /tmp/src
 .EE
 .SH NOTES

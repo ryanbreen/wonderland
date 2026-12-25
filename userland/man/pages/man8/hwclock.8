@@ -144,10 +144,19 @@ The kernel decides which clocks can tell when a second starts, have parameters, 
 warn of a low voltage. Breenix has none of these, nor a time zone. There hwclock finds
 the start of a second by reading the clock again and again, \-\-systz fails, and \-\-hctosys sets
 only the clock.
-.SH EXAMPLE
+.SH EXAMPLES
+Print the time of the hardware clock, which runs in UTC.
 .EX
 hwclock --show --utc
+.EE
+.PP
+Set it from the system clock, and learn how fast it drifts.
+.EX
 hwclock --systohc --update-drift
+.EE
+.PP
+Tell what it will show in a month.
+.EX
 hwclock --predict --date='+1 month'
 .EE
 .SH SEE ALSO

@@ -21,9 +21,15 @@ After processing, collapse runs of a repeated byte from the last array.
 .TP
 .B \-t
 Limit translation to the length of the shorter array.
-.SH EXAMPLE
+.SH EXAMPLES
+Turn the text of the standard input into capital letters.
 .EX
 tr '[:lower:]' '[:upper:]'
+.EE
+.PP
+Take the carriage returns out of a file from Windows.
+.EX
+tr \-d '\er' < report.txt > report
 .EE
 .SH SEE ALSO
 cut(1), sed(1)

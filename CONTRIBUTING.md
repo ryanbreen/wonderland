@@ -58,6 +58,12 @@ What the captures cannot say is in `scripts/reference-projects.tsv`. When Debian
 updates, `python3 scripts/reference-versions.py stable` reads its versions again, with
 Docker, and the table then shows which commands to capture again.
 
+A pull request that changes what a command does also updates its manual page: the options, an
+example, and what is missing, under LIMITS. Then `python3 scripts/command-pages.py NAME` makes
+the command's page in [docs/commands](docs/commands/README.md) again from it, and without a
+name the script makes all of them. Nobody edits those pages by hand. Correct
+[README.md](README.md) too, wherever it speaks of the command.
+
 ## Commit messages
 
 The maintainers' own commits say what a running Breenix system needs, in two lines above the

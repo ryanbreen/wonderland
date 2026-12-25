@@ -300,3 +300,8 @@ line for a file once that is closed, except in a list with others.
 .B \-E
 fails for an input without a size, such as a pipe or a directory. Other
 versions may never end on one.
+.SH EXAMPLE
+Show how far a copy is, and how fast it goes.
+.EX
+pv disk.img | gzip > disk.img.gz
+.EE

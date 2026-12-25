@@ -169,5 +169,10 @@ extended partition end before the boot record of the next logical partition,
 where the reference counts it, and one more sector, as free. The check of v also
 reports a primary partition that overlaps an extended one without logical
 partitions, which the reference passes. A line of input may have 4096 bytes.
+.SH EXAMPLE
+List the partitions of a disk.
+.EX
+fdisk \-l /dev/sda
+.EE
 .SH SEE ALSO
 blkid(8), cfdisk(1), lsblk(1), partx(8), sfdisk(1), wipefs(8)

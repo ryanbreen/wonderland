@@ -49,9 +49,14 @@ On FreeBSD the memory columns are those of free(1), blocks in and out are what
 the disks read and wrote, and time waiting for a disk is not counted. FreeBSD
 has no slabinfo(5), so \-m fails. macOS lacks the counters, so vmstat is not
 supported there: it says so and exits with status 1.
-.SH EXAMPLE
+.SH EXAMPLES
+Show what the system does, once a second, five times.
 .EX
 vmstat -w 1 5
+.EE
+.PP
+Show the traffic of one partition, every five seconds.
+.EX
 vmstat -p sda1 5
 .EE
 .SH SEE ALSO

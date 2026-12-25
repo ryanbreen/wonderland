@@ -45,6 +45,7 @@ Return 0 for a match, 1 for no matches, or 2 for an error. Of a ZIP file with
 several entries only the first is searched, with a warning. No match in it is then
 an error, where the reference says nothing and returns 1.
 .SH EXAMPLE
+Find the lines that start with error in a compressed log, with their numbers.
 .EX
 zgrep -n '^error' log.gz
 .EE

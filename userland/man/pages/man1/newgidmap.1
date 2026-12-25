@@ -64,6 +64,7 @@ Whether processes in the namespace may change their groups.
 On a kernel without user namespaces there is no such map, and newgidmap says
 that it cannot open the file.
 .SH EXAMPLE
+Give a process in a new namespace its group numbers: your own as 0, and a range of others.
 .EX
 unshare -U sleep 60 &
 newgidmap $! 0 1000 1 1 100000 65535

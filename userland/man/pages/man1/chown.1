@@ -39,9 +39,15 @@ still the one that it looked at. So when somebody puts a link in the place of a 
 meanwhile, chown says that it cannot read the directory, and changes nothing behind the link.
 That does not hold for -L, which follows every link, and for the links that -H lets it change. Do not use -L or -H on
 directories that others can change.
-.SH EXAMPLE
+.SH EXAMPLES
+Give a file the same owner and group as another one.
 .EX
 chown --reference=source copy
+.EE
+.PP
+Give a tree of files to a user and a group.
+.EX
+chown \-R alice:staff project
 .EE
 .SH SEE ALSO
 chgrp(1), chmod(1)

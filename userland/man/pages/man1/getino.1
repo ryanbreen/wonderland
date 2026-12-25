@@ -59,9 +59,14 @@ kernel without pidfds or namespaces makes getino fail with the reason that the
 kernel gives.
 .SH EXIT STATUS
 0 when every process was found, and 1 after the first error.
-.SH EXAMPLE
+.SH EXAMPLES
+Print the number that stands for this process and no other.
 .EX
 getino \-p $$
+.EE
+.PP
+Print the number of a namespace of process 1.
+.EX
 getino \-\-utsns 1
 .EE
 .SH SEE ALSO

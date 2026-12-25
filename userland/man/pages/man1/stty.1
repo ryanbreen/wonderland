@@ -24,8 +24,17 @@ Deliver individual bytes with most line processing turned off. Use
 .B sane
 Restore settings suitable for typing shell commands.
 .SH EXAMPLES
+Print the lines and columns of the terminal.
 .EX
 stty size
+.EE
+.PP
+Set them.
+.EX
 stty rows 30 cols 100
+.EE
+.PP
+Repair a terminal that behaves strangely.
+.EX
 stty sane
 .EE

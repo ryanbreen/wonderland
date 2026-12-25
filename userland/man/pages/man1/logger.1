@@ -118,9 +118,14 @@ to syslog(3) there, as Apple's own logger does. Read it with log(1). The log sho
 neither the tag nor the ID of \-i or \-\-id, and keeps messages below notice for a short
 time only: log show needs \-\-info or \-\-debug for those.
 .SH EXAMPLES
-.nf
+Send the output of a build to the system log, with a name.
+.EX
 make 2>&1 | logger \-t build \-p local0.info
+.EE
+.PP
+Send a message to another host over TCP.
+.EX
 logger \-n log.example.org \-T \-\-octet\-count "backup done"
-.fi
+.EE
 .SH SEE ALSO
 syslogd(8), klogd(8)

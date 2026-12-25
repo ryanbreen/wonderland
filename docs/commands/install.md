@@ -1,0 +1,62 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/install.1. Do not edit it by hand. -->
+
+# install
+
+Copy files with selected permissions and ownership.
+
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 32 of its [34 test cases](../../userland/install/suite).
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+## Examples
+
+Copy a file to a place whose directories may not exist yet, with these permissions.
+
+```sh
+install -D -m 644 guide share/doc/guide
+```
+
+## Usage
+
+```
+install [OPTION]... SOURCE... DEST
+```
+
+Install a file with mode 755 unless another mode is given. In directory mode every operand names a directory to create. A symbolic mode starts from no permissions. A directory that is there already keeps the bits that the mode does not name. A copy, such as `g=u`, copies from the clauses before it and not from that directory, so alone it takes the group's permissions away.
+
+## Options
+
+- **`-d`**, **`-D`**\
+  Create directories with `-d`. For file copies use `-D` to make missing parent directories.
+
+- **`-m MODE`**, **`-o OWNER`**, **`-g GROUP`**\
+  Set permissions, owner and group on the result.
+
+- **`-C`**, **`-p`**, **`-c`**\
+  Skip equivalent files with `-C` or retain source times with `-p`. Lowercase `-c` accepts the usual copy behavior.
+
+- **`-s`**, **`--strip`**, **`--strip-program=PROGRAM`**\
+  Run [strip(1)](strip.md) on each new file, or PROGRAM instead, with the file's name as its one argument. Install fails, and removes the new file, when the program does.
+
+- **`-t DIR`**, **`-T`**\
+  Use DIR as the destination directory or treat DEST as the exact output name.
+
+- **`-b`**, **`--backup[=CONTROL]`**, **`-S TEXT`**\
+  Save replaced entries. Choose simple or numbered backups. Set the simple suffix with `-S`.
+
+- **`-v`**, **`--verbose`**\
+  Report each completed operation.
+
+- **`--debug`**\
+  Report each operation as `-v` does, and add how the contents were copied. This install copies with plain reads and writes, so that line always says no.
+
+## Limits
+
+The `-C` option conflicts with `-p` and with `-s`. When strip fails and `-b` saved an earlier file, install puts that file back; the original leaves only the backup. Wonderland sets no security labels. With `-s`, the program works on the file's name. Afterward, install gives the owner and mode only to a regular file of its own user with no other name, and fails otherwise. That does not tell what somebody else put there meanwhile, so do not use `-s` in a directory that others can change. `-Z` has no effect and `--context=LABEL` gives a warning. `--preserve-context` also warns and is ignored.
+
+## Related
+
+[cp(1)](cp.md), [mkdir(1)](mkdir.md), [chmod(1)](chmod.md)
+
+[Manual page](../../userland/man/pages/man1/install.1) · [All commands](README.md)

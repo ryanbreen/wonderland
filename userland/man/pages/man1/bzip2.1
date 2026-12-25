@@ -82,10 +82,19 @@ tested, bzip2 removes the unfinished output, says so, and exits 1. With \-c, or
 without a file, the signal ends the program. An output that \-f was to replace is
 still there, where the reference has removed it, and a signal that was ignored when
 bzip2 started, as after nohup(1), stays ignored, where the reference stops.
-.SH EXAMPLE
+.SH EXAMPLES
+Compress a file as well as possible, and keep the original.
 .EX
 bzip2 -9k notes
+.EE
+.PP
+Check the compressed file.
+.EX
 bzip2 -t notes.bz2
+.EE
+.PP
+Print its text.
+.EX
 bzip2 -dc notes.bz2
 .EE
 .SH SEE ALSO

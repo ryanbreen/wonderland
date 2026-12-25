@@ -138,9 +138,25 @@ before it runs. So a test can speak of a file as it was before the command chang
 .PP
 An equivalence class such as [[=a=]] has its one character alone. In the locale of a
 language, the original also takes that letter in the other case and with accents.
-.SH EXAMPLE
+.SH EXAMPLES
+List the Rust files below this directory.
 .EX
 find . -type f -name '*.rs' -print
+.EE
+.PP
+Find the files of more than 100 MiB that changed in the last week.
+.EX
+find ~ \-type f \-size +100M \-mtime \-7
+.EE
+.PP
+Run a command on all that is found.
+.EX
+find . \-name '*.log' \-exec gzip {} +
+.EE
+.PP
+Remove empty directories.
+.EX
+find build \-type d \-empty \-delete
 .EE
 .SH SEE ALSO
 xargs(1), grep(1)

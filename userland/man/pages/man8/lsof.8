@@ -174,11 +174,24 @@ was replaced since a process opened it is not taken for the new one of its path,
 that cannot be checked, as with the programs of other users, has no device or inode.
 There \-E shows the other ends of IPv4 sockets, and on FreeBSD those
 of pipes. On Breenix it does not show those of UNIX domain sockets.
-.SH EXAMPLE
+.SH EXAMPLES
+List the programs that wait for TCP connections, without looking up names.
 .EX
 lsof \-nP \-iTCP \-sTCP:LISTEN
+.EE
+.PP
+Print the working directories of sshd.
+.EX
 lsof \-a \-c sshd \-d cwd
+.EE
+.PP
+Find deleted files that still take space, because a program has them open.
+.EX
 lsof +L1
+.EE
+.PP
+Show who is at the other end of a pipe.
+.EX
 lsof \-a \-E \-c cat \-d 0\-2
 .EE
 .SH SEE ALSO

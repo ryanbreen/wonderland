@@ -1,0 +1,135 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/lspci.8. Do not edit it by hand. -->
+
+# lspci
+
+List PCI functions and their bound drivers.
+
+Compared with **pciutils 3.13.0**, the version in Debian 13, in 70 of its [75 test cases](../../userland/lspci/suite).
+
+[Where it works](#where-it-works) says how the systems differ.
+
+> [!NOTE]
+> **What's missing:** Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. [Limits](#limits) has more.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+List the devices with their codes and drivers.
+
+```sh
+lspci -nnk
+```
+
+List only the graphics cards.
+
+```sh
+lspci -d ::0300
+```
+
+Draw how they are connected.
+
+```sh
+lspci -tv
+```
+
+Save all that a machine says, and read it later, also somewhere else.
+
+```sh
+lspci -xxxx > machine.txt; lspci -F machine.txt -v
+```
+
+## Usage
+
+```
+lspci [OPTION]...
+```
+
+Report PCI functions in address order, one to a line: the address, the class, the vendor, the device, and the revision.
+
+Names come from the system's own list, `/usr/share/misc/pci.ids` or `/usr/share/hwdata/pci.ids`. Wonderland does not include one. What the list does not name, or everything when there is no list, is shown by its numeric code.
+
+## Options
+
+### What is shown
+
+- **`-v`**\
+  Add the flags, the interrupt, the memory and port regions, the windows of a bridge, and the capabilities, along with what `-k` adds.
+
+- **`-k`**\
+  Add the subsystem and the driver that is bound to the function.
+
+- **`-x`**\
+  Add the 64 bytes of the standard header in hexadecimal (128 for a CardBus bridge).
+
+- **`-xxx`**, **`-xxxx`**\
+  Add all 256 bytes, or all 4096. Linux gives an ordinary user only the first 64, and those are what is shown then.
+
+- **`-b`**\
+  With `-v`, show the regions and the interrupt as the function's own registers give them, rather than as the kernel assigned them.
+
+- **`-D`**\
+  Always print the domain. Without this, it is printed only when some function is in a domain other than 0.
+
+- **`-P`**, **`-PP`**\
+  Print the address as the path of bridges that leads to the function. Doubled, it gives the bus of each bridge too.
+
+- **`-n`**\
+  Print numeric codes alone.
+
+- **`-nn`**\
+  Print numeric codes in brackets after the names.
+
+### Other forms
+
+- **`-mm`**\
+  Print each function's fields in quotes on one line, for a script: the class, the vendor, the device, the revision (`-r`), the programming interface (`-p`), the vendor of the board, and the board. A quote or a backslash in a name follows a backslash.
+
+- **`-vmm`**\
+  Print a tag, a tab, and a value to a line, with an empty line after each function. The tags are Slot, Class, Vendor, Device, SVendor, SDevice, PhySlot, Rev, ProgIf, Driver (with `-k`), NUMANode, and IOMMUGroup. One that has no value is left out.
+
+- **`-m`**\
+  The older form of `-mm`. With `-v`, it calls the address Device instead of Slot.
+
+- **`-t`**\
+  Draw the buses, bridges, and functions as a tree. With `-v`, functions are named.
+
+### Which functions
+
+- **`-s [[[DOMAIN]:]BUS:][SLOT][.FUNCTION]`**\
+  List only what is at the address. The numbers are hexadecimal, and one that is left out or given as \* matches anything.
+
+- **`-d [VENDOR]:[DEVICE][:CLASS[:INTERFACE]]`**\
+  List only what has the codes, in the same way. An x in CLASS stands for any one digit, so ::02xx is every kind of network controller.
+
+In a tree, the bridges that lead to what was chosen are drawn too, and so is everything behind a bridge that was chosen.
+
+### Where it reads
+
+- **`-i FILE`**\
+  Read names from FILE instead of the system's list. A FILE that cannot be read names nothing.
+
+- **`-F FILE`**\
+  List the functions in FILE, which holds what lspci `-x`, `-xxx`, or `-xxxx` printed, perhaps on another machine.
+
+## Limits
+
+`-vv` and `-vvv` print what `-v` does: the registers in full, and the insides of a capability, are not decoded. The kernel modules that could drive a function are not listed, only the driver that has it. A compressed list of names is not read.
+
+The options that ask for names over the network (`-q`, `-qq`, and `-Q`), read a module map (`-p`), scan the bus directly (`-M`, `-H1`, and `-H2`), or choose and trace the way that the bus is read (`-A`, `-O`, and `-G`) are not known.
+
+With `-b` or `-F`, the original also lists the upper half of a 64-bit memory region as a region of its own. This one does not.
+
+## Exit status
+
+0, or 1 when an option, a file, or the PCI list of the kernel is bad.
+
+## Where it works
+
+lspci reads `/proc/bus/pci`, and `/sys/bus/pci` on Linux. macOS has neither, so there only `-F` works: anything else says that it is not supported and exits with status 1.
+
+## Related
+
+[lsusb(8)](lsusb.md), [lscpu(1)](lscpu.md)
+
+[Manual page](../../userland/man/pages/man8/lspci.8) · [All commands](README.md)
