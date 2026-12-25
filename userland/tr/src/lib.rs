@@ -95,6 +95,33 @@ fn byte(s: &mut &[u8]) -> u8 {
     }
 }
 
+fn miscounted(count: &[u8]) -> io::Error {
+    let count = bu_diag::option_value(std::ffi::OsStr::from_bytes(count));
+    io::Error::other(format!("invalid repeat count ‘{count}’ in [c*n] construct"))
+}
+
+/// Say what in an array may not mean what its writer had in mind.
+fn doubts(mut s: &[u8]) {
+    while let Some(at) = s.iter().position(|&b| b == b'\\') {
+        s = &s[at + 1..];
+        let text = match *s {
+            [] => "an unescaped backslash at end of string is not portable".into(),
+            [a @ b'4'..=b'7', b @ b'0'..=b'7', c @ b'0'..=b'7', ..] => {
+                let [a, b, c] = [a, b, c].map(char::from);
+                format!(
+                    "the ambiguous octal escape \\{a}{b}{c} is being\n\
+                     \tinterpreted as the 2-byte sequence \\0{a}{b}, {c}"
+                )
+            }
+            _ => {
+                s = &s[1..];
+                continue;
+            }
+        };
+        Diagnostics("tr").error(format!("warning: {text}"), 0);
+    }
+}
+
 fn expand(
     mut s: &[u8],
     target: Option<usize>,
@@ -171,7 +198,7 @@ fn expand(
                 if let Some(count) = rest.strip_prefix(b"*") {
                     if let Some(end) = count.iter().position(|&c| c == b']') {
                         let digits = std::str::from_utf8(&count[..end])
-                            .map_err(|_| io::Error::other("invalid repeat count"))?;
+                            .map_err(|_| miscounted(&count[..end]))?;
                         let n = if digits.is_empty() {
                             0
                         } else {
@@ -179,7 +206,7 @@ fn expand(
                                 digits,
                                 if digits.starts_with('0') { 8 } else { 10 },
                             )
-                            .map_err(|_| io::Error::other("invalid repeat count"))?
+                            .map_err(|_| miscounted(&count[..end]))?
                         };
                         if n == 0 {
                             if target.is_none() || fill.replace((v.len(), b)).is_some() {
@@ -253,6 +280,9 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         return Err(io::Error::other(text));
     }
     let (mut left, mut right) = (Vec::new(), Vec::new());
+    for array in &p.operands {
+        doubts(array.as_bytes());
+    }
     let mut a = expand(p.operands[0].as_bytes(), None, translate, &mut left)?;
     if has("complement") || has("") {
         let mut set = [false; 256];

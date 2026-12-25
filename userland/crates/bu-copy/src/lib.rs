@@ -997,7 +997,8 @@ impl Engine {
             }
             fs::remove_file(src).map_err(cannot("remove", src))?
         }
-        if links && (!out.is_symlink() || m.is_symlink()) {
+        let symbolic = self.options.operation == Operation::SymbolicLink;
+        if links && (symbolic || !out.is_symlink() || m.is_symlink()) {
             self.links.insert(id(m), (dst.to_owned(), id(&out)));
         }
         if let Some(report) = self.options.report {
@@ -1075,8 +1076,19 @@ impl Engine {
                     self.unlink(dst)?
                 }
             }
-            return if operation == Operation::SymbolicLink {
-                self.at(dst).symlink(src.as_os_str())
+            return if let Some(path) = first {
+                self.link(path, dst)
+            } else if operation == Operation::SymbolicLink {
+                self.at(dst).symlink(src.as_os_str()).map_err(refused)?;
+                // The new link takes the times of the source, and nothing else of it.
+                if self.options.preserve.timestamps {
+                    let to = Target::link(self.at(dst), dst);
+                    to.set_times((m.atime(), m.atime_nsec()), (m.mtime(), m.mtime_nsec()))
+                        .map_err(|e| {
+                            failed(e, || format!("preserving times for {}", self.shown(dst)))
+                        })?;
+                }
+                return Ok(());
             } else if !m.is_symlink() && src.is_symlink() {
                 self.link(&fs::canonicalize(src)?, dst)
             } else {

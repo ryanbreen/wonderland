@@ -427,7 +427,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     _ => Operation::AttributesOnly,
                 };
                 if opts.operation != Operation::Copy && opts.operation != op {
-                    return d.error("cannot make both hard and symbolic links", 1);
+                    return d.usage("cannot make both hard and symbolic links", 1);
                 }
                 opts.operation = op;
             }
