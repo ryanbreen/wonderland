@@ -560,6 +560,11 @@ impl Shell {
             }
         }
         self.set_startup_variables();
+        if ["LOCPATH", "PATH_LOCALE"].map(std::env::var_os) != [None, None] {
+            // They can be relative to this directory, which the shell can leave.
+            let _ = (self.numbers(), self.times());
+            let _ = (self.collation(), self.places());
+        }
     }
 
     /// Set the variables that a shell starts with.
