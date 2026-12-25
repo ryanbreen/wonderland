@@ -639,7 +639,8 @@ struct Writer<'a> {
     file: Option<File>,
     used: u64,
     capacity: u64,
-    failed: bool,
+    /// Why the archive can't go on.
+    failed: Option<String>,
 }
 
 impl Writer<'_> {
@@ -707,14 +708,15 @@ impl Writer<'_> {
 impl Write for Writer<'_> {
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         // BufWriter may flush again on drop. Latch failures so dropping
-        // the writer cannot run a rejected script a second time.
-        if self.failed {
-            return Err(bad("archive write failed"));
+        // the writer cannot run a rejected script a second time. The caller may
+        // have taken the first failure for one of the file that it reads.
+        if let Some(reason) = &self.failed {
+            return Err(io::Error::other(reason.clone()));
         }
         let result = self.push(buf);
-        self.failed = result
-            .as_ref()
-            .is_err_and(|e| e.kind() != io::ErrorKind::Interrupted);
+        let failure = result.as_ref().err();
+        let failure = failure.filter(|e| e.kind() != io::ErrorKind::Interrupted);
+        self.failed = failure.map(io::Error::to_string);
         result
     }
     fn flush(&mut self) -> Result<()> {
@@ -754,7 +756,7 @@ pub(crate) fn write(
         file,
         used: 0,
         capacity,
-        failed: false,
+        failed: None,
     };
     if let Some(file) = &writer.file {
         writer.media.prepare_output(file)?;

@@ -276,6 +276,11 @@ impl Selection {
         }
     }
 
+    /// A list of names came, which can be empty. The options before it had their use.
+    pub fn placed(&mut self) {
+        self.unused.clear();
+    }
+
     /// Note a -C, which matters only to the names after it.
     pub fn entered(&mut self, dir: &[u8]) {
         self.unused
@@ -289,6 +294,10 @@ impl Selection {
         });
     }
 
+    /// An option that acts only on the operands after it, if there are any.
+    pub fn misplaced(&mut self, option: Vec<u8>) {
+        self.unused.push(option);
+    }
     pub fn exclude(&mut self, text: Vec<u8>) {
         self.unused
             .push([&b"--exclude "[..], &reporting::in_marks(&text)].concat());

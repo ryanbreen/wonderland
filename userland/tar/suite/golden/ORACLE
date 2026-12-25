@@ -99,6 +99,7 @@ absent	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 t
 late-date	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 invalid-date	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 late-option	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
+late-exclude-from	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
 mid-exclude	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 changed	Breenix tar aarch64-unknown-linux-musl	decoded by sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 blocks	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
@@ -325,6 +326,7 @@ old-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f583
 no-operation	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
 strip-bad	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
 strip-dot	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 tar	tar 1.35+dfsg-3.1
+strip-lost-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
 top-dir	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 tar	tar 1.35+dfsg-3.1
 top-dir-skip	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 tar	tar 1.35+dfsg-3.1
 top-dir-unlink	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 tar	tar 1.35+dfsg-3.1

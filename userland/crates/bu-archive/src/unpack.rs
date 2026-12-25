@@ -296,7 +296,7 @@ fn members<R: Read>(
             None
         };
         let checked = e.check.map(|sum| (sum, e.name.clone()));
-        if o.op == b'x' && o.verify && !o.tar && selected {
+        if o.op == b'x' && o.verify && !o.tar && selected && e.kind() != SYM {
             cpio::pass::done(o, &e, &e.name)?;
         }
         if o.op == b'x' && !o.verify && (selected || pending.is_some()) {
@@ -348,6 +348,11 @@ fn members<R: Read>(
                     if name.is_empty() && !o.tar && !directory {
                         name.push(b'.');
                     }
+                    // --strip-components leaves members out, and --transform does not.
+                    if o.tar && !directory && name.is_empty() && o.strip == 0 && !own {
+                        let reason = "the changed name is empty; not extracted";
+                        return Err(extract::refused(true, &label, reason));
+                    }
                     Ok(Some(name))
                 };
                 // A name that waited for the data was shown when it came.
@@ -376,9 +381,6 @@ fn members<R: Read>(
                     let link = o.rewrite(std::mem::take(&mut e.link), 2)?;
                     let cut = if o.tar { o.unrooted(&link, true)? } else { 0 };
                     e.link = destination(o, &link[cut..])?;
-                    if e.link.is_empty() {
-                        return Ok(());
-                    }
                 } else if e.kind() == SYM {
                     e.link = o.rewrite(std::mem::take(&mut e.link), 1)?
                 }
@@ -409,7 +411,7 @@ fn members<R: Read>(
                             dest.resolve_links(&mut e.name, is_dir)?;
                         }
                     }
-                    if e.hard {
+                    if e.hard && !e.link.is_empty() {
                         o.extraction.relative(&mut e.link);
                         if o.extraction.keep_link && !o.absolute {
                             dest.resolve_links(&mut e.link, false)?;
@@ -467,6 +469,13 @@ fn members<R: Read>(
                             cpio::pass::done(o, &e, &shown)
                         };
                     };
+                    if e.hard && e.link.is_empty() {
+                        // What has the data is left out, as its name is empty.
+                        let link = reporting::in_marks(&e.link);
+                        let link = String::from_utf8_lossy(&link);
+                        let reason = format!("Cannot hard link to {link}: No such file or directory");
+                        return Err(extract::refused(o.tar, &e.name, &reason));
+                    }
                     let spelled = if shown == e.name { 0 } else { shown.len() };
                     let Some(left) = budget.checked_sub(charge(&e) + spelled) else {
                         full = true;

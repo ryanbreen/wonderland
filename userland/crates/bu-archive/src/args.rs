@@ -330,6 +330,7 @@ impl Options {
     }
     /// Read the list of names `file`, which another list or the command line names.
     fn list(&mut self, file: &[u8], by: &[u8]) -> Result<()> {
+        self.selection.placed();
         if let Ok(m) = std::fs::metadata(path(file)) {
             use std::os::unix::fs::MetadataExt;
             let id = (m.dev(), m.ino());
@@ -350,6 +351,12 @@ impl Options {
             self.lists.push((id, by.to_vec()));
         }
         self.names(file, false)
+    }
+    fn exclude_from(&mut self, file: &[u8]) -> Result<()> {
+        self.names(file, true)?;
+        let said = [b"--exclude-from ", &reporting::in_marks(file)[..]].concat();
+        self.selection.misplaced(said);
+        Ok(())
     }
     fn names(&mut self, file: &[u8], exclude: bool) -> Result<()> {
         if self.tar && file == b"-" && self.display.stdin_used {
@@ -749,10 +756,12 @@ impl Options {
                         o.selection.date(arg()?, key == b"newer-mtime")?
                     }
                     _ if tar && o.selection.flag(key) => {}
-                    _ if tar && o.list_flag(key) => {}
+                    _ if tar && o.list_flag(key) => {
+                        o.selection.misplaced([b"--", key].concat())
+                    }
                     b"add-file" if tar => o.operand(arg()?, false)?,
                     b"files-from" if tar => o.list(&arg()?, COMMAND_LINE)?,
-                    b"exclude-from" if tar => o.names(&arg()?, true)?,
+                    b"exclude-from" if tar => o.exclude_from(&arg()?)?,
                     b"transform" | b"xform" if tar => o.rewrite.extend(Transform::parse(&arg()?)?),
                     b"sparse" if tar => o.sparse = true,
                     b"owner" | b"group" | b"owner-map" | b"group-map" | b"mode" | b"mtime"
@@ -838,7 +847,7 @@ impl Options {
                     (true, b'P') => o.absolute = true,
                     (true, b'S') => o.sparse = true,
                     (true, b'T') => o.list(&arg()?, COMMAND_LINE)?,
-                    (true, b'X') => o.names(&arg()?, true)?,
+                    (true, b'X') => o.exclude_from(&arg()?)?,
                     (true, b'K') => *start = Some(arg()?),
                     (true, b's') => o.ordered = true,
                     (true, b'n') => o.seek = Some(true),

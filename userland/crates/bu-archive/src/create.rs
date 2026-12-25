@@ -499,12 +499,12 @@ impl<W: Write> Writer<'_, W> {
             if track_link {
                 if let Some(old) = self.links.get(&id) {
                     e.hard = true;
-                    let cut = self.o.unrooted(&old.first, true)?;
-                    e.link = self.o.rewrite(old.first[cut..].to_vec(), 2)?;
+                    e.link = self.o.rewrite(old.first.clone(), 2)?;
+                    e.link.drain(..self.o.unrooted(&e.link, true)?);
                     e.stored = 0;
                     e.size = 0
                 } else {
-                    self.o.unrooted(name, true)?;
+                    self.o.unrooted(&self.o.rewrite(name.to_vec(), 2)?, true)?;
                 }
             }
         } else if tar_members {
