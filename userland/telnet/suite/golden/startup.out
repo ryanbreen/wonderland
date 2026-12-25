@@ -2,22 +2,23 @@ before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
 during 24x80 100:1:bf:8a33:0:3:1c:7f:15:4:0:1:0:11:13:1a:10:12:f:17:16:0:0:0
 during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
 after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
-screen 24x80 cursor 20 1 visible true
+screen 24x80 cursor 21 1 visible true
 1|Trying {loopback}...
 2|escape character is '^P'.
-3|Will send carriage returns as telnet <CR><LF>.
-4|Will show option processing.
-5|?Invalid command: bogus
-6|Connected to {loopback}.
-7|Operating in obsolete linemode
-8|Local character echo
-9|Escape character is '^P'.
-10|SENT WILL STATUS
-11|SENT IAC AYT
-12|Connected to {loopback}.
-13|Escape character is '^P'.
-14|RCVD WILL ECHO
-15|SENT DO ECHO
-16|welcome
-18|telnet> quit
-19|Connection closed.
+3|echo character is 'off'.
+4|Will send carriage returns as telnet <CR><LF>.
+5|Will show option processing.
+6|?Invalid command: bogus
+7|Connected to {loopback}.
+8|Operating in obsolete linemode
+9|Local character echo
+10|Escape character is '^P'.
+11|SENT WILL STATUS
+12|SENT IAC AYT
+13|Connected to {loopback}.
+14|Escape character is '^P'.
+15|RCVD WILL ECHO
+16|SENT DO ECHO
+17|welcome
+19|telnet> quit
+20|Connection closed.
