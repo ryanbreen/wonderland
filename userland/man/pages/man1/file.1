@@ -203,7 +203,7 @@ POSIX pax, cpio interchange format, and cpio(5)
 .B Office files
 Microsoft Office before 2007 (OLE 2 compound documents, with the author, title, and
 dates) and since, OpenDocument, OpenOffice.org, EPUB, RTF, WordPerfect,
-OneNote, Outlook, Access, CHM, shortcuts, and AutoCAD drawings
+OneNote, Outlook, Access, CHM, shortcuts, AutoCAD drawings, and Mobipocket and PalmDOC books
 .TP
 .B Packages in ZIP files
 JAR, APK, IPA, XPI, wheel, NuGet, and others that name themselves
@@ -223,11 +223,11 @@ CAF, MIDI, trackers, and others
 .TP
 .B Archives and packages
 7z, RAR, ar, deb, RPM, CAB, WIM, xar, ARJ, LHA, ARC, ACE, CRX, git packs, indexes,
-and bundles, lz4, lzip, LZMA, lzop, compress, zlib, Snappy, and others
+and bundles, StuffIt, lz4, lzip, LZMA, lzop, compress, zlib, Snappy, and others
 .TP
 .B Databases and tables
-SQLite, Berkeley DB, GDBM, HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, property
-lists, pcap and pcapng, gettext catalogs, terminfo entries, and time zones
+SQLite, MySQL, Berkeley DB, GDBM, HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, property
+lists, pcap and pcapng, gettext catalogs, terminfo entries, time zones, and encrypted and swap files of Vim
 .TP
 .B Compiled programs
 Java classes, Python byte code, Lua, WebAssembly, LLVM bitcode, Android DEX, Erlang,
@@ -238,7 +238,7 @@ OpenType, TrueType, WOFF, Type 1, PCF, and PSF
 .TP
 .B Disk images and file systems
 ISO 9660, UDF, FAT, NTFS, partition tables of a master boot record, ext2 to ext4, XFS, Btrfs, F2FS, EROFS,
-SquashFS, cramfs, romfs, Minix, JFFS2, UBI, HFS, HFS+, APFS, swap, LUKS, LVM, RAID,
+SquashFS, cramfs, romfs, Minix, JFFS2, UBI, JFS, ReiserFS, UFS, HFS, HFS+, APFS, swap, LUKS, LVM, RAID,
 QCOW, VMDK, VDI, VHD, and VHDX
 .TP
 .B Keys
@@ -259,7 +259,7 @@ can stay plain text.
 .TP
 .B Text
 ASCII (ECMA-6), UTF-8 (RFC 3629), UTF-16 (RFC 2781) and UTF-32 with a byte order
-mark, ISO 8859, and other 8-bit sets
+mark, ISO 8859, and other 8-bit sets. EBCDIC text is known by its new line or tab.
 .PP
 The document behind each format is in docs/file-formats.md of the source.
 .SH ENVIRONMENT
@@ -271,9 +271,8 @@ and not an error, unless \-E is given. Exit 1 if a file cannot be read for
 another reason, if a pattern is wrong, or if the arguments are wrong.
 .SH NOTES
 Every format that is not known is called data, or text if it is made of characters.
-Among them are EBCDIC text, SIMH tapes, fax pages, Lotus Word Pro and WinHelp files,
-Mobipocket books, ZFS, ReiserFS, JFS, and UFS, StuffIt and Zoo archives, MySQL tables,
-gcov and perf data, and encrypted or swap files of Vim.
+Among them are SIMH tapes, fax pages, Lotus Word Pro and WinHelp files, ZFS, Zoo archives,
+and gcov and perf data.
 .PP
 A gzip file does not store its size reliably. The answer gives the size modulo
 2^32, as the format does, and only for the last member.

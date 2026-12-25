@@ -15,6 +15,7 @@ mod names;
 mod orphans;
 mod pages;
 mod remade;
+mod resize;
 mod tree;
 mod types;
 mod volume;
@@ -23,7 +24,8 @@ use super::header::{date, missing};
 use super::layout::*;
 use super::*;
 use crate::crc::inode_sum;
-use copies::{load, Source};
+pub(super) use copies::{load, Source};
+pub(super) use resize::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
 use std::io::ErrorKind;
 use volume::{End, Volume};
 
@@ -312,7 +314,7 @@ fn understood(sb: &[u8]) -> Result<()> {
     }
     Err(Error::new(
         ErrorKind::Unsupported,
-        format!("the filesystem has features that this check does not know: {unknown}"),
+        format!("the filesystem has features that are not supported here: {unknown}"),
     ))
 }
 /// What is asked of a check.

@@ -13,15 +13,23 @@ fn corrupt() -> io::Error {
 
 /// Bits from the low end of each byte, as in RFC 1951 section 3.1.1. It takes no
 /// byte before it needs one, so what follows the data stays in `input`.
-struct Bits<'a, R> {
+pub(super) struct Bits<'a, R> {
     input: &'a mut R,
     held: u64,
     count: usize,
 }
-impl<R: BufRead> Bits<'_, R> {
+impl<'a, R: BufRead> Bits<'a, R> {
+    pub fn new(input: &'a mut R) -> Self {
+        Self {
+            input,
+            held: 0,
+            count: 0,
+        }
+    }
     #[inline]
     fn pull(&mut self) -> Result<()> {
-        let &b = self.input.fill_buf()?.first().ok_or_else(corrupt)?;
+        let end = || bad("the compressed data end too early");
+        let &b = self.input.fill_buf()?.first().ok_or_else(end)?;
         self.input.consume(1);
         self.held |= u64::from(b) << self.count;
         self.count += 8;
@@ -34,7 +42,7 @@ impl<R: BufRead> Bits<'_, R> {
     }
     /// At most 16 bits.
     #[inline]
-    fn take(&mut self, n: usize) -> Result<usize> {
+    pub fn take(&mut self, n: usize) -> Result<usize> {
         while self.count < n {
             self.pull()?;
         }
@@ -130,7 +138,7 @@ impl Code {
 }
 
 /// The last 64 KiB, which go out as a whole.
-struct Window<W> {
+pub(super) struct Window<W> {
     out: W,
     data: Vec<u8>,
     at: usize,
@@ -138,8 +146,27 @@ struct Window<W> {
     full: bool,
 }
 impl<W: Write> Window<W> {
+    fn new(out: W) -> Self {
+        Self {
+            out,
+            data: vec![0; WINDOW],
+            at: 0,
+            full: false,
+        }
+    }
+    /// As if zeros had come first.
+    pub fn zeros(out: W) -> Self {
+        Self {
+            full: true,
+            ..Self::new(out)
+        }
+    }
+    /// Write what is left.
+    pub fn finish(mut self) -> Result<()> {
+        self.out.write_all(&self.data[..self.at])
+    }
     #[inline]
-    fn push(&mut self, b: u8) -> Result<()> {
+    pub fn push(&mut self, b: u8) -> Result<()> {
         self.data[self.at] = b;
         self.at += 1;
         if self.at == WINDOW {
@@ -148,7 +175,7 @@ impl<W: Write> Window<W> {
         }
         Ok(())
     }
-    fn copy(&mut self, distance: usize, len: usize) -> Result<()> {
+    pub fn copy(&mut self, distance: usize, len: usize) -> Result<()> {
         if distance > self.at && !self.full {
             return Err(corrupt());
         }
@@ -199,17 +226,8 @@ fn codes(bits: &mut Bits<impl BufRead>) -> Result<(Code, Code)> {
 
 /// Decode the data to their end, and leave what follows them in `input`.
 pub(super) fn decode(input: &mut impl BufRead, out: impl Write, work: &mut Work) -> Result<()> {
-    let mut bits = Bits {
-        input,
-        held: 0,
-        count: 0,
-    };
-    let mut out = Window {
-        out,
-        data: vec![0; WINDOW],
-        at: 0,
-        full: false,
-    };
+    let mut bits = Bits::new(input);
+    let mut out = Window::new(out);
     loop {
         let last = bits.take(1)? == 1;
         work.charge(1)?;
@@ -277,10 +295,7 @@ pub(super) fn decode(input: &mut impl BufRead, out: impl Write, work: &mut Work)
             break;
         }
     }
-    let Window {
-        mut out, data, at, ..
-    } = out;
-    out.write_all(&data[..at])
+    out.finish()
 }
 
 /// One block with the fixed codes: an `a`, 65538 more of them from `back` bytes

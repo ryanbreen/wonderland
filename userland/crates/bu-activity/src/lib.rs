@@ -16,6 +16,7 @@ use std::{
 mod activity;
 mod args;
 mod cpu;
+mod daily;
 mod disk;
 mod export;
 mod history;
@@ -23,6 +24,7 @@ mod look;
 mod report;
 mod sar;
 mod source;
+mod sysstat;
 mod task;
 #[cfg(test)]
 mod tests;
@@ -266,8 +268,8 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
  "mpstat"=>"[-AHnTu] [-I SUM|CPU|SCPU|ALL] [-N LIST|ALL] [-P LIST|ALL] [-o JSON] [--dec=0|1|2] [INTERVAL [COUNT]]\nReport what each processor, each NUMA node, and all of them together did.",
  "pidstat"=>"[-dHhIlRrstuvw] [-C PATTERN] [-G PATTERN] [-p PID,...|SELF|ALL] [-T TASK|CHILD|ALL] [-U [USER]] [--dec=0|1|2] [--human] [INTERVAL [COUNT]] [-e PROGRAM ARGUMENT...]\nReport what each process or thread did.",
  "sadc"=>"[-DFfL] [-C TEXT] [-S DISK|INT|IPV6|POWER|SNMP|XDISK|ALL|XALL] [INTERVAL [COUNT]] [FILE]\nCollect activity in binary records. A dash selects the daily file.",
- "sa1"=>"[--boot|--rotate [iso]|--sleep|INTERVAL COUNT] [SADC OPTIONS]\nAdd a sample or marker to the daily log.",
- "sa2"=>"[REPORT OPTIONS]\nSummarize the daily activity log.",
+ "sa1"=>"[--boot|--rotate [iso]|--sleep [TEXT]] [SADC OPTIONS] [INTERVAL [COUNT]]\nAdd samples or a marker to the daily log. sysstat(5) has the settings.",
+ "sa2"=>"[-DAYS] [REPORT OPTIONS]\nWrite the report of the day before, and compress and remove old files. sysstat(5) has the settings.",
  "sadf"=>"[-d|-j|-J|-p|-x] [-ChHTtU] [-P LIST|ALL] [-s [TIME]] [-e [TIME]] [--dev=LIST] [--fs=LIST] [--iface=LIST] [--int=LIST] [INTERVAL [COUNT]] [FILE|-DAYS] [-- REPORT OPTIONS]\nExport stored activity as delimited text, JSON, or XML.",
  _=>"[-ABbCDdHhprStuvWwxyz] [-F [MOUNT]] [-I [SUM|ALL]] [-j TYPE] [-m KEYWORD,...|ALL] [-n KEYWORD,...|ALL] [-P LIST|ALL] [-q [KEYWORD,...|ALL]] [-r [ALL]] [-u [ALL]] [--dec=0|1|2] [--human] [--pretty] [--dev=LIST] [--fs=LIST] [--iface=LIST] [--int=LIST] [-o [FILE]|-f [FILE]|-DAYS] [-s [TIME]] [-e [TIME]] [-i SECONDS] [INTERVAL [COUNT]]\nRead saved records or sample live counters. sar(1) lists the keywords."
  };
@@ -279,8 +281,10 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
         "iostat" => disk::run(args, &mut out).map(|_| 0),
         "mpstat" => cpu::run(args, &mut out).map(|_| 0),
         "pidstat" => task::run(args, &mut out),
+        "sa1" => daily::sa1(args, &mut out),
+        "sa2" => daily::sa2(args),
         _ => args::Args::parse(name, args).and_then(|o| match name {
-            "sa1" | "sadc" => history::collect(name, &o, &mut out).map(|_| 0),
+            "sadc" => history::collect(&o, None, &mut out).map(|_| 0),
             _ => report::run(name, &o, &mut out),
         }),
     }

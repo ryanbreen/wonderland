@@ -58,8 +58,16 @@ impl<W: Write> Writer<'_, W> {
         if self.out.failed {
             return Err(err);
         }
-        self.failure.get_or_insert(err);
+        self.remember(err);
         Ok(())
+    }
+    /// Keep an error for the end. One that ends the command replaces an earlier one that
+    /// does not.
+    fn remember(&mut self, err: io::Error) {
+        let first = self.failure.as_ref();
+        if first.is_none_or(|first| !fatal(first) && fatal(&err)) {
+            self.failure = Some(err);
+        }
     }
 
     pub(super) fn reject_source(
@@ -178,7 +186,7 @@ impl<W: Write> Writer<'_, W> {
                 // The file goes into the archive, whether or not its name can be shown.
                 match display::listing(self.o, &e, self.out.pos / 512, name) {
                     Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return Err(err),
-                    Err(err) => drop(self.failure.get_or_insert(err)),
+                    Err(err) => self.remember(err),
                     Ok(()) => {}
                 }
             }

@@ -33,7 +33,7 @@ pub(crate) fn verbose(on: bool) {
 /// Send the messages to a file, or to standard output for "-".
 pub(crate) fn redirect(name: &std::ffi::OsStr) -> io::Result<()> {
     let sink: Box<dyn Write + Send> = if name == "-" {
-        Box::new(io::stdout())
+        Box::new(bu_sys::DataOutput)
     } else {
         Box::new(File::create(name)?)
     };

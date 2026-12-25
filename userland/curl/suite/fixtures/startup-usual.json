@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": ".config", "kind": "directory"},
+    {"path": ".config/curlrc", "kind": "file", "text": "header = \"X-Startup: usual\"\n"}
+  ]
+}

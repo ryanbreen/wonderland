@@ -5,11 +5,12 @@ List what a ZIP archive says about its members. Quote patterns. ARCHIVE gets
 
   -1  names only                         -2  names, but heed -h, -t, and -z
   -s  permissions, sizes, and dates      -m  the same, with the ratio
-  -l  the same, with the packed size
+  -l  the same, with the packed size     -v  every field, one on a line
   -h  show the size of the archive       -t  show totals
   -z  show the archive's comment         -T  dates as digits, with seconds
   -C  ignore case in patterns            -W  * and ? do not match a slash
   -U  escape Unicode names               -UU  ignore them
+  -M  show a screenful at a time
   -x  leave out the PATTERNs behind it
 
 A dash in front of a letter turns the option off, as in -s-t. The variable

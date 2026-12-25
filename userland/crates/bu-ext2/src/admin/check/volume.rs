@@ -6,6 +6,7 @@ use super::super::*;
 use super::copies::{load, Loaded, Source};
 use super::maps::{Blocks, Inodes, USED};
 use super::pages::Kept;
+use super::resize::Room;
 use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
 use std::collections::{BTreeMap, BTreeSet};
@@ -110,6 +111,8 @@ pub(super) struct Volume<'a> {
     pub spared: Blocks,
     /// How many blocks are still to be taken for copies.
     pub owed: usize,
+    /// The only blocks that may be taken, while the volume changes its size.
+    pub free: Option<Room>,
     /// What had the check begin again: groups whose descriptors hid inodes, and
     /// inodes with the wrong type.
     pub learned: Vec<Learned>,
@@ -182,6 +185,7 @@ impl<'a> Volume<'a> {
             taken: Blocks::new(disk.first, disk.per, disk.count),
             doubtful: false,
             owed: 0,
+            free: None,
             spared: Blocks::new(disk.first, disk.per, disk.count),
             learned: Vec::new(),
             blank: Vec::new(),
@@ -662,7 +666,7 @@ impl<'a> Volume<'a> {
     }
     /// Write blocks in their order, and wait until they are there. Those that follow
     /// each other are written at once.
-    fn write_blocks(&mut self, blocks: Vec<(usize, Vec<u8>)>) -> Result<()> {
+    pub fn write_blocks(&mut self, blocks: Vec<(usize, Vec<u8>)>) -> Result<()> {
         if blocks.is_empty() {
             return Ok(());
         }
@@ -830,6 +834,19 @@ impl Described<'_> {
     }
     pub fn inode_map_sum(&mut self, sum: usize) {
         self.number(26, 58, sum);
+    }
+    /// Where the bitmaps and the table of inodes are.
+    pub fn places(&mut self, places: [usize; 3]) {
+        for (i, at) in places.into_iter().enumerate() {
+            put32(self.0, 4 * i, at & 0xffff_ffff);
+            if self.0.len() >= 64 {
+                put32(self.0, 32 + 4 * i, at >> 32);
+            }
+        }
+    }
+    pub fn set(&mut self, flags: usize) {
+        let now = word(self.0, 18) | flags;
+        put(self.0, 18, now);
     }
     pub fn clear(&mut self, flags: usize) {
         let now = word(self.0, 18) & !flags;

@@ -1,0 +1,539 @@
+Archive:  z.zip
+There is no zipfile comment.
+
+End-of-central-directory record:
+-------------------------------
+
+  Zip archive file size:                      1644 (000000000000066Ch)
+  Actual end-cent-dir record offset:          1622 (0000000000000656h)
+  Expected end-cent-dir record offset:        1622 (0000000000000656h)
+  (based on the length of the central directory and its expected offset)
+
+  This zipfile constitutes the sole disk of a single-part archive; its
+  central directory contains 15 entries.
+  The central directory is 1048 (0000000000000418h) bytes long,
+  and its (expected) offset in bytes from the beginning of the zipfile
+  is 574 (000000000000023Eh).
+
+
+Central directory entry #1:
+---------------------------
+
+  times
+
+  offset of local header from start of archive:   0
+                                                  (0000000000000000h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:13:20 local
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:13:20 UTC
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             5 characters
+  length of extra field:                          24 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x5455 (universal time) and 5 data bytes.
+    The local extra field has UTC/GMT modification/access times.
+  - A subfield with ID 0x7875 (Unix UID/GID (any size)) and 11 data bytes:
+    01 04 e8 03 00 00 04 64 00 00 00.
+
+  There is no file comment.
+
+Central directory entry #2:
+---------------------------
+
+  There are an extra -28 bytes preceding this file.
+
+  three-times
+
+  offset of local header from start of archive:   38
+                                                  (0000000000000026h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:13:20 local
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:13:20 UTC
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             11 characters
+  length of extra field:                          9 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x5455 (universal time) and 5 data bytes.
+    The local extra field has UTC/GMT modification/access/creation times.
+
+  There is no file comment.
+
+Central directory entry #3:
+---------------------------
+
+  There are an extra -17 bytes preceding this file.
+
+  old-times
+
+  offset of local header from start of archive:   82
+                                                  (0000000000000052h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:14:20 local
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:14:20 UTC
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             9 characters
+  length of extra field:                          12 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x5855 (old Info-ZIP Unix/OS2/NT) and 8 data bytes:
+    00 f1 53 65 3c f1 53 65.
+
+  There is no file comment.
+
+Central directory entry #4:
+---------------------------
+
+  There are an extra -16 bytes preceding this file.
+
+  pk-unix
+
+  offset of local header from start of archive:   124
+                                                  (000000000000007Ch) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:14:20 local
+  file last modified on (UT extra field modtime): 2023 Nov 14 22:14:20 UTC
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             7 characters
+  length of extra field:                          16 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x000d (PKWARE Unix) and 12 data bytes:
+    00 f1 53 65 3c f1 53 65 e8 03 64 00.
+
+  There is no file comment.
+
+Central directory entry #5:
+---------------------------
+
+  There are an extra -16 bytes preceding this file.
+
+  nt
+
+  offset of local header from start of archive:   164
+                                                  (00000000000000A4h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             2 characters
+  length of extra field:                          46 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x000a (PKWARE Win32) and 32 data bytes.  The first
+    20 are:   00 00 00 00 01 00 18 00 80 62 14 9a a8 c5 c2 01 00 f9 ac 9a.
+  - A subfield with ID 0x4453 (Security Descriptor) and 6 data bytes.
+    The local extra field has 100 bytes of NT security descriptor data.
+
+  There is no file comment.
+
+Central directory entry #6:
+---------------------------
+
+  os2
+
+  offset of local header from start of archive:   199
+                                                  (00000000000000C7h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             3 characters
+  length of extra field:                          16 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x0009 (OS/2) and 4 data bytes.
+    The local extra field has 100 bytes of OS/2 extended attributes.
+    (May not match OS/2 "dir" amount due to storage method).
+  - A subfield with ID 0x4c41 (OS/2 ACL) and 4 data bytes.
+    The local extra field has 20 bytes of access control list information.
+
+  There is no file comment.
+
+Central directory entry #7:
+---------------------------
+
+  mac
+
+  offset of local header from start of archive:   235
+                                                  (00000000000000EBh) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             3 characters
+  length of extra field:                          22 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x334d (new Info-ZIP Macintosh) and 18 data bytes.
+    The local extra field has 20 bytes of uncompressed Macintosh
+    finder attributes.
+    File is marked as Resource-fork, File Dates are in 32 Bit.
+    The associated file has type code `0x0' and creator code `0x54455854'.
+
+  There is no file comment.
+
+Central directory entry #8:
+---------------------------
+
+  There are an extra -42 bytes preceding this file.
+
+  é.txt
+
+  offset of local header from start of archive:   271
+                                                  (000000000000010Fh) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             5 characters
+  length of extra field:                          15 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x7075 (UTF8 path name) and 11 data bytes.
+    The UTF8 data of the extra field (V1, ASCII name CRC `ae9f4ab5') are:
+    c3 a9 2e 74 78 74.
+
+  There is no file comment.
+
+Central directory entry #9:
+---------------------------
+
+  There are an extra -15 bytes preceding this file.
+
+  �x.txt
+
+  offset of local header from start of archive:   309
+                                                  (0000000000000135h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             6 characters
+  length of extra field:                          15 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x7075 (UTF8 path name) and 11 data bytes.
+    The UTF8 data of the extra field (V1, ASCII name CRC `00000001') are:
+    c3 a9 2e 74 78 74.
+
+  There is no file comment.
+
+Central directory entry #10:
+---------------------------
+
+  There are an extra -15 bytes preceding this file.
+
+  é.txt
+
+  offset of local header from start of archive:   348
+                                                  (000000000000015Ch) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             6 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #11:
+---------------------------
+
+  asi
+
+  offset of local header from start of archive:   387
+                                                  (0000000000000183h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             3 characters
+  length of extra field:                          23 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x756e (ASi Unix) and 19 data bytes:
+    31 15 47 43 a4 a1 05 00 00 00 e8 03 64 00 68 65 6c 6c 6f.
+
+  There is no file comment.
+
+Central directory entry #12:
+---------------------------
+
+  There are an extra -23 bytes preceding this file.
+
+  beos
+
+  offset of local header from start of archive:   423
+                                                  (00000000000001A7h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             4 characters
+  length of extra field:                          14 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x6542 (BeOS) and 10 data bytes.
+    The local extra field has 5 bytes of uncompressed BeOS file attributes.
+
+  There is no file comment.
+
+Central directory entry #13:
+---------------------------
+
+  There are an extra -19 bytes preceding this file.
+
+  other
+
+  offset of local header from start of archive:   460
+                                                  (00000000000001CCh) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             5 characters
+  length of extra field:                          39 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x1234 (unknown) and 20 data bytes:
+    00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13.
+  - A subfield with ID 0xcafe (unknown) and 0 data bytes.
+  - A subfield with ID 0x9901 (unknown) and 7 data bytes:
+    00 00 00 00 00 00 00.
+
+  There is no file comment.
+
+Central directory entry #14:
+---------------------------
+
+  There are an extra -39 bytes preceding this file.
+
+  short
+
+  offset of local header from start of archive:   498
+                                                  (00000000000001F2h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             5 characters
+  length of extra field:                          8 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x5455 (universal time) and 1 data bytes.
+    The local extra field has UTC/GMT modification/access times.
+
+  There is no file comment.
+
+Central directory entry #15:
+---------------------------
+
+  There are an extra -12 bytes preceding this file.
+
+  large
+
+  offset of local header from start of archive:   536
+                                                  (0000000000000218h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   4.5
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2024 Mar 5 06:09:34
+  32-bit CRC value (hex):                         ed6f7a7a
+  compressed size:                                3 bytes
+  uncompressed size:                              3 bytes
+  length of filename:                             5 characters
+  length of extra field:                          20 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  The central-directory extra field contains:
+  - A subfield with ID 0x0001 (PKWARE 64-bit sizes) and 16 data bytes:
+    03 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00.
+
+  There is no file comment.
+
