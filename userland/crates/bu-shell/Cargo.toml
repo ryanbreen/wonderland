@@ -9,6 +9,7 @@ publish.workspace = true
 bu-bytes = { path = "../bu-bytes" }
 bu-diag = { path = "../bu-diag" }
 bu-fmt = { path = "../bu-fmt" }
+bu-inet = { path = "../bu-inet" }
 bu-lines = { path = "../bu-lines" }
 bu-locale = { path = "../bu-locale" }
 bu-collate = { path = "../bu-collate" }

@@ -1436,6 +1436,7 @@ impl Shell {
         self.frames.push(Frame {
             given,
             temporary: self.temporary.len(),
+            outside: Vec::new(),
             ..Frame::default()
         });
         let mut result = Ok(());
@@ -1457,6 +1458,7 @@ impl Shell {
             self.calls.pop();
             self.line = line;
         }
+        self.end_outside();
         let frame = self.frames.pop().unwrap_or_default();
         for (name, variable) in frame.outer.into_iter().rev() {
             self.put_back(name, variable);

@@ -1,0 +1,18 @@
+in 1 2 3
+6
+declare -n q="q"
+9 6 7
+declare -a q=([0]="9" [1]="6" [2]="7")
+new
+t=new
+f2 9 6 7
+9 6 7
+z y
+1
+5
+2
+p=q
+global
+s
+global
+1

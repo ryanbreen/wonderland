@@ -25,6 +25,7 @@ pub enum Toggle {
     ExecFail,
     ExpandAliases,
     ExtGlob,
+    ExtQuote,
     FailGlob,
     ForceIgnore,
     GlobStar,
@@ -51,6 +52,7 @@ pub enum Toggle {
     PromptVars,
     ShiftVerbose,
     SourcePath,
+    VarRedirClose,
     XpgEcho,
 }
 const COUNT: usize = Toggle::XpgEcho as usize + 1;
@@ -92,7 +94,7 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("expand_aliases", false, Works(Toggle::ExpandAliases)),
     ("extdebug", false, Fixed),
     ("extglob", false, Works(Toggle::ExtGlob)),
-    ("extquote", true, Fixed),
+    ("extquote", true, Works(Toggle::ExtQuote)),
     ("failglob", false, Works(Toggle::FailGlob)),
     ("force_fignore", true, Works(Toggle::ForceIgnore)),
     ("globasciiranges", true, Works(Toggle::AsciiRanges)),
@@ -128,7 +130,7 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("restricted_shell", false, Fixed),
     ("shift_verbose", false, Works(Toggle::ShiftVerbose)),
     ("sourcepath", true, Works(Toggle::SourcePath)),
-    ("varredir_close", false, Fixed),
+    ("varredir_close", false, Works(Toggle::VarRedirClose)),
     ("xpg_echo", false, Works(Toggle::XpgEcho)),
 ];
 

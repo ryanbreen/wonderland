@@ -2,17 +2,22 @@
 //! can undo it after a built-in or compound command.
 use crate::{
     ast::{Bytes, List, Redirect, Target, Word},
+    builtins::set_reference,
     expand,
     shell::{Flow, Opt, Saved, Shell, Unwind},
+    toggles::Toggle,
 };
 use bu_diag::file_error;
-use bu_sys::shell::{self as sys, Fork};
+use bu_sys::{
+    shell::{self as sys, Fork},
+    socket::{self, Kind},
+};
 use std::{
     ffi::{CString, OsStr},
     fs::{self, File, OpenOptions},
     io::{self, Seek, Write},
     os::{
-        fd::{AsFd, AsRawFd, IntoRawFd},
+        fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::FileTypeExt},
     },
 };
@@ -63,9 +68,18 @@ impl Shell {
         };
         // The commands of the script can use it too.
         let kept = self.report(number, sys::replace(number, number));
-        if !kept || !self.try_assign(name, number.to_string().into())? {
+        if !kept || !set_reference(self, name, number.to_string().into())? {
             sys::close(number);
+            if kept {
+                self.error_about(name, "cannot assign fd to variable");
+            }
             return Ok(false);
+        }
+        if self.toggles.is(Toggle::VarRedirClose) {
+            self.saved.push(Saved {
+                fd: number,
+                copy: None,
+            });
         }
         Ok(true)
     }
@@ -120,11 +134,11 @@ impl Shell {
                     .filter(|n| self.bash && !n.is_empty())
                 {
                     // `n-` moves the descriptor.
-                    Some(from) => Ok(self.duplicate_as(fd, from, word) && {
+                    Some(from) => Ok(self.duplicate_as(fd, from, redirect) && {
                         let from = std::str::from_utf8(from).ok().and_then(|n| n.parse().ok());
                         from.is_none_or(|from| from == fd || self.duplicate(from, b"-"))
                     }),
-                    None => Ok(self.duplicate_as(fd, &name, word)),
+                    None => Ok(self.duplicate_as(fd, &name, redirect)),
                 };
             }
             Target::Read(word)
@@ -190,7 +204,9 @@ impl Shell {
     fn duplicate_chosen(&mut self, variable: &[u8], name: &[u8]) -> Flow<bool> {
         let number = |text: &[u8]| std::str::from_utf8(text).ok().and_then(|n| n.parse().ok());
         if name == b"-" {
-            let value = self.value(variable).unwrap_or_default();
+            let place = self.place_of(variable)?;
+            let value = place.and_then(|place| self.place_value(&place));
+            let value = value.unwrap_or_default();
             let Some(fd) = number(&value) else {
                 self.error_about(variable, "ambiguous redirect");
                 return Ok(false);
@@ -202,10 +218,14 @@ impl Shell {
             return Ok(done);
         }
         let from = name.strip_suffix(b"-").unwrap_or(name);
-        let Some(fd) = number(from).filter(|fd| sys::access(*fd).is_ok()) else {
+        let Some(fd) = number(from) else {
             self.error_about(name, "ambiguous redirect");
             return Ok(false);
         };
+        if let Err(error) = self.unusable(fd) {
+            self.error_about(from, &file_error(&error));
+            return Ok(false);
+        }
         let done = self.choose_number(variable, fd)?;
         if done && from.len() < name.len() {
             return Ok(self.duplicate(fd, b"-"));
@@ -262,6 +282,9 @@ impl Shell {
 
     fn open(&self, target: &Target, name: &[u8]) -> io::Result<File> {
         use sys::{O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY};
+        if let Some((kind, host, port)) = remote(name).filter(|_| self.bash) {
+            return self.connect(kind, host, port).map(File::from);
+        }
         // A name has no NUL, because the input drops them.
         let path = CString::new(name)?;
         let open = |flags| sys::open(&path, flags).map(File::from);
@@ -296,12 +319,64 @@ impl Shell {
         }
     }
 
-    /// Do the same for a word, which bash names as it was written.
-    fn duplicate_as(&mut self, fd: i32, name: &[u8], word: &Word) -> bool {
-        if self.lenient() {
+    /// Connect to a port of a host.
+    fn connect(&self, kind: Kind, host: &[u8], port: &[u8]) -> io::Result<OwnedFd> {
+        let unknown = |name: &[u8], reason| {
+            const EINVAL: i32 = 22;
+            self.error_about(name, reason);
+            io::Error::from_raw_os_error(EINVAL)
+        };
+        let protocol: &[u8] = match kind {
+            Kind::Datagram => b"udp",
+            _ => b"tcp",
+        };
+        let number = match port {
+            b"" => 0,
+            _ => bu_inet::service(port, protocol)
+                .map_err(|_| unknown(port, "Servname not supported for ai_socktype"))?,
+        };
+        let addresses = match host {
+            b"" => Err(io::ErrorKind::NotFound.into()),
+            _ => bu_inet::endpoints(host, number),
+        };
+        let addresses = addresses.map_err(|error| {
+            // Without an answer from a name server, the reason differs.
+            let text = file_error(&error);
+            let wait = ["Try again", "Temporary failure"].map(|part| text.contains(part));
+            let reason = match wait.contains(&true) {
+                true => "Temporary failure in name resolution",
+                false => "Name or service not known",
+            };
+            unknown(host, reason)
+        })?;
+        let mut last = io::Error::from(io::ErrorKind::NotFound);
+        for address in addresses {
+            let own = socket::create(address, kind)?;
+            match socket::set_remote(own.as_fd(), address, None) {
+                Ok(()) => return Ok(own),
+                // A signal stops the wait, and the caller looks at it.
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
+                Err(error) => last = error,
+            }
+        }
+        let reason = file_error(&last);
+        self.error_text(&[&self.name, &b": connect: "[..], reason.as_bytes(), b"\n"].concat());
+        Err(last)
+    }
+
+    /// Do the same for a redirection. Where its word has an expansion, bash
+    /// names the word, or a descriptor that is not the usual one.
+    fn duplicate_as(&mut self, fd: i32, name: &[u8], redirect: &Redirect) -> bool {
+        if let (true, Target::Duplicate { word, output }) = (self.lenient(), &redirect.target) {
             let from = std::str::from_utf8(name).ok().and_then(|n| n.parse().ok());
             if let Some(error) = from.and_then(|from| self.unusable(from).err()) {
-                self.error_about(&expand::written_all(&word.0), &file_error(&error));
+                let written = expand::written_all(&word.0);
+                let subject = match written.strip_suffix(b"-").unwrap_or(&written) {
+                    number if number.iter().all(u8::is_ascii_digit) => number.to_vec(),
+                    _ if fd != i32::from(*output) => fd.to_string().into(),
+                    _ => written,
+                };
+                self.error_about(&subject, &file_error(&error));
                 return false;
             }
         }
@@ -397,6 +472,18 @@ impl Shell {
             self.forget_end(saved.fd);
         }
     }
+}
+
+/// The parts of `/dev/tcp/HOST/PORT` or `/dev/udp/HOST/PORT`, which bash
+/// connects to and no system has as a file.
+fn remote(name: &[u8]) -> Option<(Kind, &[u8], &[u8])> {
+    let rest = name.strip_prefix(b"/dev/")?;
+    let (kind, rest) = match rest.strip_prefix(b"tcp/") {
+        Some(rest) => (Kind::Stream, rest),
+        None => (Kind::Datagram, rest.strip_prefix(b"udp/")?),
+    };
+    let slash = rest.iter().position(|&b| b == b'/')?;
+    Some((kind, &rest[..slash], &rest[slash + 1..]))
 }
 
 /// Copy an open descriptor out of the script's way.

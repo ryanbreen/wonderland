@@ -284,6 +284,14 @@ pub fn split_reference(text: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     (is_name(&text[..open]) && !subscript.is_empty()).then_some((&text[..open], Some(subscript)))
 }
 
+pub const CIRCULAR: &str = "circular name reference";
+
+/// The name of a variable outside every function while `local -n name=name`
+/// has its own. No name of a script has a NUL.
+pub fn outside(name: &[u8]) -> Bytes {
+    [name, b"\0"].concat()
+}
+
 impl Shell {
     /// Follow a name reference to the name of a variable, and to a subscript
     /// if the reference is to an element.
@@ -298,6 +306,10 @@ impl Shell {
                 return (now, None);
             };
             match split_reference(next) {
+                Some((next, subscript)) if next == now && self.is_outside(next) => {
+                    self.warn_about(name, CIRCULAR);
+                    return (outside(next), subscript.map(<[u8]>::to_vec));
+                }
                 Some((name, Some(subscript))) => {
                     return (name.to_vec(), Some(subscript.to_vec()));
                 }
@@ -305,8 +317,13 @@ impl Shell {
                 None => return (now, None),
             }
         }
-        self.warn_about(name, "circular name reference");
+        self.warn_about(name, CIRCULAR);
         (Vec::new(), None)
+    }
+
+    /// The names of the variables that a script can see.
+    pub fn names(&self) -> impl Iterator<Item = &Bytes> {
+        self.variables.keys().filter(|name| !name.contains(&0))
     }
 
     fn warn_about(&self, name: &[u8], reason: &str) {
@@ -604,7 +621,8 @@ impl Shell {
             }
             return Ok(Key::Name(subscript.to_vec()));
         }
-        if subscript.trim_ascii().is_empty() && !self.bash {
+        let every = matches!(subscript, b"@" | b"*");
+        if every || subscript.trim_ascii().is_empty() && !self.bash {
             return bad(self);
         }
         let index = self.evaluate_text(subscript, b"")?;

@@ -1,0 +1,11 @@
+# Only the first message is the same: the original repeats the others.
+exec 2> /dev/null
+f() { local -n q=$1; echo "in ${q[*]}"; q=(5 6); echo "${q[1]}"; q+=(7); q[0]=9; declare -p q; }
+q=(1 2 3); f q; echo "${q[@]}"; declare -p q
+h() { local -n t=t; t=new; echo "$t"; }; h; echo "t=$t"
+f2() { local -n a=$1; f3 a; echo "f2 ${a[*]}"; }; f3() { local -n a=$1; a+=(x); }; f2 q; echo "${q[*]}"
+f4() { local -n b=$1; f5 b; }; f5() { local -n c=$1; c+=(y); }; b=(z); f4 b; echo "${b[*]}"
+f6() { local n=5; f7; echo "$n"; }; f7() { local -n n=n; echo "$n"; n=2; }; n=1; f6; echo "$n"
+f8() { typeset -n o=$1; for k in "${!o[@]}"; do echo "$k=${o[$k]}"; done; }; declare -A o=([p]=q); f8 o
+f9() { local -n s=s; declare -g s=global; echo "$s"; echo "${!s@}"; }; s=1; f9; echo "$s"
+declare -n u=u; echo $?

@@ -521,15 +521,16 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// Set a variable, or in bash an element. False means that this wrote an
 /// error.
-fn set_reference(shell: &mut Shell, word: &[u8], value: Bytes) -> Flow<bool> {
+pub fn set_reference(shell: &mut Shell, word: &[u8], value: Bytes) -> Flow<bool> {
     if !word.contains(&b'[') {
         return shell.try_assign(word, value);
     }
     let status = shell.status;
-    let Some(place) = shell.place_of(word)? else {
-        return Ok(false);
+    let result = match shell.place_of(word) {
+        Ok(Some(place)) => shell.put(&place, value, false),
+        Ok(None) => return Ok(false),
+        Err(unwind) => Err(unwind),
     };
-    let result = shell.put(&place, value, false);
     shell.went_on(result, status)
 }
 

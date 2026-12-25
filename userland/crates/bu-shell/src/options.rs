@@ -272,7 +272,7 @@ pub fn assignment_line(shell: &Shell, name: &[u8]) -> Option<Bytes> {
 
 /// `set` without operands: every variable, and in bash every function.
 pub fn list_all(shell: &mut Shell, command: &str) -> Flow<i32> {
-    let mut names: Vec<_> = shell.variables.keys().cloned().collect();
+    let mut names: Vec<_> = shell.names().cloned().collect();
     names.sort_unstable();
     let mut text = Vec::new();
     for name in names {

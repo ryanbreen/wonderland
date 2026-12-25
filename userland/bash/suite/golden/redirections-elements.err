@@ -1,0 +1,5 @@
+{prog}: line 7: r: readonly variable
+{prog}: line 7: r: cannot assign fd to variable
+{prog}: line 7: r: readonly variable
+{prog}: line 7: r[1]: cannot assign fd to variable
+{prog}: line 8: $v: Bad file descriptor

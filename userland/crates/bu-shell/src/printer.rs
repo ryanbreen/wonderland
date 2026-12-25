@@ -439,9 +439,16 @@ impl Printer {
             Target::Text(word) => (number(0) + "<<< ", word),
             Target::Duplicate { word, output } => {
                 let fd = redirect.fd.unwrap_or((*output).into());
-                let named = redirect.variable.is_some();
-                let fd = if named { String::new() } else { fd.to_string() };
-                (fd + if *output { ">&" } else { "<&" }, word)
+                let from = source(word);
+                // An expansion hides the number of the usual descriptor.
+                let known = from.ends_with(b"-") || from.iter().all(u8::is_ascii_digit);
+                let usual = fd == i32::from(*output) && !known;
+                let fd = match redirect.variable.is_some() || usual {
+                    true => String::new(),
+                    false => fd.to_string(),
+                };
+                let output = *output || from == b"-";
+                (fd + if output { ">&" } else { "<&" }, word)
             }
             Target::Here {
                 body,

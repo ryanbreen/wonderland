@@ -50,6 +50,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   reference lists its options. A usage line names only the options that are there.
 - `hash -d` of a name that is not remembered always gives 1.
 - `wait %N` for a job whose end was already shown gives 127.
+- A port over 65535 in `/dev/tcp/HOST/PORT` is an error. The reference connects to another
+  port.
+- `"${x:+$"text"}"` in a here-document has the text, which the reference drops.
+- A name reference to its own name, as after `local -n x=x`, gives one warning for each use.
 - `complete`, `compgen`, and `dirs` list in order, and in the reference the order of
   `complete -p` has no meaning. Commands that one `complete` names do not share what
   `compopt` changes later.

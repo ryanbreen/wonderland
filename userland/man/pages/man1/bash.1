@@ -300,7 +300,13 @@ The word as input, with a newline.
 Standard output and standard error together, to a file or a pipe.
 .TP
 .BR {NAME}>FILE
-A free descriptor, whose number NAME gets. {NAME}>&\- closes it.
+A free descriptor, whose number NAME gets. {NAME}>&\- closes it, and NAME can be an element
+of an array. It stays open after the command, except with
+.BR "shopt \-s varredir_close" .
+.TP
+.BR "<>/dev/tcp/HOST/PORT" ", " "<>/dev/udp/HOST/PORT"
+A connection to a server, where PORT is a number or the name of a service. < and > open
+one too.
 .TP
 .BR "N>&M\-"
 Move a descriptor.
@@ -515,13 +521,14 @@ Show the options, or turn them on or off. These have an effect:
 .BR autocd ", " cdable_vars ", " cdspell ", " checkhash ", " checkjobs ", " checkwinsize ,
 .BR cmdhist ,
 .BR direxpand ", " dirspell ", " dotglob ", " execfail ,
-.BR expand_aliases ", " extglob ", " failglob ", " force_fignore ,
+.BR expand_aliases ", " extglob ", " extquote ", " failglob ", " force_fignore ,
 .BR globstar ", " histappend ", " histreedit ", " histverify ", " hostcomplete ,
 .BR huponexit ,
 .BR inherit_errexit ", " interactive_comments ", " lastpipe ", " lithist ,
 .BR localvar_inherit ", " localvar_unset ", " mailwarn ", " no_empty_cmd_completion ,
 .BR nocaseglob ", " nocasematch ", " nullglob ", " patsub_replacement ,
 .BR progcomp ", " progcomp_alias ", " promptvars ", " shift_verbose ", " sourcepath ,
+.BR varredir_close ,
 and
 .BR xpg_echo .
 .IP
@@ -562,7 +569,8 @@ there is none. The commands of <( ) and >( ) are no jobs, so they need their num
 .BR \-n .
 .B \-p
 puts the number of the process that the status is of into a variable, and leaves it unset
-if there is no such process or a signal ended the wait. With job control,
+if there is no such process or a signal ended the wait. An element of an array keeps its
+value then. With job control,
 .B \-f
 waits until a job ends, and not until it stops.
 .PP
@@ -928,12 +936,10 @@ options
 .BR assoc_expand_once ,
 those that begin with
 .BR compat ,
-.BR extdebug ", " gnu_errfmt ", " noexpand_translation ,
+.BR extdebug ", " gnu_errfmt ,
 and
-.BR varredir_close ,
+.BR noexpand_translation ,
 which cannot be turned on, and
-.B extquote
-and
 .BR globskipdots ,
 which cannot be turned off; and, when bash starts,
 .BR \-D ", " \-p ", " \-r ", " \-\-debugger ", " \-\-dump\-strings ,

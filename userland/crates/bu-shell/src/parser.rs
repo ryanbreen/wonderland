@@ -56,6 +56,8 @@ pub struct Dialect {
     pub braces: bool,
     /// Tilde prefixes after the equals sign of a word like `a=~`.
     pub tildes: bool,
+    /// `$'...'` in the word of `"${x:-word}"`.
+    pub inner_quotes: bool,
     /// Whether `#` is an ordinary character, which bash can have at a prompt.
     pub no_comments: bool,
     pub charset: Charset,
@@ -92,6 +94,8 @@ enum Mode {
     Brace,
     /// The same inside double quotes or a here-document.
     QuotedBrace,
+    /// The same in a here-document.
+    HereBrace,
     Double,
     Here,
     /// The operand of `==` in `[[ ]]`, where a group can have any text.
@@ -1277,6 +1281,16 @@ impl<'a> Parser<'a> {
         while self.at(len).is_some_and(name_byte) {
             len += 1;
         }
+        if len > 1 && self.at(len) == Some(b'[') {
+            // An element. Its subscript has no blank.
+            let mut end = len + 1;
+            while self.at(end).is_some_and(|b| !ends_word(b)) && !self.ends_element(end) {
+                end += 1;
+            }
+            if end > len + 1 && self.ends_element(end) {
+                len = end + 1;
+            }
+        }
         let named = len > 1
             && !self.at(1).is_some_and(|b| b.is_ascii_digit())
             && self.at(len) == Some(b'}')
@@ -1286,6 +1300,13 @@ impl<'a> Parser<'a> {
         } else {
             0
         }
+    }
+
+    /// Whether the name in `{name[1]}>file` ends here.
+    fn ends_element(&mut self, at: usize) -> bool {
+        self.at(at) == Some(b']')
+            && self.at(at + 1) == Some(b'}')
+            && matches!(self.at(at + 2), Some(b'<' | b'>'))
     }
 
     /// The word after `&>`, `&>>`, or `<<<`.
@@ -1649,7 +1670,8 @@ impl<'a> Parser<'a> {
                 {
                     return Ok(parts);
                 }
-                (b'}', Mode::Brace | Mode::QuotedBrace) | (b'"', Mode::Double) => {
+                (b'}', Mode::Brace | Mode::QuotedBrace | Mode::HereBrace)
+                | (b'"', Mode::Double) => {
                     self.skip(1);
                     return Ok(parts);
                 }
@@ -1703,7 +1725,7 @@ impl<'a> Parser<'a> {
                         }
                     }
                 }
-                (b'"', _) if !quoted || mode == Mode::QuotedBrace => {
+                (b'"', _) if !quoted || matches!(mode, Mode::QuotedBrace | Mode::HereBrace) => {
                     self.skip(1);
                     let inner = self.word(Mode::Double)?;
                     parts.push(Part::Double(inner));
@@ -1726,8 +1748,10 @@ impl<'a> Parser<'a> {
                     let escapes = match next {
                         None => false,
                         Some(b'$' | b'`' | b'\\') => true,
-                        Some(b'"') => matches!(mode, Mode::Double | Mode::QuotedBrace) || !quoted,
-                        Some(b'}') => mode == Mode::QuotedBrace || !quoted,
+                        Some(b'"') => !matches!(mode, Mode::Here) && !mode.is_arithmetic(),
+                        Some(b'}') => {
+                            matches!(mode, Mode::QuotedBrace | Mode::HereBrace) || !quoted
+                        }
                         Some(_) => !quoted,
                     };
                     self.skip(1);
@@ -1778,12 +1802,15 @@ impl<'a> Parser<'a> {
                     None => Part::Command(Rc::new(self.substitution()?)),
                 }
             }
-            Some(b'\'') if !quoted => {
+            Some(b'\'') if !quoted || mode == Mode::QuotedBrace && self.dialect.inner_quotes => {
                 self.skip(2);
                 Part::Quoted(self.ansi_quoted()?)
             }
             // There are no translations, so this is a string like any other.
-            Some(b'"') if !quoted && self.dialect.bash => {
+            Some(b'"')
+                if self.dialect.bash
+                    && (!quoted || matches!(mode, Mode::QuotedBrace | Mode::HereBrace)) =>
+            {
                 self.skip(1);
                 return Ok(());
             }
@@ -1955,10 +1982,10 @@ impl<'a> Parser<'a> {
             }
             b'-' | b'=' | b'?' | b'+' => {
                 self.skip(1 + usize::from(colon));
-                let mut word = self.word(if quoted {
-                    Mode::QuotedBrace
-                } else {
-                    Mode::Brace
+                let mut word = self.word(match mode {
+                    Mode::Here | Mode::HereBrace => Mode::HereBrace,
+                    _ if quoted => Mode::QuotedBrace,
+                    _ => Mode::Brace,
                 })?;
                 if !quoted {
                     mark_tildes(&mut word, false);

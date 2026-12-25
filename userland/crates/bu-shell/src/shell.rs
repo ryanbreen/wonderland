@@ -104,6 +104,9 @@ pub struct Frame {
     pub options: Option<Options>,
     /// Where this call's part of `Shell::temporary` begins.
     pub temporary: usize,
+    /// The variables of a name in `local -n name=name`, which are from outside
+    /// every function. `Shell::outside` has the name that each goes by.
+    pub outside: Vec<Bytes>,
 }
 
 /// Whether each of `OPTIONS` is on.
@@ -1079,6 +1082,7 @@ impl Host for Shell {
             groups: self.toggles.is(Toggle::ExtGlob),
             braces: self.option(Opt::BraceExpand),
             tildes: self.lenient(),
+            inner_quotes: self.lenient() && self.toggles.is(Toggle::ExtQuote),
             no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
             charset: self.charset(),
         }

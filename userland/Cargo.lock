@@ -1578,6 +1578,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-fmt",
+ "bu-inet",
  "bu-lines",
  "bu-locale",
  "bu-nls",
