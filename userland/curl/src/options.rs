@@ -11,6 +11,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, Read},
     os::unix::ffi::OsStrExt,
+    sync::Arc,
 };
 
 /// A string of the command line, which lives as long as the command.
@@ -28,8 +29,8 @@ pub(crate) struct Given {
 #[derive(Default)]
 pub(crate) struct Options {
     list: Vec<Given>,
-    /// What -d, --json, and their relatives send.
-    pub(crate) data: Option<Vec<u8>>,
+    /// What -d, --json, and their relatives send. The body shares it.
+    pub(crate) data: Option<Arc<Vec<u8>>>,
     /// The standard input that a -F asks for, as only one can have it.
     pub(crate) typed: Option<Vec<u8>>,
     /// The lines of -H and of --proxy-header, with those of files.
@@ -689,8 +690,12 @@ impl Parser {
             }
             _ => value.to_vec(),
         };
-        let data = self.now.opts.data.get_or_insert_default();
-        if !data.is_empty() && name != "json" {
+        let data = Arc::make_mut(self.now.opts.data.get_or_insert_default());
+        if data.is_empty() {
+            *data = part;
+            return Ok(());
+        }
+        if name != "json" {
             data.push(b'&');
         }
         data.extend(part);
@@ -856,7 +861,7 @@ fn each_next_starts_anew() {
     assert!(one.outputs == [Output::File(b"x")] && two.outputs == [Output::Remote]);
     assert!(one.opts.lacks("location") && two.opts.has("location"));
     assert!(!one.opts.has("verbose") && two.opts.has("silent"));
-    assert_eq!(one.opts.data.as_deref(), Some(&b"a"[..]));
+    assert_eq!(one.opts.data.as_ref().unwrap()[..], b"a"[..]);
     assert!(two.opts.data.is_none());
     assert_eq!(two.opts.get("max-time"), Some(&b"2"[..]));
     console::silent(false);

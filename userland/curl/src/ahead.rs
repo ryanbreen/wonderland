@@ -3,7 +3,7 @@
 //! 8446 section 4.2.10). So the handshake waits until the request, and as much
 //! of its body as fits, is there to go with it.
 use super::*;
-use crate::body::Body;
+use crate::body::{Body, PIECE};
 use crate::connect::{Stream, Wire};
 use crate::report::Report;
 use crate::tls::{self, Early, Peer, Sessions, Side, Terms};
@@ -96,9 +96,10 @@ impl Ahead {
 pub(crate) fn loaded(body: &Body) {
     let count = body.len();
     let (mut at, mut room) = (0, Vec::new());
+    let most = if body.lies() { PIECE } else { usize::MAX };
     // A file comes again in pieces, and without a dump, the first one tells enough.
     while trace::on() && at < count && (at == 0 || trace::dumps()) {
-        match body.piece(at, usize::MAX, &mut room) {
+        match body.piece(at, most, &mut room) {
             Ok(bytes) if !bytes.is_empty() => {
                 trace::sent(bytes);
                 at += bytes.len() as u64;
