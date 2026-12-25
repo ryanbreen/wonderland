@@ -48,3 +48,4 @@ vi-ins-mode-string is set to `(ins)'
 set mark-directories off
 1
 2
+yank-last-arg can be invoked via "\e.", "\e_".

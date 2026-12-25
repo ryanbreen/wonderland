@@ -788,7 +788,8 @@ impl Shell {
             self.error(b"`': not a valid identifier");
             return Err(self.abort());
         }
-        let all = self.option(Opt::AllExport);
+        // An element does not get the attribute, as it has no way out.
+        let all = self.option(Opt::AllExport) && place.key.is_none();
         let (integer, letters, own) = self
             .variables
             .get(name)
@@ -981,14 +982,12 @@ impl Shell {
         if !self.can_change(name) {
             return Err(self.abort());
         }
-        let all = self.option(Opt::AllExport);
         // A reference that is to nothing yet turns into the array.
         if self.is_reference(name) {
             self.warn_about(name, "removing nameref attribute");
             self.variable(name).reference = false;
         }
         let variable = self.variable(name);
-        variable.export |= all;
         match variable.own {
             None => {}
             Some(Own::Directories) => return self.put_directories(&items, append),

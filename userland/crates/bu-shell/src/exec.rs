@@ -39,6 +39,9 @@ use std::{
 
 /// sh(1p) gives this status when the shell cannot read its commands.
 const READ_ERROR: i32 = 128;
+
+/// What reading a terminal that is gone fails with.
+const EIO: i32 = 5;
 /// The turn of a loop, or the command of a script, from which on the shell
 /// keeps memory for more of them.
 const LONG_LOOP: u64 = 100;
@@ -139,6 +142,9 @@ impl Shell {
                 return Err(unwind);
             }
             if let Some(error) = &input.failed {
+                if self.interactive && error.raw_os_error() == Some(EIO) {
+                    self.wait_for_hangup()?;
+                }
                 // What was read with the failure does not run either.
                 self.line = input.line;
                 self.error_about(b"read error", &file_error(error));
@@ -224,6 +230,18 @@ impl Shell {
             self.status = 0;
         }
         Ok(())
+    }
+
+    /// When a terminal goes away, reading fails a moment before SIGHUP comes,
+    /// which ends the shell and its jobs in the way that they expect.
+    fn wait_for_hangup(&mut self) -> Flow {
+        for _ in 0..50 {
+            if self.traps.interrupting().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        self.run_traps()
     }
 
     fn syntax_error(&mut self, error: SyntaxError, label: &str) {

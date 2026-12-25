@@ -371,6 +371,8 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
         let letters: String = letters.map(|(_, letter)| letter).collect();
         [b"declare -f", letters.as_bytes(), b" ", name, b"\n"].concat()
     };
+    let plain =
+        |function: &crate::shell::Function| !function.readonly && !function.trace && !function.export;
     let mut text = Vec::new();
     if names.is_empty() {
         let mut names: Vec<_> = shell.functions.keys().cloned().collect();
@@ -384,17 +386,17 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
             if !chosen {
                 continue;
             }
-            let line = line(&name, function);
             if !only_names {
                 text.extend(shell.function_text(&name));
             }
-            if only_names || changes {
-                text.extend(line);
+            if only_names || !plain(function) {
+                text.extend(line(&name, function));
             }
         }
         return write_out(shell, wanted.command.as_bytes(), &text);
     }
     let mut status = 0;
+    let shows = wanted.has(b'p') && matches!(&wanted.command[..], "declare" | "typeset" | "local");
     for name in names {
         if name.contains(&b'=') && !only_names {
             shell.error_about(
@@ -406,11 +408,17 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
         let Some(function) = shell.functions.get_mut(name) else {
             if changes && !matches!(&wanted.command[..], "declare" | "typeset" | "local") {
                 wanted.says(shell, name, "not a function");
+            } else if shows {
+                wanted.says(shell, name, "not found");
             }
             status = 1;
             continue;
         };
-        if changes {
+        if shows && !only_names {
+            let line = (!plain(function)).then(|| line(name, function));
+            text.extend(shell.function_text(name));
+            text.extend(line.unwrap_or_default());
+        } else if changes && !shows {
             if function.readonly && wanted.drops(b'r') {
                 wanted.says(shell, name, "readonly function");
                 status = 1;

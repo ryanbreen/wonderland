@@ -39,6 +39,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   output of one stay until `wait` or the next coprocess.
 - `trap ... ERR` runs once for the last command of a pipeline. For `true | (exit 3)` the
   reference runs it twice.
+- After `!`, the trap for ERR does not run for what fails inside a function, a group, or
+  `eval`, as in a condition. The reference runs it there unless `set -e` is on.
 - The message for a command that a signal ended names that command's own line.
 - `getopts` gives 1 when its name is read-only, and so does `shopt -so` with a name that is
   not an option.
@@ -102,7 +104,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
-- A command that `hash` remembers and that is gone is looked for again.
+- A command that `hash` remembers and that is gone is looked for again. A file that cannot
+  run is not remembered.
 - `printf` writes the whole date of a `%(...)T` with many parts. The reference writes nothing
   for one of more than about 128 bytes.
 - Without `PATH` in the environment, the path has no `.` at its end, so that a program in

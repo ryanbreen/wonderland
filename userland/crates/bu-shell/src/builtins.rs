@@ -796,7 +796,7 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok(1);
     }
     let mut found = shell.look_up(command);
-    if let Found::Path(path) = &mut found {
+    if let Found::Path(path) | Found::Denied(path) = &mut found {
         // The program sees where it is, whatever the working directory. PWD
         // can be a variable of the script's own, and the path that led here
         // can be that of another directory by now.
@@ -809,8 +809,8 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     let tried = match &found {
-        Found::Path(path) => path.clone(),
-        _ => command.clone(),
+        Found::Path(path) | Found::Denied(path) => path.clone(),
+        Found::Nothing => command.clone(),
     };
     if let Found::Nothing = found {
         shell.error_about(&[b"exec: ", &command[..]].concat(), "not found");
@@ -1219,10 +1219,17 @@ fn describe(
         } else {
             shell.value(b"PATH").unwrap_or_default()
         };
-        match (hashed, shell.search_path(name, &path)) {
+        let mut found = shell.search_path(name, &path);
+        // Here a file that cannot run counts when no other is there.
+        let counts = shell.bash && !shell.option(Opt::Posix);
+        let denied = matches!(found, Found::Denied(_)) && counts;
+        if let (Found::Denied(path), true) = (&found, denied) {
+            found = Found::Path(path.clone());
+        }
+        match (hashed, found) {
             (Some(path), _) if verbose => [name, b" is hashed (", &path[..], b")\n"].concat(),
             (Some(path), _) if shell.bash => [&path[..], b"\n"].concat(),
-            (_, Found::Path(mut path)) if exec::is_executable(&path) => {
+            (_, Found::Path(mut path)) if denied || exec::is_executable(&path) => {
                 // Both reference shells preserve explicit paths for type.
                 // XCU command -v and -V require absolute paths, which bash
                 // gives in POSIX mode only.
