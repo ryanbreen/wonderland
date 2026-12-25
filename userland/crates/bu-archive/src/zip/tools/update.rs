@@ -928,7 +928,8 @@ impl Zip {
             // Standard input has the time of now.
             None => now().map_or(0, |d| d.as_secs() as i64),
         };
-        let length = meta.filter(|m| m.is_file()).map_or(0, fs::Metadata::len);
+        // The data of a link are its target.
+        let length = meta.filter(|m| m.is_file() || m.is_symlink()).map_or(0, fs::Metadata::len);
         let verb = match index {
             Some(i) => {
                 let item = &mut self.archive.items[i];

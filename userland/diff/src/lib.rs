@@ -739,28 +739,25 @@ impl Job<'_> {
             }
             y.clone_from(&x);
         }
-        // Scripts compare complete lines, but report each missing newline.
-        let mut incomplete = false;
+        // Scripts compare complete lines, but report each missing newline behind their commands.
+        let mut incomplete = Vec::new();
         if script {
             for (name, data) in [(a, &mut x), (b, &mut y)] {
                 if !data.is_empty() && !data.ends_with(b"\n") {
-                    out.flush().map_err(err)?;
-                    let mut stderr = io::stderr().lock();
-                    stderr.write_all(b"diff: ").map_err(err)?;
-                    stderr.write_all(name).map_err(err)?;
-                    stderr
-                        .write_all(b": No newline at end of file\n\n")
-                        .map_err(err)?;
                     data.push(b'\n');
-                    incomplete = true;
+                    incomplete.push([name, b": No newline at end of file\n"].concat());
                 }
             }
         }
+        let status = |out: &mut _, status| {
+            incomplete.iter().for_each(|e| report_after(out, e));
+            if incomplete.is_empty() { status } else { 2 }
+        };
         if !common_output && x == y {
-            return if incomplete {
-                Ok(2)
-            } else {
+            return if incomplete.is_empty() {
                 report(out, false)
+            } else {
+                Ok(status(out, 0))
             };
         }
         let ignored = |s: &[u8]| {
@@ -799,8 +796,8 @@ impl Job<'_> {
         );
         let different = d.different();
         if brief {
-            let status = report(out, different)?;
-            return Ok(if incomplete { 2 } else { status });
+            let differs = report(out, different)?;
+            return Ok(status(out, differs));
         }
         {
             let mut bytes = self.render(&d, left, right);
@@ -819,7 +816,7 @@ impl Job<'_> {
         if !different && self.has("report-identical-files") {
             emit(out, &[b"Files ", a, b" and ", b, b" are identical\n"])?
         }
-        Ok(if incomplete { 2 } else { different.into() })
+        Ok(status(out, different.into()))
     }
     /// Compare two directories, one of which may not be there.
     fn tree(
