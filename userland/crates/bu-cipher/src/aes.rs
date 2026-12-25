@@ -431,6 +431,69 @@ impl Aes {
             Self::Plain(planes) => many(decrypt4, planes, blocks),
         }
     }
+
+    /// Counter mode with a counter of 128 bits (SP 800-38A section 6.5), over whole
+    /// blocks. It encrypts and decrypts, and leaves the counter for what follows.
+    pub fn count(&self, counter: &mut u128, data: &mut [u8]) {
+        if let Self::Own(keys) = self {
+            let mut rest = data;
+            while !rest.is_empty() {
+                // The instructions count in the last 32 bits alone.
+                let low = *counter as u32;
+                let most = 16 * ((1 << 32) - u64::from(low));
+                let size = most.min(rest.len() as u64) as usize;
+                let (part, after) = rest.split_at_mut(size);
+                let block = counter.to_be_bytes();
+                keys.counter(&std::array::from_fn(|i| block[i]), low, part);
+                *counter = counter.wrapping_add(size.div_ceil(16) as u128);
+                rest = after;
+            }
+            return;
+        }
+        for chunk in data.chunks_mut(64) {
+            let mut blocks: [_; 4] =
+                std::array::from_fn(|i| counter.wrapping_add(i as u128).to_be_bytes());
+            self.encrypt_blocks(&mut blocks);
+            for (byte, key) in chunk.iter_mut().zip(blocks.as_flattened()) {
+                *byte ^= key;
+            }
+            *counter = counter.wrapping_add(chunk.len().div_ceil(16) as u128);
+        }
+    }
+}
+
+/// SP 800-38A section F.5.1, with and without the processor's instructions, and a
+/// counter whose last 32 bits go round.
+#[test]
+fn counts_blocks() {
+    let bytes = crate::bytes;
+    let key = bytes("2b7e151628aed2a6abf7158809cf4f3c");
+    let plain = bytes(concat!(
+        "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51",
+        "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",
+    ));
+    let want = bytes(concat!(
+        "874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff",
+        "5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee",
+    ));
+    let start = 0xf0f1_f2f3_f4f5_f6f7_f8f9_fafb_fcfd_feff;
+    for aes in [Aes::new(&key), Aes::plain(&key)] {
+        let (mut counter, mut data) = (start, plain.clone());
+        // In two parts, as packets come.
+        let (one, two) = data.split_at_mut(16);
+        aes.count(&mut counter, one);
+        aes.count(&mut counter, two);
+        assert_eq!((data, counter), (want.clone(), start + 4));
+
+        let begin = (7 << 64) - 3;
+        let (mut counter, mut data) = (begin, vec![0; 96]);
+        aes.count(&mut counter, &mut data);
+        for (i, own) in data.chunks(16).enumerate() {
+            let mut block = (begin + i as u128).to_be_bytes();
+            aes.encrypt_block(&mut block);
+            assert_eq!(own, block);
+        }
+    }
 }
 
 /// FIPS 197 appendix C, both ways, with and without the processor's instructions,

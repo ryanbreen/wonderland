@@ -68,6 +68,18 @@ impl Poly1305 {
         }
     }
 
+    /// Add the last part of the message, which can end anywhere.
+    pub fn last(&mut self, part: &[u8]) {
+        let (blocks, rest) = part.as_chunks::<16>();
+        self.blocks(blocks, 1);
+        if !rest.is_empty() {
+            let mut last = [0; 16];
+            last[..rest.len()].copy_from_slice(rest);
+            last[rest.len()] = 1;
+            self.blocks(&[last], 0);
+        }
+    }
+
     pub fn finish(self) -> [u8; 16] {
         let [h0, h1, h2] = self.h;
         let h = u128::from(h0) | u128::from(h1) << 64;
@@ -90,14 +102,7 @@ mod tests {
     /// The tag of a message of any size (RFC 8439 section 2.5.1).
     fn tag(key: &[u8], message: &[u8]) -> [u8; 16] {
         let mut mac = Poly1305::new(key.try_into().unwrap());
-        let (blocks, rest) = message.as_chunks::<16>();
-        mac.blocks(blocks, 1);
-        if !rest.is_empty() {
-            let mut last = [0; 16];
-            last[..rest.len()].copy_from_slice(rest);
-            last[rest.len()] = 1;
-            mac.blocks(&[last], 0);
-        }
+        mac.last(message);
         mac.finish()
     }
 

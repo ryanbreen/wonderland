@@ -257,13 +257,34 @@ impl<const N: usize> Field<N> {
         })
     }
     /// A power whose exponent of these bits, the highest first, is secret.
-    pub fn secret_power(&self, a: Num<N>, exponent: impl Iterator<Item = u64>) -> Num<N> {
-        let mut r = self.one();
-        for bit in exponent {
-            r = self.square(r);
-            r = r.select(self.mul(r, a), bit);
+    pub fn secret_power(&self, a: Num<N>, mut exponent: impl Iterator<Item = u64>) -> Num<N> {
+        let mut powers = [self.one(); 16];
+        for i in 1..16 {
+            powers[i] = self.mul(powers[i - 1], a);
         }
-        r
+        let mut r = self.one();
+        loop {
+            // Four bits at a time, or what is left. How many there are is public.
+            let (mut digit, mut count) = (0, 0);
+            for bit in exponent.by_ref().take(4) {
+                digit = digit << 1 | bit;
+                count += 1;
+            }
+            if count == 0 {
+                return r;
+            }
+            for _ in 0..count {
+                r = self.square(r);
+            }
+            // Every entry is read, so that no address tells which one it is.
+            let mut power = powers[0];
+            for (i, other) in (0..).zip(&powers) {
+                let differs: u64 = digit ^ i;
+                let same = 1 ^ (differs | differs.wrapping_neg()) >> 63;
+                power = power.select(*other, same);
+            }
+            r = self.mul(r, power);
+        }
     }
     /// The inverse, for a prime modulus.
     pub fn inverse(&self, a: Num<N>) -> Num<N> {
