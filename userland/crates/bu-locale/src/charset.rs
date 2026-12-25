@@ -162,9 +162,26 @@ impl Charset {
         }
     }
 
-    /// The most bytes that a character has.
+    /// For a set whose text can begin with a mark of its order: the set in the order of
+    /// this text's mark, and how many bytes the mark takes.
+    pub fn by_mark(self, text: &[u8]) -> Option<(Self, usize)> {
+        let orders = match self {
+            Self::Ucs2(_) => [Self::Ucs2(false), Self::Ucs2(true)],
+            Self::Utf16(_) => [Self::Utf16(false), Self::Utf16(true)],
+            Self::Utf32(_) => [Self::Utf32(false), Self::Utf32(true)],
+            _ => return None,
+        };
+        let width = self.unit_size();
+        let mut orders = orders.into_iter();
+        let order = orders.find(|set| set.decode(text) == Ok(('\u{feff}', width)))?;
+        Some((order, width))
+    }
+
+    /// The most bytes that a character has in the set's published map. That of TCVN has a
+    /// letter and its mark as one character, and those of CP1255 and CP1258 have not.
     pub fn max_bytes(self) -> usize {
         match self {
+            Self::Byte(_) if self.marks() > 0 => 2,
             Self::Ascii | Self::Single(..) | Self::Byte(_) => 1,
             Self::Ucs2(_) | Self::Johab => 2,
             Self::EastAsian(set) => set.max_bytes(),

@@ -114,9 +114,11 @@ other sets.
 .IP \(bu
 In EUC\-JP\-MS, byte 8E before one of E0 to FF is no character. There the two are U+FFFD.
 .IP \(bu
-Half of a character above U+FFFF in UTF\-7 is refused at the byte that shows it, also at the
-end of the input. There the position differs, and the half at the end is dropped with
-status zero.
+Half of a character above U+FFFF in UTF\-7 is refused at the byte that shows it. There the
+position differs.
+.IP \(bu
+Input in UTF\-7 that ends inside a character is reported, and the exit status is 1. There
+the character is dropped with status zero.
 .IP \(bu
 With //TRANSLIT, a question mark in a national variant of ASCII does not change the exit
 status, as in the other encodings. There it is 1.

@@ -33,9 +33,11 @@ fn digit(mailbox: bool, byte: u8) -> Option<u32> {
 }
 
 impl Run {
-    /// Whether the text so far ends with the first half of a character.
+    /// Whether a run could not end here: a character is not complete, or the bits that
+    /// are left are not the padding of the last one.
     pub fn is_cut(&self) -> bool {
-        self.high.is_some()
+        let rest = self.bits & ((1 << self.count) - 1);
+        self.high.is_some() || self.count >= 6 || rest != 0
     }
 
     /// The next character and how many bytes it takes. What is no character ends a run.
@@ -53,9 +55,7 @@ impl Run {
             if let Some(digit) = digit(mailbox, first) {
                 return self.more(digit).map(|c| (c, 1));
             }
-            let is_whole = self.count < 6 && self.bits & ((1 << self.count) - 1) == 0;
-            let ends = first == b'-' || !mailbox;
-            if !is_whole || self.high.is_some() || !ends {
+            if self.is_cut() || first != b'-' && mailbox {
                 return Err(Error::Invalid(1));
             }
             *self = Self::default();

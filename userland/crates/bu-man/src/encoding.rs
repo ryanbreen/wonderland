@@ -1,6 +1,6 @@
 //! The character sets of page sources: a page's own declaration, and
 //! conversion from the first of several sets that fits (manconv(1)).
-use bu_locale::charset::{Charset, Decoder, Encoder, Error};
+use bu_locale::charset::{self, Charset, Decoder, Encoder, Error};
 use std::{ffi::OsStr, fmt, ops::Range, path::Path};
 
 /// What to do with a character the output set lacks.
@@ -111,30 +111,56 @@ fn flag(code: &str, name: &str) -> bool {
         .any(|s| s.eq_ignore_ascii_case(name))
 }
 
-/// Whether the bytes of a backslash and a tilde may be another character in a set
-/// that has no other place for those two. In a page they are what roff(7) reads. In
-/// ISO-2022-JP they are apart: an escape sequence chooses the Roman part.
-fn hides_ascii(set: Charset) -> bool {
-    !matches!(set, Charset::EastAsian(set) if set.is_shifted())
+/// The signs that a set writes with the byte of a backslash or a tilde, such as the yen
+/// sign of Shift_JIS and the won sign of Johab. In a page the byte is what roff(7) reads.
+/// Some of the national variants of ASCII have a letter in place of the tilde, which
+/// roff(7) shows as it is, so that one stays. In ISO-2022-JP the signs are apart: an
+/// escape sequence chooses the Roman part.
+fn disguised(set: Charset) -> Vec<(char, u8)> {
+    let read = |byte| match Decoder::new(set).next(&[byte]) {
+        Ok((Some(c), 1)) => Some(c),
+        _ => None,
+    };
+    if read(b'a') != Some('a') {
+        return Vec::new();
+    }
+    let writes = |sign: char, byte| {
+        let own = charset::encode(set, sign.encode_utf8(&mut [0; 4]));
+        own.is_some_and(|own| own == [byte])
+    };
+    // Some sets, such as EUC-JP, write a sign so and do not read it.
+    let signs = |byte| {
+        read(byte)
+            .into_iter()
+            .chain(['\u{a5}', '\u{20a9}', '\u{203e}'])
+    };
+    let backslash = signs(b'\\').filter(|c| *c != '\\').map(|c| (c, b'\\'));
+    let tilde = signs(b'~').filter(|c| *c == '\u{203e}').map(|c| (c, b'~'));
+    let all = backslash.chain(tilde);
+    all.filter(|&(sign, byte)| writes(sign, byte)).collect()
 }
 
-/// Decode all of `text`, or give the offset of what does not decode. The bytes of
-/// a backslash and a tilde stay that in a set where they are a yen sign and an
-/// overline, such as Shift_JIS.
-fn decode(text: &[u8], from: Charset, skip: bool) -> Result<String, (usize, bool)> {
+/// Decode all of `text` from the set `name`, or give the offset of what does not decode.
+/// The bytes of a backslash and a tilde stay that. A mark of the order is not part of the
+/// text, unless the name says the order.
+fn decode(
+    text: &[u8],
+    (name, mut from): (&str, Charset),
+    skip: bool,
+) -> Result<String, (usize, bool)> {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
+    if charset::has_mark(name) {
+        (from, at) = from.by_mark(text).unwrap_or((from, 0));
+    }
+    let disguised = disguised(from);
     let mut decoder = Decoder::new(from);
     while at < text.len() {
         match decoder.next(&text[at..]) {
             Ok((c, width)) => {
-                let own = match (c, text[at]) {
-                    (Some('\u{a5}' | '\u{203e}'), b @ (b'\\' | b'~')) if hides_ascii(from) => {
-                        Some(char::from(b))
-                    }
-                    _ => c,
-                };
-                out.extend(own);
+                let mut signs = disguised.iter();
+                let sign = signs.find(|&&(sign, byte)| c == Some(sign) && text[at] == byte);
+                out.extend(sign.map(|sign| char::from(sign.1)).or(c));
                 at += width;
             }
             Err(Error::Invalid(width)) if skip => at += width,
@@ -142,28 +168,28 @@ fn decode(text: &[u8], from: Charset, skip: bool) -> Result<String, (usize, bool
             Err(e) => return Err((at, e == Error::Short)),
         }
     }
+    if decoder.is_cut() && !skip {
+        return Err((at, true));
+    }
     Ok(out)
 }
 
-/// Encode `text`, or give the first character that is refused. A yen sign or an
-/// overline with the byte of a backslash or a tilde counts as one that the set lacks,
-/// as roff(7) would read an escape there.
+/// Encode `text`, or give the first character that is refused. A sign that has the byte
+/// of a backslash or a tilde counts as one that the set lacks, as roff(7) would read an
+/// escape there.
 fn encode(text: &str, code: &str, to: Charset, missing: Missing) -> Result<Vec<u8>, char> {
     let mut out = Vec::with_capacity(text.len());
     let mut encoder = Encoder::new(to);
     // iconv(1): the names without a byte order write a mark first.
-    if bu_locale::charset::has_mark(base(code)) {
+    if charset::has_mark(base(code)) {
         encoder.push('\u{feff}', &mut out);
     }
+    let disguised = disguised(to);
     for c in text.chars() {
-        let looks_ascii = matches!(c, '\u{a5}' | '\u{203e}') && hides_ascii(to);
-        let before = looks_ascii.then(|| (encoder.clone(), out.len()));
-        let mut is_there = encoder.push(c, &mut out);
-        if let Some((old, length)) = before.filter(|_| matches!(out.last(), Some(b'\\' | b'~'))) {
-            encoder = old;
-            out.truncate(length);
-            is_there = false;
-        }
+        let own = |&&(_, byte): &&(char, u8)| c == char::from(byte);
+        let is_there = disguised.iter().all(|&(sign, _)| c != sign)
+            && (encoder.push(c, &mut out)
+                || (disguised.iter().find(own)).is_some_and(|own| encoder.push(own.0, &mut out)));
         if !is_there {
             match missing {
                 Missing::Approximate => {
@@ -218,7 +244,7 @@ pub fn convert(
             continue;
         };
         // iconv(3): //IGNORE also passes over what does not decode.
-        match decode(text, source, last && flag(to, "IGNORE")) {
+        match decode(text, (name, source), last && flag(to, "IGNORE")) {
             Ok(decoded) => return write(decoded, to, target, missing),
             Err((offset, truncated)) => failure = Some(Failure::Invalid { offset, truncated }),
         }
@@ -232,7 +258,10 @@ pub fn convert(
 /// A page in the set `to`, whose declaration names that one. A declaration in
 /// UTF-16 shows only in the decoded text.
 fn write(mut page: String, to: &str, set: Charset, missing: Missing) -> Result<Vec<u8>, Failure> {
-    let old = declaration(page.as_bytes())
+    // A mark of the order can be there still, as in UTF-16LE.
+    let start = page.len() - page.trim_start_matches('\u{feff}').len();
+    let old = declaration(&page.as_bytes()[start..])
+        .map(|name| name.start + start..name.end + start)
         .filter(|name| !declared(&page.as_bytes()[name.clone()]).eq_ignore_ascii_case(base(to)));
     if let Some(name) = old {
         page.replace_range(name, base(to));
@@ -262,12 +291,12 @@ pub fn recode(page: &[u8], assumed: &str, to: &str) -> Result<Vec<u8>, Failure> 
             from: from.to_owned(),
         });
     };
-    let text = decode(page, source, true).unwrap_or_default();
+    let text = decode(page, (from, source), true).unwrap_or_default();
     write(text, to, target, Missing::Approximate.or_flag(to))
 }
 
 /// The set that pages in a language were written in before UTF-8, as manconv(1) in
-/// Debian 13 is given it. Those in the languages that are not here had ISO-8859-1.
+/// Debian 13 is given it. Those in the languages that are not here had `LATIN`.
 #[rustfmt::skip]
 const BY_LANGUAGE: &[(&str, &str)] = &[
     ("be", "CP1251"), ("bg", "CP1251"), ("cs", "ISO-8859-2"), ("csb", "ISO-8859-2"),
@@ -278,6 +307,8 @@ const BY_LANGUAGE: &[(&str, &str)] = &[
     ("uk", "KOI8-U"), ("vi", "TCVN5712-1"), ("zh", "GBK"), ("zh_HK", "BIG5-HKSCS"),
     ("zh_TW", "BIG5"),
 ];
+
+const LATIN: &str = "ISO-8859-1";
 
 /// The set of the pages without a declaration in a hierarchy or a locale by its
 /// name, `LANGUAGE[_TERRITORY][.SET][@MODIFIER]`, if the name says one.
@@ -297,16 +328,26 @@ fn by_name(name: &str) -> Option<&str> {
 /// The set assumed for the pages of a hierarchy that are not in UTF-8 and do not say
 /// what they are in: that of the language that its folder is named after.
 pub fn of_folder(hierarchy: &Path) -> &str {
-    of_file(hierarchy, "")
+    let name = hierarchy.file_name().and_then(OsStr::to_str);
+    name.and_then(by_name).unwrap_or(LATIN)
 }
 
-/// `of_folder` for a page that may be outside of any hierarchy. It is then taken to
-/// be in the language of `locale`.
-pub fn of_file<'a>(hierarchy: &'a Path, locale: &'a str) -> &'a str {
-    let name = hierarchy.file_name().and_then(OsStr::to_str);
-    name.and_then(by_name)
-        .or_else(|| by_name(locale))
-        .unwrap_or("ISO-8859-1")
+/// `of_folder` for a page by the name of its file, which may be outside of any hierarchy.
+/// It is then taken to be in the language of `locale`.
+pub fn of_file<'a>(file: &'a Path, locale: &'a str) -> &'a str {
+    let name = |folder: Option<&'a Path>| folder?.file_name()?.to_str();
+    let section = file.parent();
+    let is_section = name(section).is_some_and(|name| name.len() > 3 && name.starts_with("man"));
+    let folder = section.filter(|_| is_section).and_then(Path::parent);
+    let own = name(folder).unwrap_or_default();
+    let is_language = |name: &str| {
+        let language = name.split(['_', '.', '@']).next().unwrap_or_default();
+        language.len() == 2 && language.bytes().all(|b| b.is_ascii_lowercase())
+    };
+    let is_in_hierarchy =
+        own == "man" || is_language(own) || name(folder.and_then(Path::parent)) == Some("man");
+    let theirs = || by_name(locale).filter(|_| !is_in_hierarchy);
+    by_name(own).or_else(theirs).unwrap_or(LATIN)
 }
 
 /// A page's characters: in the set it declares, else UTF-8 when it is valid,
@@ -331,11 +372,11 @@ pub fn detect(page: &[u8], fallback: &str) -> String {
 /// A page in the set named at `own`, else `assumed`, without the bytes that
 /// do not decode.
 fn read(page: &[u8], own: Option<Range<usize>>, assumed: &str) -> String {
-    let set = own
-        .and_then(|range| Charset::parse(&declared(&page[range])))
-        .or_else(|| Charset::parse(assumed))
-        .unwrap_or(Charset::Utf8);
-    decode(page, set, true).unwrap_or_default()
+    let own = own.map(|range| declared(&page[range]));
+    let mut names = own.iter().map(String::as_str).chain([assumed, "UTF-8"]);
+    let set = names.find_map(|name| Some((name, Charset::parse(name)?)));
+    let text = set.map(|set| decode(page, set, true).unwrap_or_default());
+    text.unwrap_or_default()
 }
 
 /// The text of a page for reading its NAME section: its declared set, else
@@ -346,4 +387,59 @@ pub fn text(page: &[u8], assumed: Option<&str>, fallback: &str) -> String {
         Err(_) => fallback,
     };
     read(page, declaration(page), assumed.unwrap_or(guess))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// roff(7) reads a page by its backslashes, whatever the set calls their byte.
+    #[test]
+    fn a_backslash_stays_in_every_set() {
+        let page = "a \\fBb\\fR\n";
+        let into = |text: &[u8], from, to| convert(text, &[from], to, Missing::Refuse, |_| ());
+        let mut count = 0;
+        for name in charset::names().filter(|name| charset::Charset::parse(name).is_some()) {
+            // Some of EBCDIC have none.
+            let Ok(own) = into(page.as_bytes(), "UTF-8", name) else {
+                assert!(
+                    !charset::fits_locale(name) && !name.starts_with("ISO646"),
+                    "{name}"
+                );
+                continue;
+            };
+            if name.starts_with("ISO646") || charset::fits_locale(name) {
+                assert_eq!(own, page.as_bytes(), "{name}");
+            }
+            assert_eq!(
+                into(&own, name, "UTF-8").unwrap(),
+                page.as_bytes(),
+                "{name}"
+            );
+            for &(sign, _) in &disguised(Charset::parse(name).unwrap()) {
+                let text = String::from(sign);
+                assert!(
+                    into(text.as_bytes(), "UTF-8", name).is_err(),
+                    "{name}: {sign}"
+                );
+                count += 1;
+            }
+        }
+        assert!(count > 2);
+    }
+
+    #[test]
+    fn a_page_is_in_the_set_of_its_folder() {
+        for (file, wanted) in [
+            ("/usr/share/man/de/man1/x.1", LATIN),
+            ("/usr/share/man/man1/x.1", LATIN),
+            ("/usr/share/man/tlh/man1/x.1", LATIN),
+            ("/src/de_AT/man1/x.1", LATIN),
+            ("/src/ja/man1/x.1", "EUC-JP"),
+            ("/src/doc/man1/x.1", "KOI8-R"),
+            ("/home/al/x.1", "KOI8-R"),
+        ] {
+            assert_eq!(of_file(Path::new(file), "ru_RU.UTF-8"), wanted, "{file}");
+        }
+    }
 }

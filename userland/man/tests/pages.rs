@@ -139,6 +139,10 @@ fn an_old_page_is_in_the_set_of_its_language() {
             "{folder}: {shown}"
         );
     }
+    // The language of the folder counts, and not that of the reader.
+    let german = tree.0.join("de/man1/x.1");
+    let source = tree.man(&["-L", "ru", "-R", "UTF-8", german.to_str().unwrap()]);
+    assert!(String::from_utf8(source.stdout).unwrap().contains("Größe"));
 }
 
 #[test]

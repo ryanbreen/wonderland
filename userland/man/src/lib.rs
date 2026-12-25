@@ -18,7 +18,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
+    path::{self, Path, PathBuf},
     process::ExitCode,
 };
 use view::{Encoding, Format, Trouble};
@@ -262,8 +262,9 @@ impl Session {
 
     fn display(&mut self, page: &Page, source: &[u8]) -> io::Result<()> {
         let (name, title) = (page.file.as_os_str(), &page.title());
+        let file = path::absolute(&page.file).unwrap_or_default();
         let assumed = match page.extension.is_empty() {
-            true => encoding::of_file(&page.root, &self.locale),
+            true => encoding::of_file(&file, &self.locale),
             false => encoding::of_folder(&page.root),
         };
         let text = match &self.recode {

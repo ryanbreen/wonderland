@@ -112,15 +112,8 @@ impl Converter {
             let end = left + count;
             let mut bytes = &buf[..end];
             if pos == 0 && self.detect && bytes.len() >= self.from.charset.unit_size() {
-                let width = self.from.charset.unit_size();
-                let starts = |set| Decoder::new(set).next(bytes) == Ok((Some('\u{feff}'), width));
                 // A file without a mark has the order of the one before it.
-                let orders = match self.from.charset {
-                    Charset::Ucs2(_) => [Charset::Ucs2(false), Charset::Ucs2(true)],
-                    Charset::Utf16(_) => [Charset::Utf16(false), Charset::Utf16(true)],
-                    _ => [Charset::Utf32(false), Charset::Utf32(true)],
-                };
-                if let Some(order) = orders.into_iter().find(|&set| starts(set)) {
+                if let Some((order, width)) = self.from.charset.by_mark(bytes) {
                     self.from.charset = order;
                     bytes = &bytes[width..];
                     pos += width as u64;
@@ -195,9 +188,6 @@ impl Converter {
             out.write_all(text)?;
             text.clear();
             if count == 0 {
-                if self.from.is_cut() {
-                    return Ok(End::Short);
-                }
                 // The reference does not say where it passed over something if
                 // it replaced something too.
                 self.discarded |= skipped;
@@ -365,14 +355,18 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 End::Whole => (),
                 End::Short => {
                     failed = true;
-                    let text = "incomplete character or shift sequence at end of buffer";
-                    diag.error(text, 1);
+                    diag.error(CUT, 1);
                 }
                 End::Skipped(pos) => {
                     finish(&mut cv.to, out)?;
                     return Err(illegal(pos));
                 }
             }
+        }
+        // The next file could have gone on with a character of UTF-7.
+        if cv.from.is_cut() {
+            failed = true;
+            diag.error(CUT, 1);
         }
         finish(&mut cv.to, out)
     };
@@ -392,3 +386,4 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 const WRITING: &str = "conversion stopped due to problem in writing the output";
+const CUT: &str = "incomplete character or shift sequence at end of buffer";

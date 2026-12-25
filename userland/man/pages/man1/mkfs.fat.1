@@ -131,6 +131,10 @@ makes room for an offset in the sectors that \-A chooses.
 .IP \(bu 2
 \-r is at most 32768.
 .PP
+In the code pages of East Asia, the second byte of a character can be that of one of the
+signs that no label may have, such as U+C55E in page 1361 and U+8868 in page 932. Such a
+label is refused, as in the reference.
+.PP
 The label on the command line is UTF\-8 in every locale.
 .PP
 A volume that is mounted, or whose image file is behind a loop device in use, is

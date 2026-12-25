@@ -74,3 +74,30 @@ fn a_declaration_in_utf_16() {
     let wanted = "'\\\" -*- coding: UTF-8 -*-\nx\n";
     assert_eq!((status, out.as_str()), (0, wanted));
 }
+
+/// The mark says the order, and is no part of the page.
+#[test]
+fn a_page_in_utf_16_and_back() {
+    let host = Host::new("manconv-mark");
+    let page = "'\\\" -*- coding: UTF-8 -*-\nx \\- caf\u{e9}\n";
+    let wide: Vec<u16> = page.replace("UTF-8", "UTF-16").encode_utf16().collect();
+    let marked = || [0xfeff].into_iter().chain(wide.iter().copied());
+    let little: Vec<u8> = marked().flat_map(u16::to_le_bytes).collect();
+    let big: Vec<u8> = marked().flat_map(u16::to_be_bytes).collect();
+    for text in [little, big] {
+        let (status, out, _) = host.with(BIN, &["-f", "UTF-16", "-t", "UTF-8"], &[], &text);
+        assert_eq!((status, out.as_str()), (0, page));
+    }
+}
+
+/// A set does not fit a page that ends inside one of its characters.
+#[test]
+fn a_page_that_is_not_utf_7() {
+    let host = Host::new("manconv-cut");
+    let args = ["-f", "UTF-7:UTF-8", "-t", "UTF-8"];
+    let (status, out, _) = host.with(BIN, &args, &[], b"abc+2D0");
+    assert_eq!((status, out.as_str()), (0, "abc+2D0"));
+    let (status, _, err) = host.with(BIN, &["-f", "UTF-7", "-t", "UTF-8"], &[], b"abc+AK");
+    assert_ne!(status, 0);
+    assert!(err.contains("incomplete character"), "{err}");
+}

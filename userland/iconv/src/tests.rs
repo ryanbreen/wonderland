@@ -75,9 +75,23 @@ fn a_mark_in_the_next_read_joins_its_letter() {
     assert_eq!(result, "\u{e1}ba".as_bytes());
 }
 
+/// A character of UTF-7 can go on in the next file, and what is not whole at the end of
+/// the last one is lost.
 #[test]
-fn half_a_character_of_utf_7_is_not_lost_in_silence() {
-    let mut cv = Converter::new("UTF-7", "UTF-8").unwrap();
-    let end = cv.convert(&b"+2D0"[..], &mut Vec::new()).unwrap();
-    assert!(matches!(end, End::Short));
+fn a_cut_character_of_utf_7() {
+    for (parts, text, is_cut) in [
+        (&["a+AK"][..], "a", true),
+        (&["a+AKMA"], "a\u{a3}", true),
+        (&["a+2D0"], "a", true),
+        (&["a+AKM"], "a\u{a3}", false),
+        (&["a+AK", "M-b"], "a\u{a3}b", false),
+    ] {
+        let mut cv = Converter::new("UTF-7", "UTF-8").unwrap();
+        let mut result = Vec::new();
+        for part in parts {
+            cv.convert(part.as_bytes(), &mut result).unwrap();
+        }
+        assert_eq!(String::from_utf8(result).unwrap(), text);
+        assert_eq!(cv.from.is_cut(), is_cut, "{parts:?}");
+    }
 }

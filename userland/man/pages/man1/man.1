@@ -194,8 +194,9 @@ be bg    CP1251          uk                         KOI8-U
 .EE
 .PP
 Every other one has ISO-8859-1. A folder's name may have a country and a set as well,
-as in zh_CN and ja_JP.SJIS, and a set there is the one that counts. For a file
-outside of such a folder, the language of \-L or of the environment is used. The
+as in zh_CN and ja_JP.SJIS, and a set there is the one that counts. A FILE whose
+folders do not end in man/man1, man/LANGUAGE/man1, or LANGUAGE/man1, for any section,
+is taken to be in the language of \-L or of the environment. The
 original does all of this only in a locale with an old set, and in one with UTF-8 it
 takes every page to be in UTF-8.
 .SH EXAMPLES

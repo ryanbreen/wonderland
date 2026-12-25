@@ -177,10 +177,7 @@ pub fn format(source: &[u8], assumed: &str, how: &Format) -> Result<Vec<u8>, Tro
         settings.strings.push(("AD".into(), "l".into()));
     }
     // The formatter has the page from man, and its messages say so.
-    let document = (
-        "<standard input>".into(),
-        encoding::detect(source, assumed),
-    );
+    let document = ("<standard input>".into(), encoding::detect(source, assumed));
     let mut problems: Box<dyn Write> = if how.warnings {
         Box::new(bu_sys::messages().lock())
     } else {
