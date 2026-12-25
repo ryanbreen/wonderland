@@ -18,7 +18,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
+    path::{self, Path, PathBuf},
     process::ExitCode,
 };
 use view::{Encoding, Format, Trouble};
@@ -175,6 +175,8 @@ struct Session {
     path_only: bool,
     /// The hierarchies in which pages include others.
     roots: Vec<PathBuf>,
+    /// What pages outside of any hierarchy are taken to be written for.
+    locale: String,
     shown: bool,
     status: u8,
 }
@@ -250,7 +252,7 @@ impl Session {
             return bu_sys::stdout().write_all(&line);
         }
         match view::source(found, text, &self.roots) {
-            Ok(source) => self.display(found.file.as_os_str(), &found.title(), &source),
+            Ok(source) => self.display(found, &source),
             Err(e) => {
                 self.trouble(found.file.as_os_str(), &e);
                 Ok(())
@@ -258,21 +260,23 @@ impl Session {
         }
     }
 
-    fn display(&mut self, name: &OsStr, title: &OsStr, source: &[u8]) -> io::Result<()> {
+    fn display(&mut self, page: &Page, source: &[u8]) -> io::Result<()> {
+        let (name, title) = (page.file.as_os_str(), &page.title());
+        let file = path::absolute(&page.file).unwrap_or_default();
+        let assumed = match page.extension.is_empty() {
+            true => encoding::of_file(&file, &self.locale),
+            false => encoding::of_folder(&page.root),
+        };
         let text = match &self.recode {
-            Some(set) => {
-                let from = ["UTF-8", "ISO-8859-1"];
-                let missing = encoding::Missing::Approximate;
-                match encoding::convert(source, &from, set, missing, |_| ()) {
-                    Ok(text) => return bu_sys::stdout().write_all(&text),
-                    Err(e) => {
-                        command::report(NAME, e.to_string().as_bytes());
-                        self.fail(TROUBLE);
-                        return Ok(());
-                    }
+            Some(set) => match encoding::recode(source, assumed, set) {
+                Ok(text) => return bu_sys::stdout().write_all(&text),
+                Err(e) => {
+                    command::report(NAME, e.to_string().as_bytes());
+                    self.fail(TROUBLE);
+                    return Ok(());
                 }
-            }
-            None => match view::format(source, &self.format) {
+            },
+            None => match view::format(source, assumed, &self.format) {
                 Ok(text) => {
                     if let Some(program) = view::preprocessor(source) {
                         complain(
@@ -676,6 +680,9 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
         recode: text(parsed, "recode"),
         path_only,
         roots: roots.to_owned(),
+        locale: text(parsed, "locale")
+            .or_else(|| config::locales().pop())
+            .unwrap_or_default(),
         shown: false,
         status: 0,
     })

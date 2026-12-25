@@ -77,7 +77,10 @@ fn read(file: &OsStr, formatted: bool, encoding: Option<&str>) -> Page {
         }
     };
     let text = match text {
-        Ok(text) => encoding::text(&text, encoding),
+        Ok(text) => {
+            let folder = page::hierarchy(Path::new(file));
+            encoding::text(&text, encoding, encoding::of_folder(&folder))
+        }
         Err(e) => {
             cannot_open(file, &e);
             return Page::default();

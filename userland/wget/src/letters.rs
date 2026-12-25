@@ -9,8 +9,8 @@ use std::borrow::Cow;
 pub(super) fn named(name: &[u8]) -> Option<Charset> {
     let charset = Charset::parse(std::str::from_utf8(name).ok()?)?;
     match charset {
-        Charset::Utf16(_) | Charset::Utf32(_) => None,
-        _ => Some(charset),
+        Charset::EastAsian(_) => Some(charset),
+        _ => charset::fits_locale(charset.name()).then_some(charset),
     }
 }
 
@@ -148,8 +148,11 @@ impl Shift {
 /// The encoding, if this text may be another one in UTF-8.
 fn other(charset: Option<Charset>, text: &[u8]) -> Option<Charset> {
     match charset? {
-        Charset::Single(..) if text.is_ascii() => None,
-        charset @ (Charset::Single(..) | Charset::EastAsian(_)) => Some(charset),
+        Charset::Single(..) | Charset::Byte(_) if text.is_ascii() => None,
+        charset @ (Charset::Single(..)
+        | Charset::Byte(_)
+        | Charset::Johab
+        | Charset::EastAsian(_)) => Some(charset),
         _ => None,
     }
 }

@@ -217,7 +217,8 @@ Some of these names are large programs in their own right:
   commands follow an installed locale, too: `date` and `ls` write its dates, `printf` writes
   its decimal mark, and `sort`, `ls`, and the shells use its order of text. On macOS and
   FreeBSD, that takes [one more file](#build). **`iconv`** converts Japanese, Chinese, and
-  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR.
+  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR, and the sets of older
+  systems, such as EBCDIC, the code pages of DOS, and those of the Macintosh.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 595 manual pages come with the

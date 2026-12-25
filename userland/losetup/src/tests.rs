@@ -193,7 +193,7 @@ losetup: /dev/nope: detach failed: No such file or directory\n"
     );
     assert!(fake.attached.is_empty());
     assert_eq!(fake.message("/dev/loop0"), "losetup: /dev/loop0: No such file or directory\n");
-    assert_eq!(fake.output("-n -l /dev/loop0"), "/dev/loop0             0 0  0  512\n");
+    assert_eq!(fake.output("-n -l /dev/loop0"), "/dev/loop0   0 0  0  512\n");
 }
 
 #[test]

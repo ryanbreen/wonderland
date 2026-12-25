@@ -559,14 +559,13 @@ fn help_and_info() {
     assert!(info.ends_with(&format!(
         "\nscreen_cols=80 screen_rows=24\nEUID=2 TTY=136,65 page_size={page}\n"
     )));
-    assert!(run(&["--info", "-e"], None).is_err());
-    for (args, rows) in [(&["--info"][..], 50), (&["--info", "--rows=9"], 9)] {
-        let mut out = Vec::new();
-        let args = args.iter().map(|a| a.as_bytes()).collect();
-        execute(&proc, 5, args, (None, Some(50)), &mut out).unwrap();
-        let out = String::from_utf8(out).unwrap();
-        assert!(out.contains(&format!("screen_rows={rows}\n")), "{out}");
+    for other in ["-e", "--rows=9"] {
+        assert!(run(&["--info", other], None).is_err());
     }
+    let mut out = Vec::new();
+    execute(&proc, 5, vec![b"--info"], (None, Some(50)), &mut out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("screen_rows=50\n"), "{out}");
     let part = |name: &str| run(&["--help", name], None).unwrap();
     for (name, own) in [
         ("simple", "--deselect"),
