@@ -261,6 +261,21 @@ fn one_kind_of_address_and_the_names_on_the_way() {
     super::find(b"four.test", &rules, Family::V6).unwrap_err();
     assert_eq!(peer.asked(), ["four.test 28", "four.test 28"]);
 }
+/// The first server answers for the kind that is not wanted, and loses the other question, which
+/// the second one answers. Nothing about the first kind may end the lookup.
+#[test]
+fn a_lost_question_is_the_next_servers() {
+    for (says, family, kind) in [("ok-- okok", Family::V6, 28), ("--ok okok", Family::V4, 1)] {
+        let peers = servers(says);
+        let both = [peers[0].address, peers[1].address];
+        let rules = rules(&both, "options timeout:1\n");
+        let host = super::find(b"n.test", &rules, family).unwrap();
+        assert_eq!(host.addresses.len(), 1);
+        assert_eq!(host.addresses[0].is_ipv6(), kind == 28);
+        let asked = format!("n.test {kind}");
+        assert!(peers.iter().all(|peer| peer.asked() == [&*asked]));
+    }
+}
 /// What two servers say about a name, the questions they get, what comes of it, and
 /// what Debian 13's getaddrinfo(3) makes of the same where that differs. For the
 /// first server, the second, and each turn there are two words, for A and AAAA:
@@ -482,7 +497,7 @@ fn the_search_list_ends_where_no_server_answers() {
     );
     assert_eq!(
         asked("n", "x bare broken"),
-        says("n.x,n.bare,n.broken,n", BARE)
+        says("n.x,n.bare,n.broken,n", NO_ADDRESS)
     );
 }
 /// A reply over TCP, for the one that is cut short, comes in the time of the other one.

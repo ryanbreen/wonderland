@@ -676,10 +676,12 @@ enum Host {
 }
 /// Look a host up, once when it is not there.
 fn find(host: &OsStr) -> Option<Host> {
-    let found = bu_inet::endpoints(host.as_encoded_bytes(), 0).ok()?;
-    let four = found.iter().find_map(|address| match address {
-        SocketAddr::V4(address) => Some(Host::Four(*address.ip())),
-        SocketAddr::V6(_) => None,
+    let found = bu_inet::endpoints_of(host.as_encoded_bytes(), 0, bu_inet::Family::V4);
+    let four = found.ok().and_then(|found| {
+        found.iter().find_map(|address| match address {
+            SocketAddr::V4(address) => Some(Host::Four(*address.ip())),
+            SocketAddr::V6(_) => None,
+        })
     });
     four.or_else(|| six::has_address(host).then_some(Host::Six))
 }

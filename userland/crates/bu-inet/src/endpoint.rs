@@ -1,3 +1,4 @@
+use crate::Family;
 use std::{
     fs::File,
     io::{self, Read},
@@ -72,9 +73,18 @@ pub fn numeric(text: &[u8], port: u16) -> Option<SocketAddr> {
         }
     }
 }
+/// The addresses of a host, of both kinds.
 pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
+    endpoints_of(host, port, Family::Any)
+}
+/// The addresses of a host. For `V4` and `V6`, name servers are asked only for that kind, so
+/// that nothing about the other one, said or lost, can end the lookup.
+pub fn endpoints_of(host: &[u8], port: u16, family: Family) -> io::Result<Vec<SocketAddr>> {
     if let Some(address) = numeric(host, port) {
-        return Ok(vec![address]);
+        return match family.has(&address) {
+            true => Ok(vec![address]),
+            false => Err(io::Error::other(OTHER_FAMILY)),
+        };
     }
     let text = std::str::from_utf8(host);
     let mut addresses = Vec::new();
@@ -82,8 +92,9 @@ pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
         for line in data.split(|b| *b == 10) {
             let mut f = fields(line);
             if let Some(ip) = f.next().and_then(crate::parse_ip) {
-                if f.any(|n| n.eq_ignore_ascii_case(host)) {
-                    addresses.push(SocketAddr::new(ip, port));
+                let address = SocketAddr::new(ip, port);
+                if family.has(&address) && f.any(|n| n.eq_ignore_ascii_case(host)) {
+                    addresses.push(address);
                 }
             }
         }
@@ -96,25 +107,24 @@ pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
     {
         let answer =
             libbreenix::dns::resolve_auto(name).map_err(|_| io::Error::other("no address"))?;
-        Ok(vec![SocketAddr::new(IpAddr::from(answer.addr), port)])
+        addresses.push(SocketAddr::new(IpAddr::from(answer.addr), port));
     }
     #[cfg(not(target_os = "breenix"))]
-    {
-        addresses.extend(system(name, port)?);
-        if addresses.is_empty() {
-            return Err(io::Error::other("no address"));
-        }
-        Ok(addresses)
+    addresses.extend(system(name, port, family)?);
+    addresses.retain(|address| family.has(address));
+    match addresses.is_empty() {
+        true => Err(io::Error::other(NO_ADDRESS)),
+        false => Ok(addresses),
     }
 }
 /// What the system says about a name that the hosts file does not list.
 #[cfg(all(target_os = "linux", target_env = "musl"))]
-fn system(name: &str, port: u16) -> io::Result<impl Iterator<Item = SocketAddr>> {
-    let (_, found) = crate::stub::lookup(name.as_bytes())?;
+fn system(name: &str, port: u16, family: Family) -> io::Result<impl Iterator<Item = SocketAddr>> {
+    let (_, found) = crate::stub::lookup(name.as_bytes(), family)?;
     Ok(found.into_iter().map(move |ip| SocketAddr::new(ip, port)))
 }
 #[cfg(not(any(target_os = "breenix", all(target_os = "linux", target_env = "musl"))))]
-fn system(name: &str, port: u16) -> io::Result<impl Iterator<Item = SocketAddr>> {
+fn system(name: &str, port: u16, _: Family) -> io::Result<impl Iterator<Item = SocketAddr>> {
     std::net::ToSocketAddrs::to_socket_addrs(&(name, port))
 }
 /// The canonical name of a host and its addresses, with the one first that a
@@ -133,12 +143,19 @@ pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
 }
 /// glibc's words for a lookup that failed. Each C library has its own.
 pub fn lookup_reason(error: &io::Error) -> &'static str {
+    const UNKNOWN: &str = "Name or service not known";
     let text = error.to_string();
-    match text.contains("Try again") || text.contains("Temporary failure") {
-        true => "Temporary failure in name resolution",
-        false => "Name or service not known",
-    }
+    let words = [
+        ("Try again", "Temporary failure in name resolution"),
+        ("Temporary failure", "Temporary failure in name resolution"),
+        (NO_ADDRESS, NO_ADDRESS),
+        (OTHER_FAMILY, OTHER_FAMILY),
+    ];
+    let known = words.iter().find(|(own, _)| text.contains(own));
+    known.map_or(UNKNOWN, |(_, reason)| *reason)
 }
+pub(crate) const NO_ADDRESS: &str = "No address associated with hostname";
+pub(crate) const OTHER_FAMILY: &str = "Address family for hostname not supported";
 pub use bu_sys::errno::reason;
 
 pub fn try_addresses<T>(

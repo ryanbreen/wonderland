@@ -2,6 +2,7 @@
 //! datagrams and without privileges.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
+use bu_inet::Family;
 use bu_opt::Spec;
 use std::{
     ffi::{OsStr, OsString},
@@ -126,21 +127,15 @@ fn resolve(host: &OsStr, six: Option<bool>) -> Result<SocketAddr, Stop> {
         None if host.is_empty() || host.as_bytes().iter().any(|b| b"'\"/ ".contains(b)) => {
             return Err(Stop::of(host, "Name or service not known"))
         }
-        None => bu_inet::endpoints(host.as_bytes(), 0).map_err(|error| {
-            let text = bu_diag::file_error(&error);
-            // glibc's words for EAI_AGAIN, and then musl's.
-            let later = ["Temporary failure", "Try again"]
-                .iter()
-                .any(|words| text.contains(words));
-            Stop::of(
-                host,
-                if later {
-                    "Temporary failure in name resolution"
-                } else {
-                    "Name or service not known"
-                },
-            )
-        })?,
+        None => {
+            let family = match six {
+                Some(true) => Family::V6,
+                Some(false) => Family::V4,
+                None => Family::Any,
+            };
+            let found = bu_inet::endpoints_of(host.as_bytes(), 0, family);
+            found.map_err(|error| Stop::of(host, bu_inet::lookup_reason(&error)))?
+        }
     };
     let mut wanted: Vec<_> = addresses
         .into_iter()

@@ -3,7 +3,10 @@
 mod options;
 mod relay;
 
-use bu_inet::socks::{self, Place, Refusal};
+use bu_inet::{
+    socks::{self, Place, Refusal},
+    Family,
+};
 use bu_sys::socket::{self, Kind, Setting};
 use options::{limited, usage, Options, Proxy, Request};
 use relay::Packets;
@@ -173,19 +176,13 @@ fn resolve(
     if o.numeric && bu_inet::parse_ip(host).is_none() && !host.contains(&b':') {
         return Err(UNKNOWN);
     }
-    let mut list = bu_inet::endpoints(host, port).map_err(|e| {
-        // No name server answered. Each C library has its own words for that.
-        let text = bu_diag::file_error(&e);
-        if text.contains("Try again") || text.contains("Temporary failure") {
-            "Temporary failure in name resolution"
-        } else {
-            UNKNOWN
-        }
-    })?;
-    list.retain(|a| !(o.four && a.is_ipv6() || o.six && a.is_ipv4()));
-    if list.is_empty() {
-        return Err("Address family for hostname not supported");
-    }
+    let family = match (o.four, o.six) {
+        (true, _) => Family::V4,
+        (_, true) => Family::V6,
+        _ => Family::Any,
+    };
+    let found = bu_inet::endpoints_of(host, port, family);
+    let mut list = found.map_err(|e| bu_inet::lookup_reason(&e))?;
     // The hosts file has no order of preference, and IPv6 comes first in it.
     if list.iter().all(|a| a.ip().is_loopback()) {
         list.sort_by_key(SocketAddr::is_ipv4);
