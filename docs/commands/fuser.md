@@ -8,9 +8,21 @@ Compared with **psmisc 23.7**, the version in Debian 13, in all of its [9 test c
 
 ## Examples
 
+Show who has a file open.
+
 ```sh
 fuser -v report
+```
+
+End all that use a mounted file system, and do nothing if it is not mounted.
+
+```sh
 fuser -Mkm -TERM /mnt/backup
+```
+
+Show who uses a TCP port.
+
+```sh
 fuser 8080/tcp
 ```
 

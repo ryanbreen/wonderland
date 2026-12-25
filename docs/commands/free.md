@@ -10,6 +10,8 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [9 test 
 
 ## Examples
 
+Show the memory in readable units, with buffers and cache apart.
+
 ```sh
 free -hw
 ```

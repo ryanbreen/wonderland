@@ -8,9 +8,21 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 72 of its [73 
 
 ## Examples
 
+Print the lines and columns of the terminal.
+
 ```sh
 stty size
+```
+
+Set them.
+
+```sh
 stty rows 30 cols 100
+```
+
+Repair a terminal that behaves strangely.
+
+```sh
 stty sane
 ```
 

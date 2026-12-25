@@ -8,8 +8,15 @@ Compared with **acl 2.3.2**, the version in Debian 13, in all of its [28 test ca
 
 ## Examples
 
+Show who may do what with a file.
+
 ```sh
 getfacl file
+```
+
+Do the same for a tree, without the comments.
+
+```sh
 getfacl -R -c dir
 ```
 

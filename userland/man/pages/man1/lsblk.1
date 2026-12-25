@@ -420,5 +420,10 @@ the columns that come from sysfs are empty.
 .PP
 lsblk reads proc(5) and sysfs(5), which macOS does not have. It is not supported
 there, except with \-\-sysroot: it says so and exits with status 1.
+.SH EXAMPLE
+List the disks and their partitions, with file systems and labels.
+.EX
+lsblk \-f
+.EE
 .SH SEE ALSO
 blkid(1), findmnt(1)

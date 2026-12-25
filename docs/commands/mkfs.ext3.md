@@ -13,8 +13,15 @@ Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [8 t
 
 ## Examples
 
+Make a file system in a file of 2 GiB, with a label and 1% kept for root.
+
 ```sh
 mkfs.ext3 -L data -m 1 backup.img 2g
+```
+
+Show what would be made, and write nothing.
+
+```sh
 mkfs.ext3 -n backup.img
 ```
 

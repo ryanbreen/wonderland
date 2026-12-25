@@ -6,6 +6,14 @@ Reserve file space or discard data in a range.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 10 of its [12 test cases](../../userland/fallocate/suite).
 
+## Examples
+
+Reserve 1 GiB for a file at once.
+
+```sh
+fallocate -l 1GiB disk.img
+```
+
 ## Usage
 
 ```

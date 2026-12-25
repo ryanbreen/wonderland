@@ -10,6 +10,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 21 of its [23 
 
 ## Examples
 
+Run a program with another directory as the root. Here it is the same one.
+
 ```sh
 chroot / pwd
 ```

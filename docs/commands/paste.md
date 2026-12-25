@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 
 
 ## Examples
 
+Put two files side by side, with a comma between them.
+
 ```sh
 paste -d, names scores
 ```

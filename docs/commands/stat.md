@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 19 of its [20 
 
 ## Examples
 
+Print the name, the size, and the time of the last change.
+
 ```sh
 stat -c '%n %s %y' report
 ```

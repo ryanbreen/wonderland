@@ -129,7 +129,7 @@ Changing metadata: freei, seti, freeb, setb, `zap_block`, `set_block_group`, fea
 
 Showing: `dump_extents`, filefrag, freefrag, `find_free_block`, `find_free_inode`, dirsearch, `dx_hash`, `inode_dump`, `block_dump`, `dump_unused`, `dump_mmp`, `list_quota`, `get_quota`, `orphan_inodes`, `supported_features`, and `show_debugfs_params`.
 
-Extended attributes `(ea_list`, `ea_get`, `ea_set`, and `ea_rm`), journals `(journal_open`, `journal_write`, `journal_run`, and `journal_close`), extents `(extent_open)`, and the session itself: open, close, chroot, and lcd.
+Extended attributes (`ea_list`, `ea_get`, `ea_set`, and `ea_rm`), journals (`journal_open`, `journal_write`, `journal_run`, and `journal_close`), extents (`extent_open`), and the session itself: open, close, chroot, and lcd.
 
 dump reads the whole file before it writes, and leaves an older DEST as it was when the map of the blocks of FILE is damaged. The original empties DEST, and writes what it can.
 

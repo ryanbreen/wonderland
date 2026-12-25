@@ -10,8 +10,16 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [4 
 
 ## Examples
 
+Show the options.
+
 ```sh
 ipcrm --help
+```
+
+Remove the shared memory with this number, as ipcs lists it.
+
+```sh
+ipcrm -m 3
 ```
 
 ## Usage

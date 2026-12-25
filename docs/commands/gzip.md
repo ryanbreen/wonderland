@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in 60 of its [70 test
 
 ## Examples
 
+Compress a file and keep the original, without its name and time in the result.
+
 ```sh
 gzip -kn report
 ```

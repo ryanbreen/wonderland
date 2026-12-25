@@ -8,6 +8,8 @@ Compared with **sysvinit 3.14**, the version in Debian 13, in 10 of its [11 test
 
 ## Examples
 
+Print the number of one process with this name.
+
 ```sh
 pidof -s screen
 ```

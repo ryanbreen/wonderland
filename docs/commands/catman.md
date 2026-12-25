@@ -11,6 +11,8 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [8 test
 
 ## Examples
 
+Make the index of your own pages, and then format those of two sections.
+
 ```sh
 mandb ~/man
 catman -M ~/man 1 8

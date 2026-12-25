@@ -89,10 +89,23 @@ perhaps on another machine.
 .SH EXIT STATUS
 0, or 1 when an option, a file, or the PCI list of the kernel is bad.
 .SH EXAMPLES
+List the devices with their codes and drivers.
 .EX
 lspci \-nnk
+.EE
+.PP
+List only the graphics cards.
+.EX
 lspci \-d ::0300
+.EE
+.PP
+Draw how they are connected.
+.EX
 lspci \-tv
+.EE
+.PP
+Save all that a machine says, and read it later, also somewhere else.
+.EX
 lspci \-xxxx > machine.txt; lspci \-F machine.txt \-v
 .EE
 .SH LIMITS

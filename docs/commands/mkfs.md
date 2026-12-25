@@ -11,8 +11,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [8 
 
 ## Examples
 
+Make an ext4 file system with a label.
+
 ```sh
 mkfs -t ext4 -L data /dev/sdb1
+```
+
+Show which command would make a FAT file system, and run nothing.
+
+```sh
 mkfs -VV -t vfat stick.img
 ```
 

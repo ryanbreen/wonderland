@@ -157,11 +157,24 @@ Set-user-ID and set-group-ID bits are never restored.
 If one member of a compressed file is damaged, or cannot have its name, no
 member is restored and existing files stay as they were. Use \-c to see the
 members before the damage.
-.SH EXAMPLE
+.SH EXAMPLES
+Compress a file as well as possible.
 .EX
 lzop -9 notes
+.EE
+.PP
+Check it, and list what is in it.
+.EX
 lzop -tv notes.lzo
+.EE
+.PP
+Compress an archive while tar writes it.
+.EX
 tar -cf - project | lzop > project.tzo
+.EE
+.PP
+Unpack that archive.
+.EX
 lzop -dc project.tzo | tar -xf -
 .EE
 .SH SEE ALSO

@@ -10,6 +10,8 @@ Compared with **net-tools 2.10**, the version in Debian 13, in all of its [15 te
 
 ## Examples
 
+Show the multicast addresses of one interface.
+
 ```sh
 ipmaddr show dev lo
 ```

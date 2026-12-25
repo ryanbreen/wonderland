@@ -11,8 +11,22 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 85 of its [86 
 
 ## Examples
 
+Copy a directory with all of its attributes, and keep its path: this makes backup/src/data.
+
 ```sh
 cp -a --parents src/data backup/
+```
+
+Ask before replacing a file.
+
+```sh
+cp -i report.txt ~/Documents/
+```
+
+Copy only the files that are newer than their copies.
+
+```sh
+cp -ruv photos/ /mnt/backup/
 ```
 
 ## Usage
@@ -72,7 +86,27 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
 
 ## Limits
 
-A directory cannot be copied into itself: everything but the new copy is copied, and then cp reports the problem and ends with status 1. If the destination was there before, it is part of the source, so its earlier contents are copied into it too. Two sources that are the same directory are copied once, unless `-L` or `-H` is given. Bare `--reflink` and `--reflink=always` fail and change nothing. `--preserve=context` is an error, as it is for the original without SELinux. The attributes that xattr.conf(5) leaves out by default are not copied, but cp does not read `/etc/xattr.conf`. On FreeBSD, access control lists are not copied, and only the extended attributes of the user namespace are. File flags, chflags(1), are not copied on any system. Where a file system cannot keep an access control list, cp gives the file's group only what the list allowed it, and the original gives it all that the list's mask allows. Where the source has no list and the destination has one, or a new file gets one from its directory's default list, a copy that keeps the mode removes it, and the original leaves it. With `--no-preserve=mode`, a new file in a directory with a default access control list keeps what that list gives it. Where a default list denies the group or others permission to write in a new directory, cp leaves it so, and the original can give it to them. Where the owner or group of SOURCE cannot be given to the copy, cp drops the set-ID bits, as the original does. It also drops them from a file when `--preserve=mode` is given without ownership and the copy has another owner or group, where the original keeps them. If the group cannot be given with `-p`, the copy's group and others get only the permissions that both had, because each now has other members; the original gives a different group all that the first one had. A directory keeps its sticky bit then, and the original drops it. While a copy that keeps the mode is written over an existing file, that file is open to its owner alone; the original leaves it as open as it was. An existing directory is closed until the end to those whom the source directory keeps out, and the original leaves that as it was too. Inside a directory that it made or entered, cp works on that directory itself and not on its name, so nobody can lead the rest of the copy elsewhere by putting a link there. Of a deep tree, cp keeps the innermost directories open, at most 64, and finds the outer ones by name when it comes back to them. If another directory or a link has such a name by then, cp leaves out what was still to go there, and fails. When another file takes the name of a new directory during the copy, cp leaves that file alone and fails. A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named. With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber` fails. Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
+A directory cannot be copied into itself: everything but the new copy is copied, and then cp reports the problem and ends with status 1. If the destination was there before, it is part of the source, so its earlier contents are copied into it too.
+
+Two sources that are the same directory are copied once, unless `-L` or `-H` is given.
+
+Bare `--reflink` and `--reflink=always` fail and change nothing. `--preserve=context` is an error, as it is for the original without SELinux.
+
+The attributes that xattr.conf(5) leaves out by default are not copied, but cp does not read `/etc/xattr.conf`. On FreeBSD, access control lists are not copied, and only the extended attributes of the user namespace are. File flags, chflags(1), are not copied on any system.
+
+Where a file system cannot keep an access control list, cp gives the file's group only what the list allowed it, and the original gives it all that the list's mask allows. Where the source has no list and the destination has one, or a new file gets one from its directory's default list, a copy that keeps the mode removes it, and the original leaves it. With `--no-preserve=mode`, a new file in a directory with a default access control list keeps what that list gives it. Where a default list denies the group or others permission to write in a new directory, cp leaves it so, and the original can give it to them.
+
+Where the owner or group of SOURCE cannot be given to the copy, cp drops the set-ID bits, as the original does. It also drops them from a file when `--preserve=mode` is given without ownership and the copy has another owner or group, where the original keeps them. If the group cannot be given with `-p`, the copy's group and others get only the permissions that both had, because each now has other members; the original gives a different group all that the first one had. A directory keeps its sticky bit then, and the original drops it.
+
+While a copy that keeps the mode is written over an existing file, that file is open to its owner alone; the original leaves it as open as it was. An existing directory is closed until the end to those whom the source directory keeps out, and the original leaves that as it was too.
+
+Inside a directory that it made or entered, cp works on that directory itself and not on its name, so nobody can lead the rest of the copy elsewhere by putting a link there. Of a deep tree, cp keeps the innermost directories open, at most 64, and finds the outer ones by name when it comes back to them. If another directory or a link has such a name by then, cp leaves out what was still to go there, and fails. When another file takes the name of a new directory during the copy, cp leaves that file alone and fails.
+
+A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named.
+
+With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber` fails.
+
+Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 
 ## Related
 

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [12
 
 ## Examples
 
+Print two words with a tab between them.
+
 ```sh
 echo -e 'left\tright'
 ```

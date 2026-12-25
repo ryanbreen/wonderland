@@ -8,6 +8,8 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [12 test 
 
 ## Examples
 
+Find text that has special characters, as it is.
+
 ```sh
 bzfgrep -n '[error]' log.bz2
 ```

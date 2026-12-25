@@ -8,9 +8,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [18
 
 ## Examples
 
+Run a program that shares a processor core with no other.
+
 ```sh
 coresched new -- ./untrusted --flag
+```
+
+Show the cookie of a process.
+
+```sh
 coresched get -s 1234
+```
+
+Give one process the cookie of another, so that they can share a core.
+
+```sh
 coresched copy -s 1234 -d 5678
 ```
 

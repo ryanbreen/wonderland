@@ -15,8 +15,16 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [72 test
 
 ## Examples
 
+List all processes with their parents, the newest numbers first.
+
 ```sh
 ps -eo pid,ppid,comm --sort=-pid
+```
+
+List the processes that use the most memory.
+
+```sh
+ps -eo pid,rss,comm --sort=-rss | head
 ```
 
 ## Usage

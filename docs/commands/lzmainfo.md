@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [13 te
 
 ## Examples
 
+Show the sizes and settings of a compressed file.
+
 ```sh
 lzmainfo old.lzma
 ```

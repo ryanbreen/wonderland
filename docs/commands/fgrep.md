@@ -8,6 +8,8 @@ Compared with **GNU Grep 3.11**, the version in Debian 13, in all of its [2 test
 
 ## Examples
 
+Find text that has special characters, as it is.
+
 ```sh
 fgrep -n '[done]' events
 ```
@@ -28,7 +30,7 @@ Read lines from files or standard input. Exit 0 for a selection, 1 for none or 2
   Add patterns directly or one per line from a file. A record can match any of them.
 
 - **`-i`**, **`-y`**, **`-v`**, **`-w`**, **`-x`**\
-  Fold case with `-i` or `-y` `(--no-ignore-case` cancels it), invert selection, require word boundaries or match only complete records.
+  Fold case with `-i` or `-y` (`--no-ignore-case` cancels it), invert selection, require word boundaries or match only complete records.
 
 - **`-c`**, **`-l`**, **`-L`**, **`-o`**\
   Print counts, names of files with or without selections, or each nonempty matching span.

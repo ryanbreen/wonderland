@@ -8,8 +8,16 @@ Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [1
 
 ## Examples
 
+Show what changed between two files.
+
 ```sh
 diff -u old new
+```
+
+Compare two directories and all that is below them.
+
+```sh
+diff -ru project.old project
 ```
 
 ## Usage

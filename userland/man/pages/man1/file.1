@@ -281,13 +281,30 @@ changes" stays plain text.
 .PP
 A gzip file does not store its size reliably. The answer gives the size modulo
 2^32, as the format does, and only for the last member.
-.SH EXAMPLE
-.nf
+.SH EXAMPLES
+Say what each file here is.
+.EX
 file *
+.EE
+.PP
+Print only the MIME type.
+.EX
 file \-b \-\-mime\-type photo
+.EE
+.PP
+Look into a compressed file.
+.EX
 file \-z backup.gz
+.EE
+.PP
+Read the names from another command.
+.EX
 find . \-type f | file \-f \-
+.EE
+.PP
+Use patterns of your own.
+.EX
 file \-m patterns photo.pix
-.fi
+.EE
 .SH SEE ALSO
 find(1), hexdump(1), strings(1), magic(5)

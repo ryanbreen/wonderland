@@ -13,6 +13,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 6 of its [8 te
 
 ## Examples
 
+Show which processors process 1 may use.
+
 ```sh
 taskset -cp 1
 ```

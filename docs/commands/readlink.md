@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [12
 
 ## Examples
 
+Print the file that a link leads to in the end.
+
 ```sh
 readlink -f current
 ```

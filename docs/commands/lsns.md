@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [24
 
 ## Examples
 
+List the network namespaces, and where each one is kept as a file.
+
 ```sh
 lsns -t net -o NS,PID,NSFS
 ```

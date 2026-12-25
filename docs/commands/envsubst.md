@@ -8,8 +8,15 @@ Compared with **GNU gettext 0.23.1**, the version in Debian 13, in 14 of its [16
 
 ## Examples
 
+Fill the variables of the environment into a template.
+
 ```sh
 envsubst < site.conf.in > site.conf
+```
+
+Fill in only these two, and leave all others as they are.
+
+```sh
 envsubst '$HOST $PORT' < site.conf.in
 ```
 

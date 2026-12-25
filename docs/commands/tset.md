@@ -4,12 +4,14 @@
 
 Select a terminal type and initialize the terminal.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 13 of its [12 test cases](../../userland/tset/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [12 test cases](../../userland/tset/suite).
 
 > [!NOTE]
 > **Limits:** A `-m` mapping by line speed is an error. The delays that some old terminals ask for are not sent, and a program that a description names (iprog) is not run.
 
 ## Examples
+
+Print the type of this terminal.
 
 ```sh
 tset -q

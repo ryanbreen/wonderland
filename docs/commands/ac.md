@@ -8,8 +8,15 @@ Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in a
 
 ## Examples
 
+Show how long each user was logged in.
+
 ```sh
 ac -p
+```
+
+Show alice's time for each day, from an older login file.
+
+```sh
 ac -d --file /var/log/wtmp.1 alice
 ```
 

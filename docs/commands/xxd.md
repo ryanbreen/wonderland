@@ -8,6 +8,8 @@ Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [38 test
 
 ## Examples
 
+Print the first 32 bytes as plain hexadecimal digits.
+
 ```sh
 xxd -p -l 32 data
 ```

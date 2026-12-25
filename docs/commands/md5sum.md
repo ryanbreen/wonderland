@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [22
 
 ## Examples
 
+Check files against the digests in a list.
+
 ```sh
 md5sum -c sums
 ```

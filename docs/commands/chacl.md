@@ -8,9 +8,21 @@ Compared with **acl 2.3.2**, the version in Debian 13, in all of its [24 test ca
 
 ## Examples
 
+Set what the owner, the group, and others may do.
+
 ```sh
 chacl u::rwx,g::r-x,o::r-- file
+```
+
+Let the user bob read the file too.
+
+```sh
 chacl u::rwx,g::r-x,o::r--,u:bob:r--,m::r-x file
+```
+
+List the entries of a directory.
+
+```sh
 chacl -l dir
 ```
 

@@ -13,9 +13,21 @@ Compared with **psmisc 23.7**, the version in Debian 13, in all of its [8 test c
 
 ## Examples
 
+Show the tree below process 1, with the numbers of the processes.
+
 ```sh
 pstree -p 1
+```
+
+Show the parents of a process, with their arguments and changes of user.
+
+```sh
 pstree -sau 4711
+```
+
+Sort by age, and leave threads out.
+
+```sh
 pstree -TC age
 ```
 

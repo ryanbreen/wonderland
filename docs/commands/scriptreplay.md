@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [9 
 
 ## Examples
 
+Play it again, twice as fast.
+
 ```sh
 scriptreplay -t demo.time -s demo.out -d 2
 ```

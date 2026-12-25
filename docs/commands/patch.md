@@ -11,8 +11,16 @@ Compared with **GNU patch 2.8**, the version in Debian 13, in 174 of its [202 te
 
 ## Examples
 
+See whether a change fits, and change nothing.
+
 ```sh
 patch --dry-run -p1 -i changes.diff
+```
+
+Apply it.
+
+```sh
+patch -p1 -i changes.diff
 ```
 
 ## Usage

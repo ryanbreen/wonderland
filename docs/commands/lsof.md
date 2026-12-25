@@ -15,10 +15,27 @@ Compared with **lsof 4.99.4**, the version in Debian 13, in 17 of its [18 test c
 
 ## Examples
 
+List the programs that wait for TCP connections, without looking up names.
+
 ```sh
 lsof -nP -iTCP -sTCP:LISTEN
+```
+
+Print the working directories of sshd.
+
+```sh
 lsof -a -c sshd -d cwd
+```
+
+Find deleted files that still take space, because a program has them open.
+
+```sh
 lsof +L1
+```
+
+Show who is at the other end of a pipe.
+
+```sh
 lsof -a -E -c cat -d 0-2
 ```
 
@@ -71,10 +88,10 @@ A FILE matches the object even through another name, and its NAME is then the on
   Never ask for the attributes of a file on the file system that is mounted on DIR, which may not answer, nor of anything else below DIR. DIR has to be its mount point as [mount(8)](mount.md) lists it. That holds for a FILE that a symbolic link leads there, and for the same file system where it is mounted again, as in a container. Such a file has a TYPE that starts with UNKN, no size, inode, or access mode, and the option after its NAME. It cannot be searched for, neither by itself nor in a directory. May be given for several file systems.
 
 - **`-b`**\
-  Do not wait for a file server. Files on a network or FUSE file system are listed as with `-e`, with `(-b)` after the NAME, and so are open files on a mount that neither the process nor lsof sees. A FILE, and the directory of +d or +D, is an error whatever it is on. Local file systems are still asked about open files.
+  Do not wait for a file server. Files on a network or FUSE file system are listed as with `-e`, with (`-b`) after the NAME, and so are open files on a mount that neither the process nor lsof sees. A FILE, and the directory of +d or +D, is an error whatever it is on. Local file systems are still asked about open files.
 
 - **`-S [SECONDS]`**\
-  Wait at most this long for a network or FUSE file system to say what a file is, at least 2 seconds and 15 without `-S`. One that does not answer is named in a warning and not asked again. Its files are listed as with `-e`, with `(-S)` after the NAME.
+  Wait at most this long for a network or FUSE file system to say what a file is, at least 2 seconds and 15 without `-S`. One that does not answer is named in a warning and not asked again. Its files are listed as with `-e`, with (`-S`) after the NAME.
 
 - **`-O`**\
   Wait for a file system for as long as it takes.
@@ -103,7 +120,7 @@ A FILE matches the object even through another name, and its NAME is then the on
   Show sizes with a unit, such as 12.5K. The fields of `-F` stay in bytes.
 
 - **`+fg`**, **`+fG`**\
-  Add the FILE-FLAG column, with the flags that open(2) or fcntl(2) gave the descriptor. g names them: W and RW for the access, AP (append), ND (do not wait), SYN `(O_SYNC` and `O_DSYNC`), ASYN, DIR `(O_DIRECT)`, DTY (directory), NFLK (follow no link), NATM (keep the access time), CX (close on exec), PATH, and TMPF. Others are one hexadecimal number. G shows them all as such a number. `-fg` and `-fG` leave the column out again.
+  Add the FILE-FLAG column, with the flags that open(2) or fcntl(2) gave the descriptor. g names them: W and RW for the access, AP (append), ND (do not wait), SYN (`O_SYNC` and `O_DSYNC`), ASYN, DIR (`O_DIRECT`), DTY (directory), NFLK (follow no link), NATM (keep the access time), CX (close on exec), PATH, and TMPF. Others are one hexadecimal number. G shows them all as such a number. `-fg` and `-fG` leave the column out again.
 
 - **`+m`**\
   Print only a line for each mounted file system: its directory, and its device number in hexadecimal.

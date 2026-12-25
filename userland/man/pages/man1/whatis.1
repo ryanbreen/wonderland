@@ -72,8 +72,13 @@ The index that mandb(8) makes. A hierarchy without one is searched through its
 whatis file, if it has that: lines of a name, a section, and a summary, with
 tabs between them.
 .SH EXAMPLES
+Print what the manual says about two names, in a line each.
 .EX
 whatis ls passwd
+.EE
+.PP
+Look in one section only.
+.EX
 whatis -s 5 passwd
 .EE
 .SH SEE ALSO

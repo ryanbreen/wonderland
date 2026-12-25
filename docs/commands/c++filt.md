@@ -11,8 +11,15 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [6 
 
 ## Examples
 
+Turn a symbol of a C++ program into the name in its source.
+
 ```sh
 c++filt _ZN4List3addEi
+```
+
+Show the symbols of a program with readable names, without the types of their arguments.
+
+```sh
 nm app | c++filt -p
 ```
 

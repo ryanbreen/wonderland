@@ -21,9 +21,15 @@ notation. Use -e for -vE, -t for -vT and -A for -vET.
 .TP
 .B \-u
 Accepted without changing the transfer mode.
-.SH EXAMPLE
+.SH EXAMPLES
+Number the lines that are not empty, and make tabs and line ends visible.
 .EX
 cat -bET notes
+.EE
+.PP
+Join two files into a third.
+.EX
+cat part1 part2 > whole
 .EE
 .SH SEE ALSO
 head(1), tail(1)

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 3 of its [5 te
 
 ## Examples
 
+Print the names of your groups.
+
 ```sh
 groups
 ```

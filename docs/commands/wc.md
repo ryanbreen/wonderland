@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [22
 
 ## Examples
 
+Count the lines, the words, and the characters of a file.
+
 ```sh
 wc -lwm notes
 ```

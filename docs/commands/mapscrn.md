@@ -42,7 +42,7 @@ kbd's mapscrn lists `-v` in its usage but refuses it; mapscrn here refuses it to
 
 mapscrn uses the `GIO_SCRNMAP`, `PIO_SCRNMAP`, `GIO_UNISCRNMAP`, and `PIO_UNISCRNMAP` requests of ioctl\_kd(2); loading a map needs root.
 
-Breenix serves the direct map `(GIO_SCRNMAP` and `PIO_SCRNMAP`) but not yet the Unicode map. It stores the direct map and returns it to `GIO_SCRNMAP`, but its console is UTF-8 only and does not use the map, so loading one there does not change what the screen shows. There, a Unicode map file reports `"Breenix does not provide PIO_UNISCRNMAP yet"` and exits 1, and `-o` reports that `GIO_UNISCRNMAP` is not provided and saves the direct map.
+Breenix serves the direct map (`GIO_SCRNMAP` and `PIO_SCRNMAP`) but not yet the Unicode map. It stores the direct map and returns it to `GIO_SCRNMAP`, but its console is UTF-8 only and does not use the map, so loading one there does not change what the screen shows. There, a Unicode map file reports `"Breenix does not provide PIO_UNISCRNMAP yet"` and exits 1, and `-o` reports that `GIO_UNISCRNMAP` is not provided and saves the direct map.
 
 ## Related
 

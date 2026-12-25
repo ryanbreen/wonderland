@@ -45,6 +45,7 @@ files include each other without an end or hold too much text.
 A compressed file may expand to 64 MiB at most, and so may a file with the files that it
 includes. A larger one is an error, so that a small file cannot use up the memory.
 .SH EXAMPLE
+Read a page that includes others.
 .EX
 zsoelim man1/foo.1 | nroff -man
 .EE

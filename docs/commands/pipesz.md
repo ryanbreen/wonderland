@@ -11,6 +11,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [28
 
 ## Examples
 
+Give the pipe between two commands a buffer of 1 MiB.
+
 ```
 producer | pipesz -s 1M -- consumer
 ```

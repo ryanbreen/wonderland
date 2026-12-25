@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 
 
 ## Examples
 
+Check files against the digests in a list.
+
 ```sh
 sha1sum -c sums
 ```

@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [9 
 
 ## Examples
 
+List a directory in the order of time, the newest last, with readable sizes.
+
 ```sh
 vdir -htr /bin
 ```

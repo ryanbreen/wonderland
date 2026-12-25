@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [7 
 
 ## Examples
 
+Sort in the background, and go on when the terminal closes.
+
 ```sh
 nohup sort data > sorted &
 ```

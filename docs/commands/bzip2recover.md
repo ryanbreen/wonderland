@@ -8,9 +8,21 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [12 test 
 
 ## Examples
 
+Save each block of a damaged file in a file of its own.
+
 ```sh
 bzip2recover damaged.bz2
+```
+
+See which of them are sound.
+
+```sh
 bzip2 -t rec*damaged.bz2
+```
+
+Remove those that are not, and join the text of the others.
+
+```sh
 bzip2 -dc rec*damaged.bz2 > recovered
 ```
 

@@ -13,8 +13,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [25
 
 ## Examples
 
+Send the output of a build to the system log, with a name.
+
 ```
 make 2>&1 | logger -t build -p local0.info
+```
+
+Send a message to another host over TCP.
+
+```sh
 logger -n log.example.org -T --octet-count "backup done"
 ```
 

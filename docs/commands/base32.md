@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 
 
 ## Examples
 
+Encode a file in one long line.
+
 ```sh
 base32 -w 0 data
 ```

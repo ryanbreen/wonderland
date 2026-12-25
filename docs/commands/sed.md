@@ -11,8 +11,22 @@ Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [129 test
 
 ## Examples
 
+Print lines 2 to 5.
+
 ```sh
 sed -n '2,5p' notes
+```
+
+Replace a word in a file, and keep the old one as notes.bak.
+
+```sh
+sed -i.bak 's/draft/final/g' notes
+```
+
+Remove empty lines.
+
+```sh
+sed '/^$/d' notes
 ```
 
 ## Usage

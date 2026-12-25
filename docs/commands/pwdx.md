@@ -8,6 +8,8 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [3 test 
 
 ## Examples
 
+Print the working directory of process 1.
+
 ```sh
 pwdx 1
 ```

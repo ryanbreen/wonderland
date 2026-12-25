@@ -72,3 +72,13 @@ invalid option.
 On macOS passwd and group come from the directory service, so they hold every account
 that id(1) knows. With \-s files they come from /etc/passwd and /etc/group, which have
 only the system's own accounts.
+.SH EXAMPLES
+Look up an account, by name or by number.
+.EX
+getent passwd alice
+.EE
+.PP
+Look up the addresses of a host.
+.EX
+getent ahosts example.com
+.EE

@@ -171,7 +171,8 @@ A float is compared, and changed by an operator, in single precision.
 The tests >= and <=, and the type der, are not supported. After a line that counts back
 from the end, relative offsets count from the true place of the match.
 .SH EXAMPLE
-.nf
+Name a format of pictures, with its size.
+.EX
 # A picture with a big-endian width and height
 0     string  PIX!    picture
 !:mime  image/x-pix
@@ -179,6 +180,6 @@ from the end, relative offsets count from the true place of the match.
 >4    beshort x       \eb, %d x
 >6    beshort x       %d
 >8    byte    1       \eb, grayscale
-.fi
+.EE
 .SH SEE ALSO
 file(1), grep(1)

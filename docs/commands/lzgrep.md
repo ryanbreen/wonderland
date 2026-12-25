@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [11 te
 
 ## Examples
 
+Find the lines that start with error in a compressed log, with their numbers.
+
 ```sh
 lzgrep -n '^error' log.lzma
 ```

@@ -8,6 +8,8 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 
 ## Examples
 
+Show the group numbers that alice may use in a namespace.
+
 ```sh
 getsubids -g alice
 ```

@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [15
 
 ## Examples
 
+Sort the options of a script from its other arguments.
+
 ```sh
 getopt -o ab: -l output: -- -a -b file text
 ```

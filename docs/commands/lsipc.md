@@ -15,8 +15,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 10 of its [13 
 
 ## Examples
 
+List the shared memory, with the command that made each piece.
+
 ```sh
 lsipc -m -o ID,SIZE,COMMAND
+```
+
+Show the limits for semaphores.
+
+```sh
 lsipc -s -g
 ```
 

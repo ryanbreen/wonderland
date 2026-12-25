@@ -18,12 +18,39 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 49 of its [52 
 
 ## Examples
 
+Make a file system in memory, and its mount point too.
+
 ```sh
 mount -m -t tmpfs -o size=64m tmpfs /mnt/scratch
+```
+
+Show a tree of mounts in a second place, which follows the changes of the first.
+
+```sh
 mount --rbind --make-rslave /srv /mnt/srv
+```
+
+Keep later mounts of this namespace from all others.
+
+```sh
 mount --make-rprivate /
+```
+
+Make a mounted file system read-only.
+
+```sh
 mount -o remount,ro /mnt
+```
+
+Look into the image of a disk.
+
+```sh
 mount -o loop,ro disk.img /mnt
+```
+
+Do the same where the file system starts 1 MiB into the image.
+
+```sh
 mount -o offset=1MiB disk.img /mnt
 ```
 

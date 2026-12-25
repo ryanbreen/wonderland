@@ -8,6 +8,8 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [6 test
 
 ## Examples
 
+Print what is in an index of manual pages.
+
 ```sh
 accessdb ~/man/index.db
 ```

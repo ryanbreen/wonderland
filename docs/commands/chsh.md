@@ -17,7 +17,7 @@ Compared with **shadow-utils 4.17.5** in 7 and with **util-linux 2.41.6** in 1 o
 chsh [OPTIONS] [LOGIN]
 ```
 
-Ordinary callers must authenticate with their password. A static build cannot check a password with the yescrypt hash `($y$)` that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. For them both shells must appear in `/etc/shells`. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program. Root may also set an empty path, which means `/bin/sh`. The original lets root set a relative path, which login programs would look for in the home directory. This chsh refuses it.
+Ordinary callers must authenticate with their password. A static build cannot check a password with the yescrypt hash (`$y$`) that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. For them both shells must appear in `/etc/shells`. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program. Root may also set an empty path, which means `/bin/sh`. The original lets root set a relative path, which login programs would look for in the home directory. This chsh refuses it.
 
 Without `-s`, chsh shows the present shell, and asks for another. An empty line keeps the present one, and a line of blanks clears it. Only a process without elevated IDs may select an offline tree.
 

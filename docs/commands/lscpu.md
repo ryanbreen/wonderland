@@ -15,8 +15,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 38 of its [46 
 
 ## Examples
 
+Show which core and socket each processor belongs to.
+
 ```sh
 lscpu -e=CPU,CORE,SOCKET
+```
+
+Describe the caches in JSON.
+
+```sh
 lscpu -J -C
 ```
 

@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in all of its [2 test
 
 ## Examples
 
+Find either of two words in a compressed log, with line numbers.
+
 ```sh
 zegrep -n '(error|warning):' log.gz
 ```

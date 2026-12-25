@@ -57,7 +57,7 @@ By default, read each complete block of FILE and print the numbers of failed blo
 
 ## Safety
 
-FILE may be a block device or an image file. Use either write mode only with a backup. Both refuse a device that is mounted or in use. A crash or a failed restore can lose data even with `-n`. The flag `-f` does not override that check, and `-X` does so only for a program that has the device open for writing as the standard input of badblocks, as e2fsck has it. Nonzero read delays `(-d)` are unavailable.
+FILE may be a block device or an image file. Use either write mode only with a backup. Both refuse a device that is mounted or in use. A crash or a failed restore can lose data even with `-n`. The flag `-f` does not override that check, and `-X` does so only for a program that has the device open for writing as the standard input of badblocks, as e2fsck has it. Nonzero read delays (`-d`) are unavailable.
 
 ## Related
 

@@ -13,9 +13,21 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [1
 
 ## Examples
 
+Make the French locale, in UTF-8.
+
 ```sh
 localedef -i fr_FR -f UTF-8 fr_FR.UTF-8
+```
+
+Make one with another character set, in a directory of your own.
+
+```sh
 localedef -i fr_FR -f ISO-8859-15 ./locales/fr_FR@euro
+```
+
+Use the locale from there.
+
+```
 LOCPATH=$PWD/locales LC_ALL=fr_FR@euro locale -k LC_TIME
 ```
 

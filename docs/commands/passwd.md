@@ -16,6 +16,20 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
 
+## Examples
+
+Change your password.
+
+```sh
+passwd
+```
+
+As root, lock an account's password.
+
+```sh
+passwd -l alice
+```
+
 ## Usage
 
 ```
@@ -26,7 +40,7 @@ Ordinary callers must verify their existing password, if they have one. Administ
 
 The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, or the present one, passwd asks up to two more times.
 
-The new password is stored with the method SHA512 `($6$)`, not with the yescrypt of Debian's passwd. The current one can have a hash of another method. [passwd(5)](passwd.5.md) says which hashes the builds check. passwd says so when it cannot check one.
+The new password is stored with the method SHA512 (`$6$`), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. [passwd(5)](passwd.5.md) says which hashes the builds check. passwd says so when it cannot check one.
 
 Only a process without elevated IDs may select an offline tree.
 

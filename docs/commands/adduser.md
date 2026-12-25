@@ -17,7 +17,7 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [3 test
 adduser [OPTIONS] NAME [GROUP]
 ```
 
-Service accounts default to /nonexistent and `/usr/sbin/nologin`. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get the login shell `/bin/bash` `(/bin/bsh` on Breenix). Without a terminal on standard input, the password is read from there, twice, one line each. After two that differ, or none, adduser asks whether to try again.
+Service accounts default to /nonexistent and `/usr/sbin/nologin`. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get the login shell `/bin/bash` (`/bin/bsh` on Breenix). Without a terminal on standard input, the password is read from there, twice, one line each. After two that differ, or none, adduser asks whether to try again.
 
 Without `--comment` and `--gecos`, adduser then asks an ordinary account's full name, room number, work phone, home phone, and other information, as [chfn(1)](chfn.md) does, and whether the answers are right. It asks again after an n, or when an answer cannot stand in the account files.
 

@@ -10,6 +10,8 @@ Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in a
 
 ## Examples
 
+Print the last five records of the process accounts.
+
 ```sh
 dump-acct -n 5 /var/log/account/pacct
 ```
@@ -20,7 +22,7 @@ dump-acct -n 5 /var/log/account/pacct
 dump-acct [OPTION]... FILE...
 ```
 
-Print each version 3 record in each FILE (`-` for standard input) on one line, with fields separated by |: the command, the version, user, system, and elapsed ticks, the user and group IDs, average memory in kilobytes, characters transferred, the process and parent IDs, the flags, the exit status, the terminal, and the start time. Each record is read in the byte order its version byte names `(ACCT_BYTEORDER` in acct(5)). Without `-r`, records are read as they arrive, so a pipe or FIFO is printed as it is written.
+Print each version 3 record in each FILE (`-` for standard input) on one line, with fields separated by |: the command, the version, user, system, and elapsed ticks, the user and group IDs, average memory in kilobytes, characters transferred, the process and parent IDs, the flags, the exit status, the terminal, and the start time. Each record is read in the byte order its version byte names (`ACCT_BYTEORDER` in acct(5)). Without `-r`, records are read as they arrive, so a pipe or FIFO is printed as it is written.
 
 ## Options
 

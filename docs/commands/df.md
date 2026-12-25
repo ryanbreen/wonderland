@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [25
 
 ## Examples
 
+Show how full the main file system is, and its type.
+
 ```sh
 df -hT /
 ```

@@ -11,8 +11,22 @@ Compared with **GNU Awk 5.2.1**, the version in Debian 13, in all of its [20 tes
 
 ## Examples
 
+Add up the first column of a file.
+
 ```sh
 awk '{sum += $1} END {print sum}' counts
+```
+
+Print the names of the accounts whose shell is Bash.
+
+```sh
+awk -F: '$7 ~ /bash$/ {print $1}' /etc/passwd
+```
+
+Count how often each word stands at the start of a line.
+
+```sh
+awk '{count[$1]++} END {for (word in count) print count[word], word}' log
 ```
 
 ## Usage
@@ -57,7 +71,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
 
 ## Limits
 
-`-D` `(--debug)` and `-I` `(--trace)` are refused. `-r`, `-O`, and `-s` do not change evaluation. [gawk(1)](gawk.md) describes the other options, the modules, and what they lack.
+`-D` (`--debug`) and `-I` (`--trace`) are refused. `-r`, `-O`, and `-s` do not change evaluation. [gawk(1)](gawk.md) describes the other options, the modules, and what they lack.
 
 A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
 

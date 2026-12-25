@@ -17,7 +17,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [2 
 sg [-] GROUP [[-c] COMMAND]
 ```
 
-The command runs under `/bin/sh` after newgrp has checked group access and installed the caller's identity. newgrp asks a nonmember for the group's password. A static build cannot check a password with the yescrypt hash `($y$)` that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. Only a process without elevated IDs may select an offline tree.
+The command runs under `/bin/sh` after newgrp has checked group access and installed the caller's identity. newgrp asks a nonmember for the group's password. A static build cannot check a password with the yescrypt hash (`$y$`) that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. Only a process without elevated IDs may select an offline tree.
 
 ## Options
 

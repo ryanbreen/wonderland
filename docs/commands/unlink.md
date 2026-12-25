@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [9 
 
 ## Examples
 
+Remove one name of a file.
+
 ```sh
 unlink old-link
 ```

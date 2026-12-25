@@ -8,9 +8,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [47
 
 ## Examples
 
+Run a program without random addresses, as for debugging.
+
 ```sh
 setarch -R ./program
+```
+
+Run one that takes the system for one of 32 bits.
+
+```
 linux32 uname -m
+```
+
+Name what a number stands for.
+
+```sh
 setarch --show=0x0040008
 ```
 

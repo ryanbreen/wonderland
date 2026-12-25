@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [11
 
 ## Examples
 
+Make a named pipe that only you can use.
+
 ```sh
 mkfifo -m 600 events
 ```

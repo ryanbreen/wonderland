@@ -9,6 +9,14 @@ Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [3 
 > [!NOTE]
 > **What's missing:** The names of the hops, and options for the first hop, the port, and the type of service.
 
+## Examples
+
+Show the way to a host, with at most 20 hops.
+
+```sh
+traceroute -m 20 example.com
+```
+
 ## Usage
 
 ```

@@ -9,6 +9,22 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in 47 of its [48 
 > [!NOTE]
 > **What's missing:** Disassembly for processors other than AArch64, and most SVE and SME instructions. [Limits](#limits) has more.
 
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Reports](#reports) · [Debugging data](#debugging-data) · [Disassembly](#disassembly) · [Related](#related)
+
+## Examples
+
+Show the instructions of an object file.
+
+```sh
+objdump -d app.o
+```
+
+List its sections.
+
+```sh
+objdump -h app.o
+```
+
 ## Usage
 
 ```
@@ -19,7 +35,7 @@ Use one or more report options. With no file, read a.out. Report archive members
 
 ## Limits
 
-This command reads little-endian ELF64 files. Disassembly covers the base, floating-point, and Advanced SIMD instructions of AArch64, and two groups of SVE instructions: multiplication by an indexed element, and predicated multiply-accumulate. Other SVE and SME instructions appear as `.inst` with their encoding, and sections of other machines are not disassembled. Stabs are written as they are stored, without decoding their types. Private reports by name `(-P)` have no form for ELF files.
+This command reads little-endian ELF64 files. Disassembly covers the base, floating-point, and Advanced SIMD instructions of AArch64, and two groups of SVE instructions: multiplication by an indexed element, and predicated multiply-accumulate. Other SVE and SME instructions appear as `.inst` with their encoding, and sections of other machines are not disassembled. Stabs are written as they are stored, without decoding their types. Private reports by name (`-P`) have no form for ELF files.
 
 ## Reports
 
@@ -56,7 +72,7 @@ This command reads little-endian ELF64 files. Disassembly covers the base, float
 ## Debugging data
 
 - **`-WK`**, **`-WN`**\
-  Read the files that debugging links name (the default), or only the named file. Source lines `(-l` and `-S`) come from a linked file either way.
+  Read the files that debugging links name (the default), or only the named file. Source lines (`-l` and `-S`) come from a linked file either way.
 
 - **`-L`**, **`--process-links`**\
   Give the other reports on the linked files too.

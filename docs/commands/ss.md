@@ -11,7 +11,21 @@ Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [56 t
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [States](#states) · [Expressions](#expressions) · [Names of sockets and processes](#names-of-sockets-and-processes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [States](#states) · [Expressions](#expressions) · [Names of sockets and processes](#names-of-sockets-and-processes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+List the TCP ports that wait for connections, with their programs.
+
+```sh
+ss -tlnp
+```
+
+Count the sockets of each kind.
+
+```sh
+ss -s
+```
 
 ## Usage
 

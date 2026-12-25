@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [17
 
 ## Examples
 
+Show only the flags of a watchdog.
+
 ```sh
 wdctl -x /dev/watchdog0
 ```

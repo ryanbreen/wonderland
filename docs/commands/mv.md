@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [36
 
 ## Examples
 
+Rename a file, ask before replacing another, and say what was done.
+
 ```sh
 mv -iv draft report
 ```

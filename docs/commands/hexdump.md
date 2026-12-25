@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [32
 
 ## Examples
 
+Show the first 64 bytes as hexadecimal numbers and as text.
+
 ```sh
 hexdump -C -n 64 data
 ```

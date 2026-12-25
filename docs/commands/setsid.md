@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [4 
 
 ## Examples
 
+Run a program in a new session, and wait for it.
+
 ```sh
 setsid -w pwd
 ```

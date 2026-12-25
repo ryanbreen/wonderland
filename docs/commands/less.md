@@ -4,7 +4,7 @@
 
 Page through text and follow growing files.
 
-Compared with **GNU less 668**, the version in Debian 13, in 161 of its [165 test cases](../../userland/less/suite).
+Compared with **GNU less 668**, the version in Debian 13, in 161 of its [167 test cases](../../userland/less/suite).
 
 > [!NOTE]
 > **What's missing:** The keys that open links. [Limits](#limits) has more.
@@ -411,7 +411,7 @@ A key file can set these as well. Those of the user's file come before the envir
   The same for the keys of the whole system.
 
 - **`LESSSECURE`**, **`LESSSECURE_ALLOW`**\
-  Any value of the first turns off edit (v), examine (`:e`), glob (patterns and Tab in names), history, lesskey (key files), lessopen, logfile (s, `-o`), pipe (|), shell (! and #), stop `(^Z)`, and tags. The second lists the names of those that stay, with commas between them.
+  Any value of the first turns off edit (v), examine (`:e`), glob (patterns and Tab in names), history, lesskey (key files), lessopen, logfile (s, `-o`), pipe (|), shell (! and #), stop (`^Z`), and tags. The second lists the names of those that stay, with commas between them.
 
 - **`LINES`**, **`COLUMNS`**\
   The size of a terminal that does not tell its own. `LESS_LINES` and `LESS_COLUMNS` go before the size that it tells, and take that much off it if they are negative.

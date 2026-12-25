@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 11 of its [13 
 
 ## Examples
 
+Make a new directory for temporary files, and print its name.
+
 ```sh
 mktemp -d -p /tmp run.XXXXXX
 ```

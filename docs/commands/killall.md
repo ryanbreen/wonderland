@@ -11,6 +11,8 @@ Compared with **psmisc 23.7**, the version in Debian 13, in 10 of its [11 test c
 
 ## Examples
 
+Ask each process with this name to end, after a question for each.
+
 ```sh
 killall -i -s TERM myjob
 ```
@@ -36,7 +38,7 @@ Send TERM to matching processes unless a different signal is chosen. With `-u` a
 
 ## Limits
 
-Breenix processes have no security context, so `-Z` `(--context)` selects no process: a name then has no process found, and `-Z` alone exits 0 without sending a signal. Namespaces `(-n`, `--ns`) are refused. A process name is at most 15 bytes long, and the rest of a longer one is cut off. killall then looks for the whole name in the program's path and arguments. If they do not have it, a process that has the first 15 bytes in common gets no signal, and a message names it. The original signals one without arguments then, unless `-e` is given.
+Breenix processes have no security context, so `-Z` (`--context`) selects no process: a name then has no process found, and `-Z` alone exits 0 without sending a signal. Namespaces (`-n`, `--ns`) are refused. A process name is at most 15 bytes long, and the rest of a longer one is cut off. killall then looks for the whole name in the program's path and arguments. If they do not have it, a process that has the first 15 bytes in common gets no signal, and a message names it. The original signals one without arguments then, unless `-e` is given.
 
 ## Related
 

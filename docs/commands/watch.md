@@ -8,6 +8,8 @@ Compared with **procps 4.0.4**, the version in Debian 13, in 11 of its [12 test 
 
 ## Examples
 
+Show the memory every 3 seconds, and mark what changes.
+
 ```sh
 watch -d -n 3 free -h
 ```

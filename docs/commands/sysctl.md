@@ -17,8 +17,15 @@ Compared with **procps 4.0.4**, the version in Debian 13, in 24 of its [28 test 
 
 ## Examples
 
+Print the names of all settings.
+
 ```sh
 sysctl -a -N
+```
+
+Show what the system's files would set, and set nothing.
+
+```sh
 sysctl --dry-run --system
 ```
 

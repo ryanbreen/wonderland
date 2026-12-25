@@ -8,6 +8,8 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [5 test 
 
 ## Examples
 
+Show the memory of process 1, piece by piece.
+
 ```sh
 pmap -x 1
 ```

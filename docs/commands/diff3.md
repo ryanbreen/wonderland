@@ -6,6 +6,14 @@ Compare three versions of a file.
 
 Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [48 test cases](../../userland/diff3/suite).
 
+## Examples
+
+Merge two edits of the same file, and mark where they disagree.
+
+```sh
+diff3 -m mine original theirs > merged
+```
+
 ## Usage
 
 ```

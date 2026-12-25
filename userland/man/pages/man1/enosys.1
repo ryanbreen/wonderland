@@ -35,6 +35,7 @@ Show the version and exit.
 The program's own status, or 1 for a mistake in the arguments, or 2 when the
 kernel has no seccomp filters or the program cannot be run.
 .SH EXAMPLE
+Run ls as if the system had no statx, and as if it forbade openat2.
 .EX
 enosys \-s statx \-s openat2:EPERM ls \-l
 .EE

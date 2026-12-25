@@ -8,8 +8,15 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in all of its [8 test cas
 
 ## Examples
 
+Show which of the lock keys are on.
+
 ```sh
 kbdinfo gkbled
+```
+
+Ask in a script whether the keyboard sends UTF-8.
+
+```
 if kbdinfo gkbmode unicode; then echo UTF-8; fi
 ```
 

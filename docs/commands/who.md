@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [18
 
 ## Examples
 
+Show who is logged in and for how long idle, with a heading.
+
 ```sh
 who -Hu
 ```

@@ -11,6 +11,8 @@ Compared with **util-linux 2.38.1** in all of its [5 test cases](../../userland/
 
 ## Examples
 
+Write to a user on one terminal.
+
 ```sh
 write recipient pts/2
 ```

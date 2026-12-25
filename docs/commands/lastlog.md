@@ -8,6 +8,8 @@ Compared with **shadow-utils 4.13.1** in all of its [6 test cases](../../userlan
 
 ## Examples
 
+Show the accounts that logged in during the last week.
+
 ```sh
 lastlog -t 7
 ```

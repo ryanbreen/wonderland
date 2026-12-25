@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in 7 of its [8 test c
 
 ## Examples
 
+Page through two compressed files.
+
 ```sh
 zmore first.gz second.Z
 ```

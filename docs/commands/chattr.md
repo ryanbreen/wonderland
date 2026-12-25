@@ -8,6 +8,20 @@ Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [12 
 
 [Where it works](#where-it-works) says how the systems differ.
 
+## Examples
+
+Protect a file from every change, also by root.
+
+```sh
+chattr +i settings.conf
+```
+
+Allow changes again.
+
+```sh
+chattr -i settings.conf
+```
+
 ## Usage
 
 ```

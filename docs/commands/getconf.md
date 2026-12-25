@@ -8,8 +8,15 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in 8 of its [10 
 
 ## Examples
 
+Print the length that a path can have here.
+
 ```sh
 getconf PATH_MAX .
+```
+
+Build with one job for each processor.
+
+```
 make -j "$(getconf _NPROCESSORS_ONLN)"
 ```
 

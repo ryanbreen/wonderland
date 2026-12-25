@@ -8,6 +8,8 @@ Compared with **net-tools 2.10**, the version in Debian 13, in all of its [19 te
 
 ## Examples
 
+Name the interface that has this hardware address.
+
 ```sh
 nameif lan0 02:00:00:00:00:01
 ```

@@ -6,6 +6,15 @@ Substitute text in file names or link targets.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [6 test cases](../../userland/rename/suite).
 
+## Examples
+
+Give all files another ending. Look first at what would happen.
+
+```sh
+rename -nv .jpeg .jpg *.jpeg
+rename .jpeg .jpg *.jpeg
+```
+
 ## Usage
 
 ```

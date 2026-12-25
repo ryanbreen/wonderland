@@ -8,6 +8,8 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [12 test 
 
 ## Examples
 
+Find either of two words in a compressed log, with line numbers.
+
 ```sh
 bzegrep -n '(error|warning):' log.bz2
 ```

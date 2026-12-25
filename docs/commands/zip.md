@@ -9,7 +9,15 @@ Compared with **Zip 3.0**, the version in Debian 13, in 99 and with **UnZip 6.0*
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Actions](#actions) · [Choosing files](#choosing-files) · [Storing](#storing) · [Output](#output) · [Messages](#messages) · [Environment](#environment) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Actions](#actions) · [Choosing files](#choosing-files) · [Storing](#storing) · [Output](#output) · [Messages](#messages) · [Environment](#environment) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+Pack a directory.
+
+```sh
+zip -r docs.zip docs
+```
 
 ## Usage
 

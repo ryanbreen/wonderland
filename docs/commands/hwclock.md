@@ -13,9 +13,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 15 of its [18 
 
 ## Examples
 
+Print the time of the hardware clock, which runs in UTC.
+
 ```sh
 hwclock --show --utc
+```
+
+Set it from the system clock, and learn how fast it drifts.
+
+```sh
 hwclock --systohc --update-drift
+```
+
+Tell what it will show in a month.
+
+```sh
 hwclock --predict --date='+1 month'
 ```
 

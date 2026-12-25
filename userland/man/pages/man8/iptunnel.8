@@ -59,9 +59,14 @@ that the kernel lacks the kind.
 .SH EXIT STATUS
 0 on success. 1 for an address that is not one, 3 for bad usage, and 255 when a
 tunnel is refused.
-.SH EXAMPLE
+.SH EXAMPLES
+Make a GRE tunnel between two hosts.
 .EX
 iptunnel add tun1 mode gre remote REMOTE local LOCAL ttl 64
+.EE
+.PP
+Show it.
+.EX
 iptunnel show tun1
 .EE
 .SH SEE ALSO

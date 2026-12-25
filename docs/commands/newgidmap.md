@@ -13,6 +13,8 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 
 ## Examples
 
+Give a process in a new namespace its group numbers: your own as 0, and a range of others.
+
 ```sh
 unshare -U sleep 60 &
 newgidmap $! 0 1000 1 1 100000 65535

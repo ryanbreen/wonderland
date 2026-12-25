@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 36 of its [37 
 
 ## Examples
 
+Cut a file into pieces of 500 lines: part-00, part-01, and so on.
+
 ```sh
 split -l 500 -d data part-
 ```

@@ -12,7 +12,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [3 
 ipcmk [-M SIZE] [-Q] [-S COUNT] [-p MODE]
 ```
 
-Request a shared memory segment `(-M)`, a message queue `(-Q)`, or a semaphore set `(-S)`. Use octal permissions with `-p`. The default is 0644. Named POSIX objects `(-m`, `-q`, and `-s`) require `-n` NAME. Objects outlive this command. Remove unneeded ones with ipcrm.
+Request a shared memory segment (`-M`), a message queue (`-Q`), or a semaphore set (`-S`). Use octal permissions with `-p`. The default is 0644. Named POSIX objects (`-m`, `-q`, and `-s`) require `-n` NAME. Objects outlive this command. Remove unneeded ones with ipcrm.
 
 ## Options
 

@@ -8,8 +8,16 @@ Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 47 of its [
 
 ## Examples
 
+Count the lines of all files here, whatever their names are.
+
 ```sh
 find . -type f -print0 | xargs -0 -r wc -l
+```
+
+Fetch the addresses in a list, four at a time.
+
+```sh
+xargs -n 1 -P 4 curl -sSO < urls.txt
 ```
 
 ## Usage

@@ -13,10 +13,22 @@ Compared with **GNU gettext 0.23.1**, the version in Debian 13, in 55 of its [57
 
 ## Examples
 
+Print a text in the user's language, or as it is without a translation.
+
 ```sh
 gettext -s 'Backup finished'
+```
+
+Name the directory of the translations, and print a text of the program backup in French.
+
+```
 export TEXTDOMAINDIR=$HOME/locale
 LANG=fr_FR.UTF-8 gettext backup 'Backup finished'
+```
+
+Use a translation in a message of a script.
+
+```sh
 echo "$(gettext backup 'Files copied:') $count"
 ```
 

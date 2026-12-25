@@ -9,6 +9,14 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [26
 > [!NOTE]
 > **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. [Limits](#limits) has more.
 
+## Examples
+
+List the partitions of a disk.
+
+```sh
+fdisk -l /dev/sda
+```
+
 ## Usage
 
 ```

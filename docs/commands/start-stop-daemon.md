@@ -17,9 +17,16 @@ Compared with **dpkg 1.22.22**, the version in Debian 13, in all of its [50 test
 
 ## Examples
 
+Start a server in the background, and keep its number in a file.
+
 ```sh
 start-stop-daemon -S -b -m -p /run/food.pid -c food \
     -x /usr/sbin/food -- --port 7
+```
+
+Stop it: ask, wait 30 seconds, and then use force.
+
+```sh
 start-stop-daemon -K -R TERM/30/KILL/5 -p /run/food.pid -x /usr/sbin/food
 ```
 

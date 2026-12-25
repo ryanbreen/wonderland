@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 6 of its [7 te
 
 ## Examples
 
+Print the names without their ending: main and lib.
+
 ```sh
 basename -s .rs main.rs lib.rs
 ```

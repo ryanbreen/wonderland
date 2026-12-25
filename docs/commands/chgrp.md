@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 15 of its [16 
 
 ## Examples
 
+Give a file the same group as another one.
+
 ```sh
 chgrp --reference=source copy
 ```

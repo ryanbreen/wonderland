@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [63
 
 ## Examples
 
+Make a file of 64 MiB for swapping.
+
 ```sh
 mkswap -F -s 64M /swapfile
 ```

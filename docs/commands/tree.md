@@ -13,9 +13,21 @@ Compared with **tree 2.2.1**, the version in Debian 13, in all of its [58 test c
 
 ## Examples
 
+Show two levels, directories first.
+
 ```sh
 tree -L 2 --dirsfirst src
+```
+
+Show only the Rust and TOML files, without those that Git ignores.
+
+```sh
 tree --gitignore --prune -P '*.rs|*.toml'
+```
+
+Show how much space the directories take.
+
+```sh
 tree --du -h -d /var
 ```
 

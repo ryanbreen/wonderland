@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [20
 
 ## Examples
 
+Print the parts between commas in reverse order.
+
 ```sh
 tac -s ',' fields
 ```

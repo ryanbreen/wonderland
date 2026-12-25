@@ -12,6 +12,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [25
 
 ## Examples
 
+Run a program as daemon, and let it gain no privileges.
+
 ```sh
 setpriv --reuid daemon --regid daemon --init-groups --nnp id
 ```

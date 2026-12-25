@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [19
 
 ## Examples
 
+Run a program with another type.
+
 ```sh
 runcon -t unconfined_t true
 ```

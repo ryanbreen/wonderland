@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [24
 
 ## Examples
 
+Print the names and the numbers of the accounts.
+
 ```sh
 cut -d: -f1,3 /etc/passwd
+```
+
+Print the first ten characters of each line.
+
+```sh
+cut -c1-10 log
 ```
 
 ## Usage

@@ -9,7 +9,21 @@ Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 230 of its [239 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
+
+## Examples
+
+Download a file.
+
+```sh
+wget https://example.com/report.pdf
+```
+
+Go on with a download that broke off.
+
+```sh
+wget -c https://example.com/disk.img
+```
 
 ## Usage
 
@@ -449,7 +463,13 @@ After several errors, the status is the lowest of their numbers, but 1 only if t
 
 ## Limits
 
-File data streams to the destination. Each URL and request target can hold 8192 bytes. HTTP headers and trailers each have a 64 KiB budget. A redirect from HTTPS to HTTP is followed, as in GNU wget, without the login and the cookies that are for HTTPS only. A connection that holds bytes past the end of a reply serves no other file. Recursion has no limit on URLs, links, or the size of a page or FTP listing. It keeps every URL it has found in memory. Use `--quota` and `--level` to bound a download from a site that generates endless pages. A listing line can hold 16 KiB, and a robots.txt file 512 KiB. HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305, and in TLS 1.2 also AES in CBC mode. Its key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie. The handshake accepts up to 1 MiB and twelve certificates. The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots. Names must match a DNS or IP subject alternative name. RSA keys need 2048 bits and an odd exponent of at least 3, and signatures in the chain SHA-256 or better. A certificate that limits the use of its key has to allow signatures. For the RSA key exchange, key encipherment or key agreement is enough too. Unsupported critical extensions and unsupported constraints prevent trust. There is no online revocation check.
+File data streams to the destination. Each URL and request target can hold 8192 bytes. HTTP headers and trailers each have a 64 KiB budget. A redirect from HTTPS to HTTP is followed, as in GNU wget, without the login and the cookies that are for HTTPS only. A connection that holds bytes past the end of a reply serves no other file.
+
+Recursion has no limit on URLs, links, or the size of a page or FTP listing. It keeps every URL it has found in memory. Use `--quota` and `--level` to bound a download from a site that generates endless pages. A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
+
+HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305, and in TLS 1.2 also AES in CBC mode. Its key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
+
+The handshake accepts up to 1 MiB and twelve certificates. The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots. Names must match a DNS or IP subject alternative name. RSA keys need 2048 bits and an odd exponent of at least 3, and signatures in the chain SHA-256 or better. A certificate that limits the use of its key has to allow signatures. For the RSA key exchange, key encipherment or key agreement is enough too. Unsupported critical extensions and unsupported constraints prevent trust. There is no online revocation check.
 
 A string of `--ciphers` that wants stricter checks of certificates, as SECURE192, SECURE256, and SUITEB128 do, ends one with TLS too. It has no words here for ciphers in CCM mode, Camellia, SHA-1 and SHA-224 signatures, or versions before TLS 1.2. `--dns-servers` and `--bind-dns-address` are unknown, as in builds of GNU wget without them.
 
@@ -467,7 +487,15 @@ There is no login with Negotiate. A server that offers nothing that is known her
 
 A server that asks for the certificate of `--certificate` sees it before its own is checked, as with GNU wget. One that is refused then gets no request.
 
-The log is that of GNU wget 1.25.0, with these differences. With `-d` it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the password of a URL or an option, also where a request has it for a proxy or for a login with Basic, and the page that an FTP directory becomes leaves the login out. Control characters from a server show as escapes, such as \\033, and so does a byte outside UTF-8 in the name of a file. That is so with `-d` too, where GNU wget sends them to the terminal. A download over FTP that goes on from a part of a file, and whose size the server does not give, shows no percentage. An address that has not answered when the next one starts gets the words "no answer yet." A Digest answer has its fields in another order. A `-k` run with `-K` does not touch a page that an earlier run converted and that is still current. The first base of a page counts, as in browsers, and not the last one, and a URL in quotes in a refresh has no quotes. A link in the text of a script does not count, and a converted link has %XX for each byte that a URL cannot have, and keeps its fragment in a style sheet. An apostrophe in it is escaped in an attribute between apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and angle brackets, and a fragment alone stays as it is, as it is one of the document that has the style. A run that finds a file current or complete still follows the links in it, and a page whose name turns out to be that of a directory keeps its place as index.html there. With `-O` a robots.txt file still counts. A page that /robots.txt leads to is saved under its own name too, where a link to it opens robots.txt after GNU wget. A symbolic link in the place of a new file is refused unless `--unlink` is given, except for the file of `-O` and one from an FTP server.
+The log is that of GNU wget 1.25.0, with these differences. With `-d` it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the password of a URL or an option, also where a request has it for a proxy or for a login with Basic, and the page that an FTP directory becomes leaves the login out. Control characters from a server show as escapes, such as \\033, and so does a byte outside UTF-8 in the name of a file. That is so with `-d` too, where GNU wget sends them to the terminal.
+
+A download over FTP that goes on from a part of a file, and whose size the server does not give, shows no percentage. An address that has not answered when the next one starts gets the words "no answer yet." A Digest answer has its fields in another order. A `-k` run with `-K` does not touch a page that an earlier run converted and that is still current.
+
+The first base of a page counts, as in browsers, and not the last one, and a URL in quotes in a refresh has no quotes. A link in the text of a script does not count, and a converted link has %XX for each byte that a URL cannot have, and keeps its fragment in a style sheet. An apostrophe in it is escaped in an attribute between apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and angle brackets, and a fragment alone stays as it is, as it is one of the document that has the style.
+
+A run that finds a file current or complete still follows the links in it, and a page whose name turns out to be that of a directory keeps its place as index.html there. With `-O` a robots.txt file still counts. A page that /robots.txt leads to is saved under its own name too, where a link to it opens robots.txt after GNU wget.
+
+A symbolic link in the place of a new file is refused unless `--unlink` is given, except for the file of `-O` and one from an FTP server.
 
 Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309 asks, and not the first, and # starts a comment anywhere. The rules say nothing about a query, and \* stands for more only at the end of one. Cookies go by RFC 6265. So a server can set one for another path than that of the request, only HTTPS can set one that is for HTTPS only, and one that GNU wget calls a syntax error can count here.
 

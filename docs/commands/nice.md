@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 7 of its [10 t
 
 ## Examples
 
+Run a command with less claim to the processor. Here nice itself prints the value.
+
 ```sh
 nice -n 5 nice
 ```

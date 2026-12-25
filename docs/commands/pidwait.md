@@ -11,6 +11,8 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [9 test 
 
 ## Examples
 
+Wait until the process whose number is in a file ends.
+
 ```sh
 pidwait -F job.pid
 ```
@@ -54,7 +56,7 @@ Select processes once and wait for the original matches to exit. The expression 
 
 ## Limits
 
-Breenix refuses `--ns`, `--nslist` and `-m` `(--mrelease)`. The listing options `-l`, `-a`, `-d`, `-Q` and `--quiet` require pgrep. The delivery option `-q` requires pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line, of which the first 128 KiB are read.
+Breenix refuses `--ns`, `--nslist` and `-m` (`--mrelease`). The listing options `-l`, `-a`, `-d`, `-Q` and `--quiet` require pgrep. The delivery option `-q` requires pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line, of which the first 128 KiB are read.
 
 ## Related
 

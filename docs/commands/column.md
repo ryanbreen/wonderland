@@ -13,6 +13,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [32
 
 ## Examples
 
+Line up a file with commas as a table, and name its columns.
+
 ```sh
 column -t -s, -N item,count data
 ```

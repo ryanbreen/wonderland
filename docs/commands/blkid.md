@@ -81,7 +81,7 @@ Print the type, label, UUID, and other tags of the file system, swap area, or pa
 
 ## Limits
 
-These are identified: vfat, exfat, ntfs, ext2, ext3, ext4, their journal devices (jbd), xfs, btrfs, f2fs, erofs, squashfs, squashfs3, iso9660, minix, breenfs, swap areas, `crypto_LUKS`, `DM_verity_hash`, `linux_raid_member`, `LVM2_member`, and GPT and DOS partition tables. Other types are not, among them udf, jfs, reiserfs, nilfs2, bcache, `zfs_member`, hfsplus, apfs, BitLocker, the arrays of RAID controllers in firmware, and squashfs, minix, or swap areas in big-endian byte order. A disc with both ISO 9660 and UDF is shown as iso9660. Of the checksums of btrfs only CRC-32C is verified. `-H` `(--hint)` is missing. Every run reads the devices, because results are never cached. On macOS and FreeBSD only image files are read. A disk device, and a list of all devices, are refused.
+These are identified: vfat, exfat, ntfs, ext2, ext3, ext4, their journal devices (jbd), xfs, btrfs, f2fs, erofs, squashfs, squashfs3, iso9660, minix, breenfs, swap areas, `crypto_LUKS`, `DM_verity_hash`, `linux_raid_member`, `LVM2_member`, and GPT and DOS partition tables. Other types are not, among them udf, jfs, reiserfs, nilfs2, bcache, `zfs_member`, hfsplus, apfs, BitLocker, the arrays of RAID controllers in firmware, and squashfs, minix, or swap areas in big-endian byte order. A disc with both ISO 9660 and UDF is shown as iso9660. Of the checksums of btrfs only CRC-32C is verified. `-H` (`--hint`) is missing. Every run reads the devices, because results are never cached. On macOS and FreeBSD only image files are read. A disk device, and a list of all devices, are refused.
 
 ## What counts as a result
 

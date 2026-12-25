@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [29
 
 ## Examples
 
+Give a tree of files the type that a web server may read.
+
 ```sh
 chcon -R -t httpd_sys_content_t /srv/www
 ```

@@ -8,6 +8,8 @@ Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in a
 
 ## Examples
 
+Start to record each process that ends.
+
 ```sh
 accton on
 ```

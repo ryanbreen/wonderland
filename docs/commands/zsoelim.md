@@ -11,6 +11,8 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [17 tes
 
 ## Examples
 
+Read a page that includes others.
+
 ```sh
 zsoelim man1/foo.1 | nroff -man
 ```

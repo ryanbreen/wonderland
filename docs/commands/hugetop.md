@@ -10,6 +10,8 @@ Compared with **procps 4.0.7** in all of its [10 test cases](../../userland/huge
 
 ## Examples
 
+Show once how the huge pages are used, for each memory node, in readable sizes.
+
 ```sh
 hugetop -o -n -H
 ```

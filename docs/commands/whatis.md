@@ -10,8 +10,15 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [32 tes
 
 ## Examples
 
+Print what the manual says about two names, in a line each.
+
 ```sh
 whatis ls passwd
+```
+
+Look in one section only.
+
+```sh
 whatis -s 5 passwd
 ```
 

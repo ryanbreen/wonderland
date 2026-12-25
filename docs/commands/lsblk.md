@@ -11,7 +11,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 98 of its [105
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Filters](#filters) · [Columns](#columns) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Filters](#filters) · [Columns](#columns) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+List the disks and their partitions, with file systems and labels.
+
+```sh
+lsblk -f
+```
 
 ## Usage
 

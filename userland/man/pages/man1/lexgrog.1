@@ -57,8 +57,13 @@ could not be read or had no usable NAME section.
 .SH LIMITS
 A compressed page that expands to more than 64 MiB cannot be read.
 .SH EXAMPLES
+Print the name and the summary that an index would have for a page.
 .EX
 lexgrog man1/foo.1
+.EE
+.PP
+Do so for many pages, and show which preprocessors each one needs.
+.EX
 lexgrog -fw *.1
 .EE
 .SH SEE ALSO

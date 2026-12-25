@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [14
 
 ## Examples
 
+Record what a command shows, and when.
+
 ```sh
 script -q -c 'stty size' -T demo.time demo.out
 ```

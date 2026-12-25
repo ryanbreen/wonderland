@@ -292,8 +292,9 @@ of the families can and ipx.
 Stanzas with them are read, so other interfaces of the same file work.
 On Breenix, only IPv4 addresses, default routes, MTU, and DHCP without options
 can be set, and every other command of a method fails with a message.
-.SH EXAMPLES
-.nf
+.SH EXAMPLE
+One interface has a fixed address for IPv4 and one for IPv6. A VLAN on it asks for its own. More files are read from a directory.
+.EX
 auto eth0
 iface eth0 inet static
     address 192.0.2.5/24
@@ -304,6 +305,6 @@ iface eth0 inet6 static
 iface eth0.5 inet dhcp
 
 source interfaces.d/*
-.fi
+.EE
 .SH SEE ALSO
 ifup(8), ifdown(8), ifquery(8), ip(8), run\-parts(8)

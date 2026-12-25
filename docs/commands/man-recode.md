@@ -11,6 +11,8 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [10 tes
 
 ## Examples
 
+Turn pages into UTF-8, in place.
+
 ```sh
 man-recode -t UTF-8 --in-place man1/*.1
 ```

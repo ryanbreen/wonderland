@@ -10,9 +10,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [36
 
 ## Examples
 
+Run a program that sees only its own processes, without being root.
+
 ```sh
 unshare -r -p -f --mount-proc ps
+```
+
+Keep a namespace for host names in a file, with a host name of its own.
+
+```sh
 unshare --uts=/root/uts sh -c 'hostname inner'
+```
+
+Look into it later.
+
+```sh
 nsenter --uts=/root/uts hostname
 ```
 
@@ -22,7 +34,7 @@ nsenter --uts=/root/uts hostname
 unshare [options] [PROGRAM [ARGUMENT]...]
 ```
 
-Make new namespaces, then run a program in them, or `$SHELL` `(/bin/sh` by default) when none is named. Everything outside the chosen namespaces stays shared.
+Make new namespaces, then run a program in them, or `$SHELL` (`/bin/sh` by default) when none is named. Everything outside the chosen namespaces stays shared.
 
 A namespace ends with its last process. With =FILE after a long option, an existing file, unshare mounts the namespace there, which keeps it until [umount(8)](umount.md). [nsenter(1)](nsenter.md) enters it again. The file for a mount namespace has to be on a mount with private propagation.
 

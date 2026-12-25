@@ -11,8 +11,15 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [44 tes
 
 ## Examples
 
+Print the name and the summary that an index would have for a page.
+
 ```sh
 lexgrog man1/foo.1
+```
+
+Do so for many pages, and show which preprocessors each one needs.
+
+```sh
 lexgrog -fw *.1
 ```
 

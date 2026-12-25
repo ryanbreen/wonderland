@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 17 of its [18 
 
 ## Examples
 
+Give a file the same times as another one.
+
 ```sh
 touch -r source copy
 ```

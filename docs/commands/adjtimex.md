@@ -13,11 +13,33 @@ Compared with **adjtimex 1.29**, the version in Debian 13, in 5 of its [8 test c
 
 ## Examples
 
+Show the values of the kernel's clock.
+
 ```sh
 adjtimex --print
+```
+
+Compare the clock with that of the hardware four times, 30 seconds apart.
+
+```sh
 adjtimex --compare=4 --interval=30 --utc
+```
+
+Set the rate.
+
+```sh
 adjtimex --tick 10001 --frequency=-300000
+```
+
+Note how the clock differs from that of another host.
+
+```sh
 adjtimex --log --host=ntp.example.org
+```
+
+Estimate the rate from these notes.
+
+```sh
 adjtimex --review
 ```
 

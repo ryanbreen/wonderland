@@ -10,10 +10,27 @@ Compared with **acl 2.3.2**, the version in Debian 13, in all of its [77 test ca
 
 ## Examples
 
+Let lisa read a file.
+
 ```sh
 setfacl -m u:lisa:r file
+```
+
+Limit what all but the owner and others may do.
+
+```sh
 setfacl -m m::rx file
+```
+
+Take the entry of a group away.
+
+```sh
 setfacl -x g:staff file
+```
+
+Give a file the same list as another one.
+
+```sh
 getfacl file1 | setfacl --set-file=- file2
 ```
 

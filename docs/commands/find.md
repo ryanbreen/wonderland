@@ -11,8 +11,28 @@ Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 122 of its 
 
 ## Examples
 
+List the Rust files below this directory.
+
 ```sh
 find . -type f -name '*.rs' -print
+```
+
+Find the files of more than 100 MiB that changed in the last week.
+
+```sh
+find ~ -type f -size +100M -mtime -7
+```
+
+Run a command on all that is found.
+
+```sh
+find . -name '*.log' -exec gzip {} +
+```
+
+Remove empty directories.
+
+```sh
+find build -type d -empty -delete
 ```
 
 ## Usage

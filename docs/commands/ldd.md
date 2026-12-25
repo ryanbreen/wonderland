@@ -11,6 +11,14 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in 6 of its [7 t
 >
 > **Limits:** Results describe a static search. There are no runtime addresses. For the Linux dynamic interpreter, the virtual shared object name is inferred. Version reporting uses the ELF section directory. The search omits the loader cache and hardware-specific directories. Relocation checks use dynamic symbol names. They do not simulate loader binding rules, runtime loading, or constructor side effects.
 
+## Examples
+
+List the libraries that a program needs, and where they are.
+
+```sh
+ldd /bin/ls
+```
+
 ## Usage
 
 ```

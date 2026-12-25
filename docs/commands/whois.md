@@ -6,7 +6,15 @@ Ask a registry about a domain, an address, or a handle.
 
 Compared with **whois 5.6.3**, the version in Debian 13, in all of its [10 test cases](../../userland/whois/suite).
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Which server is asked](#which-server-is-asked) · [Options for the RIPE database](#options-for-the-ripe-database) · [The question](#the-question) · [The answer](#the-answer) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Which server is asked](#which-server-is-asked) · [Options for the RIPE database](#options-for-the-ripe-database) · [The question](#the-question) · [The answer](#the-answer) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
+
+## Examples
+
+Ask who has a domain.
+
+```sh
+whois example.com
+```
 
 ## Usage
 

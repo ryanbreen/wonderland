@@ -16,7 +16,7 @@ vlock [-acns] [-t SECONDS]
 
 vlock hides the keyboard from other programs until a password is typed. Press Enter for the prompt. Interrupt, quit, and suspend keys have no effect.
 
-A user other than root unlocks with that user's own password, which su checks. A password whose hash [su(1)](su.md) cannot check does not unlock. A static build cannot check a password with the yescrypt hash `($y$)` that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. When root locks and nobody's password could be checked, vlock says so and does not lock. With `--all`, the keys and programs that switch virtual consoles have no effect until the lock ends. This needs root, and the lock ends with vlock itself.
+A user other than root unlocks with that user's own password, which su checks. A password whose hash [su(1)](su.md) cannot check does not unlock. A static build cannot check a password with the yescrypt hash (`$y$`) that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. When root locks and nobody's password could be checked, vlock says so and does not lock. With `--all`, the keys and programs that switch virtual consoles have no effect until the lock ends. This needs root, and the lock ends with vlock itself.
 
 ## Options
 

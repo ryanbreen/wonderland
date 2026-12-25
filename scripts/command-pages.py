@@ -164,6 +164,9 @@ def code(text):
 
 def whole(text, at):
     """The end of the word, or of the words in double quotes, that start here, if they are code."""
+    # A parenthesis before an option is not a part of it, but one of a pattern is: (*UCP), (?:...).
+    if re.compile(r"\((?![*?&])").match(text, at):
+        return at
     if match := re.compile(r"(?:-- \w+ --|--?)(?=[,;:.)\"]*(?:\s|$))").match(text, at):
         return match.end()
     word = re.compile(r"\S+").match(text, at)[0]
@@ -434,7 +437,12 @@ def compared(name, rows, directory, release):
     if name not in rows or not (suite / "manifest.json").exists():
         return None
     manifest = json.loads((suite / "manifest.json").read_text(encoding="utf-8"))
-    total = len(manifest["cases"] if isinstance(manifest, dict) else manifest)
+    cases = {case["id"] for case in (manifest["cases"] if isinstance(manifest, dict) else manifest)}
+    oracle = suite / "golden/ORACLE"
+    recorded = {line.split("\t")[0] for line in oracle.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.startswith("#")} if oracle.exists() else set()
+    # A case that damages its input in several places has a record for each: flip-0, flip-1.
+    total = len({case for case in cases if f"{case}-0" not in recorded - cases} | recorded)
     tests = f"[{total:,} test case{'s' * (total != 1)}](../../userland/{directory}/suite)"
     row = rows[name]
     counts = [int(count) for count in row["cases"].split("; ")]
@@ -444,7 +452,7 @@ def compared(name, rows, directory, release):
     for project, version, count in zip(row["project"].split("; "), row["version"].split("; "), counts):
         originals[f"**{project} {version}**"] += count
     in_debian = f", the version in Debian {release}," if row["standing"] == "same" else ""
-    parts = [f"{original}{in_debian} in {'all' if count == total else format(count, ',')}"
+    parts = [f"{original}{in_debian} in {'all' if count >= total else format(count, ',')}"
              for original, count in originals.items()]
     return f"Compared with {' and with '.join(parts)} of its {tests}."
 

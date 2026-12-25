@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [9 
 
 ## Examples
 
+Give a file a second name.
+
 ```sh
 link report report.saved
 ```

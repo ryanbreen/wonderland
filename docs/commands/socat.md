@@ -13,10 +13,27 @@ Compared with **socat 1.8.0.3**, the version in Debian 13, in all of its [36 tes
 
 ## Examples
 
+Pass each connection to this port on to a server.
+
 ```sh
 socat TCP-LISTEN:8080,fork,reuseaddr TCP:server:80
+```
+
+Run a program for each connection to a Unix socket.
+
+```sh
 socat UNIX-LISTEN:control,fork EXEC:./handler
+```
+
+Save the standard input to a file.
+
+```sh
 socat -u STDIN OPEN:record,creat,trunc
+```
+
+Make a terminal that talks to a Unix socket.
+
+```sh
 socat PTY,link=terminal,rawer UNIX-CONNECT:control
 ```
 

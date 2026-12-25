@@ -23,9 +23,15 @@ or sem. Report actions with -v.
 A key has 32 bits, except that a shared memory segment's has 64 on FreeBSD,
 where all of them must match. macOS publishes no list of the objects, so only an
 identifier can be given there.
-.SH EXAMPLE
+.SH EXAMPLES
+Show the options.
 .EX
 ipcrm --help
+.EE
+.PP
+Remove the shared memory with this number, as ipcs lists it.
+.EX
+ipcrm \-m 3
 .EE
 .SH SEE ALSO
 ipcs(1)

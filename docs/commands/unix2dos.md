@@ -11,6 +11,8 @@ Compared with **dos2unix 7.5.2**, the version in Debian 13, in all of its [10 te
 
 ## Examples
 
+Write a copy with the line ends of Windows, and leave the original alone.
+
 ```sh
 unix2dos -n report.lf report.txt
 ```

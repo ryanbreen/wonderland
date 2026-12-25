@@ -8,6 +8,8 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in 10 of its [11 
 
 ## Examples
 
+List the text of at least 8 characters in a file, with its place.
+
 ```sh
 strings -n 8 -t x data
 ```

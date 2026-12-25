@@ -13,6 +13,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [13
 
 ## Examples
 
+Page through a file from line 5 on, 12 lines at a time.
+
 ```sh
 more -n 12 +5 /etc/passwd
 ```

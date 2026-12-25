@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [11
 
 ## Examples
 
+Break long lines between words, at 60 columns.
+
 ```sh
 fold -s -w 60 notes
 ```

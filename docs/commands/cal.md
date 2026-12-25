@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.6** in all of its [9 test cases](../../userland/
 
 ## Examples
 
+Show February 2028 with the month before and the month after, in weeks that start on Monday.
+
 ```sh
 cal -3 -m 2 2028
 ```

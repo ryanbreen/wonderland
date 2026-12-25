@@ -11,8 +11,15 @@ Compared with **fbset 2.1**, the version in Debian 13, in 2 of its [8 test cases
 
 ## Examples
 
+Show what the framebuffer is, and its mode.
+
 ```sh
 fbset -i
+```
+
+Show how many lines and columns of text it has.
+
+```sh
 stty size
 ```
 

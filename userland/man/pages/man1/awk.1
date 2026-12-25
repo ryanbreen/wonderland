@@ -82,9 +82,20 @@ program that needs more stops with an error.
 In a UTF-8 locale a byte such as \e251 in FS, RS, or a pattern matches only
 where it stands alone, and not inside a character. The original can match it
 inside one in a pattern.
-.SH EXAMPLE
+.SH EXAMPLES
+Add up the first column of a file.
 .EX
 awk '{sum += $1} END {print sum}' counts
+.EE
+.PP
+Print the names of the accounts whose shell is Bash.
+.EX
+awk \-F: '$7 ~ /bash$/ {print $1}' /etc/passwd
+.EE
+.PP
+Count how often each word stands at the start of a line.
+.EX
+awk '{count[$1]++} END {for (word in count) print count[word], word}' log
 .EE
 .SH SEE ALSO
 gawk(1), cut(1)

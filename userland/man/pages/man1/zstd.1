@@ -246,5 +246,15 @@ Results differ in size from those of other encoders. Every Zstandard reader take
 The three ways to train share one method, and choose other dictionaries than those of other programs.
 The older format that lz4 \-l writes is not read, a dictionary is not used for lz4, and a frame of
 another format is refused behind a zstd, gzip, xz, or lzma one.
+.SH EXAMPLES
+Compress a file well, with all processors.
+.EX
+zstd \-19 \-T0 data.tar
+.EE
+.PP
+Restore it.
+.EX
+zstd \-d data.tar.zst
+.EE
 .SH SEE ALSO
 unzstd(1), zstdcat(1), zstdmt(1), zstdgrep(1), zstdless(1), tar(1)

@@ -78,6 +78,7 @@ The program's own status. 1 for a mistake in the arguments, 126 when the
 program cannot be run, and 127 when it is not found or a privilege cannot be
 set.
 .SH EXAMPLE
+Run a program as daemon, and let it gain no privileges.
 .EX
 setpriv \-\-reuid daemon \-\-regid daemon \-\-init\-groups \-\-nnp id
 .EE

@@ -8,6 +8,8 @@ Compared with **GNU bc 1.07.1**, the version in Debian 13, in all of its [40 tes
 
 ## Examples
 
+Add 3 and 4, and multiply the sum by 2.
+
 ```sh
 dc -e '3 4 + 2 * p'
 ```

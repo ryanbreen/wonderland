@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [5 
 
 ## Examples
 
+Print the values of two variables.
+
 ```sh
 printenv PATH TERM
 ```

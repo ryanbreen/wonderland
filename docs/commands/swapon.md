@@ -10,9 +10,16 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [22
 
 ## Examples
 
+Prepare a swap file, and use it with a priority.
+
 ```sh
 mkswap /var/swap
 swapon -p 5 /var/swap
+```
+
+List what is in use.
+
+```sh
 swapon --show
 ```
 

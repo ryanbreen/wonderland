@@ -10,10 +10,27 @@ Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [57
 
 ## Examples
 
+Read the manual of tar.
+
 ```sh
 info tar
+```
+
+Read one chapter of the manual of sed.
+
+```sh
 info -n Invoking\ sed sed | less
+```
+
+Save a whole manual as text.
+
+```sh
 info --subnodes -o tar.txt tar
+```
+
+Look for a subject in the indices of all manuals.
+
+```sh
 info -k "exit status"
 ```
 

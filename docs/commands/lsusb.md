@@ -10,6 +10,8 @@ Compared with **usbutils 018**, the version in Debian 13, in 5 of its [8 test ca
 
 ## Examples
 
+Draw how the USB devices are connected.
+
 ```sh
 lsusb -tv
 ```

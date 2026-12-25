@@ -10,6 +10,8 @@ Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in a
 
 ## Examples
 
+List the commands that root ran.
+
 ```sh
 lastcomm --user root
 ```

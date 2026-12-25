@@ -8,11 +8,33 @@ Compared with **OpenBSD netcat 1.229**, the version in Debian 13, in all of its 
 
 ## Examples
 
+Wait for a connection, and save what arrives.
+
 ```sh
 nc -l 8080 > file
+```
+
+Send a file to that port.
+
+```sh
 nc -N host 8080 < file
+```
+
+See which of these ports are open.
+
+```sh
 nc -zv host 20-30
+```
+
+Ask a web server for its first page.
+
+```sh
 printf 'GET / HTTP/1.0\n\n' | nc -C host 80
+```
+
+Connect through a proxy.
+
+```sh
 nc -x proxy:1080 host 22
 ```
 

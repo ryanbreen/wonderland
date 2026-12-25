@@ -75,9 +75,20 @@ language, the original also takes that letter in the other case and with accents
 .PP
 \eb, \eB, \e<, and \e> take no operator such as *. The original accepts one in a
 basic expression, and then finds nothing.
-.SH EXAMPLE
+.SH EXAMPLES
+Print lines 2 to 5.
 .EX
 sed -n '2,5p' notes
+.EE
+.PP
+Replace a word in a file, and keep the old one as notes.bak.
+.EX
+sed \-i.bak 's/draft/final/g' notes
+.EE
+.PP
+Remove empty lines.
+.EX
+sed '/^$/d' notes
 .EE
 .SH SEE ALSO
 grep(1), awk(1)

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [28
 
 ## Examples
 
+Count from 3 to 11 in steps of 2, with zeros so that all have the same width.
+
 ```sh
 seq -w 3 2 11
 ```

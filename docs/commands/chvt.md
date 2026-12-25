@@ -8,6 +8,8 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in 2 of its [8 test cases
 
 ## Examples
 
+Show the second virtual terminal.
+
 ```sh
 chvt 2
 ```

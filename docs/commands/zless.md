@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in 25 of its [26 test
 
 ## Examples
 
+Read a compressed file a screen at a time, with line numbers.
+
 ```sh
 zless -N history.gz
 ```

@@ -147,5 +147,10 @@ counts 20 bytes for that header.
 .PP
 A mask or a timestamp request of an unprivileged user is refused. The
 reference tries it on an echo socket, which cannot carry it.
+.SH EXAMPLE
+Ask a host four times for an answer.
+.EX
+ping \-c 4 example.com
+.EE
 .SH SEE ALSO
 ping6(1), traceroute(1)

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 
 
 ## Examples
 
+Add to a file, and show the text as well.
+
 ```sh
 cat notes | tee -a archive
 ```

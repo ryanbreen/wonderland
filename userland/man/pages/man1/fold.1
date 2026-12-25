@@ -20,6 +20,7 @@ The fold of GNU Coreutils 9.7 has no \-c and counts each byte as a column, so it
 breaks lines with accented or East Asian text earlier, sometimes inside a
 character.
 .SH EXAMPLE
+Break long lines between words, at 60 columns.
 .EX
 fold -s -w 60 notes
 .EE

@@ -12,9 +12,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [11
 
 ## Examples
 
+Make a device read-only.
+
 ```sh
 blockdev --setro /dev/loop0
+```
+
+Let it be written again.
+
+```sh
 blockdev --setrw /dev/loop0
+```
+
+Show the sector size and the length of a disk, with a label for each.
+
+```sh
 blockdev -v --getss --getsz /dev/sda
 ```
 

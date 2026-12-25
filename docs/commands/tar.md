@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 407 of its [417 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 407 of its [423 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -12,16 +12,58 @@ Compared with **GNU tar 1.35**, the version in Debian 13, in 407 of its [417 tes
 
 ## Examples
 
+Make an archive, compressed as its name says.
+
 ```sh
 tar -caf work.tar.gz -C project src
+```
+
+List what is in it.
+
+```sh
 tar -tf work.tar.gz
+```
+
+List only the text files.
+
+```sh
 tar -tf work.tar.gz --wildcards --no-anchored '*.txt'
+```
+
+Unpack it into another directory, with the permissions that it has.
+
+```sh
 tar -xpf work.tar.gz -C copy
+```
+
+Unpack one with its extended attributes, except some.
+
+```sh
 tar -x --xattrs --xattrs-exclude='user.cache.*' -f work.tar -C copy
+```
+
+Add the files that are newer than those in the archive.
+
+```sh
 tar -uf work.tar -C project src
+```
+
+Compare the archive with the files.
+
+```sh
 tar -df work.tar -C project src
+```
+
+Save everything once, and later only what has changed.
+
+```sh
 tar -g history -cf base.tar src
 tar -g history -cf changes.tar src
+```
+
+Restore both, the full one first.
+
+```sh
 tar -xGf base.tar -C restore
 tar -xGf changes.tar -C restore
 ```
@@ -367,7 +409,21 @@ For a named input, tar inspects the first block before considering the file suff
 
 ## Extraction
 
-A member named . gives its mode, time, and lists to the extraction directory itself, once everything else is in place. With `-k`, `--skip-old-files`, `--keep-newer-files`, or `--no-overwrite-dir` the directory keeps its own. Leading slashes are removed. A member whose name has a parent component is refused, and tar goes on and ends with status 2. By default, directory traversal rejects symbolic links. With `-P`, a member goes exactly where its name says, including to an absolute path, above the directory, or through an existing link to a directory. Use it only with an archive you trust. The target of a hard link is a file that is already in place, from the archive or from before. When it is missing, tar reports the link, and with `-U` it keeps the file that has the link's name. A link that would take the place of its own target, as `--strip-components` can make it, leaves the file as it is. GNU tar removes the file with `-U`. Tar warns about a time stamp in the future or before 1970, except with `-m` or `--warning=no-timestamp`. Of a member that the archive cuts short, tar keeps the part that came. A number in a header that is damaged is named, and the status is 2. The member is still read: with rights for its owner alone, where GNU tar gives every right to everyone, or with a time before 1970. After a damaged size, tar looks for the next header. When a record of an extended header is malformed, tar says so, reads the member without it, and goes on. The status is 2. A sparse file with a damaged map is left out, where GNU tar writes a file with other contents. Keywords that tar does not know are named, except with `--warning=no-unknown-keyword`. `-r`, `-u`, `-A`, and `--delete` do not change an archive with a malformed extended header. Symbolic links are created after data writes. Normally tar restores directory modes and times as it leaves each subtree. A directory awaiting a symbolic link stays writable until the link is installed.
+A member named . gives its mode, time, and lists to the extraction directory itself, once everything else is in place. With `-k`, `--skip-old-files`, `--keep-newer-files`, or `--no-overwrite-dir` the directory keeps its own.
+
+Leading slashes are removed. A member whose name has a parent component is refused, and tar goes on and ends with status 2. By default, directory traversal rejects symbolic links.
+
+With `-P`, a member goes exactly where its name says, including to an absolute path, above the directory, or through an existing link to a directory. Use it only with an archive you trust.
+
+The target of a hard link is a file that is already in place, from the archive or from before. When it is missing, tar reports the link, and with `-U` it keeps the file that has the link's name. A link that would take the place of its own target, as `--strip-components` can make it, leaves the file as it is. GNU tar removes the file with `-U`.
+
+Tar warns about a time stamp in the future or before 1970, except with `-m` or `--warning=no-timestamp`. Of a member that the archive cuts short, tar keeps the part that came.
+
+A number in a header that is damaged is named, and the status is 2. The member is still read: with rights for its owner alone, where GNU tar gives every right to everyone, or with a time before 1970. After a damaged size, tar looks for the next header.
+
+When a record of an extended header is malformed, tar says so, reads the member without it, and goes on. The status is 2. A sparse file with a damaged map is left out, where GNU tar writes a file with other contents. Keywords that tar does not know are named, except with `--warning=no-unknown-keyword`. `-r`, `-u`, `-A`, and `--delete` do not change an archive with a malformed extended header.
+
+Symbolic links are created after data writes. Normally tar restores directory modes and times as it leaves each subtree. A directory awaiting a symbolic link stays writable until the link is installed.
 
 - **`--one-top-level[=DIR]`**\
   Resolve DIR relative to the destination or use an absolute path. Parent components and existing links in DIR are followed. Member paths remain confined to the resolved directory. Use the archive basename without its recognized archive and compression suffixes if DIR is omitted. Specify DIR for standard input. A name already under DIR after rewriting and stripping keeps a single prefix. A file named exactly DIR is extracted as that file. Later members cannot descend through it.

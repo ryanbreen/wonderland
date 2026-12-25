@@ -8,6 +8,8 @@ Compared with **util-linux 2.38.1** in all of its [8 test cases](../../userland/
 
 ## Examples
 
+Refuse messages from other users on this terminal.
+
 ```sh
 mesg n
 ```
@@ -18,7 +20,7 @@ mesg n
 mesg [-v] [y|n]
 ```
 
-Use the first terminal among standard input, output, and error. With no operand, report its group write setting. Use y to enable group writes or n to clear group and other writes. The verbose option `(-v)` reports the result.
+Use the first terminal among standard input, output, and error. With no operand, report its group write setting. Use y to enable group writes or n to clear group and other writes. The verbose option (`-v`) reports the result.
 
 ## Exit status
 

@@ -13,8 +13,15 @@ Compared with **GNU Awk 5.2.1** in 221 and with **GNU Awk 5.4.2** in 1 of its [2
 
 ## Examples
 
+Print the names of the accounts.
+
 ```sh
 gawk -F: '{print $1}' /etc/passwd
+```
+
+Replace a word in a file, and keep the old one as colors.old.
+
+```sh
 gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
 ```
 
@@ -137,7 +144,7 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 
 The names of network files, which start with /inet/, /inet4/, or /inet6/, are refused as files and behind |&. Nothing is connected or run.
 
-`-D`  `(--debug)` and `-I` `(--trace)` are refused, and so are modules not listed here. filefuncs has no `fts()`. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. `typeof()` calls @/re/ a string.
+`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. filefuncs has no `fts()`. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. `typeof()` calls @/re/ a string.
 
 A number in ENVIRON reaches a command as its text, where the original gives an empty value.
 

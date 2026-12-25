@@ -8,6 +8,14 @@ Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [9 t
 
 [Where it works](#where-it-works) says how the systems differ.
 
+## Examples
+
+Show the flags of the files here.
+
+```sh
+lsattr
+```
+
 ## Usage
 
 ```

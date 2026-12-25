@@ -236,9 +236,15 @@ status is then 1. GNU patch 2.8 leaves the file empty.
 A file that takes nothing from its patch keeps its mode, also when \-\-merge marks
 every hunk as a conflict. GNU patch 2.8 sets the mode that the patch gives, which
 can let others read a private file.
-.SH EXAMPLE
+.SH EXAMPLES
+See whether a change fits, and change nothing.
 .EX
 patch --dry-run -p1 -i changes.diff
+.EE
+.PP
+Apply it.
+.EX
+patch \-p1 \-i changes.diff
 .EE
 .SH SEE ALSO
 diff(1)

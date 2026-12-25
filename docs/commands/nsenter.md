@@ -10,8 +10,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [23
 
 ## Examples
 
+Start a shell in all of the namespaces of a process.
+
 ```sh
 nsenter -t 1234 -a sh
+```
+
+See which ports are open in its network.
+
+```sh
 nsenter -t 1234 -n ss -tln
 ```
 
@@ -21,7 +28,7 @@ nsenter -t 1234 -n ss -tln
 nsenter [options] [PROGRAM [ARGUMENT]...]
 ```
 
-Enter namespaces, then run a program in them, or `$SHELL` `(/bin/sh` by default) when none is named. Each namespace is that of the target process `(-t)`, or the one that =FILE names, such as a mount that [unshare(1)](unshare.md) made.
+Enter namespaces, then run a program in them, or `$SHELL` (`/bin/sh` by default) when none is named. Each namespace is that of the target process (`-t`), or the one that =FILE names, such as a mount that [unshare(1)](unshare.md) made.
 
 ## Options
 

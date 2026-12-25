@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [26
 
 ## Examples
 
+Run ls as if the system had no statx, and as if it forbade openat2.
+
 ```sh
 enosys -s statx -s openat2:EPERM ls -l
 ```

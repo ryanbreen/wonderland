@@ -13,6 +13,8 @@ Compared with **GNU bc 1.07.1**, the version in Debian 13, in 54 of its [57 test
 
 ## Examples
 
+Divide, and keep three digits after the point.
+
 ```sh
 echo 'scale=3; 5/8' | bc -q
 ```

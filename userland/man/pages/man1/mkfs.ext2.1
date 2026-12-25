@@ -200,10 +200,15 @@ Seconds since 1970 to use as the time of creation
 .B /etc/mke2fs.conf
 Has the sections defaults, fs_types, devices, and options. Read are base_features, blocksize, creator_os, default_features, default_mntopts, discard, enable_periodic_fsck, errors, features, flex_bg_size, force_undo, fs_type, hash_alg, inode_ratio, inode_size, lazy_itable_init, lazy_journal_init, options, packed_meta_blocks, proceed_delay, reserved_ratio, undo_dir, usage_types, and warn_y2038_dates
 .SH EXAMPLES
-.nf
+Make a file system in a file of 2 GiB, with a label and 1% kept for root.
+.EX
 mkfs.ext2 \-L data \-m 1 backup.img 2g
+.EE
+.PP
+Show what would be made, and write nothing.
+.EX
 mkfs.ext2 \-n backup.img
-.fi
+.EE
 .SH LIMITS
 A file system has fewer than 2^32 blocks, which is 16 TiB with blocks of 4 KiB.
 .PP

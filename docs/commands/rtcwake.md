@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [16
 
 ## Examples
 
+Set the alarm for an hour from now, without going to sleep.
+
 ```sh
 rtcwake -m no -s 3600
 ```

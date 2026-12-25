@@ -97,10 +97,19 @@ returns 1, and so does output that cannot be written.
 Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on
 BreenFS and answers EOPNOTSUPP on its other
 filesystems, as macOS and FreeBSD do everywhere.
-.SH EXAMPLE
+.SH EXAMPLES
+Set what the owner, the group, and others may do.
 .EX
 chacl u::rwx,g::r-x,o::r-- file
+.EE
+.PP
+Let the user bob read the file too.
+.EX
 chacl u::rwx,g::r-x,o::r--,u:bob:r--,m::r-x file
+.EE
+.PP
+List the entries of a directory.
+.EX
 chacl \-l dir
 .EE
 .SH SEE ALSO

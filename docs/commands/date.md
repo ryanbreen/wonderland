@@ -11,8 +11,22 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 54 of its [56 
 
 ## Examples
 
+Print yesterday's date and time in UTC.
+
 ```sh
 date -u -d yesterday '+%F %T'
+```
+
+Put today's date into the name of a file.
+
+```sh
+tar -czf "backup-$(date +%F).tar.gz" project
+```
+
+Turn seconds since 1970 into a date.
+
+```sh
+date -d @1700000000
 ```
 
 ## Usage

@@ -8,6 +8,8 @@ Compared with **sysvinit 3.14**, the version in Debian 13, in all of its [3 test
 
 ## Examples
 
+Print the last change in one login file.
+
 ```sh
 runlevel /run/utmp
 ```

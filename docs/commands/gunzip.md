@@ -4,9 +4,11 @@
 
 Expand gzip members and Unix compress files.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 14 of its [12 test cases](../../userland/gunzip/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in all of its [14 test cases](../../userland/gunzip/suite).
 
 ## Examples
+
+Restore a file, and keep the compressed one.
 
 ```sh
 gunzip -k report.gz

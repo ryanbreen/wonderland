@@ -9,9 +9,11 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [6 te
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Limits:** Deadline `(-d)`, extended scheduling `(-e)`, runtime `(-T)`, deadline `(-D)`, period `(-P)`, utilization clamps `(-U` and `-X`), reclaim `(-G)` and overrun `(-O)` are refused because they require `sched_setattr`.
+> **Limits:** Deadline (`-d`), extended scheduling (`-e`), runtime (`-T`), deadline (`-D`), period (`-P`), utilization clamps (`-U` and `-X`), reclaim (`-G`) and overrun (`-O`) are refused because they require `sched_setattr`.
 
 ## Examples
+
+List the scheduling policies and their priorities.
 
 ```sh
 chrt -m

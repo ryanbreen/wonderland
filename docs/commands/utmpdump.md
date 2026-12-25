@@ -4,9 +4,11 @@
 
 Convert binary login records to and from text.
 
-Compared with **util-linux 2.38.1** in 6 of its [5 test cases](../../userland/utmpdump/suite).
+Compared with **util-linux 2.38.1** in all of its [5 test cases](../../userland/utmpdump/suite).
 
 ## Examples
+
+Print a login file as text.
 
 ```sh
 utmpdump /var/log/wtmp

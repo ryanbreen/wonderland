@@ -6,6 +6,16 @@ Measure echo delivery and delay.
 
 Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [19 test cases](../../userland/ping/suite).
 
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Access](#access) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
+
+## Examples
+
+Ask a host four times for an answer.
+
+```sh
+ping -c 4 example.com
+```
+
 ## Usage
 
 ```

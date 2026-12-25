@@ -13,9 +13,21 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [30 tes
 
 ## Examples
 
+Bring the index of the manual pages up to date.
+
 ```sh
 mandb
+```
+
+Make that of one directory from nothing.
+
+```sh
 mandb -c ~/man
+```
+
+Look for mistakes in its pages.
+
+```sh
 mandb -t ~/man
 ```
 

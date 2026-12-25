@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [12 te
 
 ## Examples
 
+Find either of two words in a compressed log, with line numbers.
+
 ```sh
 xzegrep -n '(error|warning):' log.xz
 ```

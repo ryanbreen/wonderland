@@ -10,9 +10,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [58
 
 ## Examples
 
+List the ranges of memory.
+
 ```sh
 lsmem
+```
+
+List each block with its state and its zones.
+
+```sh
 lsmem -a -o BLOCK,STATE,ZONES
+```
+
+Print only the totals, in bytes.
+
+```sh
 lsmem --summary=only -b
 ```
 

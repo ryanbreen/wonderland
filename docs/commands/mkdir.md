@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 17 of its [18 
 
 ## Examples
 
+Make a directory and those above it. The permissions are for the last one.
+
 ```sh
 mkdir -p -m 750 work/in
 ```

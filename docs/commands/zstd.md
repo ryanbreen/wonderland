@@ -9,7 +9,21 @@ Compared with **Zstandard 1.5.7**, the version in Debian 13, in 72 of its [74 te
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Limits](#limits) · [Operation](#operation) · [Files](#files) · [Compression](#compression) · [Dictionaries](#dictionaries) · [Measurements](#measurements) · [Frames](#frames) · [Messages](#messages) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Operation](#operation) · [Files](#files) · [Compression](#compression) · [Dictionaries](#dictionaries) · [Measurements](#measurements) · [Frames](#frames) · [Messages](#messages) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
+
+## Examples
+
+Compress a file well, with all processors.
+
+```sh
+zstd -19 -T0 data.tar
+```
+
+Restore it.
+
+```sh
+zstd -d data.tar.zst
+```
 
 ## Usage
 

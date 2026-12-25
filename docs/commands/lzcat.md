@@ -4,9 +4,11 @@
 
 Stream decoded legacy LZMA data to standard output.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 8 of its [6 test cases](../../userland/lzcat/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [8 test cases](../../userland/lzcat/suite).
 
 ## Examples
+
+Write the text of a compressed file to another file.
 
 ```sh
 lzcat notes.lzma > notes
@@ -97,7 +99,7 @@ A dash or no operands selects standard input. File output normally requires a ne
   List the filters, their settings, and what these take.
 
 - **`--lzma1[=OPTIONS]`**, **`--lzma2[=OPTIONS]`**\
-  End a filter chain with LZMA1 for legacy or raw data, or LZMA2 for XZ or raw data. Separate settings with commas. Select preset and dict, literal and position bits (lc, lp, and pb), mode (fast or normal), match finder `(mf=hc3`, hc4, bt2, bt3, or bt4), nice length, and depth. The sum of lc and lp must be at most four.
+  End a filter chain with LZMA1 for legacy or raw data, or LZMA2 for XZ or raw data. Separate settings with commas. Select preset and dict, literal and position bits (lc, lp, and pb), mode (fast or normal), match finder (`mf=hc3`, hc4, bt2, bt3, or bt4), nice length, and depth. The sum of lc and lp must be at most four.
 
 - **`-q`**, **`-v`**, **`-Q`**\
   Reduce messages, increase detail, or suppress warning exit status. Use `-qq` to silence errors during conversion and `-lvv` for block details.

@@ -8,9 +8,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [39
 
 ## Examples
 
+Put 1 GiB of memory into use.
+
 ```sh
 chmem --enable 1g
+```
+
+Take a range out of use, and say what happens.
+
+```sh
 chmem -v -d 0x0000000180000000-0x00000001ffffffff
+```
+
+Put three blocks into use, by their numbers.
+
+```sh
 chmem -e -b 10-12
 ```
 

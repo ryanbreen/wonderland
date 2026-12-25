@@ -15,7 +15,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [38
 >
 > With `-g` and a LOGIN, the original can report a member of the group in place of LOGIN.
 >
-> `-R` `(--root)` is an addition.
+> `-R` (`--root`) is an addition.
 
 ## Usage
 

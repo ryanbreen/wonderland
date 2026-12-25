@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in all of its [6 test
 
 ## Examples
 
+Join the text of two compressed files.
+
 ```sh
 zcat part1.gz part2.Z > combined
 ```

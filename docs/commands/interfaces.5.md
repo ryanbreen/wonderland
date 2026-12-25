@@ -9,6 +9,8 @@ Network interfaces for ifup and ifdown.
 
 ## Examples
 
+One interface has a fixed address for IPv4 and one for IPv6. A VLAN on it asks for its own. More files are read from a directory.
+
 ```
 auto eth0
 iface eth0 inet static

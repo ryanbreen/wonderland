@@ -8,6 +8,8 @@ Compared with **GNU Sharutils 4.15.2**, the version in Debian 13, in all of its 
 
 ## Examples
 
+Unpack a script that came by mail, in a directory of its own. The mail can have more after it.
+
 ```sh
 mkdir new
 unshar -d new -e saved-mail

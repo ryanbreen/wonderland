@@ -8,6 +8,8 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [8 test c
 
 ## Examples
 
+Read two compressed files, a screen at a time.
+
 ```sh
 bzless first.bz2 second.bz2
 ```

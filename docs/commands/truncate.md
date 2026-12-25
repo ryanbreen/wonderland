@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [17
 
 ## Examples
 
+Make a file 1 MiB larger.
+
 ```sh
 truncate -s +1M scratch
 ```

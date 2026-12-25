@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [27
 
 ## Examples
 
+Remove a file after a question.
+
 ```sh
 rm -i draft.old
+```
+
+Remove a directory and all that is in it.
+
+```sh
+rm -r build
 ```
 
 ## Usage

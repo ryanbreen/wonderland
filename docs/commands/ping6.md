@@ -10,6 +10,8 @@ Compared with **iputils 20240905**, the version in Debian 13, in all of its [36 
 
 ## Examples
 
+Ask this host three times for an answer.
+
 ```sh
 ping6 -c 3 ::1
 ```

@@ -13,10 +13,27 @@ Compared with **UnZip 6.0**, the version in Debian 13, in 118 of its [150 test c
 
 ## Examples
 
+List what is in an archive.
+
 ```sh
 unzip -l docs.zip
+```
+
+Unpack one directory without its backups, somewhere else.
+
+```sh
 unzip -q docs.zip 'notes/*' -x '*.bak' -d copy
+```
+
+Print one file.
+
+```sh
 unzip -p docs.zip notes/intro
+```
+
+Check all archives here.
+
+```sh
 unzip -t '*.zip'
 ```
 

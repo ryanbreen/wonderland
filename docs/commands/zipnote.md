@@ -11,6 +11,8 @@ Compared with **Zip 3.0**, the version in Debian 13, in all of its [4 test cases
 
 ## Examples
 
+Write the comments of an archive to a file, change them there, and put them back.
+
 ```sh
 zipnote photos.zip > notes
 vi notes

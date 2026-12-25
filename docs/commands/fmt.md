@@ -6,6 +6,14 @@ Fill lines of prose.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [29 test cases](../../userland/fmt/suite).
 
+## Examples
+
+Fill the paragraphs of a text to 72 columns.
+
+```sh
+fmt -w 72 letter.txt
+```
+
 ## Usage
 
 ```

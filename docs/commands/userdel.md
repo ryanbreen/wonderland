@@ -35,7 +35,7 @@ The live database requires root. An update takes `.pwd.lock` and the files passw
 
 ## Limits
 
-`-Z` `(--selinux-user)` is refused, because there is no SELinux.
+`-Z` (`--selinux-user`) is refused, because there is no SELinux.
 
 The group of the user's name stays, with a warning, if it is not the primary group of the user, if it has other members, or if it is the primary group of another account.
 

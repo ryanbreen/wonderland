@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [25
 
 ## Examples
 
+Give a swap area a label.
+
 ```sh
 swaplabel -L spare /swapfile
 ```

@@ -8,8 +8,15 @@ Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in a
 
 ## Examples
 
+Print the last five login records, the newest first.
+
 ```sh
 dump-utmp -r -n 5 /var/log/wtmp
+```
+
+Pass records on in their own form.
+
+```sh
 dump-utmp --raw /var/log/wtmp | dump-utmp -
 ```
 

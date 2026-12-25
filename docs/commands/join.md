@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 39 of its [40 
 
 ## Examples
 
+Join two sorted files where the second field of one is the first field of the other.
+
 ```sh
 join -t, -1 2 -2 1 people cities
 ```

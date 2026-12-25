@@ -13,6 +13,8 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [6
 
 ## Examples
 
+Turn a file from Windows into UTF-8.
+
 ```sh
 iconv -f WINDOWS-1252 -t UTF-8 -o notes.utf8 notes.txt
 ```

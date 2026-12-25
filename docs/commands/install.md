@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 32 of its [34 
 
 ## Examples
 
+Copy a file to a place whose directories may not exist yet, with these permissions.
+
 ```sh
 install -D -m 644 guide share/doc/guide
 ```

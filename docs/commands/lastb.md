@@ -8,6 +8,8 @@ Compared with **util-linux 2.38.1** in all of its [9 test cases](../../userland/
 
 ## Examples
 
+Show the last five logins that failed, with full dates.
+
 ```sh
 lastb -n 5 -F
 ```

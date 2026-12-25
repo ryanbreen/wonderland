@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 10 of its [11 
 
 ## Examples
 
+Remove an empty directory, and the one above it if that is then empty.
+
 ```sh
 rmdir -p build/empty
 ```

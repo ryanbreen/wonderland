@@ -13,6 +13,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [11
 
 ## Examples
 
+Show the I/O priority of process 1.
+
 ```sh
 ionice -p 1
 ```

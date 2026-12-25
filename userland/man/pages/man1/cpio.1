@@ -271,10 +271,23 @@ removes the file.
 When some names of a file with several are left out, or cannot be made, as with
 the answer . to \-r, the others still get its data. GNU cpio can leave them empty.
 .SH EXAMPLES
+Put a tree into an archive.
 .EX
 find src -print0 | cpio -o0 -H newc > src.cpio
+.EE
+.PP
+List what is in it.
+.EX
 cpio -it < src.cpio
+.EE
+.PP
+Unpack it here, and make the directories that it needs.
+.EX
 cpio -idm --no-absolute-filenames < src.cpio
+.EE
+.PP
+Copy a tree to another place, without an archive.
+.EX
 find src -print0 | cpio -p0dm /backup
 .EE
 .SH HOSTS

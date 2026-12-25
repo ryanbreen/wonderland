@@ -47,9 +47,14 @@ Linux and Breenix answer a freeze of a frozen filesystem with EBUSY and a
 thaw of one that is not frozen with EINVAL. Breenix freezes BreenFS and
 answers EOPNOTSUPP for its other filesystems. Hosts without the requests
 answer ENOTTY.
-.SH EXAMPLE
+.SH EXAMPLES
+Stop all writing to a file system, as before a snapshot.
 .EX
 fsfreeze -f /mnt/data
+.EE
+.PP
+Let it go on.
+.EX
 fsfreeze -u /mnt/data
 .EE
 .SH SEE ALSO

@@ -238,11 +238,16 @@ where the program supports it, or ask with
 .B \-T
 afterward.
 .SH EXAMPLES
-.nf
+Start a server in the background, and keep its number in a file.
+.EX
 start-stop-daemon \-S \-b \-m \-p /run/food.pid \-c food \e
     \-x /usr/sbin/food \-\- \-\-port 7
+.EE
+.PP
+Stop it: ask, wait 30 seconds, and then use force.
+.EX
 start-stop-daemon \-K \-R TERM/30/KILL/5 \-p /run/food.pid \-x /usr/sbin/food
-.fi
+.EE
 .SH DIFFERENCES
 Where the original would do harm, this program does not. A PID file whose number is
 0, negative, or too large names no process, where the original signals a group of

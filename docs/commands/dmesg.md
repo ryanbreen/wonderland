@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 38 of its [45 
 
 ## Examples
 
+Show the errors and worse of the kernel, with readable times.
+
 ```sh
 dmesg -T -l err+
 ```

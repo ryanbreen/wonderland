@@ -8,6 +8,8 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [13 test 
 
 ## Examples
 
+Tell by the exit status alone whether two files have the same contents.
+
 ```sh
 bzcmp -s old.bz2 new
 ```

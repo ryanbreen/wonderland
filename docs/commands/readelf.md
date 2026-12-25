@@ -9,6 +9,22 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in 47 of its [49 
 > [!NOTE]
 > **Limits:** This command reads little-endian ELF64 files. Other ELF files are named as such. This command does not fetch debug information from servers. Names that hold characters outside ASCII are cut at a whole character.
 
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Section contents](#section-contents) · [Debugging data](#debugging-data) · [Names and layout](#names-and-layout) · [Related](#related)
+
+## Examples
+
+Show what kind of program a file is.
+
+```sh
+readelf -h app
+```
+
+Show the libraries that it needs.
+
+```sh
+readelf -d app
+```
+
 ## Usage
 
 ```

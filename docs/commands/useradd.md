@@ -11,6 +11,14 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
+## Examples
+
+Make an account with a home directory, a shell, and a second group.
+
+```sh
+useradd -m -s /bin/bash -G audio alice
+```
+
 ## Usage
 
 ```
@@ -18,7 +26,15 @@ useradd [OPTIONS] LOGIN
 useradd -D [-b DIR] [-e DATE] [-f DAYS] [-g GROUP] [-s PATH]
 ```
 
-The live database requires root. An update takes `.pwd.lock` and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as [vipw(8)](vipw.md), has one of them, useradd changes nothing and its exit status is 1, or 10 for a group file. A lock file that names a process that is gone is replaced. A change to `/etc/subuid` or `/etc/subgid` takes subuid.lock or subgid.lock too, and useradd changes nothing with status 16 or 18 while another program has it. The next update puts back a set of files, those two among them, that a killed one left in part. The old contents of a file that changes stay beside it with `-` at the end of the name, as [passwd(5)](passwd.5.md) describes. A DATE is a number of days since 1970, a date such as 2031-01-31, 31 Jan 2031, or 1/31/2031, or words such as tomorrow or 90 days, in all the forms of [date(1)](date.md). It is a day of UTC, and a time in it does not count. A number after the name of a month and a day is a year here, where the original program takes the 2031 of `Jan 1 2031` for the time 20:31 of this year. A day that no calendar has, such as 2031-02-30, is refused, and so is a single letter, which [date(1)](date.md) takes for a time zone. An empty DATE, and `-1`, clear the field. An interval of `-1` is none. The files of a new home come from `/etc/skel`, and then from `/usr/etc/skel` those that `/etc/skel` does not have. A link is copied as a link, and one that leads into the skeleton leads to the same place in the home.
+The live database requires root. An update takes `.pwd.lock` and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as [vipw(8)](vipw.md), has one of them, useradd changes nothing and its exit status is 1, or 10 for a group file.
+
+A lock file that names a process that is gone is replaced. A change to `/etc/subuid` or `/etc/subgid` takes subuid.lock or subgid.lock too, and useradd changes nothing with status 16 or 18 while another program has it.
+
+The next update puts back a set of files, those two among them, that a killed one left in part. The old contents of a file that changes stay beside it with `-` at the end of the name, as [passwd(5)](passwd.5.md) describes.
+
+A DATE is a number of days since 1970, a date such as 2031-01-31, 31 Jan 2031, or 1/31/2031, or words such as tomorrow or 90 days, in all the forms of [date(1)](date.md). It is a day of UTC, and a time in it does not count. A number after the name of a month and a day is a year here, where the original program takes the 2031 of `Jan 1 2031` for the time 20:31 of this year. A day that no calendar has, such as 2031-02-30, is refused, and so is a single letter, which [date(1)](date.md) takes for a time zone. An empty DATE, and `-1`, clear the field. An interval of `-1` is none.
+
+The files of a new home come from `/etc/skel`, and then from `/usr/etc/skel` those that `/etc/skel` does not have. A link is copied as a link, and one that leads into the skeleton leads to the same place in the home.
 
 An ordinary account gets a range of subordinate user IDs and one of group IDs if `/etc/subuid` and `/etc/subgid` exist. It is the first free range of `SUB_UID_COUNT` or `SUB_GID_COUNT` IDs, 65536 unless login.defs(5) has another number, and a count of 0 gives none. Without a free range, or with a wrong number in login.defs(5), there is no account, and the exit status is 16 for user IDs and 18 for group IDs.
 

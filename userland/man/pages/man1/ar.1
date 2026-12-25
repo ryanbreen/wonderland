@@ -173,9 +173,18 @@ A reader that goes away
 When the caller ignores SIGPIPE, p ends with an error if its output was cut short. GNU ar does so
 only for more than it keeps in memory, and ends with status 0 for a small member.
 .SH EXAMPLES
+Make a library from two object files, with an index for the linker.
 .EX
 ar rcs libmath.a sum.o mean.o
+.EE
+.PP
+List what is in it.
+.EX
 ar tv libmath.a
+.EE
+.PP
+Take one file out, into the directory build.
+.EX
 ar x --output build libmath.a sum.o
 .EE
 .SH SEE ALSO

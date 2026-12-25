@@ -11,6 +11,8 @@ Pattern files for [file(1)](file.md).
 
 ## Examples
 
+Name a format of pictures, with its size.
+
 ```
 # A picture with a big-endian width and height
 0     string  PIX!    picture

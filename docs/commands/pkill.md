@@ -11,6 +11,8 @@ Compared with **procps 4.0.4**, the version in Debian 13, in 9 of its [10 test c
 
 ## Examples
 
+Tell by the exit status whether a process with this name runs. Signal 0 does nothing to it.
+
 ```sh
 pkill -0 -x screen
 ```
@@ -54,7 +56,7 @@ Match an extended expression against process names. Check a selection with pgrep
 
 ## Limits
 
-Breenix refuses `--ns`, `--nslist` and `-m` `(--mrelease)`. Thread selection with `-w` and pgrep output options `-l`, `-a`, `-d`, `-Q` and `--quiet` are refused. Use `--inverse` for inversion. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
+Breenix refuses `--ns`, `--nslist` and `-m` (`--mrelease`). Thread selection with `-w` and pgrep output options `-l`, `-a`, `-d`, `-Q` and `--quiet` are refused. Use `--inverse` for inversion. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
 
 ## Related
 

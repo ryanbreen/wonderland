@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in 33 of its [38 test
 
 ## Examples
 
+Find the lines that start with error in a compressed log, with their numbers.
+
 ```sh
 zgrep -n '^error' log.gz
 ```

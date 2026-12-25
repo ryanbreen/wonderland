@@ -250,9 +250,14 @@ program that needs more stops with an error.
 In a UTF-8 locale a byte such as \e251 in FS, RS, or a pattern matches only
 where it stands alone, and not inside a character. The original can match it
 inside one in a pattern.
-.SH EXAMPLE
+.SH EXAMPLES
+Print the names of the accounts.
 .EX
 gawk -F: '{print $1}' /etc/passwd
+.EE
+.PP
+Replace a word in a file, and keep the old one as colors.old.
+.EX
 gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
 .EE
 .SH SEE ALSO

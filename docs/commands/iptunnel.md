@@ -8,8 +8,15 @@ Compared with **net-tools 2.10**, the version in Debian 13, in all of its [13 te
 
 ## Examples
 
+Make a GRE tunnel between two hosts.
+
 ```sh
 iptunnel add tun1 mode gre remote REMOTE local LOCAL ttl 64
+```
+
+Show it.
+
+```sh
 iptunnel show tun1
 ```
 

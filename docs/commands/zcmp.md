@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in 6 of its [8 test c
 
 ## Examples
 
+Tell by the exit status alone whether two files have the same contents.
+
 ```sh
 zcmp -s before.gz after.gz
 ```

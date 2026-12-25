@@ -8,6 +8,8 @@ Not compared with an original yet. It has [6 test cases](../../userland/openvt/s
 
 ## Examples
 
+Run a shell on a free virtual terminal, show it, and come back when it ends.
+
 ```sh
 openvt -s -w -- /bin/bsh
 ```

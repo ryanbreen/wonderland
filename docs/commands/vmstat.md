@@ -13,8 +13,15 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [6 test 
 
 ## Examples
 
+Show what the system does, once a second, five times.
+
 ```sh
 vmstat -w 1 5
+```
+
+Show the traffic of one partition, every five seconds.
+
+```sh
 vmstat -p sda1 5
 ```
 

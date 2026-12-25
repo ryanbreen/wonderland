@@ -9,7 +9,15 @@ Compared with **GNU nano 8.4**, the version in Debian 13, in 69 of its [75 test 
 > [!NOTE]
 > **What's missing:** Your own key bindings, colors for the bars, and linters. [Limits](#limits) has more.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Settings](#settings-1) · [Files](#files-1) · [Saving](#saving) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Settings](#settings-1) · [Files](#files-1) · [Saving](#saving) · [Related](#related)
+
+## Examples
+
+Open a file at line 40, with line numbers.
+
+```sh
+nano -l +40 notes.txt
+```
 
 ## Usage
 
@@ -207,7 +215,7 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
 
 ## Limits
 
-The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` `(--solosidescroll)` came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
+The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
 
 ## Settings
 

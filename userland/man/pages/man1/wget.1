@@ -914,6 +914,7 @@ hold 8192 bytes. HTTP headers and trailers each have a 64 KiB budget.
 A redirect from HTTPS to HTTP is followed, as in GNU wget, without the login and
 the cookies that are for HTTPS only.
 A connection that holds bytes past the end of a reply serves no other file.
+.PP
 Recursion has no limit on URLs, links, or the size of a page or FTP listing.
 It keeps every URL it has found in memory. Use
 .B \-\-quota
@@ -921,12 +922,14 @@ and
 .B \-\-level
 to bound a download from a site that generates endless pages.
 A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
+.PP
 HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305,
 and in TLS 1.2 also AES in CBC mode. Its key exchange is X25519MLKEM768, X25519,
 P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the
 last two in TLS 1.2. There a server can also choose a finite field of 2048 bits
 or more, or take a secret that its RSA key opens. It renegotiates nothing. In
 TLS 1.3 a server can request one retry with a cookie.
+.PP
 The handshake accepts up to 1 MiB and twelve certificates.
 The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots.
 Names must match a DNS or IP subject alternative name.
@@ -994,7 +997,9 @@ with Basic, and the page that an FTP directory becomes leaves
 the login out. Control characters from a server show as escapes, such as \e033, and
 so does a byte outside UTF-8 in the name of a file. That is so with
 .B \-d
-too, where GNU wget sends them to the terminal. A download over FTP that goes on
+too, where GNU wget sends them to the terminal.
+.PP
+A download over FTP that goes on
 from a part of a file, and whose size the server does not give, shows no percentage.
 An address
 that has not answered when the next one starts gets the words "no answer yet." A
@@ -1003,18 +1008,24 @@ Digest answer has its fields in another order. A
 run with
 .B \-K
 does not touch a page that an earlier run converted and that is still
-current. The first base of a page counts, as in browsers, and not the last one, and a
+current.
+.PP
+The first base of a page counts, as in browsers, and not the last one, and a
 URL in quotes in a refresh has no quotes. A link in the text of a script does not
 count, and a converted link has %XX for each byte that a URL cannot have, and keeps
 its fragment in a style sheet. An apostrophe in it is escaped in an attribute between
 apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and
 angle brackets, and a fragment alone stays as it is, as it is one of the document that
-has the style. A run that finds a file current or complete still follows the links
+has the style.
+.PP
+A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
 place as index.html there. With
 .B \-O
 a robots.txt file still counts. A page that /robots.txt leads to is saved under its
-own name too, where a link to it opens robots.txt after GNU wget. A symbolic link in the place of a new file is
+own name too, where a link to it opens robots.txt after GNU wget.
+.PP
+A symbolic link in the place of a new file is
 refused unless
 .B \-\-unlink
 is given, except for the file of
@@ -1036,5 +1047,15 @@ record of the arguments has no other text after them, and with
 no record has a field for a digest.
 .SH REFERENCES
 RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9309, and MS\-NLMP.
+.SH EXAMPLES
+Download a file.
+.EX
+wget https://example.com/report.pdf
+.EE
+.PP
+Go on with a download that broke off.
+.EX
+wget \-c https://example.com/disk.img
+.EE
 .SH SEE ALSO
 .BR ftp (1)

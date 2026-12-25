@@ -13,6 +13,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 10 of its [12 
 
 ## Examples
 
+Print the names of all of your groups.
+
 ```sh
 id -Gn
 ```

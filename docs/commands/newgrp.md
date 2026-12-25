@@ -17,7 +17,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [2 
 newgrp [-] [GROUP]
 ```
 
-With no group, return to the primary group. Nonmembers must supply a valid group password. A static build cannot check a password with the yescrypt hash `($y$)` that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. Login mode resets the environment and enters the home directory. Only a process without elevated IDs may select an offline tree.
+With no group, return to the primary group. Nonmembers must supply a valid group password. A static build cannot check a password with the yescrypt hash (`$y$`) that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. Login mode resets the environment and enters the home directory. Only a process without elevated IDs may select an offline tree.
 
 ## Options
 

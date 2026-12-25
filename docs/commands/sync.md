@@ -10,6 +10,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [13
 
 ## Examples
 
+Write the data of one file to the disk now.
+
 ```sh
 sync -d report
 ```

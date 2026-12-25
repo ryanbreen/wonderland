@@ -8,9 +8,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [12
 
 ## Examples
 
+Keep a build from asking for the full speed of the processor.
+
 ```sh
 uclampset -M 512 make
+```
+
+Set the least and the most that a running process asks for.
+
+```sh
 uclampset -m 200 -M 700 -p 1234
+```
+
+Show the limits of the system.
+
+```sh
 uclampset -s
 ```
 

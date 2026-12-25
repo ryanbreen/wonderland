@@ -6,6 +6,14 @@ Overwrite files in place.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [4 test cases](../../userland/shred/suite).
 
+## Examples
+
+Overwrite a file, and then remove it.
+
+```sh
+shred -u secrets
+```
+
 ## Usage
 
 ```

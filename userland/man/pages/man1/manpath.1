@@ -62,8 +62,13 @@ The value of -m when neither -m nor MANPATH is given.
 .B /etc/manpath.config, ~/.manpath
 The configuration.
 .SH EXAMPLES
+Print where man looks for pages, without warnings.
 .EX
 manpath -q
+.EE
+.PP
+Look in a directory of your own first.
+.EX
 MANPATH=$HOME/man: manpath -q
 .EE
 .SH SEE ALSO

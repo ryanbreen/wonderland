@@ -9,6 +9,20 @@ Compared with **hostname 3.25**, the version in Debian 13, in 2 of its [13 test 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
+## Examples
+
+Print the name of this host up to the first dot.
+
+```sh
+hostname -s
+```
+
+Print its addresses.
+
+```sh
+hostname -I
+```
+
 ## Usage
 
 ```

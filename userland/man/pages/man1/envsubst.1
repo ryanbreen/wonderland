@@ -31,10 +31,15 @@ Print the release.
 Exit 0 on success, and 1 after an error.
 .SH NOTES
 Quote SHELL-FORMAT, or the shell replaces the variables first.
-.SH EXAMPLE
-.nf
+.SH EXAMPLES
+Fill the variables of the environment into a template.
+.EX
 envsubst < site.conf.in > site.conf
+.EE
+.PP
+Fill in only these two, and leave all others as they are.
+.EX
 envsubst '$HOST $PORT' < site.conf.in
-.fi
+.EE
 .SH SEE ALSO
 env(1), gettext(1), printenv(1), sed(1), sh(1)

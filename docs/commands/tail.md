@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [37
 
 ## Examples
 
+Show the last 20 lines and then each new one, also when the log is replaced.
+
 ```sh
 tail -n 20 -F events.log
 ```

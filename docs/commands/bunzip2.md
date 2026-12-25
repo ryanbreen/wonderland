@@ -8,8 +8,15 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [10 test 
 
 ## Examples
 
+Restore a tar archive, and keep the compressed file.
+
 ```sh
 bunzip2 -k logs.tbz2
+```
+
+Check a file without writing anything.
+
+```sh
 bunzip2 -t data.bz2
 ```
 

@@ -11,7 +11,15 @@ Compared with **net-tools 2.10**, the version in Debian 13, in all of its [69 te
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Names](#names) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Names](#names) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+List the TCP and UDP ports that wait for others, with their programs.
+
+```sh
+netstat -tulnp
+```
 
 ## Usage
 
@@ -119,7 +127,7 @@ The name of an address comes from `/etc/hosts`, then from a name server, which h
 
 ## Limits
 
-These are refused: `-M` and `--masquerade`, whose table Linux no longer has, `-Z` and `--context`, which say so when the kernel has no SELinux, and the sockets of Bluetooth `(-2`, `--l2cap`, `-f`, `--rfcomm`, and `--bluetooth`). So are the families ax25, netrom, rose, ipx, and x25. The family ddp, also `--ddp` and `--appletalk`, is accepted and shows nothing.
+These are refused: `-M` and `--masquerade`, whose table Linux no longer has, `-Z` and `--context`, which say so when the kernel has no SELinux, and the sockets of Bluetooth (`-2`, `--l2cap`, `-f`, `--rfcomm`, and `--bluetooth`). So are the families ax25, netrom, rose, ipx, and x25. The family ddp, also `--ddp` and `--appletalk`, is accepted and shows nothing.
 
 The net-tools netstat takes `--tcpip` for a family that it does not know. Here it is another name for inet, as it is after `-A`.
 

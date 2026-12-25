@@ -8,8 +8,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [23
 
 ## Examples
 
+Take two processors out of use.
+
 ```sh
 chcpu -d 2-3
+```
+
+Put two others into use.
+
+```sh
 chcpu --enable 1,4
 ```
 

@@ -581,7 +581,7 @@ GSSAPI shows a ticket of Kerberos (see `KERBEROS`), and counts only for `-u` wit
 IMAP and POP3 read the mail that a server keeps for a user, on the ports 143 and 110. The schemes imaps and pop3s start with TLS, on the ports 993 and 995. The options about TLS and logins that [Mail](#mail) names work here too. Without SASL, IMAP has a login of its own, which `AUTH=+LOGIN` asks for. POP3 has two: `AUTH=+APOP`, which hides the password, and `AUTH=+LOGIN`, with USER and PASS. An IMAP server that forbids its login before TLS gets no password.
 
 - **`imap://HOST/MAILBOX;UID=N`**\
-  Write one message. `MAILINDEX=N` counts from the first message of the mailbox instead, `SECTION=NAME` after it `(;SECTION=1.2` or `;SECTION=HEADER`) takes a part of the message, and `PARTIAL=START.LENGTH` a few bytes. `MAILBOX;UIDVALIDITY=N` fails with status 78 if the server has given out new numbers since.
+  Write one message. `MAILINDEX=N` counts from the first message of the mailbox instead, `SECTION=NAME` after it (`;SECTION=1.2` or `;SECTION=HEADER`) takes a part of the message, and `PARTIAL=START.LENGTH` a few bytes. `MAILBOX;UIDVALIDITY=N` fails with status 78 if the server has given out new numbers since.
 
 - **`imap://HOST/MAILBOX?WORDS`**\
   Search, as in ?SUBJECT%20Hello or ?UNSEEN. The answer is a line of numbers.

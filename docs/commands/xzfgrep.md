@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [12 te
 
 ## Examples
 
+Find text that has special characters, as it is.
+
 ```sh
 xzfgrep -n '[error]' log.xz
 ```

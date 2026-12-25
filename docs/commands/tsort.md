@@ -6,6 +6,14 @@ Order items by their dependencies.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [3 test cases](../../userland/tsort/suite).
 
+## Examples
+
+Print things in an order where each comes after what it needs.
+
+```sh
+printf '%s\n' 'socks shoes' 'trousers shoes' | tsort
+```
+
 ## Usage
 
 ```

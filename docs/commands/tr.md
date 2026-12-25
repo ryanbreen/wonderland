@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [20
 
 ## Examples
 
+Turn the text of the standard input into capital letters.
+
 ```sh
 tr '[:lower:]' '[:upper:]'
+```
+
+Take the carriage returns out of a file from Windows.
+
+```sh
+tr -d '\r' < report.txt > report
 ```
 
 ## Usage

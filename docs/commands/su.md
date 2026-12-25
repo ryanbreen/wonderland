@@ -14,6 +14,22 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
 
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Configuration](#configuration) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works)
+
+## Examples
+
+Become root, with root's own environment.
+
+```sh
+su -
+```
+
+Run one command as another user.
+
+```sh
+su -c 'crontab -l' alice
+```
+
 ## Usage
 
 ```
@@ -26,7 +42,7 @@ Without `--login` the caller's directory and environment stay, apart from HOME, 
 
 A command from `-c` runs in a session of its own, without a terminal to send input to. `--session-command` keeps the caller's session. `--pty` gives the command a terminal of its own.
 
-su checks passwords hashed with SHA512 `($6$)`, SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt `($y$)` that Debian's passwd writes, with the system's libcrypt. With any other hash, su says that it cannot check the password, starts nothing, and records why. [passwd(5)](passwd.5.md) says more.
+su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, su says that it cannot check the password, starts nothing, and records why. [passwd(5)](passwd.5.md) says more.
 
 An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. It warns in the days before that.
 

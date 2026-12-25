@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 5 of its [9 te
 
 ## Examples
 
+End a command after 30 seconds, and by force 2 seconds later.
+
 ```sh
 timeout -k 2s 30s sort data
 ```

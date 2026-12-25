@@ -13,8 +13,15 @@ Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [4 t
 
 ## Examples
 
+Check an image without changing it.
+
 ```sh
 fsck.ext3 -fn backup.img
+```
+
+Repair without questions what can be repaired safely.
+
+```sh
 fsck.ext3 -p /dev/sdb1
 ```
 

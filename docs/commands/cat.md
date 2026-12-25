@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [13
 
 ## Examples
 
+Number the lines that are not empty, and make tabs and line ends visible.
+
 ```sh
 cat -bET notes
+```
+
+Join two files into a third.
+
+```sh
+cat part1 part2 > whole
 ```
 
 ## Usage

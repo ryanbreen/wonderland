@@ -11,6 +11,14 @@ Compared with **moreutils 0.69**, the version in Debian 13, in all of its [3 tes
 >
 > %% is a percent sign wherever it stands. The original puts microseconds into %%.S.
 
+## Examples
+
+Put the time before each line of a build.
+
+```
+make 2>&1 | ts '%H:%M:%S'
+```
+
 ## Usage
 
 ```

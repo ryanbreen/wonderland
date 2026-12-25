@@ -210,5 +210,15 @@ ino: is not an inode there, but it is the same for a socket wherever ss, lsof(8)
 and fuser(1) show it. A newline in the path of a Unix socket shows as \e012.
 macOS has neither, so ss is not supported there: it says
 so and exits with status 1.
+.SH EXAMPLES
+List the TCP ports that wait for connections, with their programs.
+.EX
+ss \-tlnp
+.EE
+.PP
+Count the sockets of each kind.
+.EX
+ss \-s
+.EE
 .SH SEE ALSO
 ip(8), netstat(8), services(5)

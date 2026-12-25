@@ -11,6 +11,8 @@ Compared with **GNU which 2.21**, the version in Debian 13, in 8 of its [11 test
 
 ## Examples
 
+Print each program with this name, in the order of PATH.
+
 ```sh
 which -a cat
 ```

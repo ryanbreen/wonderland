@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 16 of its [17 
 
 ## Examples
 
+Give a file the same owner and group as another one.
+
 ```sh
 chown --reference=source copy
+```
+
+Give a tree of files to a user and a group.
+
+```sh
+chown -R alice:staff project
 ```
 
 ## Usage

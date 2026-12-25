@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [39
 
 ## Examples
 
+Show the size of each directory here, and of all together.
+
 ```sh
 du -h -d 1 .
 ```

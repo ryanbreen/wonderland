@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [9 tes
 
 ## Examples
 
+Read a compressed file a screen at a time, with line numbers.
+
 ```sh
 lzless -N history.lzma
 ```

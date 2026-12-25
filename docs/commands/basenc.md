@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [16
 
 ## Examples
 
+Write a file as hexadecimal digits.
+
 ```sh
 basenc --base16 data
 ```

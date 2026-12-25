@@ -47,19 +47,19 @@ Without SALT, the salt is random.
 ## Methods
 
 - **`sha512crypt`**, **`sha-512`**\
-  SHA512 `($6$)`, the method when none is named. The original uses yescrypt then. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
+  SHA512 (`$6$`), the method when none is named. The original uses yescrypt then. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
 
 - **`sha256crypt`**, **`sha-256`**\
-  SHA256 `($5$)`, with the same limits.
+  SHA256 (`$5$`), with the same limits.
 
 - **`bcrypt`**, **`bcrypt-a`**\
   bcrypt, as `$2b$` or as the older `$2a$`. The salt has 22 characters, and the last one is a dot, O, e, or u. The cost is 5 to 31, and a lower number counts as 5. Each step doubles the work. bcrypt ignores what comes after 72 bytes of the password.
 
 - **`scrypt`**\
-  scrypt `($7$)`. The cost is 6 to 11, and 7 is the usual one. It takes a salt only as part of a whole setting.
+  scrypt (`$7$`). The cost is 6 to 11, and 7 is the usual one. It takes a salt only as part of a whole setting.
 
 - **`md5crypt`**, **`md5`**\
-  MD5 `($1$)`, with a salt of 8 characters. It is weak.
+  MD5 (`$1$`), with a salt of 8 characters. It is weak.
 
 - **`bsdicrypt`**\
   The DES of BSDI, with 725 rounds or up to 16777215. An even number becomes the next odd one. It takes no SALT. It is weak.
@@ -68,7 +68,7 @@ Without SALT, the salt is random.
   Traditional DES, with a salt of 2 characters. It ignores what comes after 8 bytes of the password. It is weak.
 
 - **`nt`**\
-  The NT hash `($3$)`, which has no salt. It is weak.
+  The NT hash (`$3$`), which has no salt. It is weak.
 
 The original also has yescrypt, gost-yescrypt, and sunmd5. This mkpasswd refuses them with an error.
 

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 2 of its [3 te
 
 ## Examples
 
+Print the type of processor, such as `x86_64`.
+
 ```sh
 arch
 ```

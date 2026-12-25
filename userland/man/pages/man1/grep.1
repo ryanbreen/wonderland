@@ -124,9 +124,25 @@ differs between locales and with -o. Without -E, \eb, \eB, \e<, and \e> take no 
 .PP
 With -w, the original does not take an empty match where a longer one starts that ends
 next to a word, so that -* does not select -1 there. It does here.
-.SH EXAMPLE
+.SH EXAMPLES
+Look for a word in the Rust files below src, in small or capital letters, with line numbers.
 .EX
 grep -rin --include='*.rs' TODO src
+.EE
+.PP
+Show two lines before and after each match.
+.EX
+grep \-C 2 'panic' server.log
+.EE
+.PP
+List the files that have a word.
+.EX
+grep \-rlw main src
+.EE
+.PP
+Leave out comments and empty lines.
+.EX
+grep \-Ev '^(#|$)' settings.conf
 .EE
 .SH SEE ALSO
 egrep(1), fgrep(1), find(1)

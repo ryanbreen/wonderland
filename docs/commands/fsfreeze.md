@@ -8,8 +8,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [28
 
 ## Examples
 
+Stop all writing to a file system, as before a snapshot.
+
 ```sh
 fsfreeze -f /mnt/data
+```
+
+Let it go on.
+
+```sh
 fsfreeze -u /mnt/data
 ```
 

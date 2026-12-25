@@ -7,7 +7,15 @@ Remove symbolic or debugging information from ELF files.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [25 test cases](../../userland/strip/suite).
 
 > [!NOTE]
-> **Limits:** The editor handles little-endian ELF64 objects for AArch64 and x86-64. The result must fit in memory. Thin archive editing, plugin loading, and note coalescing `(-M)` are unavailable.
+> **Limits:** The editor handles little-endian ELF64 objects for AArch64 and x86-64. The result must fit in memory. Thin archive editing, plugin loading, and note coalescing (`-M`) are unavailable.
+
+## Examples
+
+Take the symbols out of a program, into a second file.
+
+```sh
+strip -o app.small app
+```
 
 ## Usage
 

@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in 32 of its [35 test
 
 ## Examples
 
+Show what changed between two compressed files.
+
 ```sh
 zdiff -u before.gz after.gz
 ```

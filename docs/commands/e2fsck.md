@@ -13,10 +13,27 @@ Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 50 of its [51 t
 
 ## Examples
 
+Check an image without changing it.
+
 ```sh
 e2fsck -fn backup.img
+```
+
+Repair without questions what can be repaired safely.
+
+```sh
 e2fsck -p /dev/sdb1
+```
+
+Check a file system by its label even if it is clean, and show the progress.
+
+```sh
 e2fsck -f -C 0 LABEL=home
+```
+
+Look for bad blocks too, and keep those that are already known.
+
+```sh
 e2fsck -fck /dev/sdb1
 ```
 

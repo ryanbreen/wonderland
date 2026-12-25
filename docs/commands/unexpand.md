@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [12
 
 ## Examples
 
+Turn the spaces at the start of each line into tabs.
+
 ```sh
 unexpand -t 4 --first-only source
 ```

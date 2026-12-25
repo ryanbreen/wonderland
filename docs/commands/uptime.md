@@ -8,6 +8,8 @@ Compared with **procps 4.0.4**, the version in Debian 13, in 2 of its [3 test ca
 
 ## Examples
 
+Print when the system started.
+
 ```sh
 uptime -s
 ```

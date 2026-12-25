@@ -17,7 +17,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 chfn [OPTIONS] [LOGIN]
 ```
 
-Authenticate to update your own entry. `CHFN_RESTRICT` in login.defs controls allowed fields. Without this setting, only root may change the profile. A static build cannot check a password with the yescrypt hash `($y$)` that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. The login, password placeholder, profile, home, and shell must fit in 1024 bytes including their terminating NULs.
+Authenticate to update your own entry. `CHFN_RESTRICT` in login.defs controls allowed fields. Without this setting, only root may change the profile. A static build cannot check a password with the yescrypt hash (`$y$`) that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. The login, password placeholder, profile, home, and shell must fit in 1024 bytes including their terminating NULs.
 
 Without an option that sets a field, chfn asks for each one, and shows its value. An empty line keeps the value, and a line of blanks clears it. Blanks around a new value are left out. Root is asked for the other information too, and for everyone else it stays as it is. Fields that `CHFN_RESTRICT` does not allow are shown and not asked for. A line may have up to 1024 bytes. Only a process without elevated IDs may select an offline tree.
 

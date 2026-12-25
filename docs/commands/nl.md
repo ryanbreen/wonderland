@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [12
 
 ## Examples
 
+Number all lines, with four digits.
+
 ```sh
 nl -ba -nrz -w4 notes
 ```

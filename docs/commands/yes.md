@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 3 of its [7 te
 
 ## Examples
 
+Print a line again and again, here until head has three.
+
 ```sh
 yes ready | head -n 3
 ```

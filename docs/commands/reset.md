@@ -11,6 +11,8 @@ Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 12 of i
 
 ## Examples
 
+Repair a terminal that shows garbage.
+
 ```sh
 reset
 ```

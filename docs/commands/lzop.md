@@ -4,16 +4,33 @@
 
 Compress files quickly or restore lzop files.
 
-Compared with **lzop 1.04**, the version in Debian 13, in 97 of its [109 test cases](../../userland/lzop/suite).
+Compared with **lzop 1.04**, the version in Debian 13, in 97 of its [116 test cases](../../userland/lzop/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
 ## Examples
 
+Compress a file as well as possible.
+
 ```sh
 lzop -9 notes
+```
+
+Check it, and list what is in it.
+
+```sh
 lzop -tv notes.lzo
+```
+
+Compress an archive while tar writes it.
+
+```sh
 tar -cf - project | lzop > project.tzo
+```
+
+Unpack that archive.
+
+```sh
 lzop -dc project.tzo | tar -xf -
 ```
 

@@ -13,9 +13,21 @@ Compared with **GNU groff 1.23.0**, the version in Debian 13, in all of its [131
 
 ## Examples
 
+Read a page of a manual that is not installed.
+
 ```sh
 nroff -man foo.1 | less -R
+```
+
+Set it in lines of 60 characters.
+
+```sh
 nroff -man -rLL=60n foo.1
+```
+
+Set the tables in it too.
+
+```sh
 nroff -t -mandoc foo.1
 ```
 
@@ -95,7 +107,7 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
 
 ## Language
 
-The requests and escapes of roff that matter on a terminal work: filling, adjustment, hyphenation in English, French, and German, indentation, tabs, fields, fonts, macros, strings, registers, conditions, loops, diversions, environments, traps, and titles. Typesetter requests, such as those for kerning and point sizes, are accepted and have no effect. The requests that run programs or write files `(.pso`, `.sy`, `.open`, `.opena`, and `.pi`) are refused.
+The requests and escapes of roff that matter on a terminal work: filling, adjustment, hyphenation in English, French, and German, indentation, tabs, fields, fonts, macros, strings, registers, conditions, loops, diversions, environments, traps, and titles. Typesetter requests, such as those for kerning and point sizes, are accepted and have no effect. The requests that run programs or write files (`.pso`, `.sy`, `.open`, `.opena`, and `.pi`) are refused.
 
 Lines drawn straight across or down, as tbl(1) draws the boxes around its tables, come out in characters, with joints where two of them meet. Other shapes leave their room blank.
 

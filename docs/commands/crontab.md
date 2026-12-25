@@ -16,6 +16,20 @@ Compared with **cron 3.0pl1**, the version in Debian 13, in all of its [16 test 
 >
 > Where it is installed set-group-ID, as Debian does with the group crontab and a spool of mode 1730, or set-user-ID to root, the installed rights serve only to reach the spool and the two access lists. Files are read, and the editor runs, with the caller's own rights.
 
+## Examples
+
+Edit your table of timed commands.
+
+```sh
+crontab -e
+```
+
+Print it.
+
+```sh
+crontab -l
+```
+
 ## Usage
 
 ```

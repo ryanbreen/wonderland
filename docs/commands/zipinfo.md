@@ -13,9 +13,21 @@ Compared with **UnZip 6.0**, the version in Debian 13, in 58 of its [61 test cas
 
 ## Examples
 
+List what is in an archive, with details.
+
 ```sh
 zipinfo docs.zip
+```
+
+Print only the names of the text files.
+
+```sh
 zipinfo -1 docs.zip '*.txt'
+```
+
+Print only the heading and the totals.
+
+```sh
 zipinfo -ht docs.zip
 ```
 

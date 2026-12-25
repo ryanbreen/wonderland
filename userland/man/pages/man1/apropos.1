@@ -83,9 +83,18 @@ The index that mandb(8) makes. A hierarchy without one is searched through its
 whatis file, if it has that: lines of a name, a section, and a summary, with
 tabs between them.
 .SH EXAMPLES
+Find the commands that copy or move something.
 .EX
 apropos -s 1 'copy|move'
+.EE
+.PP
+Find the pages that have both words.
+.EX
 apropos -a file system
+.EE
+.PP
+Use a pattern of the shell, which must fit a whole word.
+.EX
 apropos -w '*stat*'
 .EE
 .SH SEE ALSO

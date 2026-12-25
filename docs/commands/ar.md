@@ -13,9 +13,21 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in 51 of its [63 
 
 ## Examples
 
+Make a library from two object files, with an index for the linker.
+
 ```sh
 ar rcs libmath.a sum.o mean.o
+```
+
+List what is in it.
+
+```sh
 ar tv libmath.a
+```
+
+Take one file out, into the directory build.
+
+```sh
 ar x --output build libmath.a sum.o
 ```
 

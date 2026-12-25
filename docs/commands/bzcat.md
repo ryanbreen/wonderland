@@ -8,8 +8,15 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in 8 of its [9 test cas
 
 ## Examples
 
+Join the text of two compressed files.
+
 ```sh
 bzcat first.bz2 second.bz2 > joined
+```
+
+Check a file without writing anything.
+
+```sh
 bzcat -t input.bz2
 ```
 

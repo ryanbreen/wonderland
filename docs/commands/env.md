@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [13
 
 ## Examples
 
+Run a program with nothing in its environment but one variable.
+
 ```sh
 env -i LANG=C printenv LANG
+```
+
+Set a variable for one command.
+
+```sh
+env TZ=UTC date
 ```
 
 ## Usage

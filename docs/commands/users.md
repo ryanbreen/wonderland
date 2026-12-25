@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [10
 
 ## Examples
 
+Print the names in the login records of one file.
+
 ```sh
 users /run/utmp
 ```

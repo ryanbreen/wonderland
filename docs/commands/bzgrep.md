@@ -8,6 +8,8 @@ Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [37 test 
 
 ## Examples
 
+Find the lines that start with error in a compressed log, with their numbers.
+
 ```sh
 bzgrep -n '^error' log.bz2
 ```

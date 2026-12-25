@@ -13,6 +13,8 @@ Compared with **GNU gettext 0.23.1**, the version in Debian 13, in 38 of its [40
 
 ## Examples
 
+Print the right form for a number, such as 1 file or 5 files.
+
 ```sh
 printf "$(ngettext '%d file' '%d files' "$n")\n" "$n"
 ```

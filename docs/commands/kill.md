@@ -11,8 +11,16 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [16 test
 
 ## Examples
 
+Print the number of a signal.
+
 ```sh
 kill -l TERM
+```
+
+Ask a process to end.
+
+```sh
+kill 1234
 ```
 
 ## Usage

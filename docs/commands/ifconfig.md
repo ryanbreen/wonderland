@@ -11,7 +11,21 @@ Compared with **net-tools 2.10**, the version in Debian 13, in all of its [35 te
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Files](#files) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Files](#files) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+Show all interfaces, also those that are down.
+
+```sh
+ifconfig -a
+```
+
+Give one an address, and turn it on.
+
+```sh
+ifconfig eth0 192.0.2.5/24 up
+```
 
 ## Usage
 

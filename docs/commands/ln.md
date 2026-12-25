@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [18
 
 ## Examples
 
+Make a symbolic link with a relative path.
+
 ```sh
 ln -sr data/latest current
 ```

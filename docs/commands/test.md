@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 41 of its [45 
 
 ## Examples
 
+Tell by the exit status whether one file is newer than another.
+
 ```sh
 test report -nt source
 ```

@@ -10,8 +10,15 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [8 
 
 ## Examples
 
+Stop using one swap file, and say so.
+
 ```sh
 swapoff -v /var/swap
+```
+
+Stop using all of them.
+
+```sh
 swapoff -a
 ```
 

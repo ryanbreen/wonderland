@@ -11,6 +11,8 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [24 tes
 
 ## Examples
 
+Print a page in UTF-8. If it is not UTF-8 already, read it as ISO-8859-1.
+
 ```sh
 manconv -f UTF-8:ISO-8859-1 -t UTF-8 old.1
 ```

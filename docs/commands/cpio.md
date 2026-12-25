@@ -4,7 +4,7 @@
 
 Copy files into an archive, out of one, or to another directory.
 
-Compared with **GNU cpio 2.15**, the version in Debian 13, in 138 of its [146 test cases](../../userland/cpio/suite).
+Compared with **GNU cpio 2.15**, the version in Debian 13, in 138 of its [152 test cases](../../userland/cpio/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -15,10 +15,27 @@ Compared with **GNU cpio 2.15**, the version in Debian 13, in 138 of its [146 te
 
 ## Examples
 
+Put a tree into an archive.
+
 ```sh
 find src -print0 | cpio -o0 -H newc > src.cpio
+```
+
+List what is in it.
+
+```sh
 cpio -it < src.cpio
+```
+
+Unpack it here, and make the directories that it needs.
+
+```sh
 cpio -idm --no-absolute-filenames < src.cpio
+```
+
+Copy a tree to another place, without an archive.
+
+```sh
 find src -print0 | cpio -p0dm /backup
 ```
 

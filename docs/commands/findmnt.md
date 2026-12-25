@@ -9,7 +9,21 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [92
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Where to look](#where-to-look) · [Which ones](#which-ones) · [What to do with them](#what-to-do-with-them) · [What to show](#what-to-show) · [How to show it](#how-to-show-it) · [Exit status](#exit-status) · [Limits](#limits)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Where to look](#where-to-look) · [Which ones](#which-ones) · [What to do with them](#what-to-do-with-them) · [What to show](#what-to-show) · [How to show it](#how-to-show-it) · [Exit status](#exit-status) · [Limits](#limits)
+
+## Examples
+
+Show which file system a directory is on.
+
+```sh
+findmnt -T /home
+```
+
+List only file systems on disks and servers.
+
+```sh
+findmnt --real
+```
 
 ## Usage
 

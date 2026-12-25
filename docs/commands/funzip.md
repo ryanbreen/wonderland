@@ -11,8 +11,15 @@ Compared with **UnZip 6.0**, the version in Debian 13, in 26 of its [29 test cas
 
 ## Examples
 
+Read the first file of an archive while it still arrives.
+
 ```sh
 curl -s https://www.example.com/data.zip | funzip | head
+```
+
+Take a file out of an archive with a password.
+
+```sh
 funzip -secret backup.zip > backup.tar
 ```
 

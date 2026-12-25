@@ -8,8 +8,15 @@ Compared with **GNU Sharutils 4.15.2**, the version in Debian 13, in all of its 
 
 ## Examples
 
+Pack the C files here into a script that unpacks them.
+
 ```sh
 shar *.c > programs.shar
+```
+
+Pack a tree into several scripts of at most 50 KiB.
+
+```sh
 find src -type f | shar -S -L 50 -o /tmp/src
 ```
 

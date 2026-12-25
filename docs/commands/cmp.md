@@ -8,6 +8,8 @@ Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [3
 
 ## Examples
 
+Compare the first 512 bytes of two files.
+
 ```sh
 cmp -n 512 first second
 ```

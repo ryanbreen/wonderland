@@ -10,6 +10,8 @@ Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in a
 
 ## Examples
 
+List all commands that ran, with their share of the time.
+
 ```sh
 sa -a -c
 ```

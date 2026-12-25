@@ -15,10 +15,27 @@ Compared with **pciutils 3.13.0**, the version in Debian 13, in 70 of its [75 te
 
 ## Examples
 
+List the devices with their codes and drivers.
+
 ```sh
 lspci -nnk
+```
+
+List only the graphics cards.
+
+```sh
 lspci -d ::0300
+```
+
+Draw how they are connected.
+
+```sh
 lspci -tv
+```
+
+Save all that a machine says, and read it later, also somewhere else.
+
+```sh
 lspci -xxxx > machine.txt; lspci -F machine.txt -v
 ```
 
@@ -66,7 +83,7 @@ Names come from the system's own list, `/usr/share/misc/pci.ids` or `/usr/share/
 ### Other forms
 
 - **`-mm`**\
-  Print each function's fields in quotes on one line, for a script: the class, the vendor, the device, the revision `(-r)`, the programming interface `(-p)`, the vendor of the board, and the board. A quote or a backslash in a name follows a backslash.
+  Print each function's fields in quotes on one line, for a script: the class, the vendor, the device, the revision (`-r`), the programming interface (`-p`), the vendor of the board, and the board. A quote or a backslash in a name follows a backslash.
 
 - **`-vmm`**\
   Print a tag, a tab, and a value to a line, with an empty line after each function. The tags are Slot, Class, Vendor, Device, SVendor, SDevice, PhySlot, Rev, ProgIf, Driver (with `-k`), NUMANode, and IOMMUGroup. One that has no value is left out.
@@ -99,7 +116,7 @@ In a tree, the bridges that lead to what was chosen are drawn too, and so is eve
 
 `-vv` and `-vvv` print what `-v` does: the registers in full, and the insides of a capability, are not decoded. The kernel modules that could drive a function are not listed, only the driver that has it. A compressed list of names is not read.
 
-The options that ask for names over the network `(-q`, `-qq`, and `-Q`), read a module map `(-p)`, scan the bus directly `(-M`, `-H1`, and `-H2`), or choose and trace the way that the bus is read `(-A`, `-O`, and `-G`) are not known.
+The options that ask for names over the network (`-q`, `-qq`, and `-Q`), read a module map (`-p`), scan the bus directly (`-M`, `-H1`, and `-H2`), or choose and trace the way that the bus is read (`-A`, `-O`, and `-G`) are not known.
 
 With `-b` or `-F`, the original also lists the upper half of a 64-bit memory region as a region of its own. This one does not.
 

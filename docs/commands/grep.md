@@ -11,8 +11,28 @@ Compared with **GNU Grep 3.11**, the version in Debian 13, in 198 of its [203 te
 
 ## Examples
 
+Look for a word in the Rust files below src, in small or capital letters, with line numbers.
+
 ```sh
 grep -rin --include='*.rs' TODO src
+```
+
+Show two lines before and after each match.
+
+```sh
+grep -C 2 'panic' server.log
+```
+
+List the files that have a word.
+
+```sh
+grep -rlw main src
+```
+
+Leave out comments and empty lines.
+
+```sh
+grep -Ev '^(#|$)' settings.conf
 ```
 
 ## Usage
@@ -33,7 +53,7 @@ A repetition that starts an extended expression or one of its branches has nothi
   Add patterns directly or one per line from a file. A record can match any of them.
 
 - **`-i`**, **`-y`**, **`-v`**, **`-w`**, **`-x`**\
-  Fold case with `-i` or `-y` `(--no-ignore-case` cancels it), invert selection, require word boundaries, or match only complete records.
+  Fold case with `-i` or `-y` (`--no-ignore-case` cancels it), invert selection, require word boundaries, or match only complete records.
 
 - **`-c`**, **`-l`**, **`-L`**, **`-o`**\
   Print counts, names of files with or without selections, or each nonempty matching span.

@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [28 te
 
 ## Examples
 
+Show what changed between two compressed files.
+
 ```sh
 xzdiff -u before.xz after.xz
 ```

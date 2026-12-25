@@ -11,8 +11,15 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [4 
 
 ## Examples
 
+Name the function, the file, and the line of two addresses of a program.
+
 ```sh
 addr2line -afCpi -e app 1200 1270
+```
+
+Do the same for an address within one section of an object file.
+
+```sh
 addr2line -j .text -e item.o 4
 ```
 

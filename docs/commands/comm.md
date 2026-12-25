@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [12
 
 ## Examples
 
+Show the lines that two sorted files share.
+
 ```sh
 comm -12 old new
 ```

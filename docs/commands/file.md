@@ -13,11 +13,33 @@ Compared with **file 5.46**, the version in Debian 13, in 164 of its [192 test c
 
 ## Examples
 
+Say what each file here is.
+
 ```sh
 file *
+```
+
+Print only the MIME type.
+
+```sh
 file -b --mime-type photo
+```
+
+Look into a compressed file.
+
+```sh
 file -z backup.gz
+```
+
+Read the names from another command.
+
+```sh
 find . -type f | file -f -
+```
+
+Use patterns of your own.
+
+```sh
 file -m patterns photo.pix
 ```
 

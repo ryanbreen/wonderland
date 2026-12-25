@@ -8,6 +8,8 @@ Compared with **iputils 20240905**, the version in Debian 13, in all of its [12 
 
 ## Examples
 
+Ask three times on one network who has an address.
+
 ```sh
 arping -c 3 -I eth0 ADDRESS
 ```

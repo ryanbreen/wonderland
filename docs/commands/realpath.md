@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [10
 
 ## Examples
 
+Print a path as it is from here.
+
 ```sh
 realpath --relative-to=. src/main.rs
 ```

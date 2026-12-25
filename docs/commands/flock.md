@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [9 
 
 ## Examples
 
+Read a file while no other command holds the lock, or fail at once.
+
 ```sh
 flock -n report.lock cat report
 ```

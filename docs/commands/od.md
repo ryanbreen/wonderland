@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 31 of its [32 
 
 ## Examples
 
+Show the first 64 bytes as hexadecimal numbers and as text.
+
 ```sh
 od -A x -t x1z -N 64 data
 ```

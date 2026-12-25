@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [8 tes
 
 ## Examples
 
+Page through two compressed files.
+
 ```sh
 lzmore first.lzma second.lzma
 ```

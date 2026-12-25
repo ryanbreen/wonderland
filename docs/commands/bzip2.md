@@ -4,13 +4,25 @@
 
 Compress files or restore bzip2 streams.
 
-Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [43 test cases](../../userland/bzip2/suite).
+Compared with **bzip2 1.0.8**, the version in Debian 13, in 43 of its [49 test cases](../../userland/bzip2/suite).
 
 ## Examples
 
+Compress a file as well as possible, and keep the original.
+
 ```sh
 bzip2 -9k notes
+```
+
+Check the compressed file.
+
+```sh
 bzip2 -t notes.bz2
+```
+
+Print its text.
+
+```sh
 bzip2 -dc notes.bz2
 ```
 

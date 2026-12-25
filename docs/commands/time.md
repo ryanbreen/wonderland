@@ -11,6 +11,8 @@ Compared with **GNU Time 1.9**, the version in Debian 13, in 4 of its [7 test ca
 
 ## Examples
 
+Show how many seconds a command takes, and how much memory in KiB.
+
 ```sh
 time -f '%e %M' sort data
 ```

@@ -8,8 +8,15 @@ Compared with **util-linux 2.42.4** in all of its [16 test cases](../../userland
 
 ## Examples
 
+Print the number that stands for this process and no other.
+
 ```sh
 getino -p $$
+```
+
+Print the number of a namespace of process 1.
+
+```sh
 getino --utsns 1
 ```
 

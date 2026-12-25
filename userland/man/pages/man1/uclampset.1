@@ -57,10 +57,19 @@ The command's status once it runs; 1 when an option or the change is refused;
 .SH NOTES
 Breenix has no utilization clamps. It reports a task's clamps as 0 and 1024,
 refuses a change with "Operation not supported", and has no system limits.
-.SH EXAMPLE
+.SH EXAMPLES
+Keep a build from asking for the full speed of the processor.
 .EX
 uclampset -M 512 make
+.EE
+.PP
+Set the least and the most that a running process asks for.
+.EX
 uclampset -m 200 -M 700 -p 1234
+.EE
+.PP
+Show the limits of the system.
+.EX
 uclampset -s
 .EE
 .SH SEE ALSO

@@ -6,6 +6,14 @@ Print prime factors.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [4 test cases](../../userland/factor/suite).
 
+## Examples
+
+Print the prime factors of a number: 2 2 3 7.
+
+```sh
+factor 84
+```
+
 ## Usage
 
 ```

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [10
 
 ## Examples
 
+Draw three numbers from 1 to 20.
+
 ```sh
 shuf -i 1-20 -n 3
 ```

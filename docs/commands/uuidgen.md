@@ -6,6 +6,20 @@ Generate UUIDs in canonical text form.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [6 test cases](../../userland/uuidgen/suite).
 
+## Examples
+
+Print a random identifier.
+
+```sh
+uuidgen
+```
+
+Print the one that always belongs to a name.
+
+```sh
+uuidgen -s -n @dns -N example.com
+```
+
 ## Usage
 
 ```

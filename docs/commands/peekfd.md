@@ -11,6 +11,8 @@ Compared with **psmisc 23.7**, the version in Debian 13, in all of its [6 test c
 
 ## Examples
 
+Show what a process reads and writes on its standard files.
+
 ```sh
 peekfd -n 1234 0 1 2
 ```

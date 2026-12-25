@@ -8,6 +8,8 @@ Compared with **GNU Gzip 1.13**, the version in Debian 13, in 6 of its [8 test c
 
 ## Examples
 
+Write the text of a compressed file to another file, and keep the first.
+
 ```sh
 uncompress -c notes.Z > notes.txt
 ```

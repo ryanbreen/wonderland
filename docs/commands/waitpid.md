@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [19
 
 ## Examples
 
+Wait for a process to end, but for no more than 30 seconds.
+
 ```sh
 waitpid -t 30 1234
 ```

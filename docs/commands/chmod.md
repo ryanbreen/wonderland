@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [16
 
 ## Examples
 
+Let the owner run a script, and let nobody else change it.
+
 ```sh
 chmod u+x,go-w build.sh
+```
+
+Let only the owner read and write a file.
+
+```sh
+chmod 600 secrets
 ```
 
 ## Usage

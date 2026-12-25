@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [4 
 
 ## Examples
 
+List a directory with its hidden files.
+
 ```sh
 dir -A /bin
 ```

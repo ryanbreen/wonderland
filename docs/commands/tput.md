@@ -11,6 +11,8 @@ Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of 
 
 ## Examples
 
+Write bold and green from here on.
+
 ```sh
 tput bold setaf 2
 ```

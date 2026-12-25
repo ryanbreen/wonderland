@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [13 te
 
 ## Examples
 
+Tell by the exit status alone whether two files have the same contents.
+
 ```sh
 lzcmp -s old.lzma new
 ```

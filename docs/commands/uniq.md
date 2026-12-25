@@ -11,8 +11,15 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 24 of its [25 
 
 ## Examples
 
+Count how often each line is there.
+
 ```
 LC_ALL=C sort names | uniq -c
+```
+
+Do the same without regard to capital letters.
+
+```
 LC_ALL=C sort -f names | uniq -ci
 ```
 

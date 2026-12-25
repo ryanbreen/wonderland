@@ -13,10 +13,27 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [16
 
 ## Examples
 
+Check a file system, and repair what is wrong without questions.
+
 ```sh
 fsck -fy /dev/sdb1
+```
+
+Check all that `/etc/fstab` lists, with safe repairs only.
+
+```sh
 fsck -A -T -p
+```
+
+Check one by its mount point, and show the progress.
+
+```sh
 fsck -C /home
+```
+
+Give an option to the checker of the type, here `-n` to change nothing.
+
+```sh
 fsck -t ext4 backup.img -- -n
 ```
 

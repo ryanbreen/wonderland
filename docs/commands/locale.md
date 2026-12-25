@@ -10,8 +10,15 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [1
 
 ## Examples
 
+Show the character set and how numbers are written.
+
 ```sh
 locale -ck charmap decimal_point thousands_sep
+```
+
+Print the names of the days in French.
+
+```
 LC_ALL=fr_FR.UTF-8 locale day
 ```
 

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 12 of its [13 
 
 ## Examples
 
+Print the shell commands that set the colors of a file.
+
 ```sh
 dircolors -b colors
 ```

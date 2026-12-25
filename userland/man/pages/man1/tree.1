@@ -139,10 +139,19 @@ exception. Names in JSON and XML that are not UTF\-8 are printed as they are, as
 other versions do, so a strict reader refuses such a listing.
 .PP
 \-\-matchdirs works at every depth.
-.SH EXAMPLE
+.SH EXAMPLES
+Show two levels, directories first.
 .EX
 tree -L 2 --dirsfirst src
+.EE
+.PP
+Show only the Rust and TOML files, without those that Git ignores.
+.EX
 tree --gitignore --prune -P '*.rs|*.toml'
+.EE
+.PP
+Show how much space the directories take.
+.EX
 tree --du -h -d /var
 .EE
 .SH SEE ALSO

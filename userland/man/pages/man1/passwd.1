@@ -95,3 +95,13 @@ This command has had no outside audit. Outside Breenix, do not install it set\-u
 On macOS the accounts are not in /etc/passwd, so passwd refuses there with status 1,
 unless \-R or \-P names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.SH EXAMPLES
+Change your password.
+.EX
+passwd
+.EE
+.PP
+As root, lock an account's password.
+.EX
+passwd \-l alice
+.EE

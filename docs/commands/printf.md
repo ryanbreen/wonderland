@@ -13,6 +13,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [34
 
 ## Examples
 
+Print a number with leading zeros, and a word.
+
 ```sh
 printf '%04d %s\n' 7 apples
 ```

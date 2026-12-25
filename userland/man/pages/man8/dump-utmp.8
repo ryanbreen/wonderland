@@ -35,9 +35,14 @@ Show the version and exit.
 0, or 1 when no file is named or the number is refused. A file that cannot be
 read, and an option that dump\-utmp does not know, are reported and passed
 over.
-.SH EXAMPLE
+.SH EXAMPLES
+Print the last five login records, the newest first.
 .EX
 dump-utmp -r -n 5 /var/log/wtmp
+.EE
+.PP
+Pass records on in their own form.
+.EX
 dump-utmp --raw /var/log/wtmp | dump-utmp -
 .EE
 .SH SEE ALSO

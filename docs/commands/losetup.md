@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [28
 
 ## Examples
 
+Make an image, use it as a disk with partitions, and let it go. The second command prints the name of the device.
+
 ```sh
 truncate -s 64M disk.img
 losetup -P -f --show disk.img

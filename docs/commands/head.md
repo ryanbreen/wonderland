@@ -8,8 +8,16 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [16
 
 ## Examples
 
+Print all but the last two lines.
+
 ```sh
 head -n -2 notes
+```
+
+Print the first five lines of each file.
+
+```sh
+head -n 5 *.txt
 ```
 
 ## Usage

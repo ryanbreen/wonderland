@@ -9,6 +9,16 @@ Compared with **pv 1.9.31**, the version in Debian 13, in 50 of its [52 test cas
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Display options](#display-options) · [Copying options](#copying-options) · [Format](#format) · [Exit status](#exit-status)
+
+## Examples
+
+Show how far a copy is, and how fast it goes.
+
+```sh
+pv disk.img | gzip > disk.img.gz
+```
+
 ## Usage
 
 ```

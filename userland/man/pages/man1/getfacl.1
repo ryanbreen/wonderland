@@ -115,9 +115,14 @@ and
 extended attributes; Breenix keeps them on BreenFS and
 answers EOPNOTSUPP on its other filesystems. macOS and FreeBSD keep other
 kinds of ACL, which getfacl does not show.
-.SH EXAMPLE
+.SH EXAMPLES
+Show who may do what with a file.
 .EX
 getfacl file
+.EE
+.PP
+Do the same for a tree, without the comments.
+.EX
 getfacl \-R \-c dir
 .EE
 .SH SEE ALSO

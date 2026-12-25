@@ -10,8 +10,15 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [17 tes
 
 ## Examples
 
+Print where man looks for pages, without warnings.
+
 ```sh
 manpath -q
+```
+
+Look in a directory of your own first.
+
+```
 MANPATH=$HOME/man: manpath -q
 ```
 

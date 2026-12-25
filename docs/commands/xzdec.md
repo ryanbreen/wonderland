@@ -8,6 +8,8 @@ Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [32 te
 
 ## Examples
 
+Count the lines of a compressed file.
+
 ```sh
 xzdec notes.xz | wc -l
 ```

@@ -11,6 +11,14 @@ Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 35 of its [
 >
 > When one of several databases cannot be opened, the rest are still searched, and the exit status is 1. GNU locate stops there and reports success.
 
+## Examples
+
+Find files by a part of their name, in small or capital letters.
+
+```sh
+locate -i readme
+```
+
 ## Usage
 
 ```

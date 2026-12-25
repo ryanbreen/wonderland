@@ -8,6 +8,8 @@ Compared with **GNU Sharutils 4.15.2**, the version in Debian 13, in all of its 
 
 ## Examples
 
+Make a file fit into a mail, in Base64.
+
 ```sh
 uuencode -m report.pdf report.pdf > report.mail
 ```

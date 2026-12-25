@@ -11,6 +11,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [13
 
 ## Examples
 
+Turn encoded text back into the file.
+
 ```sh
 base64 -d data.b64 > data
 ```

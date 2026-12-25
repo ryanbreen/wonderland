@@ -16,7 +16,7 @@ filefrag [-b[SIZE]] [-BeEkPsvVxX] FILE ...
 
 Print how many extents each FILE occupies, and with `-v` or `-e` each extent's logical and physical range. filefrag asks the filesystem with FIEMAP, and falls back to FIBMAP, one block at a time, where FIEMAP is not served. FIBMAP needs privilege.
 
-With FIBMAP `(-B`, or the fallback), only `-e` prints the extent rows; `-v` prints the filesystem type, the size, and a Discontinuity: note for each run of blocks that starts away from where the last one ended, but no rows, as e2fsprogs' filefrag does. The file's last run gets no note even when it starts away, also as e2fsprogs' filefrag does, so with two separated runs `-Bv` prints no note at all. A script that needs every run reads the rows `-Be` prints, one per run. FIBMAP maps only data, so `-x` never falls back to it: where FIEMAP cannot map the attributes, filefrag reports FIEMAP's refusal.
+With FIBMAP (`-B`, or the fallback), only `-e` prints the extent rows; `-v` prints the filesystem type, the size, and a Discontinuity: note for each run of blocks that starts away from where the last one ended, but no rows, as e2fsprogs' filefrag does. The file's last run gets no note even when it starts away, also as e2fsprogs' filefrag does, so with two separated runs `-Bv` prints no note at all. A script that needs every run reads the rows `-Be` prints, one per run. FIBMAP maps only data, so `-x` never falls back to it: where FIEMAP cannot map the attributes, filefrag reports FIEMAP's refusal.
 
 ## Options
 

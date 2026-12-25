@@ -4,9 +4,11 @@
 
 Compress files or inspect XZ streams.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 146 of its [142 test cases](../../userland/xz/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 146 of its [148 test cases](../../userland/xz/suite).
 
 ## Examples
+
+Compress a file at level 6, and keep the original.
 
 ```sh
 xz -k -6 report
@@ -102,7 +104,7 @@ A file made from another keeps its time, access permissions, and, for root, its 
   List the filters, their settings, and what these take.
 
 - **`--lzma1[=OPTIONS]`**, **`--lzma2[=OPTIONS]`**\
-  End a filter chain with LZMA1 for legacy or raw data, or LZMA2 for XZ or raw data. Separate settings with commas. Select preset and dict, literal and position bits (lc, lp, and pb), mode (fast or normal), match finder `(mf=hc3`, hc4, bt2, bt3, or bt4), nice length, and depth. The sum of lc and lp must be at most four.
+  End a filter chain with LZMA1 for legacy or raw data, or LZMA2 for XZ or raw data. Separate settings with commas. Select preset and dict, literal and position bits (lc, lp, and pb), mode (fast or normal), match finder (`mf=hc3`, hc4, bt2, bt3, or bt4), nice length, and depth. The sum of lc and lp must be at most four.
 
 - **`-q`**, **`-v`**, **`-Q`**\
   Reduce messages, increase detail, or suppress warning exit status. Use `-qq` to silence errors, `-lvv` for block details, and `-vv` to see the filter chain, threads, and memory that compression uses.

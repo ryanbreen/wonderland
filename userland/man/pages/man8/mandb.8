@@ -132,9 +132,18 @@ The configuration.
 .SH LIMITS
 A compressed page that expands to more than 64 MiB cannot be read, and gets no entry.
 .SH EXAMPLES
+Bring the index of the manual pages up to date.
 .EX
 mandb
+.EE
+.PP
+Make that of one directory from nothing.
+.EX
 mandb -c ~/man
+.EE
+.PP
+Look for mistakes in its pages.
+.EX
 mandb -t ~/man
 .EE
 .SH SEE ALSO

@@ -8,6 +8,8 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [4 
 
 ## Examples
 
+Print where you are, without symbolic links in the path.
+
 ```sh
 pwd -P
 ```

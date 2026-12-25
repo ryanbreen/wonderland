@@ -10,9 +10,21 @@ Compared with **man-db 2.13.1**, the version in Debian 13, in all of its [40 tes
 
 ## Examples
 
+Find the commands that copy or move something.
+
 ```sh
 apropos -s 1 'copy|move'
+```
+
+Find the pages that have both words.
+
+```sh
 apropos -a file system
+```
+
+Use a pattern of the shell, which must fit a whole word.
+
+```sh
 apropos -w '*stat*'
 ```
 

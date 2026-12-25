@@ -11,6 +11,20 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [8
 > [!NOTE]
 > **What's missing:** The rules of `/etc/nsswitch.conf`, so accounts on a directory server are not found. The databases `aliases` and `netgroup`.
 
+## Examples
+
+Look up an account, by name or by number.
+
+```sh
+getent passwd alice
+```
+
+Look up the addresses of a host.
+
+```sh
+getent ahosts example.com
+```
+
 ## Usage
 
 ```
