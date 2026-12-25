@@ -1,6 +1,6 @@
 //! The variables for the server (RFC 1572). Only what the user exports goes there with its
 //! value.
-use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+use std::{collections::HashSet, ffi::OsString, os::unix::ffi::OsStringExt};
 
 const VAR: u8 = 0;
 const VALUE: u8 = 1;
@@ -16,22 +16,23 @@ const KNOWN: [&[u8]; 6] = [
     b"DISPLAY",
 ];
 
+#[derive(Clone)]
 pub struct Variable {
     pub name: Vec<u8>,
     pub value: Vec<u8>,
     pub export: bool,
 }
-impl Variable {
-    fn kind(&self) -> u8 {
-        if KNOWN.contains(&&self.name[..]) {
-            VAR
-        } else {
-            USER_VARIABLE
-        }
+/// The name alone tells the kind, whether the variable exists or not.
+fn kind(name: &[u8]) -> u8 {
+    if KNOWN.contains(&name) {
+        VAR
+    } else {
+        USER_VARIABLE
     }
 }
 
 /// The newest one is first.
+#[derive(Clone)]
 pub struct Environ(pub Vec<Variable>);
 impl Environ {
     pub fn new(variables: impl Iterator<Item = (OsString, OsString)>, host: &[u8]) -> Self {
@@ -82,31 +83,35 @@ impl Environ {
     }
     /// A variable in the words of the protocol. One that is not exported goes without its
     /// value, as one that does not exist.
-    pub fn packed(&self, kind: u8, name: &[u8]) -> Vec<u8> {
-        let known = self.0.iter().find(|variable| variable.name == name);
-        let mut text = vec![known.map_or(kind, Variable::kind)];
+    pub fn packed(&self, name: &[u8]) -> Vec<u8> {
+        let mut text = vec![kind(name)];
         escape(name, &mut text);
+        let known = self.0.iter().find(|variable| variable.name == name);
         if let Some(variable) = known.filter(|variable| variable.export) {
             text.push(VALUE);
             escape(&variable.value, &mut text);
         }
         text
     }
-    /// The answer to a server that asks for those in REQUEST, or for all.
+    /// The answer to a server that asks for those in REQUEST, or for all. A name counts once,
+    /// so the answer cannot be much longer than both the request and the variables.
     pub fn answer(&self, request: &[u8]) -> Vec<u8> {
         let mut text = Vec::new();
         let wanted = names(request);
         // Either kind without a name stands for all of them, as the user may have a name of one
         // kind where the server knows it as the other.
-        if request.is_empty() || wanted.iter().any(|(_, name)| name.is_empty()) {
+        if request.is_empty() || wanted.iter().any(|name| name.is_empty()) {
             let mut all: Vec<_> = self.0.iter().filter(|variable| variable.export).collect();
-            all.sort_by_key(|variable| std::cmp::Reverse(variable.kind()));
+            all.sort_by_key(|variable| std::cmp::Reverse(kind(&variable.name)));
             for variable in all {
-                text.extend(self.packed(variable.kind(), &variable.name));
+                text.extend(self.packed(&variable.name));
             }
         }
-        for (kind, name) in wanted.iter().filter(|(_, name)| !name.is_empty()) {
-            text.extend(self.packed(*kind, name));
+        let mut seen = HashSet::new();
+        for name in wanted.iter().filter(|name| !name.is_empty()) {
+            if seen.insert(name) {
+                text.extend(self.packed(name));
+            }
         }
         text
     }
@@ -121,15 +126,15 @@ fn escape(from: &[u8], to: &mut Vec<u8>) {
     }
 }
 
-/// The kinds and names in a list of variables. Values are skipped.
-fn names(list: &[u8]) -> Vec<(u8, Vec<u8>)> {
-    let mut found: Vec<(u8, Vec<u8>)> = Vec::new();
+/// The names in a list of variables. Values are skipped.
+fn names(list: &[u8]) -> Vec<Vec<u8>> {
+    let mut found: Vec<Vec<u8>> = Vec::new();
     let mut open = false;
     let mut bytes = list.iter().copied();
     while let Some(byte) = bytes.next() {
         let byte = match byte {
             VAR | USER_VARIABLE => {
-                found.push((byte, Vec::new()));
+                found.push(Vec::new());
                 open = true;
                 continue;
             }
@@ -143,7 +148,7 @@ fn names(list: &[u8]) -> Vec<(u8, Vec<u8>)> {
             },
             byte => byte,
         };
-        if let Some((_, name)) = found.last_mut().filter(|_| open) {
+        if let Some(name) = found.last_mut().filter(|_| open) {
             name.push(byte);
         }
     }
@@ -209,6 +214,8 @@ mod tests {
         let all = b"\x03A\x01x\x02\x01y\0DISPLAY\x01h:1";
         assert_eq!(variables.answer(b""), all);
         assert_eq!(variables.answer(b"\x03SECRET\0PATH"), b"\x03SECRET\x03PATH");
+        // One that does not exist looks the same, and a name counts once.
+        assert_eq!(variables.answer(b"\0NONE\0NONE\0NONE"), b"\x03NONE");
         assert_eq!(
             variables.answer(b"\0A\x03NONE"),
             b"\x03A\x01x\x02\x01y\x03NONE"

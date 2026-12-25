@@ -1,17 +1,21 @@
 //! The commands at the prompt and in ~/.telnetrc.
 use crate::{
-    client::{Client, Way},
+    client::Client,
+    environ::Environ,
     keys,
     options::*,
     session::{Session, Source, EDIT, LITERAL, TABS, TRAP},
     tables::{self, Choice},
-    terminal::say,
+    terminal::{say, Aside},
 };
 use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        process::CommandExt,
+    },
     path::PathBuf,
     process::Command,
 };
@@ -57,8 +61,7 @@ fn quoted(before: &str, word: &[u8], after: &str) -> io::Result<Next> {
 }
 /// The same two for what goes to standard error.
 fn warned(message: &str) -> io::Result<Next> {
-    eprintln!("{message}");
-    Ok(Next::Stay)
+    warned_of(message, b"", "")
 }
 fn warned_of(before: &str, word: &[u8], after: &str) -> io::Result<Next> {
     io::stderr().write_all(&[before.as_bytes(), word, after.as_bytes(), b"\n"].concat())?;
@@ -102,11 +105,9 @@ fn pick<'a>(
             return Err(warned_of("'", word, &end));
         }
     };
-    let asks = words
-        .get(1)
-        .is_some_and(|word| word == b"?" || word == b"help");
-    if !(least..=most).contains(&(words.len() - 1)) && !(asks && most > 0) {
-        let only = if least == most { "only " } else { "" };
+    if !(least..=most).contains(&(words.len() - 1)) {
+        let only = least == most || words.len() - 1 > most;
+        let only = if only { "only " } else { "" };
         return Err(warned(&format!(
             "Need {only}{} to '{command} {name}' command.  '{command} ?' for help.",
             count(least, most)
@@ -262,7 +263,7 @@ impl Client {
                 self.suspend()?;
                 Ok(Next::Resume)
             }
-            "environ" => self.environ(words),
+            "environ" => self.environ(words, file),
             _ => help(words),
         }
     }
@@ -319,10 +320,15 @@ impl Client {
                 .arg(OsStr::from_bytes(&[command, b"\n"].concat()));
         }
         io::stdout().flush()?;
-        if let Err(e) = child.status() {
+        let aside = Aside::new()?;
+        let ended = child.status();
+        drop(aside);
+        if let Some(link) = &mut self.link {
+            link.signals.forget_keys();
+        }
+        if let Err(e) = ended {
             let name = shell.display();
-            eprintln!("telnet: {name}: {}", bu_diag::file_error(&e));
-            return Ok(Next::Stay);
+            return warned(&format!("telnet: {name}: {}", bu_diag::file_error(&e)));
         }
         Ok(Next::Resume)
     }
@@ -342,7 +348,7 @@ impl Client {
                 }
             }
         }
-        let mut way = Way::default();
+        let mut way = self.given.clone();
         let mut words = list.iter();
         let mut rest = Vec::new();
         let mut complete = true;
@@ -372,19 +378,21 @@ impl Client {
     /// Put the name for the server among the variables: the one that the user gave, or their
     /// own if they want that.
     pub fn introduce(&mut self) {
-        let given = self.way.user.as_ref().or(self.user.as_ref()).cloned();
-        if given.is_none() && !self.session.toggles.login {
-            return;
-        }
-        let variables = &mut self.session.variables;
-        let own = || {
+        let account = || {
             let user = bu_sys::accounts::user_by_id(bu_sys::user_ids().0);
             user.map(|user| user.name)
         };
-        let known = variables.value(b"USER").map(<[u8]>::to_vec);
-        let name = given.or(known).or_else(own);
+        let own = || {
+            let name = std::env::var_os("USER").map(OsStringExt::into_vec);
+            name.or_else(account)
+        };
+        let name = match &self.way.user {
+            Some(name) => Some(name.clone()),
+            None if self.session.toggles.login => own(),
+            None => None,
+        };
         if let Some(name) = name {
-            variables.define(b"USER", &name);
+            self.session.variables.define(b"USER", &name);
         }
     }
 
@@ -799,7 +807,8 @@ impl Client {
         Ok(Next::Resume)
     }
 
-    fn environ(&mut self, words: &[Vec<u8>]) -> io::Result<Next> {
+    /// A command of ~/.telnetrc changes the variables for its connection only.
+    fn environ(&mut self, words: &[Vec<u8>], file: bool) -> io::Result<Next> {
         let table = [
             ("define", 2, 2),
             ("undefine", 1, 1),
@@ -816,12 +825,20 @@ impl Client {
         };
         let session = &mut self.session;
         let name = words.get(1).map_or(&b""[..], |name| name);
-        match command {
-            "define" => session.variables.define(name, &words[2]),
-            "undefine" => session.variables.0.retain(|variable| variable.name != name),
-            "export" | "unexport" => {
-                if let Some(variable) = session.variables.find(name) {
+        let change = |variables: &mut Environ| match command {
+            "define" => variables.define(name, &words[2]),
+            "undefine" => variables.0.retain(|variable| variable.name != name),
+            _ => {
+                if let Some(variable) = variables.find(name) {
                     variable.export = command == "export";
+                }
+            }
+        };
+        match command {
+            "define" | "undefine" | "export" | "unexport" => {
+                change(&mut session.variables);
+                if !file {
+                    change(&mut self.own);
                 }
             }
             "send" => {

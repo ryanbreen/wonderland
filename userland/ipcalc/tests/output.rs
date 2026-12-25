@@ -28,3 +28,13 @@ fn a_host_name_has_the_address_of_the_wanted_kind() {
     assert!(output.status.success());
     assert_eq!(output.stdout, b"PREFIX=32\nADDRESS=127.0.0.1\n");
 }
+
+#[test]
+fn a_mask_after_a_host_name_counts() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ipcalc"))
+        .args(["-4", "-n", "-o", "localhost", "255.0.0.0"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"NETWORK=127.0.0.0\nADDRESS=127.0.0.1\n");
+}

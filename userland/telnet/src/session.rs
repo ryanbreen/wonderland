@@ -88,6 +88,8 @@ pub struct Session {
     line_start: bool,
     /// The key that rlogin leaves with came.
     held: bool,
+    /// A file had a carriage return, and what comes after it decides what it is.
+    half: bool,
     /// How the terminal is. A request of ours alone does not change it, so a server that says
     /// nothing about options still gets lines.
     current: Mode,
@@ -124,6 +126,7 @@ impl Session {
             flushing: false,
             line_start: true,
             held: false,
+            half: false,
             current: Mode::default(),
             fresh: true,
             changed: true,
@@ -164,6 +167,8 @@ impl Session {
         self.flushing = false;
         self.line_start = true;
         self.held = false;
+        self.half = false;
+        self.keys.restore();
         self.refresh();
         self.fresh = true;
         self.out.clear();
@@ -321,7 +326,7 @@ impl Session {
         self.say_sub(&[STATUS, 1])
     }
     pub fn send_variable(&mut self, name: &[u8]) -> io::Result<()> {
-        let text = [&[ENVIRON, 2][..], &self.variables.packed(3, name)].concat();
+        let text = [&[ENVIRON, 2][..], &self.variables.packed(name)].concat();
         self.say_sub(&text)
     }
 
@@ -602,7 +607,14 @@ impl Session {
         let mode = self.mode();
         let local = mode.edit || mode.trap;
         let plain = self.plain_keys();
+        // The lines of a file can end as those of the network do. A terminal makes one key of
+        // both.
+        let file = mode.edit && self.terminal.is_none();
         let mut at = 0;
+        if self.half && !bytes.is_empty() {
+            self.half = false;
+            at = self.end_line(bytes.first());
+        }
         while let Some(&byte) = bytes.get(at) {
             let rest = &bytes[at..];
             let run = rest
@@ -646,14 +658,29 @@ impl Session {
             let binary = self.options.our(BINARY).want;
             match byte {
                 b'\n' if mode.edit && !binary => self.out.extend(b"\r\n"),
-                b'\r' if !binary => {
-                    let second = if self.toggles.newline { b'\n' } else { 0 };
-                    self.out.extend([b'\r', second]);
-                }
+                b'\r' if !binary && file && at == bytes.len() => self.half = true,
+                b'\r' if !binary => at += self.end_line(bytes.get(at).filter(|_| file)),
                 _ => self.quote(&[byte]),
             }
         }
         Ok((at, None))
+    }
+    /// Send a carriage return, and tell whether that was the end of a line with the next byte.
+    fn end_line(&mut self, next: Option<&u8>) -> usize {
+        let both = next == Some(&b'\n');
+        let second = if both || self.toggles.newline {
+            b'\n'
+        } else {
+            0
+        };
+        self.out.extend([b'\r', second]);
+        usize::from(both)
+    }
+    /// No key comes after the last ones.
+    pub fn finish_keys(&mut self) {
+        if std::mem::take(&mut self.half) {
+            self.end_line(None);
+        }
     }
     /// The keys that go to the server as they are, wherever they come.
     fn plain_keys(&self) -> [bool; 256] {

@@ -40,7 +40,8 @@ exit with 1.
 Choose a network of this size at random, from the private ranges of IPv4
 (10.0.0.0/8, 172.16.0.0/12, and 192.168.0.0/16) that can hold it. With
 .B \-6
-or more than 32 bits, it is a private one of IPv6.
+or more than 32 bits, it is a private one of IPv6, from fc00::/7. Fewer than 8 bits
+of IPv4, or 7 of IPv6, are an error, as no private range is so large.
 .TP
 .BI \-S " PREFIX\fR, " \-\-split= PREFIX
 List the networks of this size that the network has, and how many there are.
@@ -91,7 +92,8 @@ How many hosts there can be.
 The name of the host with this address, or the address if it has none.
 .TP
 .BI \-o " NAME\fR, " \-\-lookup\-host= NAME
-The address of a host, which takes the place of ADDRESS.
+The address of a host, which takes the place of ADDRESS. So one word with it is the
+MASK, and of two, the first has no effect.
 .SS Other options
 .TP
 .B \-4, \-\-ipv4; \-6, \-\-ipv6
@@ -137,6 +139,11 @@ Addresses that begin with 239 are of class D here, and of class E there. The IPv
 that is discarded is 100::/64, as RFC 6666 has it, and there it begins with 1000:.
 .IP \(bu 2
 Words that are left over, an unknown option, and \-r with \-o are errors here.
+.IP \(bu 2
+\-r with a prefix too short for any private range gives a network there that is not
+private, or only in part. Here it is an error.
+.IP \(bu 2
+A mask after \-o NAME has no effect there, unless another word comes before it.
 .IP \(bu 2
 A name in the DNS that is not one of a host, such as one with a dollar sign, does not
 count for \-h, because a shell can run the output.

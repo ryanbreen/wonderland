@@ -8,6 +8,8 @@ environ export TWO
 environ send ONE
 environ list ONE
 environ define A
+environ define ?
+environ define help
 environ undefine LC_ALL
 environ undefine HOME
 environ undefine PATH

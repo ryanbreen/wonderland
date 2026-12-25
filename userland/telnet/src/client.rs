@@ -1,13 +1,14 @@
 //! A connection, and the way between it and the terminal.
 use crate::{
     commands::Next,
+    environ::Environ,
     keys,
     options::*,
     session::{Session, Wish},
     terminal::{say, settings, Event, Input, Signals},
 };
 use bu_sys::{
-    signal::{kill, sigaction, Sigaction, SIGTSTP},
+    signal::{kill, sigaction, Sigaction, SIGINT, SIGQUIT, SIGTSTP},
     socket::{create, send_urgent, set, set_bytes, set_local, set_remote, Kind, Setting},
 };
 use std::{
@@ -18,11 +19,15 @@ use std::{
 };
 
 const TELNET: u16 = 23;
+/// With this much for a server that does not read, telnet reads nothing more from it.
+const FULL: usize = 64 * 1024;
+/// More than a system usually holds for a program that has not read it yet.
+const HELD: u64 = 8 * 1024 * 1024;
 
 /// What an open connection has.
 pub struct Link {
     stream: TcpStream,
-    signals: Signals,
+    pub signals: Signals,
 }
 
 /// How to open a connection.
@@ -44,12 +49,19 @@ pub struct Client {
     /// The host came with the command line, so the program ends with its connection.
     pub single: bool,
     pub way: Way,
+    /// What the command line says of that. It counts for each connection.
+    pub given: Way,
+    /// The variables without those for one connection only: its name to log in with, and
+    /// what ~/.telnetrc has for its host.
+    pub own: Environ,
     /// Options to ask for at the start: binary input and output.
     pub binary: [bool; 2],
     /// The user has not seen the start of the next command.
     pub hidden: bool,
-    /// The name to log in with, from the command line.
-    pub user: Option<Vec<u8>>,
+    /// The input has ended, so the session does as well.
+    pub ending: bool,
+    /// How many bytes came from the server.
+    pub received: u64,
 }
 
 /// Why a session stopped.
@@ -115,23 +127,35 @@ impl Client {
         // A name for this machine itself means IPv6 first, whichever way the file has them.
         let own = |address: &SocketAddr| address.ip() == Ipv6Addr::LOCALHOST;
         addresses.sort_by_key(|address| !own(address));
-        let local = match &self.way.local {
-            None => None,
-            Some(name) => match bu_inet::endpoints(name, 0) {
-                Ok(found) => Some(found[0]),
-                Err(e) => {
-                    let reason = lookup(&e).as_bytes();
-                    say(&[b"Could not resolve ", &name[..], b": ", reason, b"\n"].concat())?;
-                    return Ok(Next::Stay);
+        let four = self.way.four;
+        let wanted = |address: &SocketAddr| four.is_none_or(|four| address.is_ipv4() == four);
+        let family = "Address family for hostname not supported";
+        // The name of this machine can have an address of each kind.
+        let mut locals = Vec::new();
+        if let Some(name) = &self.way.local {
+            let found = bu_inet::endpoints(name, 0).map_err(|e| lookup(&e));
+            let reason = match found {
+                Ok(found) => {
+                    locals.extend(found.into_iter().filter(wanted));
+                    family
                 }
-            },
-        };
-        let four = self.way.four.or(local.map(|address| address.is_ipv4()));
-        addresses.retain(|address| four.is_none_or(|four| address.is_ipv4() == four));
-        if addresses.is_empty() {
-            return self.failed(host, word, "Address family for hostname not supported");
+                Err(reason) => reason,
+            };
+            if locals.is_empty() {
+                let reason = reason.as_bytes();
+                say(&[b"Could not resolve ", &name[..], b": ", reason, b"\n"].concat())?;
+                return Ok(Next::Stay);
+            }
         }
-        let Some(stream) = self.connect(&addresses, local)? else {
+        let from = |address: &SocketAddr| {
+            let same = |local: &&SocketAddr| local.is_ipv4() == address.is_ipv4();
+            locals.iter().find(same).copied()
+        };
+        addresses.retain(|to| wanted(to) && (locals.is_empty() || from(to).is_some()));
+        if addresses.is_empty() {
+            return self.failed(host, word, family);
+        }
+        let Some(stream) = self.connect(&addresses, from)? else {
             return Ok(Next::Stay);
         };
         // The mark that a server sends ahead of its text stays in its place (RFC 854).
@@ -169,13 +193,13 @@ impl Client {
     fn connect(
         &mut self,
         addresses: &[SocketAddr],
-        local: Option<SocketAddr>,
+        from: impl Fn(&SocketAddr) -> Option<SocketAddr>,
     ) -> io::Result<Option<TcpStream>> {
         for (at, &address) in addresses.iter().enumerate() {
             say(format!("Trying {}...\n", bu_inet::presentation(address.ip())).as_bytes())?;
             let fd = create(address, Kind::Stream)?;
             self.debug(fd.as_fd());
-            if let Some(local) = local {
+            if let Some(local) = from(&address) {
                 if let Err(e) = set_local(fd.as_fd(), local) {
                     eprintln!("telnet: bind: {}", bu_inet::reason(&e));
                     return Ok(None);
@@ -211,6 +235,7 @@ impl Client {
         // What the user sent goes first.
         let _ = self.send(true);
         self.link = None;
+        self.session.variables = self.own.clone();
         say(b"Connection closed.\n")
     }
 
@@ -234,7 +259,13 @@ impl Client {
             };
             let count = match sent {
                 Ok(count) => count,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                // A signal that ends the program ends the wait.
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    if link.signals.ended() {
+                        return Ok(());
+                    }
+                    continue;
+                }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
                 Err(e) => return Err(e),
             };
@@ -305,12 +336,22 @@ impl Client {
             let Some(link) = &self.link else {
                 return Ok(End::Lost);
             };
-            // Keys wait while the server does not read.
-            let ready = if self.session.out.is_empty() {
-                bu_inet::ready_either(&link.stream, Some(self.input.fd()), None)
+            // While the server does not read, a file waits. The keys of a user do not, as one
+            // of them leads out of here.
+            let idle = self.session.out.is_empty();
+            let room = self.session.out.len() < FULL;
+            let input = (idle || self.input.terminal.is_some()).then(|| self.input.fd());
+            let kept = input.is_some() && self.input.waits();
+            let now = Some(Duration::ZERO);
+            let ready = if kept {
+                bu_inet::ready_either(&link.stream, None, now).map(|(remote, _)| (remote, true))
+            } else if idle {
+                bu_inet::ready_either(&link.stream, input, None)
             } else {
-                let stream = [link.stream.as_fd()];
-                bu_sys::terminal::poll_any(&stream, &stream, -1).map(|()| (true, false))
+                let stream = link.stream.as_fd();
+                let readers: Vec<_> = room.then_some(stream).into_iter().chain(input).collect();
+                bu_sys::terminal::poll_any(&readers, &[stream], -1)
+                    .and_then(|()| bu_inet::ready_either(&stream, input, now))
             };
             let (remote, local) = match ready {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -320,8 +361,10 @@ impl Client {
             if let Some(end) = self.signals()? {
                 return Ok(end);
             }
-            if remote && !self.remote(&mut bytes)? {
-                return Ok(End::Lost);
+            if remote && room {
+                if let Some(end) = self.remote(&mut bytes)? {
+                    return Ok(end);
+                }
             }
             if local {
                 let count = match self.input.read(&mut bytes) {
@@ -342,13 +385,13 @@ impl Client {
         }
         let session = &self.session;
         let new = session.terminal.as_ref();
-        let new = new.map(|old| settings(old, session.mode(), &session.keys));
+        let new = new.map(|old| settings(old, session.mode(), &session.keys, !session.linemode()));
         self.input.apply(new.as_ref())
     }
-    /// Show what the server sent. Nothing more comes if this is false.
-    fn remote(&mut self, bytes: &mut [u8]) -> io::Result<bool> {
+    /// Show what the server sent.
+    fn remote(&mut self, bytes: &mut [u8]) -> io::Result<Option<End>> {
         let Some(link) = &mut self.link else {
-            return Ok(false);
+            return Ok(Some(End::Lost));
         };
         let count = match link.stream.read(bytes) {
             Err(e)
@@ -357,24 +400,44 @@ impl Client {
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) =>
             {
-                return Ok(true);
+                return Ok(None);
             }
-            Ok(0) | Err(_) => return Ok(false),
+            Ok(0) | Err(_) => return Ok(Some(End::Lost)),
             Ok(count) => count,
         };
+        self.received += count as u64;
         if self.session.trace.network {
             self.session.trace.dump('<', &bytes[..count])?;
         }
         let text = self.session.receive(&bytes[..count])?;
         // The echo goes off before a question for a password shows.
         if !self.settle() {
-            return Ok(false);
+            return Ok(Some(End::Lost));
         }
-        io::stdout().write_all(&text)?;
+        if let Some(end) = self.show(&text)? {
+            return Ok(Some(end));
+        }
         if self.session.trace.terminal {
             self.session.trace.dump('>', &text)?;
         }
-        Ok(true)
+        Ok(None)
+    }
+    /// Write text. Signals count while the output waits for its reader.
+    fn show(&mut self, mut text: &[u8]) -> io::Result<Option<End>> {
+        io::stdout().flush()?;
+        while !text.is_empty() {
+            match bu_sys::Stdout.write(text) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                // A signal can cut it short as well.
+                Ok(count) => text = &text[count..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+            if let Some(end) = self.signals()? {
+                return Ok(Some(end));
+            }
+        }
+        Ok(None)
     }
     fn keys(&mut self, keys: &[u8]) -> io::Result<Option<End>> {
         if self.session.trace.terminal && !keys.is_empty() {
@@ -409,24 +472,41 @@ impl Client {
     }
     /// The end of the input closes the connection, after what the server has already sent.
     /// A greeting that is on its way gets this long to arrive, as without that it is chance
-    /// whether it shows.
+    /// whether it shows. A server that never stops gets no more than it can have sent by now.
     fn finish(&mut self) -> io::Result<End> {
+        self.ending = true;
+        self.session.finish_keys();
         let mut grace = Duration::from_millis(20);
         let mut bytes = vec![0; 64 * 1024];
-        while self.send(true).is_ok() {
-            let Some(link) = &self.link else { break };
-            let (more, _) = bu_inet::ready(&link.stream, false, Some(std::mem::take(&mut grace)))?;
-            if !more || !self.remote(&mut bytes)? {
-                break;
+        let last = self.received + HELD;
+        loop {
+            let sent = self.send(true).is_ok() && self.session.out.is_empty();
+            if let Some(end) = self.signals()? {
+                return Ok(end);
+            }
+            let Some(link) = self.link.as_ref().filter(|_| sent && self.received < last) else {
+                return Ok(End::Lost);
+            };
+            let time = Some(std::mem::take(&mut grace));
+            match bu_inet::ready(&link.stream, false, time) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+                Ok((false, _)) => return Ok(End::Lost),
+                Ok(_) => {}
+            }
+            if let Some(end) = self.remote(&mut bytes)? {
+                return Ok(end);
             }
         }
-        Ok(End::Lost)
     }
     /// Act on the signals that came.
     fn signals(&mut self) -> io::Result<Option<End>> {
         while let Some(event) = self.link.as_mut().and_then(|link| link.signals.next()) {
             let trap = self.session.mode().trap;
             match event {
+                // Nobody is there to talk to the server.
+                Event::Interrupt if self.ending => return Ok(Some(End::Signal(SIGINT))),
+                Event::Quit if self.ending => return Ok(Some(End::Signal(SIGQUIT))),
                 Event::Interrupt if trap => self.session.interrupt(IP)?,
                 Event::Quit if trap => self.session.quit_key()?,
                 Event::Suspend if trap => self.session.interrupt(SUSP)?,
@@ -439,7 +519,9 @@ impl Client {
                 }
                 Event::End(signal) => return Ok(Some(End::Signal(signal))),
             }
-            self.send(false)?;
+            if self.send(false).is_err() {
+                return Ok(Some(End::Lost));
+            }
         }
         Ok(None)
     }

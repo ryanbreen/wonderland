@@ -125,7 +125,12 @@ fn status(mut list: &[u8]) -> String {
                     .iter()
                     .position(|&byte| byte == SE)
                     .unwrap_or(rest.len());
-                text += &format!("\n SB{} SE", describe(&rest[..end]));
+                // A status in a status has no meaning, and a server could nest them without end.
+                let inner = match &rest[..end] {
+                    [STATUS, inner @ ..] => format!(" STATUS{}", numbers(inner)),
+                    inner => describe(inner),
+                };
+                text += &format!("\n SB{inner} SE");
                 &rest[(end + 1).min(rest.len())..]
             }
             [] => return text,
@@ -202,6 +207,12 @@ mod tests {
             describe(&bytes),
             " STATUS IS\n WILL TERMINAL TYPE\n DONT 99\n SB TERMINAL-TYPE IS \"A\" SE"
         );
+    }
+
+    #[test]
+    fn a_status_in_a_status_goes_no_deeper() {
+        let bytes = [STATUS, 0, SB, STATUS, 0, SB, STATUS, 0];
+        assert_eq!(describe(&bytes), " STATUS IS\n SB STATUS 0 250 5 0 SE");
     }
 
     #[test]

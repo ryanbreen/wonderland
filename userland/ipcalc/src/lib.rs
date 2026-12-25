@@ -266,7 +266,12 @@ fn run(p: &Parsed) -> Result<()> {
 /// The network that the operands name, or the host that `lookup` does.
 fn network(p: &Parsed, family: Family, lookup: Option<&[u8]>, by_class: bool) -> Result<Cidr> {
     let mut operands = p.operands.iter().map(|word| word.as_bytes());
-    let word = operands.next();
+    // A host by its name takes the place of the address, so one word is the mask. The
+    // original does not use the first of two.
+    let word = match lookup {
+        Some(_) if p.operands.len() == 1 => None,
+        _ => operands.next(),
+    };
     let mask = operands.next();
     if let Some(extra) = operands.next() {
         let extra = String::from_utf8_lossy(extra);
@@ -381,10 +386,17 @@ fn private(size: &[u8], family: Family) -> Result<Cidr> {
     if long || family == Family::V6 {
         random[0] = 0xfd;
         let ip = IpAddr::from(random);
-        let net = Cidr::new(ip, prefix(size, ip)?).expect("a length that fits");
+        let bits = prefix(size, ip)?;
+        if bits < 7 {
+            return Err(input("no private IPv6 network is as large as /", size));
+        }
+        let net = Cidr::new(ip, bits).expect("a length that fits");
         return Ok(Cidr::new(net.network(), net.prefix_len()).expect("the same length"));
     }
     let bits = prefix(size, Ipv4Addr::UNSPECIFIED.into())?;
+    if bits < 8 {
+        return Err(input("no private IPv4 network is as large as /", size));
+    }
     let blocks = [(8, 10, 0), (12, 172, 16), (16, 192, 168)];
     let holding = 1 + blocks[1..].iter().filter(|(own, ..)| *own <= bits).count();
     let (own, first, second) = blocks[usize::from(chosen[0]) % holding];
@@ -453,5 +465,8 @@ mod tests {
             assert_eq!(net.address(), net.network());
             assert_eq!(space::space(net), "Unique Local Unicast", "{net:?}");
         }
+        assert!((0..8).all(|bits| private(bits.to_string().as_bytes(), Family::Any).is_err()));
+        assert!((0..7).all(|bits| private(bits.to_string().as_bytes(), Family::V6).is_err()));
+        assert!(private(b"7", Family::V6).is_ok());
     }
 }

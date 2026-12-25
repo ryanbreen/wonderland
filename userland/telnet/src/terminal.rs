@@ -3,7 +3,9 @@ use crate::{keys::Keys, session::Mode};
 use bu_sys::{
     handlers::caught,
     screen::{DISABLED, ECHOCTL, EXPAND_TABS},
-    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGWINCH, SIG_IGN},
+    signal::{
+        sigaction, Sigaction, SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP, SIGWINCH, SIG_IGN,
+    },
     terminal::{cc, iflag, lflag, oflag, TCSANOW},
     Termios,
 };
@@ -22,10 +24,11 @@ fn put(flags: &mut u32, bits: u32, on: bool) {
     *flags = if on { *flags | bits } else { *flags & !bits };
 }
 
-/// The terminal of the user, changed for a mode.
-pub fn settings(old: &Termios, mode: Mode, keys: &Keys) -> Termios {
+/// The terminal of the user, changed for a mode, and whether the key for the echo has its
+/// meaning.
+pub fn settings(old: &Termios, mode: Mode, keys: &Keys, echo: bool) -> Termios {
     let mut new = *old;
-    keys.apply(&mut new);
+    keys.apply(&mut new, echo);
     put(&mut new.c_iflag, iflag::IXON | IXOFF, mode.flow);
     put(&mut new.c_iflag, IXANY, mode.flow && mode.any);
     put(&mut new.c_iflag, iflag::ICRNL, mode.edit);
@@ -72,7 +75,8 @@ pub struct Input {
     file: File,
     /// The terminal as it was.
     pub terminal: Option<Termios>,
-    /// What came with the key that leads to the commands.
+    /// What came with the key that leads to the commands, or with a line there. What no
+    /// command takes is for the server.
     rest: Vec<u8>,
     ended: bool,
 }
@@ -102,14 +106,24 @@ impl Input {
         };
         bu_sys::set_terminal_attributes(self.fd(), TCSANOW, new).is_ok()
     }
+    /// The next keys are here already.
+    pub fn waits(&self) -> bool {
+        !self.rest.is_empty()
+    }
     pub fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.file.read(bytes)
+        if self.rest.is_empty() {
+            return self.file.read(bytes);
+        }
+        let count = self.rest.len().min(bytes.len());
+        bytes[..count].copy_from_slice(&self.rest[..count]);
+        self.rest.drain(..count);
+        Ok(count)
     }
     /// Keep keys for the next line. A line that begins with its end is none.
     pub fn keep(&mut self, keys: &[u8]) {
         let end = |byte: &&u8| matches!(byte, b'\r' | b'\n');
         let skip = keys.iter().take_while(end).count();
-        self.rest = keys[skip..].to_vec();
+        self.rest.splice(..0, keys[skip..].iter().copied());
     }
     /// What `keep` got, for a terminal that has not shown it.
     pub fn kept(&self) -> &[u8] {
@@ -118,11 +132,14 @@ impl Input {
     }
     /// A line without its end. Nothing means the end of the input.
     pub fn line(&mut self) -> io::Result<Option<Vec<u8>>> {
+        // The key Enter can be a carriage return. In a file, that is only a part of an end.
+        let keys = self.terminal.is_some();
         loop {
-            let end = |byte: &u8| matches!(byte, b'\r' | b'\n');
+            let end = |byte: &u8| *byte == b'\n' || keys && *byte == b'\r';
             if let Some(at) = self.rest.iter().position(end) {
                 let mut line: Vec<_> = self.rest.drain(..=at).collect();
                 line.pop();
+                line.pop_if(|byte| *byte == b'\r');
                 return Ok(Some(line));
             }
             if self.ended {
@@ -158,17 +175,22 @@ pub enum Event {
 
 const CAUGHT: [i32; 6] = [SIGINT, SIGQUIT, SIGTSTP, SIGWINCH, SIGTERM, SIGHUP];
 
-/// The signals that come here and not to the program while a connection is open.
+/// The signals that come here and not to the program while a connection is open. A closed
+/// output is an error then, so that the terminal is set back before the program ends.
 pub struct Signals {
     seen: [u32; 6],
     old: [Sigaction; 6],
+    pipe: Sigaction,
 }
 impl Signals {
     pub fn new() -> io::Result<Self> {
         let mut signals = Self {
             seen: CAUGHT.map(caught),
             old: [Sigaction::default(); 6],
+            pipe: Sigaction::default(),
         };
+        let ignore = Sigaction::ignore();
+        sigaction(SIGPIPE, Some(&ignore), Some(&mut signals.pipe))?;
         for (signal, old) in CAUGHT.into_iter().zip(&mut signals.old) {
             sigaction(signal, None, Some(old))?;
             // nohup(1) asks for no end at a hangup.
@@ -177,6 +199,20 @@ impl Signals {
             }
         }
         Ok(signals)
+    }
+    /// One came that can end the program. `next` still has it.
+    pub fn ended(&self) -> bool {
+        let ends = |signal| matches!(signal, SIGINT | SIGQUIT | SIGTERM | SIGHUP);
+        let mut all = CAUGHT.into_iter().zip(&self.seen);
+        all.any(|(signal, seen)| ends(signal) && caught(signal) != *seen)
+    }
+    /// The keys of the user were for another program.
+    pub fn forget_keys(&mut self) {
+        for (signal, seen) in CAUGHT.into_iter().zip(&mut self.seen) {
+            if matches!(signal, SIGINT | SIGQUIT | SIGTSTP) {
+                *seen = caught(signal);
+            }
+        }
     }
     pub fn next(&mut self) -> Option<Event> {
         for (signal, seen) in CAUGHT.into_iter().zip(&mut self.seen) {
@@ -198,6 +234,36 @@ impl Drop for Signals {
     fn drop(&mut self) {
         for (signal, old) in CAUGHT.into_iter().zip(&self.old) {
             let _ = sigaction(signal, Some(old), None);
+        }
+        let _ = sigaction(SIGPIPE, Some(&self.pipe), None);
+    }
+}
+
+/// While another program has the terminal, the keys that end one are for it alone, and the one
+/// that stops a program stops both, as a shell expects it.
+pub struct Aside([(i32, Sigaction); 3]);
+impl Aside {
+    pub fn new() -> io::Result<Self> {
+        let mut aside =
+            Self([SIGINT, SIGQUIT, SIGTSTP].map(|signal| (signal, Sigaction::default())));
+        for (signal, old) in &mut aside.0 {
+            sigaction(*signal, None, Some(old))?;
+            // A program that starts keeps what is ignored, and gets the usual for the rest.
+            if old.handler != SIG_IGN {
+                let new = match *signal {
+                    SIGTSTP => Sigaction::default_action(),
+                    _ => Sigaction::counted(),
+                };
+                sigaction(*signal, Some(&new), None)?;
+            }
+        }
+        Ok(aside)
+    }
+}
+impl Drop for Aside {
+    fn drop(&mut self) {
+        for (signal, old) in &self.0 {
+            let _ = sigaction(*signal, Some(old), None);
         }
     }
 }

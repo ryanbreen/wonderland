@@ -11,12 +11,13 @@ mod terminal;
 mod trace;
 
 use bu_opt::{Arg, Spec};
+use bu_sys::signal::{kill, SIGPIPE};
 use client::{Client, Way};
 use commands::Next;
 use environ::Environ;
 use session::Session;
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
@@ -87,15 +88,18 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
         session.speed = terminal::speed(terminal);
     }
     let mut client = Client {
+        own: session.variables.clone(),
         session,
         input,
         link: None,
         host: Vec::new(),
         single: false,
         way: Way::default(),
+        given: Way::default(),
         binary: [false; 2],
         hidden: false,
-        user: None,
+        ending: false,
+        received: 0,
     };
     let (parsed, result) = bu_opt::getopt_partial(OPTIONS, args);
     for option in parsed.options {
@@ -103,17 +107,17 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
         let value = value.unwrap_or_default();
         let session = &mut client.session;
         match option.name {
-            "ipv4" => client.way.four = Some(true),
-            "ipv6" => client.way.four = Some(false),
+            "ipv4" => client.given.four = Some(true),
+            "ipv6" => client.given.four = Some(false),
             "binary" => client.binary = [true; 2],
             "binary-output" => client.binary[1] = true,
             "login" => session.toggles.login = true,
             "user" => {
                 session.toggles.login = true;
-                client.user = Some(value);
+                client.given.user = Some(value);
             }
             "no-login" => session.toggles.login = false,
-            "bind" => client.way.local = Some(value),
+            "bind" => client.given.local = Some(value),
             "no-rc" => session.toggles.skip = true,
             "debug" => session.toggles.debug = true,
             "escape" => {
@@ -161,10 +165,25 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
     if parsed.operands.len() > 2 {
         return Err(io::Error::other("too many arguments"));
     }
+    let result = talk(&mut client, &parsed.operands);
+    // The signals have their usual meaning again.
+    client.link = None;
+    if result
+        .as_ref()
+        .is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+    {
+        // Nobody reads the output, which ends this as it does any program in a pipeline.
+        kill(std::process::id() as i32, SIGPIPE)?;
+    }
+    result
+}
+
+fn talk(client: &mut Client, operands: &[&OsStr]) -> io::Result<ExitCode> {
     let mut next = Next::Stay;
-    if let Some(host) = parsed.operands.first() {
+    if let Some(host) = operands.first() {
         client.single = true;
-        let port = parsed.operands.get(1).map(|port| port.as_bytes());
+        client.way = client.given.clone();
+        let port = operands.get(1).map(|port| port.as_bytes());
         next = client.open(host.as_bytes(), port)?;
         match next {
             Next::Stay => return Ok(ExitCode::FAILURE),
