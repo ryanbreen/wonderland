@@ -95,7 +95,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
         .split_first()
         .filter(|(_, words)| !words.is_empty())
     else {
-        eprintln!("Try 'timeout --help' for more information.");
+        bu_sys::eprintln!("Try 'timeout --help' for more information.");
         std::process::exit(125)
     };
     let mut limit = duration(time);

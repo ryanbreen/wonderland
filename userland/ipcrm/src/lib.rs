@@ -12,7 +12,7 @@ fn kind(tag: &str) -> Ipc {
 use bu_opt::{Arg::*, Spec};
 use std::{ffi::OsString, io::Write};
 pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let mut out = bu_diag::Reports::default();
     let status = if let Err(e) = run(argv, &mut out) {
         let _ = std::io::stderr()
@@ -112,7 +112,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                         .into_iter()
                         .find(|(_, r)| ipc_key(r) == n as u64 & u64::MAX >> (64 - bits))
                     else {
-                        eprintln!("ipcrm: invalid key ({n})");
+                        bu_sys::eprintln!("ipcrm: invalid key ({n})");
                         failed = true;
                         continue;
                     };
@@ -135,9 +135,9 @@ fn remove(out: &mut bu_diag::Reports, verbose: bool, tag: &str, id: i32) -> bool
     }
     if let Err(e) = ipc_ctl(kind(tag), id, Query::Remove) {
         if bu_sys::sysinfo::ipc_missing(&e) {
-            eprintln!("ipcrm: invalid id ({id})")
+            bu_sys::eprintln!("ipcrm: invalid id ({id})")
         } else {
-            eprintln!("ipcrm: {id}: {}", bu_diag::file_error(&e))
+            bu_sys::eprintln!("ipcrm: {id}: {}", bu_diag::file_error(&e))
         }
         false
     } else {

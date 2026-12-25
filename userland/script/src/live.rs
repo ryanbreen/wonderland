@@ -291,6 +291,7 @@ fn run(args: &[OsString], version: &str) -> Result<(), Failure> {
 }
 /// scriptlive; `version` is the command's own.
 pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     if let Err(Failure(message)) = run(&argv.skip(1).collect::<Vec<_>>(), version) {
         let _ = io::stderr()
             .lock()

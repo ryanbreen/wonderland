@@ -32,7 +32,7 @@ pub fn describe(
     } else if let Some(s) = found.first() {
         let kind = if s.kind == "dos" { "dos" } else { "gpt" };
         let what = format!("Found a {kind} partition table in ");
-        io::stderr().write_all(&[what.as_bytes(), path, b"\n"].concat())?;
+        bu_sys::messages().write_all(&[what.as_bytes(), path, b"\n"].concat())?;
     }
     Ok(volume.is_some() || !found.is_empty())
 }

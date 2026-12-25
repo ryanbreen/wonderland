@@ -26,6 +26,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -39,7 +40,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &p.options {
         match o.name {
-            "help" | "usage" => return bu_sys::finish(NAME, writeln!(io::stdout(), "{HELP}")),
+            "help" | "usage" => return bu_sys::finish(NAME, writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => return bu_diag::Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0),
             _ => (),
         }
@@ -123,7 +124,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     let start = (start + 59).div_euclid(60) * 60;
     let end = epoch("q");
     if has("f") && end.is_none() {
-        eprintln!("no ending time specified: -f requires -q\n{HELP}");
+        bu_sys::eprintln!("no ending time specified: -f requires -q\n{HELP}");
         return Ok(1);
     }
     let mut tables = Vec::new();
@@ -159,7 +160,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     tables.extend(p.operands.iter().map(|s| PathBuf::from(*s)));
     let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
         .map_err(|_| io::Error::other("invalid time zone"))?;
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if has("c") {
         writeln!(out, "spool: {}\ncrontabs:", bu_cron::spool::ROOT)?;
     }

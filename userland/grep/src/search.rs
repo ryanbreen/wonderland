@@ -337,7 +337,7 @@ impl Search {
         }
         // An error in any pattern comes before these.
         for warning in &notes.warnings {
-            eprintln!("{warning}");
+            bu_sys::eprintln!("{warning}");
         }
         if notes.too_big {
             return Err("regular expression too big".into());

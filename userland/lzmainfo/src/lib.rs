@@ -137,6 +137,7 @@ fn show(files: &[&OsStr], out: &mut impl Write) -> io::Result<bool> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let (parsed, options) = getopt_partial(OPTIONS, &args);
     let diag = bu_diag::Diagnostics("lzmainfo");

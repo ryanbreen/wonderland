@@ -123,7 +123,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
         0
     };
     writeln!(
-        io::stdout().lock(),
+        bu_sys::stdout(),
         "{}",
         report(procfs.as_ref(), mode, now as i64, &zone, users)?
     )?;
@@ -137,10 +137,7 @@ use std::{
     process::ExitCode,
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("uptime: {}", bu_diag::file_error(&e));
-        return ExitCode::FAILURE;
-    }
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let specs = &[
         Spec::new("pretty", Some('p'), Arg::Flag),
@@ -169,7 +166,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match run(parsed) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("uptime: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("uptime: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

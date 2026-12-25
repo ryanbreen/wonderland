@@ -97,6 +97,7 @@ fn done_line(device: &[u8], how: Clear, bytes: u64, offset: u64) -> Vec<u8> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let diag = Diagnostics("blkdiscard");
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {

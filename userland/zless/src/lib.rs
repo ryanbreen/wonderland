@@ -85,24 +85,26 @@ fn page(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> io::
     let mut child = cmd.stdin(Stdio::piped()).spawn()?;
     let mut stream = child.stdin.take().unwrap();
     let mut failed = false;
-    for file in &files {
-        if files.len() > 1 {
-            // zmore 1.13, suite case many.
-            let rule = b"::::::::::::::\n";
-            if let Err(e) =
-                stream.write_all(&[rule.as_slice(), file.as_bytes(), b"\n", rule].concat())
-            {
-                failed |= e.kind() != io::ErrorKind::BrokenPipe;
-                break;
+    bu_sys::unbroken(|| {
+        for file in &files {
+            if files.len() > 1 {
+                // zmore 1.13, suite case many.
+                let rule = b"::::::::::::::\n";
+                if let Err(e) =
+                    stream.write_all(&[rule.as_slice(), file.as_bytes(), b"\n", rule].concat())
+                {
+                    failed |= e.kind() != io::ErrorKind::BrokenPipe;
+                    break;
+                }
+            }
+            if let Err(e) = gzip::page(file, &mut stream) {
+                if e.kind() == io::ErrorKind::BrokenPipe {
+                    break;
+                }
+                failed = true;
             }
         }
-        if let Err(e) = gzip::page(file, &mut stream) {
-            if e.kind() == io::ErrorKind::BrokenPipe {
-                break;
-            }
-            failed = true;
-        }
-    }
+    })?;
     drop(stream);
     let status = child.wait()?;
     if bu_expand::unread(status) {
@@ -120,6 +122,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match page(name, version, argv) {
         Ok(code) => code.into(),
         Err(e) => bu_diag::Diagnostics(name).error(e, bu_diag::FAILURE),

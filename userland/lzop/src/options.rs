@@ -45,7 +45,7 @@ With no FILE, or with -, read standard input and write standard output.
   -v, --verbose          Name each file
       --color, --mono, --no-color
                          Accepted for compatibility. No message has color
-  -h, --help             Print this text
+  -h, -H, --help         Print this text
   -L, --license          Print the license
   -V, --version          Print the release
 The variable LZOP can hold options that do not select an operation or file.
@@ -101,6 +101,7 @@ const SPECS: &[Spec] = &[
     Spec::new("no-color", None, Arg::Flag),
     Spec::new("intro", None, Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
+    Spec::short_only("help", 'H'),
     Spec::new("license", Some('L'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];

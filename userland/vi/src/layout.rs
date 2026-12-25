@@ -684,7 +684,7 @@ mod tests {
                 let got = screen.look();
                 if got != wanted {
                     wrong += 1;
-                    println!("= {case}\t{step}\ngot\t{got}\nnot\t{wanted}\n");
+                    bu_sys::println!("= {case}\t{step}\ngot\t{got}\nnot\t{wanted}\n");
                     break;
                 }
             }

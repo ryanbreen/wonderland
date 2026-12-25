@@ -21,6 +21,10 @@ lock. A failure to write to an open LOG is reported at the end.
 A named pipe as LOG waits in the same way while nobody reads it. The original does not
 start the command before there is a reader.
 .PP
+When nobody reads the output on the console any more, as in logsave LOG make | head \-1,
+the command goes on, and LOG gets all of its output. The original ends there, and the
+command with it at its next write.
+.PP
 A symbolic link as LOG is not followed, with \-a or without, because the file that it leads to
 could lose its contents. The command still runs, and the end reports that nothing was
 saved. The original follows the link. Links among the folders of LOG are followed.

@@ -4,10 +4,7 @@ use crate::{
     input::{broken, Input, Watch},
     names,
 };
-use bu_sys::{
-    signal::{sigaction, Sigaction, SIGPIPE},
-    Entry,
-};
+use bu_sys::Entry;
 use std::{
     ffi::OsStr,
     fs::{File, Metadata},
@@ -180,7 +177,7 @@ impl Write for Sink {
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
-            Self::Screen => io::stdout().flush(),
+            Self::Screen => bu_sys::stdout().flush(),
             _ => Ok(()),
         }
     }
@@ -252,7 +249,7 @@ impl<T> Side<T> {
     fn finish(&self) -> io::Result<()> {
         if self.block.is_some() && self.count > 0 {
             self.mark(1)?;
-            writeln!(io::stdout())?;
+            writeln!(bu_sys::stdout())?;
         }
         Ok(())
     }
@@ -311,16 +308,6 @@ fn text(mut from: impl Read, mut to: impl Write) -> io::Result<()> {
         }
         to.write_all(&out)?;
     }
-}
-
-/// Run something with a command at the other end of a pipe, which can close it
-/// early.
-fn unbroken<T>(run: impl FnOnce() -> T) -> io::Result<T> {
-    let mut old = Sigaction::default();
-    sigaction(SIGPIPE, Some(&Sigaction::ignore()), Some(&mut old))?;
-    let result = run();
-    sigaction(SIGPIPE, Some(&old), None)?;
-    Ok(result)
 }
 
 /// Refuse a place to start that would leave a hole before it.
@@ -415,7 +402,7 @@ impl Client {
     /// Stop a transfer after an interruption. The result is its error.
     fn stop(&mut self, what: &str) -> io::Error {
         let mut stop = || {
-            writeln!(io::stdout())?;
+            writeln!(bu_sys::stdout())?;
             let session = &mut self.link()?.session;
             if session.is_pending() {
                 writeln!(
@@ -460,7 +447,7 @@ impl Client {
         let start = Instant::now();
         let marks = self.set.marks && !matches!(sink, Sink::Screen);
         let mut from = Side::new(stream, watch, marks.then_some(self.set.block));
-        let result = unbroken(|| {
+        let result = bu_sys::unbroken(|| {
             let mut to = Side::new(&mut sink, watch, None);
             // Only a file can keep the carriage returns.
             match kind == Kind::Ascii && (self.set.strip || verb != b"RETR") {
@@ -631,7 +618,7 @@ impl Client {
             (true, Place::File(name, Start::New | Start::Chosen)) => {
                 // Without one, do not even ask the server.
                 if !names::numbered(&name).any(|name| names::is_free(&name)) {
-                    return writeln!(io::stdout(), "runique: can't find unique file name.");
+                    return writeln!(bu_sys::stdout(), "runique: can't find unique file name.");
                 }
                 Place::Unique(name, start)
             }
@@ -733,7 +720,7 @@ impl Client {
             Err(e) => {
                 let text = bu_diag::file_error(&e);
                 if !text.is_empty() {
-                    eprintln!("ftp: {text}");
+                    bu_sys::eprintln!("ftp: {text}");
                 }
                 watch.check()
             }

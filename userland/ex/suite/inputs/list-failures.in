@@ -1,0 +1,24 @@
+argdo 1p|$s/^b/X/|w
+%p
+set hidden
+argdo $append|first
+one
+.
+two
+.
+three
+.
+wall
+bufdo 1p|bw! 2
+1c|new
+.
+1a l|not
+1a|
+more
+.
+%p
+2argdo nosuch
+1s/n/N/
+set nohidden
+argdo 1p
+q!

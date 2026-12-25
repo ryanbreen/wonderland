@@ -215,10 +215,10 @@ pub fn run<W: Watcher>(args: &[OsString], kernel: &mut W, out: &mut dyn Write, e
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let mut out = io::stdout().lock();
-    let status = run(&args, &mut Kernel, &mut out, &mut io::stderr().lock());
+    let mut out = bu_sys::stdout();
+    let status = run(&args, &mut Kernel, &mut out, &mut bu_sys::messages().lock());
     if out.flush().is_err() {
         return ExitCode::FAILURE;
     }

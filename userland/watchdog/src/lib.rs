@@ -68,7 +68,7 @@ impl Settings {
                 b"watchdog-device" => self.device = OsStr::from_bytes(value).to_owned(),
                 b"watchdog-timeout" => self.timeout = seconds(value)?,
                 b"interval" => self.interval = seconds(value)?,
-                _ => eprintln!(
+                _ => bu_sys::eprintln!(
                     "watchdog: line {}: ignoring unsupported setting {:?}",
                     index + 1,
                     OsStr::from_bytes(key)
@@ -140,6 +140,8 @@ fn run(args: bu_opt::Parsed<'_>, mut opts: Settings) -> io::Result<()> {
         shell::{fork, Fork},
         signal::*,
     };
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     if !args.operands.is_empty() {
         return Err(io::Error::other("unexpected operand"));
     }
@@ -204,6 +206,7 @@ fn run(args: bu_opt::Parsed<'_>, mut opts: Settings) -> io::Result<()> {
     )
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     // The reference reads its options in order: -t is refused where it
     // appears, naming the configuration file chosen so far, and any getopt
@@ -236,7 +239,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if parsed.options.iter().any(|o| o.name == "help") {
-        return bu_sys::finish("watchdog", writeln!(io::stdout(), "{HELP}"));
+        return bu_sys::finish("watchdog", writeln!(bu_sys::stdout(), "{HELP}"));
     }
     if parsed.options.iter().any(|o| o.name == "version") {
         return bu_sys::finish(

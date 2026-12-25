@@ -32,31 +32,35 @@ pub fn encode(input: impl Read, out: impl Write, level: u8, verbose: u8) -> io::
         number += 1;
         combined = block.combined;
         if verbose >= 2 {
-            eprint!(
+            bu_sys::eprint!(
                 "\n    block {number}: crc = {:#010x}, combined CRC = {combined:#010x}, size = {}",
-                block.crc, block.size
+                block.crc,
+                block.size
             );
         }
         if verbose >= 3 {
-            eprint!(
+            bu_sys::eprint!(
                 "\n      {} in block, {} after MTF & 1-2 coding, {}+2 syms in use",
-                block.size, block.symbols, block.alphabet
+                block.size,
+                block.symbols,
+                block.alphabet
             );
-            eprint!(
+            bu_sys::eprint!(
                 "\n      {} Huffman tables, BWT origin {}",
-                block.tables, block.origin
+                block.tables,
+                block.origin
             );
         }
     })?;
     if verbose >= 2 {
-        eprint!("\n    final combined CRC = {combined:#010x}\n   ");
+        bu_sys::eprint!("\n    final combined CRC = {combined:#010x}\n   ");
     }
     let (n, m) = (input.1, out.1);
     if n == 0 {
-        eprintln!(" no data compressed.");
+        bu_sys::eprintln!(" no data compressed.");
     } else {
         let ratio = n as f64 / m as f64;
-        eprintln!(
+        bu_sys::eprintln!(
             "{ratio:6.3}:1, {:6.3} bits/byte, {:5.2}% saved, {n} in, {m} out.",
             8.0 * m as f64 / n as f64,
             100.0 * (1.0 - m as f64 / n as f64)
@@ -74,15 +78,17 @@ pub fn decode(
 ) -> Result<bool, DecodeError> {
     let result = decode_observed(input, out, meter, small, |number, stored, actual| {
         if let Some(n) = number {
-            eprint!("\n    [{n}: huff+mtf rt+rld");
+            bu_sys::eprint!("\n    [{n}: huff+mtf rt+rld");
             if verbose >= 3 {
-                eprint!(" {{{stored:#010x}, {actual:#010x}}}");
+                bu_sys::eprint!(" {{{stored:#010x}, {actual:#010x}}}");
             }
-            eprint!("]");
+            bu_sys::eprint!("]");
         } else if verbose >= 3 {
-            eprint!("\n    combined CRCs: stored = {stored:#010x}, computed = {actual:#010x}");
+            bu_sys::eprint!(
+                "\n    combined CRCs: stored = {stored:#010x}, computed = {actual:#010x}"
+            );
         }
     });
-    eprint!("\n    ");
+    bu_sys::eprint!("\n    ");
     result
 }

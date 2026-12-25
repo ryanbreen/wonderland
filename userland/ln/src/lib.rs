@@ -196,7 +196,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 return Ok(false);
             }
             if overwrite == "interactive" {
-                eprint!("ln: replace {}? ", q(&dst));
+                bu_sys::eprint!("ln: replace {}? ", q(&dst));
                 let mut line = Vec::new();
                 io::stdin().lock().read_until(b'\n', &mut line)?;
                 if !matches!(line.first(), Some(b'y' | b'Y')) {

@@ -68,7 +68,7 @@ impl Exec {
     fn invoke(&self, args: &[OsString], s: &mut State) -> io::Result<bool> {
         s.out.flush()?;
         if s.plan.trace("exec") {
-            eprintln!(
+            bu_sys::eprintln!(
                 "exec: {} ({} arguments)",
                 args[0].as_bytes().diagnostic(),
                 args.len()

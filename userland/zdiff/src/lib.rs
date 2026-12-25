@@ -246,7 +246,8 @@ fn cannot_open(file: &OsStr, e: &io::Error) -> Refusal {
 /// Run the comparison with one expanded stream on its standard input.
 fn compare_one(mut cmd: Command, input: Stream, operands: [&OsStr; 2]) -> io::Result<(bool, u8)> {
     let mut child = cmd.args(operands).stdin(Stdio::piped()).spawn()?;
-    let sent = input.feed(child.stdin.take().unwrap());
+    let stdin = child.stdin.take().unwrap();
+    let sent = bu_sys::unbroken(|| input.feed(stdin))?;
     Ok((sent, code(child.wait()?)))
 }
 
@@ -280,14 +281,16 @@ fn compare_two(
     let (piped, direct) = if first { (right, left) } else { (left, right) };
     // diff may drain its first operand before reading the second.
     // cmp can alternate between them. Neither pipe may block the other.
-    let sent = thread::scope(|scope| -> io::Result<bool> {
-        let other = thread::Builder::new().spawn_scoped(scope, move || direct.feed(stdin))?;
-        let one = piped.feed(writer);
-        let two = other
-            .join()
-            .map_err(|_| io::Error::other("decoder thread failed"))?;
-        Ok(one && two)
-    });
+    let sent = bu_sys::unbroken(|| {
+        thread::scope(|scope| -> io::Result<bool> {
+            let other = thread::Builder::new().spawn_scoped(scope, move || direct.feed(stdin))?;
+            let one = piped.feed(writer);
+            let two = other
+                .join()
+                .map_err(|_| io::Error::other("decoder thread failed"))?;
+            Ok(one && two)
+        })
+    })?;
     let status = child.wait()?;
     drop(operand);
     Ok((sent?, code(status)))
@@ -372,6 +375,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let cmp = name.ends_with("cmp");
     let kind = kind(name);
     let program = if cmp { "cmp" } else { "diff" };

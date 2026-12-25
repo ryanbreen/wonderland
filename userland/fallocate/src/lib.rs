@@ -198,7 +198,7 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
     {
         Ok(file) => file,
         Err(e) => {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             err.write_all(b"fallocate: cannot open ")?;
             err.write_all(path.as_encoded_bytes())?;
             writeln!(err, ": {}", bu_diag::file_error(&e))?;
@@ -253,6 +253,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let diag = bu_diag::Diagnostics("fallocate");
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {

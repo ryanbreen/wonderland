@@ -305,7 +305,7 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
     if opts.debug {
         // The C and C.UTF-8 locales have no separator.
         if grouping && opts.numbers.separator.is_empty() {
-            eprintln!("numfmt: grouping has no effect in this locale");
+            bu_sys::eprintln!("numfmt: grouping has no effect in this locale");
         } else if !formatted
             && !grouping
             && opts.to.is_none()
@@ -314,7 +314,7 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
             && opts.multiplier == integer(1)
             && opts.divisor == integer(1)
         {
-            eprintln!("numfmt: no conversion option specified");
+            bu_sys::eprintln!("numfmt: no conversion option specified");
         }
     }
     if opts.fields.is_empty() {
@@ -639,7 +639,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(())
     });
     if opts.debug && status != 0 && opts.invalid != "abort" {
-        eprintln!("numfmt: failed to convert some of the input numbers");
+        bu_sys::eprintln!("numfmt: failed to convert some of the input numbers");
         if matches!(opts.invalid, "ignore" | "warn") {
             status = 0;
         }

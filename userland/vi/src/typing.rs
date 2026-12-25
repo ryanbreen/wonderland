@@ -35,7 +35,9 @@ impl Visual {
             window: (self.windows.current, self.height, self.cols),
             made: self.editor.buffer.made(),
             windows: self.windows.count(),
+            page: self.windows.page,
             top: self.top,
+            first: self.editor.buffer.line_id(self.top),
             end: self.end(),
             after: self.end().saturating_sub(bottom),
             rows: self.between(self.top, bottom + 1),
@@ -48,7 +50,7 @@ impl Visual {
     fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
         let window = (self.windows.current, self.height, self.cols);
-        if before.windows != self.windows.count() {
+        if before.windows != self.windows.count() || before.page != self.windows.page {
             return;
         }
         if before.window != window && self.windows.are_many() {
@@ -68,7 +70,9 @@ impl Visual {
             && self.editor.buffer.ends_changed();
         let same = before.mode == self.mode()
             && before.asking == self.asking
-            && (rows == Some(before.rows) || at_end);
+            && (rows == Some(before.rows)
+                || at_end
+                || self.pushed(before.top, before.first, before.end));
         // Measured: how far it can move, which is less for the way up.
         let height = self.height as isize;
         let moved = self.rows_since(before.top);
@@ -85,6 +89,13 @@ impl Visual {
         if !self.said && (!same || scrolled) || self.typed && scrolled || read {
             self.message.clear();
         }
+    }
+
+    /// Whether all lines that are new since some time came in front of the line that was at
+    /// the top of the screen. Measured: the message line stays then.
+    pub(crate) fn pushed(&self, top: usize, first: Option<u64>, lines: usize) -> bool {
+        let now = first.and_then(|id| self.editor.buffer.position(id));
+        self.top == top && now.is_some_and(|now| now > top && now - top + lines == self.end())
     }
 
     /// The mode whose mappings a key has now, if any.
@@ -299,6 +310,7 @@ impl Visual {
         let mut editor = std::mem::take(&mut own.editor);
         editor.typed = false;
         editor.moved = false;
+        editor.jumped = false;
         editor.went = None;
         editor.loaded = false;
         editor.typist = Some(Box::new(own));
@@ -329,10 +341,8 @@ impl Visual {
         let Some(mapping) = self.editor.abbreviation(true, &name) else {
             return;
         };
-        for _ in name.units() {
-            self.prompt.edit(Key::Backspace);
-        }
-        self.prompt.edit(Key::Paste(mapping.keys));
+        self.prompt.erase(before.len() - letters);
+        self.prompt.insert(&mapping.keys);
     }
 
     /// The cursor's place after a command moved to a line.

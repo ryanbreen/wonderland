@@ -174,7 +174,7 @@ fn unopened(name: &[u8]) -> Error {
 /// Say that an archive has no such member. The script goes on.
 fn missing(name: &[u8]) -> io::Result<()> {
     let text = [b"No entry ", name, b" in archive.\n"].concat();
-    io::stderr().lock().write_all(&text)
+    bu_sys::messages().lock().write_all(&text)
 }
 
 impl Options {
@@ -253,13 +253,13 @@ impl Options {
             }
             Command::Directory(name, wanted, to) => {
                 let found = self.members(&name)?;
-                let mut out: Box<dyn Write> = Box::new(io::stdout());
+                let mut out: Box<dyn Write> = Box::new(bu_sys::stdout());
                 if let Some(to) = to {
                     match File::create(OsStr::from_bytes(&to)) {
                         Ok(file) => out = Box::new(file),
                         Err(_) => {
                             let text = [&b"Can't open file "[..], &to, b"\n"].concat();
-                            io::stderr().lock().write_all(&text)?;
+                            bu_sys::messages().lock().write_all(&text)?;
                         }
                     }
                 }
@@ -334,7 +334,7 @@ impl Options {
                 line(&[b"Current open archive is ", &super::shown(path)[..]].concat())?;
                 for m in &output.members {
                     let stored = matches!(m.source, Source::Kept(..));
-                    self.list(&mut io::stdout(), m, stored)?;
+                    self.list(&mut bu_sys::stdout(), m, stored)?;
                 }
                 // In the reference too, the commands that follow say more.
                 self.verbose = true;

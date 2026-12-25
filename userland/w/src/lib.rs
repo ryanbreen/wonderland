@@ -179,7 +179,7 @@ fn width(variable: &str, (what, end): (&str, &str), usual: usize, most: usize) -
     };
     let value = value.to_str().and_then(|v| v.parse().ok());
     value.filter(|n| (8..=most).contains(n)).unwrap_or_else(|| {
-        eprintln!(
+        bu_sys::eprintln!(
             "w: {what} length environment {variable} must be between 8 and {most}, ignoring{end}"
         );
         usual
@@ -236,7 +236,7 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
     let logins = db::logins()?;
     let sessions: Vec<_> = logins.records.iter().collect();
     let proc = Proc::new("/");
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let now = db::now();
     let zone = db::zone();
     let date = |s, fmt| db::date(&zone, s, fmt);
@@ -440,6 +440,7 @@ Show session activity and system load.
   -p, --pids        Print the process IDs before WHAT";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     db::cli::command(
         "w",
         env!("CARGO_PKG_VERSION"),

@@ -594,7 +594,7 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
         return Err(io::Error::other("invalid -w argument ‘0’"));
     }
     if width % unit != 0 {
-        eprintln!("od: warning: invalid width {width}; using {unit} instead");
+        bu_sys::eprintln!("od: warning: invalid width {width}; using {unit} instead");
         width = unit
     }
     if width > 16 * 1024 * 1024 {
@@ -755,6 +755,7 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let d = Diagnostics("od");
     let args = argv.skip(1).collect::<Vec<_>>();
     let p = match bu_opt::getopt_long(OPT, &args) {
@@ -770,11 +771,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let status = Cell::new(0);
     let mut closed = false;
-    let result = bu_sys::default_sigpipe().and_then(|()| {
-        bu_diag::stdout(|out| {
-            closed = dump(&status, p, out)?;
-            Ok(())
-        })
+    let result = bu_diag::stdout(|out| {
+        closed = dump(&status, p, out)?;
+        Ok(())
     });
     if closed {
         d.error("standard input: Bad file descriptor", 1);

@@ -22,9 +22,7 @@ Print the first matching device path.
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("findfs");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -40,7 +38,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if p.operands.len() != 1 {
         return diag.usage("bad usage", 2);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&p, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -81,7 +79,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         writeln!(out)?;
         Ok(0)
     } else {
-        io::stderr().write_all(
+        bu_sys::messages().write_all(
             &[
                 b"findfs: unable to resolve '" as &[u8],
                 tag.as_bytes(),

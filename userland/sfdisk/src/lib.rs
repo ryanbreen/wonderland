@@ -80,9 +80,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         .and_then(|s| s.to_str())
         .unwrap_or("sfdisk");
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -94,7 +92,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     if parsed.options.iter().any(|o| o.name == "help") {
         return diag.help(HELP, 0);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out, name).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -252,7 +250,7 @@ fn attributes(s: &str) -> Result<usize> {
         let end = rest.find(|c: char| c == ',' || c.is_whitespace());
         let (token, after) = rest.split_at(end.unwrap_or(rest.len()));
         let refuse = || {
-            eprintln!("unsupported GPT attribute bit '{}'", rest.escape_debug());
+            bu_sys::eprintln!("unsupported GPT attribute bit '{}'", rest.escape_debug());
             invalid()
         };
         let after = after.trim_start();
@@ -1003,7 +1001,7 @@ pub fn list_disks(name: &str, view: View<'_>, out: &mut impl Write) -> Result<()
 /// Tell what is odd about a table that was read.
 pub fn notes(t: Option<&Table>) -> Result<()> {
     for note in t.into_iter().flat_map(|t| &t.notes) {
-        writeln!(io::stderr(), "{note}")?
+        writeln!(bu_sys::messages(), "{note}")?
     }
     Ok(())
 }
@@ -1013,7 +1011,7 @@ fn report(name: &str, message: &[&[u8]]) -> Result<()> {
     let mut line = format!("{name}: ").into_bytes();
     message.iter().for_each(|part| line.extend_from_slice(part));
     line.push(b'\n');
-    io::stderr().write_all(&line)
+    bu_sys::messages().write_all(&line)
 }
 /// Open an image as fdisk and sfdisk do. An image the system cannot open is
 /// reported as the reference reports it (`cannot open NAME: REASON`, cases
@@ -1064,7 +1062,7 @@ fn process(
     }
     let table = Table::load(&mut f)?;
     if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
-        writeln!(io::stderr(), "GPT backup is not at the end of the image")?;
+        writeln!(bu_sys::messages(), "GPT backup is not at the end of the image")?;
     }
     notes(table.as_ref())?;
     let Some(t) = &table else {

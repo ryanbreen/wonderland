@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use std::{ffi::OsString, io::Write, os::unix::ffi::OsStrExt, path::Path, process::ExitCode};
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut files = vec![];
     let mut actual = false;
     let mut options = true;
@@ -12,7 +13,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 return bu_diag::Diagnostics("ranlib").version(env!("CARGO_PKG_VERSION"), 0);
             }
             b"--help" | b"-h" | b"-H" if options => {
-                println!("Usage: ranlib [-D|-U] [-t] ARCHIVE ...\nRebuild archive indexes with deterministic (-D) or current (-U) metadata.\nUse -t to update the index date.");
+                bu_sys::println!("Usage: ranlib [-D|-U] [-t] ARCHIVE ...\nRebuild archive indexes with deterministic (-D) or current (-U) metadata.\nUse -t to update the index date.");
                 return ExitCode::SUCCESS;
             }
             s if options && s.starts_with(b"--") => {

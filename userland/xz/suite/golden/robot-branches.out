@@ -1,0 +1,8 @@
+name	five.xz
+file	2	2	204	62	3.290	CRC64	0
+stream	1	1	0	0	104	31	3.355	CRC64	0
+stream	2	1	104	31	100	31	3.226	CRC64	0
+block	1	1	1	12	0	72	31	2.323	CRC64	727d001fcf1dcb2c	28	cu	35	1117144	--delta=dist=4 --arm64=start=4KiB --riscv --lzma2=dict=1MiB
+block	2	1	2	116	31	68	31	2.194	CRC64	727d001fcf1dcb2c	24	--	35	133752	--x86=start=3 --ia64=start=2MiB --lzma2=dict=64KiB
+summary	1117144	no	50060002
+totals	2	2	204	62	3.290	CRC64	0	1	1117144	no	50060002

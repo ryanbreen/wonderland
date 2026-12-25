@@ -108,7 +108,7 @@ pub fn run(o: &Options, layout: &Layout, show: bool) -> Result<u8, String> {
     let origin: Vec<u64> = targets.iter().map(|t| t.position).collect();
     let mut last = start;
     let mut steps = 0;
-    let mut error = io::stderr();
+    let mut error = bu_sys::messages();
     loop {
         std::thread::sleep(o.interval);
         let mut lines = Vec::new();

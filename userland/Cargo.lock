@@ -71,6 +71,10 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-sys",
+ "bu-time",
+ "bu-utmp",
+ "hwclock",
+ "rdate",
 ]
 
 [[package]]
@@ -1110,6 +1114,7 @@ dependencies = [
  "bu-flate",
  "bu-frames",
  "bu-opt",
+ "bu-sys",
  "bu-walk",
  "bu-zstd",
 ]
@@ -1341,6 +1346,7 @@ dependencies = [
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -2471,6 +2477,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bzip2",
  "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]
@@ -2708,6 +2715,7 @@ version = "0.1.3"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
  "bu-terminfo",
 ]
 
@@ -2922,6 +2930,7 @@ dependencies = [
  "bu-demangle",
  "bu-diag",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -2966,6 +2975,7 @@ name = "deallocvt"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-sys",
  "bu-vt",
 ]
 
@@ -3048,6 +3058,7 @@ dependencies = [
  "bu-dns",
  "bu-hash",
  "bu-inet",
+ "bu-sys",
  "bu-time",
  "libbreenix",
 ]
@@ -3093,6 +3104,7 @@ dependencies = [
 name = "dnsdomainname"
 version = "0.1.1"
 dependencies = [
+ "bu-sys",
  "hostname",
  "libbreenix",
 ]
@@ -3177,6 +3189,7 @@ name = "dumpkeys"
 version = "0.1.5"
 dependencies = [
  "bu-keyboard",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3236,6 +3249,7 @@ dependencies = [
  "bu-diag",
  "bu-lines",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4250,6 +4264,7 @@ name = "kbd_mode"
 version = "0.1.5"
 dependencies = [
  "bu-keyboard",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4347,6 +4362,7 @@ name = "ldd"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4362,6 +4378,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-run",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4369,6 +4386,7 @@ name = "lesskey"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4419,6 +4437,7 @@ name = "loadkeys"
 version = "0.1.5"
 dependencies = [
  "bu-keyboard",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4914,6 +4933,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5247,6 +5267,7 @@ version = "0.1.1"
 dependencies = [
  "bu-dwarf",
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5264,6 +5285,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5348,6 +5370,7 @@ dependencies = [
  "bu-ar",
  "bu-dwarf",
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5600,6 +5623,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-proc",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5654,6 +5678,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-proc",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5737,6 +5762,7 @@ version = "0.1.1"
 dependencies = [
  "bu-ar",
  "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5756,6 +5782,7 @@ name = "readelf"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -6118,6 +6145,7 @@ dependencies = [
  "bu-opt",
  "bu-psf",
  "bu-run",
+ "bu-sys",
  "bu-vt",
 ]
 
@@ -6126,6 +6154,7 @@ name = "setkeycodes"
 version = "0.1.5"
 dependencies = [
  "bu-keyboard",
+ "bu-sys",
 ]
 
 [[package]]
@@ -6314,6 +6343,7 @@ name = "size"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -6403,6 +6433,7 @@ dependencies = [
  "bu-netcfg",
  "bu-opt",
  "bu-proc",
+ "bu-sys",
  "libbreenix",
 ]
 
@@ -6624,6 +6655,7 @@ name = "tabs"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-sys",
  "bu-terminfo",
 ]
 
@@ -6939,6 +6971,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
  "bu-tzif",
 ]
 
@@ -7014,6 +7047,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-keyboard",
+ "bu-sys",
  "setfont",
 ]
 
@@ -7023,6 +7057,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-keyboard",
+ "bu-sys",
 ]
 
 [[package]]
@@ -7162,6 +7197,7 @@ name = "utmpdump"
 version = "0.1.1"
 dependencies = [
  "bu-opt",
+ "bu-sys",
  "bu-time",
  "bu-utmp",
 ]
@@ -7644,6 +7680,7 @@ name = "zip"
 version = "0.1.5"
 dependencies = [
  "bu-archive",
+ "bu-sys",
 ]
 
 [[package]]
@@ -7736,6 +7773,7 @@ name = "zstdless"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]

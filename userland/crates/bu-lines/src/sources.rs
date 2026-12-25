@@ -145,7 +145,8 @@ pub fn in_name(b: &u8) -> bool {
     b.is_ascii_alphanumeric() || b"/.-_+,#$%~=".contains(b) || !b.is_ascii()
 }
 
-/// The names in a folder that start with some text. Those of folders end with a slash.
+/// The names in a folder that start with some text, in order. Those of folders end with a
+/// slash.
 pub fn names_in(folder: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
     let folder = match folder {
         b"" => b".".to_vec(),
@@ -169,5 +170,11 @@ pub fn names_in(folder: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
             names.push(name);
         }
     }
+    // A folder comes before the names that go on with another character.
+    names.sort_by_cached_key(|name| -> Vec<u8> {
+        name.iter()
+            .map(|&b| if b == b'/' { 0 } else { b })
+            .collect()
+    });
     names
 }

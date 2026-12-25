@@ -205,11 +205,13 @@ fn recover(bufs: &[Buffer], o: &Config) -> io::Result<()> {
 }
 /// Show the editor and give it keys until it quits.
 fn edit(editor: &mut Editor) -> io::Result<()> {
+    // Text that is not saved is kept when nobody reads the output any more.
+    bu_sys::ignore_sigpipe()?;
     editor.take_locks();
     loop {
         let mut tty = open_terminal(&editor.o)?;
         let mut decoder = Decoder::default();
-        let mut screen = Screen::new(io::stdout().lock(), false)?;
+        let mut screen = Screen::new(bu_sys::stdout(), false)?;
         screen.bracketed_paste(true)?;
         let mut modes = Modes::default();
         let program = loop {
@@ -280,6 +282,7 @@ fn edit(editor: &mut Editor) -> io::Result<()> {
 }
 /// Run nano, or rnano when `restricted`; `version` is the command's own.
 pub fn entry(argv: impl Iterator<Item = OsString>, restricted: bool, version: &str) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let Err(e) = run(argv, restricted, version) else {
         return ExitCode::SUCCESS;
     };

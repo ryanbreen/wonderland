@@ -54,7 +54,7 @@ fn size() -> Option<(u16, u16)> {
 }
 /// The control sequence of xterm for another size, which others follow too.
 fn resize(size: (u16, u16)) -> io::Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     write!(out, "\x1b[8;{};{}t", size.0, size.1)?;
     out.flush()
 }
@@ -136,7 +136,7 @@ impl Player {
             let left = log.take(stream, count, |_| Ok(()));
             return left.map_err(|e| Stop::Log(format!("{}: {}", stream.name(), told(&e))));
         }
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         // The terminal does not add to the line breaks now, and those of a pipe
         // have never been through one.
         let bare = self.tty.is_some() && stream != Stream::TtyOut;

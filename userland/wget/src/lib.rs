@@ -672,7 +672,7 @@ impl<'a> Job<'a> {
                 None => std::fs::metadata(name).map_or(true, |about| about.is_file()),
             };
             if !regular {
-                eprintln!(
+                bu_sys::eprintln!(
                     "-k or -r can be used together with -O only if outputting to a regular file."
                 );
                 self.status = 1;
@@ -865,17 +865,18 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let (mut opt, urls) = match Options::parse(argv.iter().cloned()) {
         Ok(v) => v,
         Err(options::Stop(text, 0)) => {
+            bu_sys::restore_sigpipe();
             let mut out = io::stdout().lock();
             let done = out.write_all(text.as_bytes()).and_then(|()| out.flush());
             return ExitCode::from(if done.is_ok() { 0 } else { 3 });
         }
         Err(options::Stop(text, code)) => {
-            eprint!("{text}");
+            bu_sys::eprint!("{text}");
             return ExitCode::from(code);
         }
     };
     if let Some(message) = opt.conflict() {
-        eprint!("{message}");
+        bu_sys::eprint!("{message}");
         return ExitCode::FAILURE;
     }
     if opt.ask_password {
@@ -888,7 +889,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
     if let Err(e) = opt.open_log() {
-        eprintln!("wget: {e}");
+        bu_sys::eprintln!("wget: {e}");
         return ExitCode::FAILURE;
     }
     if opt.background {
@@ -896,13 +897,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Ok(false) => {}
             Ok(true) => return ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("wget: {}", bu_inet::reason(&e));
+                bu_sys::eprintln!("wget: {}", bu_inet::reason(&e));
                 return ExitCode::FAILURE;
             }
         }
     }
     if let Err(e) = opt.log.outlive_the_terminal() {
-        eprintln!("wget: {}", bu_inet::reason(&e));
+        bu_sys::eprintln!("wget: {}", bu_inet::reason(&e));
         return ExitCode::FAILURE;
     }
     opt.settle();

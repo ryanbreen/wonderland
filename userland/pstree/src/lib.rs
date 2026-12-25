@@ -544,9 +544,7 @@ fn execute(
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diagnostics = bu_diag::Diagnostics("pstree");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diagnostics.error(e, bu_diag::FAILURE);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let stdout = io::stdout();
     let cells = std::env::var("COLUMNS")
@@ -565,7 +563,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         width: Some(cells.filter(|&n| n > 0).unwrap_or(132)),
         ..Options::default()
     };
-    let mut out = io::BufWriter::new(stdout.lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     let result = execute(&Proc::new("/"), std::process::id(), &args, opt, &mut out);
     match result.and_then(|()| Ok(out.flush()?)) {
         Ok(()) => ExitCode::SUCCESS,
