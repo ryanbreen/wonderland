@@ -6,13 +6,14 @@ pub fn leading(text: &str) -> Option<(f64, usize)> {
     let body = text.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b');
     let blanks = text.len() - body.len();
     if let Some((value, length)) = bu_fmt::hex_prefix(body) {
-        return Some((value, blanks + length));
+        return Some((value, blanks + length)).filter(|(value, _)| value.is_finite());
     }
     let part = |b: &u8| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'-' | b'+');
     let most = body.bytes().take_while(part).count();
     // The parser has other words for infinity, which have no digits.
     let value = |n: &usize| Some((body[..*n].parse().ok()?, blanks + n));
-    (1..=most).rev().find_map(|n| value(&n))
+    let found: Option<(f64, usize)> = (1..=most).rev().find_map(|n| value(&n));
+    found.filter(|(value, _)| value.is_finite())
 }
 
 /// The integer that a text starts with, after blanks, and how long both are.

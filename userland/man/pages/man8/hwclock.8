@@ -27,7 +27,8 @@ Set the system clock from the hardware clock, with the drift corrected, and
 tell the kernel the time zone, as \-\-systz does.
 .TP
 .BR \-w ", " \-\-systohc
-Set the hardware clock from the system clock.
+Set the hardware clock from the system clock. When the system clock is stepped while
+hwclock waits for a second to start, hwclock follows it.
 .TP
 .B \-\-set
 Set the hardware clock to the time of \-\-date.
@@ -123,7 +124,9 @@ a unit: us, ms, s, min or m, h, d, w, month, or y, or a longer name of these.
 .B /etc/adjtime
 The drift in seconds a day, the time of the last correction, and a 0, on the first line. The time
 of the last calibration is on the second line, and UTC or LOCAL on the third. A line that
-hwclock cannot read is reported, and counts as 0 or UTC.
+hwclock cannot read is reported, and counts as 0 or UTC. When the first line lacks a number at
+its end, the time in it may be cut short, and counts as 0 too. Without the time of the last
+correction, no drift is corrected.
 .SH EXIT STATUS
 0 on success, and 1 on an error.
 .SH LIMITS
@@ -132,7 +135,10 @@ hwclock cannot read is reported, and counts as 0 or UTC.
 .PP
 util-linux clears the warnings with \-\-vl\-clear \-\-test. This hwclock does not. It takes
 a delay that is not a number or has no end for a wrong one, where util-linux waits forever.
-Dates before 1970 are what they say.
+Dates before 1970 are what they say. When /etc/adjtime has a drift but no time of the last
+correction, or its first line is cut short, util-linux corrects the drift since 1970, or since the
+time that is left of the line, which can set the system clock hours wrong. This hwclock corrects
+nothing then.
 .PP
 The kernel decides which clocks can tell when a second starts, have parameters, and
 warn of a low voltage. Breenix has none of these, nor a time zone. There hwclock finds

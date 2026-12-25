@@ -14,8 +14,11 @@ struct Fake {
     interrupts: bool,
     /// The calls that fail, with the errno.
     fails: Vec<(&'static str, i32)>,
-    /// A step of the system clock once it reaches a time.
+    /// A step of the system clock once it reaches a time, and the sum of those taken.
     step: Option<(i64, i64)>,
+    stepped: i64,
+    /// The device can be open only once.
+    open: bool,
     files: HashMap<String, String>,
     calls: RefCell<Vec<String>>,
 }
@@ -32,6 +35,8 @@ impl Default for Fake {
             interrupts: true,
             fails: Vec::new(),
             step: None,
+            stepped: 0,
+            open: false,
             files: HashMap::new(),
             calls: RefCell::default(),
         }
@@ -51,12 +56,14 @@ impl Fake {
         self.hardware += micros;
         if let Some((_, step)) = self.step.take_if(|(at, _)| self.system >= *at) {
             self.system += step;
+            self.stepped += step;
         }
     }
     /// The status, both outputs, and the calls that change something.
     fn run(&mut self, args: &str) -> (u8, String, String, Vec<String>) {
         let args: Vec<OsString> = args.split_whitespace().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
+        self.open = false;
         let (status, written) = hwclock(&args, self, &mut out, &mut err);
         written.unwrap();
         let text = |bytes| String::from_utf8(bytes).unwrap();
@@ -69,6 +76,10 @@ impl Clocks for Fake {
         self.pass(10);
         Moment::new(0, self.system)
     }
+    fn steady(&mut self) -> Moment {
+        self.pass(10);
+        Moment::new(0, self.system - self.stepped)
+    }
     fn sleep(&mut self, time: Duration) {
         self.pass(time.as_micros() as i64);
     }
@@ -78,7 +89,11 @@ impl Clocks for Fake {
     fn open(&mut self, device: &OsStr) -> io::Result<i32> {
         match self.fails.iter().find(|(call, _)| *call == "open") {
             Some(&(_, errno)) => Err(io::Error::from_raw_os_error(errno)),
-            None if device == "/dev/rtc0" => Ok(4),
+            None if self.open => Err(io::Error::from_raw_os_error(16)),
+            None if device == "/dev/rtc0" => {
+                self.open = true;
+                Ok(4)
+            }
             None => Err(io::ErrorKind::NotFound.into()),
         }
     }
@@ -197,7 +212,7 @@ Using the rtc interface to the clock.
 Assuming hardware clock is kept in UTC time.
 RTC type: 'rtc-pl031'
 Using delay: 0.000000 seconds
-missed it - 1735787045.250030 is too far past 1735787045.000000 (0.250030 > 0.001000)
+missed it - 1735787045.250020 is too far past 1735787045.000000 (0.250020 > 0.001000)
 1735787046.000000 is close enough to 1735787046.000000 (0.000000 < 0.002000)
 Set RTC to 1735787046 (1735787045 + 1; refsystime = 1735787045.000000)
 Setting Hardware Clock to 03:04:06 = 1735787046 seconds since 1969
@@ -216,18 +231,93 @@ UTC
     assert_eq!(rest, explained);
     assert_eq!(calls, [SET_NEXT]);
 
-    let step = Some(((START + 2) * 1_000_000 + 500_000, -2_000_000));
-    let mut fake = Fake {
-        step,
-        ..Fake::default()
-    };
-    let (_, out, _, calls) = fake.run("-w -v --delay=5");
-    assert!(out.contains("time jumped backward 1.8"), "{out}");
-    assert!(out.contains(" + 0; refsystime"), "{out}");
+    // An hour back: the next second of the new time, and not of the old one.
+    let mut fake = stepping(400_000, -3600);
+    fake.name = Some("rtc_cmos");
+    let (_, out, _, calls) = fake.run("-w -v");
+    assert!(out.contains("time jumped backward -3599.8"), "{out}");
+    assert!(
+        out.contains("Set RTC to 1735783445 (1735787045 + -3600; refsystime"),
+        "{out}"
+    );
     assert_eq!(
         calls,
-        ["set [5, 4, 3, 2, 0, 125, 4, 1, 0] at 1735787050.000"]
+        ["set [5, 4, 2, 2, 0, 125, 4, 1, 0] at 1735783445.500"]
     );
+    let data = "0.000000 1735783445 0.000000\n1735783445\nUTC\n";
+    assert_eq!(fake.files["/etc/adjtime"], data);
+}
+
+/// A step of the system clock by whole seconds, this far into the first second.
+fn stepping(micros: i64, seconds: i64) -> Fake {
+    Fake {
+        zone: "UTC0",
+        step: Some((START * 1_000_000 + micros, seconds * 1_000_000)),
+        ..Fake::default()
+    }
+}
+
+#[test]
+fn a_step_of_the_system_clock_is_not_time_that_passed() {
+    for seconds in [300, -3600] {
+        for (args, want) in [
+            ("--show", "2025-01-02 03:04:05.7"),
+            ("--get", "2025-01-02 03:04:05.7"),
+        ] {
+            for interrupts in [true, false] {
+                let mut fake = stepping(400_000, seconds);
+                fake.interrupts = interrupts;
+                let (status, out, err, _) = fake.run(args);
+                assert_eq!((status, err.as_str()), (0, ""));
+                assert!(out.starts_with(want), "{args} {seconds}: {out}");
+            }
+        }
+        // The given time, a second later for the wait.
+        let mut fake = stepping(400_000, seconds);
+        let calls = fake.run("--set --date=@1735787045 --update-drift").3;
+        assert!(calls[0].starts_with("set [6, 4, 3, 2, "), "{calls:?}");
+
+        let mut fake = stepping(400_000, seconds);
+        let file = "9.0 1735700646 0.0\n1735700646\nUTC\n";
+        fake.files.insert("a".into(), file.into());
+        let calls = fake.run("-a --adjfile=a").3;
+        assert!(calls[0].starts_with("set [15, 4, 3, 2, "), "{calls:?}");
+
+        // The drift is learned from the time after the step.
+        let mut fake = stepping(400_000, seconds);
+        fake.hardware += seconds * 1_000_000;
+        let file = "0.0 1735600000 0.0\n1735600000\nUTC\n";
+        fake.files.insert("a".into(), file.into());
+        let out = fake.run("-w --update-drift --adjfile=a -v").1;
+        assert!(out.contains("Clock drifted -0.4"), "{seconds}: {out}");
+    }
+}
+
+#[test]
+fn a_drift_without_a_time_corrects_nothing() {
+    for file in ["2.0", "2.0 17", "2.0 1735", "2.0 0 0.0\n0\nUTC\n"] {
+        let run = |args: &str| with_file(file).run(&format!("{args} --adjfile=a"));
+        assert_eq!(
+            run("-s").3,
+            ["zone 0", "system 1735787046.000000"],
+            "{file}"
+        );
+        assert!(
+            run("--get").1.starts_with("2025-01-02 03:04:05.7"),
+            "{file}"
+        );
+        let out = run("--predict --date=@1735787045").1;
+        assert_eq!(out, "2025-01-02 03:04:05.000000+00:00\n", "{file}");
+        let (_, out, _, calls) = run("-a -v");
+        assert_eq!(calls.len(), 0, "{file}");
+        assert!(out.contains("last adjustment time is zero"), "{out}");
+    }
+    // A clock that nobody corrected has all of its drift since the calibration.
+    let mut fake = with_file("2.0 0 0.0\n1735700645\nUTC\n");
+    fake.hardware -= 2_000_000;
+    fake.run("-w --update-drift --adjfile=a");
+    let file = &fake.files["a"];
+    assert!(file.starts_with("1.5"), "{file}");
 }
 
 #[test]
@@ -506,7 +596,7 @@ fn damaged_files_are_read_as_far_as_they_go() {
     let (adj, warnings) = Adj::parse(b" 0x1.8 +12");
     assert_eq!(
         (adj.drift, adj.adjusted, adj.calibrated, adj.scale),
-        (1.5, 12, 0, Scale::Unknown)
+        (1.5, 0, 0, Scale::Unknown)
     );
     let line = "Warning: unrecognized line in adjtime file: ";
     assert_eq!(warnings, [format!("{line} 0x1.8 +12"), line.into()]);

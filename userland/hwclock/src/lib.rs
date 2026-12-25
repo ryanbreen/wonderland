@@ -36,7 +36,7 @@ const CLOSE: f64 = 0.002;
 /// A failure whose message is written.
 struct Failed;
 type Outcome<T = ()> = Result<T, Failed>;
-/// What the clock said as a second of it started, and the system time then.
+/// What the clock said as a second of it started, and the steady time then.
 type Tick = (io::Result<bu_sys::klog::RtcTime>, Moment);
 
 struct Hwclock<'a> {
@@ -198,7 +198,6 @@ impl Hwclock<'_> {
     }
 
     fn print_voltage(&mut self) -> Outcome {
-        self.open_plainly()?;
         let device = self.device().to_string();
         let call = format!("ioctl({}, RTC_VL_READ) on {device}", self.number);
         let bits = match self.clocks.voltage() {
@@ -227,7 +226,6 @@ impl Hwclock<'_> {
     }
 
     fn clear_voltage(&mut self) -> Outcome {
-        self.open_plainly()?;
         if self.options.test {
             self.say("Test mode: nothing was changed.");
             return Ok(());
@@ -243,13 +241,15 @@ impl Hwclock<'_> {
         if let Some(text) = self.options.assignment {
             return self.set_parameter(text);
         }
-        if self.options.voltage {
-            self.print_voltage()?;
-        }
-        if self.options.clear {
-            self.clear_voltage()?;
-        }
         if self.options.voltage || self.options.clear {
+            // Once for both, because a clock can be open only once (rtc(4)).
+            self.open_plainly()?;
+            if self.options.voltage {
+                self.print_voltage()?;
+            }
+            if self.options.clear {
+                self.clear_voltage()?;
+            }
             return Ok(());
         }
         let version = bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION"));
@@ -385,6 +385,13 @@ impl Hwclock<'_> {
             "Time since last adjustment is {since} {seconds}\n\
              Calculated Hardware Clock drift is {lost} seconds"
         ));
+        // --adjust has its own words for this, and sets nothing.
+        if adj.adjusted == 0 && adj.drift != 0.0 && self.options.function != Function::Adjust {
+            self.explain(format_args!(
+                "Not correcting the drift because last adjustment time is zero, so history is bad."
+            ));
+            return Moment::length(adj.left);
+        }
         lost
     }
 
@@ -400,7 +407,7 @@ impl Hwclock<'_> {
         }
     }
 
-    /// The time of the hardware clock as a second of it starts, and the system time then.
+    /// The time of the hardware clock as a second of it starts, and the steady time then.
     fn read(&mut self, adj: &Adj) -> Outcome<(i64, Moment)> {
         self.explain(format_args!("Waiting for clock tick..."));
         let (fields, at) = match self.tick() {
@@ -462,7 +469,7 @@ impl Hwclock<'_> {
             return self.glance();
         }
         let ticked = self.clocks.tick(Duration::from_secs(10));
-        let at = self.clocks.now();
+        let at = self.clocks.steady();
         // The device closes when hwclock ends, which stops the interrupts too.
         let _ = self.clocks.ticks(false);
         let call = format!("select() to {device} to wait for clock tick");
@@ -475,7 +482,7 @@ impl Hwclock<'_> {
 
     /// Read the clock until its second changes.
     fn glance(&mut self) -> Outcome<Tick> {
-        let start = self.clocks.now();
+        let start = self.clocks.steady();
         let first = match self.clocks.read() {
             Ok(fields) => fields[0],
             Err(e) => return self.unread(e),
@@ -485,7 +492,7 @@ impl Hwclock<'_> {
                 Ok(fields) => fields,
                 Err(e) => return self.unread(e),
             };
-            let at = self.clocks.now();
+            let at = self.clocks.steady();
             if fields[0] != first {
                 return Ok((Ok(fields), at));
             }
@@ -580,11 +587,18 @@ impl Hwclock<'_> {
         if self.options.adjfile.is_none() {
             return Ok(());
         }
+        // A step of the system clock meanwhile corrects the times that it gave before.
+        let steady = self.clocks.steady();
+        let step = match date {
+            Some(_) => 0.0,
+            None => self.clocks.now().since(steady),
+        };
+        let time = time.saturating_add(step.round() as i64);
         let text = match (read, date) {
             (None, _) => {
                 "Not adjusting drift factor because the --update-drift option was not used.".into()
             }
-            (Some((clock, at)), None) => adj.calibrate(at, clock),
+            (Some((clock, at)), None) => adj.calibrate(at.plus(step), clock),
             (Some((clock, at)), Some(date)) => {
                 adj.calibrate(Moment::seconds(date), clock.plus(-at.since(start)))
             }
@@ -622,6 +636,8 @@ impl Hwclock<'_> {
 
     /// Set the hardware clock to `time`, which it was at `reference`. Setting the clock
     /// starts a second of it, so wait for one to start, as far into it as --delay says.
+    /// --systohc follows the system clock through a step. The others only measure how long
+    /// they wait.
     fn set_at(&mut self, adj: &Adj, time: i64, reference: Moment) -> Outcome {
         let name = self.clocks.name(self.device);
         if let Some(name) = &name {
@@ -636,16 +652,21 @@ impl Hwclock<'_> {
         let delay = self.options.delay.unwrap_or(usual);
         self.explain(format_args!("Using delay: {delay:.6} seconds"));
         let first = reference.plus(delay);
+        // After a step back, this is before `first`.
         let after = |now: Moment| {
-            let past = now.since(first).floor() + 1.0;
-            Moment::new(first.sec.saturating_add(past.max(0.0) as i64), first.micro)
+            let steps = now.since(first).floor() + 1.0;
+            Moment::new(first.sec.saturating_add(steps as i64), first.micro)
         };
         let (mut target, mut tolerance) = (first, 0.001);
-        let mut before = self.clocks.now();
+        let mut before = reference;
         loop {
-            let now = self.clocks.now();
+            let now = if self.options.function == Function::FromSystem {
+                self.clocks.now()
+            } else {
+                self.clocks.steady()
+            };
             if now < before {
-                let back = before.since(now);
+                let back = now.since(before);
                 target = after(now);
                 self.explain(format_args!(
                     "time jumped backward {back:.6} seconds to {now} - retargeting"
@@ -725,7 +746,7 @@ fn hwclock(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> (u8, io::Result<()>) {
-    let (zone, start) = (clocks.zone(), clocks.now());
+    let (zone, start) = (clocks.zone(), clocks.steady());
     let options = match options::read(args, &zone, start.sec, out, err) {
         Ok(Some(options)) => options,
         Ok(None) => return (0, out.flush()),

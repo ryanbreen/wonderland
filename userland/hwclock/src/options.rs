@@ -191,7 +191,15 @@ pub fn read<'a>(
                     options.delay = Some(delay).filter(|&delay| delay != -1.0);
                 }
                 _ => {
-                    let text = format_args!("invalid --delay argument: '{shown}'");
+                    // Infinity has no digits when it is written out.
+                    let great = shown.trim_start().parse().is_ok_and(f64::is_infinite)
+                        && shown.contains(|c: char| c.is_ascii_digit());
+                    let range = if great {
+                        ": Numerical result out of range"
+                    } else {
+                        ""
+                    };
+                    let text = format_args!("invalid --delay argument: '{shown}'{range}");
                     return Err(complain(err, text));
                 }
             },

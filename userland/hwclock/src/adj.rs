@@ -1,8 +1,8 @@
 //! hwclock(8), "The Adjtime File" and "The Adjust Function".
 //!
 //! The first line has the drift in seconds per day that a correction adds, the time of
-//! the last correction, and seconds that it left out, which are 0 today. The second has the time of the last calibration, and
-//! the third the scale of the clock.
+//! the last correction, and seconds that it left out, which are 0 today. The second has the
+//! time of the last calibration, and the third the scale of the clock.
 use crate::{
     moment::Moment,
     number::{integer, leading},
@@ -82,7 +82,9 @@ impl Adj {
         };
         let adj = Self {
             drift,
-            adjusted,
+            // The time in a line that was cut short may be cut short too. The reference
+            // believes it, and corrects the drift of 55 years.
+            adjusted: if left.is_some() { adjusted } else { 0 },
             left: left.unwrap_or(0.0),
             calibrated: calibrated.unwrap_or(0),
             scale,
@@ -125,9 +127,11 @@ impl Adj {
                     since the last calibration."
                 .into();
         }
-        let (old, wrong) = (self.drift, now.since(clock));
+        // Without the time of a correction, the clock was compared uncorrected.
+        let old = if self.adjusted == 0 { 0.0 } else { self.drift };
+        let wrong = now.since(clock);
         let more = wrong / (elapsed / DAY);
-        self.drift += more;
+        self.drift = old + more;
         if self.drift.abs() > MOST {
             let text = format!(
                 "Clock drift factor was calculated as {:.6} seconds/day.\n\

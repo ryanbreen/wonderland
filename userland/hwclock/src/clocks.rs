@@ -8,11 +8,15 @@ use std::{
     io::{self, Write},
     os::fd::{AsFd, AsRawFd},
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub trait Clocks {
+    /// The system clock, which anything may step at any time.
     fn now(&mut self) -> Moment;
+    /// The system clock when this was first asked, and the time that passed since. No step
+    /// changes it.
+    fn steady(&mut self) -> Moment;
     fn sleep(&mut self, time: Duration);
     /// The zone of local time.
     fn zone(&self) -> Zone;
@@ -39,11 +43,14 @@ pub trait Clocks {
 }
 
 #[derive(Default)]
-pub struct Machine(Option<File>);
+pub struct Machine {
+    device: Option<File>,
+    start: Option<(Moment, Instant)>,
+}
 
 impl Machine {
     fn device(&self) -> io::Result<&File> {
-        self.0
+        self.device
             .as_ref()
             .ok_or_else(|| io::ErrorKind::NotFound.into())
     }
@@ -59,6 +66,15 @@ impl Clocks for Machine {
             }
         }
     }
+    fn steady(&mut self) -> Moment {
+        let new = (self.now(), Instant::now());
+        let (start, clock) = *self.start.get_or_insert(new);
+        let passed = clock.elapsed();
+        start.and(Moment::new(
+            passed.as_secs() as i64,
+            passed.subsec_micros().into(),
+        ))
+    }
     fn sleep(&mut self, time: Duration) {
         std::thread::sleep(time);
     }
@@ -70,7 +86,7 @@ impl Clocks for Machine {
     fn open(&mut self, device: &OsStr) -> io::Result<i32> {
         let file = File::open(device)?;
         let number = file.as_raw_fd();
-        self.0 = Some(file);
+        self.device = Some(file);
         Ok(number)
     }
     fn name(&mut self, device: &OsStr) -> Option<String> {
