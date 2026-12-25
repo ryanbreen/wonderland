@@ -692,24 +692,40 @@ fn unescaped(text: &[u8]) -> Vec<u8> {
 /// Where the fragment of a reference starts that is written as in the document.
 /// `css` says that it is not HTML, and `style` that it has the escapes of a style.
 pub(super) fn fragment(value: &[u8], css: bool, style: bool) -> usize {
+    // HTML's references come first, as a style's escapes can hold them. Each byte keeps the
+    // place where its character is written.
+    let (mut text, mut places) = (Vec::new(), Vec::new());
     let mut at = 0;
     while at < value.len() {
+        let place = at;
         match numeric(&value[at..]).filter(|_| !css) {
-            Some(('#', _)) => break,
-            Some((_, rest)) => at = value.len() - rest.len(),
-            None if value[at] == b'#' => break,
-            None if style && value[at] == b'\\' => {
-                let rest = &value[at + 1..];
-                let (char, size) = escaped(rest);
-                if char == Some('#') || char.is_none() && rest.starts_with(b"#") {
-                    break;
-                }
-                at += 1 + size;
+            Some((char, rest)) => {
+                text.extend(char.encode_utf8(&mut [0; 4]).as_bytes());
+                at = value.len() - rest.len();
             }
-            None => at += 1,
+            None => {
+                text.push(value[at]);
+                at += 1;
+            }
         }
+        places.resize(text.len(), place);
     }
-    at
+    let mut at = 0;
+    while let Some(&byte) = text.get(at) {
+        let rest = &text[at + 1..];
+        let mut size = 0;
+        let mut found = byte == b'#';
+        if style && byte == b'\\' {
+            let char;
+            (char, size) = escaped(rest);
+            found = char == Some('#') || char.is_none() && rest.starts_with(b"#");
+        }
+        if found {
+            return places[at];
+        }
+        at += 1 + size;
+    }
+    value.len()
 }
 
 /// Take an HTML numeric character reference such as `&#38;` or `&#x26;` from
@@ -960,6 +976,9 @@ fn fragments_in_the_letters_of_the_page() {
         ("a\\23 b", false, false, ""),
         ("a\\e9 \\23 b", true, true, "\\23 b"),
         ("a\\#b", false, true, "\\#b"),
+        ("a\\&#35;b", false, true, "\\&#35;b"),
+        ("a\\&#50;3 b", false, true, "\\&#50;3 b"),
+        ("a\\&amp;&#92;#b", false, true, "&#92;#b"),
         ("a\\", true, true, ""),
     ] {
         let at = fragment(value.as_bytes(), css, style);

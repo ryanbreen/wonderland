@@ -118,24 +118,24 @@ struct Ports {
     last: u16,
     mask: Option<u16>,
 }
-fn ports(word: &[u8], name: &str) -> Result<Ports> {
-    let bad = || wrong(word, &format!("invalid \"{name}\"\n"));
-    let short = |n: u32| u16::try_from(n).map_err(|_| bad());
-    if word.contains(&b'/') {
-        let (port, mask) = pair(word, b'/').ok_or_else(bad)?;
-        let port = short(port)?;
-        return Ok(Ports {
-            first: port,
-            last: port,
-            mask: Some(short(mask)?),
-        });
-    }
-    let (first, last) = pair(word, b'-').ok_or_else(bad)?;
-    Ok(Ports {
-        first: short(first)?,
-        last: short(last)?,
-        mask: None,
-    })
+/// PORT, FIRST-LAST, or PORT/MASK. An error is about the part that is wrong.
+fn ports(word: &[u8]) -> Result<Ports> {
+    let short = |part: &[u8], what: &str| {
+        let n = number(part).and_then(|n| u16::try_from(n).ok());
+        n.ok_or_else(|| wrong(part, &format!("invalid {what}")))
+    };
+    let at = |by| word.iter().position(|&b| b == by);
+    let (first, last, mask) = if let Some(i) = at(b'/') {
+        let port = short(&word[..i], "port")?;
+        (port, port, Some(short(&word[i + 1..], "mask")?))
+    } else if let Some(i) = at(b'-') {
+        let first = short(&word[..i], "port range start")?;
+        (first, short(&word[i + 1..], "port range end")?, None)
+    } else {
+        let port = short(word, "port")?;
+        (port, port, None)
+    };
+    Ok(Ports { first, last, mask })
 }
 impl<'a> Spec<'a> {
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>, filter: bool) -> Result<()> {
@@ -238,8 +238,8 @@ impl<'a> Spec<'a> {
                     let why = "Invalid \"ipproto\" value\n";
                     self.transport = Some(transport(word).ok_or_else(|| wrong(word, why))?)
                 }
-                b"sport" => self.source_ports = Some(ports(words.value()?, "sport")?),
-                b"dport" => self.destination_ports = Some(ports(words.value()?, "dport")?),
+                b"sport" => self.source_ports = Some(ports(words.value()?)?),
+                b"dport" => self.destination_ports = Some(ports(words.value()?)?),
                 b"suppress_prefixlength" | b"sup_pl" => {
                     let why = "suppress_prefixlength value is invalid\n";
                     self.suppress_length = Some(words.number(why)?)
@@ -317,13 +317,10 @@ impl<'a> Spec<'a> {
             )
     }
     fn request(&self, kind: u16, flags: u16, family: u8) -> Request {
-        let table = self.table.unwrap_or(0);
-        // A new rule looks a table up: the main one when none is named.
-        let table = if table == 0 && kind == NEW && !self.l3mdev && self.action.is_none() {
-            254
-        } else {
-            table
-        };
+        // A new rule looks a table up: the main one when none is named, and
+        // one that the kernel finds empty for number 0.
+        let main = kind == NEW && !self.l3mdev && self.action.is_none();
+        let table = self.table.unwrap_or(if main { 254 } else { 0 });
         let action = match self.action {
             Some(1) | None if self.table.is_some() || kind == NEW => LOOKUP,
             other => other.unwrap_or(0),
@@ -441,11 +438,22 @@ impl Ip<'_> {
             Err(unknown(command, "rule"))
         }
     }
+    /// ip mrule: the rules that choose a table of multicast routes.
+    pub fn multicast_rule(&mut self, words: Words) -> Result<()> {
+        if !matches!(self.opt.family, 0 | INET | INET6) {
+            let text = b"ip: multicast rules are of the family inet or inet6 alone";
+            return Err(say(&[text], 255));
+        }
+        self.multicast = true;
+        self.rule(words)
+    }
     fn rule_family(&self) -> u8 {
-        if self.opt.family == INET6 {
-            INET6
-        } else {
-            INET
+        match (self.multicast, self.opt.family) {
+            // RTNL_FAMILY_IPMR and RTNL_FAMILY_IP6MR
+            (true, INET6) => 129,
+            (true, _) => 128,
+            (_, INET6) => INET6,
+            _ => INET,
         }
     }
     fn rules(&mut self, spec: &Spec) -> Result<Vec<Message>> {

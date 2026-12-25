@@ -69,10 +69,16 @@ impl Ip<'_> {
             r.u32(route::TABLE, table);
         }
         // A table that the kernel cannot list is a mistake of the caller.
-        let list = self.ask(r).map_err(|e| match e.downcast::<Refusal>() {
-            Ok(r) => refuse(r.text, 1),
-            Err(e) => e,
-        })?;
+        let list = match self.ask(r) {
+            Ok(list) => list,
+            Err(e) => {
+                self.out.close(self.w)?;
+                return Err(match e.downcast::<Refusal>() {
+                    Ok(r) => refuse(r.text, 1),
+                    Err(e) => e,
+                });
+            }
+        };
         for m in list {
             let r = Route::parse(&m)?;
             let holds = |p: &Option<Prefix>, attr| {

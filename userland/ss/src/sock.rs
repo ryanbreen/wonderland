@@ -143,6 +143,23 @@ pub struct Socket {
     pub ends: Option<(Vec<u8>, Vec<u8>)>,
 }
 impl Socket {
+    /// The first column. The kernel's own list of raw sockets tells each by its
+    /// protocol, as in the original.
+    pub fn name(&self) -> &'static str {
+        match self.local {
+            End::Inet(_, protocol) if self.kind == Kind::Raw && self.cookie.is_some() => {
+                match protocol {
+                    6 => "tcp",
+                    17 => "udp",
+                    33 => "dccp",
+                    58 => "icmp6",
+                    132 => "sctp",
+                    _ => "???",
+                }
+            }
+            _ => self.kind.name(),
+        }
+    }
     fn new(kind: Kind, state: u8, local: End, peer: End) -> Self {
         Self {
             kind,
@@ -867,6 +884,19 @@ mod tests {
         assert!(end(b"0100007F").is_err() && end(b"01:1").is_err());
     }
 
+    #[test]
+    fn a_raw_socket_has_the_name_of_its_protocol() {
+        let end = |port| End::Inet(std::net::Ipv6Addr::UNSPECIFIED.into(), port);
+        let named = |protocol, cookie| {
+            let socket = Socket {
+                cookie,
+                ..Socket::new(Kind::Raw, 7, end(protocol), end(0))
+            };
+            socket.name()
+        };
+        assert_eq!([58, 1].map(|p| named(p, Some(1))), ["icmp6", "???"]);
+        assert_eq!(named(58, None), "raw");
+    }
     #[test]
     fn a_raw_socket_may_be_closed_in_place_of_a_narrower_one() {
         let raw = |local: [u8; 4], peer: [u8; 4], interface: u32| Socket {

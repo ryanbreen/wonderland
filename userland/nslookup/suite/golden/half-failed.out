@@ -1,0 +1,8 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+Name:	half.test
+Address: 192.0.2.5
+;; Got SERVFAIL reply from {loopback}
+** server can't find half.test: SERVFAIL
+

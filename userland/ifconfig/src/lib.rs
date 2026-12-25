@@ -274,28 +274,10 @@ fn ipv6(word: &[u8]) -> Option<(Ipv6Addr, u8)> {
 }
 /// The IPv4 address of a number or a name.
 fn host(n: &Net, word: &[u8], see: bool) -> Result<Ipv4Addr> {
-    let v4 = |ip: IpAddr| match ip {
-        IpAddr::V4(ip) => Some(ip),
-        IpAddr::V6(_) => None,
-    };
-    // No name is made of these alone, and none begins with a dash.
-    let digits = |b: &u8| b.is_ascii_digit() || *b == b'.';
-    let named = !word.starts_with(b"-") && !word.contains(&b'/') && !word.iter().all(digits);
-    bu_inet::inet_aton(word)
-        .or_else(|| {
-            let list = if named {
-                n.host_addresses(word)
-            } else {
-                vec![]
-            };
-            list.into_iter().find_map(v4)
-        })
-        .ok_or_else(|| {
-            refuse(
-                [word, b": Unknown host\n", if see { SEE } else { b"" }].concat(),
-                1,
-            )
-        })
+    n.host_v4(word).map_err(|why| {
+        let see = if see { SEE } else { b"" };
+        refuse([word, b": ", why.as_bytes(), b"\n", see].concat(), 1)
+    })
 }
 
 /// The changes to one interface, made in turn.

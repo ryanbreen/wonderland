@@ -415,7 +415,7 @@ impl Ip<'_> {
         }
         let state = chosen.unwrap_or(if kind == DELETE {
             FAILED
-        } else if bits & (USE | LEARNED) != 0 || more != 0 {
+        } else if bits & USE != 0 || more != 0 {
             0
         } else {
             PERMANENT
