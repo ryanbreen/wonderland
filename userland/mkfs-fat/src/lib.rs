@@ -130,10 +130,13 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
         Ok(()) => (Ok(()), ExitCode::SUCCESS),
         Err(Stop::Help) => (out.write_all(HELP.as_bytes()), ExitCode::SUCCESS),
         Err(Stop::Usage(line)) => (
-            writeln!(out, "{line}").and_then(|()| io::stderr().write_all(HELP.as_bytes())),
+            writeln!(out, "{line}").and_then(|()| bu_sys::messages().write_all(HELP.as_bytes())),
             ExitCode::FAILURE,
         ),
-        Err(Stop::Error(line)) => (writeln!(io::stderr(), "{name}: {line}"), ExitCode::FAILURE),
+        Err(Stop::Error(line)) => (
+            writeln!(bu_sys::messages(), "{name}: {line}"),
+            ExitCode::FAILURE,
+        ),
         Err(Stop::Said) => (Ok(()), ExitCode::FAILURE),
     };
     match said.and_then(|()| out.flush()) {
@@ -271,7 +274,7 @@ impl<'a> Job<'a> {
                 Err(e) => {
                     let mut line = arg.as_bytes().to_vec();
                     line.extend(format!(": {}\n", bu_diag::file_error(&e)).bytes());
-                    io::stderr().write_all(&line)?;
+                    bu_sys::messages().write_all(&line)?;
                 }
             },
             "M" => match value {
@@ -491,7 +494,7 @@ fn listed(name: &OsStr) -> Outcome<Vec<u64>> {
         let digits = word.strip_prefix(['+', '-']).unwrap_or(word);
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             let line = format!("Badly formed number in bad blocks file line {}", i + 1);
-            writeln!(io::stderr(), "{line}")?;
+            writeln!(bu_sys::messages(), "{line}")?;
             return stop("Error in bad blocks file");
         }
         match word.parse::<u64>() {
@@ -501,7 +504,7 @@ fn listed(name: &OsStr) -> Outcome<Vec<u64>> {
                     "While converting bad block number in line {}: Numerical result out of range",
                     i + 1
                 );
-                writeln!(io::stderr(), "{line}")?;
+                writeln!(bu_sys::messages(), "{line}")?;
                 return stop("Error in bad blocks file");
             }
         }
@@ -552,7 +555,7 @@ fn run(
     }
     if let Err(e) = ended {
         let said = say(name, "", &e, "");
-        io::stderr().write_all(HELP.as_bytes())?;
+        bu_sys::messages().write_all(HELP.as_bytes())?;
         return Err(said);
     }
     if job.look && job.list.is_some() {
@@ -563,7 +566,7 @@ fn run(
     };
     if rest.len() > 1 {
         let line = "Excess arguments on command line";
-        write!(io::stderr(), "{line}\n{HELP}")?;
+        write!(bu_sys::messages(), "{line}\n{HELP}")?;
         return Err(Stop::Said);
     }
     let blocks = match rest.first() {
@@ -649,13 +652,13 @@ impl Job<'_> {
         if set.sector.map_or(least > 512, |size| size < least) {
             if set.sector.is_some() {
                 let line = format!("sector size was set to {least} (minimal for this device)");
-                writeln!(io::stderr(), "Warning: {line}")?;
+                writeln!(bu_sys::messages(), "Warning: {line}")?;
             }
             set.sector = Some(least);
         }
         if let Some(size) = set.sector.filter(|&size| size > 4096) {
             let line = "is non-standard, filesystem may not be usable";
-            writeln!(io::stderr(), "Warning: sector size {size} > 4096 {line}")?;
+            writeln!(bu_sys::messages(), "Warning: sector size {size} > 4096 {line}")?;
         }
         let sector = set.sector.unwrap_or(512);
         let there = size.saturating_sub(front(sector));
@@ -664,7 +667,7 @@ impl Job<'_> {
         if wanted.is_some_and(|blocks| blocks != there / 1024) {
             let (found, blocks) = (there / 1024, bytes / 1024);
             let line = format!("block count mismatch: found {found} but assuming {blocks}.");
-            writeln!(io::stderr(), "Warning: {line}")?;
+            writeln!(bu_sys::messages(), "Warning: {line}")?;
         }
         // The sectors are counted in 32 bits.
         let most = u64::from(u32::MAX) * sector as u64;
@@ -677,7 +680,7 @@ impl Job<'_> {
         }
         if set.root_entries.is_some() && set.is_wide(size) {
             let line = "root directory entries specified with -r have no effect on FAT32";
-            writeln!(io::stderr(), "Warning: {line}")?;
+            writeln!(bu_sys::messages(), "Warning: {line}")?;
         }
         if self.verbose && set.width.is_none() && set.is_wide(size) {
             writeln!(out, "Auto-selecting FAT32 for large filesystem")?;
@@ -714,7 +717,7 @@ impl Job<'_> {
         }
         if layout.is_narrow() {
             let line = "Number of clusters for 32 bit FAT is less then suggested minimum.";
-            writeln!(io::stderr(), "WARNING: {line}")?;
+            writeln!(bu_sys::messages(), "WARNING: {line}")?;
         }
         if let Err(why) = layout.finish(bytes, &set) {
             return stop(why);
@@ -777,7 +780,7 @@ impl Job<'_> {
             match layout.bad_clusters(block, self.look) {
                 Ok(clusters) => bad.extend(clusters),
                 Err(line) => {
-                    writeln!(io::stderr(), "{line}")?;
+                    writeln!(bu_sys::messages(), "{line}")?;
                     return stop("Error in bad blocks file");
                 }
             }
@@ -814,7 +817,7 @@ impl Job<'_> {
         let label = names::encode(&self.page, arg).map_err(|r| Stop::Error(line(r)))?;
         if names::is_lowercase(arg) {
             let warning = "lowercase labels might not work properly on some systems";
-            writeln!(io::stderr(), "{name}: Warning: {warning}")?;
+            writeln!(bu_sys::messages(), "{name}: Warning: {warning}")?;
         }
         names::validate(&label).map_err(|r| Stop::Error(line(r)))?;
         Ok(Some(label).filter(|l| *l != names::NO_NAME && *l != [b' '; names::LABEL]))

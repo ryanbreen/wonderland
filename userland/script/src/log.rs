@@ -108,7 +108,7 @@ impl Logs {
         let timing = match o.timing {
             None => None,
             Some(p) if p == "/dev/stderr" => {
-                Some(BufWriter::new(Box::new(io::stderr()) as Box<dyn Write>))
+                Some(BufWriter::new(Box::new(bu_sys::messages()) as Box<dyn Write>))
             }
             Some(p) => Some(open(p, o.append, false)?),
         };
@@ -179,7 +179,7 @@ impl Logs {
             }
         }
         if !o.quiet {
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             write!(out, "Script started")?;
             for (path, label) in [
                 (o.output, "output log file"),

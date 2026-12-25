@@ -215,7 +215,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return bu_sys::finish(
             "traceroute",
             writeln!(
-                io::stdout(),
+                bu_sys::stdout(),
                 "{}",
                 bu_diag::version_line("traceroute", env!("CARGO_PKG_VERSION"))
             ),

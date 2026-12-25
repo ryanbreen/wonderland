@@ -154,7 +154,7 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
             continue;
         }
         if has("verbose") {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             err.write_all(b"Killed ")?;
             err.write_all(&printable(&row.comm, false))?;
             writeln!(err, "({pid}) with signal {sig}")?;
@@ -167,7 +167,7 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
     // psmisc 23.7 in the pinned image reports a name with no process
     // accepted at the -i prompt, too.
     if !has("quiet") {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         for (arg, found) in args.operands.iter().zip(&hit) {
             if !found {
                 err.write_all(arg.as_bytes())?;

@@ -131,7 +131,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), Failure> {
             b"-u" if csh.is_none() => csh = Some(false),
             b"-v" | b"--version" => {
                 return Ok(writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "{}",
                     bu_diag::version_line("resize", env!("CARGO_PKG_VERSION"))
                 )?)

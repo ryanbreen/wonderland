@@ -542,7 +542,10 @@ impl System {
     /// 1 for a read-only device. The device itself is asked when sysfs does not say.
     pub fn read_only(&self, d: &Device) -> u64 {
         let ask = || {
-            let node = File::open(self.node(d)).ok().filter(|_| !self.copy)?;
+            if self.copy {
+                return None;
+            }
+            let node = File::open(self.node(d)).ok()?;
             Block::ReadOnly.send(node.as_fd(), 0).ok()
         };
         let known = d.number("ro").or_else(|| d.disk_number("ro"));

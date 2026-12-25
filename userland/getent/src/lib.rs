@@ -384,8 +384,8 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
     let opts = match opts {
         Ok(o) => o,
         Err(msg) => {
-            io::stderr().write_all(b"getent: ")?;
-            io::stderr().write_all(msg.as_bytes())?;
+            bu_sys::messages().write_all(b"getent: ")?;
+            bu_sys::messages().write_all(msg.as_bytes())?;
             bu_sys::eprintln!("\n{HINT}");
             return Ok(1);
         }
@@ -424,8 +424,8 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
         return Ok(1);
     };
     let Some(db) = db.to_str().filter(|s| DATABASES.contains(s)) else {
-        io::stderr().write_all(b"Unknown database: ")?;
-        io::stderr().write_all(db.as_bytes())?;
+        bu_sys::messages().write_all(b"Unknown database: ")?;
+        bu_sys::messages().write_all(db.as_bytes())?;
         bu_sys::eprintln!();
         bu_sys::println!("{HINT}");
         return Ok(1);

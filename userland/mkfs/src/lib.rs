@@ -120,7 +120,7 @@ fn run(kind: &OsStr, verbose: usize, rest: &[OsString], out: &mut impl Write) ->
                 tool.as_bytes(),
                 b": No such file or directory\n",
             ];
-            io::stderr().write_all(&line.concat())?;
+            bu_sys::messages().write_all(&line.concat())?;
             Ok(1)
         }
         Err(e) => Err(e),

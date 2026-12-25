@@ -294,7 +294,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     // Buffered, so a -v header isn't already queued in a piped stdout when
     // pipesz asks how much of that pipe is unread.
     let mut out = io::BufWriter::new(bu_sys::stdout());
-    let end = run(&args, &mut Kernel, &mut out, &mut io::stderr().lock());
+    let end = run(&args, &mut Kernel, &mut out, &mut bu_sys::messages().lock());
     if out.flush().is_err() {
         return ExitCode::FAILURE;
     }

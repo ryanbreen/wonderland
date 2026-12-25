@@ -5,7 +5,7 @@ use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
     shell,
-    signal::{sigaction, Sigaction, SIGINT, SIGQUIT, SIGTERM, SIGWINCH},
+    signal::{sigaction, Sigaction, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGWINCH},
     terminal::{lflag, set_window_size, window_size, Termios, TCSANOW},
 };
 use std::{
@@ -52,7 +52,16 @@ impl Outer {
         Ok(Self { saved })
     }
 
-    pub fn relay(self, mut master: File, child: i32) -> io::Result<End> {
+    /// Relay until the command ends, or until nobody reads its output any more. The
+    /// caller's terminal has its modes back then.
+    pub fn relay(self, master: File, child: i32) -> io::Result<End> {
+        bu_sys::ignore_sigpipe()?;
+        match self.copy(master, child) {
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(End::Signal(SIGPIPE)),
+            end => end,
+        }
+    }
+    fn copy(&self, mut master: File, child: i32) -> io::Result<End> {
         if let Some(mut raw) = self.saved {
             // The BSD backends report a failed conversion; the others cannot fail.
             #[cfg(any(target_os = "macos", target_os = "freebsd"))]
@@ -63,7 +72,6 @@ impl Outer {
         }
         bu_sys::nonblocking(master.as_fd())?;
         let mut stdin = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-        let mut stdout = File::from(io::stdout().as_fd().try_clone_to_owned()?);
         let mut pending: Vec<u8> = Vec::new();
         let mut open = true;
         let mut resized = 0;
@@ -81,7 +89,7 @@ impl Outer {
             match master.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(n) => {
-                    stdout.write_all(&buffer[..n])?;
+                    show(&buffer[..n])?;
                     continue;
                 }
                 Err(e) if e.raw_os_error() == Some(EIO) => break,
@@ -91,7 +99,7 @@ impl Outer {
             if let Some((_, status)) = shell::wait(child, false, false)? {
                 // Output written between the read and the exit.
                 while let Ok(n @ 1..) = master.read(&mut buffer) {
-                    stdout.write_all(&buffer[..n])?;
+                    show(&buffer[..n])?;
                 }
                 return Ok(End::Exited(status));
             }
@@ -136,6 +144,11 @@ impl Drop for Outer {
             let _ = bu_sys::set_terminal_attributes(io::stdin().as_fd(), TCSANOW, saved);
         }
     }
+}
+fn show(bytes: &[u8]) -> io::Result<()> {
+    let mut out = bu_sys::stdout();
+    out.write_all(bytes)?;
+    out.flush()
 }
 fn transient(e: &io::Error) -> bool {
     matches!(

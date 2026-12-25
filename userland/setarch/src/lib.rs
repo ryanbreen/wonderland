@@ -372,7 +372,13 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let argv0 = argv.next().unwrap_or_else(|| "setarch".into());
     let args: Vec<_> = argv.collect();
-    let status = run(&argv0, &args, &mut System, &mut bu_sys::Stdout, &mut io::stderr().lock());
+    let status = run(
+        &argv0,
+        &args,
+        &mut System,
+        &mut bu_sys::Stdout,
+        &mut bu_sys::messages().lock(),
+    );
     status.into()
 }
 

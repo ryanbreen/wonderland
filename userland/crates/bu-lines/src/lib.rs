@@ -667,7 +667,7 @@ impl Editor {
         initial: &[Vec<u8>],
         input: &mut dyn BufRead,
     ) -> u8 {
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         let mut refused = false;
         if let Some(name) = file {
             if let Err(err) = self.open(name, &mut out) {
@@ -783,7 +783,7 @@ impl Editor {
 }
 
 fn diagnostic(name: &[u8], error: &str) -> io::Result<()> {
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     err.write_all(name)?;
     writeln!(err, ": {error}")
 }

@@ -230,7 +230,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(Stop::Failed(status, reason)) => (status, Some(reason), false),
         Err(Stop::Usage(reason)) => (USAGE, reason, true),
     };
-    let mut stderr = io::stderr().lock();
+    let mut stderr = bu_sys::messages().lock();
     if let Some(reason) = reason {
         let _ = stderr.write_all(&[b"tracepath: ", reason.as_bytes(), b"\n"].concat());
     }

@@ -131,12 +131,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     };
     let complain = |parts: &[&[u8]]| -> io::Result<u8> {
         let line = [b"wipefs: ".as_slice(), &parts.concat(), b"\n"].concat();
-        io::stderr().write_all(&line)?;
+        bu_sys::messages().write_all(&line)?;
         Ok(1)
     };
     if p.operands.is_empty() {
         complain(&[b"no device specified"])?;
-        writeln!(io::stderr(), "Try 'wipefs --help' for more information.")?;
+        writeln!(bu_sys::messages(), "Try 'wipefs --help' for more information.")?;
         return Ok(1);
     }
     if has("all") && has("offset") {

@@ -158,7 +158,7 @@ pub fn run(
         }
     }
     let args: Vec<_> = words.into_iter().map(OsString::from_vec).collect();
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     let a = match bu_opt::getopt_native(table, &args) {
         Ok(p) => Args(p, name),
         Err(e) => {

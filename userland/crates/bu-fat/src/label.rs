@@ -188,7 +188,7 @@ fn new_label(page: &CodePage, text: &OsStr) -> Result<[u8; LABEL]> {
     };
     if names::is_lowercase(text) {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "{NAME}: warning - lowercase labels might not work properly on some systems"
         )?;
     }

@@ -299,7 +299,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     if let Some(arg) = p.operands.iter().find(|s| s.to_str().is_none()) {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         let reason = if p.operands.len() == 1 {
             "failed to parse timestamp or unknown month name"
         } else {

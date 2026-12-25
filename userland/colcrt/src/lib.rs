@@ -210,14 +210,14 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
 }
 fn help() -> io::Result<()> {
     writeln!(
-        io::stdout(),
+        bu_sys::stdout(),
         "Usage: colcrt [-2] [-] [file ...]
 Show half-line text on separate rows. Use - to omit underlining and -2 to retain empty rows."
     )
 }
 fn version() -> io::Result<()> {
     writeln!(
-        io::stdout(),
+        bu_sys::stdout(),
         "{}",
         bu_diag::version_line("colcrt", env!("CARGO_PKG_VERSION"))
     )

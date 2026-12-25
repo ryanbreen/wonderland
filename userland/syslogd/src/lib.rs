@@ -448,7 +448,7 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     let kernel = if has("no-klog") { None } else { Kernel::open() };
     if std::env::var_os(BACKGROUND).is_some() {
         // The command that waits for this process ends when it reads this.
-        io::stderr().write_all(READY)?;
+        bu_sys::messages().write_all(READY)?;
         bu_sys::launch::redirect(&OpenOptions::new().write(true).open("/dev/null")?, 2)?;
     }
     let minutes = value("mark").map_or(MARKS, |v| {
@@ -681,9 +681,9 @@ fn detach(args: &[OsString]) -> io::Result<u8> {
         errors.read_to_end(&mut said)?;
     }
     match said.strip_suffix(READY) {
-        Some(warnings) => io::stderr().write_all(warnings).map(|()| 0),
+        Some(warnings) => bu_sys::messages().write_all(warnings).map(|()| 0),
         None => {
-            io::stderr().write_all(&said)?;
+            bu_sys::messages().write_all(&said)?;
             let status = child.wait()?.code();
             Ok(status.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
         }

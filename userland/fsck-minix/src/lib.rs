@@ -72,7 +72,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     };
     if repair == Repair::Ask && (!io::stdin().is_terminal() || !io::stdout().is_terminal()) {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "fsck.minix from Wonderland {}\nneed terminal for interactive repairs",
             env!("CARGO_PKG_VERSION")
         )?;
@@ -85,7 +85,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             format!("fsck.minix from Wonderland {}\n", env!("CARGO_PKG_VERSION")).into_bytes();
         message.iter().for_each(|part| line.extend_from_slice(part));
         line.push(b'\n');
-        io::stderr().write_all(&line)?;
+        bu_sys::messages().write_all(&line)?;
         Ok(8)
     };
     if repair != Repair::Never && bu_probe::in_use(Path::new(path)).is_ok_and(|how| how.is_some()) {

@@ -490,7 +490,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args.iter().map(|a| a.as_bytes()).collect::<Vec<_>>();
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     let mut out = io::BufWriter::new(bu_sys::stdout());
     let result = run(&Proc::new("/"), &args, &mut out, &mut err).and_then(|status| {
         out.flush()?;

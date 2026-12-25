@@ -376,7 +376,7 @@ impl Listing<'_> {
             if !a.has("quiet") {
                 w.flush()?;
                 let line = [b"nm: ", file, b": no symbols\n"].concat();
-                std::io::stderr().lock().write_all(&line)?;
+                bu_sys::messages().lock().write_all(&line)?;
             }
             return Ok(());
         };

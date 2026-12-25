@@ -84,7 +84,7 @@ impl Report {
     fn write(&mut self, text: &[u8], show: bool, log: bool) -> Result<()> {
         if show {
             if self.stderr {
-                io::stderr().write_all(text)?;
+                bu_sys::messages().write_all(text)?;
             } else {
                 let mut out = bu_sys::stdout();
                 let written = out.write_all(text).and_then(|()| out.flush());
@@ -146,10 +146,9 @@ impl Report {
         self.end(&text, status)
     }
     fn end(&mut self, text: &[u8], status: u8) -> io::Error {
-        match self.write(text, true, true) {
-            Ok(()) => io::Error::other(Exit(status)),
-            Err(e) => e,
-        }
+        // The status stands also when nobody can read why.
+        let _ = self.write(text, true, true);
+        io::Error::other(Exit(status))
     }
 }
 
@@ -181,7 +180,7 @@ impl Dots {
     }
     fn put(&mut self, text: &[u8]) -> Result<()> {
         if self.stderr {
-            io::stderr().write_all(text)
+            bu_sys::messages().write_all(text)
         } else {
             // Nobody has to see the dots of an archive that goes to a file.
             let mut out = bu_sys::stdout();

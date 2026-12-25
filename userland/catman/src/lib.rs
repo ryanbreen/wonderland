@@ -155,7 +155,7 @@ fn section(index: &Index, name: &str, roots: &[PathBuf], cache: &Path) -> io::Re
         complain("cannot write within ", &cats, &e);
         return Ok(bu_diag::FAILURE);
     }
-    let mut out = io::stdout();
+    let mut out = bu_sys::stdout();
     let title = format!("\nUpdating cat files for section {name} of man hierarchy ");
     out.write_all(&[title.as_bytes(), roots[0].as_os_str().as_bytes(), b"\n"].concat())?;
     let mut status = 0;

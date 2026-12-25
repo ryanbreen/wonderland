@@ -75,7 +75,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         .iter()
         .map(|a| a.as_encoded_bytes())
         .collect::<Vec<_>>();
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     match run(&Proc::new("/"), &args, &mut bu_sys::stdout(), &mut err) {
         Ok(s) => s.into(),
         Err(e) => {

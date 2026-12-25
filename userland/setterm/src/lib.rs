@@ -228,7 +228,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
             "help" => return Ok(writeln!(bu_sys::stdout(), "{HELP}")?),
             "version" => {
                 return Ok(writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "{}",
                     bu_diag::version_line("setterm", env!("CARGO_PKG_VERSION"))
                 )?)
@@ -326,7 +326,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
             writeln!(out, "{status}")?
         }
     }
-    Ok(io::stdout().write_all(&bu_terminfo::unpadded(&out))?)
+    Ok(bu_sys::stdout().write_all(&bu_terminfo::unpadded(&out))?)
 }
 
 /// TIOCLINUX on standard input, on Breenix and Linux. macOS has no

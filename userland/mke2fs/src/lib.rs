@@ -254,7 +254,7 @@ fn run<'a>(
     let (quiet, dry, verbose, force) = (has("q"), has("n"), has("v"), has("F"));
     let conf = Conf::read()?;
     if !quiet {
-        writeln!(io::stderr(), "mke2fs 1.47.2 (1-Jan-2025)")?;
+        writeln!(bu_sys::messages(), "mke2fs 1.47.2 (1-Jan-2025)")?;
     }
     let target = Target::find(name, p, settings.unit())?;
     let image = Path::new(target.path);
@@ -304,7 +304,7 @@ fn run<'a>(
     })?;
     let stats = plan.stats();
     if stats.small {
-        writeln!(io::stderr(), "\nFilesystem too small for a journal")?;
+        writeln!(bu_sys::messages(), "\nFilesystem too small for a journal")?;
     }
     if dry {
         describe(out, &stats, &format, verbose)?;
@@ -315,12 +315,12 @@ fn run<'a>(
     // A bad block stops this while the old contents are still there.
     if has("c") {
         if !quiet {
-            write!(io::stderr(), "Checking for bad blocks (read-only test): ")?;
+            write!(bu_sys::messages(), "Checking for bad blocks (read-only test): ")?;
         }
         let scanned = scan(&file, whole.min(there));
         if !quiet {
             let result = if scanned.is_ok() { "done" } else { "failed" };
-            writeln!(io::stderr(), "{result}{:49}", "")?;
+            writeln!(bu_sys::messages(), "{result}{:49}", "")?;
         }
         scanned?;
     }

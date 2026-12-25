@@ -304,7 +304,7 @@ impl Client {
                     End::Lost => {
                         self.link = None;
                         bu_sys::stdout().flush()?;
-                        return io::stderr().write_all(b"Connection closed by foreign host.\n");
+                        return bu_sys::messages().write_all(b"Connection closed by foreign host.\n");
                     }
                     End::Signal(signal) => {
                         self.link = None;

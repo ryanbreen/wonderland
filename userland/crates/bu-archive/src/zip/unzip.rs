@@ -18,7 +18,7 @@ use tools::volumes::{volume, Source};
 
 /// Standard output, messages, and the status that they lead to.
 struct Talk {
-    out: io::BufWriter<bu_sys::Stdout>,
+    out: io::BufWriter<Box<dyn Write>>,
     /// The messages go to standard output too.
     together: bool,
     status: u8,
@@ -33,7 +33,7 @@ impl Talk {
             return self.say(parts);
         }
         self.out.flush()?;
-        io::stderr().write_all(&parts.concat())
+        bu_sys::messages().write_all(&parts.concat())
     }
     /// Give a note, and keep the highest status.
     fn note(&mut self, note: &Note) -> Result<()> {
@@ -110,8 +110,13 @@ fn same_file(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn run(o: &mut Options, work: &mut Work) -> Result<u8> {
+    let out: Box<dyn Write> = match o.mode {
+        // Members that are cut short are no success, unlike messages that nobody reads.
+        Mode::Pipe | Mode::Show => Box::new(bu_sys::DataOutput),
+        _ => Box::new(bu_sys::Stdout),
+    };
     let mut talk = Talk {
-        out: io::BufWriter::new(bu_sys::Stdout),
+        out: io::BufWriter::new(out),
         together: o.mode == Mode::Test || o.info.totals,
         status: 0,
     };

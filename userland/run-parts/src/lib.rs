@@ -99,7 +99,7 @@ fn announce(mut out: impl Write, path: &Path) -> io::Result<()> {
 fn report(cmd: &mut Command, path: &Path) -> io::Result<std::process::ExitStatus> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let seen = AtomicBool::new(false);
-    let forward = |mut src: Box<dyn Read>, mut dst: Box<dyn Write>| -> io::Result<()> {
+    let forward = |mut src: Box<dyn Read>, dst: &mut dyn Write| -> io::Result<()> {
         let mut buf = [0; 8192];
         loop {
             let n = src.read(&mut buf)?;
@@ -107,7 +107,7 @@ fn report(cmd: &mut Command, path: &Path) -> io::Result<std::process::ExitStatus
                 return Ok(());
             }
             if !seen.swap(true, Ordering::Relaxed) {
-                announce(&mut dst, path)?
+                announce(&mut *dst, path)?
             }
             dst.write_all(&buf[..n])?;
             dst.flush()?
@@ -116,8 +116,8 @@ fn report(cmd: &mut Command, path: &Path) -> io::Result<std::process::ExitStatus
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let copy = std::thread::scope(|s| {
-        let other = s.spawn(|| forward(Box::new(err), Box::new(io::stderr())));
-        let r = forward(Box::new(out), Box::new(io::stdout()));
+        let other = s.spawn(|| forward(Box::new(err), &mut bu_sys::messages()));
+        let r = forward(Box::new(out), &mut bu_sys::stdout());
         other.join().unwrap().and(r)
     });
     let status = child.wait()?;
@@ -150,7 +150,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     {
         Ok(regex) => regex,
         Err(e) => {
-            writeln!(io::stderr(), "{}", regex_error(e))?;
+            writeln!(bu_sys::messages(), "{}", regex_error(e))?;
             return Ok(1);
         }
     };
@@ -211,7 +211,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             bu_sys::launch::new_session(&mut cmd, false)
         }
         if has("verbose") {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             err.write_all(b"run-parts: executing ")?;
             err.write_all(path.as_os_str().as_bytes())?;
             for arg in p.options.iter().filter(|o| o.name == "arg") {
@@ -230,7 +230,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             // that a signal ended or that could not be run.
             let code = result.as_ref().ok().and_then(|s| s.code()).unwrap_or(1);
             status = u8::try_from(code).unwrap_or(1);
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             let name = path.as_os_str().as_bytes();
             let ended = match result {
                 Ok(s) => s.signal(),

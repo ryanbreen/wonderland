@@ -255,6 +255,9 @@ stands for the same file as the plain name: it is replaced in its place, keeps i
 When nobody reads the messages any more, as in zip a.zip * | head \-1, this zip goes on in silence and
 finishes the archive. The original ends, and leaves an unfinished temporary file behind.
 .PP
+An archive that goes to standard output and is cut short, because its reader has gone, is an
+error with status 14, and \-m then deletes nothing.
+.PP
 All volumes go to the directory of the archive, so \-sp accepts no other directory.
 .PP
 Other unzip programs may read only single files. Join the volumes for them:

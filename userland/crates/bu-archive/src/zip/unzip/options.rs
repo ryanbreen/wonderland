@@ -102,7 +102,7 @@ pub(super) fn refuse(program: &str, reason: &[&[u8]]) -> io::Error {
     text.extend(reason.concat());
     let more = format!("\nTry '{program} --help' for more information.\n");
     text.extend_from_slice(more.as_bytes());
-    fail(io::stderr(), &[&text], 10)
+    fail(bu_sys::messages(), &[&text], 10)
 }
 
 /// The words of UNZIP, or else of the other variable. Quotes hold a word

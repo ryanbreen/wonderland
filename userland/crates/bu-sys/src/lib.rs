@@ -107,7 +107,7 @@ pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;
 pub use stdio::{
-    default_sigpipe, end_by_sigpipe, outlive_reader, preserve_sigpipe, quiet_pipe, quiet_sigpipe,
+    default_sigpipe, end_by_sigpipe, messages, outlive_reader, preserve_sigpipe, quiet_sigpipe,
     restore_sigpipe, say, stderr, stdin, stdin_file, stdout, stdout_ready, tell, unbroken, Shown,
 };
 
@@ -163,10 +163,28 @@ pub fn default_sigchld() -> io::Result<()> {
     set_disposition(signal::SIGCHLD, signal::SIG_DFL).map(|_| ())
 }
 
-/// Write to fd 1 and propagate descriptor errors to the command.
+/// Write to fd 1 and propagate descriptor errors to the command, except the one that
+/// `quiet_sigpipe` passes over.
 pub struct Stdout;
 
 impl Write for Stdout {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match DataOutput.write(bytes) {
+            Err(error) if stdio::quiet_pipe(&error) => Ok(bytes.len()),
+            written => written,
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Fd 1 for an archive, or other data that is of no use when it is cut short: a reader
+/// that has gone is an error, also after `quiet_sigpipe`.
+pub struct DataOutput;
+
+impl Write for DataOutput {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         extern "C" {
             fn write(fd: i32, buffer: *const u8, count: usize) -> isize;
@@ -177,8 +195,7 @@ impl Write for Stdout {
         // Std's own handle scans and buffers each line, and hides EBADF.
         let count = unsafe { write(STDOUT_FILENO, bytes.as_ptr(), bytes.len()) };
         if count < 0 {
-            let error = io::Error::last_os_error();
-            return if quiet_pipe(&error) { Ok(bytes.len()) } else { Err(error) };
+            return Err(io::Error::last_os_error());
         }
         Ok(count as usize)
     }
@@ -192,7 +209,6 @@ impl Write for Stdout {
 pub fn finish(name: impl AsRef<std::ffi::OsStr>, result: io::Result<()>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) if quiet_pipe(&error) => ExitCode::SUCCESS,
         Err(error) => {
             if let Ok(mut out) = stderr() {
                 let _ = out

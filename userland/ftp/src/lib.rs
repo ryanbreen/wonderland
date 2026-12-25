@@ -105,7 +105,7 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
             error.as_bytes(),
             b"\nTry 'ftp --help' or 'ftp --usage' for more information.\n",
         ];
-        io::stderr().write_all(&text.concat())?;
+        bu_sys::messages().write_all(&text.concat())?;
         return Ok(ExitCode::from(64));
     }
     sigaction(SIGINT, Some(&Sigaction::counted()), None)?;

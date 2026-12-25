@@ -361,7 +361,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
         }
         Some(b"--version" | b"-V") => {
             writeln!(
-                io::stdout(),
+                bu_sys::stdout(),
                 "{}",
                 bu_diag::version_line("hexedit", env!("CARGO_PKG_VERSION"))
             )?;
@@ -422,7 +422,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             let inner = e.get_ref();
             let _ = if inner.is_some_and(|i| i.is::<Usage>()) {
                 writeln!(err, "{USAGE}")

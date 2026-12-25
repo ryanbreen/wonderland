@@ -413,7 +413,7 @@ fn options(
     }
     if last("listsyntaxes").is_some() {
         if !o.syntaxes.is_empty() {
-            io::stdout().write_all(&syntax::list(&o.syntaxes))?;
+            bu_sys::stdout().write_all(&syntax::list(&o.syntaxes))?;
         }
         return Ok(None);
     }

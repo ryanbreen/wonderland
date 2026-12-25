@@ -92,11 +92,11 @@ fn read_line(input: &mut dyn Read) -> io::Result<Vec<u8>> {
 fn prompt() -> io::Result<Vec<u8>> {
     use bu_screen::{Event, InputMode, Terminal};
     if !io::stdin().is_terminal() {
-        write!(io::stderr(), "Password: ")?;
+        write!(bu_sys::messages(), "Password: ")?;
         return read_line(&mut io::stdin().lock());
     }
     let mut terminal = Terminal::open_input(InputMode::Prompt)?;
-    write!(io::stderr(), "Password: ")?;
+    write!(bu_sys::messages(), "Password: ")?;
     let mut bytes = Vec::new();
     loop {
         match terminal.wait(std::time::Duration::MAX)? {
@@ -115,7 +115,7 @@ fn prompt() -> io::Result<Vec<u8>> {
             Event::Resize | Event::Timeout => {}
         }
     }
-    writeln!(io::stderr())?;
+    writeln!(bu_sys::messages())?;
     Ok(bytes)
 }
 

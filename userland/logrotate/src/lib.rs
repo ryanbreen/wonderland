@@ -58,7 +58,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
 
     if p.operands.is_empty() {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "{NAME}: expected a configuration file\n{HELP}"
         )?;
         return Ok(1);

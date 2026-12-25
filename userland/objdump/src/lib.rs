@@ -453,7 +453,7 @@ fn object(
 
 fn complain_about(file: &[u8], message: &str, w: &mut dyn Write) -> Result {
     w.flush()?;
-    let mut err = std::io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     err.write_all(&[b"objdump: ", file, b": "].concat())?;
     writeln!(err, "{message}")
 }

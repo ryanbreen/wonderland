@@ -388,7 +388,7 @@ fn selected(list: &OsStr, usage: &str) -> Result<bool, Vec<u8>> {
 
 fn complain(parts: &[&[u8]]) -> io::Result<u8> {
     let line = [b"blkid: ".as_slice(), &parts.concat(), b"\n"].concat();
-    io::stderr().write_all(&line)?;
+    bu_sys::messages().write_all(&line)?;
     Ok(4)
 }
 
@@ -454,7 +454,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let token = opt("match-token").map(pair);
     if matches!(token, Some(None)) {
         complain(&[b"-t needs NAME=value pair"])?;
-        writeln!(io::stderr(), "Try 'blkid --help' for more information.")?;
+        writeln!(bu_sys::messages(), "Try 'blkid --help' for more information.")?;
         return Ok(4);
     }
     let token = token.flatten();

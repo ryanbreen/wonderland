@@ -155,7 +155,7 @@ fn execute(
             return Err(io::Error::other("the specified hostname is invalid"));
         }
         if verbose {
-            io::stderr()
+            bu_sys::messages()
                 .lock()
                 .write_all(&[b"Setting hostname to ", value.as_slice(), b"\n"].concat())?;
         }
@@ -164,7 +164,7 @@ fn execute(
     let fields = bu_sys::system_fields()?;
     let node = fields[1].as_bytes();
     if verbose {
-        io::stderr()
+        bu_sys::messages()
             .lock()
             .write_all(&[b"Current hostname is ", node, b"\n"].concat())?;
     }

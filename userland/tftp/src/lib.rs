@@ -47,7 +47,7 @@ impl Client {
             [b"mode", m] => self.binary = mode(m)?,
             [b"connect", rest @ ..] => self.connect(rest)?,
             [b"status"] => writeln!(
-                io::stdout(),
+                bu_sys::stdout(),
                 "Peer: {:?}\nMode: {}",
                 self.remote.first(),
                 if self.binary { "octet" } else { "netascii" }
@@ -75,7 +75,7 @@ impl Client {
                     Err(e) => {
                         let reason = bu_diag::file_error(&e);
                         let line = [b"tftp: ", local, b": ", reason.as_bytes(), b"\n"].concat();
-                        io::stderr().write_all(&line)?;
+                        bu_sys::messages().write_all(&line)?;
                         return Ok(true);
                     }
                 };
@@ -129,7 +129,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
         match b {
             b"--version" => {
                 return writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "{}",
                     bu_diag::version_line("tftp", env!("CARGO_PKG_VERSION"))
                 )

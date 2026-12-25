@@ -177,7 +177,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 match std::fs::File::open(f) {
                     Ok(file) if file.metadata()?.is_dir() => {
                         status.set(1);
-                        let mut err = io::stderr().lock();
+                        let mut err = bu_sys::messages().lock();
                         err.write_all(b"strings: Warning: '")?;
                         err.write_all(f.as_encoded_bytes())?;
                         err.write_all(b"' is a directory\n")?;
@@ -193,7 +193,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     }
                     Err(e) => {
                         status.set(1);
-                        let mut err = io::stderr().lock();
+                        let mut err = bu_sys::messages().lock();
                         err.write_all(b"strings: '")?;
                         err.write_all(f.as_encoded_bytes())?;
                         let reason = if e.kind() == io::ErrorKind::NotFound {

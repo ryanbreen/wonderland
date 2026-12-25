@@ -50,7 +50,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     let parsed = match bu_opt::getopt_native(OPTIONS, args) {
         Ok(p) => p,
         Err(msg) => {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             err.write_all(b"cfdisk: ")?;
             err.write_all(msg.as_bytes())?;
             writeln!(err, "\nTry 'cfdisk --help' for more information.")?;
@@ -120,7 +120,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     let (mut file, read_only) = match open() {
         Ok(f) => f,
         Err(e) => {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             err.write_all(b"cfdisk: cannot open ")?;
             err.write_all(path.as_os_str().as_bytes())?;
             writeln!(err, ": {}", bu_diag::file_error(&e))?;

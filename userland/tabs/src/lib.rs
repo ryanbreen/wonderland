@@ -34,7 +34,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), Failure> {
         let preset: &[u8] = match a.as_bytes() {
             b"-V" | b"--version" => {
                 return Ok(writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "{}",
                     bu_diag::version_line("tabs", env!("CARGO_PKG_VERSION"))
                 )?)

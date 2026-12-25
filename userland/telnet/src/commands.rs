@@ -64,7 +64,7 @@ fn warned(message: &str) -> io::Result<Next> {
     warned_of(message, b"", "")
 }
 fn warned_of(before: &str, word: &[u8], after: &str) -> io::Result<Next> {
-    io::stderr().write_all(&[before.as_bytes(), word, after.as_bytes(), b"\n"].concat())?;
+    bu_sys::messages().write_all(&[before.as_bytes(), word, after.as_bytes(), b"\n"].concat())?;
     Ok(Next::Stay)
 }
 fn unconnected() -> io::Result<Next> {

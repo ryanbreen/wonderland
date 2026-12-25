@@ -66,7 +66,7 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
     let parsed = match bu_opt::getopt_native(TABLE, args) {
         Ok(value) => value,
         Err(e) => {
-            io::stderr()
+            bu_sys::messages()
                 .lock()
                 .write_all(&[b"c++filt: ".as_slice(), e.as_bytes(), b"\n"].concat())?;
             return Ok(ExitCode::FAILURE);
@@ -85,7 +85,7 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
             "format" => {
                 let style = opt.value.unwrap_or_default().as_bytes();
                 if !matches!(style, b"auto" | b"gnu-v3") {
-                    io::stderr().lock().write_all(
+                    bu_sys::messages().lock().write_all(
                         &[
                             b"c++filt: unknown demangling style \x60".as_slice(),
                             style,

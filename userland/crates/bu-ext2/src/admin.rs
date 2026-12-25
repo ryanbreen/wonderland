@@ -60,7 +60,7 @@ pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>
     match result.and(flushed) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             if let Some(r) = e.get_ref().and_then(|r| r.downcast_ref::<Reported>()) {
                 let _ = err.write_all(&r.text);
                 return ExitCode::from(r.status);
@@ -168,7 +168,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         if !args.is_empty() {
             return Err(Error::other("unexpected operand"));
         }
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
         return lost_found();
     }
     let short = |keys: &'static str, arg: Arg| {
@@ -204,11 +204,11 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     if name == "dumpe2fs" {
         if has("V") {
             return writeln!(
-                io::stderr(),
+                bu_sys::messages(),
                 "{version_line}\nUsing EXT2FS Library version 1.47.2"
             );
         }
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
     }
     let mut changes = tune::Changes::default();
     if name == "tune2fs" {
@@ -257,7 +257,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 let mut line = format!("{name}: {fault} while trying to open ").into_bytes();
                 line.extend_from_slice(path.as_bytes());
                 line.push(b'\n');
-                io::stderr().write_all(&line)?;
+                bu_sys::messages().write_all(&line)?;
                 how.unchecked = true;
                 opened = open(&mut f, how);
                 if let Ok(disk) = &opened {
@@ -327,7 +327,7 @@ fn describe(
     };
     let failed = |out: &mut dyn Write, e| {
         out.flush()?;
-        writeln!(io::stderr(), "ext2fs_read_bb_inode: {} ", reason(&e))
+        writeln!(bu_sys::messages(), "ext2fs_read_bb_inode: {} ", reason(&e))
     };
     if blocks {
         return match disk.bad_blocks(f) {

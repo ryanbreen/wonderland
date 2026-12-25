@@ -102,7 +102,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         let file = match File::open(name) {
             Ok(f) => f,
             Err(e) => {
-                let mut err = io::stderr().lock();
+                let mut err = bu_sys::messages().lock();
                 err.write_all(b"fincore: failed to open: ")?;
                 err.write_all(name.as_bytes())?;
                 writeln!(err, ": {}", bu_diag::file_error(&e))?;

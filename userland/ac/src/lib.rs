@@ -444,7 +444,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut out = BufWriter::new(bu_sys::Stdout);
-    run(&args, &bu_utmp::zone(), bu_utmp::now(), &mut out, &mut io::stderr().lock()).into()
+    run(&args, &bu_utmp::zone(), bu_utmp::now(), &mut out, &mut bu_sys::messages().lock()).into()
 }
 
 #[cfg(test)]

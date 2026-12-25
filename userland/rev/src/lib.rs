@@ -51,7 +51,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 Some(Ok(input)) => Box::new(input),
                 Some(Err(error)) => {
                     failed = true;
-                    let mut err = io::stderr().lock();
+                    let mut err = bu_sys::messages().lock();
                     // rev prints the native name verbatim, including spaces.
                     err.write_all(b"rev: cannot open ")?;
                     err.write_all(file.unwrap_or_default().as_bytes())?;

@@ -213,7 +213,7 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
     }
     if has("version") {
         return writeln!(
-            io::stdout(),
+            bu_sys::stdout(),
             "{}",
             bu_diag::version_line("tftpd", env!("CARGO_PKG_VERSION"))
         );

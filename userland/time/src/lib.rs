@@ -170,7 +170,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
                 .open(p)?,
         )
     } else {
-        Box::new(io::stderr())
+        Box::new(bu_sys::messages())
     };
     let start = Instant::now();
     let child = match bu_sys::launch::spawn_shielded(
@@ -178,7 +178,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     ) {
         Ok(c) => c,
         Err(e) => {
-            io::stderr().write_all(
+            bu_sys::messages().write_all(
                 &[
                     b"time: cannot run ".as_slice(),
                     program.as_bytes(),

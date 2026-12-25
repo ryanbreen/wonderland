@@ -114,7 +114,7 @@ pub fn run(args: &[OsString], kernel: &mut dyn Accounting, out: &mut dyn Write, 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let status = run(&args, &mut Kernel, &mut bu_sys::stdout(), &mut io::stderr().lock());
+    let status = run(&args, &mut Kernel, &mut bu_sys::stdout(), &mut bu_sys::messages().lock());
     if bu_sys::stdout().flush().is_err() {
         return ExitCode::FAILURE;
     }

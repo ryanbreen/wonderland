@@ -189,7 +189,7 @@ fn ask(title: &OsStr) -> io::Result<Answer> {
     let mut question = b"--Man-- next: ".to_vec();
     question.extend_from_slice(&command::shown(title.as_bytes()));
     question.extend_from_slice(b" [ view (return) | skip (Ctrl-D) | quit (Ctrl-C) ]\n");
-    io::stderr().write_all(&question)?;
+    bu_sys::messages().write_all(&question)?;
     // Only up to the end of the line: the rest is for the pager.
     let mut byte = [0];
     let mut answer = Answer::Skip;
@@ -470,7 +470,7 @@ impl Lookup<'_> {
                     b"(Alternatively, what manual page do you want from section ".to_vec();
                 hint.extend_from_slice(word.as_bytes());
                 hint.extend_from_slice(b"?)\nFor example, try 'man man'.\n");
-                io::stderr().write_all(&hint)?;
+                bu_sys::messages().write_all(&hint)?;
                 session.fail(FAILURE);
             } else if session.status == 0 {
                 session.status = NO_MATCH;

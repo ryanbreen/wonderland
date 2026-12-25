@@ -221,7 +221,7 @@ fn with_keys(args: Vec<OsString>) -> Vec<OsString> {
 
 /// Ask for a type, and offer the one in brackets.
 fn ask(offered: Option<&OsStr>) -> io::Result<Option<OsString>> {
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     err.write_all(b"Terminal type? ")?;
     if let Some(offered) = offered {
         err.write_all(&[b"[", offered.as_bytes(), b"] "].concat())?;

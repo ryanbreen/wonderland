@@ -75,7 +75,7 @@ fn shown(name: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     bu_quote::shown(name, io::stdout().is_terminal())
 }
 fn warning(s: &[u8]) -> io::Result<()> {
-    io::stderr()
+    bu_sys::messages()
         .lock()
         .write_all(&[&b"ar: "[..], s, b"\n"].concat())
 }

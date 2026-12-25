@@ -300,7 +300,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut system = System(bu_sys::shell::Environment::current());
-    run(&args, &mut system, &mut bu_sys::Stdout, &mut io::stderr().lock()).into()
+    run(&args, &mut system, &mut bu_sys::Stdout, &mut bu_sys::messages().lock()).into()
 }
 
 #[cfg(test)]

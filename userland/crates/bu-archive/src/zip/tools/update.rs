@@ -27,7 +27,7 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
                 "zip I/O error: {}\nzip error: {NOT_FOUND} ({option} pattern file '",
                 bu_diag::file_error(&e)
             );
-            return Err(fail(io::stdout(), &[text.as_bytes(), &file, b"')\n"], 18));
+            return Err(fail(bu_sys::stdout(), &[text.as_bytes(), &file, b"')\n"], 18));
         }
         Err(Refusal::Words(mut lines)) => {
             let reason = lines.pop().unwrap_or_default();
@@ -37,7 +37,7 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
             }
             text.extend(b"\nzip error: Invalid command arguments (");
             text.extend(reason);
-            return Err(fail(io::stdout(), &[&text, b")\n"], 16));
+            return Err(fail(bu_sys::stdout(), &[&text, b")\n"], 16));
         }
     };
     let mut out = bu_sys::stdout();
@@ -186,7 +186,7 @@ impl Zip {
                 text.extend([b"'", &arg[..], b"'  "].concat());
             }
             let lines: &[&[u8]] = &[&text, b"\n\nzip error: Interrupted (show command line)\n"];
-            return Err(fail(io::stdout(), lines, 9));
+            return Err(fail(bu_sys::stdout(), lines, 9));
         }
         let edits = matches!(
             o.mode,
@@ -1148,7 +1148,7 @@ impl Zip {
                     p.report.warn(&[b"can't use -T on stdout, -T ignored"])?;
                 }
             }
-            let mut out = io::BufWriter::new(bu_sys::stdout());
+            let mut out = io::BufWriter::new(bu_sys::DataOutput);
             // A closed descriptor would take the archive without a word.
             let written = bu_sys::stdout_ready()
                 .and_then(|()| self.archive.write(Output::Stream(&mut out), &all))
@@ -1220,9 +1220,10 @@ impl Zip {
     }
     /// The report of an archive that could not be written.
     fn unwritten(&mut self, e: io::Error) -> io::Error {
-        use io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+        use io::ErrorKind::{BrokenPipe, FileTooLarge, QuotaExceeded, StorageFull};
         let full = matches!(e.kind(), FileTooLarge | QuotaExceeded | StorageFull);
-        if full || bu_sys::stdout_ready().is_err() && self.target == b"-" {
+        let lost = e.kind() == BrokenPipe || bu_sys::stdout_ready().is_err();
+        if full || lost && self.target == b"-" {
             // The line of an entry is still open.
             if self.target != b"-" {
                 if let Err(e) = self.report.say(&[b"\n"]) {

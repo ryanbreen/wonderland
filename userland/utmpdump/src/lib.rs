@@ -122,7 +122,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Box::new(file)
             };
             let verb = if rev { "undump" } else { "dump" };
-            io::stderr().write_all(
+            bu_sys::messages().write_all(
                 &[
                     format!("Utmp {verb} of ").as_bytes(),
                     path.as_bytes(),

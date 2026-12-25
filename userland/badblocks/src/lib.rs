@@ -138,7 +138,7 @@ impl Scan {
                     elapsed / 60,
                     elapsed % 60
                 );
-                write!(io::stderr(), "{line}{}", "\x08".repeat(line.len()))?;
+                write!(bu_sys::messages(), "{line}{}", "\x08".repeat(line.len()))?;
                 update = elapsed + 1;
             }
             if self.known.contains(&start) {
@@ -409,7 +409,7 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
         None => stdout,
     };
     let mut clean = 0;
-    let mut err = io::stderr();
+    let mut err = bu_sys::messages();
     if has("v") || has("s") {
         writeln!(err, "Checking blocks {first} to {last}")?;
     } else if scan.mode == Mode::Read && has("t") {

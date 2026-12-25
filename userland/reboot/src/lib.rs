@@ -82,7 +82,7 @@ pub fn run(name: &'static str, version: &str, argv: impl Iterator<Item = OsStrin
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     if args == ["--help"] {
-        return bu_sys::finish(name, io::stdout().write_all(&usage(name)));
+        return bu_sys::finish(name, bu_sys::stdout().write_all(&usage(name)));
     }
     if args == ["--version"] {
         return bu_sys::finish(name, bu_diag::print_version(name, version));

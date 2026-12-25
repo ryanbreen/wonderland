@@ -60,7 +60,7 @@ fn run(args: Args) -> io::Result<()> {
     let result = (|| {
         dev.set_mode(if mode == b'k' { K_MEDIUMRAW } else { K_RAW })?;
         let end = line_ending(&io::stderr());
-        write!(io::stderr(), "Reading keyboard input{end}")?;
+        write!(bu_sys::messages(), "Reading keyboard input{end}")?;
         show(&mut tty, mode, &mut bu_sys::stdout())
     })();
     let restored = dev.set_mode(saved);
@@ -200,7 +200,7 @@ fn ascii_terminal<K: Keys>(
 /// with that read's error rather than attempted.
 fn ascii_without_terminal(e: io::Error, out: &mut impl Write) -> io::Result<()> {
     let reason = bu_diag::file_error(&e);
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     for _ in 0..3 {
         writeln!(err, "showkey: tcgetattr: {reason}")?;
     }

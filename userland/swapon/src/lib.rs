@@ -518,7 +518,13 @@ pub fn run(args: &[OsString], root: &Path, kernel: &mut dyn Kernel, out: &mut dy
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let status = run(&args, Path::new("/"), &mut Running, &mut bu_sys::stdout(), &mut io::LineWriter::new(io::stderr().lock()));
+    let status = run(
+        &args,
+        Path::new("/"),
+        &mut Running,
+        &mut bu_sys::stdout(),
+        &mut io::LineWriter::new(bu_sys::messages().lock()),
+    );
     if bu_sys::stdout().flush().is_err() {
         return ExitCode::FAILURE;
     }

@@ -196,7 +196,7 @@ fn dump(
     for path in paths {
         let report = |e: io::Error| -> io::Result<()> {
             status.set(1);
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             write!(err, "{name}: ")?;
             err.write_all(path.as_encoded_bytes())?;
             writeln!(err, ": {}", bu_diag::file_error(&e))

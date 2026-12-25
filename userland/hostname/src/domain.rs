@@ -61,7 +61,7 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
     let code = bu_sys::finish(
         name,
         (|| {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             if let Some(value) = value {
                 if verbose {
                     err.write_all(b"Setting domainname to \x60")?;

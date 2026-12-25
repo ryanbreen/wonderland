@@ -72,9 +72,8 @@ struct Options {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let o = match options(&args, &mut out, &mut io::stderr()) {
+    let mut out = bu_sys::stdout();
+    let o = match options(&args, &mut out, &mut bu_sys::messages()) {
         Ok(o) => o,
         Err(status) => return ExitCode::from(status),
     };

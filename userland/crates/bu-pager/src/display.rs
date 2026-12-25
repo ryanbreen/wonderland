@@ -30,7 +30,7 @@ impl Write for Output {
         } else {
             s.strip_suffix(b"\x1b[?1l\x1b>").unwrap_or(s)
         };
-        io::stdout().write_all(bytes)?;
+        bu_sys::stdout().write_all(bytes)?;
         Ok(s.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -320,7 +320,7 @@ impl Display {
                 true,
             )?);
             if !opt.no_keypad {
-                io::stdout().write_all(b"\x1b[?1h\x1b=")?
+                bu_sys::stdout().write_all(b"\x1b[?1h\x1b=")?
             }
         }
         self.set_mouse(opt.mouse != 0)

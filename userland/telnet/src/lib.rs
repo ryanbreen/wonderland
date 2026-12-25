@@ -159,7 +159,7 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
             error.as_bytes(),
             b"\nTry 'telnet --help' or 'telnet --usage' for more information.\n",
         ];
-        io::stderr().write_all(&text.concat())?;
+        bu_sys::messages().write_all(&text.concat())?;
         return Ok(ExitCode::from(64));
     }
     if parsed.operands.len() > 2 {

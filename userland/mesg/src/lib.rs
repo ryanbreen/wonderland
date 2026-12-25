@@ -42,7 +42,7 @@ fn run(args: &[OsString]) -> io::Result<Result<u8, Usage>> {
             }
             "version" => {
                 writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "{}",
                     bu_diag::version_line("mesg", env!("CARGO_PKG_VERSION"))
                 )?;
@@ -53,7 +53,7 @@ fn run(args: &[OsString]) -> io::Result<Result<u8, Usage>> {
     }
     let Some(file) = terminal()? else {
         if verbose {
-            writeln!(io::stderr(), "mesg: no tty")?;
+            writeln!(bu_sys::messages(), "mesg: no tty")?;
         }
         return Ok(Ok(2));
     };

@@ -71,7 +71,7 @@ fn command(name: &'static str, version: &str, argv: impl Iterator<Item = OsStrin
                 return bu_sys::finish(
                     name,
                     writeln!(
-                        io::stdout(),
+                        bu_sys::stdout(),
                         "{}",
                         if name == "cron" { CRON_HELP } else { HELP }
                     ),

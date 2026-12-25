@@ -275,7 +275,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         writeln!(bu_sys::stdout(), "{HELP}")
     } else if has("version") {
         writeln!(
-            io::stdout(),
+            bu_sys::stdout(),
             "{}",
             bu_diag::version_line("inetd", env!("CARGO_PKG_VERSION"))
         )

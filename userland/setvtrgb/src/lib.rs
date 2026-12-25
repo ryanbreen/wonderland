@@ -284,7 +284,7 @@ fn printed(result: io::Result<()>) -> ExitCode {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     let (device, operand) = match parse_args(&args) {
         Parsed::Help => return printed(bu_diag::stdout(|out| writeln!(out, "{HELP}"))),
         Parsed::Version => {

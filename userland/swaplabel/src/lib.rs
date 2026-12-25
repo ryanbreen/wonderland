@@ -7,7 +7,7 @@ use bu_uuid::Uuid;
 use std::{
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
-    io::{self, Write},
+    io::Write,
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -144,7 +144,7 @@ fn show(file: &mut File, shown: &impl std::fmt::Display, out: &mut dyn Write, er
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let status = run(&args, &mut bu_sys::stdout(), &mut io::stderr().lock());
+    let status = run(&args, &mut bu_sys::stdout(), &mut bu_sys::messages().lock());
     if bu_sys::stdout().flush().is_err() {
         return ExitCode::FAILURE;
     }

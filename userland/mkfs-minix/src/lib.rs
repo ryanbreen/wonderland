@@ -119,7 +119,7 @@ fn run(
                 let s = o.value.unwrap();
                 names = number(s)?;
                 if !matches!(names, 14 | 30) {
-                    io::stderr().write_all(
+                    bu_sys::messages().write_all(
                         &[
                             prog.as_bytes(),
                             b": unsupported name length: ",
@@ -132,7 +132,7 @@ fn run(
                 }
             }
             "v2" => {
-                writeln!(io::stderr(), "{prog}: -v is ambiguous, use '-2' instead")?;
+                writeln!(bu_sys::messages(), "{prog}: -v is ambiguous, use '-2' instead")?;
                 v2 = true
             }
             "version2" => v2 = true,

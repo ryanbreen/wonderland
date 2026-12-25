@@ -28,7 +28,7 @@ fn page(args: Vec<OsString>) -> io::Result<u8> {
         }
         if arg == "--version" {
             writeln!(
-                io::stdout(),
+                bu_sys::stdout(),
                 "{}",
                 bu_diag::version_line("zstdless", env!("CARGO_PKG_VERSION"))
             )?;

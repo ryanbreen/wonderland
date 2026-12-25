@@ -422,7 +422,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
                     Ok(disk) => disk::partition(&mut out, disk, i == 0, count != 0)?,
                     Err(message) => {
                         out.flush()?;
-                        io::stderr()
+                        bu_sys::messages()
                             .write_all(&[b"vmstat: ", message.as_slice(), b"\n"].concat())?;
                         return Ok(1);
                     }

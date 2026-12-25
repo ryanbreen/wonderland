@@ -326,7 +326,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
     if has(parsed, "show-issue") {
         let tty = session::stdin_terminal().unwrap_or_default();
         let text = issue_text(parsed, tty.as_bytes(), None);
-        return Ok(check(std::io::stdout().write_all(&text))?);
+        return Ok(check(bu_sys::stdout().write_all(&text))?);
     }
     let mut setup = arguments(name, &parsed.operands)?;
     if let Some(delay) = delay {

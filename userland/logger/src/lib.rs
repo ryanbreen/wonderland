@@ -298,7 +298,7 @@ impl Logger<'_> {
             message = [format!("{} ", message.len()).as_bytes(), &message].concat();
         }
         if self.stderr {
-            io::stderr().write_all(&[&message[..], b"\n"].concat())?;
+            bu_sys::messages().write_all(&[&message[..], b"\n"].concat())?;
         }
         let Some(target) = &mut self.target else {
             return Ok(());

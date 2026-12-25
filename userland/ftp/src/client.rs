@@ -154,7 +154,7 @@ fn is_told(error: &io::Error) -> bool {
 }
 
 pub fn say(text: &[u8]) -> io::Result<()> {
-    io::stdout().write_all(&[text, b"\n"].concat())
+    bu_sys::stdout().write_all(&[text, b"\n"].concat())
 }
 /// An error message with a name in it as it is.
 pub fn complain(name: &[u8], error: &io::Error) {
@@ -293,7 +293,7 @@ impl Client {
         }
         let result = self.guard(|client| client.act(command.name, &mut args));
         if command.bell && self.set.bell {
-            let mut out = io::stdout();
+            let mut out = bu_sys::stdout();
             out.write_all(b"\x07")?;
             out.flush()?;
         }
@@ -441,7 +441,7 @@ impl Client {
                 let block = set.block;
                 match set.marks {
                     true => writeln!(
-                        io::stdout(),
+                        bu_sys::stdout(),
                         "Hash mark printing on ({block} bytes/hash mark)."
                     )?,
                     false => writeln!(bu_sys::stdout(), "Hash mark printing off.")?,
@@ -573,7 +573,7 @@ impl Client {
                     set.restart = number(text).max(0).unsigned_abs();
                     let place = set.restart;
                     writeln!(
-                        io::stdout(),
+                        bu_sys::stdout(),
                         "restarting at {place}. execute get, put or append to initiate transfer"
                     )?;
                 }
@@ -598,7 +598,7 @@ impl Client {
             "trace" => toggle("Packet tracing", &mut set.trace)?,
             "type" => match args.words.len() {
                 1 => writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "Using {} mode to transfer files.",
                     set.kind.name()
                 )?,
@@ -607,7 +607,7 @@ impl Client {
                     None => say(&[&args.words[1][..], b": unknown mode"].concat())?,
                 },
                 _ => writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "usage: type [ ascii | binary | image | ebcdic | tenex ]"
                 )?,
             },

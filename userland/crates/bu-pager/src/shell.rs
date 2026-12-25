@@ -59,7 +59,7 @@ pub(crate) fn run(
         })
     });
     if let Err(e) = done {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         err.write_all(&super::told(shell.as_bytes()))?;
         writeln!(err, ": {}", bu_diag::file_error(&e))?;
     }

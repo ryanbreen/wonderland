@@ -111,7 +111,7 @@ fn copy_message(tty: &mut File, mut input: impl Read) -> io::Result<()> {
 }
 
 fn run(args: &[OsString]) -> io::Result<ExitCode> {
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     let parsed = match bu_opt::getopt_native(
         &[
             Spec::new("help", Some('h'), Flag),

@@ -109,27 +109,41 @@ pub fn outlive_reader() -> io::Result<()> {
     Ok(())
 }
 
-/// Whether this is the failed write that `quiet_sigpipe` passes over.
-pub fn quiet_pipe(error: &io::Error) -> bool {
+/// Whether this is the failed write that `quiet_sigpipe` passes over. Only what writes to
+/// standard output or standard error can ask: a socket or a file can fail the same way.
+pub(crate) fn quiet_pipe(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::BrokenPipe
         && QUIET.load(Ordering::Relaxed)
         && PIPE_ACTION.load(Ordering::Relaxed) == IGNORED
 }
 
-/// Std's standard output, for a program that calls `quiet_sigpipe`.
-pub struct Shown(io::StdoutLock<'static>);
+/// Std's standard output or standard error, for a program that calls `quiet_sigpipe`.
+pub struct Shown<W = io::StdoutLock<'static>>(W);
 
+/// Standard output. An archive, or other data that is of no use when it is cut short,
+/// goes to `DataOutput` instead.
 pub fn stdout() -> Shown {
     Shown(io::stdout().lock())
 }
 
-impl std::os::fd::AsFd for Shown {
+/// Standard error, for messages.
+pub fn messages() -> Shown<io::Stderr> {
+    Shown(io::stderr())
+}
+
+impl Shown<io::Stderr> {
+    pub fn lock(&self) -> Shown<io::StderrLock<'static>> {
+        Shown(self.0.lock())
+    }
+}
+
+impl<W: std::os::fd::AsFd> std::os::fd::AsFd for Shown<W> {
     fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
         self.0.as_fd()
     }
 }
 
-impl Write for Shown {
+impl<W: Write> Write for Shown<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         match self.0.write(bytes) {
             Err(error) if quiet_pipe(&error) => Ok(bytes.len()),
@@ -137,11 +151,20 @@ impl Write for Shown {
         }
     }
 
+    // Std's standard error keeps the parts of a message together in this one.
+    fn write_fmt(&mut self, message: std::fmt::Arguments<'_>) -> io::Result<()> {
+        passed(self.0.write_fmt(message))
+    }
+
     fn flush(&mut self) -> io::Result<()> {
-        match self.0.flush() {
-            Err(error) if quiet_pipe(&error) => Ok(()),
-            flushed => flushed,
-        }
+        passed(self.0.flush())
+    }
+}
+
+fn passed(written: io::Result<()>) -> io::Result<()> {
+    match written {
+        Err(error) if quiet_pipe(&error) => Ok(()),
+        written => written,
     }
 }
 
@@ -279,7 +302,7 @@ pub fn stdout_ready() -> io::Result<()> {
     ready(1)
 }
 
-pub fn stderr() -> io::Result<io::StderrLock<'static>> {
+pub fn stderr() -> io::Result<Shown<io::StderrLock<'static>>> {
     ready(2)?;
-    Ok(io::stderr().lock())
+    Ok(messages().lock())
 }

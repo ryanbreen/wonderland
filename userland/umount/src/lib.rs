@@ -171,7 +171,7 @@ impl System for Kernel {
 }
 
 fn say(pieces: &[&[u8]]) -> io::Result<()> {
-    io::stderr().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
+    bu_sys::messages().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
 }
 
 /// The lowest one of the mounts that are stacked on one directory.

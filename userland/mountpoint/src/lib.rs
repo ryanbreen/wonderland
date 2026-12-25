@@ -74,7 +74,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         Ok(dev) => dev,
         Err(e) => {
             if !has("quiet") {
-                io::stderr().write_all(
+                bu_sys::messages().write_all(
                     &[
                         b"mountpoint: " as &[u8],
                         name.as_bytes(),

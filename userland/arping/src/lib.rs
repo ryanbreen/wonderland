@@ -630,7 +630,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut host = Host::new();
-    let status = run(&args, &mut host, &mut bu_sys::stdout(), &mut io::stderr().lock());
+    let status = run(&args, &mut host, &mut bu_sys::stdout(), &mut bu_sys::messages().lock());
     if bu_sys::stdout().flush().is_err() {
         return ExitCode::FAILURE;
     }

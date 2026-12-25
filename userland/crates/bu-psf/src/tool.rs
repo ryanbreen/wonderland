@@ -354,7 +354,7 @@ fn distinct(inputs: &[Opened], outputs: &[Opened]) -> Result<(), Failure> {
         seen.push((this, name, false));
     }
     for (file, path) in outputs {
-        let this = identity(file, io::stdout()).map_err(unopened(CANT_CREATE, path))?;
+        let this = identity(file, bu_sys::stdout()).map_err(unopened(CANT_CREATE, path))?;
         let name = file
             .as_ref()
             .map_or("standard output".into(), |_| shown(path));

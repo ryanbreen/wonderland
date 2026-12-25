@@ -488,7 +488,7 @@ impl Machine {
     fn output(&mut self, bytes: &[u8]) -> Result<()> {
         // Std's handle hides that the descriptor is closed.
         bu_sys::stdout_ready()
-            .and_then(|()| io::stdout().write_all(bytes))
+            .and_then(|()| bu_sys::stdout().write_all(bytes))
             .map_err(|e| {
                 self.write_failed(&e);
                 String::new()

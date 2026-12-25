@@ -257,7 +257,7 @@ fn run(asked: Asked, out: &mut impl Write) -> io::Result<u8> {
             let mut file = match bu_probe::image(Path::new(&path), false) {
                 Ok(f) => f,
                 Err(e) => {
-                    io::stderr().write_all(
+                    bu_sys::messages().write_all(
                         &[
                             b"fsck: " as &[u8],
                             path.as_bytes(),

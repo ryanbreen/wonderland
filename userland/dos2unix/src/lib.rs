@@ -294,7 +294,7 @@ Convert line endings in place, in file pairs (-n) or as a filter.
         if mode.quiet {
             continue;
         }
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         let report = || -> io::Result<()> {
             let src = src.as_os_str().as_encoded_bytes();
             match result {

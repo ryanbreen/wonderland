@@ -563,7 +563,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         width: Some(cells.filter(|&n| n > 0).unwrap_or(132)),
         ..Options::default()
     };
-    let mut out = io::BufWriter::new(stdout.lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     let result = execute(&Proc::new("/"), std::process::id(), &args, opt, &mut out);
     match result.and_then(|()| Ok(out.flush()?)) {
         Ok(()) => ExitCode::SUCCESS,

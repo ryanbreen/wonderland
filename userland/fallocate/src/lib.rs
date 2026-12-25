@@ -198,7 +198,7 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
     {
         Ok(file) => file,
         Err(e) => {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             err.write_all(b"fallocate: cannot open ")?;
             err.write_all(path.as_encoded_bytes())?;
             writeln!(err, ": {}", bu_diag::file_error(&e))?;

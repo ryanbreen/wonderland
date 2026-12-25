@@ -342,7 +342,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     } else if has("E") {
         bu_roff::nroff(&settings, &documents, &mut io::sink())
     } else {
-        bu_roff::nroff(&settings, &documents, &mut io::stderr().lock())
+        bu_roff::nroff(&settings, &documents, &mut bu_sys::messages().lock())
     };
     if !has("z") {
         if let Err(e) = bu_sys::stdout().write_all(&output) {

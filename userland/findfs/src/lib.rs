@@ -79,7 +79,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         writeln!(out)?;
         Ok(0)
     } else {
-        io::stderr().write_all(
+        bu_sys::messages().write_all(
             &[
                 b"findfs: unable to resolve '" as &[u8],
                 tag.as_bytes(),

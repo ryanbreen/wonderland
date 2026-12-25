@@ -20,7 +20,7 @@ const LENGTH: &str = "invalid compressed data--length error";
 
 fn stop(reason: &str, status: u8) -> io::Error {
     let line = format!("funzip error: {reason}\n");
-    fail(io::stderr(), &[line.as_bytes()], status)
+    fail(bu_sys::messages(), &[line.as_bytes()], status)
 }
 
 /// The input ended, or it can't be read.
@@ -358,14 +358,14 @@ pub(super) fn run(args: impl Iterator<Item = Vec<u8>>) -> Result<u8> {
         return bu_diag::stdout(|out| writeln!(out, "{HELP}")).map(|()| 0);
     }
     let password = password.map(|p| p[1..].to_vec());
-    let out = bu_sys::stdout();
+    let out = bu_sys::DataOutput;
     match file {
         Some(name) if name != b"-" => {
             let file = File::open(path(&name)).map_err(|_| stop("cannot find input file", 2))?;
             first(file, out, password)
         }
         _ if io::stdin().is_terminal() => {
-            return Err(fail(io::stderr(), &[HELP.as_bytes(), b"\n"], 3));
+            return Err(fail(bu_sys::messages(), &[HELP.as_bytes(), b"\n"], 3));
         }
         _ => first(io::stdin().lock(), out, password),
     }

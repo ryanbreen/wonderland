@@ -154,7 +154,7 @@ pub fn act(action: &str, paths: Option<&OsStr>, out: &mut dyn Write) -> io::Resu
             let sets = load(paths, true)?;
             heading()?;
             for set in sets {
-                set.check(&mut io::stderr().lock())?;
+                set.check(&mut bu_sys::messages().lock())?;
             }
         }
     }
@@ -163,7 +163,7 @@ pub fn act(action: &str, paths: Option<&OsStr>, out: &mut dyn Write) -> io::Resu
 
 fn heading() -> io::Result<()> {
     writeln!(
-        io::stderr(),
+        bu_sys::messages(),
         "cont\toffset\ttype\topcode\tmask\tvalue\tdesc"
     )
 }

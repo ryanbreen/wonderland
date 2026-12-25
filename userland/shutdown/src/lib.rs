@@ -197,7 +197,7 @@ impl Options {
 }
 
 fn cancelled() -> io::Result<()> {
-    io::stdout().write_all(b"\r\nShutdown cancelled.\r\n")
+    bu_sys::stdout().write_all(b"\r\nShutdown cancelled.\r\n")
 }
 
 /// What a shutdown reaches outside this process.
@@ -331,7 +331,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             bu_diag::print_version("shutdown", env!("CARGO_PKG_VERSION")),
         );
     }
-    let result = Options::parse(args).and_then(|o| o.run(&mut System::this()));
+    // The stop that was asked for comes, whether or not somebody reads the messages.
+    let result = bu_sys::outlive_reader()
+        .and_then(|()| Options::parse(args))
+        .and_then(|o| o.run(&mut System::this()));
     if let Some(Usage(message)) = result
         .as_ref()
         .err()

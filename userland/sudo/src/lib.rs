@@ -35,7 +35,7 @@ use bu_sudoers::{
 use bu_sys::{
     handlers::caught,
     shell::{self, Fork},
-    signal::{Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP},
+    signal::{Sigaction, SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP},
 };
 use notice::Matter;
 use request::{Mode, Refusal, Request, Shell};
@@ -1359,7 +1359,8 @@ impl Call<'_> {
         };
         let fd: BorrowedFd = terminal.as_ref().map_or(stdin.as_fd(), |tty| tty.as_fd());
         let error = |e: io::Error| fail(&[bu_diag::file_error(&e).as_bytes()]);
-        let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
+        // Nor may a message that nobody reads end sudo before the guesses are told of.
+        let _stop = Held::set(&[SIGPIPE, SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let _ending = Held::set(&ENDING, Sigaction::counted()).map_err(error)?;
         // The caller may send signals to a process with the caller's real ID,
         // and a SIGKILL would hide a wrong guess from the log.

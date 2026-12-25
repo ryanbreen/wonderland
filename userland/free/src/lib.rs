@@ -127,7 +127,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     for opt in parsed.options {
         let value = opt.value.unwrap_or_default();
         let invalid = |prefix: &[u8], suffix: &[u8]| -> io::Result<u8> {
-            io::stderr().write_all(
+            bu_sys::messages().write_all(
                 &[
                     b"free: ".as_slice(),
                     prefix,

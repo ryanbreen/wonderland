@@ -86,7 +86,7 @@ fn no_end(name: &[u8]) -> io::Error {
         name,
         b")\n",
     ];
-    fail(io::stderr(), lines, 3)
+    fail(bu_sys::messages(), lines, 3)
 }
 
 /// The archive `name` can't be opened, or is a directory.
@@ -96,7 +96,7 @@ fn cannot_open(cmd: &str, name: &[u8], cause: &io::Error) -> io::Error {
     }
     let cause = bu_diag::file_error(cause);
     let line = [cmd.as_bytes(), b": ", name, b": ", cause.as_bytes(), b"\n"];
-    fail(io::stderr(), &line, 1)
+    fail(bu_sys::messages(), &line, 1)
 }
 
 fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
@@ -171,7 +171,6 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
     };
     match result {
         Ok(status) => status.into(),
-        Err(e) if bu_sys::quiet_pipe(&e) => ExitCode::SUCCESS,
         Err(e) => match e.get_ref().and_then(|x| x.downcast_ref::<Exit>()) {
             Some(exit) => exit.0.into(),
             None => {
