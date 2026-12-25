@@ -591,7 +591,7 @@ zdump	GNU C Library; GNU C Library	2.41; 2.41	libc-bin 2.41-12+deb13u5; libc-bin
 zegrep	GNU Gzip	1.13	gzip 1.13-1+deb13u1	2	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
 zfgrep	GNU Gzip	1.13	gzip 1.13-1+deb13u1	2	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
 zforce	GNU Gzip	1.13	gzip 1.13-1+deb13u1	2	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
-zgrep	GNU Gzip	1.13	gzip 1.13-1+deb13u1	32	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
+zgrep	GNU Gzip	1.13	gzip 1.13-1+deb13u1	33	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
 zic	GNU C Library; GNU C Library	2.41; 2.41	libc-bin 2.41-12+deb13u6; libc-bin 2.41-12+deb13u5	5; 3	https://ftp.gnu.org/gnu/glibc/; https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 zip	Zip; UnZip	3.0; 6.0	zip 3.0-15+deb13u1; unzip 6.0-29+deb13u1	82; 3	https://infozip.sourceforge.net/Zip.html; https://infozip.sourceforge.net/UnZip.html	3.0	2	none	3.0	zip 3.0-15+deb13u1	same
 zipinfo	UnZip	6.0	unzip 6.0-29+deb13u1	58	https://infozip.sourceforge.net/UnZip.html	unknown	0	none	6.0	unzip 6.0-29+deb13u1	same
@@ -601,7 +601,7 @@ zless	GNU Gzip	1.13	gzip 1.13-1+deb13u1	25	https://ftp.gnu.org/gnu/gzip/	unknown
 zmore	GNU Gzip	1.13	gzip 1.13-1+deb13u1	7	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
 znew	GNU Gzip	1.13	gzip 1.13-1+deb13u1	3	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
 zsoelim	man-db	2.13.1	man-db 2.13.1-1	17	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
-zstd	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	70	https://github.com/meta/zstd/releases	1.5.7	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same
+zstd	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	72	https://github.com/meta/zstd/releases	1.5.7	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same
 zstdcat	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	17	https://github.com/meta/zstd/releases	unknown	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same
 zstdgrep	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	33	https://github.com/meta/zstd/releases	unknown	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same
 zstdless	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	31	https://github.com/meta/zstd/releases	unknown	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same

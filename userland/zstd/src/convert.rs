@@ -651,7 +651,8 @@ impl<'a> Run<'a> {
         // Only a regular file has a size to rely on.
         let size = match &meta {
             Some(m) if m.is_file() => Some(m.len()),
-            _ => self.o.stream_size,
+            // The other formats go without a promise, as in the reference.
+            _ => self.o.stream_size.filter(|_| self.o.format == Format::Zstd),
         };
         if self.o.show_params {
             let _ = io::stderr().write_all(&self.parameters(name, size));
@@ -905,21 +906,15 @@ impl<'a> Run<'a> {
                 let options = bu_xz::Options::default();
                 bu_xz::decode(whole, &mut out, options, &mut bu_xz::Meter::default())?;
             }
-            [0x04, 0x22, 0x4d, 0x18, ..] => {
+            // A skippable frame belongs to both formats, so it does not tell which one
+            // comes next.
+            [0x04, 0x22, 0x4d, 0x18, ..] | [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..] => {
                 let mut whole = BufReader::new(whole);
-                let mut next = Vec::new();
-                loop {
-                    next.clear();
-                    whole.by_ref().take(4).read_to_end(&mut next)?;
-                    if next.is_empty() {
-                        break;
-                    }
-                    if next != bu_lz4::MAGIC {
-                        // Another format can follow, as in the reference.
-                        out.flush()?;
-                        return self.restore(&mut (&next[..]).chain(whole), out.get_mut());
-                    }
-                    bu_lz4::decode(&mut whole, &mut out)?;
+                let next = bu_lz4::frames(&mut whole, &mut out)?;
+                if !next.is_empty() {
+                    // Another format can follow, as in the reference.
+                    out.flush()?;
+                    return self.restore(&mut (&next[..]).chain(whole), out.get_mut());
                 }
             }
             _ if copies && bu_zstd::is_plain(head) => {
@@ -944,7 +939,17 @@ impl<'a> Run<'a> {
     fn explain(&self, name: &[u8], e: &io::Error) -> Failure {
         if let Some(fault) = bu_lz4::fault_of(e) {
             use bu_lz4::Fault;
+            if fault == Fault::Size && !self.restores() {
+                // The file has another size than its status said.
+                let end = b": lz4 end of file generation failed : ERROR_frameSize_wrong \n";
+                let text = [b"zstd: error 38 : zstd: ", name, end].concat();
+                return Failure::Status(38, text);
+            }
             let kind = match fault {
+                Fault::Skipped => {
+                    let cut = bu_zstd::Fault::Truncated;
+                    return line(&[&bu_zstd::complaint(OsStr::from_bytes(name), cut)]);
+                }
                 Fault::Foreign => "unsupported format ",
                 Fault::Truncated => "unfinished lz4 stream ",
                 Fault::Version => "lz4 decompression error : ERROR_headerVersion_wrong ",

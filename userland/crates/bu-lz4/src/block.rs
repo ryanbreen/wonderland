@@ -33,10 +33,10 @@ impl Window {
         }
     }
     /// Make room for a block, and return how much of the output before it can be used.
-    fn turn(&mut self) -> usize {
+    fn turn(&mut self, room: usize) -> usize {
         if !self.linked {
             self.end = 0;
-        } else if self.end + self.most + STEP > self.data.len() && self.end > WINDOW {
+        } else if self.end + room + STEP > self.data.len() && self.end > WINDOW {
             // Small blocks move the window only once in a while.
             let kept = self.end - WINDOW;
             if self.data.len() >= WINDOW + 4 * self.most.min(1 << 20) {
@@ -44,24 +44,27 @@ impl Window {
                 self.end = WINDOW;
             }
         }
-        let need = self.end + self.most + STEP;
+        let need = self.end + room + STEP;
         if self.data.len() < need {
             self.data.resize(need, 0);
         }
         self.end.min(WINDOW)
     }
     pub fn copy(&mut self, plain: &[u8]) -> &[u8] {
-        self.turn();
+        self.turn(plain.len());
         let start = self.end;
         self.end += plain.len();
         self.data[start..self.end].copy_from_slice(plain);
         &self.data[start..self.end]
     }
     pub fn expand(&mut self, packed: &[u8]) -> Result<&[u8], Fault> {
-        let before = self.turn();
+        // No byte stands for more than 255. Room for the largest block, in each of many
+        // small frames, would cost far more time than the data are worth.
+        let room = self.most.min(packed.len().saturating_mul(255));
+        let before = self.turn(room);
         let start = self.end;
-        let room = &mut self.data[start - before..start + self.most + STEP];
-        let end = expand(packed, room, before).ok_or(Fault::Data)?;
+        let out = &mut self.data[start - before..start + room + STEP];
+        let end = expand(packed, out, before).ok_or(Fault::Data)?;
         self.end = start - before + end;
         Ok(&self.data[start..self.end])
     }
@@ -228,6 +231,13 @@ mod tests {
                 assert_eq!(window.expand(&packed), Ok(&expected[..]));
             }
         }
+    }
+
+    #[test]
+    fn a_small_block_takes_little_memory() {
+        let mut window = Window::new(8 << 20, false);
+        assert_eq!(window.expand(b"\x10a"), Ok(&b"a"[..]));
+        assert!(window.data.len() < 1 << 10);
     }
 
     #[test]

@@ -19,6 +19,34 @@ pub fn comparison_base(name: &OsStr) -> Option<&OsStr> {
     name.as_bytes().strip_suffix(suffix).map(OsStr::from_bytes)
 }
 
+/// An output that takes and discards everything once its reader is gone.
+pub struct Drain<W>(Option<W>);
+impl<W: Write> Drain<W> {
+    pub fn new(output: W) -> Self {
+        Self(Some(output))
+    }
+    fn attempt<T>(&mut self, gone: T, act: impl FnOnce(&mut W) -> io::Result<T>) -> io::Result<T> {
+        let Some(output) = &mut self.0 else {
+            return Ok(gone);
+        };
+        match act(output) {
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                self.0 = None;
+                Ok(gone)
+            }
+            result => result,
+        }
+    }
+}
+impl<W: Write> Write for Drain<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.attempt(buf.len(), |output| output.write(buf))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.attempt((), W::flush)
+    }
+}
+
 /// Keep the resolved input open so comparisons can check both operands
 /// before starting the child. Acquire the stdin lock on the decoding thread.
 pub struct Input {
@@ -38,6 +66,7 @@ impl Input {
             shortened: false,
             names_rest: false,
             broken: false,
+            only: HashSet::new(),
         };
         let (path, file) = if name == "-" {
             (PathBuf::from("-"), None)
@@ -87,7 +116,12 @@ impl Input {
             return Ok(true);
         };
         // Publish even the valid prefix of a stream with a corrupt trailer.
-        let result = result.and(out.flush());
+        let flushed = match out.flush() {
+            // What a search did not read counts more than how it ended.
+            Err(e) if self.state.partial && e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            flushed => flushed,
+        };
+        let result = result.and(flushed);
         let _ = out.into_parts();
         result.map_err(|e| (self.path, e))?;
         Ok(!self.state.partial)

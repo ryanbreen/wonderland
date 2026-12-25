@@ -207,31 +207,6 @@ pub struct Input {
     head: Vec<u8>,
 }
 
-/// An output that takes and discards everything once its reader is gone.
-struct Drain<W>(Option<W>);
-impl<W: Write> Drain<W> {
-    fn attempt<T>(&mut self, gone: T, act: impl FnOnce(&mut W) -> io::Result<T>) -> io::Result<T> {
-        let Some(output) = &mut self.0 else {
-            return Ok(gone);
-        };
-        match act(output) {
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
-                self.0 = None;
-                Ok(gone)
-            }
-            result => result,
-        }
-    }
-}
-impl<W: Write> Write for Drain<W> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.attempt(buf.len(), |output| output.write(buf))
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.attempt((), W::flush)
-    }
-}
-
 impl Input {
     /// A dash is standard input.
     pub fn open(format: Format, name: &OsStr) -> Result<Self, Failure> {
@@ -275,7 +250,7 @@ impl Input {
     pub fn feed(mut self, output: impl Write) -> Result<(), Failure> {
         match self.is_plain() {
             Ok(true) => self.copy(output),
-            Ok(false) => self.copy(Drain(Some(output))),
+            Ok(false) => self.copy(gzip::Drain::new(output)),
             Err(error) => Err(Failure {
                 format: self.format,
                 name: self.name,
@@ -348,7 +323,9 @@ fn decode(format: Format, input: impl Read + Send + 'static, output: impl Write)
         Bzip2 => bzip2::filter(input, output),
         Zstd => zstd(input, output),
         Lzop => lzop(input, output),
-        Lz4 => lz4(BufReader::new(input), output),
+        Lz4 => lz4(output, |out| {
+            bu_lz4::decode_all(&mut BufReader::new(input), out)
+        }),
         Gzip => Err(io::ErrorKind::Unsupported.into()),
     }
 }
@@ -358,7 +335,8 @@ fn foreign(head: &[u8]) -> Option<Format> {
     match head {
         [0x1f, 0x8b, ..] => Some(Gzip),
         [0xfd, b'7', b'z', b'X', ..] | [0x5d, 0, 0, ..] => Some(Xz),
-        [0x04, 0x22, 0x4d, 0x18] => Some(Lz4),
+        // A skippable frame can stand before one of lz4 too.
+        [0x04, 0x22, 0x4d, 0x18] | [0x50..=0x5f, 0x2a, 0x4d, 0x18] => Some(Lz4),
         _ => None,
     }
 }
@@ -385,7 +363,14 @@ fn zstd(mut input: impl Read + Send + 'static, mut output: impl Write) -> io::Re
             }
             Ok(())
         }
-        Some(Lz4) => lz4(whole, output),
+        Some(Lz4) => {
+            let next = lz4(&mut output, |out| bu_lz4::frames(&mut whole, out))?;
+            if next.is_empty() {
+                return Ok(());
+            }
+            let rest: Box<dyn Read + Send> = Box::new(io::Cursor::new(next).chain(whole));
+            zstd(rest, output)
+        }
         Some(_) => {
             let mut meter = bu_xz::Meter::default();
             bu_xz::decode(whole, &mut output, bu_xz::Options::default(), &mut meter)?;
@@ -422,14 +407,18 @@ fn lzop(input: impl Read, output: impl Write) -> io::Result<()> {
     result.and(flushed)
 }
 
-/// All that lz4 -dc reads. What precedes a fault is written.
-fn lz4(mut input: impl io::BufRead, output: impl Write) -> io::Result<()> {
+/// Expand with an output in larger pieces. What precedes a fault is written.
+fn lz4<T>(
+    output: impl Write,
+    expand: impl FnOnce(&mut dyn Write) -> io::Result<T>,
+) -> io::Result<T> {
     let mut output = BufWriter::new(output);
-    let result = bu_lz4::decode_all(&mut input, &mut output);
+    let result = expand(&mut output);
     let flushed = output.flush();
     // A second attempt to flush on drop could write to a closed pipe again.
     let _ = output.into_parts();
-    result.and(flushed)
+    let value = result?;
+    flushed.map(|()| value)
 }
 
 #[cfg(test)]

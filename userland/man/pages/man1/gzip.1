@@ -25,7 +25,8 @@ is a terminal, ask first, and replace it if the answer begins with y. Keep the o
 until conversion succeeds. An error, or a signal such as that of Control\-C,
 removes what was written so far, but not a file that another program has put in
 its place. Damaged data or a failed output also ends the work, and the files after it
-stay as they are. After a wrong checksum, \-t and \-l go on with the next file. A .Z file
+stay as they are. After a wrong checksum, \-t and \-l go on with the next file, and
+after a wrong checksum of the header, every mode does. A .Z file
 that ends inside a code is damaged, which gzip 1.13 does not notice. Preserve ordinary access permissions,
 file times, and, as far as the caller may set them, the owner and group.
 .SH OPTIONS
@@ -70,6 +71,9 @@ Choose a search effort from 1 through 9. Higher levels search further for matche
 .TP
 .B \-f, \-\-force
 Permit replacement, inputs with multiple hard links, and terminal I/O.
+When two files would get the same name in one run, the first keeps it, and the second stays
+as it is, with a warning. gzip 1.13 loses the first. With \-k, no file is lost, and the
+second replaces it.
 When decoding to standard output, copy unrecognized data unchanged.
 Known formats still undergo integrity checks.
 .TP

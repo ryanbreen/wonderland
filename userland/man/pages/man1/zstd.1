@@ -237,8 +237,8 @@ Show help.
 Show the version.
 .SH EXIT STATUS
 Exit 0 on success, and 1 if a file was not converted. The others follow. After a write error, zstd
-converts nothing more and exits 70. A wrong \-\-stream\-size gives 11, and too few samples for a
-dictionary give 14.
+converts nothing more and exits 70. A wrong \-\-stream\-size gives 11, too few samples for a
+dictionary give 14, and a file whose size changes while it becomes an lz4 file gives 38.
 .SH ENVIRONMENT
 ZSTD_CLEVEL supplies a default level, and ZSTD_NBTHREADS a default for \-T.
 .SH LIMITS

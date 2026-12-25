@@ -142,7 +142,8 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
             let ends = |e| match (bu_zstd::fault_of(e), bu_lz4::fault_of(e)) {
                 (Some(bu_zstd::Fault::Trailing), _) | (_, Some(bu_lz4::Fault::Foreign)) => marked,
                 (Some(bu_zstd::Fault::Truncated), _) => true,
-                (_, fault) => fault == Some(bu_lz4::Fault::Truncated),
+                (_, Some(bu_lz4::Fault::Truncated | bu_lz4::Fault::Skipped)) => true,
+                _ => false,
             };
             let cut = head.len() >= limit && !out.bytes.is_empty();
             return Some(match result {

@@ -35,6 +35,7 @@ pub fn report(name: &OsStr, error: io::Error) {
         name: "xz",
         cmd: &cmd,
         meter: Meter::new(u64::MAX),
+        only: Only::new(),
         totals: Totals::default(),
         status: 0,
     }

@@ -31,7 +31,10 @@ Retain the input after writing a file.
 .B \-f, \-\-force
 Allow linked inputs and replace an existing destination. The old file stays until
 the new one is complete, so it survives damaged data, a full disk, and a signal,
-where the reference has removed it. With
+where the reference has removed it.
+When two files would get the same name in one run, the first keeps it, and the second is an
+error and stays as it is, where the reference loses the first. With \-k, the second replaces it.
+With
 .B \-dc
 copy unrecognized input unchanged.
 .TP

@@ -50,7 +50,7 @@ struct Goal {
 /// Complete output that still has to reach its target.
 pub struct Finished {
     scratch: bu_sys::ScratchFile,
-    id: Id,
+    pub id: Id,
     goal: Goal,
 }
 

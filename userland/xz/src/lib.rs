@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_xz::{Format, Listing, Meter, Options, MIB};
 use std::{
+    collections::HashSet,
     env,
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, Permissions},
@@ -355,7 +356,10 @@ fn stdin() -> io::Result<io::Stdin> {
     Ok(io::stdin())
 }
 
-fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
+/// The outputs whose inputs are gone, by device and inode.
+type Only = HashSet<(u64, u64)>;
+
+fn process(path: &Path, cmd: &Command, meter: &mut Meter, only: &mut Only) -> io::Result<()> {
     if (cmd.stdout || path == Path::new("-"))
         && cmd.mode == Mode::Compress
         && io::stdout().is_terminal()
@@ -413,6 +417,13 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
             "Cannot remove: Is a directory",
         )));
     }
+    // XZ Utils 5.8.1 loses the earlier file here.
+    let earlier = |m: Metadata| only.contains(&(m.dev(), m.ino()));
+    if old && !cmd.keep && fs::symlink_metadata(dest).is_ok_and(earlier) {
+        return Err(Uncreated::wrap(io::Error::other(
+            "Made from an earlier file, not overwritten",
+        )));
+    }
     let place = if old {
         dest.with_file_name(format!(".xz-{}.tmp", std::process::id()))
     } else {
@@ -460,7 +471,8 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
         if !same(&link, path) || !same(&created, dest) {
             return Err(io::Error::other("File changed during conversion"));
         }
-        fs::remove_file(path)?
+        fs::remove_file(path)?;
+        only.insert((created.dev(), created.ino()));
     }
     regrouped
 }
@@ -469,6 +481,7 @@ struct Run<'a> {
     name: &'a str,
     cmd: &'a Command,
     meter: Meter,
+    only: Only,
     totals: Totals,
     status: u8,
 }
@@ -487,7 +500,7 @@ impl Run<'_> {
             }
             check(Path::new(path), self.cmd).and_then(|()| self.totals.add(path, self.cmd))
         } else {
-            process(Path::new(path), self.cmd, &mut self.meter)
+            process(Path::new(path), self.cmd, &mut self.meter, &mut self.only)
         };
         match result {
             Ok(()) => {}
@@ -608,6 +621,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         name,
         cmd: &cmd,
         meter: Meter::default(),
+        only: Only::new(),
         totals: Totals::default(),
         status: 0,
     };

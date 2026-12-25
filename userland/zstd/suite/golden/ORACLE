@@ -67,4 +67,6 @@ rows	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063d
 chains	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
 lz4	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
 lz4-restore	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
+lz4-skippable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
+lz4-stream-size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
 bench-format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1

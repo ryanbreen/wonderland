@@ -22,6 +22,8 @@ hard links. Other names for the input keep their original data. Of a symbolic
 link, convert the file that it leads to, write the result beside the link, and
 remove the link. Without \-f, a link is refused. With \-k too, so is a link that
 leads to the place of its own result: the reference loses that file.
+When two files would get the same name in one run, the first keeps it, and the second is an
+error and stays as it is, where the reference loses the first. With \-k, the second replaces it.
 When decompressing, copy input with a bad signature unchanged.
 A damaged stream with a valid header still fails. Testing always checks the header.
 .TP

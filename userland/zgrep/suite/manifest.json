@@ -192,6 +192,7 @@
     {"id": "binary-skip", "argv": ["-I", "hit", "bin.gz"], "source": "gnu", "fixture": "log"},
     {"id": "reader-leaves", "argv": ["1", "big.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "stdout_prefix_bytes": 2, "fixture": "reader-leaves"},
     {"id": "grep-options", "argv": ["cat", "log.gz"], "source": "gnu", "env": {"GREP": " grep  -c -i"}, "fixture": "log"},
-    {"id": "zip-several", "argv": ["two", "two.zip"], "source": "manual", "fixture": "zip"}
+    {"id": "zip-several", "argv": ["two", "two.zip"], "source": "manual", "fixture": "zip"},
+    {"id": "zip-binary", "argv": ["-I", "needle", "binary.zip"], "source": "manual", "fixture": "zip"}
   ]
 }

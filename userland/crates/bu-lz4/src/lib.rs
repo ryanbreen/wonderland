@@ -39,6 +39,8 @@ pub enum Fault {
     /// The input, or what follows a frame, is something else.
     Foreign,
     Truncated,
+    /// A skippable frame has no end.
+    Skipped,
     Version,
     Reserved,
     BlockSize,
@@ -54,6 +56,7 @@ impl fmt::Display for Fault {
         f.write_str(match self {
             Self::Foreign => "not in lz4 format",
             Self::Truncated => "unfinished stream",
+            Self::Skipped => "unfinished skippable frame",
             Self::Version => "unknown version of the format",
             Self::Reserved => "reserved bits are set",
             Self::BlockSize => "a block is larger than the frame allows",
@@ -69,7 +72,7 @@ impl std::error::Error for Fault {}
 impl From<Fault> for io::Error {
     fn from(fault: Fault) -> Self {
         let kind = match fault {
-            Fault::Truncated => io::ErrorKind::UnexpectedEof,
+            Fault::Truncated | Fault::Skipped => io::ErrorKind::UnexpectedEof,
             _ => io::ErrorKind::InvalidData,
         };
         Self::new(kind, fault)
@@ -106,6 +109,38 @@ fn mark(input: &mut dyn BufRead) -> io::Result<([u8; 4], usize)> {
     Ok((bytes, count))
 }
 
+/// Whether this is one of the sixteen magic numbers of skippable frames.
+fn skippable(magic: [u8; 4]) -> bool {
+    matches!(magic, [0x50..=0x5f, 0x2a, 0x4d, 0x18])
+}
+/// Pass over the skippable frame whose magic number was just read.
+fn skip(input: &mut dyn BufRead) -> io::Result<()> {
+    let size = read(input).map_err(|e| match fault_of(&e) {
+        Some(_) => Fault::Skipped.into(),
+        None => e,
+    })?;
+    let length = u64::from(u32::from_le_bytes(size));
+    if io::copy(&mut input.take(length), &mut io::sink())? != length {
+        return Err(Fault::Skipped.into());
+    }
+    Ok(())
+}
+
+/// Expand frames, and pass over skippable ones. Return the start of what follows them, up
+/// to four bytes, which is empty at the end of the input.
+pub fn frames(input: &mut dyn BufRead, out: &mut dyn Write) -> io::Result<Vec<u8>> {
+    loop {
+        let (magic, count) = mark(input)?;
+        if count == 4 && magic == MAGIC {
+            decode(input, out)?;
+        } else if count == 4 && skippable(magic) {
+            skip(input)?;
+        } else {
+            return Ok(magic[..count].to_vec());
+        }
+    }
+}
+
 /// Expand all that lz4(1) reads: frames of both kinds, and none of a skippable one.
 pub fn decode_all(input: &mut dyn BufRead, out: &mut dyn Write) -> io::Result<()> {
     let (mut magic, mut count) = mark(input)?;
@@ -130,13 +165,7 @@ pub fn decode_all(input: &mut dyn BufRead, out: &mut dyn Write) -> io::Result<()
                 }
                 continue;
             }
-            // Skippable frames: sixteen magic numbers, and a size.
-            [0x50..=0x5f, 0x2a, 0x4d, 0x18] => {
-                let length = u64::from(u32::from_le_bytes(read(input)?));
-                if io::copy(&mut input.take(length), &mut io::sink())? != length {
-                    return Err(Fault::Truncated.into());
-                }
-            }
+            _ if skippable(magic) => skip(input)?,
             _ => return Err(Fault::Foreign.into()),
         }
         (magic, count) = mark(input)?;

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 use bu_flate::{Format, Rest, Stats, Work};
 use std::{
+    collections::HashSet,
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata, Permissions},
     io::{self, BufRead, BufReader, BufWriter, IsTerminal, Read, Write},
@@ -17,7 +18,7 @@ use std::{
 mod filter;
 mod options;
 use bu_time::{Timestamp, Zone};
-pub use filter::{comparison_base, filter, page, report, Input};
+pub use filter::{comparison_base, filter, page, report, Drain, Input};
 use options::Options;
 use std::time::{Duration, SystemTime};
 
@@ -209,6 +210,8 @@ struct Run {
     names_rest: bool,
     /// Damaged data or a failed output ends the work.
     broken: bool,
+    /// The outputs whose inputs are gone, by device and inode.
+    only: HashSet<(u64, u64)>,
 }
 impl Run {
     fn message(&mut self, name: &OsStr, reason: &str, status: u8, newline: bool) {
@@ -283,7 +286,7 @@ impl Run {
         let (kind, text) = (e.kind(), e.to_string());
         let looks = self.opts.test || self.opts.list;
         let sum = text.ends_with("crc error") || text.ends_with("length error");
-        let refused = text.ends_with(" -- not supported");
+        let refused = text.ends_with(" -- not supported") || text == "header checksum error";
         self.broken = match kind {
             io::ErrorKind::UnexpectedEof => true,
             io::ErrorKind::InvalidData => !(refused || looks && sum),
@@ -405,8 +408,14 @@ impl Run {
             [31, 30 | 31] => return Err(io::Error::other("pack format is unsupported")),
             [31, 160] => return Err(io::Error::other("SCO compress -H format is unsupported")),
             [b'P', b'K'] => {
-                let (stats, rest) = bu_flate::unzip(&mut reader, out, &mut self.work)
-                    .map_err(|e| self.damaged(e))?;
+                // Only the end of the first entry tells whether there are more, so a
+                // search reads on after grep has seen enough.
+                let result = if self.names_rest {
+                    bu_flate::unzip(&mut reader, &mut Drain::new(&mut *out), &mut self.work)
+                } else {
+                    bu_flate::unzip(&mut reader, out, &mut self.work)
+                };
+                let (stats, rest) = result.map_err(|e| self.damaged(e))?;
                 // A file on disk has to stand for all of the archive.
                 if rest != Rest::Nothing && !self.opts.stdout && path.is_some() {
                     let reason = match rest {
@@ -582,7 +591,7 @@ impl Run {
         self.shortened = !self.opts.decode && fs::symlink_metadata(&dest).is_err_and(long);
         if self.shortened {
             dest = self.opts.shortened(path).unwrap_or(dest);
-            if fs::symlink_metadata(&dest).is_err() {
+            if !self.opts.verbose && (self.opts.force || fs::symlink_metadata(&dest).is_err()) {
                 let mut message = name.to_owned();
                 message.push(" compressed to ");
                 message.push(&dest);
@@ -666,6 +675,14 @@ impl Run {
                     }
                 }
                 if replace {
+                    // gzip 1.13 loses the earlier file here.
+                    let old = fs::symlink_metadata(&dest);
+                    if self.opts.force && old.is_ok_and(|m| self.only.contains(&id(&m))) {
+                        let name = dest.as_os_str();
+                        let reason = " already exists, made from an earlier file;\tnot overwritten";
+                        self.message(name, reason, 2, self.opts.verbose);
+                        return Ok(None);
+                    }
                     fs::rename(output, &dest)?;
                 }
             }
@@ -692,6 +709,7 @@ impl Run {
                 return Err(io::Error::other("input changed"));
             }
             fs::remove_file(path)?;
+            self.only.insert(id(&created));
         }
         conversion.report(&self.opts, Some(path), Some(&dest))
     }
@@ -766,8 +784,11 @@ impl Run {
     }
 }
 
+fn id(m: &Metadata) -> (u64, u64) {
+    (m.dev(), m.ino())
+}
 fn same(a: &Metadata, b: &Metadata) -> bool {
-    a.dev() == b.dev() && a.ino() == b.ino()
+    id(a) == id(b)
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -795,6 +816,7 @@ pub fn run_with_args(
         shortened: false,
         names_rest: false,
         broken: false,
+        only: HashSet::new(),
     };
     let several = files.len() > 1;
     for file in files {

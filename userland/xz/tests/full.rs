@@ -192,3 +192,21 @@ fn force_does_not_remove_source_through_link() {
     assert_eq!(result.status.code(), Some(1));
     assert_eq!(bytes.unwrap(), b"invalid");
 }
+
+/// XZ Utils 5.8.1 loses the first of two files whose results have one name.
+#[test]
+fn an_output_never_replaces_an_earlier_one() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("xz-shared-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("x.xz"), xz(&["-c"], b"one").stdout).unwrap();
+    fs::write(dir.join("x.lzma"), xz(&["-cFlzma"], b"two").stdout).unwrap();
+    fs::write(dir.join("x"), b"old").unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_xz"));
+    let out = cmd.current_dir(&dir).args(["-df", "x.xz", "x.lzma"]).output().unwrap();
+    let result = (fs::read(dir.join("x")).unwrap(), dir.join("x.lzma").exists());
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stderr.starts_with(b"xz: x: Made from an earlier file"), "{out:?}");
+    assert_eq!(result, (b"one".to_vec(), true));
+}

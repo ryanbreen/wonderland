@@ -7,6 +7,7 @@ mod verbose;
 use bu_bzip2::{decode, decode_small, encode, DecodeError, Meter};
 use bu_diag::file_error;
 use std::{
+    collections::HashSet,
     env,
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata, OpenOptions},
@@ -61,6 +62,8 @@ struct Options {
     small: bool,
     level: u8,
     meter: Meter,
+    /// The outputs whose inputs are gone, by device and inode.
+    only: HashSet<(u64, u64)>,
 }
 
 const HELP: &str = "[-cdfkqstzvLV1-9] [--] [FILE ...]
@@ -386,6 +389,12 @@ impl Options {
             self.message(&[name, b": input and output are the same file"]);
             return Status::FileError;
         }
+        // bzip2 1.0.8 loses the earlier file here.
+        let old = fs::symlink_metadata(&dest);
+        if !self.keep && old.is_ok_and(|old| self.only.contains(&id(&old))) {
+            self.message(&[target, b" is made from an earlier file; not overwritten"]);
+            return Status::FileError;
+        }
         let mut temp = dest.with_file_name(format!(".bzip2-{}", std::process::id()));
         if temp == dest {
             temp.set_extension("tmp");
@@ -419,6 +428,7 @@ impl Options {
                 self.message(&[name, b": ", file_error(&e).as_bytes()]);
                 return Status::FileError;
             }
+            self.only.extend(out.metadata().map(|m| id(&m)));
         }
         status
     }
@@ -600,8 +610,11 @@ impl Options {
     }
 }
 
+fn id(m: &Metadata) -> (u64, u64) {
+    (m.dev(), m.ino())
+}
 fn same(a: &Metadata, b: &Metadata) -> bool {
-    a.dev() == b.dev() && a.ino() == b.ino()
+    id(a) == id(b)
 }
 
 fn same_file(path: &Path, file: &File) -> bool {
@@ -654,6 +667,7 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
         small: false,
         level: 9,
         meter: Meter::default(),
+        only: HashSet::new(),
     };
     let mut out = io::BufWriter::new(output);
     let result = opts.restore(input, &mut out);
@@ -699,6 +713,7 @@ pub fn run_with_args(
         small: false,
         level: 9,
         meter: Meter::default(),
+        only: HashSet::new(),
     };
     let status = opts.process(argv);
     if opts.mode == Mode::Test && !opts.quiet && status == 2 {

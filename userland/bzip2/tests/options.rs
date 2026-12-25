@@ -159,3 +159,24 @@ fn a_closed_output_ends_the_work() {
     assert_eq!(text.matches("Bad file descriptor").count(), 1);
     assert!(text.contains("2 specified on command line, 1 not processed yet."));
 }
+
+/// bzip2 1.0.8 loses the first of two files whose results have one name.
+#[test]
+fn an_output_never_replaces_an_earlier_one() {
+    let dir = std::env::temp_dir().join(format!("bzip2-shared-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let run = |args: &[&str]| command().current_dir(&dir).args(args).output().unwrap();
+    for (text, name) in [("one", "x.bz2"), ("two", "x.bz")] {
+        fs::write(dir.join("x"), text).unwrap();
+        fs::write(dir.join(name), run(&["-c", "x"]).stdout).unwrap();
+    }
+    let out = run(&["-df", "x.bz2", "x.bz"]);
+    let result = (fs::read(dir.join("x")).unwrap(), dir.join("x.bz").exists());
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        out.stderr,
+        b"bzip2: x is made from an earlier file; not overwritten\n"
+    );
+    assert_eq!(result, (b"one".to_vec(), true));
+}

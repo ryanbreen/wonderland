@@ -30,3 +30,4 @@ binary-skip	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561a
 reader-leaves	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zgrep	gzip 1.13-1+deb13u1
 grep-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zgrep	gzip 1.13-1+deb13u1
 zip-several	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 /usr/bin/zgrep two two.zip	manual: the reference searches only the first entry, says nothing, and exits 1, as if no entry had a match	gzip 1.13-1+deb13u1
+zip-binary	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 /usr/bin/zgrep -I needle binary.zip	manual: the reference searches only the first entry, says nothing, and exits 1, as if no entry had a match	gzip 1.13-1+deb13u1

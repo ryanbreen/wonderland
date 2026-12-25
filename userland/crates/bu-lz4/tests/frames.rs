@@ -1,4 +1,4 @@
-use bu_lz4::{decode, decode_all, encode, fault_of, Fault, Settings, MAGIC};
+use bu_lz4::{decode, decode_all, encode, frames, fault_of, Fault, Settings, MAGIC};
 use std::io;
 
 fn pack(data: &[u8], level: i32, size: Option<u64>, checksum: bool) -> io::Result<Vec<u8>> {
@@ -82,4 +82,11 @@ fn frames_follow_one_another() {
     assert_eq!(all(&[&frame, b"other"]), (1, Some(Fault::Foreign)));
     assert_eq!(all(&[&legacy, b"other"]), (1, Some(Fault::Foreign)));
     assert_eq!(all(&[&legacy, &legacy[..10]]), (1, Some(Fault::Truncated)));
+    assert_eq!(all(&[&frame, &skipped[..10]]), (1, Some(Fault::Skipped)));
+
+    let mixed = [&skipped[..], &frame, skipped, skipped, &frame, b"other"].concat();
+    let (mut rest, mut out) = (&mixed[..], Vec::new());
+    assert_eq!(frames(&mut rest, &mut out).unwrap(), b"othe");
+    assert_eq!((&out[..], rest), (&b"lettersletters"[..], &b"r"[..]));
+    assert_eq!(frames(&mut &skipped[..], &mut out).unwrap(), b"");
 }
