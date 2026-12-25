@@ -1,0 +1,67 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+331 Password required.
+230 Login successful.
+200 PORT command successful.
+350 Restarting there.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes received in {time} seconds ({rate})
+200 PORT command successful.
+350 Restarting there.
+150 Opening data connection.
+226 Transfer complete.
+restarting at 2. execute get, put or append to initiate transfer
+200 PORT command successful.
+350 Restarting there.
+150 Opening data connection.
+226 Transfer complete.
+6 bytes received in {time} seconds ({rate})
+200 Type set to A.
+restart: offset not specified
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+5 bytes sent in {time} seconds ({rate})
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+5 bytes sent in {time} seconds ({rate})
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+10 bytes sent in {time} seconds ({rate})
+213 16
+200 PORT command successful.
+150 Opening data connection.
+one
+two
+oe
+two
+226 Transfer complete.
+20 bytes received in {time} seconds ({rate})
+Carriage Return stripping off.
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+20 bytes received in {time} seconds ({rate})
+Carriage Return stripping on.
+200 Type set to I.
+200 PORT command successful.
+150 Opening data connection.
+one
+two
+oe
+two
+226 Transfer complete.
+16 bytes received in {time} seconds ({rate})
+a	01/01/2026 00:00:00 GMT
+Local file "one" is newer than remote file "a"
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Local file "fresh" is newer than remote file "a"
+221 Goodbye.

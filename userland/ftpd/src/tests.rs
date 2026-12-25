@@ -17,8 +17,9 @@ fn active_store_and_passive_retrieve_binary_path() {
         (&stream).write_all(b"220 test\r\n").unwrap();
         super::transfer::serve(std::io::BufReader::new(stream), false, false).unwrap();
     });
-    let mut ftp = bu_ftp::Session::open(ctl, false, false).unwrap();
-    ftp.set_type(true).unwrap();
+    let mut ftp = bu_ftp::Session::new(ctl);
+    ftp.greeting().unwrap();
+    ftp.expect(b"TYPE", Some(b"I"), b'2').unwrap();
     ftp.transfer(b"STOR", Some(name), |mut data| {
         data.write_all(b"\x00\xff\r\n")
     })
@@ -26,7 +27,7 @@ fn active_store_and_passive_retrieve_binary_path() {
     assert_eq!(fs::read(&path).unwrap(), b"\x00\xff\r\n");
     ftp.expect(b"EPSV", Some(b"ALL"), b'2').unwrap();
     ftp.expect(b"PASV", None, b'5').unwrap();
-    ftp.passive = true;
+    (ftp.passive, ftp.extended) = (true, true);
     let mut result = Vec::new();
     ftp.transfer(b"RETR", Some(name), |mut data| {
         data.read_to_end(&mut result)
@@ -46,7 +47,9 @@ fn control() -> (bu_ftp::Session, std::thread::JoinHandle<()>) {
         (&stream).write_all(b"220 test\r\n").unwrap();
         super::transfer::serve(std::io::BufReader::new(stream), false, false).unwrap();
     });
-    (bu_ftp::Session::open(ctl, false, false).unwrap(), server)
+    let mut ftp = bu_ftp::Session::new(ctl);
+    ftp.greeting().unwrap();
+    (ftp, server)
 }
 
 #[test]

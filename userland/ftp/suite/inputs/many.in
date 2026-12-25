@@ -1,0 +1,26 @@
+user joe secret
+mget a lin*
+y
+n
+prompt
+mget a lin* gone
+mput one two missing
+mdelete one tw*
+prompt
+mdelete a lines
+n
+y
+mls dir a listing
+y
+mdir dir -
+nlist
+ls dir listed
+n
+dir dir
+mput o* t*
+no
+yes
+glob
+mget *
+y
+nlist
