@@ -89,7 +89,7 @@ impl Settings {
             let days = parse(value.as_bytes().trim_ascii()).ok();
             if days.is_none() {
                 let value = value.to_string_lossy();
-                eprintln!("{}: {name}={value}: not a number of days", file.display());
+                bu_sys::eprintln!("{}: {name}={value}: not a number of days", file.display());
             }
             days
         };
