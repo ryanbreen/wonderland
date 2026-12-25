@@ -10,6 +10,7 @@ mod radix;
 mod tests;
 
 use nat::Nat;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,11 @@ impl Number {
             scale,
         }
     }
+    /// The integer part, if it fits.
+    pub fn to_i64(&self) -> Option<i64> {
+        let n = i128::from(self.mag.drop_digits(self.scale).to_u64()?);
+        i64::try_from(if self.negative { -n } else { n }).ok()
+    }
     pub fn scale(&self) -> usize {
         self.scale
     }
@@ -56,13 +62,14 @@ impl Number {
         };
         Self::new(self.negative, mag, scale)
     }
-    fn aligned(&self, b: &Self) -> (Nat, Nat, usize) {
+    /// Both coefficients at the larger scale. Only the one that changes is copied.
+    fn aligned<'a>(&'a self, b: &'a Self) -> (Cow<'a, Nat>, Cow<'a, Nat>, usize) {
         let scale = self.scale.max(b.scale);
-        (
-            self.mag.shift(scale - self.scale),
-            b.mag.shift(scale - b.scale),
-            scale,
-        )
+        let at = |n: &'a Self| match scale - n.scale {
+            0 => Cow::Borrowed(&n.mag),
+            places => Cow::Owned(n.mag.shift(places)),
+        };
+        (at(self), at(b), scale)
     }
     fn combine(&self, b: &Self, subtract: bool) -> Self {
         let (x, y, scale) = self.aligned(b);
@@ -146,6 +153,12 @@ impl Number {
             .checked_add(keep - self.scale)
             .ok_or(Error::ScaleOverflow)?;
         Ok(Self::new(false, self.mag.shift(places).sqrt(), keep))
+    }
+}
+
+impl From<u64> for Number {
+    fn from(n: u64) -> Self {
+        Self::new(false, Nat::small(n), 0)
     }
 }
 

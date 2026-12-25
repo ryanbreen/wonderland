@@ -18,7 +18,7 @@ impl FromStr for Number {
                 _ => return Err(Error::InvalidNumber),
             }
         }
-        Ok(Self::new(neg, Nat::new(digits), scale))
+        Ok(Self::new(neg, Nat::new(&digits), scale))
     }
 }
 
@@ -45,11 +45,11 @@ impl fmt::Display for Number {
         if self.negative {
             f.write_char('-')?;
         }
-        for i in (0..self.mag.0.len().max(self.scale)).rev() {
+        for i in (0..self.mag.len().max(self.scale)).rev() {
             if i + 1 == self.scale {
                 f.write_char('.')?;
             }
-            f.write_char(char::from(b'0' + self.mag.0.get(i).unwrap_or(&0)))?;
+            f.write_char(char::from(b'0' + self.mag.digit(i)))?;
         }
         Ok(())
     }
@@ -79,7 +79,10 @@ impl Number {
             mag.step(base, if body.len() == 1 { d } else { d.min(base - 1) });
         }
         if scale != 0 {
-            mag = mag.shift(scale).div_rem(&Nat::small(base).pow(scale)).0;
+            mag = mag
+                .shift(scale)
+                .div_rem(&Nat::small(base.into()).pow(scale))
+                .0;
         }
         Ok(Self::new(neg, mag, scale))
     }
@@ -138,21 +141,15 @@ impl Number {
         }
         if self.scale != 0 {
             out.push('.');
-            let mut fraction = Nat::new(self.mag.0[..self.scale.min(self.mag.0.len())].to_vec());
+            let mut fraction = self.mag.low_digits(self.scale);
             // Emit the smallest k with base^k >= 10^scale. Keep this
             // comparison integral even near exact powers of ten.
             let mut precision = Nat::small(1);
-            while precision.0.len() <= self.scale {
+            while precision.len() <= self.scale {
                 fraction.step(base, 0);
-                let d = fraction
-                    .0
-                    .iter()
-                    .skip(self.scale)
-                    .rev()
-                    .fold(0u32, |v, &x| 10 * v + u32::from(x));
-                digit(&mut out, d);
-                fraction.0.truncate(self.scale);
-                fraction = Nat::new(fraction.0);
+                let d = fraction.drop_digits(self.scale).to_u64().unwrap();
+                digit(&mut out, d as u32);
+                fraction = fraction.low_digits(self.scale);
                 precision.step(base, 0);
             }
         }

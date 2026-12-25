@@ -10,17 +10,22 @@ use std::{
     rc::Rc,
 };
 type Result<T> = std::result::Result<T, String>;
-fn num(n: impl ToString) -> N {
-    n.to_string().parse().unwrap()
+fn num(n: impl TryInto<u64>) -> N {
+    n.try_into().ok().expect("a count").into()
 }
-/// The integer part of a number, when dc's simple integers can hold it.
+/// The integer part of a number, when dc's simple integers can hold it. The original takes
+/// a fraction below one for a number that is too large, so that .5 k is an error.
 fn integer(n: &N) -> Option<i64> {
-    let n = n.rescale(0).to_string().parse::<i64>().ok()?;
-    (n.unsigned_abs() <= 2_147_483_649).then_some(n)
+    exponent(n).filter(|&whole| whole != 0 || n.is_zero())
+}
+/// The same for an exponent, where a fraction below one is zero.
+fn exponent(n: &N) -> Option<i64> {
+    n.to_i64()
+        .filter(|whole| whole.unsigned_abs() <= 2_147_483_649)
 }
 /// A command's integer operand. One that is no number or is too large becomes
 /// -1, which each command then refuses in its own words.
-fn parameter(value: &Value) -> i64 {
+fn simple(value: &Value) -> i64 {
     let Value::Number(n) = value else {
         return -1;
     };
@@ -195,7 +200,7 @@ impl Machine {
                 if b.scale() != 0 {
                     eprintln!("Runtime warning: non-zero scale in exponent");
                 }
-                match integer(b) {
+                match exponent(b) {
                     None => {
                         eprintln!("Runtime error: exponent too large in raise");
                         num(1)
@@ -347,7 +352,7 @@ impl Machine {
                     continue;
                 }
                 let parameter = if "Riko:;Q".contains(c) {
-                    Some(parameter(&self.pop()?))
+                    Some(simple(&self.pop()?))
                 } else {
                     None
                 };
@@ -415,11 +420,8 @@ impl Machine {
                     'a' => {
                         let byte = match self.pop()? {
                             Value::Text(s) => s.first().copied().unwrap_or(0),
-                            Value::Number(n) => {
-                                let (_, r) =
-                                    n.rescale(0).div_rem(&num(256), 0).map_err(arithmetic)?;
-                                integer(&r).unwrap_or(0) as u8
-                            }
+                            // Negative numbers count down from 256.
+                            n => simple(&n) as u8,
                         };
                         self.stack.push(Value::Text([byte].into()))
                     }
