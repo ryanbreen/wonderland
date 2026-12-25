@@ -18,13 +18,15 @@ use bu_sys::{
     terminal::{Termios, TCSANOW},
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     ffi::OsStr,
-    fs::File,
+    fs::{self, File},
     io::{self, Read, Seek, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     process::{Command, Stdio},
-    time::Duration,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
 };
 
 const HELP: &str = "\
@@ -82,6 +84,8 @@ struct Keys {
     typed: VecDeque<Key>,
     /// Someone did not wait for the text.
     left: Option<Left>,
+    /// When the last key was read, whose command more is busy with.
+    since: Instant,
 }
 impl Keys {
     fn open() -> io::Result<Self> {
@@ -99,6 +103,7 @@ impl Keys {
             decoder: Decoder::default(),
             typed: VecDeque::new(),
             left: None,
+            since: Instant::now(),
         };
         keys.set_modes()?;
         Ok(keys)
@@ -114,19 +119,19 @@ impl Keys {
         self.set_modes()
     }
     fn read(&mut self, timeout: Duration) -> io::Result<Input> {
-        match self.typed.pop_front() {
+        let input = match self.typed.pop_front() {
             Some(key) => Ok(Input::Key(key)),
             None => self.decoder.read(&mut self.tty, timeout),
-        }
+        };
+        self.since = Instant::now();
+        input
     }
-    /// Look at the keys while the text is on its way. A q alone does not wait for it,
-    /// and the others are for later.
+    /// Look at the keys while the text is on its way. The ones that quit do not wait
+    /// for it, whatever was typed before them, and the others are for later.
     fn hurry(&mut self) -> io::Result<()> {
         while self.left.is_none() {
             match self.decoder.read(&mut self.tty, Duration::ZERO)? {
-                Input::Key(Key::Byte(b'q' | b'Q')) if self.typed.is_empty() => {
-                    self.left = Some(Left::Quit)
-                }
+                Input::Key(Key::Byte(b'q' | b'Q')) => self.left = Some(Left::Quit),
                 Input::Key(key) => self.typed.push_back(key),
                 Input::Eof => self.left = Some(Left::Quit),
                 Input::Signal(signal) => self.left = Some(Left::Signal(signal)),
@@ -144,6 +149,8 @@ const STEP: usize = 1000;
 /// How far to look for the end of a sequence of the terminal.
 const SEQUENCE: usize = 4096;
 /// How long to wait for a pipe before looking at the keys, and the other way around.
+/// A command that takes longer, such as a search in a text without an end, keeps
+/// someone waiting too.
 const WAIT: Duration = Duration::from_millis(50);
 
 struct Text {
@@ -189,13 +196,16 @@ impl Text {
 
     /// Read more, unless the text ends or someone has enough of waiting for it.
     fn fill(&mut self, keys: &mut Keys) -> io::Result<()> {
-        while self.size.is_none() {
-            keys.hurry()?;
+        loop {
+            let ready = self.size.is_some() || self.ready(Duration::ZERO)?;
+            if !ready || keys.since.elapsed() > WAIT {
+                keys.hurry()?;
+            }
             if keys.left.is_some() {
                 self.end = true;
                 return Ok(());
             }
-            if self.ready(WAIT)? {
+            if ready || self.ready(WAIT)? {
                 break;
             }
         }
@@ -296,11 +306,16 @@ impl Text {
         Ok(())
     }
 
+    /// Go to a place, which in a pipe is one before this that the buffer still has.
     fn go(&mut self, place: Place) -> io::Result<()> {
-        self.file.seek(io::SeekFrom::Start(place.byte))?;
-        self.buffer.clear();
-        self.at = 0;
-        self.end = false;
+        if self.size.is_some() {
+            self.file.seek(io::SeekFrom::Start(place.byte))?;
+            self.buffer.clear();
+            self.at = 0;
+            self.end = false;
+        } else {
+            self.at -= (self.here.byte - place.byte) as usize;
+        }
         self.here = place;
         self.inside = false;
         self.blank = false;
@@ -408,8 +423,9 @@ struct More<'a> {
     message: Option<&'static str>,
     pattern: Option<Regex>,
     command: Vec<u8>,
-    /// Standard input after a command left it. What was read of it comes only once.
-    input: Option<Text>,
+    /// The files that a command left and that cannot be read again, such as a pipe,
+    /// each with what was read of it already.
+    kept: HashMap<usize, Text>,
     /// For `.`: a command, with whether a colon was before it, and its number.
     last: Option<(Key, bool, Option<usize>)>,
 }
@@ -429,19 +445,22 @@ pub(crate) fn run(opt: &Options) -> io::Result<u8> {
         message: None,
         pattern: None,
         command: Vec::new(),
-        input: None,
+        kept: HashMap::new(),
         last: None,
     };
     let mut first = true;
     let mut next = (0, false);
     let signal = loop {
         let Some((index, mut text)) = more.open(next.0, next.1)? else {
-            break None;
+            break match more.keys.left {
+                Some(Left::Signal(signal)) if signal != SIGINT => Some(signal),
+                _ => None,
+            };
         };
         match more.pages(index, &mut text, std::mem::take(&mut first))? {
             Left::File(other, back) => {
-                if opt.files[index] == "-" {
-                    more.input = Some(text)
+                if text.size.is_none() {
+                    more.kept.insert(more.operand(index), text);
                 }
                 next = (other, back)
             }
@@ -462,17 +481,47 @@ pub(crate) fn run(opt: &Options) -> io::Result<u8> {
 }
 
 impl More<'_> {
+    /// The number of a file. There is only one standard input.
+    fn operand(&self, index: usize) -> usize {
+        let files = &self.opt.files;
+        let input = files.iter().position(|name| name == "-");
+        input.filter(|_| files[index] == "-").unwrap_or(index)
+    }
+
+    /// Open a file. A FIFO waits for someone who writes, and meanwhile the keys count.
+    fn open_file(&mut self, name: &OsStr) -> io::Result<File> {
+        if fs::metadata(name).map_or(true, |meta| meta.is_file() || meta.is_dir()) {
+            return File::open(name);
+        }
+        let (sender, receiver) = mpsc::channel();
+        let path = name.to_owned();
+        thread::Builder::new().spawn(move || sender.send(File::open(path)))?;
+        loop {
+            match receiver.recv_timeout(WAIT) {
+                Ok(file) => return file,
+                Err(mpsc::RecvTimeoutError::Timeout) => self.keys.hurry()?,
+                Err(e) => return Err(io::Error::other(e)),
+            }
+            if self.keys.left.is_some() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+        }
+    }
+
     /// The first file from this one on that opens. Say what is wrong with the others.
     fn open(&mut self, mut index: usize, mut back: bool) -> io::Result<Option<(usize, Text)>> {
         while let Some(name) = self.opt.files.get(index) {
-            if let Some(text) = self.input.take_if(|_| name == "-") {
+            if let Some(text) = self.kept.remove(&self.operand(index)) {
                 return Ok(Some((index, text)));
             }
             let file = if name == "-" {
                 io::stdin().as_fd().try_clone_to_owned().map(File::from)
             } else {
-                File::open(name)
+                self.open_file(name)
             };
+            if self.keys.left.is_some() {
+                return Ok(None);
+            }
             let mut trouble = "Not a text file";
             match file.and_then(|file| Ok((file.metadata()?, file))) {
                 Ok((meta, _)) if meta.is_dir() => trouble = "directory",
@@ -530,6 +579,9 @@ impl More<'_> {
             }
         }
         loop {
+            if let Some(left) = self.keys.left.take() {
+                return Ok(left);
+            }
             match step {
                 Step::Show(rows) => {
                     drawn = text.here;
@@ -915,31 +967,39 @@ impl More<'_> {
         self.find(text, count, fresh)
     }
 
-    /// The first of these places from which a screen of `rows` gets to the last one.
-    fn reach(&mut self, text: &mut Text, places: [Place; 3], rows: usize) -> io::Result<Place> {
+    /// Where a screen of `rows` begins that shows the byte `target`: at the first of
+    /// these places from which it gets there, or else at the row with that byte.
+    fn reach(
+        &mut self,
+        text: &mut Text,
+        places: [Place; 3],
+        target: u64,
+        rows: usize,
+    ) -> io::Result<Place> {
         let width = self.keys.tty.size().1.max(2);
-        let last = places[2];
-        for place in places {
+        let mut begin = places[2];
+        for (index, place) in places.into_iter().enumerate() {
             text.go(place)?;
             let mut left = rows;
-            while left > 0 && text.here.byte < last.byte {
+            while left > 0 || index == 2 {
+                begin = text.here;
                 let Some(row) = text.row(width, self.opt, &mut self.keys)? else {
                     break;
                 };
-                left -= usize::from(row.whole || !self.opt.logical);
+                if text.here.byte > target {
+                    return Ok(if left > 0 { place } else { begin });
+                }
+                left = left.saturating_sub(usize::from(row.whole || !self.opt.logical));
                 if row.whole && text.pause {
                     left = 0
                 }
             }
-            if left > 0 {
-                return Ok(place);
-            }
         }
-        Ok(last)
+        Ok(begin)
     }
 
-    /// Go to the line of a match, with two lines before it if there is room. Without a
-    /// match the text stays where it is.
+    /// Go to the line of a match, with two lines before it if there is room, or to the
+    /// row where the match begins. Without a match the text stays where it is.
     fn find(&mut self, text: &mut Text, count: usize, fresh: bool) -> io::Result<Step> {
         let start = text.here;
         let mut before = [start; 3];
@@ -948,7 +1008,7 @@ impl More<'_> {
         while let Some(pattern) = &self.pattern {
             let place = text.here;
             before = [before[1], before[2], place];
-            let Some(line) = text.line(&mut self.keys)? else {
+            let Some(mut line) = text.line(&mut self.keys)? else {
                 break;
             };
             lines += 1;
@@ -959,27 +1019,33 @@ impl More<'_> {
             if left > 0 {
                 continue;
             }
-            if lines > if text.size.is_some() { 3 } else { 1 } {
+            let found = pattern.find_bytes(&line).map_err(io::Error::other)?;
+            let byte = found.map_or(0, |found| found.start);
+            // An empty match can be behind the last byte.
+            let target = place.byte + byte.min(line.len().saturating_sub(1)) as u64;
+            let (mut rows, mut most) = (self.page(), 1);
+            if text.size.is_some() {
+                (rows, most) = ((rows - 1).max(1), 3);
+            } else {
+                // The lines of a pipe come only once, so put this one back.
+                if text.here.byte - place.byte > line.len() as u64 {
+                    line.push(b'\n')
+                }
+                let count = line.len();
+                text.buffer.splice(..text.at, line);
+                text.at = count;
+                before = [place; 3];
+            }
+            let from = self.reach(text, before, target, self.room(fresh, rows))?;
+            if lines > most || from.byte > place.byte {
                 say("\n...skipping\n")?;
                 self.written = 0;
             }
-            if text.size.is_some() {
-                let rows = (self.page() - 1).max(1);
-                let from = self.reach(text, before, self.room(fresh, rows))?;
-                text.go(from)?;
-                return Ok(Step::Show(rows));
-            }
-            // The lines of a pipe come only once, but this one is still at hand.
-            let rest = text.buffer.split_off(text.at);
-            let end: &[u8] = if text.here.line > place.line {
-                b"\n"
-            } else {
-                b""
-            };
-            text.buffer = [&line, end, &rest].concat();
-            text.at = 0;
-            text.here = place;
-            return Ok(Step::Show(self.page()));
+            text.go(from)?;
+            return Ok(Step::Show(rows));
+        }
+        if self.keys.left.is_some() {
+            return Ok(Step::Stay);
         }
         if text.size.is_some() {
             text.go(start)?;

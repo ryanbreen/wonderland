@@ -75,7 +75,7 @@ Go back a screen, or N screens.
 .TP
 .BI / PATTERN
 Find the next line that matches, or the Nth, and show a screen from two lines before it, or from fewer when
-the screen has no room for both. PATTERN is a basic
+the screen has no room for both. In a line that is longer than the screen, it begins at the match. PATTERN is a basic
 regular expression, as in
 .BR grep (1).
 Without one, the last one counts again.
@@ -117,7 +117,11 @@ Show these commands.
 Quit.
 .SH LIMITS
 From a pipe there is no way back, so b, ', v, and ^L only ring the bell there, and so does :p when no file comes
-before it. After :n or :p, a pipe goes on where it was left.
+before it. After :n or :p, a pipe goes on where it was left. That is so for standard input and for a FILE that is a
+pipe or a terminal.
+.PP
+While more waits for text, q, Q, and ^C quit at once, whatever was typed before them. The other keys count when the
+text is there.
 .PP
 When LESSSECURE is in the environment and not empty, ! and v only ring the bell, as in
 .BR less (1).
