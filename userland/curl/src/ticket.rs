@@ -1,6 +1,7 @@
 //! Logins with a Kerberos ticket that the user already has: one sign-in at a server or at
 //! a proxy. All the transfers of a run share the tickets.
 use super::{
+    connect::HALT,
     message,
     options::Options,
     trace,
@@ -42,21 +43,26 @@ impl Entry {
     /// The first token for a host, or None if the user has no ticket for it. A cache that
     /// is not supported ends the transfer, as the user would look for the reason elsewhere.
     pub(crate) fn token(&mut self, host: &[u8], binding: &[u8]) -> Result<Option<Vec<u8>>> {
-        let ask = Ask {
-            service: &self.service,
-            host: &String::from_utf8_lossy(host),
-            give: self.give,
-            binding,
-            until: self.until,
-        };
-        let mut tickets = held(&TICKETS);
-        let begun = match &mut *tickets {
-            Some(client) => client.begin(&ask),
-            None => Client::new().and_then(|client| tickets.insert(client).begin(&ask)),
-        };
-        drop(tickets);
+        let (service, give, until) = (self.service.clone(), self.give, self.until);
+        let (host, binding) = (String::from_utf8_lossy(host).into_owned(), binding.to_vec());
+        // The system looks up names for as long as it likes, and another transfer can have the
+        // tickets meanwhile.
+        let begun = HALT.within(until, move || {
+            let ask = Ask {
+                service: &service,
+                host: &host,
+                give,
+                binding: &binding,
+                until,
+            };
+            let mut tickets = held(&TICKETS);
+            match &mut *tickets {
+                Some(client) => client.begin(&ask),
+                None => Client::new().and_then(|client| tickets.insert(client).begin(&ask)),
+            }
+        });
         (self.context, self.trouble) = (None, None);
-        match begun {
+        match begun.ok_or(TIME)? {
             Ok((context, token)) => {
                 self.context = Some(context);
                 Ok(Some(token))

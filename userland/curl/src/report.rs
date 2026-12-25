@@ -292,7 +292,8 @@ pub(crate) fn unfolded(header: &[u8]) -> Vec<u8> {
         if matches!(line.first(), Some(b' ' | b'\t')) {
             out.truncate(out.trim_ascii_end().len());
             out.push(b' ');
-            out.extend(line.trim_ascii_start());
+            let blanks = line.iter().take_while(|b| matches!(b, b' ' | b'\t'));
+            out.extend(&line[blanks.count()..]);
         } else {
             out.extend(line);
         }
@@ -555,6 +556,12 @@ fn header_fields_as_an_object() {
     assert_eq!(report.headers(), b"{\n}");
     report.header = b"HTTP/1.1 200 OK\r\nA: 1\r\nB: \"2\"\r\na:3\r\n\r\n".to_vec();
     assert_eq!(unfolded(&report.header), report.header);
+    // The second line of a field can have nothing but blanks.
+    assert_eq!(
+        unfolded(b"A: 1\r\n \t\r\n 2\r\nB: 3\r\n"),
+        b"A: 1 2\r\nB: 3\r\n"
+    );
+    assert_eq!(unfolded(b"A: 1\r\n \t\r\nB: 3\r\n"), b"A: 1 \r\nB: 3\r\n");
     let want = "{\"a\":[\"1\",\"3\"],\n\"b\":[\"\\\"2\\\"\"]\n}";
     assert_eq!(String::from_utf8(report.headers()).unwrap(), want);
 }

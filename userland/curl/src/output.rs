@@ -98,6 +98,14 @@ impl<'a> Sink<'a> {
         let own = own.and_then(|name| std::fs::metadata(name).ok());
         file.is_file() && own.is_some_and(|own| (own.dev(), own.ino()) == (file.dev(), file.ino()))
     }
+    /// Whether a header without its body would replace what a file holds, or go behind a part
+    /// of a body.
+    pub(crate) fn harms(&self) -> bool {
+        let new = self.out.is_some() || matches!(self.how, How::New { .. });
+        let own = self.name.as_ref().filter(|_| !new);
+        let own = own.and_then(|name| std::fs::metadata(name).ok());
+        own.is_some_and(|own| own.is_file() && own.len() > 0)
+    }
     /// Check that the file still is as long as it was for -C -.
     pub(crate) fn same(&self) -> Result<()> {
         let (Some(name), How::Resume(offset), true) = (&self.name, self.how, self.exact) else {

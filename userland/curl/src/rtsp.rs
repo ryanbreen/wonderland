@@ -103,7 +103,11 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
                     }
                 }
             }
-            false => check(this, &mut talk, &reply, size),
+            false => match status {
+                401 => Ok(()),
+                _ => door.proven(&all, &reply),
+            }
+            .and_then(|()| check(this, &mut talk, &reply, size)),
         };
         match result {
             // As in the reference, a connection ends after a body, whose rest

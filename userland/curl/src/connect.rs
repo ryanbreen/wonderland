@@ -28,7 +28,7 @@ use std::{
     },
     sync::{
         atomic::{AtomicBool, Ordering::Relaxed},
-        Arc, Mutex,
+        mpsc, Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -54,6 +54,47 @@ impl Halt {
     fn look(&self) -> Option<Duration> {
         const LOOK: Duration = Duration::from_millis(50);
         self.can.load(Relaxed).then_some(LOOK)
+    }
+    /// Wait for so long, or until the transfer has to end, and tell whether it goes on.
+    pub(crate) fn pause(&self, time: Duration) -> bool {
+        let start = Instant::now();
+        while !self.is.load(Relaxed) {
+            let left = time.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return true;
+            }
+            std::thread::sleep(self.look().map_or(left, |look| look.min(left)));
+        }
+        false
+    }
+    /// Do what has no limit of its own on another thread, and wait for it until `end`. It can
+    /// take longer, but nobody waits then, and the result is None.
+    pub(crate) fn within<T: Send + 'static>(
+        &self,
+        end: Option<Instant>,
+        run: impl Fn() -> T + Send + Sync + 'static,
+    ) -> Option<T> {
+        if end.is_none() && self.look().is_none() {
+            return Some(run());
+        }
+        let run = Arc::new(run);
+        let own = run.clone();
+        let (tell, hear) = mpsc::channel();
+        let work = move || drop(tell.send(own()));
+        if std::thread::Builder::new().spawn(work).is_err() {
+            return Some(run());
+        }
+        while !self.is.load(Relaxed) {
+            let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+            let wait = left.into_iter().chain(self.look()).min();
+            match hear.recv_timeout(wait.unwrap_or_default()) {
+                Ok(done) => return Some(done),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                Err(_) if left.is_some_and(|left| left.is_zero()) => return None,
+                Err(_) => {}
+            }
+        }
+        None
     }
     /// The error of a transfer that has to end.
     pub(crate) fn check(&self) -> io::Result<()> {
@@ -1519,7 +1560,7 @@ pub(crate) fn reach(
                 let tls = tls::secure(opts, &peer, wire, info)?;
                 two = tls.protocol() == Some(b"h2");
                 let binding = tls::binding(tls.certificates());
-                shake = Handshake::over(binding.clone());
+                shake.bind(binding.clone());
                 connection.bindings.set((Vec::new(), binding));
                 wire = Box::new(tls);
             }

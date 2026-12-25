@@ -186,6 +186,8 @@ fn realms_refer_to_others() {
     realms("[domain_realm]\n.c.example = B.EXAMPLE", |mut client| {
         let error = client.begin(&ask("x.c.example")).err().unwrap();
         assert!(error.to_string().contains("circle"), "{error}");
+        // The ticket for its own realm that the other one gave does not count later.
+        client.begin(&ask("one.a.example")).unwrap();
     });
 }
 

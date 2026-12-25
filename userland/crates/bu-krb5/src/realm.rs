@@ -64,7 +64,7 @@ impl Client {
     /// Get a ticket for a server, and make the first token from it.
     pub fn begin(&mut self, ask: &Ask) -> Result<(Context, Vec<u8>), Error> {
         let until = ask.until.unwrap_or_else(|| Instant::now() + PATIENCE);
-        let names = self.names(ask.host);
+        let names = self.names(ask.host, until);
         let mut trouble = None;
         for name in names {
             // The cache of the server's own realm comes first.
@@ -93,7 +93,7 @@ impl Client {
         (seconds + self.caches[at].ahead, part)
     }
     /// The names under which a realm may know a host, in the order to try them.
-    fn names(&self, host: &str) -> Vec<String> {
+    fn names(&self, host: &str, until: Instant) -> Vec<String> {
         let plain = |name: &str| name.trim_end_matches('.').to_ascii_lowercase();
         let own = || {
             let name = plain(host);
@@ -110,11 +110,11 @@ impl Client {
             }
         };
         let known = || {
-            let Ok((name, addresses)) = resolve(host, &own()) else {
+            let Ok((name, addresses)) = resolve(host, &own(), until) else {
                 return own();
             };
             let back = addresses.first().filter(|_| self.conf.on("rdns", true));
-            let back = back.and_then(|ip| bu_dns::name_of(*ip, Duration::from_secs(5)));
+            let back = back.and_then(|ip| bu_dns::name_of(*ip, patience(until)));
             plain(&String::from_utf8_lossy(&back.unwrap_or(name)))
         };
         match self.conf.canon() {
@@ -171,6 +171,10 @@ impl Client {
                     "KDC reply did not match expectations: the realms refer in a circle",
                 );
             }
+            if !seen.is_empty() {
+                // One that closes a circle would later stand for the user's first ticket.
+                self.caches[at].tickets.push(granting.clone());
+            }
             seen.push(here.clone());
             goal = goal.filter(|goal| *goal != here);
             server.realm.clone_from(&here);
@@ -190,8 +194,8 @@ impl Client {
                 found = self.ask(at, &granting, &other, 0, until).or(found);
             }
             let ticket = found?;
-            self.caches[at].tickets.push(ticket.clone());
             if ticket.server.grants().is_none() {
+                self.caches[at].tickets.push(ticket.clone());
                 return Ok(ticket);
             }
             granting = ticket;
@@ -226,7 +230,7 @@ impl Client {
         let limit = self.conf.text("udp_preference_limit");
         let limit = limit.and_then(|text| text.parse().ok()).unwrap_or(1465);
         let mut ways = Vec::new();
-        for place in self.places(realm)? {
+        for place in self.places(realm, until)? {
             for to in bu_inet::endpoints(place.host.as_bytes(), place.port).unwrap_or_default() {
                 let tcp = [false, true].into_iter();
                 let tcp = tcp.filter(|tcp| place.tcp.is_none_or(|only| only == *tcp));
@@ -269,12 +273,12 @@ impl Client {
         failed(format!("Cannot contact any KDC for realm '{realm}'"))
     }
     /// The servers of a realm: those of the configuration, or else those of DNS.
-    fn places(&self, realm: &str) -> Result<Vec<Place>, Error> {
+    fn places(&self, realm: &str, until: Instant) -> Result<Vec<Place>, Error> {
         let named = self.conf.servers(realm);
         let mut places: Vec<_> = named.iter().filter_map(|text| Place::read(text)).collect();
         if named.is_empty() && self.conf.on("dns_lookup_kdc", true) {
             if self.conf.on("dns_uri_lookup", true) {
-                places = look(&format!("_kerberos.{realm}"), 256, |words| {
+                places = look(&format!("_kerberos.{realm}"), 256, until, |words| {
                     // "krb5srv:FLAGS:TRANSPORT:PLACE" in quotation marks.
                     let mut parts = words.first()?.trim_matches('"').splitn(4, ':');
                     let ours = parts.next()?.eq_ignore_ascii_case("krb5srv");
@@ -291,13 +295,18 @@ impl Client {
                 {
                     continue;
                 }
-                places.extend(look(&format!("_kerberos._{way}.{realm}"), 33, |words| {
-                    let [port, host] = words else { return None };
-                    let host = host.trim_end_matches('.').to_owned();
-                    let port = port.parse().ok()?;
-                    let tcp = Some(tcp);
-                    (!host.is_empty()).then_some(Place { host, port, tcp })
-                }));
+                places.extend(look(
+                    &format!("_kerberos._{way}.{realm}"),
+                    33,
+                    until,
+                    |words| {
+                        let [port, host] = words else { return None };
+                        let host = host.trim_end_matches('.').to_owned();
+                        let port = port.parse().ok()?;
+                        let tcp = Some(tcp);
+                        (!host.is_empty()).then_some(Place { host, port, tcp })
+                    },
+                ));
             }
         }
         match places.is_empty() {
@@ -308,6 +317,11 @@ impl Client {
 }
 /// How long the way to a ticket may take if the caller has no limit.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// How long a name server has for its answer.
+fn patience(until: Instant) -> Duration {
+    let left = until.saturating_duration_since(Instant::now());
+    left.min(Duration::from_secs(5))
+}
 
 impl Cache {
     fn home(&self) -> &[u8] {
@@ -358,14 +372,14 @@ impl Place {
 }
 /// The canonical name of a host, and its addresses.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-fn resolve(host: &str, _: &str) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     bu_sys::resolve_host(host.as_bytes())
 }
 /// The same where the system tells only addresses. The name is then the first one of the line
 /// in /etc/hosts that has the host, or the one at the end of the aliases that DNS gives for
 /// `full`.
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-fn resolve(host: &str, full: &str) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+fn resolve(host: &str, full: &str, until: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     use std::net::ToSocketAddrs;
     let addresses: Vec<_> = (host, 0).to_socket_addrs()?.map(|to| to.ip()).collect();
     let hosts = bu_inet::config("/etc/hosts").unwrap_or_default();
@@ -377,7 +391,7 @@ fn resolve(host: &str, full: &str) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     });
     let asked = || {
         let kind = if addresses.first()?.is_ipv4() { 1 } else { 28 };
-        let mut records = ask(full, kind)?.records.into_iter();
+        let mut records = ask(full, kind, until)?.records.into_iter();
         let own = records.find(|record| (record.section, record.ty) == (0, kind))?;
         Some(own.name)
     };
@@ -388,11 +402,11 @@ fn resolve(host: &str, full: &str) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     Ok((name.unwrap_or_else(|| host.into()), addresses))
 }
 /// The answer of the first name server that has one.
-fn ask(name: &str, ty: u16) -> Option<bu_dns::Message> {
+fn ask(name: &str, ty: u16, until: Instant) -> Option<bu_dns::Message> {
     Resolver::load(53).servers.into_iter().find_map(|server| {
         let client = bu_dns::Client {
             server,
-            timeout: Duration::from_secs(5),
+            timeout: patience(until),
             tcp: false,
             edns: false,
         };
@@ -400,9 +414,17 @@ fn ask(name: &str, ty: u16) -> Option<bu_dns::Message> {
     })
 }
 /// Ask DNS for the servers of a realm, the first one to use first.
-fn look(name: &str, ty: u16, read: impl Fn(&[&str]) -> Option<Place>) -> Vec<Place> {
+fn look(
+    name: &str,
+    ty: u16,
+    until: Instant,
+    read: impl Fn(&[&str]) -> Option<Place>,
+) -> Vec<Place> {
     let mut found = Vec::new();
-    for record in ask(name, ty).into_iter().flat_map(|reply| reply.records) {
+    for record in ask(name, ty, until)
+        .into_iter()
+        .flat_map(|reply| reply.records)
+    {
         let text = String::from_utf8_lossy(&record.data);
         let mut words = text.split_ascii_whitespace();
         let mut rank = || words.next()?.parse::<u16>().ok();
@@ -428,15 +450,33 @@ fn once(to: SocketAddr, tcp: bool, message: &[u8], wait: Duration) -> io::Result
         let mut stream = bu_inet::connect(to, Some(wait))?;
         let size = message.len() as u32;
         stream.write_all(&[&size.to_be_bytes(), message].concat())?;
+        // The time is for the whole reply, however small its parts are.
+        let mut read = |mut room: &mut [u8]| {
+            while !room.is_empty() {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                stream.set_read_timeout(Some(left))?;
+                let size = stream.read(room)?;
+                if size == 0 {
+                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+                }
+                room = &mut room[size..];
+            }
+            Ok(())
+        };
         let mut size = [0; 4];
-        stream.read_exact(&mut size)?;
+        read(&mut size)?;
         // No ticket is anywhere near this long.
-        const MOST: u64 = 1 << 20;
-        let size = u64::from(u32::from_be_bytes(size));
-        let mut reply = Vec::new();
-        stream.take(size.min(MOST)).read_to_end(&mut reply)?;
-        let whole = reply.len() as u64 == size && ours(&reply);
-        return whole.then_some(reply).ok_or_else(bad);
+        const MOST: u32 = 1 << 20;
+        let size = u32::from_be_bytes(size);
+        if size > MOST {
+            return Err(bad());
+        }
+        let mut reply = vec![0; size as usize];
+        read(&mut reply)?;
+        return ours(&reply).then_some(reply).ok_or_else(bad);
     }
     let socket = bu_inet::udp(to, Some(wait))?;
     socket.connect(to)?;

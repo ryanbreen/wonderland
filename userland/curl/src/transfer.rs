@@ -270,8 +270,10 @@ impl Shared {
             }
         }
         if let Some(name) = opts.get("alt-svc").filter(|name| !name.is_empty()) {
-            let text = held(&self.services).text(now());
-            unsaved("", name, store::replace(name, text.as_ref()));
+            // As above, no one else can write a newer text before this one is in the file.
+            let services = held(&self.services);
+            let done = store::replace(name, services.text(now()).as_ref());
+            unsaved("", name, done);
         }
     }
 }
@@ -468,7 +470,8 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         if bar {
             console::say(b"\n");
         }
-        let why = Some(()).filter(|()| left > 0);
+        // Another try would only meet the same end.
+        let why = Some(()).filter(|()| left > 0 && info.failure != Some(STOPPED));
         let spent = || body.is_some_and(|body| body.bytes.flow().is_some_and(Flow::spent));
         if why.is_some() && transient(opts, &info).is_some() && spent() {
             // The original sends an empty body then, which can replace the file at the server.
@@ -498,7 +501,11 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
                 console::warn(&format!(
                     "Problem {why}. Will retry in {seconds} second{plural}. {left} {word} left."
                 ));
-                std::thread::sleep(wait);
+                if !HALT.pause(wait) {
+                    console::complain(STOPPED);
+                    info.failure = Some(STOPPED);
+                    break;
+                }
                 // Each pause is twice the last, up to ten minutes.
                 pause = (pause * 2).min(600);
                 left -= 1;
@@ -1603,11 +1610,13 @@ impl Try<'_, '_> {
                     let inside = name.strip_prefix(b"'").and_then(|n| n.strip_suffix(b"'"));
                     let name = inside.filter(|n| !n.is_empty()).unwrap_or(&name);
                     self.sink.rename(within(opts, name));
-                    let opened = self.sink.open(offered_by(&headers));
-                    opened.map_err(|_| self.sink.cause(FULL))?;
+                    if head || !unwanted || !self.sink.harms() {
+                        let opened = self.sink.open(offered_by(&headers));
+                        opened.map_err(|_| self.sink.cause(FULL))?;
+                    }
                 }
             }
-            if !waiting.is_empty() {
+            if !waiting.is_empty() && (head || !unwanted || !self.sink.harms()) {
                 self.put(&waiting)?;
             }
             if unwanted && !head {
@@ -1753,12 +1762,13 @@ impl Try<'_, '_> {
         self.tell(headers, (false, false), false);
         self.early(&[early, headers].concat(), include)
     }
-    /// The same for what a proxy said when it opened no tunnel.
+    /// The same for what a proxy said when it opened no tunnel. Unlike in the reference, a
+    /// file keeps what it holds, as this is not what the user asked for.
     fn early(&mut self, headers: &[u8], include: bool) -> Result<()> {
         if let Some(file) = &mut *held(&self.job.plan.dump) {
             file.write_all(headers).map_err(|_| FULL)?;
         }
-        match include && !headers.is_empty() && !self.sink.waits {
+        match include && !headers.is_empty() && !self.sink.waits && !self.sink.harms() {
             true => self.put(&self.styled(headers)),
             false => Ok(()),
         }

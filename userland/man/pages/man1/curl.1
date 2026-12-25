@@ -315,7 +315,9 @@ Otherwise write nothing, and leave the output file alone, but
 .B \-i
 and
 .B \-I
-still write the header, except for a file:// URL.
+still write the header, except for a file:// URL. With
+.BR \-i ,
+a file that holds something stays as it is, where the original puts the header in its place.
 .TP
 .B \-g, \-\-globoff
 Send braces and brackets in the URL as they are.
@@ -682,6 +684,9 @@ in the configuration, or from /tmp/krb5cc_UID. It is a file (FILE:PATH, or a pat
 folder of them (DIR:PATH, or DIR::FILE for one). A cache of another type, such as KCM or KEYRING, has no support, and ends the
 transfer with status 94, so give kinit(1) a name with FILE there.
 curl only reads the cache. The tickets that it asks for serve one run, where the original stores them.
+The search for a ticket keeps to
+.BR \-m ,
+also where the original waits longer for a name server that does not answer.
 .PP
 The configuration is /etc/krb5.conf, or what
 .B KRB5_CONFIG
@@ -1409,6 +1414,9 @@ With
 use the name that the server gives in Content-Disposition, without any
 directory. A file that already has that name stays, and the transfer fails, unless there is
 .BR \-\-clobber .
+Even then, it stays when the server says that there is nothing newer, as with
+.BR \-z ,
+where the original empties it.
 This does not combine with \-C and a dash. With \-C and an offset, a server that gives a name ends
 the transfer with status 23.
 .TP
@@ -1497,6 +1505,7 @@ Include response headers. With \-L, both \-i and \-I print redirect
 headers immediately on standard output. For named files, they hold
 up to 3200 KiB per transfer until the final response, or until the first byte
 from a server of another protocol. The original empties the file before that.
+When no final response comes, what a proxy or an interim response said goes only to a file that holds nothing yet.
 .TP
 .B \-D, \-\-dump-header FILE
 Write each response's headers in arrival order across redirects and
@@ -1505,7 +1514,8 @@ successive URLs. A dash selects standard output.
 .B \-f, \-\-fail, \-\-fail\-with\-body
 Exit 22 for HTTP status 400 or above, without the body, or with it for the second
 option. If a redirect chain ends in an HTTP error, leave the output file
-untouched. The status is 22 too when a proxy refuses a tunnel, and 56 without this option.
+untouched. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second or
+without either.
 .TP
 .B \-s, \-\-silent, \-S, \-\-show\-error
 Show no progress meter, errors, or warnings. The second restores the errors.

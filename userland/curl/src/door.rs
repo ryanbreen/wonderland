@@ -120,6 +120,10 @@ impl Handshake {
     pub(crate) fn over(binding: Vec<u8>) -> Self {
         Self(Step::Fresh, binding)
     }
+    /// Go on over another connection, which has this binding.
+    pub(crate) fn bind(&mut self, binding: Vec<u8>) {
+        self.1 = binding;
+    }
     /// The message for the next request, or None once the connection knows
     /// the user.
     fn message(&mut self, login: &Login) -> Result<Option<Vec<u8>>> {
@@ -561,7 +565,10 @@ fn a_handshake_ends() {
         text.map(|text| text[8])
     };
     assert_eq!(next(&mut shake), Some(1));
-    assert!(shake.refused(b"") && !shake.refused(b""));
+    // A proxy that closes each connection does not get another for ever.
+    assert!(shake.refused(b""));
+    shake.bind(b"next".to_vec());
+    assert!(!shake.refused(b""));
     assert!(shake.refused(&token));
     assert_eq!(next(&mut shake), Some(3));
     assert!(!shake.refused(&token));

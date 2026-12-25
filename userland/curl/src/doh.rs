@@ -3,7 +3,7 @@
 //! own, so that no meter counts them and the trace of the transfer stays about
 //! the transfer.
 use super::{
-    connect::{Line, Load, Place, Speech},
+    connect::{Line, Load, Place, Speech, HALT},
     login, message,
     options::Options,
     report::Report,
@@ -52,24 +52,17 @@ pub(crate) fn system(name: &[u8], port: u16) -> std::io::Result<Vec<SocketAddr>>
     }
     bu_inet::endpoints(name, port)
 }
-/// The same by the end of a time. The system can look for longer, but nobody waits then, and
-/// the result is None.
+/// The same by the end of a time, or None.
 pub(crate) fn within(
     name: &[u8],
     port: u16,
     end: Option<Instant>,
 ) -> Option<std::io::Result<Vec<SocketAddr>>> {
-    let Some(end) = end.filter(|_| !local(name) && bu_inet::parse_ip(name).is_none()) else {
-        return Some(system(name, port));
-    };
-    let (tell, hear) = mpsc::channel();
-    let own = name.to_vec();
-    let look = move || drop(tell.send(system(&own, port)));
-    if thread::Builder::new().spawn(look).is_err() {
+    if local(name) || bu_inet::parse_ip(name).is_some() {
         return Some(system(name, port));
     }
-    hear.recv_timeout(end.saturating_duration_since(Instant::now()))
-        .ok()
+    let own = name.to_vec();
+    HALT.within(end, move || system(&own, port))
 }
 /// The server of --doh-url.
 pub(crate) fn server(opts: &Options) -> Option<&'static [u8]> {
