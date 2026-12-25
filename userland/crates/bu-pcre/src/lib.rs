@@ -1,6 +1,7 @@
 //! Pattern matching for grep -P in UTF-8, or in bytes as in the C locale,
 //! where a byte is the character with its number. Syntax follows pcre2pattern
-//! and pcre2syntax. The classes and word boundaries know ASCII alone.
+//! and pcre2syntax. The classes and word boundaries know ASCII alone, unless the pattern
+//! starts with (*UCP).
 //! Match offsets are bytes. Reuse a compiled pattern across records.
 #![forbid(unsafe_code)]
 use bu_bytes::Charset;
@@ -9,6 +10,7 @@ use std::{fmt, ops::Range};
 mod class;
 mod folds;
 mod parse;
+mod properties;
 mod run;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +24,7 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::Syntax(s) => s,
             Self::InvalidOffset => "invalid UTF-8 start offset",
-            Self::Limit => "backtracking limit exceeded",
+            Self::Limit => "exceeded PCRE's backtracking limit",
         })
     }
 }
@@ -35,6 +37,17 @@ struct Flags {
     m: bool,
     s: bool,
     x: bool,
+    /// Spaces and tabs in a class count for nothing either.
+    xx: bool,
+    /// Only a group with a name captures.
+    named: bool,
+    /// A name can have two groups.
+    twice: bool,
+    ungreedy: bool,
+    /// ASCII letters have no other case outside ASCII.
+    restrict: bool,
+    /// Whether \d, \s, \w, the POSIX classes, and those of digits hold ASCII alone.
+    ascii: [bool; 5],
 }
 
 type Branches = Vec<Vec<Piece>>;
@@ -48,17 +61,51 @@ struct Piece {
 enum Atom {
     Char(class::Set),
     Invalid(u8),
-    Newline,
+    /// Any single byte.
+    Byte,
+    /// The end of a line, which may be one of ASCII alone.
+    Newline(bool),
+    Cluster(class::Clusters),
     Anchor(char, bool),
+    /// Whether a word starts or ends here, or not, for these characters of a word.
+    Edge(bool, class::Set),
     Reset,
-    Ref(usize, class::Fold),
+    /// What the first of these groups that matched has.
+    Ref(Vec<usize>, class::Fold),
     Group(Branches, Option<usize>),
     Atomic(Branches),
-    Look {
-        positive: bool,
-        branches: Branches,
-        behind: Option<Vec<usize>>,
-    },
+    Look(Look),
+    /// The first branch where the condition holds, and otherwise the second, if there is one.
+    Cond(Condition, Branches),
+    /// The pattern of a group, or the whole one for 0.
+    Call(usize),
+    Verb(Verb),
+}
+struct Look {
+    positive: bool,
+    branches: Branches,
+    /// The least and the greatest number of characters to go back for each branch.
+    behind: Option<Vec<(usize, usize)>>,
+    /// Whether nothing goes back into it once it matched.
+    settled: bool,
+}
+enum Condition {
+    Group(Vec<usize>),
+    /// Whether a call of one of these groups, or any call, is going on.
+    Called(Option<Vec<usize>>),
+    Always(bool),
+    Define,
+    Look(Box<Look>),
+}
+/// What controls the way back after a failure, as in pcre2pattern(3).
+enum Verb {
+    Accept,
+    Fail,
+    Commit,
+    Prune,
+    Then,
+    Skip(Option<Box<[u8]>>),
+    Mark(Box<[u8]>),
 }
 
 /// The character that a unit of the text is, if it is one.
@@ -76,6 +123,27 @@ pub struct Regex {
     groups: usize,
     // Mandatory literal, case folding, and maximum bytes before it.
     required: Option<(char, class::Fold, usize)>,
+    /// Whether a search may start at the first character that can match.
+    optimize: bool,
+    /// Whether there is a call, a condition, or a verb, and whether there is a verb.
+    special: bool,
+    verbs: bool,
+    /// Where an empty match does not count.
+    not_empty: Empty,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Empty {
+    Nowhere,
+    AtStart,
+    Anywhere,
+}
+/// How to read a pattern, beside what it says itself.
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub charset: Charset,
+    pub icase: bool,
+    /// Whether the pattern has to match the whole text.
+    pub whole: bool,
 }
 pub const DEFAULT_LIMIT: usize = 10_000_000;
 pub type Captures = Vec<Option<Range<usize>>>;
@@ -87,7 +155,17 @@ impl Regex {
         Self::in_charset(pattern, Charset::Utf8)
     }
     pub fn in_charset(pattern: &[u8], charset: Charset) -> Result<Self> {
-        parse::compile(pattern, charset)
+        Self::with_options(
+            pattern,
+            Options {
+                charset,
+                icase: false,
+                whole: false,
+            },
+        )
+    }
+    pub fn with_options(pattern: &[u8], options: Options) -> Result<Self> {
+        parse::compile(pattern, options)
     }
     pub fn group_count(&self) -> usize {
         self.groups

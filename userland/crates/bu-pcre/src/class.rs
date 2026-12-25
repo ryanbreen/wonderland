@@ -1,8 +1,138 @@
-use super::folds::FOLDS;
+use super::{
+    folds::FOLDS,
+    properties::{NAMES, SETS},
+};
+use bu_bytes::Charset;
+use std::rc::Rc;
+
+/// The characters that have a property, as ranges in order.
+#[derive(Clone)]
+pub struct Property(Rc<[(u32, u32)]>);
+impl Property {
+    /// By a name that is in lower case and has no space, hyphen, or underscore. A script has
+    /// `sc:` or `scx:` in front, and a class of direction `bc:`.
+    pub fn named(name: &str) -> Option<Self> {
+        let at = NAMES.binary_search_by_key(&name, |entry| entry.0).ok()?;
+        let mut bytes = SETS[usize::from(NAMES[at].1)].iter();
+        let mut next = || {
+            let mut n = 0;
+            loop {
+                let byte = bytes.next()?;
+                n = n << 7 | u32::from(byte & 127);
+                if byte < &128 {
+                    return Some(n);
+                }
+            }
+        };
+        let (mut ranges, mut at) = (vec![], 0);
+        while let Some(gap) = next() {
+            let start = at + gap;
+            at = start + next()?;
+            ranges.push((start, at));
+        }
+        Some(Self(ranges.into()))
+    }
+    pub fn has(&self, c: char) -> bool {
+        let c = c as u32;
+        let after = self.0.partition_point(|range| range.0 <= c);
+        after > 0 && c < self.0[after - 1].1
+    }
+}
+
+/// What ends a character cluster, as in Unicode Standard Annex 29.
+pub struct Clusters {
+    kinds: Vec<(Cluster, Property)>,
+    pictures: Property,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Cluster {
+    Return,
+    Feed,
+    Control,
+    Extend,
+    Joiner,
+    Prepend,
+    Spacing,
+    Region,
+    L,
+    V,
+    T,
+    Lv,
+    Lvt,
+}
+impl Clusters {
+    pub fn new() -> Self {
+        use Cluster::*;
+        let names = [
+            (Return, "cr"),
+            (Feed, "lf"),
+            (Control, "control"),
+            (Extend, "extend"),
+            (Joiner, "zwj"),
+            (Prepend, "prepend"),
+            (Spacing, "spacingmark"),
+            (Region, "regionalindicator"),
+            (L, "l"),
+            (V, "v"),
+            (T, "t"),
+            (Lv, "lv"),
+            (Lvt, "lvt"),
+        ];
+        let set = |name: &str| Property::named(name).expect("a set of the tables");
+        Self {
+            kinds: names
+                .map(|(kind, name)| (kind, set(&format!("gcb:{name}"))))
+                .into(),
+            pictures: set("extpict"),
+        }
+    }
+    fn kind(&self, c: char) -> Option<Cluster> {
+        self.kinds
+            .iter()
+            .find(|(_, set)| set.has(c))
+            .map(|(kind, _)| *kind)
+    }
+    /// The bytes of the cluster at the front of a text.
+    pub fn first(&self, text: &[u8], charset: Charset) -> Option<usize> {
+        use Cluster::*;
+        let mut units = charset.units(text);
+        let first = units.next()?;
+        let mut size = first.width();
+        let start = super::character(first, charset)?;
+        let mut kind = self.kind(start);
+        // Whether a picture and what extends it came before, and how many regions.
+        let mut picture = self.pictures.has(start);
+        let mut regions = usize::from(kind == Some(Region));
+        for unit in units {
+            let Some(c) = super::character(unit, charset) else {
+                break;
+            };
+            let next = self.kind(c);
+            let together = match (kind, next) {
+                (Some(Return), Some(Feed)) => true,
+                (Some(Return | Feed | Control), _) | (_, Some(Return | Feed | Control)) => false,
+                (Some(L), Some(L | V | Lv | Lvt)) => true,
+                (Some(Lv | V), Some(V | T)) | (Some(Lvt | T), Some(T)) => true,
+                (_, Some(Extend | Joiner | Spacing)) | (Some(Prepend), _) => true,
+                (Some(Joiner), _) if picture && self.pictures.has(c) => true,
+                (Some(Region), Some(Region)) => regions % 2 == 1,
+                _ => false,
+            };
+            if !together {
+                break;
+            }
+            picture = self.pictures.has(c) || picture && matches!(next, Some(Extend | Joiner));
+            regions += usize::from(next == Some(Region));
+            kind = next;
+            size += unit.width();
+        }
+        Some(size)
+    }
+}
 
 // The classes hold ASCII characters alone, as PCRE2's do unless a pattern asks
 // for Unicode properties.
-pub fn word(c: char) -> bool {
+fn word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 fn space(c: char) -> bool {
@@ -21,6 +151,8 @@ pub enum Fold {
     None,
     /// Those of ASCII, where a byte is a character.
     Ascii,
+    /// All, but none of ASCII with one that is not.
+    Restricted,
     All,
 }
 
@@ -37,7 +169,7 @@ fn folded_in(c: char, lo: char, hi: char, fold: Fold) -> bool {
             let other = char::from_u32(c as u32 ^ 0x20);
             return c.is_ascii_alphabetic() && other.is_some_and(|c| (lo..=hi).contains(&c));
         }
-        Fold::All => {}
+        Fold::All | Fold::Restricted => {}
     }
     let mut n = c as u32;
     while let Ok(i) = FOLDS.binary_search_by_key(&n, |pair| pair.0) {
@@ -45,7 +177,8 @@ fn folded_in(c: char, lo: char, hi: char, fold: Fold) -> bool {
         if n == c as u32 {
             break;
         }
-        if (lo as u32..=hi as u32).contains(&n) {
+        let apart = fold == Fold::Restricted && (n < 128) != c.is_ascii();
+        if (lo as u32..=hi as u32).contains(&n) && !apart {
             return true;
         }
     }
@@ -62,6 +195,7 @@ pub enum Part {
     Range(char, char),
     Kind(char),
     Posix(String, bool),
+    Property(Property, bool),
 }
 impl Set {
     pub fn matches(&self, c: char) -> bool {
@@ -82,6 +216,7 @@ impl Set {
                             _ => unreachable!(),
                         }
                 }
+                Part::Property(ref set, neg) => neg != set.has(c),
                 Part::Posix(ref name, neg) => {
                     neg != posix(name, c, self.fold != Fold::None).unwrap()
                 }

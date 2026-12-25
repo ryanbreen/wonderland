@@ -6,7 +6,8 @@ grep \- search records for matching patterns
 .SH DESCRIPTION
 Use basic expressions by default. -E selects extended syntax, -F literal
 text, -G basic syntax, and -P Perl-style matching. Conflicting matchers
-fail. -P accepts one pattern only, and part of the Perl syntax (see LIMITS).
+fail. -P accepts one pattern only, in the syntax of pcre2pattern(3) but for what
+LIMITS names.
 .PP
 Read lines from files or standard input. Exit 0 for a selection, 1 for
 none, or 2 for trouble. A successful -q search takes precedence over
@@ -85,22 +86,27 @@ the set has another range or starts with ^. A range with an end that has no plac
 error. In C, POSIX, and C.UTF\-8, on a system without such files, and with \-P, a range goes
 by the numbers of the characters.
 .SH LIMITS
--P knows part of the Perl syntax. These items are refused with an error, and
-the original accepts them:
+These items of the syntax of -P are refused with an error, and the original accepts
+them:
 .IP \(bu 2
-the Unicode properties \ep and \eP, a character cluster \eX, and a byte \eC;
+script runs, (*sr:...) and (*asr:...), and scans of a group, (*scs:...);
 .IP \(bu 2
-conditional groups, as in (?(1)yes|no), and branch reset groups, (?|...);
+the classes with operators, (?[...]);
 .IP \(bu 2
-recursion and calls of a group, as in (?R), (?1), (?&name), and \eg<1>;
-.IP \(bu 2
-verbs and assertions by name, as in (*SKIP), (*UCP), and (*atomic:...), but
-for (*UTF) and (*UTF8), which change nothing;
-.IP \(bu 2
-callouts, (?C), and the options (?J), (?U), (?n), (?^), and (?xx).
+the settings (*CR), (*CRLF), (*ANYCRLF), (*ANY), (*NUL), (*TURKISH_CASING), and
+(*LIMIT_MATCH=...) at the start of a pattern.
 .PP
 The classes of -P, such as \ew and [[:alpha:]], hold ASCII characters alone,
-as in the original. A group may be nested 64 deep.
+as in the original, unless the pattern starts with (*UCP). The properties that \ep
+names are those of Unicode 17, and the original has Unicode 16.
+.PP
+A verb that the search meets again on its way back, as in a+(*PRUNE)c|ab, ends the attempt
+at that start of a match, as pcre2pattern(3) says. The original goes on with the other
+branch at some starts, unless the pattern begins with (*NO_JIT).
+.PP
+A search with -P that needs too many steps, such as one for nested repetitions, ends with
+an error, as in the original. The number of steps differs, and a pattern such as ^(a+)+$
+needs few here.
 .PP
 A search with a back-reference ends with an error when one record takes more
 than 50 million steps, as records of many thousand characters can. The original

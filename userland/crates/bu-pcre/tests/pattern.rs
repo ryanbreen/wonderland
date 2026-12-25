@@ -121,11 +121,29 @@ fn budget_covers_search_assertions_and_empty_repeats() {
     assert_eq!(Regex::new("(?:a?)*b").unwrap().find("ab"), Ok(Some(0..2)));
 }
 
+// The budget holds for calls, which could go on forever at one place or grow without end.
+#[test]
+fn calls_end() {
+    for pattern in ["(?R)", "a|(?R)b", "((?1))", "(a?(?1)?b)", "(?:.(?R))|(?R)c"] {
+        assert_eq!(
+            Regex::new(pattern).unwrap().find("cb"),
+            Err(Error::Limit),
+            "{pattern}"
+        );
+    }
+    let deep = "(".repeat(50_000) + &")".repeat(50_000);
+    let nested = Regex::new(r"\((?R)*\)").unwrap();
+    assert_eq!(nested.find(&deep), Ok(Some(0..100_000)));
+}
+
 #[test]
 fn reject_invalid_patterns() {
     for p in [
         r"(?<=a+)b",
-        r"(?<=\R)x",
+        r"(?<=\X)x",
+        r"\p{Foo}",
+        "(?1)",
+        "(*CRLF)a",
         "[z-a]",
         "(a",
         r"\2(a)",

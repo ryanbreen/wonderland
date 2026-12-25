@@ -10,18 +10,21 @@ The grammar follows [pcre2pattern](https://www.pcre.org/current/doc/html/pcre2pa
 and [pcre2syntax](https://www.pcre.org/current/doc/html/pcre2syntax.html)
 for the grep subset. See [GNU grep programs](https://www.gnu.org/software/grep/manual/html_node/grep-Programs.html)
 for digit handling. `\d`, `\w`, `\s`, `\b`, and the POSIX classes know ASCII
-alone, as in Debian stable's grep. Case folding uses the repository's Unicode
-data. The [grep manual page](../../man/pages/man1/grep.1) lists the items that the
-parser refuses: `\p` and `\P`, `\X`, `\C`, conditional groups, recursion and
-subroutine calls, branch reset, verbs, callouts, and the options `(?J)`, `(?U)`,
-`(?n)`, `(?^)`, and `(?xx)`. Regenerate its table with `python3 generate.py` from this directory.
+alone unless the pattern starts with `(*UCP)`, as in Debian stable's grep. Case
+folding and the properties of `\p` use the repository's Unicode data. The
+[grep manual page](../../man/pages/man1/grep.1) lists what the parser refuses:
+script runs, scans of a group, the classes of `(?[...])`, and a few settings at the
+start of a pattern. Regenerate both tables with `python3 generate.py` from this directory.
 
-Each outer lookbehind alternative needs a known scalar width. Pattern
-nesting is limited to 64 groups. The matcher counts work across candidate
+A lookbehind can go back 255 characters. Pattern
+nesting is limited to 250 groups. The matcher counts work across candidate
 starts, including failed paths and assertions. `search` accepts an explicit
-step limit. There is also a ceiling on saved frames, choices and capture
-history. Both limits return the same error. Only atomic groups (including
-possessive repeats) and lookaround need nested matcher calls.
+step limit. There is also a ceiling on saved frames, choices, and capture
+history. Both limits return the same error, and so does a call that runs
+into itself at the same place. Nothing in the matcher recurses: the end of an
+atomic group, of an assertion, and of a call is a task on its stack, which drops
+the choices since its start or keeps them. A verb is a choice that stops
+the way back when it is reached.
 
 When all alternatives select the same mandatory literal with the same
 case folding, the search rejects records missing it. For ordinary
