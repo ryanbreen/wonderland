@@ -1,0 +1,7 @@
+updating: d/
+	zip warning: file and directory with the same name: d/
+	zip warning: will just copy entry over: d/
+updating: f
+	zip warning: file and directory with the same name: f
+	zip warning: will just copy entry over: f
+updating: g (stored 0%)

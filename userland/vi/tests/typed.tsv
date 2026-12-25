@@ -973,3 +973,101 @@ x 1\ny 2\nz 3\nw 4\nv 5\nu 6\n	:g/^/.,+1!sed s,^,q,\r
 x 1\ny 2\nz 3\nw 4\nv 5\nu 6\n	:g/^/normal Vj~\r
 x 1\ny 2\nz 3\nw 4\nv 5\n	:2c 3|new\r.\r
 x 1\ny 2\nz 3\nw 4\nv 5\n	/3\r:\\&d\r
+#include <stdio.h>\nstatic int\nmain(int argc, char **argv)\n{\nint a = 1;\nif (a)\nfoo();\nelse\nbar();\nif (a) {\nfoo();\n} else if (b) {\nbar();\n} else {\nbaz();\n}\nfor (i = 0; i < 3; i++)\nwhile (x)\ny();\nz();\nswitch (a) {\ncase 1:\nfoo();\nbreak;\ncase 2: {\nbar();\n}\ndefault:\nbaz();\n}\ndo {\nx();\n} while (y);\ndo\nx();\nwhile (y);\nx = a +\nb +\nc;\nfoo(a,\nb,\nc);\nif (a &&\nb)\nc();\nreturn 0;\nout:\nreturn 1;\n}\n\nstruct foo {\nint a;\nint b;\n};\n\nenum { A,\nB,\nC };\n\nint x[] = {\n1, 2,\n3,\n};\n\n/*\n* foo\n* bar\n*/\nint f() {\n/* foo\nbar\nbaz\n*/\n// one\na();\n}\n	gg=G	sw=4 et
+{\nfoo(a, function() {\nif (x) {\ny();\nz();\n}\nk();\n}, b);\nfoo(function() {\ny();\n});\nfoo(\na,\nb\n);\nfoo(a, bar(b,\nc), d,\ne);\nfoo(a, bar(\nc,\nd));\nfoo((a\n+ b));\n(a\n+ b);\n(  a\n+ b);\nif ((a\n&& b)\n|| c)\nx();\nx = (a +\nb) * (c\n+ d);\nreturn (a\n|| b);\nif (a) foo(b,\nc);\nx = foo(a)(b,\nc)\n+ d;\ny();\nfoo("(", a);\nz();\nfoo('(', a);\nz(); // (\nz(); /* ( */\nz();\n}\n	gg=G	sw=4 et
+#define SUM(a, b) \\\n((a) + \\\n(b))\nint\nf(a, b)\nint a;\nchar *b;\n{\n#ifdef X\nint c = a\n? b\n: 0;\n#endif\nif (a) // {\nreturn;\nelse if (b)\n{\nfor (;;)\nif (c)\nd();\nelse\ne();\n}\nwhile (a) { b(); }\nchar *s = "a\\\nb";\nreturn a &&\nb; }\n	gg=G
+class Foo : public Bar\n{\npublic:\nFoo();\n~Foo();\nprivate:\nint x;\n};\n\nnamespace a {\nint x;\n}\ntemplate <class T>\nint f(T x)\n{\nauto l = [&](int y) {\nreturn y;\n};\n}\n	gg=G	sw=4
+template <class T>\nclass A : public B,\npublic C\n{\nA() :\nx(1),\ny(2)\n{\n}\nprotected:\nint x;\ntry {\nx;\n} catch (...) {\ny;\n}\n};\nnamespace n {\nextern "C" {\nint y;\n}\n}\n	gg=G	sw=4 et
+function foo(a) {\nvar x = {\na: 1,\nb: 2\n};\nbar(function() {\nx();\n});\nreturn a\n}\nconst y = () => {\nz\n}\n	gg=G	sw=2 et
+{\nswitch (a) {\ncase 1:\nb;\n{\nc;\n}\nbreak;\ndefault: d;\n}\nl:\nf(a,\nb(c,\nd),\n(e\n&& g));\nif (a\n&& b)\nc;\nx = 1 +\n2;\n}\nint\ng()\n{\n}\n	gg=G	sw=4 et cino=:0,l1,(0,u0,t0
+{\nswitch (a) {\ncase 1:\nb;\n{\nc;\n}\nbreak;\ndefault: d;\n}\nl:\nf(a,\nb(c,\nd),\n(e\n&& g));\nif (a\n&& b)\nc;\nx = 1 +\n2;\n}\nint\ng()\n{\n}\n	gg=G	sw=4 et cino==.5s,g0,b1,(s,w1,+2s,{2
+{\nswitch (a) {\ncase 1:\nb;\n{\nc;\n}\nbreak;\ndefault: d;\n}\nl:\nf(a,\nb(c,\nd),\n(e\n&& g));\nif (a\n&& b)\nc;\nx = 1 +\n2;\n}\nint\ng()\n{\n}\n	gg=G	sw=4 et cino=L0,W4,m1,k2s,>2s,f1s,^-2
+#include <stdio.h>\nstatic int\nmain(int argc, char **argv)\n{\nint a = 1;\nif (a)\nfoo();\nelse\nbar();\nif (a) {\nfoo();\n} else if (b) {\nbar();\n} else {\nbaz();\n}\nfor (i = 0; i < 3; i++)\nwhile (x)\ny();\nz();\nswitch (a) {\ncase 1:\nfoo();\nbreak;\ncase 2: {\nbar();\n}\ndefault:\nbaz();\n}\ndo {\nx();\n} while (y);\ndo\nx();\nwhile (y);\nx = a +\nb +\nc;\nfoo(a,\nb,\nc);\nif (a &&\nb)\nc();\nreturn 0;\nout:\nreturn 1;\n}\n\nstruct foo {\nint a;\nint b;\n};\n\nenum { A,\nB,\nC };\n\nint x[] = {\n1, 2,\n3,\n};\n\n/*\n* foo\n* bar\n*/\nint f() {\n/* foo\nbar\nbaz\n*/\n// one\na();\n}\n	2G=%	sw=4 et
+#include <stdio.h>\nstatic int\nmain(int argc, char **argv)\n{\nint a = 1;\nif (a)\nfoo();\nelse\nbar();\nif (a) {\nfoo();\n} else if (b) {\nbar();\n} else {\nbaz();\n}\nfor (i = 0; i < 3; i++)\nwhile (x)\ny();\nz();\nswitch (a) {\ncase 1:\nfoo();\nbreak;\ncase 2: {\nbar();\n}\ndefault:\nbaz();\n}\ndo {\nx();\n} while (y);\ndo\nx();\nwhile (y);\nx = a +\nb +\nc;\nfoo(a,\nb,\nc);\nif (a &&\nb)\nc();\nreturn 0;\nout:\nreturn 1;\n}\n\nstruct foo {\nint a;\nint b;\n};\n\nenum { A,\nB,\nC };\n\nint x[] = {\n1, 2,\n3,\n};\n\n/*\n* foo\n* bar\n*/\nint f() {\n/* foo\nbar\nbaz\n*/\n// one\na();\n}\n	5G3==j.	sw=4 et
+#include <stdio.h>\nstatic int\nmain(int argc, char **argv)\n{\nint a = 1;\nif (a)\nfoo();\nelse\nbar();\nif (a) {\nfoo();\n} else if (b) {\nbar();\n} else {\nbaz();\n}\nfor (i = 0; i < 3; i++)\nwhile (x)\ny();\nz();\nswitch (a) {\ncase 1:\nfoo();\nbreak;\ncase 2: {\nbar();\n}\ndefault:\nbaz();\n}\ndo {\nx();\n} while (y);\ndo\nx();\nwhile (y);\nx = a +\nb +\nc;\nfoo(a,\nb,\nc);\nif (a &&\nb)\nc();\nreturn 0;\nout:\nreturn 1;\n}\n\nstruct foo {\nint a;\nint b;\n};\n\nenum { A,\nB,\nC };\n\nint x[] = {\n1, 2,\n3,\n};\n\n/*\n* foo\n* bar\n*/\nint f() {\n/* foo\nbar\nbaz\n*/\n// one\na();\n}\n	11GV3j=	sw=4 et
+#include <stdio.h>\nstatic int\nmain(int argc, char **argv)\n{\nint a = 1;\nif (a)\nfoo();\nelse\nbar();\nif (a) {\nfoo();\n} else if (b) {\nbar();\n} else {\nbaz();\n}\nfor (i = 0; i < 3; i++)\nwhile (x)\ny();\nz();\nswitch (a) {\ncase 1:\nfoo();\nbreak;\ncase 2: {\nbar();\n}\ndefault:\nbaz();\n}\ndo {\nx();\n} while (y);\ndo\nx();\nwhile (y);\nx = a +\nb +\nc;\nfoo(a,\nb,\nc);\nif (a &&\nb)\nc();\nreturn 0;\nout:\nreturn 1;\n}\n\nstruct foo {\nint a;\nint b;\n};\n\nenum { A,\nB,\nC };\n\nint x[] = {\n1, 2,\n3,\n};\n\n/*\n* foo\n* bar\n*/\nint f() {\n/* foo\nbar\nbaz\n*/\n// one\na();\n}\n	11Gfo=ip	sw=4 et
+#include <stdio.h>\nstatic int\nmain(int argc, char **argv)\n{\nint a = 1;\nif (a)\nfoo();\nelse\nbar();\nif (a) {\nfoo();\n} else if (b) {\nbar();\n} else {\nbaz();\n}\nfor (i = 0; i < 3; i++)\nwhile (x)\ny();\nz();\nswitch (a) {\ncase 1:\nfoo();\nbreak;\ncase 2: {\nbar();\n}\ndefault:\nbaz();\n}\ndo {\nx();\n} while (y);\ndo\nx();\nwhile (y);\nx = a +\nb +\nc;\nfoo(a,\nb,\nc);\nif (a &&\nb)\nc();\nreturn 0;\nout:\nreturn 1;\n}\n\nstruct foo {\nint a;\nint b;\n};\n\nenum { A,\nB,\nC };\n\nint x[] = {\n1, 2,\n3,\n};\n\n/*\n* foo\n* bar\n*/\nint f() {\n/* foo\nbar\nbaz\n*/\n// one\na();\n}\n	gg=Gu	sw=4 et
+b\na\nc\nx\n	2G=k	ep=sort
+foreach (x)\ny;\nz;\n	gg=G	sw=4 cinw=foreach
+	iint main()\r{\rint a;\rif (a)\rb;\relse {\rc;\r}\rfor (;;) {\rwhile (d)\re;\r}\rreturn 0;\r}\rint f;	cin sw=4 et
+	iswitch (a) {\rcase 1:\rb;\rbreak;\rdefault:\rd;\r}\rout:\re;	cin sw=4 et
+	iclass A\r{\rpublic:\rint x;\r}	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	3GOint b;	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	4Gofoo(a,\rb);\rc;	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Gccx;	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Go#if X\rx;\r#endif\ry;	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Go/* foo\rbar */\rx;	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Go\rx;\x1bk.	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Go} \x14x;\x04y;\x06	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Go  xend\r  end\r   FOO\r  a bar\r  bar	cin sw=4 et cink+==end,=~foo,0=bar
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Go}\relse	cin sw=4 et cink=o,O
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Gofoo(alpha, beta, gamma, delta, eps);	cin sw=4 et tw=30
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5G3ox;\x1b	cin sw=4 et
+int main()\n{\n    int a;\n    if (a) {\n        b;\n    }\n    return 0;\n}\n	5Go}x	cin sw=4 et paste
+ab\n	A\x0ba:\x0b:o\x0bEu\x0bxq\x0b e\x0b'!
+ab\n	A\x0ba:\x0bo:\x1b0.
+ab ä b\n	f\x0ba:r\x0b->0t\x0b->x
+ab\n	2r\x0be'
+ab ä\n	:s/\x0ba:/\x0bo:\r
+ab ä\n	/\x0b:a\rx
+ab\n	:dig ab 233 zz 8364 a  36\rA\x0bab\x0bzz\x0ba 
+ab\n	Aa\x08:o\x08:x\x08y	dg
+abcd\n	r\x16065lr\x16x42lr\x16u20ac
+ab\n	A\x1665x\x161x2\x16x41x\x16u41u\x16o101o
+abcdef\nabcdef\nabcdef\n	l\x16jlcXYZ\x1b.
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwgdx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8GwwgDx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwgdnx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwgd``x
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	14Gwwgdx	ic
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	14Gwwgdx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	14Gwwd2gDx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwdgd
+// foo\n\n{\n  "foo" 'foo' foo\nfoo\n	Ggdx
+if a\n    one two\n        three\nb\n\tt\n	yyjj]p
+if a\n    one two\n        three\nb\n\tt\n	jyjG]p
+if a\n    one two\n        three\nb\n\tt\n	jyjG[p
+if a\n    one two\n        three\nb\n\tt\n	jyjgg2]p
+if a\n    one two\n        three\nb\n\tt\n	jyjG[P
+if a\n    one two\n        three\nb\n\tt\n	jyjG]p	et sw=4
+if a\n    one two\n        three\nb\n\tt\n	jwyw3G]p
+if a\n    one two\n        three\nb\n\tt\n	3Gyy2G]p;.
+if a\n    one two\n        three\nb\n\tt\n	jyyjV]p
+if a\n    one two\n        three\nb\n\tt\n	2G0gRXYZ\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRXY\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRXYabcdefgh\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRa\tb\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRab\x08\x08\x1b
+if a\n    one two\n        three\nb\n\tt\n	2G0gRab\rcd\x1b
+if a\n    one two\n        three\nb\n\tt\n	2GwgRlongerthantheline\x1b
+if a\n    one two\n        three\nb\n\tt\n	2G02gRab\x1b
+if a\n    one two\n        three\nb\n\tt\n	2G0gRab\x1bj.
+if a\n    one two\n        three\nb\n\tt\n	5G0grx
+if a\n    one two\n        three\nb\n\tt\n	5G02grx
+if a\n    one two\n        three\nb\n\tt\n	2GvgRx\x1b
+a\n	:r !echo 'a\\\\!b' "\\"\\\\%c"\r
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G5G\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G5G\x0f\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G9Gdd1G\x0f\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G8G7G2dd1G\x0f\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5Gx9Gx8Gdd1Gg;g;x
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5Gdd9Gu1Gg;x
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5Gx9Gxuu1Gg;x
+soap\nmilk\neggs\nbread\n	A x\x1bjxuU
+soap\nmilk\neggs\nbread\n	xjxjxuukUU
+soap\nmilk\nbutter and more\nbread\n	2G$\x16jA;\x1b
+soap\nmilk\nbutter and more\nbread\n	3G$\x16kA;\x1buix\x1b
+200 g lentils\n1 onion\n2 carrots\nsalt and pepper\n	2G3lgqipux
+f {\n    one two;\n    three;\n    four;\n}\n	3G5lci{x\x1bux
+  soap\nmilk\n  eggs\nbread\n	3G2l:%norm Ax\rux
+  soap a\nmilk\n  eggs a\nbread\n	4G:g/a$/s//b/\rux
+  soap\nmilk\n  eggs\nbread\n	3G3l:sort\rux
+  soap\nmilk\n  eggs\nbread\n	4G:2,3j\rux
+one \ntwo \nthree \nfour \n	yyG:%s/ $//\rg;x
+one\ntwo\nthree\nfour\nfive\n	2G3JGg;x
+one\ntwo\nthree\nfour\n	3Glvk:s/zz/x/\rx
+a {\nb http://x:1;\nc d;\ne;\n}\n	gg=G	cin
+one 1\nx\ntwo 2\n	$j\x01jx
+soap\nmilk\nbread\n	cgnoat\x1b/zz\rcgn
+c\na\nb	:sort\r:sort\rux
+\ta\n b\nc	:left\r:left\rux

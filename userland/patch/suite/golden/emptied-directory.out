@@ -1,0 +1,37 @@
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- y/f
+|+++ /dev/null
+--------------------------
+patching file y/f
+Hunk #1 succeeded at 1.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- z/a
+|+++ /dev/null
+--------------------------
+patching file z/a
+Hunk #1 succeeded at 1.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- z/b
+|+++ /dev/null
+--------------------------
+patching file z/b
+Hunk #1 succeeded at 1.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- /dev/null
+|+++ y/g
+--------------------------
+patching file y/g
+Hunk #1 succeeded at 1.
+done
+Removing file y/f
+Removing file z/a
+Removing file z/b
+Removed empty directory z

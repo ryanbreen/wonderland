@@ -35,15 +35,21 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .and_then(|s| s.strip_prefix('-'))
     {
         let (digits, flags) = body.split_at(body.bytes().take_while(u8::is_ascii_digit).count());
-        if !digits.is_empty() && flags.bytes().all(|c| b"bkmlcqv".contains(&c)) {
+        if !digits.is_empty() {
+            if let Some(other) = flags.chars().find(|&c| !"bkmlcqvz".contains(c)) {
+                return diag.usage(format!("invalid trailing option -- {other}"), 1);
+            }
             let mut unit = 'n';
             let mut scale = "";
             let mut headers = String::new();
             for flag in flags.chars() {
                 match flag {
-                    'q' | 'v' => headers.push(flag),
+                    'q' | 'v' | 'z' => headers.push(flag),
                     'l' => unit = 'n',
-                    'c' => unit = 'c',
+                    'c' => {
+                        unit = 'c';
+                        scale = "";
+                    }
                     other => {
                         unit = 'c';
                         scale = match other {
@@ -59,7 +65,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage(e, 1),
+        // A count without a letter stands only in the first word.
+        Err(e) => {
+            let digit = e
+                .strip_prefix("invalid option -- '")
+                .and_then(|rest| rest.chars().next())
+                .filter(char::is_ascii_digit);
+            return match digit {
+                Some(digit) => diag.usage(format!("invalid trailing option -- {digit}"), 1),
+                None => diag.usage(e, 1),
+            };
+        }
     };
     for opt in &parsed.options {
         match opt.name {
@@ -96,16 +112,21 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 special = s.starts_with('-');
                 let digits = s.strip_prefix(['-', '+']).unwrap_or(s);
                 count = match digits.parse::<usize>().ok().or_else(|| {
-                    if let Some(suffix) = digits.strip_prefix('0') {
-                        if bu_fmt::BlockSize::parse(&format!("1{suffix}")).is_some()
-                            && !suffix.starts_with(|c: char| c.is_ascii_digit())
-                        {
-                            return Some(0);
-                        }
-                    }
                     match bu_fmt::BlockSize::parse(digits) {
-                        Some(bu_fmt::BlockSize::Fixed(n, _)) => n.get().try_into().ok(),
-                        _ => None,
+                        Some(bu_fmt::BlockSize::Fixed(n, _)) => {
+                            Some(n.get().try_into().unwrap_or(usize::MAX))
+                        }
+                        _ => {
+                            let scale = digits.trim_start_matches(|c: char| c.is_ascii_digit());
+                            let number = digits.strip_suffix(scale).filter(|n| !n.is_empty())?;
+                            let one = format!("1{scale}");
+                            if !scale.is_empty() && bu_fmt::BlockSize::parse(&one).is_none() {
+                                return None;
+                            }
+                            // More than there can be is all there is.
+                            let zero = number.bytes().all(|b| b == b'0');
+                            Some(if zero { 0 } else { usize::MAX })
+                        }
                     }
                 }) {
                     Some(n) => n,

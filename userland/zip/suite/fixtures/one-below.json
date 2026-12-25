@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "path": "d",
+      "kind": "directory"
+    },
+    {
+      "path": "d/f",
+      "kind": "file",
+      "text": "one\n"
+    }
+  ]
+}

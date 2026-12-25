@@ -250,7 +250,13 @@ impl Layout {
                     if text[0] < 128
                         || !shape.octal && (c != char::REPLACEMENT_CHARACTER || text.len() > 1) =>
                 {
-                    self.put(text, width as usize, marked);
+                    let width = width as usize;
+                    // The cursor goes with a wide character to the next row.
+                    let last = (self.rows.len() - 1, self.column);
+                    if self.column + width > self.columns && found == Some(last) {
+                        found = Some((self.rows.len(), 0));
+                    }
+                    self.put(text, width, marked);
                 }
                 (text, _) if shape.bytewise && !shape.octal => self.put(text, 1, marked),
                 _ => {

@@ -13,6 +13,7 @@ use crate::{
     parser::{is_name, Dialect},
     pattern::Charset,
     quote,
+    scope::{Given, Layer},
     script::Script,
     toggles::{Toggle, Toggles},
     traps::Traps,
@@ -27,6 +28,7 @@ use bu_sys::{
     screen::poll_input,
     shell::{self as sys, Limit},
     signal::SIGINT,
+    NamedPipe,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -62,6 +64,21 @@ pub enum Unwind {
     /// The user interrupted a command of an interactive shell, or a command
     /// stopped. The shell goes back to its prompt, or to the next line.
     Interrupt,
+}
+
+/// What the shell keeps of a process substitution while its command runs.
+pub enum Substitution {
+    /// The descriptor that its name stands for.
+    Open(i32),
+    /// Its name, where the system names no descriptors.
+    Named(NamedPipe),
+}
+
+impl Substitution {
+    /// Whether this process has to remove a name after the command.
+    pub fn stays(&self) -> bool {
+        matches!(self, Self::Named(pipe) if pipe.is_own())
+    }
 }
 
 /// What the locale says of one category, and the values of the variables that
@@ -124,22 +141,13 @@ pub struct Call {
     pub line: usize,
 }
 
-/// A variable that an assignment before a command hides, and what it was.
-pub type Hidden = Option<(Bytes, Option<Variable>)>;
-
 /// What a function call puts back when it ends.
 #[derive(Default)]
 pub struct Frame {
-    /// Variables that only this command has, as in `x=1 function`.
-    pub given: Vec<Bytes>,
-    /// What each `local` name was before.
-    pub outer: Vec<(Bytes, Option<Variable>)>,
     /// The place of `getopts`, when `OPTIND` is local.
     pub getopts: Option<(Bytes, usize)>,
     /// The settings from before `local -`.
     pub options: Option<Options>,
-    /// Where this call's part of `Shell::temporary` begins.
-    pub temporary: usize,
     /// The variables of a name in `local -n name=name`, which are from outside
     /// every function. `Shell::outside` has the name that each goes by.
     pub outside: Vec<Bytes>,
@@ -291,7 +299,7 @@ pub struct Shell {
     pub compounds: Vec<Vec<Item>>,
     /// The ends of the pipes to process substitutions, which the command with
     /// the words closes.
-    pub ends: Vec<i32>,
+    pub ends: Vec<Substitution>,
     pub coprocesses: Vec<crate::bash::Coprocess>,
     /// How many commands this shell read, for the prompt.
     pub entries: usize,
@@ -306,6 +314,8 @@ pub struct Shell {
     pub announced: bool,
     /// Whether this process was started for the command that it runs next.
     pub starts: bool,
+    /// Whether the words of that command are expanded.
+    pub outside: bool,
     /// The status from before the last `return`.
     pub before_return: i32,
     /// The status that the last action of a trap ended with.
@@ -316,6 +326,10 @@ pub struct Shell {
     pub last_word: Bytes,
     /// `$0`.
     pub name: Bytes,
+    /// The name that the shell itself has while it runs a script.
+    pub invoked: Option<Bytes>,
+    /// The script, after BASH_ARGV0 changed the name.
+    pub script: Option<Bytes>,
     /// What a message names: the script, or the file that `.` reads.
     pub source: Bytes,
     pub line: usize,
@@ -378,6 +392,10 @@ pub struct Shell {
     /// Where in `saved` a command's own redirections start, while its
     /// assignments are traced to the standard error from before them.
     pub trace_scope: Option<usize>,
+    /// How many functions and built-ins with redirections of their own run,
+    /// and whether a command in them failed after `set -e`.
+    pub redirected: usize,
+    pub failing: bool,
     /// `exec` without a command makes its redirections permanent.
     pub keeps_redirects: bool,
     pub loops: usize,
@@ -385,9 +403,12 @@ pub struct Shell {
     pub returns: usize,
     /// The functions that run, the innermost last.
     pub frames: Vec<Frame>,
-    /// What to put back after the commands that run with assignments of their
-    /// own. `local` takes the entries whose names it makes local.
-    pub temporary: Vec<Hidden>,
+    /// The variables that hide others, those of the latest command last.
+    pub layers: Vec<Layer>,
+    /// What the built-in that runs has from the assignments before it.
+    pub given: Given,
+    /// How many commands had assignments before them.
+    pub commands: u64,
     /// Whether `set -e` is ignored, as in a condition.
     pub guarded: bool,
     /// Whether that was so when `eval` or `.` started. Then an error in its
@@ -426,6 +447,8 @@ pub struct Shell {
     /// Whether this is a command substitution, which does not say how its
     /// commands died.
     pub captured: bool,
+    /// Whether the innermost subshell is a command or process substitution.
+    pub substitutes: bool,
     /// How many turns of loops and commands of scripts there were.
     pub turns: u64,
     /// The last regular expression of `[[`.
@@ -491,11 +514,14 @@ impl Shell {
             ends: Vec::new(),
             coprocesses: Vec::new(),
             entries: 0,
+            invoked: None,
+            script: None,
             runs_typed: false,
             prompts: false,
             running: None,
             announced: false,
             starts: false,
+            outside: false,
             before_return: 0,
             ignored_names: None,
             strings: None,
@@ -548,11 +574,15 @@ impl Shell {
             directories: Vec::new(),
             disabled: BTreeSet::new(),
             trace_scope: None,
+            redirected: 0,
+            failing: false,
             keeps_redirects: false,
             loops: 0,
             returns: 0,
             frames: Vec::new(),
-            temporary: Vec::new(),
+            layers: Vec::new(),
+            given: Given::default(),
+            commands: 0,
             guarded: false,
             excused: false,
             interactive: false,
@@ -565,6 +595,7 @@ impl Shell {
             levels: 0,
             trace_file: None,
             captured: false,
+            substitutes: false,
             turns: 0,
             regex: None,
             getopts: (Vec::new(), 0),
@@ -647,7 +678,7 @@ impl Shell {
         self.calls_with(|call| call.name.clone(), b"main".to_vec())
     }
     pub fn call_sources(&self) -> Vec<Bytes> {
-        self.calls_with(|call| call.file.to_vec(), self.name.clone())
+        self.calls_with(|call| call.file.to_vec(), self.script().to_vec())
     }
     pub fn call_lines(&self) -> Vec<Bytes> {
         self.calls_with(|call| call.line.to_string().into(), b"0".to_vec())
@@ -680,13 +711,18 @@ impl Shell {
         counts
     }
 
+    /// The script, also after BASH_ARGV0 changed `$0`.
+    fn script(&self) -> &[u8] {
+        self.script.as_ref().unwrap_or(&self.name)
+    }
+
     /// The file that commands are from now.
     pub fn file(&self) -> Rc<[u8]> {
         match self.calls.last() {
             Some(call) => call.file.clone(),
             None if self.from_string => (*b"environment").into(),
             None if self.from_stdin => (*b"main").into(),
-            None => self.name[..].into(),
+            None => self.script().into(),
         }
     }
 
@@ -905,10 +941,15 @@ impl Shell {
         Charset::named(|name| self.variables.get(name.as_bytes())?.text())
     }
 
+    /// Whether `set -e` ends the shell at an error here.
+    pub fn watched(&self) -> bool {
+        self.option(Opt::ErrExit) && !self.excused
+    }
+
     /// The status of an error that ends the shell. Where bash is lenient it
     /// ends the line, but after `set -e` the shell, also in a condition.
     pub fn abort(&mut self) -> Unwind {
-        let ends = self.lenient() && self.option(Opt::ErrExit) && !self.excused;
+        let ends = self.lenient() && self.watched();
         match self.discard() {
             Unwind::Discard if ends => Unwind::Exit,
             unwind => unwind,
@@ -977,13 +1018,24 @@ impl Shell {
         self.error_text(&self.located(message));
     }
 
+    /// What a message names. Commands that come from no file have the name
+    /// that BASH_ARGV0 gives.
+    pub fn shown_source(&self) -> &[u8] {
+        let named = self.calls.is_empty() && self.scripts.is_empty();
+        if named && (self.from_string || self.from_stdin) {
+            &self.name
+        } else {
+            &self.source
+        }
+    }
+
     /// A message with the name of the script and the line.
     pub fn located(&self, message: &[u8]) -> Bytes {
         let own = self.bash && self.session;
         let mut text = if own {
             self.short_name()
         } else {
-            &self.source[..]
+            self.shown_source()
         }
         .to_vec();
         // Before the first line, bash names none.
@@ -1168,14 +1220,18 @@ impl Shell {
         (self.jobs.ends, self.jobs.only) = (0, None);
         self.loops = 0;
         self.trapped = None;
-        self.subshells += 1;
+        self.redirected = 0;
+        self.substitutes = false;
+        self.subshells += usize::from(!std::mem::take(&mut self.outside));
         self.random.set(first_random(std::process::id()));
     }
 
     /// Close the ends of pipes to process substitutions that came since.
     pub fn close_ends(&mut self, since: usize) {
-        for fd in self.ends.drain(since..) {
-            sys::close(fd);
+        for end in self.ends.drain(since..) {
+            if let Substitution::Open(fd) = end {
+                sys::close(fd);
+            }
         }
     }
 }
@@ -1499,39 +1555,45 @@ pub enum End {
 /// shares the descriptor gets the bytes after it. A signal ends the read if
 /// `stops` says so.
 pub fn read_until(delimiter: u8, stops: impl Fn() -> bool) -> io::Result<(Bytes, bool)> {
-    match read_part(delimiter, usize::MAX, None, stops)? {
+    match read_part(delimiter, usize::MAX, None, None, stops)? {
         (_, End::Signal) => Err(io::ErrorKind::Interrupted.into()),
         (line, end) => Ok((line, end == End::Delimiter)),
     }
 }
 
-/// `read_until` with a limit in bytes and one in time. What comes after the
-/// deadline stays for the next reader.
+/// What ends a wait for standard input at the deadline. Regular files need no
+/// readiness wait. In particular, Breenix procfs omits POLLIN at EOF, and a
+/// duplicate has its own file position.
+pub fn time_limit(deadline: Option<Instant>) -> io::Result<Option<TimeLimit>> {
+    let Some(deadline) = deadline else {
+        return Ok(None);
+    };
+    let input = std::fs::File::from(sys::duplicate_owned(io::stdin().as_fd())?);
+    if input.metadata().is_ok_and(|m| m.is_file()) {
+        return Ok(None);
+    }
+    TimeLimit::new(io::stdin().as_fd(), deadline).map(Some)
+}
+
+/// `read_until` with a limit in bytes and one in time, for which `limit` is
+/// that of `time_limit`. What comes after the deadline stays for the next
+/// reader.
 pub fn read_part(
     delimiter: u8,
     most: usize,
     deadline: Option<Instant>,
+    limit: Option<&TimeLimit>,
     stops: impl Fn() -> bool,
 ) -> io::Result<(Bytes, End)> {
     let mut line = Vec::new();
     let seekable = sys::seek_back(0, 0).is_ok();
-    // Regular files need no readiness wait. In particular, Breenix procfs
-    // omits POLLIN at EOF, and a duplicate has its own file position.
-    let regular = deadline.is_some()
-        && std::fs::File::from(sys::duplicate_owned(io::stdin().as_fd())?)
-            .metadata()
-            .is_ok_and(|m| m.is_file());
-    let limit = deadline
-        .filter(|_| !regular)
-        .map(|deadline| TimeLimit::new(io::stdin().as_fd(), deadline))
-        .transpose()?;
-    let stops = || stops() || limit.as_ref().is_some_and(TimeLimit::interrupted);
+    let stops = || stops() || limit.is_some_and(TimeLimit::interrupted);
     while line.len() < most {
         let mut buffer = [0; 512];
         let want = if seekable { buffer.len() } else { 1 };
         let want = want.min(most - line.len());
         let part = &mut buffer[..want];
-        let read = if let Some(limit) = &limit {
+        let read = if let Some(limit) = limit {
             if limit.interrupted() {
                 return Ok((line, End::Signal));
             }

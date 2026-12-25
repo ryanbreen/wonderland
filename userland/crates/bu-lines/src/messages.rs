@@ -42,6 +42,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E37: No write since last change (add ! to override)",
         false,
     ),
+    (
+        "No write since last change",
+        "E37: No write since last change",
+        false,
+    ),
     (ADDRESS, "E16: Invalid range", false),
     (
         "Another window has this text",
@@ -106,6 +111,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (
         "No name for #",
         "E194: No alternate file name to substitute for '#'",
+        false,
+    ),
+    (
+        "Evaluates to an empty string",
+        "E500: Evaluates to an empty string",
         false,
     ),
     (
@@ -195,6 +205,17 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E33: No previous substitute regular expression",
         false,
     ),
+    ("Number expected", "E39: Number expected", false),
+    (
+        "Digraph must be just two characters",
+        "E1214: Digraph must be just two characters",
+        true,
+    ),
+    (
+        "Escape not allowed in digraph",
+        "E104: Escape not allowed in digraph",
+        false,
+    ),
     ("No such abbreviation", "E24: No such abbreviation", false),
     ("No such mapping", "E31: No such mapping", false),
     ("Nothing in the register", "E353: Nothing in register", true),
@@ -224,6 +245,54 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Tag not found", "E426: Tag not found", true),
+    (
+        "No file name under the cursor",
+        "E446: No file name under cursor",
+        false,
+    ),
+    (
+        "No identifier under the cursor",
+        "E349: No identifier under cursor",
+        false,
+    ),
+    ("No inserted text yet", "E29: No inserted text yet", false),
+    (
+        "Not in the window of command lines",
+        "E11: Invalid in command-line window; :q<CR> closes the window",
+        false,
+    ),
+    (
+        "The window of command lines is open",
+        "E1292: Command-line window is already open",
+        false,
+    ),
+    ("Tag stack empty", "E73: Tag stack empty", false),
+    (
+        "At bottom of tag stack",
+        "E555: At bottom of tag stack",
+        false,
+    ),
+    ("At top of tag stack", "E556: At top of tag stack", false),
+    (
+        "At the first matching tag",
+        "E425: Cannot go before first matching tag",
+        false,
+    ),
+    (
+        "At the last matching tag",
+        "E428: Cannot go beyond last matching tag",
+        false,
+    ),
+    (
+        "Only one matching tag",
+        "E427: There is only one matching tag",
+        false,
+    ),
+    (
+        "Cannot find tag pattern",
+        "E434: Can't find tag pattern",
+        false,
+    ),
     ("Too many file names", "E77: Too many file names", false),
     (
         "No previous directory",
@@ -234,6 +303,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ("Trailing characters", "E488: Trailing characters", true),
     ("Unmatched \\(", "E54: Unmatched \\(", false),
     ("Unmatched \\)", "E55: Unmatched \\)", false),
+    ("Unknown mark", "E78: Unknown mark", false),
     ("Unset mark", "E20: Mark not set", false),
 ];
 
@@ -280,6 +350,8 @@ impl Editor {
         let mut text = text.as_bytes().to_vec();
         let detail = &detail[..];
         text = match error {
+            "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),
+            "No such argument" => [b"E480: No match: ", detail].concat(),
             "More files" => [b"E173: ", detail].concat(),
             "No such buffer" => [b"E86: Buffer ", detail, b" does not exist"].concat(),
             "Undo number not found" => [b"E830: Undo number ", detail, b" not found"].concat(),
@@ -290,6 +362,16 @@ impl Editor {
                 b" (add ! to override)",
             ]
             .concat(),
+            "No such file for a tag" => [b"E429: File \"", detail, b"\" does not exist"].concat(),
+            "Cannot find the file in path" => {
+                [b"E345: Can't find file \"", detail, b"\" in path"].concat()
+            }
+            "Cannot find the name in path" => {
+                [b"E447: Can't find file \"", detail, b"\" in path"].concat()
+            }
+            "No more such files in path" => {
+                [b"E347: No more file \"", detail, b"\" found in path"].concat()
+            }
             _ => text,
         };
         if named && !detail.is_empty() {

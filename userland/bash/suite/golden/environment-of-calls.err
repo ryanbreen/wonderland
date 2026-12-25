@@ -1,0 +1,6 @@
+{prog}: line 9: `x[0]': not a valid identifier
+main: line 20: local: r: readonly variable
+{prog}: line 20: r: readonly variable
+main: line 20: local: r: readonly variable
+main: line 20: x: readonly variable
+main: line 20: x: readonly variable

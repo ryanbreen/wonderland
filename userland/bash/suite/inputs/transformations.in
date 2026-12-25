@@ -1,3 +1,7 @@
 x=$'a b\n'; y="it's"; declare -i n=5; declare -r r=1; a=(1 "2 3"); declare -A m=([k]="v w"); z=
-echo ${x@Q} ${y@Q} ${n@A} ${r@A} ${a@A} ${a[@]@A} ${m[@]@A} ${n@a} ${a@a} ${m@a} ${r@a} "${a[@]@Q}" "${a[@]@K}" "${m[@]@K}" "${a[@]@k}" ${y@U} ${y@u} ${y@L} ${z@Q} ${nope@Q} ${nope@A} ${y@A} ${a[1]@Q} ${a[1]@A}; set -- 1 "a b"; echo "${@@Q}" "${*@Q}" ${@@A}; e='a\tb\x41'; echo "${e@E}"; echo ${y@X}
+echo ${x@Q} ${y@Q} ${n@A} ${r@A} ${a@A} ${a[@]@A} ${m[@]@A} ${n@a} ${a@a} ${m@a} ${r@a} "${a[@]@Q}" "${a[@]@K}" "${m[@]@K}" "${a[@]@k}" ${y@U} ${y@u} ${y@L} ${z@Q} ${nope@Q} ${nope@A} ${y@A} ${a[1]@Q} ${a[1]@A}; set -- 1 "a b"; echo "${@@Q}" "${*@Q}" ${@@A}; e='a\tb\x41'; echo "${e@E}"
 echo "${a[@]@a}" ${1@a}; export n; echo ${n@a}; declare -l lo=ABC; declare -u up=abc; echo $lo $up ${lo@a} ${up@a}; declare -p lo up n r
+p='\[\e[1m\]b\[\e[0m\] \\'; echo "${p@P}"
+BASH_ARGV0=/bin/sh9; q='\s \#'; echo "${q@P}"
+echo "${q@P}"; echo "${q@P}"
+echo ${y@X}

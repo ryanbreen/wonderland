@@ -3,3 +3,4 @@ shopt -s expand_aliases
 alias hi='echo hello '
 alias w=world
 hi w
+alias -- -='cd -' -a=1; alias -- -

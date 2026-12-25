@@ -198,14 +198,24 @@ impl Editor {
     }
     /// Turn the output of a command into text. Measured: carriage returns go away where each
     /// line has one. A text whose lines end with one gives commands such lines, and so it
-    /// takes them too.
+    /// takes them too: what a command leaves alone comes back as it was.
     pub(crate) fn decode_output(&self, data: &mut Vec<u8>) {
-        let known = [Format::Unix, Format::Dos, Format::Mac];
-        let count = match self.buffer.format {
-            Format::Mac => 3,
-            _ => 2,
+        let returns = data.iter().filter(|&&b| b == b'\r').count();
+        let format = match Format::of(data, &[Format::Unix, Format::Dos]) {
+            Some(Format::Dos) if self.buffer.format != Format::Mac => Format::Dos,
+            // Each carriage return is in front of a newline.
+            Some(Format::Dos) if data.iter().filter(|&&b| b == b'\n').count() == returns => {
+                Format::Dos
+            }
+            _ if self.buffer.format == Format::Mac && returns > 0 => {
+                // Such as sort, which ends a text that has no newline at its end with one.
+                if data.ends_with(b"\r\n") {
+                    data.pop();
+                }
+                Format::Mac
+            }
+            _ => Format::Unix,
         };
-        let format = Format::of(data, &known[..count]).unwrap_or_default();
         format.decode(data);
     }
 }
@@ -231,6 +241,26 @@ mod tests {
             (b"a\n", &[Dos, Unix], Unix),
         ] {
             assert_eq!(Format::of(data, known), Some(format), "{data:?}");
+        }
+    }
+
+    #[test]
+    fn a_command_gives_lines_back_as_it_got_them() {
+        let mut editor = Editor::default();
+        for (format, output, text) in [
+            (Format::Mac, &b"a\nb\rc\n\r"[..], &b"a\rb\nc\r\n"[..]),
+            // A file of the format dos, opened as one of the format mac.
+            (Format::Mac, b"a\r\nb\r\n\r", b"a\n\rb\n\r\n"),
+            (Format::Mac, b"a\rb\r\n", b"a\nb\n"),
+            (Format::Mac, b"a\nb\n", b"a\nb\n"),
+            (Format::Mac, b"a\r\nb\r\n", b"a\nb\n"),
+            (Format::Dos, b"a\r\nb\r\n", b"a\nb\n"),
+            (Format::Unix, b"a\r\nb\n", b"a\r\nb\n"),
+        ] {
+            editor.buffer.format = format;
+            let mut data = output.to_vec();
+            editor.decode_output(&mut data);
+            assert_eq!(data, text, "{output:?}");
         }
     }
 }

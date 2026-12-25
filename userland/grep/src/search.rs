@@ -1,6 +1,6 @@
 use crate::options::Options;
 use bu_bytes::{Charset, Unit};
-use std::ops::Range;
+use std::{io, ops::Range};
 
 enum Pattern {
     Posix(bu_regex::Union),
@@ -192,10 +192,55 @@ impl Pattern {
     }
 }
 
+/// A search in a block of whole lines.
+#[derive(Clone, Copy)]
+pub struct Lines<'a> {
+    rough: &'a bu_regex::Union,
+    /// What decides if the rough expression finds more lines, and says where the match is.
+    perl: Option<&'a bu_pcre::Regex>,
+    exact: bool,
+}
+
+impl Lines<'_> {
+    /// The first line of BLOCK with a match, without its LF. FROM is where a line starts.
+    pub fn line(&self, block: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
+        let mut from = from;
+        while let Some(line) = self.rough.line(block, from).map_err(io::Error::other)? {
+            let perl = self.perl.filter(|_| !self.exact);
+            if perl
+                .map_or(Ok(true), |re| re.is_match_bytes(&block[line.clone()]))
+                .map_err(io::Error::other)?
+            {
+                return Ok(Some(line));
+            }
+            from = line.end + 1;
+        }
+        Ok(None)
+    }
+
+    /// The first line of BLOCK that may have a match, where asking for it is as good as
+    /// being sure.
+    pub fn candidate(&self, block: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
+        self.rough.candidate(block, from).map_err(io::Error::other)
+    }
+
+    pub fn find(&self, line: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
+        match self.perl {
+            Some(re) => re.find_at_bytes(line, from).map_err(io::Error::other),
+            None => self
+                .rough
+                .find_at_bytes(line, from)
+                .map_err(io::Error::other),
+        }
+    }
+}
+
 pub struct Search {
     charset: Charset,
     literals: crate::literals::Trie,
     regex: Vec<Pattern>,
+    /// What finds the lines that a Perl pattern may match, and whether it matches them all.
+    outline: Option<(bu_regex::Union, bool)>,
     prefixes: Option<crate::literals::Trie>,
     word: bool,
     exact: bool,
@@ -222,6 +267,7 @@ impl Search {
             return Err("the -P option only supports a single pattern".into());
         }
         let mut literals = crate::literals::Trie::new(o.fold, o.charset);
+        let mut outline = None;
         let mut regex = Vec::new();
         let mut arms = Vec::new();
         let mut fragments = Vec::new();
@@ -284,6 +330,17 @@ impl Search {
                 re.is_match_bytes(b"")
                     .map_err(|e| format!("(standard input): {e}"))?;
                 prefixes = None;
+                // The lines are taken apart by the locale, so the pattern has to go by it too.
+                let same = re.outline().filter(|outline| outline.charset == o.charset);
+                outline = same.and_then(|outline| {
+                    let options = bu_regex::Options {
+                        charset: o.charset,
+                        ..Default::default()
+                    };
+                    let rough = bu_regex::Regex::new_bytes(&outline.extended, options).ok()?;
+                    let rough = bu_regex::Regex::union(vec![rough], false, false).ok()?;
+                    Some((rough, outline.exact))
+                });
                 regex.push(Pattern::Perl(re));
                 continue;
             }
@@ -359,6 +416,7 @@ impl Search {
         Ok(Self {
             charset: o.charset,
             literals,
+            outline,
             prefixes,
             regex,
             word: o.word && !o.exact,
@@ -369,11 +427,15 @@ impl Search {
     /// The one expression that decides about a line, if there is one. With
     /// back-references a line can fail, and must not before those ahead of it
     /// are selected and printed.
-    pub fn lines(&self) -> Option<&bu_regex::Union> {
-        match &self.regex[..] {
-            [Pattern::Posix(re)] if self.literals.is_empty() && !re.has_backrefs() => Some(re),
-            _ => None,
-        }
+    pub fn lines(&self) -> Option<Lines<'_>> {
+        let (rough, perl, exact) = match (&self.regex[..], &self.outline) {
+            ([Pattern::Posix(re)], _) if self.literals.is_empty() && !re.has_backrefs() => {
+                (re, None, true)
+            }
+            ([Pattern::Perl(perl)], Some((rough, exact))) => (rough, Some(perl), *exact),
+            _ => return None,
+        };
+        Some(Lines { rough, perl, exact })
     }
 
     // An empty vector inside Some can represent a

@@ -133,7 +133,6 @@ impl<'a> Arguments<'a> {
     fn numeric<T>(
         &mut self,
         index: Option<usize>,
-        kind: char,
         read: impl Fn(&Self, &str) -> (T, usize, bool),
     ) -> T {
         let Some(bytes) = self.get(index) else {
@@ -180,11 +179,9 @@ impl<'a> Arguments<'a> {
                 (bash.report)(&format!("warning: {shown}: {reason}"));
             } else if !bytes.is_empty() {
                 self.failed = true;
-                let digits = text.trim_start_matches(['+', '-']);
-                let kind = match digits.as_bytes() {
-                    _ if n == 0 || !"diouxX".contains(kind) => "",
-                    [b'0', b'x' | b'X', ..] => "hex ",
-                    [b'0', ..] => "octal ",
+                let kind = match bytes {
+                    [b'0', b'x', ..] => "hex ",
+                    [b'0', b'0'..=b'9', ..] => "octal ",
                     _ => "",
                 };
                 (bash.report)(&format!("{shown}: invalid {kind}number"));
@@ -206,7 +203,7 @@ impl<'a> Arguments<'a> {
 
     fn whole(&mut self, index: Option<usize>, kind: char) -> String {
         let signed = matches!(kind, 'd' | 'i');
-        self.numeric(index, kind, |_, text| integer(text, signed))
+        self.numeric(index, |_, text| integer(text, signed))
     }
 
     fn size(&mut self, input: &mut &[u8]) -> io::Result<i32> {
@@ -394,7 +391,7 @@ impl<'a> Arguments<'a> {
                 let number = if "diouxX".contains(k) {
                     bu_fmt::number_in(&spec, &self.whole(index, k), self.numbers)
                 } else {
-                    let value = self.numeric(index, k, Self::real);
+                    let value = self.numeric(index, Self::real);
                     bu_fmt::real_in(&spec, &*value, self.numbers)
                 };
                 out.write_all(&number.ok_or_else(bad)?)?;
@@ -606,6 +603,10 @@ fn integer(text: &str, signed: bool) -> (String, usize, bool) {
         return ("0".into(), 0, false);
     }
     let end = text.len() - tail.len() + count;
+    // This is how most numbers are written already.
+    if base == 10 && count <= 18 && (end == count || signed && text.starts_with('-')) {
+        return (text[..end].to_owned(), end, false);
+    }
     let number = bu_fmt::number(if signed { "%d" } else { "%u" }, &text[..end]);
     let nearest = || match (signed, text.starts_with('-')) {
         (false, _) => u64::MAX.to_string(),

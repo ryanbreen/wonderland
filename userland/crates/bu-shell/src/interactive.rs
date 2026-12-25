@@ -589,6 +589,7 @@ impl Shell {
         editor.follow_locale(self.charset() == Charset::Bytes);
         editor.size = window();
         editor.prompt.clone_from(&asked.prompt);
+        list.comment = self.event_rules().comment;
         editor.start(&asked.start, list);
         let terminal = self.value(b"TERM").unwrap_or_default();
         let plain = matches!(&terminal[..], b"" | b"dumb");

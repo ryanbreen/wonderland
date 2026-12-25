@@ -260,7 +260,10 @@ impl SideFiles {
                     _ => {
                         let file = File::create(path)
                             .map_err(|e| failure(b"couldn\x27t open file ", path, e))?;
-                        let label = format!("couldn't write to {}", bu_diag::option_value(path.as_os_str()));
+                        let label = format!(
+                            "couldn't write to {}",
+                            bu_diag::option_value(path.as_os_str())
+                        );
                         Box::new(Labeled::new(label, file))
                     }
                 };
@@ -335,9 +338,8 @@ pub fn target(name: &ByteString, follow: bool) -> io::Result<PathBuf> {
     let mut path = PathBuf::from(name.as_os_str());
     if follow {
         let mut seen = std::collections::HashSet::new();
-        let unresolved = |path: &PathBuf, e| {
-            failure(b"couldn't readlink ", path.as_os_str().as_bytes(), e)
-        };
+        let unresolved =
+            |path: &PathBuf, e| failure(b"couldn't readlink ", path.as_os_str().as_bytes(), e);
         while fs::symlink_metadata(&path)
             .map_err(|e| unresolved(&path, e))?
             .is_symlink()
@@ -375,7 +377,10 @@ pub fn edit(
     let name = scratch.as_os_str().as_bytes().to_vec();
     let (guard, file) = bu_sys::ScratchFile::create(scratch)
         .map_err(|e| failure(b"couldn't open temporary file ", &name, e))?;
-    let label = format!("couldn't write to {}", bu_diag::option_value(OsStr::from_bytes(&name)));
+    let label = format!(
+        "couldn't write to {}",
+        bu_diag::option_value(OsStr::from_bytes(&name))
+    );
     bu_io::buffered(Labeled::new(label, file), |out| {
         run(out)?;
         out.flush()?;

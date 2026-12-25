@@ -284,7 +284,11 @@ impl Engine {
                         lost: false,
                     });
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
-                        report(path, &out, None, Action::Copy);
+                        let action = match self.stage {
+                            Some(_) => Action::CrossDirectory,
+                            None => Action::Copy,
+                        };
+                        report(path, &self.name(&out), None, action);
                     }
                 }
                 Event::Leave => {
@@ -369,6 +373,7 @@ impl Engine {
         let mut copier = Self::new(Options {
             preserve: Preserve::ALL,
             warn: self.options.warn,
+            report: self.options.report.filter(|_| m.is_dir()),
             ..Options::recursive()
         });
         copier.stage = Some((payload.clone(), dst.to_owned()));

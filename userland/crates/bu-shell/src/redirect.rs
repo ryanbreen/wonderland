@@ -4,18 +4,20 @@ use crate::{
     ast::{Bytes, List, Part, Redirect, Target, Word},
     builtins::set_reference,
     expand,
-    shell::{Flow, Opt, Saved, Shell, Unwind},
+    shell::{Flow, Opt, Saved, Shell, Substitution, Unwind},
     toggles::Toggle,
 };
 use bu_diag::file_error;
 use bu_sys::{
+    descriptor_path,
     shell::{self as sys, Fork},
     socket::{self, Kind},
+    NamedPipe,
 };
 use std::{
     ffi::{CString, OsStr},
     fs::{self, File, OpenOptions},
-    io::{self, Seek, Write},
+    io::{self, Read, Seek, Write},
     os::{
         fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::FileTypeExt},
@@ -248,21 +250,47 @@ impl Shell {
         } else {
             (writer, reader, 0)
         };
+        let named = match descriptor_path(own.as_raw_fd()) {
+            Some(_) => Ok(None),
+            None => NamedPipe::new().map(Some),
+        };
+        let named = match named {
+            Ok(named) => named,
+            Err(error) => {
+                self.error_about(b"process substitution", &file_error(&error));
+                return Err(self.abort());
+            }
+        };
         let mut job = self.new_job(std::rc::Rc::default());
         // In bash an interrupt reaches these commands with the shell.
         let place = (!self.bash).then_some((&mut job, false));
         match self.spawn(place)? {
             Fork::Child => {
                 drop(own);
+                let other = match &named {
+                    // It waits until the command opens the name too.
+                    Some(pipe) => {
+                        let mut end = OpenOptions::new();
+                        let end = end.read(!read).write(read).open(pipe.path());
+                        end.map_or_else(|_| std::process::exit(1), OwnedFd::from)
+                    }
+                    None => other,
+                };
                 let _ = sys::replace(other.as_raw_fd(), stream);
                 drop(other);
                 self.levels += 1;
+                self.substitutes = true;
                 self.finish_child(|shell| shell.list(list, true));
             }
             Fork::Parent(pid) => job.join(pid),
         }
         self.finish_process(job);
         drop(other);
+        if let Some(pipe) = named {
+            let name = pipe.path().to_string_lossy().into_owned();
+            self.ends.push(Substitution::Named(pipe));
+            return Ok(name);
+        }
         let free = |fd: &i32| sys::access(*fd).is_err();
         let number = (FIRST_END..=LAST_END).rev().find(free);
         let kept = match number {
@@ -272,7 +300,7 @@ impl Shell {
         };
         match kept {
             Ok(number) => {
-                self.ends.push(number);
+                self.ends.push(Substitution::Open(number));
                 Ok(format!("/dev/fd/{number}"))
             }
             Err(error) => {
@@ -280,6 +308,32 @@ impl Shell {
                 Err(self.abort())
             }
         }
+    }
+
+    /// Before `exec`, leave the names of process substitutions to a process
+    /// that removes them after the program. Until then the program has the
+    /// other end of its pipe, which is the result.
+    pub fn hand_over_names(&mut self) -> Flow<Option<OwnedFd>> {
+        if !self.ends.iter().any(Substitution::stays) {
+            return Ok(None);
+        }
+        let (reader, writer) = self.pipe()?;
+        let mut job = self.new_job(std::rc::Rc::default());
+        if let Fork::Child = self.spawn(Some((&mut job, false)))? {
+            drop(writer);
+            // Who reads what the program writes does not wait for this one.
+            (0..=2).for_each(sys::close);
+            let _ = File::from(reader).read_to_end(&mut Vec::new());
+            for end in &mut self.ends {
+                if let Substitution::Named(pipe) = end {
+                    pipe.adopt();
+                }
+            }
+            self.ends.clear();
+            std::process::exit(0);
+        }
+        let _ = sys::replace(writer.as_raw_fd(), writer.as_raw_fd());
+        Ok(Some(writer))
     }
 
     fn report(&self, fd: i32, result: io::Result<()>) -> bool {

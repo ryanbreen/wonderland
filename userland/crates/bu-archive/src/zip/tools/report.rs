@@ -461,6 +461,16 @@ impl Progress {
         self.unreadable.bytes += item.input_size();
         Ok(())
     }
+    /// The entry of a file or a folder stays when the other has taken its place.
+    pub fn replaced(&mut self, item: &Item) -> Result<()> {
+        let name = self.report.named(&item.entry.name);
+        self.interrupt(&[b"file and directory with the same name: ", &name])?;
+        if self.report.quiet {
+            unread(&[b"file and directory with the same name: ", &name]);
+        }
+        self.copied += 1;
+        self.report.warn(&[b"will just copy entry over: ", &name])
+    }
     /// Report the volumes that an entry filled.
     pub fn closed(&mut self, volumes: &[usize]) -> Result<()> {
         let Some(archive) = self.split.clone() else {

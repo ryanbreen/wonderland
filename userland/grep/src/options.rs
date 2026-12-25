@@ -125,6 +125,8 @@ pub struct Options {
     pub max: Option<usize>,
     pub only: bool,
     pub quiet: bool,
+    /// Whether nobody sees the output.
+    pub unseen: bool,
     pub silent: bool,
     pub byte: bool,
     pub filename: Option<bool>,

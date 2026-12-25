@@ -819,10 +819,36 @@ fn synchronizing_with_must_match_needs_each_file() {
             let out = dir.zip(&["-FS", "-MM", "-r", "a.zip", "d"]);
             assert_eq!(out.status.code(), Some(18), "{out:?}");
         }
-        let out = dir.zip(&["-FS", "-MM", "a.zip", "d/b", "d/a"]);
-        assert_eq!(out.status.code(), Some(18), "{out:?}");
-        assert_eq!(dir.read("a.zip"), old);
+        // Another file that matches the pattern does not make up for it.
+        for names in [&["d/b", "d/a"][..], &["d/?"], &["d*"]] {
+            let out = dir.zip(&[&["-FS", "-MM", "a.zip"], names].concat());
+            assert_eq!(out.status.code(), Some(18), "{out:?}");
+            assert_eq!(dir.read("a.zip"), old);
+        }
     }
     assert!(dir.zip(&["-FS0", "-r", "a.zip", "d"]).status.success());
     assert!(!holds(&dir.read("a.zip"), b"first"));
+}
+
+/// The reference says that the archive is current, and keeps the old target.
+#[test]
+fn a_link_that_changed_within_a_second() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = Scratch::new("quick-link");
+    let link = dir.0.join("l");
+    // Links have no times that can be set here, so both are made in one second.
+    let (mut before, mut after) = (0, 1);
+    while before != after {
+        let _ = (fs::remove_file(&link), fs::remove_file(dir.0.join("a.zip")));
+        symlink("release1", &link).unwrap();
+        before = fs::symlink_metadata(&link).unwrap().mtime();
+        assert!(dir.zip(&["-qy0", "a.zip", "l"]).status.success());
+        let out = dir.zip(&["-FS", "-y0", "a.zip", "l"]);
+        assert_eq!(out.stdout, b"Archive is current\n");
+        fs::remove_file(&link).unwrap();
+        symlink("release2", &link).unwrap();
+        after = fs::symlink_metadata(&link).unwrap().mtime();
+    }
+    assert!(dir.zip(&["-FS", "-y0", "a.zip", "l"]).status.success());
+    assert!(holds(&dir.read("a.zip"), b"release2"));
 }

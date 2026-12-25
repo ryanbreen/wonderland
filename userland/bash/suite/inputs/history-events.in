@@ -4,6 +4,8 @@ echo !!
 !-1
 !e
 echo !?two?:2
+echo f1.txt f2.txt x
+echo !?txt?:%
 echo !$ !* !^
 echo !#
 echo !#:1
@@ -42,3 +44,7 @@ echo !!
 history
 set +H
 echo !!
+echo a #note b
+echo !$ !* '!!:0'
+#only words
+echo 1 !*

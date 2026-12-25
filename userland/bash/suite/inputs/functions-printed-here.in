@@ -29,3 +29,9 @@ x=1; f; declare -f f; export -f f; bash -c f; g() { h() { cat <<E; }; h; }
 in
 E
 g; declare -f g; declare -f h
+p() { cat <<$'E 1' <<"a\"b"
+one
+E 1
+two
+a"b
+}; declare -f p; eval "$(declare -f p)"; p

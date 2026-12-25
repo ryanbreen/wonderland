@@ -246,6 +246,11 @@ impl Rows {
 
 impl Visual {
     /// The columns of the numbers beside the text.
+    /// The columns before the text: the sign of a command line, and the line's number.
+    pub(crate) fn margin(&self) -> usize {
+        usize::from(self.line_sign().is_some()) + self.number_width()
+    }
+
     pub(crate) fn number_width(&self) -> usize {
         if !self.editor.numbered() && !self.editor.flag("relativenumber") {
             return 0;
@@ -258,7 +263,7 @@ impl Visual {
     pub(crate) fn rows(&self) -> Rows {
         let wrap = self.editor.flag("wrap");
         let mark = self.editor.value("showbreak").to_vec();
-        let width = (self.width() - self.number_width()).max(1);
+        let width = (self.width() - self.margin()).max(1);
         let marked = self.columns().width(&mark);
         let marked = if wrap && marked < width { marked } else { 0 };
         let breaks = self.editor.flag("linebreak").then(|| {
@@ -661,7 +666,15 @@ impl Visual {
     pub(crate) fn follow(&mut self, here: Pos) {
         let height = self.height.max(1);
         let end = self.end();
-        self.top = self.top.clamp(1, end);
+        if self.top > end {
+            // Measured: a text that has become that short ends at the bottom of the screen.
+            self.top = self.under(end + 1, height);
+            let around = self.around();
+            if self.top > 1 && here.row < self.top + around {
+                self.top = self.centered(here.row, false, end, false);
+            }
+        }
+        self.top = self.top.max(1);
         let around = self.around();
         let tall = self.tall(here.row);
         if tall > height {
@@ -737,6 +750,11 @@ impl Visual {
         }
         let below = self.between(here.row + 1, end + 1).min(around);
         if self.between(self.top, here.row + 1) + below <= height {
+            // Measured: such a window stays full at the end of the text too.
+            let least = wanted.min(height.saturating_sub(below + self.tall(here.row)));
+            if middle && self.top > 1 && self.between(self.top, here.row) < least {
+                self.top = self.under(here.row, least);
+            }
             return;
         }
         let (low, high, fits) = match middle {
@@ -782,7 +800,12 @@ impl Visual {
             _ => count.min(self.end()),
         };
         match key {
-            10 | 13 | b't' => self.top = row,
+            10 | 13 | b't' => {
+                self.top = match self.upward(row) {
+                    (low, true) => low,
+                    _ => row,
+                }
+            }
             // The rows after the last line count as lines too.
             b'.' | b'z' => self.top = self.centered(row, false, usize::MAX, false),
             b'-' | b'b' => self.top = self.under(self.downward(row).0 + 1, height),
@@ -800,7 +823,7 @@ impl Visual {
                 };
                 self.top = self.under(row + 1, height);
             }
-            _ => return Err("Invalid z command"),
+            _ => return Err(crate::edit::NOT_HERE),
         }
         self.top = self.top.min(row);
         self.scrolled = None;

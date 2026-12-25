@@ -2,3 +2,9 @@
 {prog}: line 2: a[]: bad array subscript
 {prog}: line 3: m[]: bad array subscript
 {prog}: line 4: m: b: must use subscript when assigning associative array
+{prog}: line 5: m[${k%:}]: bad array subscript
+{prog}: line 5: m[${k//a/"b c"}]: bad array subscript
+{prog}: line 5: m[${k:+x}]: bad array subscript
+{prog}: line 5: m[${k,,}]: bad array subscript
+{prog}: line 5: m[${k:0:1}]: bad array subscript
+{prog}: line 5: ${f%/*}: ambiguous redirect

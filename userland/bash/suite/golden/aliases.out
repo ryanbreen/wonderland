@@ -7,3 +7,4 @@ alias r='x y'
 alias q='1'
 alias r='x y'
 hello world
+alias -- -='cd -'

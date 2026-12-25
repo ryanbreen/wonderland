@@ -41,7 +41,34 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 1),
+        Err(e) => {
+            // The words up to the wrong one may name a file that begins with a dash.
+            let (mut right, mut wrong) = (0, args.len());
+            while wrong - right > 1 {
+                let middle = right + (wrong - right) / 2;
+                match bu_opt::getopt_native(OPTIONS, &args[..middle]) {
+                    Ok(_) => right = middle,
+                    Err(_) => wrong = middle,
+                }
+            }
+            let dashed = args[..wrong].iter().find(|arg| {
+                arg.len() > 1
+                    && arg.as_bytes()[0] == b'-'
+                    && Path::new(arg).symlink_metadata().is_ok()
+            });
+            if let Some(name) = dashed {
+                let short = bu_quote::Style::ShellEscape.quote_bytes(name.as_bytes());
+                let hint = format!(
+                    "\nTry 'rm ./{}' to remove the file {}.",
+                    String::from_utf8_lossy(&short),
+                    quote(Path::new(name))
+                );
+                let mut reason = e;
+                reason.push(hint);
+                return diag.usage_os(&reason, 1);
+            }
+            return diag.usage_os(&e, 1);
+        }
     };
     for opt in &parsed.options {
         match opt.name {
