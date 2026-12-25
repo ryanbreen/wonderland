@@ -1,0 +1,4 @@
+Error: ipv6: Device is loopback.
+Command failed -:3
+Cannot find device "nosuch0"
+Command failed -:8

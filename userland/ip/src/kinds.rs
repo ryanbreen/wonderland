@@ -47,6 +47,8 @@ enum Form {
     Tag,
     /// The index of another link, or none.
     Device,
+    /// A routing table.
+    Table,
     /// IPv4 or IPv6 addresses.
     Hosts(u8),
     /// The state of the querier of a bridge.
@@ -310,7 +312,9 @@ const MACVLAN_FLAGS: [(u16, &str); 2] = [(1, "nopromisc"), (2, "nodst")];
 const IPVLAN_MODES: [&str; 3] = ["l2", "l3", "l3s"];
 const IPVLAN_FLAGS: [(u16, &str); 3] = [(0, "bridge"), (1, "private"), (2, "vepa")];
 
-/// What a vxlan link does or does not do: the argument, the attribute, the
+const VRF: &[Setting] = &[set("table", 1, Table)];
+
+/// What a tunnel does or does not do: the argument, the attribute, the
 /// name in JSON, the word that -details adds, and when it does.
 type Ability = (&'static str, u16, &'static str, &'static str, bool);
 const VXLAN: [Ability; 13] = [
@@ -340,11 +344,37 @@ const VXLAN: [Ability; 13] = [
     ("remcsumrx", 22, "remcsum_rx", "remcsum_rx", true),
     ("localbypass", 31, "localbypass", "nolocalbypass", false),
 ];
+/// The same for geneve, whose external has no value.
+const GENEVE: [Ability; 5] = [
+    ("external", 6, "external", "external", true),
+    ("udpcsum", 8, "udp_csum", "udpcsum", true),
+    (
+        "udp6zerocsumtx",
+        9,
+        "udp_zero_csum6_tx",
+        "udp6zerocsumtx",
+        true,
+    ),
+    (
+        "udp6zerocsumrx",
+        10,
+        "udp_zero_csum6_rx",
+        "udp6zerocsumrx",
+        true,
+    ),
+    (
+        "innerprotoinherit",
+        14,
+        "inner_proto_inherit",
+        "innerprotoinherit",
+        true,
+    ),
+];
 const DF: [&str; 3] = ["unset", "set", "inherit"];
 
 /// Links that carry packets inside other packets. This ip knows none of
 /// their settings, so it makes none of them.
-const TUNNELS: [&str; 15] = [
+const TUNNELS: [&str; 14] = [
     "ipip",
     "sit",
     "vti",
@@ -356,14 +386,13 @@ const TUNNELS: [&str; 15] = [
     "ip6gre",
     "ip6gretap",
     "ip6erspan",
-    "geneve",
     "gtp",
     "bareudp",
     "amt",
 ];
 /// Kinds with arguments that this ip does not know. The kernel can make most
 /// of them without any.
-const OTHERS: [&str; 15] = [
+const OTHERS: [&str; 14] = [
     "can",
     "dsa",
     "hsr",
@@ -375,7 +404,6 @@ const OTHERS: [&str; 15] = [
     "rmnet",
     "team",
     "virt_wifi",
-    "vrf",
     "vxcan",
     "wwan",
     "xfrm",
@@ -397,6 +425,7 @@ fn table(kind: &[u8]) -> Option<&'static [Setting]> {
         b"bridge_slave" => Some(BRIDGE_PORT),
         b"bond" => Some(BOND),
         b"bond_slave" => Some(BOND_PORT),
+        b"vrf" => Some(VRF),
         _ => None,
     }
 }
@@ -417,6 +446,7 @@ pub fn help(kind: &[u8]) -> Option<String> {
                 Mac => " LLADDR".into(),
                 Tag => " {802.1Q | 802.1ad}".into(),
                 Device => " IFACE".into(),
+                Table => " TABLE".into(),
                 Hosts(_) => " ADDRESS[,ADDRESS]...".into(),
                 _ => String::new(),
             };
@@ -465,6 +495,19 @@ pub fn help(kind: &[u8]) -> Option<String> {
   [no]learning, [no]proxy, [no]rsc, [no]l2miss, [no]l3miss, [no]udpcsum,
   [no]udp6zerocsumtx, [no]udp6zerocsumrx, [no]remcsumtx, [no]remcsumrx,
   [no]localbypass, [no]vnifilter
+"
+        }
+        b"geneve" => {
+            "
+  {id NUMBER | external}
+  remote ADDRESS
+  dstport PORT
+  ttl {NUMBER | auto | inherit}
+  tos {TOS | inherit}
+  df {unset | set | inherit}
+  flowlabel LABEL
+  innerprotoinherit
+  [no]udpcsum, [no]udp6zerocsumtx, [no]udp6zerocsumrx
 "
         }
         b"macvlan" | b"macvtap" => {
@@ -524,14 +567,14 @@ fn signed(word: &[u8]) -> Option<i32> {
 fn short(word: &[u8]) -> Option<u16> {
     u16::try_from(number(word)?).ok()
 }
-fn tag(word: &[u8]) -> Option<u16> {
+pub fn tag(word: &[u8]) -> Option<u16> {
     match word.to_ascii_lowercase().as_slice() {
         b"802.1q" => Some(0x8100),
         b"802.1ad" => Some(0x88a8),
         _ => None,
     }
 }
-fn tag_name(n: u16) -> String {
+pub fn tag_name(n: u16) -> String {
     match n {
         0x8100 => "802.1Q".into(),
         0x88a8 => "802.1ad".into(),
@@ -567,6 +610,10 @@ impl Setting {
             Flush => return Ok(vec![]),
             Device if port => return Ok(ip.master(words)?.to_ne_bytes().into()),
             Switch => return Ok(vec![words.off_on(self.word)?.into()]),
+            Table => {
+                let n = ip.numbered(Set::Table, words.value()?, "invalid table ID\n")?;
+                return Ok(n.to_ne_bytes().into());
+            }
             Bit(_) => 1,
             U8 | State(_) => u8::MAX.into(),
             U16 | Mask => u16::MAX.into(),
@@ -609,7 +656,7 @@ impl Setting {
         let same = |text: String| Some((text.clone(), text.into()));
         Ok(match self.form {
             U32 if self.word == "backup_nhid" && n == 0 => None,
-            U8 | U16 | U32 | U64 => Some((n.to_string(), n.into())),
+            U8 | U16 | U32 | U64 | Table => Some((n.to_string(), n.into())),
             I32 => {
                 let text = (n as u32 as i32).to_string();
                 Some((text.clone(), Json::Raw(text)))
@@ -717,6 +764,7 @@ pub fn read(ip: &mut Ip, kind: &[u8], words: &mut Words, new: bool) -> Result<Da
     match kind {
         b"vlan" => vlan(words),
         b"vxlan" => vxlan(ip, words, new),
+        b"geneve" => geneve(ip, words, new),
         b"macvlan" | b"macvtap" => macvlan(kind, words),
         b"ipvlan" | b"ipvtap" => ipvlan(kind, words),
         _ => match table(kind) {
@@ -758,7 +806,8 @@ fn settings(ip: &mut Ip, kind: &[u8], table: &[Setting], words: &mut Words) -> R
         };
         let found = table.iter().find(|s| s.set && s.word.as_bytes() == key);
         let Some(s) = found else {
-            let what = if port { "option" } else { "command" };
+            let option = port || kind == b"vrf";
+            let what = if option { "option" } else { "command" };
             return Err(unknown_word(kind, what, key));
         };
         let value = s.read(ip, words, port)?;
@@ -929,7 +978,7 @@ fn ipvlan(kind: &[u8], words: &mut Words) -> Result<Data> {
     Ok(data)
 }
 
-/// The settings of a vxlan link that are given, each at most once.
+/// The settings of a tunnel that are given, each at most once.
 #[derive(Default)]
 struct Once(Vec<&'static str>);
 impl Once {
@@ -949,6 +998,126 @@ impl Once {
         self.0.push(name);
         Ok(())
     }
+    /// The number of a virtual network.
+    fn id(&mut self, words: &mut Words) -> Result<Vec<u8>> {
+        let word = self.value(words, "id")?;
+        let id = number(word).filter(|n| *n < 1 << 24);
+        let id = id.ok_or_else(|| wrong(word, "invalid id"))?;
+        Ok(id.to_ne_bytes().into())
+    }
+    /// The hops that a packet may take, or None for those of the one inside.
+    fn ttl(&mut self, words: &mut Words) -> Result<Option<u8>> {
+        Ok(match self.value(words, "ttl")? {
+            b"inherit" => None,
+            b"auto" => Some(0),
+            word => {
+                let n = number(word).ok_or_else(|| wrong(word, "invalid TTL"))?;
+                Some(u8::try_from(n).map_err(|_| wrong(word, "TTL must be <= 255"))?)
+            }
+        })
+    }
+    /// The type of service, where 1 stands for that of the packet inside.
+    fn tos(&mut self, ip: &mut Ip, words: &mut Words) -> Result<u8> {
+        match self.value(words, "tos")? {
+            b"inherit" => Ok(1),
+            word => ip.byte(Set::Field, word, "bad TOS value"),
+        }
+    }
+    fn df(&mut self, words: &mut Words) -> Result<u8> {
+        let word = self.value(words, "df")?;
+        let n = DF.iter().position(|n| n.as_bytes() == word);
+        let why = "DF must be 'unset', 'set' or 'inherit'";
+        Ok(n.ok_or_else(|| wrong(word, why))? as u8)
+    }
+    fn label(&mut self, words: &mut Words) -> Result<[u8; 4]> {
+        let word = self.value(words, "flowlabel")?;
+        let n = number(word).filter(|n| *n < 1 << 20);
+        let n = n.ok_or_else(|| wrong(word, "invalid flowlabel"))?;
+        Ok(n.to_be_bytes())
+    }
+}
+fn geneve(ip: &mut Ip, words: &mut Words, new: bool) -> Result<Data> {
+    let mut data: Data = vec![];
+    let mut seen = Once::default();
+    let mut external = false;
+    let (mut ttl, mut tos, mut label) = ([0], [0], [0; 4]);
+    let bare = words.peek().is_none();
+    while let Some(key) = words.next() {
+        let (name, on) = match key.strip_prefix(b"no") {
+            Some(name) if name != b"innerprotoinherit" => (name, false),
+            _ => (key, true),
+        };
+        if let Some(s) = GENEVE.iter().find(|s| s.0.as_bytes() == name) {
+            seen.add(s.0, &lossy(key), key)?;
+            match s.0 {
+                "external" if !on => (),
+                "external" | "innerprotoinherit" => data.push((s.1, vec![])),
+                _ => data.push((s.1, vec![on.into()])),
+            }
+            external |= s.0 == "external" && on;
+            continue;
+        }
+        match key {
+            b"id" | b"vni" => data.push((1, seen.id(words)?)),
+            b"remote" => {
+                let word = seen.value(words, "remote")?;
+                let bad = || wrong(word, "invalid remote address");
+                if matches!(word, b"any" | b"all" | b"default") {
+                    return Err(bad());
+                }
+                let a = Prefix::address(word, 0)?;
+                let to = address(&a.bytes).ok_or_else(invalid)?;
+                if to.is_multicast() || to.is_unspecified() {
+                    return Err(bad());
+                }
+                data.push((if a.family == INET { 2 } else { 7 }, a.bytes))
+            }
+            b"ttl" | b"hoplimit" => match seen.ttl(words)? {
+                None => data.push((12, vec![1])),
+                Some(n) => ttl = [n],
+            },
+            b"tos" | b"dsfield" => tos = [seen.tos(ip, words)?],
+            b"df" => data.push((13, vec![seen.df(words)?])),
+            b"label" | b"flowlabel" => label = seen.label(words)?,
+            b"dstport" => {
+                let word = seen.value(words, "dstport")?;
+                let n = short(word).ok_or_else(|| wrong(word, "dstport"))?;
+                // 0 leaves the choice to the kernel.
+                if n != 0 {
+                    data.push((5, n.to_be_bytes().into()))
+                }
+            }
+            _ => return Err(unknown_word(b"geneve", "command", key)),
+        }
+    }
+    // The kernel has its own message for a link with no arguments at all.
+    if bare {
+        return Ok(data);
+    }
+    let refused = |text: &str| Err(refuse(format!("geneve: {text}\n"), 1));
+    if external && seen.has("id") {
+        return refused("both 'external' and vni cannot be specified");
+    }
+    if !external && !seen.has("id") {
+        return refused("missing virtual network identifier");
+    }
+    if new && !external && !seen.has("remote") {
+        return refused("remote link partner not specified");
+    }
+    if external {
+        data.push((1, vec![0; 4]))
+    }
+    for (name, attr, value) in [
+        ("flowlabel", 11, &label[..]),
+        ("ttl", 3, &ttl),
+        ("tos", 4, &tos),
+    ] {
+        // The settings that are not named stay as they are.
+        if new || seen.has(name) {
+            data.push((attr, value.into()))
+        }
+    }
+    Ok(data)
 }
 fn vxlan(ip: &mut Ip, words: &mut Words, new: bool) -> Result<Data> {
     let mut data: Data = vec![];
@@ -973,12 +1142,7 @@ fn vxlan(ip: &mut Ip, words: &mut Words, new: bool) -> Result<Data> {
             continue;
         }
         match key {
-            b"id" | b"vni" => {
-                let word = seen.value(words, "id")?;
-                let id = number(word).filter(|n| *n < 1 << 24);
-                let id = id.ok_or_else(|| wrong(word, "invalid id"))?;
-                data.push((1, id.to_ne_bytes().into()))
-            }
+            b"id" | b"vni" => data.push((1, seen.id(words)?)),
             b"group" | b"remote" | b"local" => {
                 let option = match key {
                     b"group" => "group",
@@ -1015,31 +1179,13 @@ fn vxlan(ip: &mut Ip, words: &mut Words, new: bool) -> Result<Data> {
                 let m = m.ok_or_else(|| say(&[text, word, b"\""], 255))?;
                 data.push((3, Link::parse(&m)?.index.to_ne_bytes().into()))
             }
-            b"ttl" | b"hoplimit" => data.push(match seen.value(words, "ttl")? {
-                b"inherit" => (28, vec![]),
-                b"auto" => (5, vec![0]),
-                word => {
-                    let n = number(word).ok_or_else(|| wrong(word, "invalid TTL"))?;
-                    let n = u8::try_from(n).map_err(|_| wrong(word, "TTL must be <= 255"))?;
-                    (5, vec![n])
-                }
+            b"ttl" | b"hoplimit" => data.push(match seen.ttl(words)? {
+                None => (28, vec![]),
+                Some(n) => (5, vec![n]),
             }),
-            b"tos" | b"dsfield" => data.push(match seen.value(words, "tos")? {
-                b"inherit" => (6, vec![1]),
-                word => (6, vec![ip.byte(Set::Field, word, "bad TOS value")?]),
-            }),
-            b"df" => {
-                let word = seen.value(words, "df")?;
-                let n = DF.iter().position(|n| n.as_bytes() == word);
-                let why = "DF must be 'unset', 'set' or 'inherit'";
-                data.push((29, vec![n.ok_or_else(|| wrong(word, why))? as u8]))
-            }
-            b"label" | b"flowlabel" => {
-                let word = seen.value(words, "flowlabel")?;
-                let n = number(word).filter(|n| *n < 1 << 20);
-                let n = n.ok_or_else(|| wrong(word, "invalid flowlabel"))?;
-                data.push((26, n.to_be_bytes().into()))
-            }
+            b"tos" | b"dsfield" => data.push((6, vec![seen.tos(ip, words)?])),
+            b"df" => data.push((29, vec![seen.df(words)?])),
+            b"label" | b"flowlabel" => data.push((26, seen.label(words)?.into())),
             b"ageing" => {
                 let word = seen.value(words, "ageing")?;
                 let n = number(word).or((word == b"none").then_some(0));
@@ -1123,6 +1269,8 @@ pub fn details(
         (b"bond", true) => shown(ip, row, BOND_PORT, &a)?,
         (b"vlan", false) => vlan_shown(row, &a)?,
         (b"vxlan", false) => vxlan_shown(ip, row, &a)?,
+        (b"geneve", false) => geneve_shown(row, &a),
+        (b"vrf", _) => shown(ip, row, VRF, &a)?,
         (b"macvlan" | b"macvtap", false) => macvlan_shown(row, &a)?,
         (b"ipvlan" | b"ipvtap", false) => ipvlan_shown(row, &a),
         _ => return Ok(None),
@@ -1336,6 +1484,76 @@ fn ipvlan_shown(row: &mut Row, a: &Attrs) -> Fields {
     json
 }
 
+fn port_number(b: &[u8]) -> u32 {
+    b.try_into().map_or(0, u16::from_be_bytes).into()
+}
+fn tos_shown(row: &mut Row, json: &mut Fields, n: Option<u8>) {
+    if let Some(n) = n.filter(|&n| n != 0) {
+        let text = match n {
+            1 => "tos inherit".into(),
+            _ => format!("tos {n:#x}"),
+        };
+        put(row, json, "tos", &text, format!("{n:#x}"))
+    }
+}
+fn ttl_shown(row: &mut Row, json: &mut Fields, inherited: Option<u8>, n: Option<u8>) {
+    match (inherited, n) {
+        (Some(1..), _) => row.text("ttl inherit "),
+        (_, Some(0)) => put(row, json, "ttl", "ttl auto", 0u32),
+        (_, Some(n)) => put(row, json, "ttl", &format!("ttl {n}"), u32::from(n)),
+        _ => {}
+    }
+}
+fn df_shown(row: &mut Row, json: &mut Fields, n: Option<u8>) {
+    if let Some(n) = n {
+        let name = DF.get(n as usize).copied().unwrap_or("unknown");
+        if n != 0 {
+            row.text(format!("df {name} "))
+        }
+        json.push(("df", name.into()))
+    }
+}
+fn label_shown(row: &mut Row, json: &mut Fields, value: Option<&[u8]>) {
+    let label = value.and_then(|b| b.try_into().ok());
+    if let Some(n) = label.map(u32::from_be_bytes).filter(|&n| n != 0) {
+        let n = format!("{n:#x}");
+        put(row, json, "label", &format!("flowlabel {n}"), n)
+    }
+}
+fn geneve_shown(row: &mut Row, a: &Attrs) -> Fields {
+    let mut json = vec![];
+    let bare = |(_, attr, key, text, _): Ability, row: &mut Row, json: &mut Fields| {
+        if a.get(attr).is_some() {
+            put(row, json, key, text, true)
+        }
+    };
+    let [external, switches @ .., inherit] = GENEVE;
+    bare(external, row, &mut json);
+    if let Some(n) = a.u32(1) {
+        put(row, &mut json, "id", &format!("id {n}"), n)
+    }
+    for (attr, key) in [(2, "remote"), (7, "remote6")] {
+        if let Some(to) = a.get(attr).and_then(address) {
+            let to = bu_inet::presentation(to).to_string();
+            put(row, &mut json, key, &format!("remote {to}"), to)
+        }
+    }
+    ttl_shown(row, &mut json, a.u8(12), a.u8(3));
+    tos_shown(row, &mut json, a.u8(4));
+    df_shown(row, &mut json, a.u8(13));
+    label_shown(row, &mut json, a.get(11));
+    if let Some(n) = a.get(5).map(port_number) {
+        put(row, &mut json, "port", &format!("dstport {n}"), n)
+    }
+    for (_, attr, key, text, _) in switches {
+        if let Some(on) = a.u8(attr).map(|n| n != 0) {
+            let no = if on { "" } else { "no" };
+            put(row, &mut json, key, &format!("{no}{text}"), Json::Bool(on))
+        }
+    }
+    bare(inherit, row, &mut json);
+    json
+}
 fn vxlan_shown(ip: &mut Ip, row: &mut Row, a: &Attrs) -> Result<Fields> {
     let mut json = vec![];
     if let Some(n) = a.u32(1) {
@@ -1364,41 +1582,19 @@ fn vxlan_shown(ip: &mut Ip, row: &mut Row, a: &Attrs) -> Result<Fields> {
             name,
         )
     }
-    let port = |b: &[u8]| u32::from(b.try_into().map_or(0, u16::from_be_bytes));
     if let Some(b) = a.get(10).filter(|b| b.len() == 4) {
-        let (low, high) = (port(&b[..2]), port(&b[2..]));
+        let (low, high) = (port_number(&b[..2]), port_number(&b[2..]));
         let range = Json::Object(vec![("low", low.into()), ("high", high.into())]);
         let text = format!("srcport {low} {high}");
         put(row, &mut json, "port_range", &text, range)
     }
-    if let Some(n) = a.get(15).map(port) {
+    if let Some(n) = a.get(15).map(port_number) {
         put(row, &mut json, "port", &format!("dstport {n}"), n)
     }
-    if let Some(n) = a.u8(6).filter(|&n| n != 0) {
-        let text = match n {
-            1 => "tos inherit".into(),
-            _ => format!("tos {n:#x}"),
-        };
-        put(row, &mut json, "tos", &text, format!("{n:#x}"))
-    }
-    match (a.u8(28), a.u8(5)) {
-        (Some(1..), _) => row.text("ttl inherit "),
-        (_, Some(0)) => put(row, &mut json, "ttl", "ttl auto", 0u32),
-        (_, Some(n)) => put(row, &mut json, "ttl", &format!("ttl {n}"), u32::from(n)),
-        _ => {}
-    }
-    if let Some(n) = a.u8(29) {
-        let name = DF.get(n as usize).copied().unwrap_or("unknown");
-        if n != 0 {
-            row.text(format!("df {name} "))
-        }
-        json.push(("df", name.into()))
-    }
-    let label = a.get(26).and_then(|b| b.try_into().ok());
-    if let Some(n) = label.map(u32::from_be_bytes).filter(|&n| n != 0) {
-        let n = format!("{n:#x}");
-        put(row, &mut json, "label", &format!("flowlabel {n}"), n)
-    }
+    tos_shown(row, &mut json, a.u8(6));
+    ttl_shown(row, &mut json, a.u8(28), a.u8(5));
+    df_shown(row, &mut json, a.u8(29));
+    label_shown(row, &mut json, a.get(26));
     if let Some(n) = a.u32(8) {
         let text = match n {
             0 => "ageing none".into(),

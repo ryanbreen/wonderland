@@ -155,8 +155,9 @@ pub fn preprocessor(source: &[u8]) -> Option<&'static str> {
     })
 }
 
-/// The formatted text.
-pub fn format(source: &[u8], how: &Format) -> Result<Vec<u8>, Trouble> {
+/// The formatted text of a page, which is in the set `assumed` if it is not in UTF-8
+/// and does not say what it is in.
+pub fn format(source: &[u8], assumed: &str, how: &Format) -> Result<Vec<u8>, Trouble> {
     let width = format!("{}n", how.width);
     let mut settings = Settings {
         device: how.encoding.device,
@@ -176,10 +177,7 @@ pub fn format(source: &[u8], how: &Format) -> Result<Vec<u8>, Trouble> {
         settings.strings.push(("AD".into(), "l".into()));
     }
     // The formatter has the page from man, and its messages say so.
-    let document = (
-        "<standard input>".into(),
-        encoding::detect(source, "ISO-8859-1"),
-    );
+    let document = ("<standard input>".into(), encoding::detect(source, assumed));
     let mut problems: Box<dyn Write> = if how.warnings {
         Box::new(bu_sys::messages().lock())
     } else {

@@ -1,0 +1,19 @@
+debugfs: lsdel
+ Inode  Owner  Mode    Size      Blocks   Time deleted
+0 deleted inodes found.
+debugfs: rm note
+
+debugfs: rm many/a-long-name-number-1
+debugfs: lsdel
+ Inode  Owner  Mode    Size      Blocks   Time deleted
+    16      0 100644      7      1/     1 Tue Nov 14 22:13:20 2023
+1 deleted inodes found.
+debugfs: undel <12> back
+debugfs: stat back
+debugfs: cat back
+debugfs: lsdel
+ Inode  Owner  Mode    Size      Blocks   Time deleted
+    16      0 100644      7      1/     1 Tue Nov 14 22:13:20 2023
+1 deleted inodes found.
+debugfs: undel <12> again
+debugfs: undel <2> x

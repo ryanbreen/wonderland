@@ -49,7 +49,7 @@ by it.
 .BI \-z " UNDO"
 Save each block that will change to a new file, for e2undo(8). The image file
 keeps its new length when that is undone. This works only while the filesystem
-grows and nothing has to move.
+grows and nothing has to move, and for up to 4 GiB of blocks.
 .SH INTERRUPTIONS
 When this is cut short, the filesystem has its old size or its new one, and is
 marked for a check. Run e2fsck \-f. First, everything in the way is copied to

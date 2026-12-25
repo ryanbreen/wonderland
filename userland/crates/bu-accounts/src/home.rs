@@ -2,7 +2,7 @@
 //! owners, its mailbox, and its entry in the log of failed logins.
 use crate::carry::Copied;
 use crate::store::{io, owner, sync_dir};
-use crate::way::Home;
+use crate::way::{Home, is_directory};
 use crate::{Result, home_path, parse};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -99,11 +99,20 @@ impl Made {
         Ok(())
     }
 
-    /// Make the empty home of one of several accounts. A directory that is
-    /// there already stays as it is, and anything else in its place is an error.
-    pub fn plain_home(&mut self, path: PathBuf, (uid, gid): Ids) -> std::io::Result<()> {
+    /// Make the empty home of one of several accounts at its place, `path`. A
+    /// directory that is there already stays as it is, also one that a link
+    /// leads to, and anything else in its place is an error.
+    pub fn plain_home(
+        &mut self,
+        root: &Path,
+        home: &Path,
+        path: PathBuf,
+        (uid, gid): Ids,
+    ) -> std::io::Result<()> {
         match fs::DirBuilder::new().mode(0o700).create(&path) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists && path.is_dir() => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && is_directory(root, home) => {
+                return Ok(());
+            }
             made => made?,
         }
         self.parents.push(path.clone());

@@ -89,7 +89,12 @@ fn format(text: &[u8], name: &Path, roots: &[PathBuf]) -> io::Result<Vec<u8>> {
     };
     let document = (
         name.display().to_string(),
-        encoding::detect(&whole, "ISO-8859-1"),
+        encoding::detect(
+            &whole,
+            roots
+                .first()
+                .map_or("ISO-8859-1", |r| encoding::of_folder(r)),
+        ),
     );
     // Problems in a page's source are its author's to see, with nroff(1).
     match bu_roff::nroff(&settings, &[document], &mut io::sink()) {

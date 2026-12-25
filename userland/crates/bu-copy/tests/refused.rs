@@ -1,7 +1,11 @@
 //! A copy that cannot happen leaves the destination and its earlier backup.
 //! The reference empties the one and loses the other.
 use bu_copy::{Backup, Engine, Options, Outcome, Overwrite};
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{
+    fs,
+    os::unix::fs::{symlink, PermissionsExt},
+    path::Path,
+};
 
 #[test]
 fn refused_copies_change_nothing() {
@@ -161,5 +165,55 @@ fn a_directory_asks_before_it_takes_the_place_of_a_file() {
     copy(true);
     assert!(dir.join("dest/inner").is_dir());
     assert_eq!(fs::read(dir.join("dest~")).unwrap(), b"old");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference follows such a link out of the destination with --copy-contents.
+#[test]
+fn a_link_that_the_copy_made_is_not_followed() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-made-{}", std::process::id()));
+    for name in ["one", "two/logs", "out", "elsewhere"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("two/logs/file"), "new").unwrap();
+    fs::write(dir.join("elsewhere/file"), "old").unwrap();
+    symlink(dir.join("elsewhere"), dir.join("one/logs")).unwrap();
+    let mut engine = Engine::new(Options {
+        keep_directory_symlink: true,
+        ..Options::recursive()
+    });
+    let mut copy = |name: &str| engine.run(&dir.join(name), &dir.join("out"), |_| Ok(true));
+    copy("one").unwrap();
+    let error = copy("two").unwrap_err();
+    assert!(error.to_string().contains("just-created"), "{error}");
+    assert_eq!(fs::read(dir.join("elsewhere/file")).unwrap(), b"old");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference gives the owner and the mode to whatever has the name then.
+#[test]
+fn a_file_with_other_names_gets_no_mode_after_strip() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-strip-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [source, dest, other, program] = ["source", "dest", "other", "strip"].map(|n| dir.join(n));
+    fs::write(&source, "text").unwrap();
+    fs::write(&other, "other").unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).unwrap();
+    for how in ["-f", "-fs"] {
+        let line = format!("#!/bin/sh\nln {how} '{}' \"$1\"\n", other.display());
+        fs::write(&program, line).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let options = Options {
+            strip: Some(program.clone().into()),
+            ..Options::install()
+        };
+        let error = Engine::new(options)
+            .run(&source, &dest, |_| Ok(true))
+            .unwrap_err();
+        assert!(error.to_string().contains("cannot access"), "{error}");
+        let mode = fs::metadata(&other).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600);
+        fs::remove_file(&dest).unwrap();
+    }
     fs::remove_dir_all(dir).unwrap();
 }

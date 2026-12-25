@@ -176,7 +176,8 @@ page has percent-encoded.
 .IP
 Both options know the encodings that
 .BR iconv (1)
-lists, except UTF-16 and UTF-32. Any other name ends the run with status 2, and links
+lists, except UTF-7, UCS-2, UTF-16, UTF-32, ISO-2022-KR, and those in which the bytes
+of ASCII are other characters, such as EBCDIC. Any other name ends the run with status 2, and links
 of a page in another encoding keep their bytes. So does a byte that is no character.
 In Shift_JIS the bytes of a backslash and a tilde are a yen sign and an overline, as in
 GNU wget. Take a page whose links have a tilde to be in CP932, which keeps both.

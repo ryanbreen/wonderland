@@ -9,7 +9,7 @@ use bu_dns::{
     now,
     talk::{self, say, End, Stream},
     text,
-    wire::{self, Message, IXFR, SOA},
+    wire::{self, Message, IXFR},
 };
 use std::{
     hash::{BuildHasher, RandomState},
@@ -51,14 +51,7 @@ impl Query {
             bytes.extend(l.class.to_be_bytes());
         }
         if changes {
-            // The SOA record that the client has, of which only the serial
-            // number counts (RFC 1995). Its name is the question's.
-            bytes.extend([0xc0, 12]);
-            bytes.extend(SOA.to_be_bytes());
-            bytes.extend(l.class.to_be_bytes());
-            bytes.extend([0, 0, 0, 0, 0, 22, 0, 0]);
-            bytes.extend(l.serial.to_be_bytes());
-            bytes.extend([0; 16]);
+            bytes.extend(bu_dns::held(l.class, l.serial));
         }
         let mut sent = None;
         if edns {
@@ -213,7 +206,7 @@ impl Session {
                 again = tries > 0;
                 let q = Query::new(&l, self, name, cookie.clone());
                 let start = Instant::now();
-                let (bytes, mut stream) = match self.exchange(&l, &q, to, tcp) {
+                let (bytes, stream) = match self.exchange(&l, &q, to, tcp) {
                     Ok(got) => got,
                     Err(Failure::Setup(e)) => {
                         say(&talk::unreachable(to, tcp, text, &e));
@@ -317,12 +310,12 @@ impl Session {
                         break;
                     }
                 }
-                if l.transfer() {
-                    if let Some(s) = &mut stream {
-                        s.0.set_read_timeout(Some(self.timeout))
-                            .map_err(|e| Stop::new(10, bu_diag::file_error(&e)))?;
-                    }
-                    return Ok(self.transfer(&l, reply, stream, check));
+                // Over UDP, one message has the changes, or the SOA record that
+                // tells the client to ask over TCP (RFC 1995 section 2).
+                if let Some(s) = stream.filter(|_| l.transfer()) {
+                    s.0.set_read_timeout(Some(self.timeout))
+                        .map_err(|e| Stop::new(10, bu_diag::file_error(&e)))?;
+                    return Ok(self.transfer(&l, reply, s, check));
                 }
                 return Ok(Outcome::Reply(reply.into()));
             }
@@ -336,7 +329,7 @@ impl Session {
         &self,
         l: &Lookup,
         mut reply: Reply,
-        mut stream: Option<Stream>,
+        mut stream: Stream,
         mut check: Option<Check>,
     ) -> Outcome {
         let start = Instant::now() - reply.elapsed;
@@ -350,7 +343,7 @@ impl Session {
             count += 1;
             totals[0] += m.sections[0].len();
             totals[1] += reply.size;
-            let whole = m.sections[0].iter().any(|r| state.record(since, r));
+            let whole = state.message(since, &m.sections[0]);
             let fine = m.rcode() == 0 && state.serial.is_some();
             match self.short {
                 true => say(&show::short(m, l, self, "", true)),
@@ -376,11 +369,7 @@ impl Session {
                 reply.transfer = Some([totals[0], count]);
                 return Outcome::Reply(reply.into());
             }
-            let next = match &mut stream {
-                Some(s) => s.message(),
-                None => Err(io::ErrorKind::UnexpectedEof.into()),
-            };
-            let bytes = match next {
+            let bytes = match stream.message() {
                 Ok(bytes) => bytes,
                 Err(e) => {
                     say(&talk::trouble(reply.server.at(self.port), &e));

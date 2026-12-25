@@ -104,12 +104,13 @@ all before it starts.
 | socat | cat for the cases that run it, and sleep for `system-stop` and `system-second` |
 | chroot | id, pwd, or touch as named in the arguments, and psh for `shell` |
 | stdbuf | echo or printenv as named in the arguments |
+| install | cat for `strip` and false for `strip-fails`, in place of strip |
 | man | head for `pager`, and less for the cases that start with `less` |
 | ed | cat for shell |
 | sed | stat for mode and permissions |
 | tar | cat for command, child-ignore, and child-reset, ln for check-link, gzip for filter, and lzop for lzop |
 | vi, ex | tr |
-| bash, psh | cat, env, kill, and sleep |
+| bash, psh | cat, env, kill, and sleep, and more for the cases of psh that start with `more` |
 | watch | echo, touch, or cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |

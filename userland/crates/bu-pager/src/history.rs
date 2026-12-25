@@ -105,7 +105,7 @@ impl Mark {
 /// Where the history is: the variable's file, or the first one of the usual
 /// places that is there, or the first place that can hold one.
 fn place(opt: &Options) -> Option<PathBuf> {
-    if opt.more || opt.closed.has(Feature::History) {
+    if opt.closed.has(Feature::History) {
         return None;
     }
     if let Some(name) = opt.env("LESSHISTFILE") {

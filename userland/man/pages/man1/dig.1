@@ -156,6 +156,7 @@ Accepted. Each TCP query still has a connection of its own.
 .TP
 .B +search, +defname
 Try the domains that /etc/resolv.conf lists for a name with fewer dots than +ndots.
+The next one is tried only when a name does not exist, and not when it has no such record.
 .TP
 .B +domain=NAME
 Try only this domain, and search.
@@ -226,8 +227,18 @@ Write comments after keys. +multiline does so by itself.
 .B +split[=NUMBER] (on)
 Break hex and base64 text into pieces of this length, a multiple of 4.
 .TP
+.B +idn
+Show international names in their own letters, and not in the xn\-\- form. This is the default on a terminal.
+It has no effect outside a UTF\-8 locale. +noidn turns off both this and the xn\-\- form of the names to ask for,
+so a name goes to the server in its own letters.
+.TP
 .B +unknownformat
 Write the data of every record in hex (RFC 3597).
+.SH INTERNATIONAL NAMES
+International names are for a UTF\-8 locale, and not when IDN_DISABLE is in the environment, whatever its
+value, unless +idn asks for them. A name with other letters than those of ASCII is then asked for in its
+xn\-\- form (UTS 46), and one that has no such form as it is.
+In a reply, a label whose xn\-\- form is wrong stays as it is. The original leaves it empty.
 .SH EXIT STATUS
 0 when a server replied, whatever its reply said, 1 for a mistake on the command line,
 8 when the batch file cannot be read, 9 when no server replied, and 10 for another error.
@@ -252,10 +263,9 @@ How the name is found from the root.
 .B dig @192.0.2.1 example.com AXFR
 All of a zone, from a server that allows it.
 .SH LIMITS
-There is no DNS over TLS or HTTPS, no PROXY header, no YAML, no conversion of
-international names, and no search for DNS64 prefixes: +tls, +tls\-ca, +tls\-certfile,
+There is no DNS over TLS or HTTPS, no PROXY header, no YAML, and no search for DNS64 prefixes: +tls, +tls\-ca, +tls\-certfile,
 +tls\-hostname, +tls\-keyfile, +https, +https\-get, +http\-plain, +http\-plain\-get, +proxy,
-+proxy\-plain, +yaml, +idn, and +dns64prefix are refused, and their +no forms are accepted.
++proxy\-plain, +yaml, and +dns64prefix are refused, and their +no forms are accepted.
 \-b does not work over TCP, so with it a truncated reply ends dig with an error, or is
 shown as it came with +ignore.
 .PP

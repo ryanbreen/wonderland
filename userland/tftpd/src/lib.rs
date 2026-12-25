@@ -284,7 +284,7 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         let (n, peer) = listener.recv_from(&mut packet)?;
         // RFC 1350 §2. Leave excess requests unanswered so the peer
         // can retry when a worker finishes. ERROR ends the transfer.
-        if admit(&mut workers, peer) {
+        if wire::asks(&packet[..n]) && admit(&mut workers, peer) {
             let exports = Arc::clone(&exports);
             let (cancel, wake) = io::pipe()?;
             let claimed = Arc::new(AtomicBool::new(false));

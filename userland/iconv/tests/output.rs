@@ -19,3 +19,21 @@ fn redirected_input_survives_an_output_alias() {
     assert_eq!(remaining, b"keep this");
     assert!(!result.status.success());
 }
+
+#[test]
+fn a_cut_character_at_the_end_is_reported() {
+    let file = std::env::temp_dir().join(format!("iconv-cut-{}", std::process::id()));
+    fs::write(&file, "abc+AK").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_iconv"))
+        .args(["-f", "UTF-7", "-t", "UTF-8"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    fs::remove_file(file).unwrap();
+    assert_eq!(
+        (result.status.code(), &result.stdout[..]),
+        (Some(1), &b"abc"[..])
+    );
+    let said = "iconv: incomplete character or shift sequence at end of buffer\n";
+    assert_eq!(String::from_utf8(result.stderr).unwrap(), said);
+}

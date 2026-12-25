@@ -213,7 +213,7 @@ fn pinned_entries() -> io::Result<()> {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 fn search_only_pin() -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
 

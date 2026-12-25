@@ -27,9 +27,6 @@ impl Default for CodePage {
     }
 }
 
-/// Page 858 is page 850 with the euro sign in place of the dotless i.
-const EURO: (u8, char) = (0xd5, '€');
-
 impl CodePage {
     /// The page of an option's value: a decimal number, and a page that is known.
     pub fn parse(text: &OsStr) -> Result<Self, String> {
@@ -39,12 +36,13 @@ impl CodePage {
         let Some(number) = digits.and_then(|s| s.parse::<u32>().ok()) else {
             return Err(format!("Invalid codepage : {}", text.to_string_lossy()));
         };
-        // The numbers that the reference takes, and the page that is 850 but for the euro sign.
-        let name = format!("CP{}", if number == 858 { 850 } else { number });
-        match Charset::parse(&name) {
-            Some(charset @ (Charset::Single(..) | Charset::EastAsian(_))) => {
-                Ok(Self { number, charset })
-            }
+        match Charset::parse(&format!("CP{number}")) {
+            Some(
+                charset @ (Charset::Single(..)
+                | Charset::Byte(_)
+                | Charset::Johab
+                | Charset::EastAsian(_)),
+            ) => Ok(Self { number, charset }),
             _ => Err(format!(
                 "Cannot initialize conversion from codepage {number} to UTF-8: Invalid argument\n\
                  Cannot initialize conversion from UTF-8 to codepage {number}: Invalid argument"
@@ -57,11 +55,8 @@ impl CodePage {
         let mut encoder = Encoder::new(self.charset);
         let mut out = Vec::with_capacity(text.len());
         for c in text.chars() {
-            match (self.number, c) {
-                (858, c) if c == EURO.1 => out.push(EURO.0),
-                (858, 'ı') => return Err(c),
-                _ if encoder.push(c, &mut out) => {}
-                _ => return Err(c),
+            if !encoder.push(c, &mut out) {
+                return Err(c);
             }
         }
         Ok(out)
@@ -70,7 +65,7 @@ impl CodePage {
     /// A name with 0x80 in place of the bytes of each character that has two, whose
     /// second one may look like a letter or a sign.
     pub fn singles(&self, mut bytes: [u8; LABEL]) -> [u8; LABEL] {
-        if matches!(self.charset, Charset::Single(..)) {
+        if self.charset.max_bytes() == 1 {
             return bytes;
         }
         let mut decoder = Decoder::new(self.charset);
@@ -101,9 +96,8 @@ impl CodePage {
         let mut decoder = Decoder::new(self.charset);
         let mut out = String::with_capacity(bytes.len());
         let mut rest = bytes;
-        while let Some(&first) = rest.first() {
+        while !rest.is_empty() {
             let (shown, taken) = match decoder.next(rest) {
-                _ if self.number == 858 && first == EURO.0 => (Some(EURO.1), 1),
                 Ok(found) => found,
                 Err(_) => (None, 1),
             };

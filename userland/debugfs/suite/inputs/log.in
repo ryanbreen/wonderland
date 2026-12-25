@@ -1,0 +1,6 @@
+logdump -f log -S
+logdump -f log -a
+logdump -f log -O
+logdump -f log -b 40 -c
+logdump -f log -On 2
+logdump -f data

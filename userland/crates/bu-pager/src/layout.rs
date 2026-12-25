@@ -39,7 +39,6 @@ pub(crate) struct Page {
     /// The byte that follows the last row, which can be inside a line.
     pub below: usize,
     pub end: bool,
-    pub pause: bool,
     /// The prompt follows the text, without empty rows up to the last one.
     pub short: bool,
     /// Whether the first row of the text lies above the start of it.
@@ -383,7 +382,7 @@ impl Layout<'_, '_> {
             if tab {
                 part = Cow::Owned(vec![b' '; cols.min(self.width)]);
             }
-            if cell + cols > limit && !opt.logical {
+            if cell + cols > limit {
                 if self.chop() {
                     let marker = usize::from(!opt.marker.is_empty());
                     if cell > width - marker {
@@ -693,7 +692,7 @@ impl Layout<'_, '_> {
 
     /// The row that a byte is in.
     pub fn locate(&self, src: &mut Source, at: usize) -> io::Result<Position> {
-        let byte = src.prev(at.saturating_add(1).min(src.len), !self.opt.logical)?;
+        let byte = src.prev(at.saturating_add(1).min(src.len), true)?;
         if byte >= at {
             return Ok(Position::at(at));
         }
@@ -712,7 +711,7 @@ impl Layout<'_, '_> {
 
     /// Where the row at a place starts, inside the line that it belongs to.
     pub fn start(&self, src: &mut Source, at: Position) -> io::Result<usize> {
-        let end = src.next(at.byte, !self.opt.logical)?;
+        let end = src.next(at.byte, true)?;
         let text = src.text(at.byte, end)?;
         let number = if self.opt.number { Some(1) } else { None };
         let mut starts = Vec::new();
@@ -752,7 +751,6 @@ impl Layout<'_, '_> {
         let mut offsets = vec![top.byte; rows.len()];
         let mut row_starts = offsets.clone();
         let mut blank = self.opt.squeeze && src.blank_before(top.byte)?;
-        let mut pause = false;
         // Where the rows of a long line start, and where the last one ends.
         let mut starts = Vec::new();
         let mut below = None;
@@ -782,7 +780,7 @@ impl Layout<'_, '_> {
                 }
                 break;
             }
-            let end = src.next(next.byte, !self.chop() && !self.opt.logical)?;
+            let end = src.next(next.byte, !self.chop())?;
             // Do not allocate the invisible suffix of a chopped line.
             let visible = if self.chop() {
                 let window = next.byte.saturating_add(self.shift).min(end);
@@ -812,13 +810,9 @@ impl Layout<'_, '_> {
                     break;
                 }
                 blank = text.is_empty();
-                pause = self.opt.more && !self.opt.no_pause && text.contains(&b'\x0c');
             }
             next = Position::at(end);
             n = n.map(|n| n + 1);
-            if pause {
-                break;
-            }
         }
         Ok(Page {
             below: below.unwrap_or(next.byte),
@@ -827,7 +821,6 @@ impl Layout<'_, '_> {
             rows,
             end: src.eof && next.byte >= src.len && next.lead == 0,
             next,
-            pause,
             short: false,
             lead: top.lead,
             header: 0,
@@ -858,7 +851,7 @@ impl Layout<'_, '_> {
                 // Everything before is hidden.
                 break;
             }
-            let start = src.prev(end, !self.opt.logical)?.max(self.body);
+            let start = src.prev(end, true)?.max(self.body);
             let text = src.text(start, end)?;
             let number = if self.opt.number {
                 src.number(start)?
@@ -971,11 +964,7 @@ impl Layout<'_, '_> {
         Ok(most)
     }
 
-    pub fn last(&self, src: &mut Source) -> io::Result<Position> {
-        self.back(src, Position::at(src.len), self.height)
-    }
-
-    /// The same, with the last line in the last row also where the text is short.
+    /// The last page, with the last line in the last row also where the text is short.
     pub fn bottom(&self, src: &mut Source) -> io::Result<Position> {
         self.back_over(src, Position::at(src.len), self.height)
     }

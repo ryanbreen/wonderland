@@ -198,6 +198,16 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         grow_mounted(&disk, asked, (path, &at, dir), out)?;
         return out.write_all(&done(asked));
     }
+    if let Some(log) = value(&p, "z").filter(|_| asked > disk.blocks) {
+        undo::announce(log, path, out).map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            refused(about(
+                &format!("resize2fs: {why} while opening "),
+                log,
+                "\n",
+            ))
+        })?;
+    }
     let trusted = checked && long(&disk.sb, 232) == 0 && disk.restrict() & ORPHANS == 0;
     let size_to = |f: &mut File, blocks: usize, shown: usize, out: &mut dyn Write| {
         let after = format!(" to {shown} ({k}k) blocks.\n");

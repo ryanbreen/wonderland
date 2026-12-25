@@ -215,3 +215,6 @@ locale-big-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 locale-large-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
 mktime-fold	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 gawk	gawk 1:5.2.1-2+b2
 unknown-zones	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 gawk	gawk 1:5.2.1-2+b2
+parameter-called	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 gawk	gawk 1:5.2.1-2+b2
+namespace-reserved	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 gawk	gawk 1:5.2.1-2+b2
+environment-copied-path	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 gawk	gawk 1:5.2.1-2+b2

@@ -1,0 +1,21 @@
+write data note
+write data /note/x
+write data a//b/
+write data "many/a/b"
+write large one
+mkdir many
+mkdir note/x
+ln none x
+symlink note x
+rm many
+rm none
+rmdir many
+rmdir note
+undel <12> x
+undel <2> x
+kill_file <2>
+clri none
+sif note mtime 20231345
+sif note checksum 1
+sif none uid 1
+ls

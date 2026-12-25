@@ -2,7 +2,9 @@
 //! rtnetlink(7) about each change, in the messages that the lists show.
 //! `ip monitor file` shows the messages that a program saved.
 use crate::args::*;
-use crate::{addr, addrlabel, link, mroute, neigh, netconf, netns, nexthop, route, rule, Ip};
+use crate::{
+    addr, addrlabel, link, mroute, neigh, netconf, netns, nexthop, route, rule, stats, Ip,
+};
 use bu_netcfg::kernel::{messages, strerror, word, Attrs, Message, Netlink};
 use bu_netcfg::{refuse, Result};
 use bu_time::{Timestamp, Zone};
@@ -17,7 +19,7 @@ const NEW_ANYCAST: u16 = 60;
 
 /// What may be watched, with its groups. An object goes by any prefix of its
 /// name, and by the first name in this list that has the prefix.
-const OBJECTS: [(&str, &[u32]); 12] = [
+const OBJECTS: [(&str, &[u32]); 13] = [
     ("link", &[LINKS]),
     ("address", &[5, 9]),
     ("acaddress", &[39]),
@@ -30,12 +32,15 @@ const OBJECTS: [(&str, &[u32]); 12] = [
     ("nexthop", &[32]),
     ("nsid", &[28]),
     ("prefix", &[18]),
+    (STATS, &[36]),
 ];
+/// The object that goes by its whole name alone.
+const STATS: &str = "stats";
 /// The group that tells of links, whose names the rows of other objects have.
 const LINKS: u32 = 1;
-/// The groups that a kernel may be too old to have: those of the addresses
-/// of multicast groups and anycast.
-const RECENT: u32 = 37;
+/// The groups that a kernel may be too old to have: those of
+/// statistics, and of the addresses of multicast groups and anycast.
+const RECENT: u32 = 36;
 /// The address family whose changes a group tells of: 0 for any.
 fn family_of(group: u32) -> u8 {
     match group {
@@ -49,7 +54,7 @@ fn family_of(group: u32) -> u8 {
 const HELP: &str = "Usage: ip monitor [all | OBJECT]... [label] [dev NAME] [file FILE]
 
   acaddress address link maddress mroute neigh netconf nexthop nsid prefix
-  route rule
+  route rule stats
 ";
 
 /// What is shown of the messages that arrive.
@@ -72,7 +77,10 @@ impl Ip<'_> {
                 label = true
             } else if key == b"dev" {
                 device = Some(self.master(&mut words)?)
-            } else if let Some(object) = OBJECTS.iter().find(|o| is(o.0)) {
+            } else if let Some(object) = OBJECTS
+                .iter()
+                .find(|o| is(o.0) && (o.0 != STATS || key == STATS.as_bytes()))
+            {
                 groups.extend(object.1)
             } else if is("label") {
                 label = true
@@ -80,7 +88,7 @@ impl Ip<'_> {
                 file = Some(words.value()?)
             } else if is("help") {
                 return Err(refuse(HELP, 255));
-            } else if is("all-nsid") || is("stats") {
+            } else if is("all-nsid") {
                 return Err(say(&[b"ip: monitor \"", key, b"\" is not supported"], 1));
             } else {
                 return Err(say(
@@ -156,7 +164,7 @@ impl Ip<'_> {
 
     /// The time zone of the TZ variable, or of the host.
     /// A name that stands for none means UTC, as tzset(3) has it.
-    fn zone(&self) -> Zone {
+    pub fn zone(&self) -> Zone {
         let name = std::env::var("TZ").ok();
         Zone::load(name.as_deref()).unwrap_or_else(|_| Zone::utc())
     }
@@ -210,6 +218,7 @@ impl Ip<'_> {
             netconf::NEW => ("NETCONF", Self::netconf_row),
             netns::NEW if m.kind & 3 < 2 => ("NSID", Self::number_row),
             nexthop::NEW if m.kind & 3 < 2 => ("NEXTHOP", Self::nexthop_row),
+            stats::NEW => ("STATS", Self::stats_event),
             nexthop::NEW_BUCKET if m.kind & 3 < 2 => ("NEXTHOPBUCKET", Self::bucket_row),
             _ => {
                 bu_sys::eprintln!("ip: unknown message of type {}", m.kind);
@@ -225,7 +234,9 @@ impl Ip<'_> {
         if row.0 == "LINK" && family == 0 && m.kind == link::NEW {
             self.remember(m)?
         }
+        let gone = (row.0 == "LINK" && family == 0 && m.kind == link::NEW + 1).then(|| word(b, 4));
         if row.0 == "LINK" && !watch.links {
+            self.forget(gone);
             return Ok(());
         }
         if let Some(d) = watch.device {
@@ -240,21 +251,25 @@ impl Ip<'_> {
                 "ROUTE" => route::concerns(m, d)?.then_some(d),
                 "MROUTE" => at(route::HEADER, route::INPUT),
                 "NETCONF" => at(4, netconf::INDEX),
+                "STATS" => word(b, 4),
                 _ => Some(d),
             };
             if mine != Some(d) {
+                self.forget(gone);
                 return Ok(());
             }
         }
         self.out.lead = self.lead(watch, row.0)?;
         let done = row.1(self, m);
         self.out.lead.clear();
-        if row.0 == "LINK" && family == 0 && m.kind == link::NEW + 1 {
-            if let Some(index) = word(b, 4) {
-                self.links.remove(&index);
-            }
-        }
+        self.forget(gone);
         done
+    }
+    /// A deleted link has no more rows that need its name.
+    fn forget(&mut self, gone: Option<Option<u32>>) {
+        if let Some(index) = gone.flatten() {
+            self.links.remove(&index);
+        }
     }
 
     /// The time at which a program saved the messages after it.
@@ -296,7 +311,8 @@ impl Ip<'_> {
         self.out.emit(self.w, row)
     }
 }
-fn stamp(zone: &Zone, seconds: i64, format: &str) -> Result<String> {
+/// A time in a format of strftime(3).
+pub fn stamp(zone: &Zone, seconds: i64, format: &str) -> Result<String> {
     Timestamp::new(seconds, 0)
         .and_then(|t| zone.format(t, format))
         .map_err(|_| bu_netcfg::invalid())

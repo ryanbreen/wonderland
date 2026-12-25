@@ -1,0 +1,16 @@
+[warning] character map `odd.map' is not ASCII compatible, locale not ISO C compliant [--no-warnings=ascii]
+source:4: LC_MESSAGES: unknown character in field `yesexpr'
+source:6: LC_MESSAGES: unknown character in field `yesstr'
+source:7: LC_MESSAGES: unknown character in field `nostr'
+[warning] No definition for LC_CTYPE category found
+[warning] No definition for LC_NUMERIC category found
+[warning] No definition for LC_TIME category found
+[warning] No definition for LC_COLLATE category found
+[warning] No definition for LC_MONETARY category found
+[error] LC_MESSAGES: value for field `yesexpr' must not be an empty string
+[warning] No definition for LC_PAPER category found
+[warning] No definition for LC_NAME category found
+[warning] No definition for LC_ADDRESS category found
+[warning] No definition for LC_TELEPHONE category found
+[warning] No definition for LC_MEASUREMENT category found
+[warning] No definition for LC_IDENTIFICATION category found

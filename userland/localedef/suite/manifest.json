@@ -14,6 +14,7 @@
     {"id": "stdin", "argv": ["-f", "./map", "-i", "-", "./out"], "source": "gnu", "fixture": "sources"},
     {"id": "unknown", "argv": ["--bogus"], "source": "gnu"},
     {"id": "japanese", "argv": ["-c", "-f", "EUC-JP", "-i", "./source", "./out"], "source": "gnu", "fixture": "japanese", "tree": [{"path": "out/LC_MESSAGES/SYS_LC_MESSAGES"}]},
-    {"id": "map-without-name", "argv": ["-c", "-f", "./odd.map", "-i", "./source", "./out"], "source": "gnu", "fixture": "japanese", "tree": [{"path": "out/LC_CTYPE"}]}
+    {"id": "map-without-name", "argv": ["-c", "-f", "./odd.map", "-i", "./source", "./out"], "source": "gnu", "fixture": "japanese", "tree": [{"path": "out/LC_CTYPE"}]},
+    {"id": "current-directory", "argv": ["-c", "-f", "odd.map", "-i", "source", "./out"], "source": "gnu", "fixture": "japanese", "tree": [{"path": "out/LC_CTYPE"}]}
   ]
 }
