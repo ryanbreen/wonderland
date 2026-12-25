@@ -1,0 +1,2486 @@
+### sar -bBdHSvwWy -I ALL -m ALL -n ALL -q ALL -r ALL -u ALL -P ALL 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23        CPU      %usr     %nice      %sys   %iowait    %steal      %irq     %soft    %guest    %gnice     %idle
+21:27:24        all     37.21      0.33      4.98      1.66      0.33      0.33      0.66      1.33      0.00     53.16
+21:27:24          0     16.83      0.99      9.90      4.95      0.99      0.99      1.98      3.96      0.00     59.41
+21:27:24          1      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00    100.00
+21:27:24          2     95.00      0.00      5.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:23       proc/s   cswch/s
+21:27:24        12.00   5678.00
+
+21:27:23         INTR       all      CPU0      CPU1      CPU2
+21:27:24          sum    128.00     23.00     42.00     63.00
+21:27:24            0      6.00      1.00      2.00      3.00
+21:27:24            1     12.00      2.00      4.00      6.00
+21:27:24           17     18.00      3.00      6.00      9.00
+21:27:24          132     24.00      4.00      8.00     12.00
+21:27:24          NMI     30.00      5.00     10.00     15.00
+21:27:24          LOC     36.00      6.00     12.00     18.00
+21:27:24          ERR      1.00      1.00      0.00      0.00
+21:27:24          MIS      1.00      1.00      0.00      0.00
+
+21:27:23     pswpin/s pswpout/s
+21:27:24        68.00     85.00
+
+21:27:23     pgpgin/s pgpgout/s   fault/s  majflt/s  pgfree/s pgscank/s pgscand/s pgsteal/s  pgprom/s   pgdem/s
+21:27:24        34.00     51.00    170.00    187.00    136.00    306.00    680.00   1496.00    442.00    816.00
+
+21:27:23          tps      rtps      wtps      dtps   bread/s   bwrtn/s   bdscd/s
+21:27:24       954.00    912.00     40.00      2.00 124056.00   2048.00     64.00
+
+21:27:23    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty  kbanonpg    kbslab  kbkstack   kbpgtbl  kbvmused
+21:27:24      4040001   9090001   6000996     37.51    303001   5050001  12469135     69.27   6060001   3030001      1247   2525001    606001     17171     45451     66661
+
+21:27:23    kbswpfree kbswpused  %swpused  kbswpcad   %swpcad
+21:27:24      1515001    484999     24.25      1213      0.25
+
+21:27:23    kbhugfree kbhugused  %hugused kbhugrsvd kbhugsurp
+21:27:24        83968     47104     35.94     18432     10240
+
+21:27:23    dentunusd   file-nr  inode-nr    pty-nr
+21:27:24        70007      2984     79007         4
+
+21:27:23      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+21:27:24            3       815      0.75      1.25      2.01         1
+
+21:27:23          TTY   rcvin/s   xmtin/s framerr/s prtyerr/s     brk/s   ovrun/s
+21:27:24            0      5.00      3.00      1.00      2.00      3.00      4.00
+21:27:24            2      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:23          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+21:27:24          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+21:27:24      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+21:27:24         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+21:27:24        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+
+21:27:23        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+21:27:24           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+21:27:24         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+21:27:24    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+21:27:24    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+21:27:24        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:23        IFACE   rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s
+21:27:24           lo      3.00     11.00     14.00      4.00     12.00     15.00      6.00      5.00     13.00
+21:27:24         eth0      6.00     22.00     28.00      8.00     24.00     30.00     12.00     10.00     26.00
+21:27:24    wlp0s20f3      9.00     33.00     42.00     12.00     36.00     45.00     18.00     15.00     39.00
+21:27:24    enx001122334455     12.00     44.00     56.00     16.00     48.00     60.00     24.00     20.00     52.00
+21:27:24        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:23       call/s retrans/s    read/s   write/s  access/s  getatt/s
+21:27:24         9.00      1.00    104.00    205.00   1703.00   1802.00
+
+21:27:23      scall/s badcall/s  packet/s     udp/s     tcp/s     hit/s    miss/s   sread/s  swrite/s saccess/s sgetatt/s
+21:27:24        11.00      1.00      9.00      4.00      5.00      2.00      3.00     13.00     15.00     10.00     10.00
+
+21:27:23       totsck    tcpsck    udpsck    rawsck   ip-frag    tcp-tw
+21:27:24          301        21         9         2         3         8
+
+21:27:23       irec/s  fwddgm/s    idel/s     orq/s   asmrq/s   asmok/s  fragok/s fragcrt/s
+21:27:24         3.00      6.00      9.00     10.00     14.00     15.00     17.00     19.00
+
+21:27:23    ihdrerr/s iadrerr/s iukwnpr/s   idisc/s   odisc/s   onort/s    asmf/s   fragf/s
+21:27:24         4.00      5.00      7.00      8.00     11.00     12.00     16.00     18.00
+
+21:27:23       imsg/s    omsg/s    iech/s   iechr/s    oech/s   oechr/s     itm/s    itmr/s     otm/s    otmr/s  iadrmk/s iadrmkr/s  oadrmk/s oadrmkr/s
+21:27:24         1.00     15.00      9.00     10.00     24.00     25.00     11.00     12.00     26.00     27.00     13.00     14.00     28.00     29.00
+
+21:27:23       ierr/s    oerr/s idstunr/s odstunr/s   itmex/s   otmex/s iparmpb/s oparmpb/s   isrcq/s   osrcq/s  iredir/s  oredir/s
+21:27:24         2.00     16.00      4.00     19.00      5.00     20.00      6.00     21.00      7.00     22.00      8.00     23.00
+
+21:27:23     active/s passive/s    iseg/s    oseg/s
+21:27:24         5.00      6.00     10.00     11.00
+
+21:27:23     atmptf/s  estres/s retrans/s isegerr/s   orsts/s
+21:27:24         7.00      8.00     12.00     13.00     14.00
+
+21:27:23       idgm/s    odgm/s  noport/s idgmerr/s
+21:27:24         1.00      4.00      2.00      3.00
+
+21:27:23      tcp6sck   udp6sck   raw6sck  ip6-frag
+21:27:24           11         6         4         5
+
+21:27:23      irec6/s fwddgm6/s   idel6/s    orq6/s  asmrq6/s  asmok6/s imcpck6/s omcpck6/s fragok6/s fragcr6/s
+21:27:24         2.00     11.00     10.00     12.00     16.00     17.00     22.00     23.00     19.00     21.00
+
+21:27:23    ihdrer6/s iadrer6/s iukwnp6/s  i2big6/s  idisc6/s  odisc6/s  inort6/s  onort6/s   asmf6/s  fragf6/s itrpck6/s
+21:27:24         3.00      6.00      7.00      4.00      9.00     13.00      5.00     14.00     18.00     20.00      8.00
+
+21:27:23      imsg6/s   omsg6/s   iech6/s  iechr6/s  oechr6/s  igmbq6/s  igmbr6/s  ogmbr6/s igmbrd6/s ogmbrd6/s irtsol6/s ortsol6/s  irtad6/s inbsol6/s onbsol6/s  inbad6/s  onbad6/s
+21:27:24        26.00     28.00     35.00     36.00     51.00     37.00     38.00     53.00     39.00     54.00     40.00     55.00     41.00     42.00     57.00     43.00     58.00
+
+21:27:23      ierr6/s idtunr6/s odtunr6/s  itmex6/s  otmex6/s iprmpb6/s oprmpb6/s iredir6/s oredir6/s ipck2b6/s opck2b6/s
+21:27:24        27.00     31.00     46.00     33.00     48.00     34.00     49.00     44.00     59.00     32.00     47.00
+
+21:27:23      idgm6/s   odgm6/s noport6/s idgmer6/s
+21:27:24        61.00     64.00     62.00     63.00
+
+21:27:23    fch_rxf/s fch_txf/s fch_rxw/s fch_txw/s FCHOST
+21:27:24         8.00     16.00     24.00     32.00 host1
+
+21:27:23        CPU   total/s   dropd/s squeezd/s  rx_rps/s flw_lim/s   blg_len
+21:27:24        all     60.00      3.00      6.00      9.00      3.00         6
+21:27:24          0     10.00      0.00      2.00      3.00      1.00         1
+21:27:24          1     20.00      1.00      2.00      3.00      1.00         2
+21:27:24          2     30.00      2.00      2.00      3.00      1.00         3
+
+21:27:23        CPU       MHz
+21:27:24        all   1310.12
+21:27:24          0   1210.12
+21:27:24          1   1310.12
+21:27:24          2   1410.12
+
+21:27:23          FAN       rpm      drpm DEVICE
+21:27:24            1    910.00    610.00 nct6775-virtual-0
+21:27:24            2   1810.00   1210.00 nct6775-virtual-0
+
+21:27:23         TEMP      degC     %temp DEVICE
+21:27:24            1     47.00     52.50 coretemp-virtual-0
+21:27:24            2     48.50     51.18 coretemp-virtual-0
+
+21:27:23           IN       inV       %in DEVICE
+21:27:24            0      1.10     35.00 nct6775-virtual-0
+21:27:24            1      2.21     34.17 nct6775-virtual-0
+
+21:27:23        CPU    wghMHz
+21:27:24        all   2307.69
+21:27:24          0   2100.00
+21:27:24          1   2307.69
+21:27:24          2   2437.50
+
+21:27:23          BAT      %cap   cap/min    status
+21:27:24            1        51    +60.00         ↗
+
+21:27:23        BUS  idvendor    idprod  maxpower manufact                product
+21:27:24          2       781      5581       448 SanDisk                 Ultra
+
+21:27:23     %scpu-10  %scpu-60 %scpu-300     %scpu
+21:27:24         2.50      0.25      0.05     12.35
+
+21:27:23      %sio-10   %sio-60  %sio-300      %sio   %fio-10   %fio-60  %fio-300      %fio
+21:27:24         3.50      1.25      0.10     24.69      2.50      1.12      0.02     10.00
+
+21:27:23     %smem-10  %smem-60 %smem-300     %smem  %fmem-10  %fmem-60 %fmem-300     %fmem
+21:27:24         4.50      2.25      0.15     37.04      3.50      2.12      0.03     15.00
+
+21:27:24        CPU      %usr     %nice      %sys   %iowait    %steal      %irq     %soft    %guest    %gnice     %idle
+21:27:25        all     37.62      0.33      4.95      1.65      0.33      0.33      0.66      1.32      0.00     52.81
+21:27:25          0     18.45      0.97      9.71      4.85      0.97      0.97      1.94      3.88      0.00     58.25
+21:27:25          1      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00    100.00
+21:27:25          2     95.00      0.00      5.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:24       proc/s   cswch/s
+21:27:25        12.00   5678.00
+
+21:27:24         INTR       all      CPU0      CPU1      CPU2
+21:27:25          sum    128.00     23.00     42.00     63.00
+21:27:25            0      6.00      1.00      2.00      3.00
+21:27:25            1     12.00      2.00      4.00      6.00
+21:27:25           17     18.00      3.00      6.00      9.00
+21:27:25          132     24.00      4.00      8.00     12.00
+21:27:25          NMI     30.00      5.00     10.00     15.00
+21:27:25          LOC     36.00      6.00     12.00     18.00
+21:27:25          ERR      1.00      1.00      0.00      0.00
+21:27:25          MIS      1.00      1.00      0.00      0.00
+
+21:27:24     pswpin/s pswpout/s
+21:27:25        68.00     85.00
+
+21:27:24     pgpgin/s pgpgout/s   fault/s  majflt/s  pgfree/s pgscank/s pgscand/s pgsteal/s  pgprom/s   pgdem/s
+21:27:25        34.00     51.00    170.00    187.00    136.00    306.00    680.00   1496.00    442.00    816.00
+
+21:27:24          tps      rtps      wtps      dtps   bread/s   bwrtn/s   bdscd/s
+21:27:25       954.00    912.00     40.00      2.00 124056.00   2048.00     64.00
+
+21:27:24    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty  kbanonpg    kbslab  kbkstack   kbpgtbl  kbvmused
+21:27:25      4080002   9180002   5901992     36.89    306002   5100002  12592592     69.96   6120002   3060002      1260   2550002    612002     17342     45902     67322
+
+21:27:24    kbswpfree kbswpused  %swpused  kbswpcad   %swpcad
+21:27:25      1530002    469998     23.50      1226      0.26
+
+21:27:24    kbhugfree kbhugused  %hugused kbhugrsvd kbhugsurp
+21:27:25        86016     45056     34.38     20480     12288
+
+21:27:24    dentunusd   file-nr  inode-nr    pty-nr
+21:27:25        70014      2988     79014         5
+
+21:27:24      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+21:27:25            4       818      1.00      1.25      2.02         2
+
+21:27:24          TTY   rcvin/s   xmtin/s framerr/s prtyerr/s     brk/s   ovrun/s
+21:27:25            0      5.00      3.00      1.00      2.00      3.00      4.00
+21:27:25            2      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:24          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+21:27:25          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+21:27:25      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+21:27:25         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+21:27:25        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+
+21:27:24        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+21:27:25           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+21:27:25         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+21:27:25    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+21:27:25    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+21:27:25        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:24        IFACE   rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s
+21:27:25           lo      3.00     11.00     14.00      4.00     12.00     15.00      6.00      5.00     13.00
+21:27:25         eth0      6.00     22.00     28.00      8.00     24.00     30.00     12.00     10.00     26.00
+21:27:25    wlp0s20f3      9.00     33.00     42.00     12.00     36.00     45.00     18.00     15.00     39.00
+21:27:25    enx001122334455     12.00     44.00     56.00     16.00     48.00     60.00     24.00     20.00     52.00
+21:27:25        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:24       call/s retrans/s    read/s   write/s  access/s  getatt/s
+21:27:25         9.00      1.00    104.00    205.00   1703.00   1802.00
+
+21:27:24      scall/s badcall/s  packet/s     udp/s     tcp/s     hit/s    miss/s   sread/s  swrite/s saccess/s sgetatt/s
+21:27:25        11.00      1.00      9.00      4.00      5.00      2.00      3.00     13.00     15.00     10.00     10.00
+
+21:27:24       totsck    tcpsck    udpsck    rawsck   ip-frag    tcp-tw
+21:27:25          302        22        10         3         4         9
+
+21:27:24       irec/s  fwddgm/s    idel/s     orq/s   asmrq/s   asmok/s  fragok/s fragcrt/s
+21:27:25         3.00      6.00      9.00     10.00     14.00     15.00     17.00     19.00
+
+21:27:24    ihdrerr/s iadrerr/s iukwnpr/s   idisc/s   odisc/s   onort/s    asmf/s   fragf/s
+21:27:25         4.00      5.00      7.00      8.00     11.00     12.00     16.00     18.00
+
+21:27:24       imsg/s    omsg/s    iech/s   iechr/s    oech/s   oechr/s     itm/s    itmr/s     otm/s    otmr/s  iadrmk/s iadrmkr/s  oadrmk/s oadrmkr/s
+21:27:25         1.00     15.00      9.00     10.00     24.00     25.00     11.00     12.00     26.00     27.00     13.00     14.00     28.00     29.00
+
+21:27:24       ierr/s    oerr/s idstunr/s odstunr/s   itmex/s   otmex/s iparmpb/s oparmpb/s   isrcq/s   osrcq/s  iredir/s  oredir/s
+21:27:25         2.00     16.00      4.00     19.00      5.00     20.00      6.00     21.00      7.00     22.00      8.00     23.00
+
+21:27:24     active/s passive/s    iseg/s    oseg/s
+21:27:25         5.00      6.00     10.00     11.00
+
+21:27:24     atmptf/s  estres/s retrans/s isegerr/s   orsts/s
+21:27:25         7.00      8.00     12.00     13.00     14.00
+
+21:27:24       idgm/s    odgm/s  noport/s idgmerr/s
+21:27:25         1.00      4.00      2.00      3.00
+
+21:27:24      tcp6sck   udp6sck   raw6sck  ip6-frag
+21:27:25           12         7         5         6
+
+21:27:24      irec6/s fwddgm6/s   idel6/s    orq6/s  asmrq6/s  asmok6/s imcpck6/s omcpck6/s fragok6/s fragcr6/s
+21:27:25         2.00     11.00     10.00     12.00     16.00     17.00     22.00     23.00     19.00     21.00
+
+21:27:24    ihdrer6/s iadrer6/s iukwnp6/s  i2big6/s  idisc6/s  odisc6/s  inort6/s  onort6/s   asmf6/s  fragf6/s itrpck6/s
+21:27:25         3.00      6.00      7.00      4.00      9.00     13.00      5.00     14.00     18.00     20.00      8.00
+
+21:27:24      imsg6/s   omsg6/s   iech6/s  iechr6/s  oechr6/s  igmbq6/s  igmbr6/s  ogmbr6/s igmbrd6/s ogmbrd6/s irtsol6/s ortsol6/s  irtad6/s inbsol6/s onbsol6/s  inbad6/s  onbad6/s
+21:27:25        26.00     28.00     35.00     36.00     51.00     37.00     38.00     53.00     39.00     54.00     40.00     55.00     41.00     42.00     57.00     43.00     58.00
+
+21:27:24      ierr6/s idtunr6/s odtunr6/s  itmex6/s  otmex6/s iprmpb6/s oprmpb6/s iredir6/s oredir6/s ipck2b6/s opck2b6/s
+21:27:25        27.00     31.00     46.00     33.00     48.00     34.00     49.00     44.00     59.00     32.00     47.00
+
+21:27:24      idgm6/s   odgm6/s noport6/s idgmer6/s
+21:27:25        61.00     64.00     62.00     63.00
+
+21:27:24    fch_rxf/s fch_txf/s fch_rxw/s fch_txw/s FCHOST
+21:27:25         8.00     16.00     24.00     32.00 host1
+
+21:27:24        CPU   total/s   dropd/s squeezd/s  rx_rps/s flw_lim/s   blg_len
+21:27:25        all     60.00      3.00      6.00      9.00      3.00         9
+21:27:25          0     10.00      0.00      2.00      3.00      1.00         2
+21:27:25          1     20.00      1.00      2.00      3.00      1.00         3
+21:27:25          2     30.00      2.00      2.00      3.00      1.00         4
+
+21:27:24        CPU       MHz
+21:27:25        all   1320.12
+21:27:25          0   1220.12
+21:27:25          1   1320.12
+21:27:25          2   1420.12
+
+21:27:24          FAN       rpm      drpm DEVICE
+21:27:25            1    920.00    620.00 nct6775-virtual-0
+21:27:25            2   1820.00   1220.00 nct6775-virtual-0
+
+21:27:24         TEMP      degC     %temp DEVICE
+21:27:25            1     47.50     53.12 coretemp-virtual-0
+21:27:25            2     49.00     51.76 coretemp-virtual-0
+
+21:27:24           IN       inV       %in DEVICE
+21:27:25            0      1.11     36.67 nct6775-virtual-0
+21:27:25            1      2.21     35.00 nct6775-virtual-0
+
+21:27:24        CPU    wghMHz
+21:27:25        all   2307.69
+21:27:25          0   2100.00
+21:27:25          1   2307.69
+21:27:25          2   2437.50
+
+21:27:24          BAT      %cap   cap/min    status
+21:27:25            1        52    +60.00         ↗
+
+21:27:24        BUS  idvendor    idprod  maxpower manufact                product
+21:27:25          2       781      5581       448 SanDisk                 Ultra
+
+21:27:24     %scpu-10  %scpu-60 %scpu-300     %scpu
+21:27:25         3.50      0.25      0.05     12.35
+
+21:27:24      %sio-10   %sio-60  %sio-300      %sio   %fio-10   %fio-60  %fio-300      %fio
+21:27:25         4.50      1.25      0.10     24.69      3.50      1.12      0.02     10.00
+
+21:27:24     %smem-10  %smem-60 %smem-300     %smem  %fmem-10  %fmem-60 %fmem-300     %fmem
+21:27:25         5.50      2.25      0.15     37.04      4.50      2.12      0.03     15.00
+
+Average:        CPU      %usr     %nice      %sys   %iowait    %steal      %irq     %soft    %guest    %gnice     %idle
+Average:        all     37.42      0.33      4.97      1.66      0.33      0.33      0.66      1.32      0.00     52.98
+Average:          0     17.65      0.98      9.80      4.90      0.98      0.98      1.96      3.92      0.00     58.82
+Average:          1      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00    100.00
+Average:          2     95.00      0.00      5.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+Average:       proc/s   cswch/s
+Average:        12.00   5678.00
+
+Average:         INTR       all      CPU0      CPU1      CPU2
+Average:          sum    128.00     23.00     42.00     63.00
+Average:            0      6.00      1.00      2.00      3.00
+Average:            1     12.00      2.00      4.00      6.00
+Average:           17     18.00      3.00      6.00      9.00
+Average:          132     24.00      4.00      8.00     12.00
+Average:          NMI     30.00      5.00     10.00     15.00
+Average:          LOC     36.00      6.00     12.00     18.00
+Average:          ERR      1.00      1.00      0.00      0.00
+Average:          MIS      1.00      1.00      0.00      0.00
+
+Average:     pswpin/s pswpout/s
+Average:        68.00     85.00
+
+Average:     pgpgin/s pgpgout/s   fault/s  majflt/s  pgfree/s pgscank/s pgscand/s pgsteal/s  pgprom/s   pgdem/s
+Average:        34.00     51.00    170.00    187.00    136.00    306.00    680.00   1496.00    442.00    816.00
+
+Average:          tps      rtps      wtps      dtps   bread/s   bwrtn/s   bdscd/s
+Average:       954.00    912.00     40.00      2.00 124056.00   2048.00     64.00
+
+Average:    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty  kbanonpg    kbslab  kbkstack   kbpgtbl  kbvmused
+Average:      4060002   9135002   5951494     37.20    304502   5075002  12530864     69.62   6090002   3045002      1254   2537502    609002     17256     45676     66992
+
+Average:    kbswpfree kbswpused  %swpused  kbswpcad   %swpcad
+Average:      1522502    477498     23.87      1220      0.26
+
+Average:    kbhugfree kbhugused  %hugused kbhugrsvd kbhugsurp
+Average:        84992     46080     35.16     19456     11264
+
+Average:    dentunusd   file-nr  inode-nr    pty-nr
+Average:        70010      2986     79010         4
+
+Average:      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+Average:            4       816      0.88      1.25      2.02         2
+
+Average:          TTY   rcvin/s   xmtin/s framerr/s prtyerr/s     brk/s   ovrun/s
+Average:            0      5.00      3.00      1.00      2.00      3.00      4.00
+Average:            2      0.00      0.00      0.00      0.00      0.00      0.00
+
+Average:          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+Average:          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+Average:      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+Average:         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+Average:        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+
+Average:        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+Average:           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+Average:         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+Average:    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+Average:    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+Average:        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+Average:        IFACE   rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s
+Average:           lo      3.00     11.00     14.00      4.00     12.00     15.00      6.00      5.00     13.00
+Average:         eth0      6.00     22.00     28.00      8.00     24.00     30.00     12.00     10.00     26.00
+Average:    wlp0s20f3      9.00     33.00     42.00     12.00     36.00     45.00     18.00     15.00     39.00
+Average:    enx001122334455     12.00     44.00     56.00     16.00     48.00     60.00     24.00     20.00     52.00
+Average:        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+Average:       call/s retrans/s    read/s   write/s  access/s  getatt/s
+Average:         9.00      1.00    104.00    205.00   1703.00   1802.00
+
+Average:      scall/s badcall/s  packet/s     udp/s     tcp/s     hit/s    miss/s   sread/s  swrite/s saccess/s sgetatt/s
+Average:        11.00      1.00      9.00      4.00      5.00      2.00      3.00     13.00     15.00     10.00     10.00
+
+Average:       totsck    tcpsck    udpsck    rawsck   ip-frag    tcp-tw
+Average:          302        22        10         2         4         8
+
+Average:       irec/s  fwddgm/s    idel/s     orq/s   asmrq/s   asmok/s  fragok/s fragcrt/s
+Average:         3.00      6.00      9.00     10.00     14.00     15.00     17.00     19.00
+
+Average:    ihdrerr/s iadrerr/s iukwnpr/s   idisc/s   odisc/s   onort/s    asmf/s   fragf/s
+Average:         4.00      5.00      7.00      8.00     11.00     12.00     16.00     18.00
+
+Average:       imsg/s    omsg/s    iech/s   iechr/s    oech/s   oechr/s     itm/s    itmr/s     otm/s    otmr/s  iadrmk/s iadrmkr/s  oadrmk/s oadrmkr/s
+Average:         1.00     15.00      9.00     10.00     24.00     25.00     11.00     12.00     26.00     27.00     13.00     14.00     28.00     29.00
+
+Average:       ierr/s    oerr/s idstunr/s odstunr/s   itmex/s   otmex/s iparmpb/s oparmpb/s   isrcq/s   osrcq/s  iredir/s  oredir/s
+Average:         2.00     16.00      4.00     19.00      5.00     20.00      6.00     21.00      7.00     22.00      8.00     23.00
+
+Average:     active/s passive/s    iseg/s    oseg/s
+Average:         5.00      6.00     10.00     11.00
+
+Average:     atmptf/s  estres/s retrans/s isegerr/s   orsts/s
+Average:         7.00      8.00     12.00     13.00     14.00
+
+Average:       idgm/s    odgm/s  noport/s idgmerr/s
+Average:         1.00      4.00      2.00      3.00
+
+Average:      tcp6sck   udp6sck   raw6sck  ip6-frag
+Average:           12         6         4         6
+
+Average:      irec6/s fwddgm6/s   idel6/s    orq6/s  asmrq6/s  asmok6/s imcpck6/s omcpck6/s fragok6/s fragcr6/s
+Average:         2.00     11.00     10.00     12.00     16.00     17.00     22.00     23.00     19.00     21.00
+
+Average:    ihdrer6/s iadrer6/s iukwnp6/s  i2big6/s  idisc6/s  odisc6/s  inort6/s  onort6/s   asmf6/s  fragf6/s itrpck6/s
+Average:         3.00      6.00      7.00      4.00      9.00     13.00      5.00     14.00     18.00     20.00      8.00
+
+Average:      imsg6/s   omsg6/s   iech6/s  iechr6/s  oechr6/s  igmbq6/s  igmbr6/s  ogmbr6/s igmbrd6/s ogmbrd6/s irtsol6/s ortsol6/s  irtad6/s inbsol6/s onbsol6/s  inbad6/s  onbad6/s
+Average:        26.00     28.00     35.00     36.00     51.00     37.00     38.00     53.00     39.00     54.00     40.00     55.00     41.00     42.00     57.00     43.00     58.00
+
+Average:      ierr6/s idtunr6/s odtunr6/s  itmex6/s  otmex6/s iprmpb6/s oprmpb6/s iredir6/s oredir6/s ipck2b6/s opck2b6/s
+Average:        27.00     31.00     46.00     33.00     48.00     34.00     49.00     44.00     59.00     32.00     47.00
+
+Average:      idgm6/s   odgm6/s noport6/s idgmer6/s
+Average:        61.00     64.00     62.00     63.00
+
+Average:    fch_rxf/s fch_txf/s fch_rxw/s fch_txw/s FCHOST
+Average:         8.00     16.00     24.00     32.00 host1
+
+Average:        CPU   total/s   dropd/s squeezd/s  rx_rps/s flw_lim/s   blg_len
+Average:        all     60.00      3.00      6.00      9.00      3.00         8
+Average:          0     10.00      0.00      2.00      3.00      1.00         2
+Average:          1     20.00      1.00      2.00      3.00      1.00         2
+Average:          2     30.00      2.00      2.00      3.00      1.00         4
+
+Average:        CPU       MHz
+Average:        all   1315.12
+Average:          0   1215.12
+Average:          1   1315.12
+Average:          2   1415.12
+
+Average:          FAN       rpm      drpm DEVICE
+Average:            1    915.00    615.00 nct6775-virtual-0
+Average:            2   1815.00   1215.00 nct6775-virtual-0
+
+Average:         TEMP      degC     %temp DEVICE
+Average:            1     47.25     52.81 coretemp-virtual-0
+Average:            2     48.75     51.47 coretemp-virtual-0
+
+Average:           IN       inV       %in DEVICE
+Average:            0      1.11     35.83 nct6775-virtual-0
+Average:            1      2.21     34.58 nct6775-virtual-0
+
+Average:        CPU    wghMHz
+Average:        all   2307.69
+Average:          0   2100.00
+Average:          1   2307.69
+Average:          2   2437.50
+
+Average:          BAT      %cap   cap/min    status
+Average:            1     51.50    +60.00
+
+Summary:        BUS  idvendor    idprod  maxpower manufact                product
+Summary:          2       781      5581       448 SanDisk                 Ultra
+
+Average:     %scpu-10  %scpu-60 %scpu-300     %scpu
+Average:         3.00      0.25      0.05     12.35
+
+Average:      %sio-10   %sio-60  %sio-300      %sio   %fio-10   %fio-60  %fio-300      %fio
+Average:         4.00      1.25      0.10     24.69      3.00      1.12      0.02     10.00
+
+Average:     %smem-10  %smem-60 %smem-300     %smem  %fmem-10  %fmem-60 %fmem-300     %fmem
+Average:         5.00      2.25      0.15     37.04      4.00      2.12      0.03     15.00
+### sar -h -bdSwy -n DEV,EDEV,SOCK -m ALL -q -r -u ALL -P ALL 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23        CPU      %usr     %nice      %sys   %iowait    %steal      %irq     %soft    %guest    %gnice     %idle
+21:27:24        all     37.2%      0.3%      5.0%      1.7%      0.3%      0.3%      0.7%      1.3%      0.0%     53.2%
+21:27:24          0     16.8%      1.0%      9.9%      5.0%      1.0%      1.0%      2.0%      4.0%      0.0%     59.4%
+21:27:24          1      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%    100.0%
+21:27:24          2     95.0%      0.0%      5.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%
+
+21:27:23       proc/s   cswch/s
+21:27:24        12.00   5678.00
+
+21:27:23          tps      rtps      wtps      dtps   bread/s   bwrtn/s   bdscd/s
+21:27:24       954.00    912.00     40.00      2.00 124056.00   2048.00     64.00
+
+21:27:23    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+21:27:24         3.9G      8.7G      5.7G     37.5%    295.9M      4.8G     11.9G     69.3%      5.8G      2.9G      1.2M
+
+21:27:23    kbswpfree kbswpused  %swpused  kbswpcad   %swpcad
+21:27:24         1.4G    473.6M     24.2%      1.2M      0.3%
+
+21:27:23      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+21:27:24            3       815      0.75      1.25      2.01         1
+
+21:27:23          TTY   rcvin/s   xmtin/s framerr/s prtyerr/s     brk/s   ovrun/s
+21:27:24            0      5.00      3.00      1.00      2.00      3.00      4.00
+21:27:24            2      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:23          tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util DEV
+21:27:24        54.00    300.0k      1.0M     32.0k     25.1k      0.29      5.43     35.0% sda
+21:27:24       900.00     60.3M      0.0k      0.0k     68.6k      0.70      0.78     99.0% nvme0n1
+21:27:24         0.00      0.0k      0.0k      0.0k      0.0k      0.00      0.00      0.0% dm-0
+21:27:24         4.00      4.0k     12.0k      0.0k      4.0k      0.00      0.00      0.0% md127
+
+21:27:23      rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil IFACE
+21:27:24         2.00     10.00    300.0k    300.0k      7.00     16.00      8.00      0.0% lo
+21:27:24         4.00     20.00    301.0k    301.0k     14.00     32.00     16.00      2.5% eth0
+21:27:24         6.00     30.00    302.0k    302.0k     21.00     48.00     24.00     49.5% wlp0s20f3
+21:27:24         8.00     40.00    303.0k    303.0k     28.00     64.00     32.00      0.2% enx001122334455
+21:27:24         0.00      0.00      0.0B      0.0B      0.00      0.00      0.00      0.0% idle0
+
+21:27:23      rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s IFACE
+21:27:24         3.00     11.00     14.00      4.00     12.00     15.00      6.00      5.00     13.00 lo
+21:27:24         6.00     22.00     28.00      8.00     24.00     30.00     12.00     10.00     26.00 eth0
+21:27:24         9.00     33.00     42.00     12.00     36.00     45.00     18.00     15.00     39.00 wlp0s20f3
+21:27:24        12.00     44.00     56.00     16.00     48.00     60.00     24.00     20.00     52.00 enx001122334455
+21:27:24         0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00 idle0
+
+21:27:23       totsck    tcpsck    udpsck    rawsck   ip-frag    tcp-tw
+21:27:24          301        21         9         2         3         8
+
+21:27:23        CPU       MHz
+21:27:24        all   1310.12
+21:27:24          0   1210.12
+21:27:24          1   1310.12
+21:27:24          2   1410.12
+
+21:27:23          FAN       rpm      drpm DEVICE
+21:27:24            1    910.00    610.00 nct6775-virtual-0
+21:27:24            2   1810.00   1210.00 nct6775-virtual-0
+
+21:27:23         TEMP      degC     %temp DEVICE
+21:27:24            1     47.00     52.5% coretemp-virtual-0
+21:27:24            2     48.50     51.2% coretemp-virtual-0
+
+21:27:23           IN       inV       %in DEVICE
+21:27:24            0      1.10     35.0% nct6775-virtual-0
+21:27:24            1      2.21     34.2% nct6775-virtual-0
+
+21:27:23        CPU    wghMHz
+21:27:24        all   2307.69
+21:27:24          0   2100.00
+21:27:24          1   2307.69
+21:27:24          2   2437.50
+
+21:27:23          BAT      %cap   cap/min    status
+21:27:24            1       51%    +60.00         ↗
+
+21:27:23        BUS  idvendor    idprod  maxpower manufact                product
+21:27:24          2       781      5581       448 SanDisk                 Ultra
+
+21:27:24        CPU      %usr     %nice      %sys   %iowait    %steal      %irq     %soft    %guest    %gnice     %idle
+21:27:25        all     37.6%      0.3%      5.0%      1.7%      0.3%      0.3%      0.7%      1.3%      0.0%     52.8%
+21:27:25          0     18.4%      1.0%      9.7%      4.9%      1.0%      1.0%      1.9%      3.9%      0.0%     58.3%
+21:27:25          1      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%    100.0%
+21:27:25          2     95.0%      0.0%      5.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%
+
+21:27:24       proc/s   cswch/s
+21:27:25        12.00   5678.00
+
+21:27:24          tps      rtps      wtps      dtps   bread/s   bwrtn/s   bdscd/s
+21:27:25       954.00    912.00     40.00      2.00 124056.00   2048.00     64.00
+
+21:27:24    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+21:27:25         3.9G      8.8G      5.6G     36.9%    298.8M      4.9G     12.0G     70.0%      5.8G      2.9G      1.2M
+
+21:27:24    kbswpfree kbswpused  %swpused  kbswpcad   %swpcad
+21:27:25         1.5G    459.0M     23.5%      1.2M      0.3%
+
+21:27:24      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+21:27:25            4       818      1.00      1.25      2.02         2
+
+21:27:24          TTY   rcvin/s   xmtin/s framerr/s prtyerr/s     brk/s   ovrun/s
+21:27:25            0      5.00      3.00      1.00      2.00      3.00      4.00
+21:27:25            2      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:24          tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util DEV
+21:27:25        54.00    300.0k      1.0M     32.0k     25.1k      0.29      5.43     35.0% sda
+21:27:25       900.00     60.3M      0.0k      0.0k     68.6k      0.70      0.78     99.0% nvme0n1
+21:27:25         0.00      0.0k      0.0k      0.0k      0.0k      0.00      0.00      0.0% dm-0
+21:27:25         4.00      4.0k     12.0k      0.0k      4.0k      0.00      0.00      0.0% md127
+
+21:27:24      rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil IFACE
+21:27:25         2.00     10.00    300.0k    300.0k      7.00     16.00      8.00      0.0% lo
+21:27:25         4.00     20.00    301.0k    301.0k     14.00     32.00     16.00      2.5% eth0
+21:27:25         6.00     30.00    302.0k    302.0k     21.00     48.00     24.00     49.5% wlp0s20f3
+21:27:25         8.00     40.00    303.0k    303.0k     28.00     64.00     32.00      0.2% enx001122334455
+21:27:25         0.00      0.00      0.0B      0.0B      0.00      0.00      0.00      0.0% idle0
+
+21:27:24      rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s IFACE
+21:27:25         3.00     11.00     14.00      4.00     12.00     15.00      6.00      5.00     13.00 lo
+21:27:25         6.00     22.00     28.00      8.00     24.00     30.00     12.00     10.00     26.00 eth0
+21:27:25         9.00     33.00     42.00     12.00     36.00     45.00     18.00     15.00     39.00 wlp0s20f3
+21:27:25        12.00     44.00     56.00     16.00     48.00     60.00     24.00     20.00     52.00 enx001122334455
+21:27:25         0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00 idle0
+
+21:27:24       totsck    tcpsck    udpsck    rawsck   ip-frag    tcp-tw
+21:27:25          302        22        10         3         4         9
+
+21:27:24        CPU       MHz
+21:27:25        all   1320.12
+21:27:25          0   1220.12
+21:27:25          1   1320.12
+21:27:25          2   1420.12
+
+21:27:24          FAN       rpm      drpm DEVICE
+21:27:25            1    920.00    620.00 nct6775-virtual-0
+21:27:25            2   1820.00   1220.00 nct6775-virtual-0
+
+21:27:24         TEMP      degC     %temp DEVICE
+21:27:25            1     47.50     53.1% coretemp-virtual-0
+21:27:25            2     49.00     51.8% coretemp-virtual-0
+
+21:27:24           IN       inV       %in DEVICE
+21:27:25            0      1.11     36.7% nct6775-virtual-0
+21:27:25            1      2.21     35.0% nct6775-virtual-0
+
+21:27:24        CPU    wghMHz
+21:27:25        all   2307.69
+21:27:25          0   2100.00
+21:27:25          1   2307.69
+21:27:25          2   2437.50
+
+21:27:24          BAT      %cap   cap/min    status
+21:27:25            1       52%    +60.00         ↗
+
+21:27:24        BUS  idvendor    idprod  maxpower manufact                product
+21:27:25          2       781      5581       448 SanDisk                 Ultra
+
+Average:        CPU      %usr     %nice      %sys   %iowait    %steal      %irq     %soft    %guest    %gnice     %idle
+Average:        all     37.4%      0.3%      5.0%      1.7%      0.3%      0.3%      0.7%      1.3%      0.0%     53.0%
+Average:          0     17.6%      1.0%      9.8%      4.9%      1.0%      1.0%      2.0%      3.9%      0.0%     58.8%
+Average:          1      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%    100.0%
+Average:          2     95.0%      0.0%      5.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%      0.0%
+
+Average:       proc/s   cswch/s
+Average:        12.00   5678.00
+
+Average:          tps      rtps      wtps      dtps   bread/s   bwrtn/s   bdscd/s
+Average:       954.00    912.00     40.00      2.00 124056.00   2048.00     64.00
+
+Average:    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+Average:         3.9G      8.7G      5.7G     37.2%    297.4M      4.8G     12.0G     69.6%      5.8G      2.9G      1.2M
+
+Average:    kbswpfree kbswpused  %swpused  kbswpcad   %swpcad
+Average:         1.5G    466.3M     23.9%      1.2M      0.3%
+
+Average:      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+Average:            4       816      0.88      1.25      2.02         2
+
+Average:          TTY   rcvin/s   xmtin/s framerr/s prtyerr/s     brk/s   ovrun/s
+Average:            0      5.00      3.00      1.00      2.00      3.00      4.00
+Average:            2      0.00      0.00      0.00      0.00      0.00      0.00
+
+Average:          tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util DEV
+Average:        54.00    300.0k      1.0M     32.0k     25.1k      0.29      5.43     35.0% sda
+Average:       900.00     60.3M      0.0k      0.0k     68.6k      0.70      0.78     99.0% nvme0n1
+Average:         0.00      0.0k      0.0k      0.0k      0.0k      0.00      0.00      0.0% dm-0
+Average:         4.00      4.0k     12.0k      0.0k      4.0k      0.00      0.00      0.0% md127
+
+Average:      rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil IFACE
+Average:         2.00     10.00    300.0k    300.0k      7.00     16.00      8.00      0.0% lo
+Average:         4.00     20.00    301.0k    301.0k     14.00     32.00     16.00      2.5% eth0
+Average:         6.00     30.00    302.0k    302.0k     21.00     48.00     24.00     49.5% wlp0s20f3
+Average:         8.00     40.00    303.0k    303.0k     28.00     64.00     32.00      0.2% enx001122334455
+Average:         0.00      0.00      0.0B      0.0B      0.00      0.00      0.00      0.0% idle0
+
+Average:      rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s IFACE
+Average:         3.00     11.00     14.00      4.00     12.00     15.00      6.00      5.00     13.00 lo
+Average:         6.00     22.00     28.00      8.00     24.00     30.00     12.00     10.00     26.00 eth0
+Average:         9.00     33.00     42.00     12.00     36.00     45.00     18.00     15.00     39.00 wlp0s20f3
+Average:        12.00     44.00     56.00     16.00     48.00     60.00     24.00     20.00     52.00 enx001122334455
+Average:         0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00 idle0
+
+Average:       totsck    tcpsck    udpsck    rawsck   ip-frag    tcp-tw
+Average:          302        22        10         2         4         8
+
+Average:        CPU       MHz
+Average:        all   1315.12
+Average:          0   1215.12
+Average:          1   1315.12
+Average:          2   1415.12
+
+Average:          FAN       rpm      drpm DEVICE
+Average:            1    915.00    615.00 nct6775-virtual-0
+Average:            2   1815.00   1215.00 nct6775-virtual-0
+
+Average:         TEMP      degC     %temp DEVICE
+Average:            1     47.25     52.8% coretemp-virtual-0
+Average:            2     48.75     51.5% coretemp-virtual-0
+
+Average:           IN       inV       %in DEVICE
+Average:            0      1.11     35.8% nct6775-virtual-0
+Average:            1      2.21     34.6% nct6775-virtual-0
+
+Average:        CPU    wghMHz
+Average:        all   2307.69
+Average:          0   2100.00
+Average:          1   2307.69
+Average:          2   2437.50
+
+Average:          BAT      %cap   cap/min    status
+Average:            1     51.5%    +60.00
+
+Summary:        BUS  idvendor    idprod  maxpower manufact                product
+Summary:          2       781      5581       448 SanDisk                 Ultra
+### sar -x -d -r -q -n DEV -P ALL 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+21:27:24      4040001   9090001   6000996     37.51    303001   5050001  12469135     69.27   6060001   3030001      1247
+
+21:27:23      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+21:27:24            3       815      0.75      1.25      2.01         1
+
+21:27:23          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+21:27:24          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+21:27:24      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+21:27:24         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+21:27:24        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+
+21:27:23        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+21:27:24           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+21:27:24         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+21:27:24    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+21:27:24    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+21:27:24        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+21:27:24    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+21:27:25      4080002   9180002   5901992     36.89    306002   5100002  12592592     69.96   6120002   3060002      1260
+
+21:27:24      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+21:27:25            4       818      1.00      1.25      2.02         2
+
+21:27:24          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+21:27:25          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+21:27:25      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+21:27:25         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+21:27:25        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+
+21:27:24        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+21:27:25           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+21:27:25         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+21:27:25    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+21:27:25    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+21:27:25        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+Summary:    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+Minimum:      4040001   9090001   5901992     36.89    303001   5050001  12469135     69.27   6060001   3030001      1247
+Maximum:      4080002   9180002   6000996     37.51    306002   5100002  12592592     69.96   6120002   3060002      1260
+Average:      4060002   9135002   5951494     37.20    304502   5075002  12530864     69.62   6090002   3045002      1254
+
+Summary:      runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked
+Minimum:            3       815      0.75      1.25      2.01         1
+Maximum:            4       818      1.00      1.25      2.02         2
+Average:            4       816      0.88      1.25      2.02         2
+
+Summary:          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+Minimum:          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+Maximum:          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+Average:          sda     54.00    300.00   1024.00     32.00     25.11      0.29      5.43     35.00
+
+Summary:          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+Minimum:      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+Maximum:      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+Average:      nvme0n1    900.00  61728.00      0.00      0.00     68.59      0.70      0.78     99.00
+
+Summary:          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+Minimum:         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+Maximum:         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+Average:         dm-0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+
+Summary:          DEV       tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util
+Minimum:        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+Maximum:        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+Average:        md127      4.00      4.00     12.00      0.00      4.00      0.00      0.00      0.00
+
+Summary:        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+Minimum:           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+Maximum:           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+Average:           lo      2.00     10.00    300.00    300.01      7.00     16.00      8.00      0.00
+
+Summary:        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+Minimum:         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+Maximum:         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+Average:         eth0      4.00     20.00    301.00    301.02     14.00     32.00     16.00      2.47
+
+Summary:        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+Minimum:    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+Maximum:    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+Average:    wlp0s20f3      6.00     30.00    302.00    302.03     21.00     48.00     24.00     49.48
+
+Summary:        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+Minimum:    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+Maximum:    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+Average:    enx001122334455      8.00     40.00    303.00    303.04     28.00     64.00     32.00      0.25
+
+Summary:        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+Minimum:        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+Maximum:        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+Average:        idle0      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+### sar --pretty --dec=0 --human --dev=sdb,dm-0 --iface=eth0,lo --int=32,LOC -d -r -n DEV,EDEV -I ALL -P 0,2 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23         CPU0      CPU2 INTR
+21:27:24            6        18 LOC
+
+21:27:23    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+21:27:24           4G        9G        6G       38%      296M        5G       12G       69%        6G        3G        1M
+
+21:27:23          tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util DEV
+21:27:24            0        0k        0k        0k        0k         0         0        0% dm-0
+
+21:27:23      rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil IFACE
+21:27:24            2        10      300k      300k         7        16         8        0% lo
+21:27:24            4        20      301k      301k        14        32        16        2% eth0
+
+21:27:23      rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s IFACE
+21:27:24            3        11        14         4        12        15         6         5        13 lo
+21:27:24            6        22        28         8        24        30        12        10        26 eth0
+
+21:27:24         CPU0      CPU2 INTR
+21:27:25            6        18 LOC
+
+21:27:24    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+21:27:25           4G        9G        6G       37%      299M        5G       12G       70%        6G        3G        1M
+
+21:27:24          tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util DEV
+21:27:25            0        0k        0k        0k        0k         0         0        0% dm-0
+
+21:27:24      rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil IFACE
+21:27:25            2        10      300k      300k         7        16         8        0% lo
+21:27:25            4        20      301k      301k        14        32        16        2% eth0
+
+21:27:24      rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s IFACE
+21:27:25            3        11        14         4        12        15         6         5        13 lo
+21:27:25            6        22        28         8        24        30        12        10        26 eth0
+
+Average:         CPU0      CPU2 INTR
+Average:            6        18 LOC
+
+Average:    kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty
+Average:           4G        9G        6G       37%      297M        5G       12G       70%        6G        3G        1M
+
+Average:          tps     rkB/s     wkB/s     dkB/s   areq-sz    aqu-sz     await     %util DEV
+Average:            0        0k        0k        0k        0k         0         0        0% dm-0
+
+Average:      rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil IFACE
+Average:            2        10      300k      300k         7        16         8        0% lo
+Average:            4        20      301k      301k        14        32        16        2% eth0
+
+Average:      rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s IFACE
+Average:            3        11        14         4        12        15         6         5        13 lo
+Average:            6        22        28         8        24        30        12        10        26 eth0
+### sadf -d -- -bBdHSvwWy -I ALL -m ALL -n ALL -q ALL -r ALL -u ALL -P ALL
+# hostname;interval;timestamp;CPU;%usr;%nice;%sys;%iowait;%steal;%irq;%soft;%guest;%gnice;%idle
+host;1;2026-12-25 02:27:24 UTC;-1;37.21;0.33;4.98;1.66;0.33;0.33;0.66;1.33;0.00;53.16
+host;1;2026-12-25 02:27:24 UTC;0;16.83;0.99;9.90;4.95;0.99;0.99;1.98;3.96;0.00;59.41
+host;1;2026-12-25 02:27:24 UTC;1;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;100.00
+host;1;2026-12-25 02:27:24 UTC;2;95.00;0.00;5.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;-1;37.62;0.33;4.95;1.65;0.33;0.33;0.66;1.32;0.00;52.81
+host;1;2026-12-25 02:27:25 UTC;0;18.45;0.97;9.71;4.85;0.97;0.97;1.94;3.88;0.00;58.25
+host;1;2026-12-25 02:27:25 UTC;1;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;100.00
+host;1;2026-12-25 02:27:25 UTC;2;95.00;0.00;5.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+# hostname;interval;timestamp;proc/s;cswch/s
+host;1;2026-12-25 02:27:24 UTC;12.00;5678.00
+host;1;2026-12-25 02:27:25 UTC;12.00;5678.00
+# hostname;interval;timestamp;INTR;CPU*
+host;1;2026-12-25 02:27:24 UTC;sum;128.00;23.00;42.00;63.00
+host;1;2026-12-25 02:27:24 UTC;0;6.00;1.00;2.00;3.00
+host;1;2026-12-25 02:27:24 UTC;1;12.00;2.00;4.00;6.00
+host;1;2026-12-25 02:27:24 UTC;17;18.00;3.00;6.00;9.00
+host;1;2026-12-25 02:27:24 UTC;132;24.00;4.00;8.00;12.00
+host;1;2026-12-25 02:27:24 UTC;NMI;30.00;5.00;10.00;15.00
+host;1;2026-12-25 02:27:24 UTC;LOC;36.00;6.00;12.00;18.00
+host;1;2026-12-25 02:27:24 UTC;ERR;1.00;1.00;0.00;0.00
+host;1;2026-12-25 02:27:24 UTC;MIS;1.00;1.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;sum;128.00;23.00;42.00;63.00
+host;1;2026-12-25 02:27:25 UTC;0;6.00;1.00;2.00;3.00
+host;1;2026-12-25 02:27:25 UTC;1;12.00;2.00;4.00;6.00
+host;1;2026-12-25 02:27:25 UTC;17;18.00;3.00;6.00;9.00
+host;1;2026-12-25 02:27:25 UTC;132;24.00;4.00;8.00;12.00
+host;1;2026-12-25 02:27:25 UTC;NMI;30.00;5.00;10.00;15.00
+host;1;2026-12-25 02:27:25 UTC;LOC;36.00;6.00;12.00;18.00
+host;1;2026-12-25 02:27:25 UTC;ERR;1.00;1.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;MIS;1.00;1.00;0.00;0.00
+# hostname;interval;timestamp;pswpin/s;pswpout/s
+host;1;2026-12-25 02:27:24 UTC;68.00;85.00
+host;1;2026-12-25 02:27:25 UTC;68.00;85.00
+# hostname;interval;timestamp;pgpgin/s;pgpgout/s;fault/s;majflt/s;pgfree/s;pgscank/s;pgscand/s;pgsteal/s;pgprom/s;pgdem/s
+host;1;2026-12-25 02:27:24 UTC;34.00;51.00;170.00;187.00;136.00;306.00;680.00;1496.00;442.00;816.00
+host;1;2026-12-25 02:27:25 UTC;34.00;51.00;170.00;187.00;136.00;306.00;680.00;1496.00;442.00;816.00
+# hostname;interval;timestamp;tps;rtps;wtps;dtps;bread/s;bwrtn/s;bdscd/s
+host;1;2026-12-25 02:27:24 UTC;954.00;912.00;40.00;2.00;124056.00;2048.00;64.00
+host;1;2026-12-25 02:27:25 UTC;954.00;912.00;40.00;2.00;124056.00;2048.00;64.00
+# hostname;interval;timestamp;kbmemfree;kbavail;kbmemused;%memused;kbbuffers;kbcached;kbcommit;%commit;kbactive;kbinact;kbdirty;kbanonpg;kbslab;kbkstack;kbpgtbl;kbvmused
+host;1;2026-12-25 02:27:24 UTC;4040001;9090001;6000996;37.51;303001;5050001;12469135;69.27;6060001;3030001;1247;2525001;606001;17171;45451;66661
+host;1;2026-12-25 02:27:25 UTC;4080002;9180002;5901992;36.89;306002;5100002;12592592;69.96;6120002;3060002;1260;2550002;612002;17342;45902;67322
+# hostname;interval;timestamp;kbswpfree;kbswpused;%swpused;kbswpcad;%swpcad
+host;1;2026-12-25 02:27:24 UTC;1515001;484999;24.25;1213;0.25
+host;1;2026-12-25 02:27:25 UTC;1530002;469998;23.50;1226;0.26
+# hostname;interval;timestamp;kbhugfree;kbhugused;%hugused;kbhugrsvd;kbhugsurp
+host;1;2026-12-25 02:27:24 UTC;83968;47104;35.94;18432;10240
+host;1;2026-12-25 02:27:25 UTC;86016;45056;34.38;20480;12288
+# hostname;interval;timestamp;dentunusd;file-nr;inode-nr;pty-nr
+host;1;2026-12-25 02:27:24 UTC;70007;2984;79007;4
+host;1;2026-12-25 02:27:25 UTC;70014;2988;79014;5
+# hostname;interval;timestamp;runq-sz;plist-sz;ldavg-1;ldavg-5;ldavg-15;blocked
+host;1;2026-12-25 02:27:24 UTC;3;815;0.75;1.25;2.01;1
+host;1;2026-12-25 02:27:25 UTC;4;818;1.00;1.25;2.02;2
+# hostname;interval;timestamp;TTY;rcvin/s;xmtin/s;framerr/s;prtyerr/s;brk/s;ovrun/s
+host;1;2026-12-25 02:27:24 UTC;0;5.00;3.00;1.00;2.00;3.00;4.00
+host;1;2026-12-25 02:27:24 UTC;2;0.00;0.00;0.00;0.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;0;5.00;3.00;1.00;2.00;3.00;4.00
+host;1;2026-12-25 02:27:25 UTC;2;0.00;0.00;0.00;0.00;0.00;0.00
+# hostname;interval;timestamp;DEV;tps;rkB/s;wkB/s;dkB/s;areq-sz;aqu-sz;await;%util
+host;1;2026-12-25 02:27:24 UTC;sda;54.00;300.00;1024.00;32.00;25.11;0.29;5.43;35.00
+host;1;2026-12-25 02:27:24 UTC;sda1;52.00;250.00;1024.00;32.00;25.12;0.28;5.44;34.00
+host;1;2026-12-25 02:27:24 UTC;nvme0n1;900.00;61728.00;0.00;0.00;68.59;0.70;0.78;99.00
+host;1;2026-12-25 02:27:24 UTC;dm-0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+host;1;2026-12-25 02:27:24 UTC;md127;4.00;4.00;12.00;0.00;4.00;0.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;sda;54.00;300.00;1024.00;32.00;25.11;0.29;5.43;35.00
+host;1;2026-12-25 02:27:25 UTC;sda1;52.00;250.00;1024.00;32.00;25.12;0.28;5.44;34.00
+host;1;2026-12-25 02:27:25 UTC;nvme0n1;900.00;61728.00;0.00;0.00;68.59;0.70;0.78;99.00
+host;1;2026-12-25 02:27:25 UTC;dm-0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;md127;4.00;4.00;12.00;0.00;4.00;0.00;0.00;0.00
+# hostname;interval;timestamp;IFACE;rxpck/s;txpck/s;rxkB/s;txkB/s;rxcmp/s;txcmp/s;rxmcst/s;%ifutil
+host;1;2026-12-25 02:27:24 UTC;lo;2.00;10.00;300.00;300.01;7.00;16.00;8.00;0.00
+host;1;2026-12-25 02:27:24 UTC;eth0;4.00;20.00;301.00;301.02;14.00;32.00;16.00;2.47
+host;1;2026-12-25 02:27:24 UTC;wlp0s20f3;6.00;30.00;302.00;302.03;21.00;48.00;24.00;49.48
+host;1;2026-12-25 02:27:24 UTC;enx001122334455;8.00;40.00;303.00;303.04;28.00;64.00;32.00;0.25
+host;1;2026-12-25 02:27:24 UTC;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;lo;2.00;10.00;300.00;300.01;7.00;16.00;8.00;0.00
+host;1;2026-12-25 02:27:25 UTC;eth0;4.00;20.00;301.00;301.02;14.00;32.00;16.00;2.47
+host;1;2026-12-25 02:27:25 UTC;wlp0s20f3;6.00;30.00;302.00;302.03;21.00;48.00;24.00;49.48
+host;1;2026-12-25 02:27:25 UTC;enx001122334455;8.00;40.00;303.00;303.04;28.00;64.00;32.00;0.25
+host;1;2026-12-25 02:27:25 UTC;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+# hostname;interval;timestamp;IFACE;rxerr/s;txerr/s;coll/s;rxdrop/s;txdrop/s;txcarr/s;rxfram/s;rxfifo/s;txfifo/s
+host;1;2026-12-25 02:27:24 UTC;lo;3.00;11.00;14.00;4.00;12.00;15.00;6.00;5.00;13.00
+host;1;2026-12-25 02:27:24 UTC;eth0;6.00;22.00;28.00;8.00;24.00;30.00;12.00;10.00;26.00
+host;1;2026-12-25 02:27:24 UTC;wlp0s20f3;9.00;33.00;42.00;12.00;36.00;45.00;18.00;15.00;39.00
+host;1;2026-12-25 02:27:24 UTC;enx001122334455;12.00;44.00;56.00;16.00;48.00;60.00;24.00;20.00;52.00
+host;1;2026-12-25 02:27:24 UTC;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+host;1;2026-12-25 02:27:25 UTC;lo;3.00;11.00;14.00;4.00;12.00;15.00;6.00;5.00;13.00
+host;1;2026-12-25 02:27:25 UTC;eth0;6.00;22.00;28.00;8.00;24.00;30.00;12.00;10.00;26.00
+host;1;2026-12-25 02:27:25 UTC;wlp0s20f3;9.00;33.00;42.00;12.00;36.00;45.00;18.00;15.00;39.00
+host;1;2026-12-25 02:27:25 UTC;enx001122334455;12.00;44.00;56.00;16.00;48.00;60.00;24.00;20.00;52.00
+host;1;2026-12-25 02:27:25 UTC;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00
+# hostname;interval;timestamp;call/s;retrans/s;read/s;write/s;access/s;getatt/s
+host;1;2026-12-25 02:27:24 UTC;9.00;1.00;104.00;205.00;1703.00;1802.00
+host;1;2026-12-25 02:27:25 UTC;9.00;1.00;104.00;205.00;1703.00;1802.00
+# hostname;interval;timestamp;scall/s;badcall/s;packet/s;udp/s;tcp/s;hit/s;miss/s;sread/s;swrite/s;saccess/s;sgetatt/s
+host;1;2026-12-25 02:27:24 UTC;11.00;1.00;9.00;4.00;5.00;2.00;3.00;13.00;15.00;10.00;10.00
+host;1;2026-12-25 02:27:25 UTC;11.00;1.00;9.00;4.00;5.00;2.00;3.00;13.00;15.00;10.00;10.00
+# hostname;interval;timestamp;totsck;tcpsck;udpsck;rawsck;ip-frag;tcp-tw
+host;1;2026-12-25 02:27:24 UTC;301;21;9;2;3;8
+host;1;2026-12-25 02:27:25 UTC;302;22;10;3;4;9
+# hostname;interval;timestamp;irec/s;fwddgm/s;idel/s;orq/s;asmrq/s;asmok/s;fragok/s;fragcrt/s
+host;1;2026-12-25 02:27:24 UTC;3.00;6.00;9.00;10.00;14.00;15.00;17.00;19.00
+host;1;2026-12-25 02:27:25 UTC;3.00;6.00;9.00;10.00;14.00;15.00;17.00;19.00
+# hostname;interval;timestamp;ihdrerr/s;iadrerr/s;iukwnpr/s;idisc/s;odisc/s;onort/s;asmf/s;fragf/s
+host;1;2026-12-25 02:27:24 UTC;4.00;5.00;7.00;8.00;11.00;12.00;16.00;18.00
+host;1;2026-12-25 02:27:25 UTC;4.00;5.00;7.00;8.00;11.00;12.00;16.00;18.00
+# hostname;interval;timestamp;imsg/s;omsg/s;iech/s;iechr/s;oech/s;oechr/s;itm/s;itmr/s;otm/s;otmr/s;iadrmk/s;iadrmkr/s;oadrmk/s;oadrmkr/s
+host;1;2026-12-25 02:27:24 UTC;1.00;15.00;9.00;10.00;24.00;25.00;11.00;12.00;26.00;27.00;13.00;14.00;28.00;29.00
+host;1;2026-12-25 02:27:25 UTC;1.00;15.00;9.00;10.00;24.00;25.00;11.00;12.00;26.00;27.00;13.00;14.00;28.00;29.00
+# hostname;interval;timestamp;ierr/s;oerr/s;idstunr/s;odstunr/s;itmex/s;otmex/s;iparmpb/s;oparmpb/s;isrcq/s;osrcq/s;iredir/s;oredir/s
+host;1;2026-12-25 02:27:24 UTC;2.00;16.00;4.00;19.00;5.00;20.00;6.00;21.00;7.00;22.00;8.00;23.00
+host;1;2026-12-25 02:27:25 UTC;2.00;16.00;4.00;19.00;5.00;20.00;6.00;21.00;7.00;22.00;8.00;23.00
+# hostname;interval;timestamp;active/s;passive/s;iseg/s;oseg/s
+host;1;2026-12-25 02:27:24 UTC;5.00;6.00;10.00;11.00
+host;1;2026-12-25 02:27:25 UTC;5.00;6.00;10.00;11.00
+# hostname;interval;timestamp;atmptf/s;estres/s;retrans/s;isegerr/s;orsts/s
+host;1;2026-12-25 02:27:24 UTC;7.00;8.00;12.00;13.00;14.00
+host;1;2026-12-25 02:27:25 UTC;7.00;8.00;12.00;13.00;14.00
+# hostname;interval;timestamp;idgm/s;odgm/s;noport/s;idgmerr/s
+host;1;2026-12-25 02:27:24 UTC;1.00;4.00;2.00;3.00
+host;1;2026-12-25 02:27:25 UTC;1.00;4.00;2.00;3.00
+# hostname;interval;timestamp;tcp6sck;udp6sck;raw6sck;ip6-frag
+host;1;2026-12-25 02:27:24 UTC;11;6;4;5
+host;1;2026-12-25 02:27:25 UTC;12;7;5;6
+# hostname;interval;timestamp;irec6/s;fwddgm6/s;idel6/s;orq6/s;asmrq6/s;asmok6/s;imcpck6/s;omcpck6/s;fragok6/s;fragcr6/s
+host;1;2026-12-25 02:27:24 UTC;2.00;11.00;10.00;12.00;16.00;17.00;22.00;23.00;19.00;21.00
+host;1;2026-12-25 02:27:25 UTC;2.00;11.00;10.00;12.00;16.00;17.00;22.00;23.00;19.00;21.00
+# hostname;interval;timestamp;ihdrer6/s;iadrer6/s;iukwnp6/s;i2big6/s;idisc6/s;odisc6/s;inort6/s;onort6/s;asmf6/s;fragf6/s;itrpck6/s
+host;1;2026-12-25 02:27:24 UTC;3.00;6.00;7.00;4.00;9.00;13.00;5.00;14.00;18.00;20.00;8.00
+host;1;2026-12-25 02:27:25 UTC;3.00;6.00;7.00;4.00;9.00;13.00;5.00;14.00;18.00;20.00;8.00
+# hostname;interval;timestamp;imsg6/s;omsg6/s;iech6/s;iechr6/s;oechr6/s;igmbq6/s;igmbr6/s;ogmbr6/s;igmbrd6/s;ogmbrd6/s;irtsol6/s;ortsol6/s;irtad6/s;inbsol6/s;onbsol6/s;inbad6/s;onbad6/s
+host;1;2026-12-25 02:27:24 UTC;26.00;28.00;35.00;36.00;51.00;37.00;38.00;53.00;39.00;54.00;40.00;55.00;41.00;42.00;57.00;43.00;58.00
+host;1;2026-12-25 02:27:25 UTC;26.00;28.00;35.00;36.00;51.00;37.00;38.00;53.00;39.00;54.00;40.00;55.00;41.00;42.00;57.00;43.00;58.00
+# hostname;interval;timestamp;ierr6/s;idtunr6/s;odtunr6/s;itmex6/s;otmex6/s;iprmpb6/s;oprmpb6/s;iredir6/s;oredir6/s;ipck2b6/s;opck2b6/s
+host;1;2026-12-25 02:27:24 UTC;27.00;31.00;46.00;33.00;48.00;34.00;49.00;44.00;59.00;32.00;47.00
+host;1;2026-12-25 02:27:25 UTC;27.00;31.00;46.00;33.00;48.00;34.00;49.00;44.00;59.00;32.00;47.00
+# hostname;interval;timestamp;idgm6/s;odgm6/s;noport6/s;idgmer6/s
+host;1;2026-12-25 02:27:24 UTC;61.00;64.00;62.00;63.00
+host;1;2026-12-25 02:27:25 UTC;61.00;64.00;62.00;63.00
+# hostname;interval;timestamp;FCHOST;fch_rxf/s;fch_txf/s;fch_rxw/s;fch_txw/s
+host;1;2026-12-25 02:27:24 UTC;host1;8.00;16.00;24.00;32.00
+host;1;2026-12-25 02:27:25 UTC;host1;8.00;16.00;24.00;32.00
+# hostname;interval;timestamp;CPU;total/s;dropd/s;squeezd/s;rx_rps/s;flw_lim/s;blg_len
+host;1;2026-12-25 02:27:24 UTC;-1;60.00;3.00;6.00;9.00;3.00;6
+host;1;2026-12-25 02:27:24 UTC;0;10.00;0.00;2.00;3.00;1.00;1
+host;1;2026-12-25 02:27:24 UTC;1;20.00;1.00;2.00;3.00;1.00;2
+host;1;2026-12-25 02:27:24 UTC;2;30.00;2.00;2.00;3.00;1.00;3
+host;1;2026-12-25 02:27:25 UTC;-1;60.00;3.00;6.00;9.00;3.00;9
+host;1;2026-12-25 02:27:25 UTC;0;10.00;0.00;2.00;3.00;1.00;2
+host;1;2026-12-25 02:27:25 UTC;1;20.00;1.00;2.00;3.00;1.00;3
+host;1;2026-12-25 02:27:25 UTC;2;30.00;2.00;2.00;3.00;1.00;4
+# hostname;interval;timestamp;CPU;MHz
+host;1;2026-12-25 02:27:24 UTC;-1;1310.12
+host;1;2026-12-25 02:27:24 UTC;0;1210.12
+host;1;2026-12-25 02:27:24 UTC;1;1310.12
+host;1;2026-12-25 02:27:24 UTC;2;1410.12
+host;1;2026-12-25 02:27:25 UTC;-1;1320.12
+host;1;2026-12-25 02:27:25 UTC;0;1220.12
+host;1;2026-12-25 02:27:25 UTC;1;1320.12
+host;1;2026-12-25 02:27:25 UTC;2;1420.12
+# hostname;interval;timestamp;FAN;DEVICE;rpm;drpm
+host;1;2026-12-25 02:27:24 UTC;1;nct6775-virtual-0;910.00;610.00
+host;1;2026-12-25 02:27:24 UTC;2;nct6775-virtual-0;1810.00;1210.00
+host;1;2026-12-25 02:27:25 UTC;1;nct6775-virtual-0;920.00;620.00
+host;1;2026-12-25 02:27:25 UTC;2;nct6775-virtual-0;1820.00;1220.00
+# hostname;interval;timestamp;TEMP;DEVICE;degC;%temp
+host;1;2026-12-25 02:27:24 UTC;1;coretemp-virtual-0;47.00;52.50
+host;1;2026-12-25 02:27:24 UTC;2;coretemp-virtual-0;48.50;51.18
+host;1;2026-12-25 02:27:25 UTC;1;coretemp-virtual-0;47.50;53.12
+host;1;2026-12-25 02:27:25 UTC;2;coretemp-virtual-0;49.00;51.76
+# hostname;interval;timestamp;IN;DEVICE;inV;%in
+host;1;2026-12-25 02:27:24 UTC;0;nct6775-virtual-0;1.10;35.00
+host;1;2026-12-25 02:27:24 UTC;1;nct6775-virtual-0;2.21;34.17
+host;1;2026-12-25 02:27:25 UTC;0;nct6775-virtual-0;1.11;36.67
+host;1;2026-12-25 02:27:25 UTC;1;nct6775-virtual-0;2.21;35.00
+# hostname;interval;timestamp;CPU;wghMHz
+host;1;2026-12-25 02:27:24 UTC;-1;2307.69
+host;1;2026-12-25 02:27:24 UTC;0;2100.00
+host;1;2026-12-25 02:27:24 UTC;1;2307.69
+host;1;2026-12-25 02:27:24 UTC;2;2437.50
+host;1;2026-12-25 02:27:25 UTC;-1;2307.69
+host;1;2026-12-25 02:27:25 UTC;0;2100.00
+host;1;2026-12-25 02:27:25 UTC;1;2307.69
+host;1;2026-12-25 02:27:25 UTC;2;2437.50
+# hostname;interval;timestamp;BAT;%cap;cap/min;status
+host;1;2026-12-25 02:27:24 UTC;1;51;60.00;Charging
+host;1;2026-12-25 02:27:25 UTC;1;52;60.00;Charging
+# hostname;interval;timestamp;manufact;product;BUS;idvendor;idprod;maxpower
+host;1;2026-12-25 02:27:24 UTC;2;781;5581;448;SanDisk;Ultra
+host;1;2026-12-25 02:27:25 UTC;2;781;5581;448;SanDisk;Ultra
+# hostname;interval;timestamp;%scpu-10;%scpu-60;%scpu-300;%scpu
+host;1;2026-12-25 02:27:24 UTC;2.50;0.25;0.05;12.35
+host;1;2026-12-25 02:27:25 UTC;3.50;0.25;0.05;12.35
+# hostname;interval;timestamp;%sio-10;%sio-60;%sio-300;%sio;%fio-10;%fio-60;%fio-300;%fio
+host;1;2026-12-25 02:27:24 UTC;3.50;1.25;0.10;24.69;2.50;1.12;0.02;10.00
+host;1;2026-12-25 02:27:25 UTC;4.50;1.25;0.10;24.69;3.50;1.12;0.02;10.00
+# hostname;interval;timestamp;%smem-10;%smem-60;%smem-300;%smem;%fmem-10;%fmem-60;%fmem-300;%fmem
+host;1;2026-12-25 02:27:24 UTC;4.50;2.25;0.15;37.04;3.50;2.12;0.03;15.00
+host;1;2026-12-25 02:27:25 UTC;5.50;2.25;0.15;37.04;4.50;2.12;0.03;15.00
+### sadf -dh -- -bBdHSvwWy -I ALL -m ALL -n ALL -q ALL -r ALL -u ALL -P ALL
+# hostname;interval;timestamp;CPU;%usr;%nice;%sys;%iowait;%steal;%irq;%soft;%guest;%gnice;%idle[...];proc/s;cswch/s;INTR;CPU*[...];pswpin/s;pswpout/s;pgpgin/s;pgpgout/s;fault/s;majflt/s;pgfree/s;pgscank/s;pgscand/s;pgsteal/s;pgprom/s;pgdem/s;tps;rtps;wtps;dtps;bread/s;bwrtn/s;bdscd/s;kbmemfree;kbavail;kbmemused;%memused;kbbuffers;kbcached;kbcommit;%commit;kbactive;kbinact;kbdirty;kbanonpg;kbslab;kbkstack;kbpgtbl;kbvmused;kbswpfree;kbswpused;%swpused;kbswpcad;%swpcad;kbhugfree;kbhugused;%hugused;kbhugrsvd;kbhugsurp;dentunusd;file-nr;inode-nr;pty-nr;runq-sz;plist-sz;ldavg-1;ldavg-5;ldavg-15;blocked;TTY;rcvin/s;xmtin/s;framerr/s;prtyerr/s;brk/s;ovrun/s[...];DEV;tps;rkB/s;wkB/s;dkB/s;areq-sz;aqu-sz;await;%util[...];IFACE;rxpck/s;txpck/s;rxkB/s;txkB/s;rxcmp/s;txcmp/s;rxmcst/s;%ifutil[...];IFACE;rxerr/s;txerr/s;coll/s;rxdrop/s;txdrop/s;txcarr/s;rxfram/s;rxfifo/s;txfifo/s[...];call/s;retrans/s;read/s;write/s;access/s;getatt/s;scall/s;badcall/s;packet/s;udp/s;tcp/s;hit/s;miss/s;sread/s;swrite/s;saccess/s;sgetatt/s;totsck;tcpsck;udpsck;rawsck;ip-frag;tcp-tw;irec/s;fwddgm/s;idel/s;orq/s;asmrq/s;asmok/s;fragok/s;fragcrt/s;ihdrerr/s;iadrerr/s;iukwnpr/s;idisc/s;odisc/s;onort/s;asmf/s;fragf/s;imsg/s;omsg/s;iech/s;iechr/s;oech/s;oechr/s;itm/s;itmr/s;otm/s;otmr/s;iadrmk/s;iadrmkr/s;oadrmk/s;oadrmkr/s;ierr/s;oerr/s;idstunr/s;odstunr/s;itmex/s;otmex/s;iparmpb/s;oparmpb/s;isrcq/s;osrcq/s;iredir/s;oredir/s;active/s;passive/s;iseg/s;oseg/s;atmptf/s;estres/s;retrans/s;isegerr/s;orsts/s;idgm/s;odgm/s;noport/s;idgmerr/s;tcp6sck;udp6sck;raw6sck;ip6-frag;irec6/s;fwddgm6/s;idel6/s;orq6/s;asmrq6/s;asmok6/s;imcpck6/s;omcpck6/s;fragok6/s;fragcr6/s;ihdrer6/s;iadrer6/s;iukwnp6/s;i2big6/s;idisc6/s;odisc6/s;inort6/s;onort6/s;asmf6/s;fragf6/s;itrpck6/s;imsg6/s;omsg6/s;iech6/s;iechr6/s;oechr6/s;igmbq6/s;igmbr6/s;ogmbr6/s;igmbrd6/s;ogmbrd6/s;irtsol6/s;ortsol6/s;irtad6/s;inbsol6/s;onbsol6/s;inbad6/s;onbad6/s;ierr6/s;idtunr6/s;odtunr6/s;itmex6/s;otmex6/s;iprmpb6/s;oprmpb6/s;iredir6/s;oredir6/s;ipck2b6/s;opck2b6/s;idgm6/s;odgm6/s;noport6/s;idgmer6/s;FCHOST;fch_rxf/s;fch_txf/s;fch_rxw/s;fch_txw/s;CPU;total/s;dropd/s;squeezd/s;rx_rps/s;flw_lim/s;blg_len[...];CPU;MHz[...];FAN;DEVICE;rpm;drpm[...];TEMP;DEVICE;degC;%temp[...];IN;DEVICE;inV;%in[...];CPU;wghMHz[...];BAT;%cap;cap/min;status;manufact;product;BUS;idvendor;idprod;maxpower;%scpu-10;%scpu-60;%scpu-300;%scpu;%sio-10;%sio-60;%sio-300;%sio;%fio-10;%fio-60;%fio-300;%fio;%smem-10;%smem-60;%smem-300;%smem;%fmem-10;%fmem-60;%fmem-300;%fmem
+host;1;2026-12-25 02:27:24 UTC;-1;37.21;0.33;4.98;1.66;0.33;0.33;0.66;1.33;0.00;53.16;0;16.83;0.99;9.90;4.95;0.99;0.99;1.98;3.96;0.00;59.41;1;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;100.00;2;95.00;0.00;5.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;12.00;5678.00;sum;128.00;23.00;42.00;63.00;0;6.00;1.00;2.00;3.00;1;12.00;2.00;4.00;6.00;17;18.00;3.00;6.00;9.00;132;24.00;4.00;8.00;12.00;NMI;30.00;5.00;10.00;15.00;LOC;36.00;6.00;12.00;18.00;ERR;1.00;1.00;0.00;0.00;MIS;1.00;1.00;0.00;0.00;68.00;85.00;34.00;51.00;170.00;187.00;136.00;306.00;680.00;1496.00;442.00;816.00;954.00;912.00;40.00;2.00;124056.00;2048.00;64.00;4040001;9090001;6000996;37.51;303001;5050001;12469135;69.27;6060001;3030001;1247;2525001;606001;17171;45451;66661;1515001;484999;24.25;1213;0.25;83968;47104;35.94;18432;10240;70007;2984;79007;4;3;815;0.75;1.25;2.01;1;0;5.00;3.00;1.00;2.00;3.00;4.00;2;0.00;0.00;0.00;0.00;0.00;0.00;sda;54.00;300.00;1024.00;32.00;25.11;0.29;5.43;35.00;sda1;52.00;250.00;1024.00;32.00;25.12;0.28;5.44;34.00;nvme0n1;900.00;61728.00;0.00;0.00;68.59;0.70;0.78;99.00;dm-0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;md127;4.00;4.00;12.00;0.00;4.00;0.00;0.00;0.00;lo;2.00;10.00;300.00;300.01;7.00;16.00;8.00;0.00;eth0;4.00;20.00;301.00;301.02;14.00;32.00;16.00;2.47;wlp0s20f3;6.00;30.00;302.00;302.03;21.00;48.00;24.00;49.48;enx001122334455;8.00;40.00;303.00;303.04;28.00;64.00;32.00;0.25;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;lo;3.00;11.00;14.00;4.00;12.00;15.00;6.00;5.00;13.00;eth0;6.00;22.00;28.00;8.00;24.00;30.00;12.00;10.00;26.00;wlp0s20f3;9.00;33.00;42.00;12.00;36.00;45.00;18.00;15.00;39.00;enx001122334455;12.00;44.00;56.00;16.00;48.00;60.00;24.00;20.00;52.00;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;9.00;1.00;104.00;205.00;1703.00;1802.00;11.00;1.00;9.00;4.00;5.00;2.00;3.00;13.00;15.00;10.00;10.00;301;21;9;2;3;8;3.00;6.00;9.00;10.00;14.00;15.00;17.00;19.00;4.00;5.00;7.00;8.00;11.00;12.00;16.00;18.00;1.00;15.00;9.00;10.00;24.00;25.00;11.00;12.00;26.00;27.00;13.00;14.00;28.00;29.00;2.00;16.00;4.00;19.00;5.00;20.00;6.00;21.00;7.00;22.00;8.00;23.00;5.00;6.00;10.00;11.00;7.00;8.00;12.00;13.00;14.00;1.00;4.00;2.00;3.00;11;6;4;5;2.00;11.00;10.00;12.00;16.00;17.00;22.00;23.00;19.00;21.00;3.00;6.00;7.00;4.00;9.00;13.00;5.00;14.00;18.00;20.00;8.00;26.00;28.00;35.00;36.00;51.00;37.00;38.00;53.00;39.00;54.00;40.00;55.00;41.00;42.00;57.00;43.00;58.00;27.00;31.00;46.00;33.00;48.00;34.00;49.00;44.00;59.00;32.00;47.00;61.00;64.00;62.00;63.00;host1;8.00;16.00;24.00;32.00;-1;60.00;3.00;6.00;9.00;3.00;6;0;10.00;0.00;2.00;3.00;1.00;1;1;20.00;1.00;2.00;3.00;1.00;2;2;30.00;2.00;2.00;3.00;1.00;3;-1;1310.12;0;1210.12;1;1310.12;2;1410.12;1;nct6775-virtual-0;910.00;610.00;2;nct6775-virtual-0;1810.00;1210.00;1;coretemp-virtual-0;47.00;52.50;2;coretemp-virtual-0;48.50;51.18;0;nct6775-virtual-0;1.10;35.00;1;nct6775-virtual-0;2.21;34.17;-1;2307.69;0;2100.00;1;2307.69;2;2437.50;1;51;60.00;Charging;2;781;5581;448;SanDisk;Ultra;2.50;0.25;0.05;12.35;3.50;1.25;0.10;24.69;2.50;1.12;0.02;10.00;4.50;2.25;0.15;37.04;3.50;2.12;0.03;15.00
+host;1;2026-12-25 02:27:25 UTC;-1;37.62;0.33;4.95;1.65;0.33;0.33;0.66;1.32;0.00;52.81;0;18.45;0.97;9.71;4.85;0.97;0.97;1.94;3.88;0.00;58.25;1;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;100.00;2;95.00;0.00;5.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;12.00;5678.00;sum;128.00;23.00;42.00;63.00;0;6.00;1.00;2.00;3.00;1;12.00;2.00;4.00;6.00;17;18.00;3.00;6.00;9.00;132;24.00;4.00;8.00;12.00;NMI;30.00;5.00;10.00;15.00;LOC;36.00;6.00;12.00;18.00;ERR;1.00;1.00;0.00;0.00;MIS;1.00;1.00;0.00;0.00;68.00;85.00;34.00;51.00;170.00;187.00;136.00;306.00;680.00;1496.00;442.00;816.00;954.00;912.00;40.00;2.00;124056.00;2048.00;64.00;4080002;9180002;5901992;36.89;306002;5100002;12592592;69.96;6120002;3060002;1260;2550002;612002;17342;45902;67322;1530002;469998;23.50;1226;0.26;86016;45056;34.38;20480;12288;70014;2988;79014;5;4;818;1.00;1.25;2.02;2;0;5.00;3.00;1.00;2.00;3.00;4.00;2;0.00;0.00;0.00;0.00;0.00;0.00;sda;54.00;300.00;1024.00;32.00;25.11;0.29;5.43;35.00;sda1;52.00;250.00;1024.00;32.00;25.12;0.28;5.44;34.00;nvme0n1;900.00;61728.00;0.00;0.00;68.59;0.70;0.78;99.00;dm-0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;md127;4.00;4.00;12.00;0.00;4.00;0.00;0.00;0.00;lo;2.00;10.00;300.00;300.01;7.00;16.00;8.00;0.00;eth0;4.00;20.00;301.00;301.02;14.00;32.00;16.00;2.47;wlp0s20f3;6.00;30.00;302.00;302.03;21.00;48.00;24.00;49.48;enx001122334455;8.00;40.00;303.00;303.04;28.00;64.00;32.00;0.25;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;lo;3.00;11.00;14.00;4.00;12.00;15.00;6.00;5.00;13.00;eth0;6.00;22.00;28.00;8.00;24.00;30.00;12.00;10.00;26.00;wlp0s20f3;9.00;33.00;42.00;12.00;36.00;45.00;18.00;15.00;39.00;enx001122334455;12.00;44.00;56.00;16.00;48.00;60.00;24.00;20.00;52.00;idle0;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;0.00;9.00;1.00;104.00;205.00;1703.00;1802.00;11.00;1.00;9.00;4.00;5.00;2.00;3.00;13.00;15.00;10.00;10.00;302;22;10;3;4;9;3.00;6.00;9.00;10.00;14.00;15.00;17.00;19.00;4.00;5.00;7.00;8.00;11.00;12.00;16.00;18.00;1.00;15.00;9.00;10.00;24.00;25.00;11.00;12.00;26.00;27.00;13.00;14.00;28.00;29.00;2.00;16.00;4.00;19.00;5.00;20.00;6.00;21.00;7.00;22.00;8.00;23.00;5.00;6.00;10.00;11.00;7.00;8.00;12.00;13.00;14.00;1.00;4.00;2.00;3.00;12;7;5;6;2.00;11.00;10.00;12.00;16.00;17.00;22.00;23.00;19.00;21.00;3.00;6.00;7.00;4.00;9.00;13.00;5.00;14.00;18.00;20.00;8.00;26.00;28.00;35.00;36.00;51.00;37.00;38.00;53.00;39.00;54.00;40.00;55.00;41.00;42.00;57.00;43.00;58.00;27.00;31.00;46.00;33.00;48.00;34.00;49.00;44.00;59.00;32.00;47.00;61.00;64.00;62.00;63.00;host1;8.00;16.00;24.00;32.00;-1;60.00;3.00;6.00;9.00;3.00;9;0;10.00;0.00;2.00;3.00;1.00;2;1;20.00;1.00;2.00;3.00;1.00;3;2;30.00;2.00;2.00;3.00;1.00;4;-1;1320.12;0;1220.12;1;1320.12;2;1420.12;1;nct6775-virtual-0;920.00;620.00;2;nct6775-virtual-0;1820.00;1220.00;1;coretemp-virtual-0;47.50;53.12;2;coretemp-virtual-0;49.00;51.76;0;nct6775-virtual-0;1.11;36.67;1;nct6775-virtual-0;2.21;35.00;-1;2307.69;0;2100.00;1;2307.69;2;2437.50;1;52;60.00;Charging;2;781;5581;448;SanDisk;Ultra;3.50;0.25;0.05;12.35;4.50;1.25;0.10;24.69;3.50;1.12;0.02;10.00;5.50;2.25;0.15;37.04;4.50;2.12;0.03;15.00
+### sadf -j -- -bBdHSvwWy -I ALL -m ALL -n ALL -q ALL -r ALL -u ALL -P ALL
+{"sysstat": {
+	"hosts": [
+		{
+			"nodename": "host",
+			"sysname": "Linux",
+			"release": "7.0.14-linuxkit",
+			"machine": "aarch64",
+			"number-of-cpus": 3,
+			"file-date": "2026-12-24",
+			"file-utc-time": "02:27:23",
+			"timezone": "EST",
+			"statistics": [
+				{
+					"timestamp": {"date": "2026-12-25", "time": "02:27:24", "tz": "UTC", "interval": 1},
+					"cpu-load": [
+						{"cpu": "all", "usr": 37.21, "nice": 0.33, "sys": 4.98, "iowait": 1.66, "steal": 0.33, "irq": 0.33, "soft": 0.66, "guest": 1.33, "gnice": 0.00, "idle": 53.16},
+						{"cpu": "0", "usr": 16.83, "nice": 0.99, "sys": 9.90, "iowait": 4.95, "steal": 0.99, "irq": 0.99, "soft": 1.98, "guest": 3.96, "gnice": 0.00, "idle": 59.41},
+						{"cpu": "1", "usr": 0.00, "nice": 0.00, "sys": 0.00, "iowait": 0.00, "steal": 0.00, "irq": 0.00, "soft": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 100.00},
+						{"cpu": "2", "usr": 95.00, "nice": 0.00, "sys": 5.00, "iowait": 0.00, "steal": 0.00, "irq": 0.00, "soft": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 0.00}
+					],
+					"process-and-context-switch": {"proc": 12.00, "cswch": 5678.00},
+					"interrupts": [
+						{"intr": "sum", "all": 128.00, "CPU0": 23.00, "CPU1": 42.00, "CPU2": 63.00},
+						{"intr": "0", "all": 6.00, "CPU0": 1.00, "CPU1": 2.00, "CPU2": 3.00},
+						{"intr": "1", "all": 12.00, "CPU0": 2.00, "CPU1": 4.00, "CPU2": 6.00},
+						{"intr": "17", "all": 18.00, "CPU0": 3.00, "CPU1": 6.00, "CPU2": 9.00},
+						{"intr": "132", "all": 24.00, "CPU0": 4.00, "CPU1": 8.00, "CPU2": 12.00},
+						{"intr": "NMI", "all": 30.00, "CPU0": 5.00, "CPU1": 10.00, "CPU2": 15.00},
+						{"intr": "LOC", "all": 36.00, "CPU0": 6.00, "CPU1": 12.00, "CPU2": 18.00},
+						{"intr": "ERR", "all": 1.00, "CPU0": 1.00, "CPU1": 0.00, "CPU2": 0.00},
+						{"intr": "MIS", "all": 1.00, "CPU0": 1.00, "CPU1": 0.00, "CPU2": 0.00}
+					],
+					"swap-pages": {"pswpin": 68.00, "pswpout": 85.00},
+					"paging": {"pgpgin": 34.00, "pgpgout": 51.00, "fault": 170.00, "majflt": 187.00, "pgfree": 136.00, "pgscank": 306.00, "pgscand": 680.00, "pgsteal": 1496.00, "pgprom": 442.00, "pgdem": 816.00},
+					"io": {"tps": 954.00, "io-reads": {"rtps": 912.00, "bread": 124056.00}, "io-writes": {"wtps": 40.00, "bwrtn": 2048.00}, "io-discard": {"dtps": 2.00, "bdscd": 64.00}},
+					"memory": {"memfree": 4040001, "avail": 9090001, "memused": 6000996, "memused-percent": 37.51, "buffers": 303001, "cached": 5050001, "commit": 12469135, "commit-percent": 69.27, "active": 6060001, "inactive": 3030001, "dirty": 1247, "anonpg": 2525001, "slab": 606001, "kstack": 17171, "pgtbl": 45451, "vmused": 66661, "swpfree": 1515001, "swpused": 484999, "swpused-percent": 24.25, "swpcad": 1213, "swpcad-percent": 0.25},
+					"hugepages": {"hugfree": 83968, "hugused": 47104, "hugused-percent": 35.94, "hugrsvd": 18432, "hugsurp": 10240},
+					"kernel": {"dentunusd": 70007, "file-nr": 2984, "inode-nr": 79007, "pty-nr": 4},
+					"queue": {"runq-sz": 3, "plist-sz": 815, "ldavg-1": 0.75, "ldavg-5": 1.25, "ldavg-15": 2.01, "blocked": 1},
+					"serial": [
+						{"line": 0, "rcvin": 5.00, "xmtin": 3.00, "framerr": 1.00, "prtyerr": 2.00, "brk": 3.00, "ovrun": 4.00},
+						{"line": 2, "rcvin": 0.00, "xmtin": 0.00, "framerr": 0.00, "prtyerr": 0.00, "brk": 0.00, "ovrun": 0.00}
+					],
+					"disk": [
+						{"disk-device": "sda", "tps": 54.00, "rd_sec": 600.00, "wr_sec": 2048.00, "dc_sec": 64.00, "rkB": 300.00, "wkB": 1024.00, "dkB": 32.00, "avgrq-sz": 50.22, "areq-sz": 25.11, "avgqu-sz": 0.29, "aqu-sz": 0.29, "await": 5.43, "util-percent": 35.00},
+						{"disk-device": "sda1", "tps": 52.00, "rd_sec": 500.00, "wr_sec": 2048.00, "dc_sec": 64.00, "rkB": 250.00, "wkB": 1024.00, "dkB": 32.00, "avgrq-sz": 50.23, "areq-sz": 25.12, "avgqu-sz": 0.28, "aqu-sz": 0.28, "await": 5.44, "util-percent": 34.00},
+						{"disk-device": "nvme0n1", "tps": 900.00, "rd_sec": 123456.00, "wr_sec": 0.00, "dc_sec": 0.00, "rkB": 61728.00, "wkB": 0.00, "dkB": 0.00, "avgrq-sz": 137.17, "areq-sz": 68.59, "avgqu-sz": 0.70, "aqu-sz": 0.70, "await": 0.78, "util-percent": 99.00},
+						{"disk-device": "dm-0", "tps": 0.00, "rd_sec": 0.00, "wr_sec": 0.00, "dc_sec": 0.00, "rkB": 0.00, "wkB": 0.00, "dkB": 0.00, "avgrq-sz": 0.00, "areq-sz": 0.00, "avgqu-sz": 0.00, "aqu-sz": 0.00, "await": 0.00, "util-percent": 0.00},
+						{"disk-device": "md127", "tps": 4.00, "rd_sec": 8.00, "wr_sec": 24.00, "dc_sec": 0.00, "rkB": 4.00, "wkB": 12.00, "dkB": 0.00, "avgrq-sz": 8.00, "areq-sz": 4.00, "avgqu-sz": 0.00, "aqu-sz": 0.00, "await": 0.00, "util-percent": 0.00}
+					],
+					"network": {
+						"net-dev": [
+							{"iface": "lo", "rxpck": 2.00, "txpck": 10.00, "rxkB": 300.00, "txkB": 300.01, "rxcmp": 7.00, "txcmp": 16.00, "rxmcst": 8.00, "ifutil-percent": 0.00},
+							{"iface": "eth0", "rxpck": 4.00, "txpck": 20.00, "rxkB": 301.00, "txkB": 301.02, "rxcmp": 14.00, "txcmp": 32.00, "rxmcst": 16.00, "ifutil-percent": 2.47},
+							{"iface": "wlp0s20f3", "rxpck": 6.00, "txpck": 30.00, "rxkB": 302.00, "txkB": 302.03, "rxcmp": 21.00, "txcmp": 48.00, "rxmcst": 24.00, "ifutil-percent": 49.48},
+							{"iface": "enx001122334455", "rxpck": 8.00, "txpck": 40.00, "rxkB": 303.00, "txkB": 303.04, "rxcmp": 28.00, "txcmp": 64.00, "rxmcst": 32.00, "ifutil-percent": 0.25},
+							{"iface": "idle0", "rxpck": 0.00, "txpck": 0.00, "rxkB": 0.00, "txkB": 0.00, "rxcmp": 0.00, "txcmp": 0.00, "rxmcst": 0.00, "ifutil-percent": 0.00}
+						],
+						"net-edev": [
+							{"iface": "lo", "rxerr": 3.00, "txerr": 11.00, "coll": 14.00, "rxdrop": 4.00, "txdrop": 12.00, "txcarr": 15.00, "rxfram": 6.00, "rxfifo": 5.00, "txfifo": 13.00},
+							{"iface": "eth0", "rxerr": 6.00, "txerr": 22.00, "coll": 28.00, "rxdrop": 8.00, "txdrop": 24.00, "txcarr": 30.00, "rxfram": 12.00, "rxfifo": 10.00, "txfifo": 26.00},
+							{"iface": "wlp0s20f3", "rxerr": 9.00, "txerr": 33.00, "coll": 42.00, "rxdrop": 12.00, "txdrop": 36.00, "txcarr": 45.00, "rxfram": 18.00, "rxfifo": 15.00, "txfifo": 39.00},
+							{"iface": "enx001122334455", "rxerr": 12.00, "txerr": 44.00, "coll": 56.00, "rxdrop": 16.00, "txdrop": 48.00, "txcarr": 60.00, "rxfram": 24.00, "rxfifo": 20.00, "txfifo": 52.00},
+							{"iface": "idle0", "rxerr": 0.00, "txerr": 0.00, "coll": 0.00, "rxdrop": 0.00, "txdrop": 0.00, "txcarr": 0.00, "rxfram": 0.00, "rxfifo": 0.00, "txfifo": 0.00}
+						],
+						"net-nfs": {"call": 9.00, "retrans": 1.00, "read": 104.00, "write": 205.00, "access": 1703.00, "getatt": 1802.00},
+						"net-nfsd": {"scall": 11.00, "badcall": 1.00, "packet": 9.00, "udp": 4.00, "tcp": 5.00, "hit": 2.00, "miss": 3.00, "sread": 13.00, "swrite": 15.00, "saccess": 10.00, "sgetatt": 10.00},
+						"net-sock": {"totsck": 301, "tcpsck": 21, "udpsck": 9, "rawsck": 2, "ip-frag": 3, "tcp-tw": 8},
+						"net-ip": {"irec": 3.00, "fwddgm": 6.00, "idel": 9.00, "orq": 10.00, "asmrq": 14.00, "asmok": 15.00, "fragok": 17.00, "fragcrt": 19.00},
+						"net-eip": {"ihdrerr": 4.00, "iadrerr": 5.00, "iukwnpr": 7.00, "idisc": 8.00, "odisc": 11.00, "onort": 12.00, "asmf": 16.00, "fragf": 18.00},
+						"net-icmp": {"imsg": 1.00, "omsg": 15.00, "iech": 9.00, "iechr": 10.00, "oech": 24.00, "oechr": 25.00, "itm": 11.00, "itmr": 12.00, "otm": 26.00, "otmr": 27.00, "iadrmk": 13.00, "iadrmkr": 14.00, "oadrmk": 28.00, "oadrmkr": 29.00},
+						"net-eicmp": {"ierr": 2.00, "oerr": 16.00, "idstunr": 4.00, "odstunr": 19.00, "itmex": 5.00, "otmex": 20.00, "iparmpb": 6.00, "oparmpb": 21.00, "isrcq": 7.00, "osrcq": 22.00, "iredir": 8.00, "oredir": 23.00},
+						"net-tcp": {"active": 5.00, "passive": 6.00, "iseg": 10.00, "oseg": 11.00},
+						"net-etcp": {"atmptf": 7.00, "estres": 8.00, "retrans": 12.00, "isegerr": 13.00, "orsts": 14.00},
+						"net-udp": {"idgm": 1.00, "odgm": 4.00, "noport": 2.00, "idgmerr": 3.00},
+						"net-sock6": {"tcp6sck": 11, "udp6sck": 6, "raw6sck": 4, "ip6-frag": 5},
+						"net-ip6": {"irec6": 2.00, "fwddgm6": 11.00, "idel6": 10.00, "orq6": 12.00, "asmrq6": 16.00, "asmok6": 17.00, "imcpck6": 22.00, "omcpck6": 23.00, "fragok6": 19.00, "fragcr6": 21.00},
+						"net-eip6": {"ihdrer6": 3.00, "iadrer6": 6.00, "iukwnp6": 7.00, "i2big6": 4.00, "idisc6": 9.00, "odisc6": 13.00, "inort6": 5.00, "onort6": 14.00, "asmf6": 18.00, "fragf6": 20.00, "itrpck6": 8.00},
+						"net-icmp6": {"imsg6": 26.00, "omsg6": 28.00, "iech6": 35.00, "iechr6": 36.00, "oechr6": 51.00, "igmbq6": 37.00, "igmbr6": 38.00, "ogmbr6": 53.00, "igmbrd6": 39.00, "ogmbrd6": 54.00, "irtsol6": 40.00, "ortsol6": 55.00, "irtad6": 41.00, "inbsol6": 42.00, "onbsol6": 57.00, "inbad6": 43.00, "onbad6": 58.00},
+						"net-eicmp6": {"ierr6": 27.00, "idtunr6": 31.00, "odtunr6": 46.00, "itmex6": 33.00, "otmex6": 48.00, "iprmpb6": 34.00, "oprmpb6": 49.00, "iredir6": 44.00, "oredir6": 59.00, "ipck2b6": 32.00, "opck2b6": 47.00},
+						"net-udp6": {"idgm6": 61.00, "odgm6": 64.00, "noport6": 62.00, "idgmer6": 63.00},
+						"fchosts": [
+							{"fchost": "host1", "fch_rxf": 8.00, "fch_txf": 16.00, "fch_rxw": 24.00, "fch_txw": 32.00}
+						],
+						"softnet": [
+							{"cpu": "all", "total": 60.00, "dropd": 3.00, "squeezd": 6.00, "rx_rps": 9.00, "flw_lim": 3.00, "blg_len": 6},
+							{"cpu": "0", "total": 10.00, "dropd": 0.00, "squeezd": 2.00, "rx_rps": 3.00, "flw_lim": 1.00, "blg_len": 1},
+							{"cpu": "1", "total": 20.00, "dropd": 1.00, "squeezd": 2.00, "rx_rps": 3.00, "flw_lim": 1.00, "blg_len": 2},
+							{"cpu": "2", "total": 30.00, "dropd": 2.00, "squeezd": 2.00, "rx_rps": 3.00, "flw_lim": 1.00, "blg_len": 3}
+						]
+					},
+					"power-management": {
+						"cpu-frequency": [
+							{"number": "all", "frequency": 1310.12},
+							{"number": "0", "frequency": 1210.12},
+							{"number": "1", "frequency": 1310.12},
+							{"number": "2", "frequency": 1410.12}
+						],
+						"fan-speed": [
+							{"number": 1, "rpm": 910, "drpm": 610, "device": "nct6775-virtual-0"},
+							{"number": 2, "rpm": 1810, "drpm": 1210, "device": "nct6775-virtual-0"}
+						],
+						"temperature": [
+							{"number": 1, "degC": 47.00, "percent-temp": 52.50, "device": "coretemp-virtual-0"},
+							{"number": 2, "degC": 48.50, "percent-temp": 51.18, "device": "coretemp-virtual-0"}
+						],
+						"voltage-input": [
+							{"number": 0, "inV": 1.10, "percent-in": 35.00, "device": "nct6775-virtual-0"},
+							{"number": 1, "inV": 2.21, "percent-in": 34.17, "device": "nct6775-virtual-0"}
+						],
+						"cpu-weighted-frequency": [
+							{"number": "all", "weighted-frequency": 2307.69},
+							{"number": "0", "weighted-frequency": 2100.00},
+							{"number": "1", "weighted-frequency": 2307.69},
+							{"number": "2", "weighted-frequency": 2437.50}
+						],
+						"battery": [
+							{"number": 1, "percent-capacity": 51, "variation": 60.00, "status": "Charging"}
+						],
+						"usb-devices": [
+							{"bus_number": 2, "idvendor": "781", "idprod": "5581", "maxpower": 448, "manufact": "SanDisk", "product": "Ultra"}
+						]
+					},
+					"psi": {
+						"psi-cpu": {"some_avg10": 2.50, "some_avg60": 0.25, "some_avg300": 0.05, "some_avg": 12.35},
+						"psi-io": {"some_avg10": 3.50, "some_avg60": 1.25, "some_avg300": 0.10, "some_avg": 24.69, "full_avg10": 2.50, "full_avg60": 1.12, "full_avg300": 0.02, "full_avg": 10.00},
+						"psi-mem": {"some_avg10": 4.50, "some_avg60": 2.25, "some_avg300": 0.15, "some_avg": 37.04, "full_avg10": 3.50, "full_avg60": 2.12, "full_avg300": 0.03, "full_avg": 15.00}
+					}
+				},
+				{
+					"timestamp": {"date": "2026-12-25", "time": "02:27:25", "tz": "UTC", "interval": 1},
+					"cpu-load": [
+						{"cpu": "all", "usr": 37.62, "nice": 0.33, "sys": 4.95, "iowait": 1.65, "steal": 0.33, "irq": 0.33, "soft": 0.66, "guest": 1.32, "gnice": 0.00, "idle": 52.81},
+						{"cpu": "0", "usr": 18.45, "nice": 0.97, "sys": 9.71, "iowait": 4.85, "steal": 0.97, "irq": 0.97, "soft": 1.94, "guest": 3.88, "gnice": 0.00, "idle": 58.25},
+						{"cpu": "1", "usr": 0.00, "nice": 0.00, "sys": 0.00, "iowait": 0.00, "steal": 0.00, "irq": 0.00, "soft": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 100.00},
+						{"cpu": "2", "usr": 95.00, "nice": 0.00, "sys": 5.00, "iowait": 0.00, "steal": 0.00, "irq": 0.00, "soft": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 0.00}
+					],
+					"process-and-context-switch": {"proc": 12.00, "cswch": 5678.00},
+					"interrupts": [
+						{"intr": "sum", "all": 128.00, "CPU0": 23.00, "CPU1": 42.00, "CPU2": 63.00},
+						{"intr": "0", "all": 6.00, "CPU0": 1.00, "CPU1": 2.00, "CPU2": 3.00},
+						{"intr": "1", "all": 12.00, "CPU0": 2.00, "CPU1": 4.00, "CPU2": 6.00},
+						{"intr": "17", "all": 18.00, "CPU0": 3.00, "CPU1": 6.00, "CPU2": 9.00},
+						{"intr": "132", "all": 24.00, "CPU0": 4.00, "CPU1": 8.00, "CPU2": 12.00},
+						{"intr": "NMI", "all": 30.00, "CPU0": 5.00, "CPU1": 10.00, "CPU2": 15.00},
+						{"intr": "LOC", "all": 36.00, "CPU0": 6.00, "CPU1": 12.00, "CPU2": 18.00},
+						{"intr": "ERR", "all": 1.00, "CPU0": 1.00, "CPU1": 0.00, "CPU2": 0.00},
+						{"intr": "MIS", "all": 1.00, "CPU0": 1.00, "CPU1": 0.00, "CPU2": 0.00}
+					],
+					"swap-pages": {"pswpin": 68.00, "pswpout": 85.00},
+					"paging": {"pgpgin": 34.00, "pgpgout": 51.00, "fault": 170.00, "majflt": 187.00, "pgfree": 136.00, "pgscank": 306.00, "pgscand": 680.00, "pgsteal": 1496.00, "pgprom": 442.00, "pgdem": 816.00},
+					"io": {"tps": 954.00, "io-reads": {"rtps": 912.00, "bread": 124056.00}, "io-writes": {"wtps": 40.00, "bwrtn": 2048.00}, "io-discard": {"dtps": 2.00, "bdscd": 64.00}},
+					"memory": {"memfree": 4080002, "avail": 9180002, "memused": 5901992, "memused-percent": 36.89, "buffers": 306002, "cached": 5100002, "commit": 12592592, "commit-percent": 69.96, "active": 6120002, "inactive": 3060002, "dirty": 1260, "anonpg": 2550002, "slab": 612002, "kstack": 17342, "pgtbl": 45902, "vmused": 67322, "swpfree": 1530002, "swpused": 469998, "swpused-percent": 23.50, "swpcad": 1226, "swpcad-percent": 0.26},
+					"hugepages": {"hugfree": 86016, "hugused": 45056, "hugused-percent": 34.38, "hugrsvd": 20480, "hugsurp": 12288},
+					"kernel": {"dentunusd": 70014, "file-nr": 2988, "inode-nr": 79014, "pty-nr": 5},
+					"queue": {"runq-sz": 4, "plist-sz": 818, "ldavg-1": 1.00, "ldavg-5": 1.25, "ldavg-15": 2.02, "blocked": 2},
+					"serial": [
+						{"line": 0, "rcvin": 5.00, "xmtin": 3.00, "framerr": 1.00, "prtyerr": 2.00, "brk": 3.00, "ovrun": 4.00},
+						{"line": 2, "rcvin": 0.00, "xmtin": 0.00, "framerr": 0.00, "prtyerr": 0.00, "brk": 0.00, "ovrun": 0.00}
+					],
+					"disk": [
+						{"disk-device": "sda", "tps": 54.00, "rd_sec": 600.00, "wr_sec": 2048.00, "dc_sec": 64.00, "rkB": 300.00, "wkB": 1024.00, "dkB": 32.00, "avgrq-sz": 50.22, "areq-sz": 25.11, "avgqu-sz": 0.29, "aqu-sz": 0.29, "await": 5.43, "util-percent": 35.00},
+						{"disk-device": "sda1", "tps": 52.00, "rd_sec": 500.00, "wr_sec": 2048.00, "dc_sec": 64.00, "rkB": 250.00, "wkB": 1024.00, "dkB": 32.00, "avgrq-sz": 50.23, "areq-sz": 25.12, "avgqu-sz": 0.28, "aqu-sz": 0.28, "await": 5.44, "util-percent": 34.00},
+						{"disk-device": "nvme0n1", "tps": 900.00, "rd_sec": 123456.00, "wr_sec": 0.00, "dc_sec": 0.00, "rkB": 61728.00, "wkB": 0.00, "dkB": 0.00, "avgrq-sz": 137.17, "areq-sz": 68.59, "avgqu-sz": 0.70, "aqu-sz": 0.70, "await": 0.78, "util-percent": 99.00},
+						{"disk-device": "dm-0", "tps": 0.00, "rd_sec": 0.00, "wr_sec": 0.00, "dc_sec": 0.00, "rkB": 0.00, "wkB": 0.00, "dkB": 0.00, "avgrq-sz": 0.00, "areq-sz": 0.00, "avgqu-sz": 0.00, "aqu-sz": 0.00, "await": 0.00, "util-percent": 0.00},
+						{"disk-device": "md127", "tps": 4.00, "rd_sec": 8.00, "wr_sec": 24.00, "dc_sec": 0.00, "rkB": 4.00, "wkB": 12.00, "dkB": 0.00, "avgrq-sz": 8.00, "areq-sz": 4.00, "avgqu-sz": 0.00, "aqu-sz": 0.00, "await": 0.00, "util-percent": 0.00}
+					],
+					"network": {
+						"net-dev": [
+							{"iface": "lo", "rxpck": 2.00, "txpck": 10.00, "rxkB": 300.00, "txkB": 300.01, "rxcmp": 7.00, "txcmp": 16.00, "rxmcst": 8.00, "ifutil-percent": 0.00},
+							{"iface": "eth0", "rxpck": 4.00, "txpck": 20.00, "rxkB": 301.00, "txkB": 301.02, "rxcmp": 14.00, "txcmp": 32.00, "rxmcst": 16.00, "ifutil-percent": 2.47},
+							{"iface": "wlp0s20f3", "rxpck": 6.00, "txpck": 30.00, "rxkB": 302.00, "txkB": 302.03, "rxcmp": 21.00, "txcmp": 48.00, "rxmcst": 24.00, "ifutil-percent": 49.48},
+							{"iface": "enx001122334455", "rxpck": 8.00, "txpck": 40.00, "rxkB": 303.00, "txkB": 303.04, "rxcmp": 28.00, "txcmp": 64.00, "rxmcst": 32.00, "ifutil-percent": 0.25},
+							{"iface": "idle0", "rxpck": 0.00, "txpck": 0.00, "rxkB": 0.00, "txkB": 0.00, "rxcmp": 0.00, "txcmp": 0.00, "rxmcst": 0.00, "ifutil-percent": 0.00}
+						],
+						"net-edev": [
+							{"iface": "lo", "rxerr": 3.00, "txerr": 11.00, "coll": 14.00, "rxdrop": 4.00, "txdrop": 12.00, "txcarr": 15.00, "rxfram": 6.00, "rxfifo": 5.00, "txfifo": 13.00},
+							{"iface": "eth0", "rxerr": 6.00, "txerr": 22.00, "coll": 28.00, "rxdrop": 8.00, "txdrop": 24.00, "txcarr": 30.00, "rxfram": 12.00, "rxfifo": 10.00, "txfifo": 26.00},
+							{"iface": "wlp0s20f3", "rxerr": 9.00, "txerr": 33.00, "coll": 42.00, "rxdrop": 12.00, "txdrop": 36.00, "txcarr": 45.00, "rxfram": 18.00, "rxfifo": 15.00, "txfifo": 39.00},
+							{"iface": "enx001122334455", "rxerr": 12.00, "txerr": 44.00, "coll": 56.00, "rxdrop": 16.00, "txdrop": 48.00, "txcarr": 60.00, "rxfram": 24.00, "rxfifo": 20.00, "txfifo": 52.00},
+							{"iface": "idle0", "rxerr": 0.00, "txerr": 0.00, "coll": 0.00, "rxdrop": 0.00, "txdrop": 0.00, "txcarr": 0.00, "rxfram": 0.00, "rxfifo": 0.00, "txfifo": 0.00}
+						],
+						"net-nfs": {"call": 9.00, "retrans": 1.00, "read": 104.00, "write": 205.00, "access": 1703.00, "getatt": 1802.00},
+						"net-nfsd": {"scall": 11.00, "badcall": 1.00, "packet": 9.00, "udp": 4.00, "tcp": 5.00, "hit": 2.00, "miss": 3.00, "sread": 13.00, "swrite": 15.00, "saccess": 10.00, "sgetatt": 10.00},
+						"net-sock": {"totsck": 302, "tcpsck": 22, "udpsck": 10, "rawsck": 3, "ip-frag": 4, "tcp-tw": 9},
+						"net-ip": {"irec": 3.00, "fwddgm": 6.00, "idel": 9.00, "orq": 10.00, "asmrq": 14.00, "asmok": 15.00, "fragok": 17.00, "fragcrt": 19.00},
+						"net-eip": {"ihdrerr": 4.00, "iadrerr": 5.00, "iukwnpr": 7.00, "idisc": 8.00, "odisc": 11.00, "onort": 12.00, "asmf": 16.00, "fragf": 18.00},
+						"net-icmp": {"imsg": 1.00, "omsg": 15.00, "iech": 9.00, "iechr": 10.00, "oech": 24.00, "oechr": 25.00, "itm": 11.00, "itmr": 12.00, "otm": 26.00, "otmr": 27.00, "iadrmk": 13.00, "iadrmkr": 14.00, "oadrmk": 28.00, "oadrmkr": 29.00},
+						"net-eicmp": {"ierr": 2.00, "oerr": 16.00, "idstunr": 4.00, "odstunr": 19.00, "itmex": 5.00, "otmex": 20.00, "iparmpb": 6.00, "oparmpb": 21.00, "isrcq": 7.00, "osrcq": 22.00, "iredir": 8.00, "oredir": 23.00},
+						"net-tcp": {"active": 5.00, "passive": 6.00, "iseg": 10.00, "oseg": 11.00},
+						"net-etcp": {"atmptf": 7.00, "estres": 8.00, "retrans": 12.00, "isegerr": 13.00, "orsts": 14.00},
+						"net-udp": {"idgm": 1.00, "odgm": 4.00, "noport": 2.00, "idgmerr": 3.00},
+						"net-sock6": {"tcp6sck": 12, "udp6sck": 7, "raw6sck": 5, "ip6-frag": 6},
+						"net-ip6": {"irec6": 2.00, "fwddgm6": 11.00, "idel6": 10.00, "orq6": 12.00, "asmrq6": 16.00, "asmok6": 17.00, "imcpck6": 22.00, "omcpck6": 23.00, "fragok6": 19.00, "fragcr6": 21.00},
+						"net-eip6": {"ihdrer6": 3.00, "iadrer6": 6.00, "iukwnp6": 7.00, "i2big6": 4.00, "idisc6": 9.00, "odisc6": 13.00, "inort6": 5.00, "onort6": 14.00, "asmf6": 18.00, "fragf6": 20.00, "itrpck6": 8.00},
+						"net-icmp6": {"imsg6": 26.00, "omsg6": 28.00, "iech6": 35.00, "iechr6": 36.00, "oechr6": 51.00, "igmbq6": 37.00, "igmbr6": 38.00, "ogmbr6": 53.00, "igmbrd6": 39.00, "ogmbrd6": 54.00, "irtsol6": 40.00, "ortsol6": 55.00, "irtad6": 41.00, "inbsol6": 42.00, "onbsol6": 57.00, "inbad6": 43.00, "onbad6": 58.00},
+						"net-eicmp6": {"ierr6": 27.00, "idtunr6": 31.00, "odtunr6": 46.00, "itmex6": 33.00, "otmex6": 48.00, "iprmpb6": 34.00, "oprmpb6": 49.00, "iredir6": 44.00, "oredir6": 59.00, "ipck2b6": 32.00, "opck2b6": 47.00},
+						"net-udp6": {"idgm6": 61.00, "odgm6": 64.00, "noport6": 62.00, "idgmer6": 63.00},
+						"fchosts": [
+							{"fchost": "host1", "fch_rxf": 8.00, "fch_txf": 16.00, "fch_rxw": 24.00, "fch_txw": 32.00}
+						],
+						"softnet": [
+							{"cpu": "all", "total": 60.00, "dropd": 3.00, "squeezd": 6.00, "rx_rps": 9.00, "flw_lim": 3.00, "blg_len": 9},
+							{"cpu": "0", "total": 10.00, "dropd": 0.00, "squeezd": 2.00, "rx_rps": 3.00, "flw_lim": 1.00, "blg_len": 2},
+							{"cpu": "1", "total": 20.00, "dropd": 1.00, "squeezd": 2.00, "rx_rps": 3.00, "flw_lim": 1.00, "blg_len": 3},
+							{"cpu": "2", "total": 30.00, "dropd": 2.00, "squeezd": 2.00, "rx_rps": 3.00, "flw_lim": 1.00, "blg_len": 4}
+						]
+					},
+					"power-management": {
+						"cpu-frequency": [
+							{"number": "all", "frequency": 1320.12},
+							{"number": "0", "frequency": 1220.12},
+							{"number": "1", "frequency": 1320.12},
+							{"number": "2", "frequency": 1420.12}
+						],
+						"fan-speed": [
+							{"number": 1, "rpm": 920, "drpm": 620, "device": "nct6775-virtual-0"},
+							{"number": 2, "rpm": 1820, "drpm": 1220, "device": "nct6775-virtual-0"}
+						],
+						"temperature": [
+							{"number": 1, "degC": 47.50, "percent-temp": 53.12, "device": "coretemp-virtual-0"},
+							{"number": 2, "degC": 49.00, "percent-temp": 51.76, "device": "coretemp-virtual-0"}
+						],
+						"voltage-input": [
+							{"number": 0, "inV": 1.11, "percent-in": 36.67, "device": "nct6775-virtual-0"},
+							{"number": 1, "inV": 2.21, "percent-in": 35.00, "device": "nct6775-virtual-0"}
+						],
+						"cpu-weighted-frequency": [
+							{"number": "all", "weighted-frequency": 2307.69},
+							{"number": "0", "weighted-frequency": 2100.00},
+							{"number": "1", "weighted-frequency": 2307.69},
+							{"number": "2", "weighted-frequency": 2437.50}
+						],
+						"battery": [
+							{"number": 1, "percent-capacity": 52, "variation": 60.00, "status": "Charging"}
+						],
+						"usb-devices": [
+							{"bus_number": 2, "idvendor": "781", "idprod": "5581", "maxpower": 448, "manufact": "SanDisk", "product": "Ultra"}
+						]
+					},
+					"psi": {
+						"psi-cpu": {"some_avg10": 3.50, "some_avg60": 0.25, "some_avg300": 0.05, "some_avg": 12.35},
+						"psi-io": {"some_avg10": 4.50, "some_avg60": 1.25, "some_avg300": 0.10, "some_avg": 24.69, "full_avg10": 3.50, "full_avg60": 1.12, "full_avg300": 0.02, "full_avg": 10.00},
+						"psi-mem": {"some_avg10": 5.50, "some_avg60": 2.25, "some_avg300": 0.15, "some_avg": 37.04, "full_avg10": 4.50, "full_avg60": 2.12, "full_avg300": 0.03, "full_avg": 15.00}
+					}
+				}
+			],
+			"restarts": [
+			]
+		}
+	]
+}}
+### sadf -x -- -bBdHSvwWy -I ALL -m ALL -n ALL -q ALL -r ALL -u ALL -P ALL
+<?xml version="1.0" encoding="UTF-8"?>
+<sysstat
+xmlns="https://sysstat.github.io"
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+xsi:schemaLocation="https://sysstat.github.io https://sysstat.github.io/sysstat.xsd">
+	<sysdata-version>3.16</sysdata-version>
+	<host nodename="host">
+		<sysname>Linux</sysname>
+		<release>7.0.14-linuxkit</release>
+		<machine>aarch64</machine>
+		<number-of-cpus>3</number-of-cpus>
+		<file-date>2026-12-24</file-date>
+		<file-utc-time>02:27:23</file-utc-time>
+		<timezone>EST</timezone>
+		<statistics>
+			<timestamp date="2026-12-25" time="02:27:24" tz="UTC" interval="1">
+				<cpu-load>
+					<cpu number="all" usr="37.21" nice="0.33" sys="4.98" iowait="1.66" steal="0.33" irq="0.33" soft="0.66" guest="1.33" gnice="0.00" idle="53.16"/>
+					<cpu number="0" usr="16.83" nice="0.99" sys="9.90" iowait="4.95" steal="0.99" irq="0.99" soft="1.98" guest="3.96" gnice="0.00" idle="59.41"/>
+					<cpu number="1" usr="0.00" nice="0.00" sys="0.00" iowait="0.00" steal="0.00" irq="0.00" soft="0.00" guest="0.00" gnice="0.00" idle="100.00"/>
+					<cpu number="2" usr="95.00" nice="0.00" sys="5.00" iowait="0.00" steal="0.00" irq="0.00" soft="0.00" guest="0.00" gnice="0.00" idle="0.00"/>
+				</cpu-load>
+				<process-and-context-switch per="second" proc="12.00" cswch="5678.00"/>
+				<interrupts>
+					<int-global per="second">
+						<irq intr="sum" cpu="all" value="128.00"/>
+						<irq intr="sum" cpu="0" value="23.00"/>
+						<irq intr="sum" cpu="1" value="42.00"/>
+						<irq intr="sum" cpu="2" value="63.00"/>
+						<irq intr="0" cpu="all" value="6.00"/>
+						<irq intr="0" cpu="0" value="1.00"/>
+						<irq intr="0" cpu="1" value="2.00"/>
+						<irq intr="0" cpu="2" value="3.00"/>
+						<irq intr="1" cpu="all" value="12.00"/>
+						<irq intr="1" cpu="0" value="2.00"/>
+						<irq intr="1" cpu="1" value="4.00"/>
+						<irq intr="1" cpu="2" value="6.00"/>
+						<irq intr="17" cpu="all" value="18.00"/>
+						<irq intr="17" cpu="0" value="3.00"/>
+						<irq intr="17" cpu="1" value="6.00"/>
+						<irq intr="17" cpu="2" value="9.00"/>
+						<irq intr="132" cpu="all" value="24.00"/>
+						<irq intr="132" cpu="0" value="4.00"/>
+						<irq intr="132" cpu="1" value="8.00"/>
+						<irq intr="132" cpu="2" value="12.00"/>
+						<irq intr="NMI" cpu="all" value="30.00"/>
+						<irq intr="NMI" cpu="0" value="5.00"/>
+						<irq intr="NMI" cpu="1" value="10.00"/>
+						<irq intr="NMI" cpu="2" value="15.00"/>
+						<irq intr="LOC" cpu="all" value="36.00"/>
+						<irq intr="LOC" cpu="0" value="6.00"/>
+						<irq intr="LOC" cpu="1" value="12.00"/>
+						<irq intr="LOC" cpu="2" value="18.00"/>
+						<irq intr="ERR" cpu="all" value="1.00"/>
+						<irq intr="ERR" cpu="0" value="1.00"/>
+						<irq intr="ERR" cpu="1" value="0.00"/>
+						<irq intr="ERR" cpu="2" value="0.00"/>
+						<irq intr="MIS" cpu="all" value="1.00"/>
+						<irq intr="MIS" cpu="0" value="1.00"/>
+						<irq intr="MIS" cpu="1" value="0.00"/>
+						<irq intr="MIS" cpu="2" value="0.00"/>
+					</int-global>
+				</interrupts>
+				<swap-pages per="second" pswpin="68.00" pswpout="85.00"/>
+				<paging per="second" pgpgin="34.00" pgpgout="51.00" fault="170.00" majflt="187.00" pgfree="136.00" pgscank="306.00" pgscand="680.00" pgsteal="1496.00" pgprom="442.00" pgdem="816.00"/>
+				<io per="second">
+					<tps>954.00</tps>
+					<io-reads rtps="912.00" bread="124056.00"/>
+					<io-writes wtps="40.00" bwrtn="2048.00"/>
+					<io-discard dtps="2.00" bdscd="64.00"/>
+				</io>
+				<memory unit="kB">
+					<memfree>4040001</memfree>
+					<avail>9090001</avail>
+					<memused>6000996</memused>
+					<memused-percent>37.51</memused-percent>
+					<buffers>303001</buffers>
+					<cached>5050001</cached>
+					<commit>12469135</commit>
+					<commit-percent>69.27</commit-percent>
+					<active>6060001</active>
+					<inactive>3030001</inactive>
+					<dirty>1247</dirty>
+					<anonpg>2525001</anonpg>
+					<slab>606001</slab>
+					<kstack>17171</kstack>
+					<pgtbl>45451</pgtbl>
+					<vmused>66661</vmused>
+					<swpfree>1515001</swpfree>
+					<swpused>484999</swpused>
+					<swpused-percent>24.25</swpused-percent>
+					<swpcad>1213</swpcad>
+					<swpcad-percent>0.25</swpcad-percent>
+				</memory>
+				<hugepages unit="kB">
+					<hugfree>83968</hugfree>
+					<hugused>47104</hugused>
+					<hugused-percent>35.94</hugused-percent>
+					<hugrsvd>18432</hugrsvd>
+					<hugsurp>10240</hugsurp>
+				</hugepages>
+				<kernel dentunusd="70007" file-nr="2984" inode-nr="79007" pty-nr="4"/>
+				<queue runq-sz="3" plist-sz="815" ldavg-1="0.75" ldavg-5="1.25" ldavg-15="2.01" blocked="1"/>
+				<serial per="second">
+					<tty line="0" rcvin="5.00" xmtin="3.00" framerr="1.00" prtyerr="2.00" brk="3.00" ovrun="4.00"/>
+					<tty line="2" rcvin="0.00" xmtin="0.00" framerr="0.00" prtyerr="0.00" brk="0.00" ovrun="0.00"/>
+				</serial>
+				<disk per="second">
+					<disk-device dev="sda" tps="54.00" rd_sec="600.00" wr_sec="2048.00" dc_sec="64.00" rkB="300.00" wkB="1024.00" dkB="32.00" avgrq-sz="50.22" areq-sz="25.11" avgqu-sz="0.29" aqu-sz="0.29" await="5.43" util-percent="35.00"/>
+					<disk-device dev="sda1" tps="52.00" rd_sec="500.00" wr_sec="2048.00" dc_sec="64.00" rkB="250.00" wkB="1024.00" dkB="32.00" avgrq-sz="50.23" areq-sz="25.12" avgqu-sz="0.28" aqu-sz="0.28" await="5.44" util-percent="34.00"/>
+					<disk-device dev="nvme0n1" tps="900.00" rd_sec="123456.00" wr_sec="0.00" dc_sec="0.00" rkB="61728.00" wkB="0.00" dkB="0.00" avgrq-sz="137.17" areq-sz="68.59" avgqu-sz="0.70" aqu-sz="0.70" await="0.78" util-percent="99.00"/>
+					<disk-device dev="dm-0" tps="0.00" rd_sec="0.00" wr_sec="0.00" dc_sec="0.00" rkB="0.00" wkB="0.00" dkB="0.00" avgrq-sz="0.00" areq-sz="0.00" avgqu-sz="0.00" aqu-sz="0.00" await="0.00" util-percent="0.00"/>
+					<disk-device dev="md127" tps="4.00" rd_sec="8.00" wr_sec="24.00" dc_sec="0.00" rkB="4.00" wkB="12.00" dkB="0.00" avgrq-sz="8.00" areq-sz="4.00" avgqu-sz="0.00" aqu-sz="0.00" await="0.00" util-percent="0.00"/>
+				</disk>
+				<network per="second">
+					<net-dev iface="lo" rxpck="2.00" txpck="10.00" rxkB="300.00" txkB="300.01" rxcmp="7.00" txcmp="16.00" rxmcst="8.00" ifutil-percent="0.00"/>
+					<net-dev iface="eth0" rxpck="4.00" txpck="20.00" rxkB="301.00" txkB="301.02" rxcmp="14.00" txcmp="32.00" rxmcst="16.00" ifutil-percent="2.47"/>
+					<net-dev iface="wlp0s20f3" rxpck="6.00" txpck="30.00" rxkB="302.00" txkB="302.03" rxcmp="21.00" txcmp="48.00" rxmcst="24.00" ifutil-percent="49.48"/>
+					<net-dev iface="enx001122334455" rxpck="8.00" txpck="40.00" rxkB="303.00" txkB="303.04" rxcmp="28.00" txcmp="64.00" rxmcst="32.00" ifutil-percent="0.25"/>
+					<net-dev iface="idle0" rxpck="0.00" txpck="0.00" rxkB="0.00" txkB="0.00" rxcmp="0.00" txcmp="0.00" rxmcst="0.00" ifutil-percent="0.00"/>
+					<net-edev iface="lo" rxerr="3.00" txerr="11.00" coll="14.00" rxdrop="4.00" txdrop="12.00" txcarr="15.00" rxfram="6.00" rxfifo="5.00" txfifo="13.00"/>
+					<net-edev iface="eth0" rxerr="6.00" txerr="22.00" coll="28.00" rxdrop="8.00" txdrop="24.00" txcarr="30.00" rxfram="12.00" rxfifo="10.00" txfifo="26.00"/>
+					<net-edev iface="wlp0s20f3" rxerr="9.00" txerr="33.00" coll="42.00" rxdrop="12.00" txdrop="36.00" txcarr="45.00" rxfram="18.00" rxfifo="15.00" txfifo="39.00"/>
+					<net-edev iface="enx001122334455" rxerr="12.00" txerr="44.00" coll="56.00" rxdrop="16.00" txdrop="48.00" txcarr="60.00" rxfram="24.00" rxfifo="20.00" txfifo="52.00"/>
+					<net-edev iface="idle0" rxerr="0.00" txerr="0.00" coll="0.00" rxdrop="0.00" txdrop="0.00" txcarr="0.00" rxfram="0.00" rxfifo="0.00" txfifo="0.00"/>
+					<net-nfs call="9.00" retrans="1.00" read="104.00" write="205.00" access="1703.00" getatt="1802.00"/>
+					<net-nfsd scall="11.00" badcall="1.00" packet="9.00" udp="4.00" tcp="5.00" hit="2.00" miss="3.00" sread="13.00" swrite="15.00" saccess="10.00" sgetatt="10.00"/>
+					<net-sock totsck="301" tcpsck="21" udpsck="9" rawsck="2" ip-frag="3" tcp-tw="8"/>
+					<net-ip irec="3.00" fwddgm="6.00" idel="9.00" orq="10.00" asmrq="14.00" asmok="15.00" fragok="17.00" fragcrt="19.00"/>
+					<net-eip ihdrerr="4.00" iadrerr="5.00" iukwnpr="7.00" idisc="8.00" odisc="11.00" onort="12.00" asmf="16.00" fragf="18.00"/>
+					<net-icmp imsg="1.00" omsg="15.00" iech="9.00" iechr="10.00" oech="24.00" oechr="25.00" itm="11.00" itmr="12.00" otm="26.00" otmr="27.00" iadrmk="13.00" iadrmkr="14.00" oadrmk="28.00" oadrmkr="29.00"/>
+					<net-eicmp ierr="2.00" oerr="16.00" idstunr="4.00" odstunr="19.00" itmex="5.00" otmex="20.00" iparmpb="6.00" oparmpb="21.00" isrcq="7.00" osrcq="22.00" iredir="8.00" oredir="23.00"/>
+					<net-tcp active="5.00" passive="6.00" iseg="10.00" oseg="11.00"/>
+					<net-etcp atmptf="7.00" estres="8.00" retrans="12.00" isegerr="13.00" orsts="14.00"/>
+					<net-udp idgm="1.00" odgm="4.00" noport="2.00" idgmerr="3.00"/>
+					<net-sock6 tcp6sck="11" udp6sck="6" raw6sck="4" ip6-frag="5"/>
+					<net-ip6 irec6="2.00" fwddgm6="11.00" idel6="10.00" orq6="12.00" asmrq6="16.00" asmok6="17.00" imcpck6="22.00" omcpck6="23.00" fragok6="19.00" fragcr6="21.00"/>
+					<net-eip6 ihdrer6="3.00" iadrer6="6.00" iukwnp6="7.00" i2big6="4.00" idisc6="9.00" odisc6="13.00" inort6="5.00" onort6="14.00" asmf6="18.00" fragf6="20.00" itrpck6="8.00"/>
+					<net-icmp6 imsg6="26.00" omsg6="28.00" iech6="35.00" iechr6="36.00" oechr6="51.00" igmbq6="37.00" igmbr6="38.00" ogmbr6="53.00" igmbrd6="39.00" ogmbrd6="54.00" irtsol6="40.00" ortsol6="55.00" irtad6="41.00" inbsol6="42.00" onbsol6="57.00" inbad6="43.00" onbad6="58.00"/>
+					<net-eicmp6 ierr6="27.00" idtunr6="31.00" odtunr6="46.00" itmex6="33.00" otmex6="48.00" iprmpb6="34.00" oprmpb6="49.00" iredir6="44.00" oredir6="59.00" ipck2b6="32.00" opck2b6="47.00"/>
+					<net-udp6 idgm6="61.00" odgm6="64.00" noport6="62.00" idgmer6="63.00"/>
+					<fchost name="host1" fch_rxf="8.00" fch_txf="16.00" fch_rxw="24.00" fch_txw="32.00"/>
+					<softnet cpu="all" total="60.00" dropd="3.00" squeezd="6.00" rx_rps="9.00" flw_lim="3.00" blg_len="6"/>
+					<softnet cpu="0" total="10.00" dropd="0.00" squeezd="2.00" rx_rps="3.00" flw_lim="1.00" blg_len="1"/>
+					<softnet cpu="1" total="20.00" dropd="1.00" squeezd="2.00" rx_rps="3.00" flw_lim="1.00" blg_len="2"/>
+					<softnet cpu="2" total="30.00" dropd="2.00" squeezd="2.00" rx_rps="3.00" flw_lim="1.00" blg_len="3"/>
+				</network>
+				<power-management>
+					<cpu-frequency unit="MHz">
+						<cpufreq number="all" frequency="1310.12"/>
+						<cpufreq number="0" frequency="1210.12"/>
+						<cpufreq number="1" frequency="1310.12"/>
+						<cpufreq number="2" frequency="1410.12"/>
+					</cpu-frequency>
+					<fan-speed unit="rpm">
+						<fan number="1" rpm="910" drpm="610" device="nct6775-virtual-0"/>
+						<fan number="2" rpm="1810" drpm="1210" device="nct6775-virtual-0"/>
+					</fan-speed>
+					<temperature unit="degree Celsius">
+						<temp number="1" degC="47.00" percent-temp="52.50" device="coretemp-virtual-0"/>
+						<temp number="2" degC="48.50" percent-temp="51.18" device="coretemp-virtual-0"/>
+					</temperature>
+					<voltage-input unit="V">
+						<in number="0" inV="1.10" percent-in="35.00" device="nct6775-virtual-0"/>
+						<in number="1" inV="2.21" percent-in="34.17" device="nct6775-virtual-0"/>
+					</voltage-input>
+					<cpu-weighted-frequency unit="MHz">
+						<cpuwfreq number="all" weighted-frequency="2307.69"/>
+						<cpuwfreq number="0" weighted-frequency="2100.00"/>
+						<cpuwfreq number="1" weighted-frequency="2307.69"/>
+						<cpuwfreq number="2" weighted-frequency="2437.50"/>
+					</cpu-weighted-frequency>
+					<battery unit="minute">
+						<bat number="1" percent-capacity="51" variation="60.00" status="Charging"/>
+					</battery>
+					<usb-devices>
+						<usb bus_number="2" idvendor="781" idprod="5581" maxpower="448" manufact="SanDisk" product="Ultra"/>
+					</usb-devices>
+				</power-management>
+				<psi per="second">
+					<psi-cpu some_avg10="2.50" some_avg60="0.25" some_avg300="0.05" some_avg="12.35"/>
+					<psi-io some_avg10="3.50" some_avg60="1.25" some_avg300="0.10" some_avg="24.69" full_avg10="2.50" full_avg60="1.12" full_avg300="0.02" full_avg="10.00"/>
+					<psi-mem some_avg10="4.50" some_avg60="2.25" some_avg300="0.15" some_avg="37.04" full_avg10="3.50" full_avg60="2.12" full_avg300="0.03" full_avg="15.00"/>
+				</psi>
+			</timestamp>
+			<timestamp date="2026-12-25" time="02:27:25" tz="UTC" interval="1">
+				<cpu-load>
+					<cpu number="all" usr="37.62" nice="0.33" sys="4.95" iowait="1.65" steal="0.33" irq="0.33" soft="0.66" guest="1.32" gnice="0.00" idle="52.81"/>
+					<cpu number="0" usr="18.45" nice="0.97" sys="9.71" iowait="4.85" steal="0.97" irq="0.97" soft="1.94" guest="3.88" gnice="0.00" idle="58.25"/>
+					<cpu number="1" usr="0.00" nice="0.00" sys="0.00" iowait="0.00" steal="0.00" irq="0.00" soft="0.00" guest="0.00" gnice="0.00" idle="100.00"/>
+					<cpu number="2" usr="95.00" nice="0.00" sys="5.00" iowait="0.00" steal="0.00" irq="0.00" soft="0.00" guest="0.00" gnice="0.00" idle="0.00"/>
+				</cpu-load>
+				<process-and-context-switch per="second" proc="12.00" cswch="5678.00"/>
+				<interrupts>
+					<int-global per="second">
+						<irq intr="sum" cpu="all" value="128.00"/>
+						<irq intr="sum" cpu="0" value="23.00"/>
+						<irq intr="sum" cpu="1" value="42.00"/>
+						<irq intr="sum" cpu="2" value="63.00"/>
+						<irq intr="0" cpu="all" value="6.00"/>
+						<irq intr="0" cpu="0" value="1.00"/>
+						<irq intr="0" cpu="1" value="2.00"/>
+						<irq intr="0" cpu="2" value="3.00"/>
+						<irq intr="1" cpu="all" value="12.00"/>
+						<irq intr="1" cpu="0" value="2.00"/>
+						<irq intr="1" cpu="1" value="4.00"/>
+						<irq intr="1" cpu="2" value="6.00"/>
+						<irq intr="17" cpu="all" value="18.00"/>
+						<irq intr="17" cpu="0" value="3.00"/>
+						<irq intr="17" cpu="1" value="6.00"/>
+						<irq intr="17" cpu="2" value="9.00"/>
+						<irq intr="132" cpu="all" value="24.00"/>
+						<irq intr="132" cpu="0" value="4.00"/>
+						<irq intr="132" cpu="1" value="8.00"/>
+						<irq intr="132" cpu="2" value="12.00"/>
+						<irq intr="NMI" cpu="all" value="30.00"/>
+						<irq intr="NMI" cpu="0" value="5.00"/>
+						<irq intr="NMI" cpu="1" value="10.00"/>
+						<irq intr="NMI" cpu="2" value="15.00"/>
+						<irq intr="LOC" cpu="all" value="36.00"/>
+						<irq intr="LOC" cpu="0" value="6.00"/>
+						<irq intr="LOC" cpu="1" value="12.00"/>
+						<irq intr="LOC" cpu="2" value="18.00"/>
+						<irq intr="ERR" cpu="all" value="1.00"/>
+						<irq intr="ERR" cpu="0" value="1.00"/>
+						<irq intr="ERR" cpu="1" value="0.00"/>
+						<irq intr="ERR" cpu="2" value="0.00"/>
+						<irq intr="MIS" cpu="all" value="1.00"/>
+						<irq intr="MIS" cpu="0" value="1.00"/>
+						<irq intr="MIS" cpu="1" value="0.00"/>
+						<irq intr="MIS" cpu="2" value="0.00"/>
+					</int-global>
+				</interrupts>
+				<swap-pages per="second" pswpin="68.00" pswpout="85.00"/>
+				<paging per="second" pgpgin="34.00" pgpgout="51.00" fault="170.00" majflt="187.00" pgfree="136.00" pgscank="306.00" pgscand="680.00" pgsteal="1496.00" pgprom="442.00" pgdem="816.00"/>
+				<io per="second">
+					<tps>954.00</tps>
+					<io-reads rtps="912.00" bread="124056.00"/>
+					<io-writes wtps="40.00" bwrtn="2048.00"/>
+					<io-discard dtps="2.00" bdscd="64.00"/>
+				</io>
+				<memory unit="kB">
+					<memfree>4080002</memfree>
+					<avail>9180002</avail>
+					<memused>5901992</memused>
+					<memused-percent>36.89</memused-percent>
+					<buffers>306002</buffers>
+					<cached>5100002</cached>
+					<commit>12592592</commit>
+					<commit-percent>69.96</commit-percent>
+					<active>6120002</active>
+					<inactive>3060002</inactive>
+					<dirty>1260</dirty>
+					<anonpg>2550002</anonpg>
+					<slab>612002</slab>
+					<kstack>17342</kstack>
+					<pgtbl>45902</pgtbl>
+					<vmused>67322</vmused>
+					<swpfree>1530002</swpfree>
+					<swpused>469998</swpused>
+					<swpused-percent>23.50</swpused-percent>
+					<swpcad>1226</swpcad>
+					<swpcad-percent>0.26</swpcad-percent>
+				</memory>
+				<hugepages unit="kB">
+					<hugfree>86016</hugfree>
+					<hugused>45056</hugused>
+					<hugused-percent>34.38</hugused-percent>
+					<hugrsvd>20480</hugrsvd>
+					<hugsurp>12288</hugsurp>
+				</hugepages>
+				<kernel dentunusd="70014" file-nr="2988" inode-nr="79014" pty-nr="5"/>
+				<queue runq-sz="4" plist-sz="818" ldavg-1="1.00" ldavg-5="1.25" ldavg-15="2.02" blocked="2"/>
+				<serial per="second">
+					<tty line="0" rcvin="5.00" xmtin="3.00" framerr="1.00" prtyerr="2.00" brk="3.00" ovrun="4.00"/>
+					<tty line="2" rcvin="0.00" xmtin="0.00" framerr="0.00" prtyerr="0.00" brk="0.00" ovrun="0.00"/>
+				</serial>
+				<disk per="second">
+					<disk-device dev="sda" tps="54.00" rd_sec="600.00" wr_sec="2048.00" dc_sec="64.00" rkB="300.00" wkB="1024.00" dkB="32.00" avgrq-sz="50.22" areq-sz="25.11" avgqu-sz="0.29" aqu-sz="0.29" await="5.43" util-percent="35.00"/>
+					<disk-device dev="sda1" tps="52.00" rd_sec="500.00" wr_sec="2048.00" dc_sec="64.00" rkB="250.00" wkB="1024.00" dkB="32.00" avgrq-sz="50.23" areq-sz="25.12" avgqu-sz="0.28" aqu-sz="0.28" await="5.44" util-percent="34.00"/>
+					<disk-device dev="nvme0n1" tps="900.00" rd_sec="123456.00" wr_sec="0.00" dc_sec="0.00" rkB="61728.00" wkB="0.00" dkB="0.00" avgrq-sz="137.17" areq-sz="68.59" avgqu-sz="0.70" aqu-sz="0.70" await="0.78" util-percent="99.00"/>
+					<disk-device dev="dm-0" tps="0.00" rd_sec="0.00" wr_sec="0.00" dc_sec="0.00" rkB="0.00" wkB="0.00" dkB="0.00" avgrq-sz="0.00" areq-sz="0.00" avgqu-sz="0.00" aqu-sz="0.00" await="0.00" util-percent="0.00"/>
+					<disk-device dev="md127" tps="4.00" rd_sec="8.00" wr_sec="24.00" dc_sec="0.00" rkB="4.00" wkB="12.00" dkB="0.00" avgrq-sz="8.00" areq-sz="4.00" avgqu-sz="0.00" aqu-sz="0.00" await="0.00" util-percent="0.00"/>
+				</disk>
+				<network per="second">
+					<net-dev iface="lo" rxpck="2.00" txpck="10.00" rxkB="300.00" txkB="300.01" rxcmp="7.00" txcmp="16.00" rxmcst="8.00" ifutil-percent="0.00"/>
+					<net-dev iface="eth0" rxpck="4.00" txpck="20.00" rxkB="301.00" txkB="301.02" rxcmp="14.00" txcmp="32.00" rxmcst="16.00" ifutil-percent="2.47"/>
+					<net-dev iface="wlp0s20f3" rxpck="6.00" txpck="30.00" rxkB="302.00" txkB="302.03" rxcmp="21.00" txcmp="48.00" rxmcst="24.00" ifutil-percent="49.48"/>
+					<net-dev iface="enx001122334455" rxpck="8.00" txpck="40.00" rxkB="303.00" txkB="303.04" rxcmp="28.00" txcmp="64.00" rxmcst="32.00" ifutil-percent="0.25"/>
+					<net-dev iface="idle0" rxpck="0.00" txpck="0.00" rxkB="0.00" txkB="0.00" rxcmp="0.00" txcmp="0.00" rxmcst="0.00" ifutil-percent="0.00"/>
+					<net-edev iface="lo" rxerr="3.00" txerr="11.00" coll="14.00" rxdrop="4.00" txdrop="12.00" txcarr="15.00" rxfram="6.00" rxfifo="5.00" txfifo="13.00"/>
+					<net-edev iface="eth0" rxerr="6.00" txerr="22.00" coll="28.00" rxdrop="8.00" txdrop="24.00" txcarr="30.00" rxfram="12.00" rxfifo="10.00" txfifo="26.00"/>
+					<net-edev iface="wlp0s20f3" rxerr="9.00" txerr="33.00" coll="42.00" rxdrop="12.00" txdrop="36.00" txcarr="45.00" rxfram="18.00" rxfifo="15.00" txfifo="39.00"/>
+					<net-edev iface="enx001122334455" rxerr="12.00" txerr="44.00" coll="56.00" rxdrop="16.00" txdrop="48.00" txcarr="60.00" rxfram="24.00" rxfifo="20.00" txfifo="52.00"/>
+					<net-edev iface="idle0" rxerr="0.00" txerr="0.00" coll="0.00" rxdrop="0.00" txdrop="0.00" txcarr="0.00" rxfram="0.00" rxfifo="0.00" txfifo="0.00"/>
+					<net-nfs call="9.00" retrans="1.00" read="104.00" write="205.00" access="1703.00" getatt="1802.00"/>
+					<net-nfsd scall="11.00" badcall="1.00" packet="9.00" udp="4.00" tcp="5.00" hit="2.00" miss="3.00" sread="13.00" swrite="15.00" saccess="10.00" sgetatt="10.00"/>
+					<net-sock totsck="302" tcpsck="22" udpsck="10" rawsck="3" ip-frag="4" tcp-tw="9"/>
+					<net-ip irec="3.00" fwddgm="6.00" idel="9.00" orq="10.00" asmrq="14.00" asmok="15.00" fragok="17.00" fragcrt="19.00"/>
+					<net-eip ihdrerr="4.00" iadrerr="5.00" iukwnpr="7.00" idisc="8.00" odisc="11.00" onort="12.00" asmf="16.00" fragf="18.00"/>
+					<net-icmp imsg="1.00" omsg="15.00" iech="9.00" iechr="10.00" oech="24.00" oechr="25.00" itm="11.00" itmr="12.00" otm="26.00" otmr="27.00" iadrmk="13.00" iadrmkr="14.00" oadrmk="28.00" oadrmkr="29.00"/>
+					<net-eicmp ierr="2.00" oerr="16.00" idstunr="4.00" odstunr="19.00" itmex="5.00" otmex="20.00" iparmpb="6.00" oparmpb="21.00" isrcq="7.00" osrcq="22.00" iredir="8.00" oredir="23.00"/>
+					<net-tcp active="5.00" passive="6.00" iseg="10.00" oseg="11.00"/>
+					<net-etcp atmptf="7.00" estres="8.00" retrans="12.00" isegerr="13.00" orsts="14.00"/>
+					<net-udp idgm="1.00" odgm="4.00" noport="2.00" idgmerr="3.00"/>
+					<net-sock6 tcp6sck="12" udp6sck="7" raw6sck="5" ip6-frag="6"/>
+					<net-ip6 irec6="2.00" fwddgm6="11.00" idel6="10.00" orq6="12.00" asmrq6="16.00" asmok6="17.00" imcpck6="22.00" omcpck6="23.00" fragok6="19.00" fragcr6="21.00"/>
+					<net-eip6 ihdrer6="3.00" iadrer6="6.00" iukwnp6="7.00" i2big6="4.00" idisc6="9.00" odisc6="13.00" inort6="5.00" onort6="14.00" asmf6="18.00" fragf6="20.00" itrpck6="8.00"/>
+					<net-icmp6 imsg6="26.00" omsg6="28.00" iech6="35.00" iechr6="36.00" oechr6="51.00" igmbq6="37.00" igmbr6="38.00" ogmbr6="53.00" igmbrd6="39.00" ogmbrd6="54.00" irtsol6="40.00" ortsol6="55.00" irtad6="41.00" inbsol6="42.00" onbsol6="57.00" inbad6="43.00" onbad6="58.00"/>
+					<net-eicmp6 ierr6="27.00" idtunr6="31.00" odtunr6="46.00" itmex6="33.00" otmex6="48.00" iprmpb6="34.00" oprmpb6="49.00" iredir6="44.00" oredir6="59.00" ipck2b6="32.00" opck2b6="47.00"/>
+					<net-udp6 idgm6="61.00" odgm6="64.00" noport6="62.00" idgmer6="63.00"/>
+					<fchost name="host1" fch_rxf="8.00" fch_txf="16.00" fch_rxw="24.00" fch_txw="32.00"/>
+					<softnet cpu="all" total="60.00" dropd="3.00" squeezd="6.00" rx_rps="9.00" flw_lim="3.00" blg_len="9"/>
+					<softnet cpu="0" total="10.00" dropd="0.00" squeezd="2.00" rx_rps="3.00" flw_lim="1.00" blg_len="2"/>
+					<softnet cpu="1" total="20.00" dropd="1.00" squeezd="2.00" rx_rps="3.00" flw_lim="1.00" blg_len="3"/>
+					<softnet cpu="2" total="30.00" dropd="2.00" squeezd="2.00" rx_rps="3.00" flw_lim="1.00" blg_len="4"/>
+				</network>
+				<power-management>
+					<cpu-frequency unit="MHz">
+						<cpufreq number="all" frequency="1320.12"/>
+						<cpufreq number="0" frequency="1220.12"/>
+						<cpufreq number="1" frequency="1320.12"/>
+						<cpufreq number="2" frequency="1420.12"/>
+					</cpu-frequency>
+					<fan-speed unit="rpm">
+						<fan number="1" rpm="920" drpm="620" device="nct6775-virtual-0"/>
+						<fan number="2" rpm="1820" drpm="1220" device="nct6775-virtual-0"/>
+					</fan-speed>
+					<temperature unit="degree Celsius">
+						<temp number="1" degC="47.50" percent-temp="53.12" device="coretemp-virtual-0"/>
+						<temp number="2" degC="49.00" percent-temp="51.76" device="coretemp-virtual-0"/>
+					</temperature>
+					<voltage-input unit="V">
+						<in number="0" inV="1.11" percent-in="36.67" device="nct6775-virtual-0"/>
+						<in number="1" inV="2.21" percent-in="35.00" device="nct6775-virtual-0"/>
+					</voltage-input>
+					<cpu-weighted-frequency unit="MHz">
+						<cpuwfreq number="all" weighted-frequency="2307.69"/>
+						<cpuwfreq number="0" weighted-frequency="2100.00"/>
+						<cpuwfreq number="1" weighted-frequency="2307.69"/>
+						<cpuwfreq number="2" weighted-frequency="2437.50"/>
+					</cpu-weighted-frequency>
+					<battery unit="minute">
+						<bat number="1" percent-capacity="52" variation="60.00" status="Charging"/>
+					</battery>
+					<usb-devices>
+						<usb bus_number="2" idvendor="781" idprod="5581" maxpower="448" manufact="SanDisk" product="Ultra"/>
+					</usb-devices>
+				</power-management>
+				<psi per="second">
+					<psi-cpu some_avg10="3.50" some_avg60="0.25" some_avg300="0.05" some_avg="12.35"/>
+					<psi-io some_avg10="4.50" some_avg60="1.25" some_avg300="0.10" some_avg="24.69" full_avg10="3.50" full_avg60="1.12" full_avg300="0.02" full_avg="10.00"/>
+					<psi-mem some_avg10="5.50" some_avg60="2.25" some_avg300="0.15" some_avg="37.04" full_avg10="4.50" full_avg60="2.12" full_avg300="0.03" full_avg="15.00"/>
+				</psi>
+			</timestamp>
+		</statistics>
+		<restarts>
+		</restarts>
+	</host>
+</sysstat>
+### sadf -p -- -bdquwy -I 17 -m ALL -n DEV,SOCK,FC,SOFT -P ALL
+### mpstat -A 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23     CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+21:27:24     all   37.21    0.33    4.98    1.66    0.33    0.66    0.33    1.33    0.00   53.16
+21:27:24       0   16.83    0.99    9.90    4.95    0.99    1.98    0.99    3.96    0.00   59.41
+21:27:24       1    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00  100.00
+21:27:24       2   95.00    0.00    5.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+
+21:27:23    NODE    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+21:27:24     all   37.21    0.33    4.98    1.66    0.33    0.66    0.33    1.33    0.00   53.16
+21:27:24       0    8.46    0.50    4.98    2.49    0.50    1.00    0.50    1.99    0.00   79.60
+21:27:24       1   95.00    0.00    5.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+
+21:27:23     CPU    intr/s
+21:27:24     all   1235.00
+21:27:24       0     45.00
+21:27:24       1     90.00
+21:27:24       2    135.00
+
+21:27:23     CPU        0/s        1/s       17/s      132/s      NMI/s      LOC/s      ERR/s      MIS/s
+21:27:24       0       1.00       2.00       3.00       4.00       5.00       6.00       1.00       1.00
+21:27:24       1       2.00       4.00       6.00       8.00      10.00      12.00       0.00       0.00
+21:27:24       2       3.00       6.00       9.00      12.00      15.00      18.00       0.00       0.00
+
+21:27:23     CPU       HI/s    TIMER/s   NET_TX/s   NET_RX/s    BLOCK/s IRQ_POLL/s  TASKLET/s    SCHED/s  HRTIMER/s      RCU/s
+21:27:24       0       0.00       1.00       2.00       3.00       4.00       5.00       6.00       7.00       8.00       9.00
+21:27:24       1       0.00       2.00       4.00       6.00       8.00      10.00      12.00      14.00      16.00      18.00
+21:27:24       2       0.00       3.00       6.00       9.00      12.00      15.00      18.00      21.00      24.00      27.00
+
+21:27:24     CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+21:27:25     all   37.62    0.33    4.95    1.65    0.33    0.66    0.33    1.32    0.00   52.81
+21:27:25       0   18.45    0.97    9.71    4.85    0.97    1.94    0.97    3.88    0.00   58.25
+21:27:25       1    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00  100.00
+21:27:25       2   95.00    0.00    5.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+
+21:27:24    NODE    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+21:27:25     all   37.62    0.33    4.95    1.65    0.33    0.66    0.33    1.32    0.00   52.81
+21:27:25       0    9.36    0.49    4.93    2.46    0.49    0.99    0.49    1.97    0.00   78.82
+21:27:25       1   95.00    0.00    5.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+
+21:27:24     CPU    intr/s
+21:27:25     all   1237.00
+21:27:25       0     45.00
+21:27:25       1     90.00
+21:27:25       2    135.00
+
+21:27:24     CPU        0/s        1/s       17/s      132/s      NMI/s      LOC/s      ERR/s      MIS/s
+21:27:25       0       1.00       2.00       3.00       4.00       5.00       6.00       1.00       1.00
+21:27:25       1       2.00       4.00       6.00       8.00      10.00      12.00       0.00       0.00
+21:27:25       2       3.00       6.00       9.00      12.00      15.00      18.00       0.00       0.00
+
+21:27:24     CPU       HI/s    TIMER/s   NET_TX/s   NET_RX/s    BLOCK/s IRQ_POLL/s  TASKLET/s    SCHED/s  HRTIMER/s      RCU/s
+21:27:25       0       0.00       1.00       2.00       3.00       4.00       5.00       6.00       7.00       8.00       9.00
+21:27:25       1       0.00       2.00       4.00       6.00       8.00      10.00      12.00      14.00      16.00      18.00
+21:27:25       2       0.00       3.00       6.00       9.00      12.00      15.00      18.00      21.00      24.00      27.00
+
+Average:     CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+Average:     all   37.42    0.33    4.97    1.66    0.33    0.66    0.33    1.32    0.00   52.98
+Average:       0   17.65    0.98    9.80    4.90    0.98    1.96    0.98    3.92    0.00   58.82
+Average:       1    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00  100.00
+Average:       2   95.00    0.00    5.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+
+Average:    NODE    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+Average:     all   37.42    0.33    4.97    1.66    0.33    0.66    0.33    1.32    0.00   52.98
+Average:       0    8.91    0.50    4.95    2.48    0.50    0.99    0.50    1.98    0.00   79.21
+Average:       1   95.00    0.00    5.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+
+Average:     CPU    intr/s
+Average:     all   1236.00
+Average:       0     45.00
+Average:       1     90.00
+Average:       2    135.00
+
+Average:     CPU        0/s        1/s       17/s      132/s      NMI/s      LOC/s      ERR/s      MIS/s
+Average:       0       1.00       2.00       3.00       4.00       5.00       6.00       1.00       1.00
+Average:       1       2.00       4.00       6.00       8.00      10.00      12.00       0.00       0.00
+Average:       2       3.00       6.00       9.00      12.00      15.00      18.00       0.00       0.00
+
+Average:     CPU       HI/s    TIMER/s   NET_TX/s   NET_RX/s    BLOCK/s IRQ_POLL/s  TASKLET/s    SCHED/s  HRTIMER/s      RCU/s
+Average:       0       0.00       1.00       2.00       3.00       4.00       5.00       6.00       7.00       8.00       9.00
+Average:       1       0.00       2.00       4.00       6.00       8.00      10.00      12.00      14.00      16.00      18.00
+Average:       2       0.00       3.00       6.00       9.00      12.00      15.00      18.00      21.00      24.00      27.00
+### mpstat -T -H 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23     CPU CORE SOCK NODE    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+21:27:24     all                  37.21    0.33    4.98    1.66    0.33    0.66    0.33    1.33    0.00   53.16
+21:27:25     all                  37.62    0.33    4.95    1.65    0.33    0.66    0.33    1.32    0.00   52.81
+Average:     all                  37.42    0.33    4.97    1.66    0.33    0.66    0.33    1.32    0.00   52.98
+### mpstat -A -o JSON 1 2
+{"sysstat": {
+	"hosts": [
+		{
+			"nodename": "host",
+			"sysname": "Linux",
+			"release": "7.0.14-linuxkit",
+			"machine": "aarch64",
+			"number-of-cpus": 3,
+			"date": "12/24/26",
+			"statistics": [
+				{
+					"timestamp": "21:27:24",
+					"cpu-load": [
+						{"cpu": "all", "usr": 37.21, "nice": 0.33, "sys": 4.98, "iowait": 1.66, "irq": 0.33, "soft": 0.66, "steal": 0.33, "guest": 1.33, "gnice": 0.00, "idle": 53.16},
+						{"cpu": "0", "usr": 16.83, "nice": 0.99, "sys": 9.90, "iowait": 4.95, "irq": 0.99, "soft": 1.98, "steal": 0.99, "guest": 3.96, "gnice": 0.00, "idle": 59.41},
+						{"cpu": "1", "usr": 0.00, "nice": 0.00, "sys": 0.00, "iowait": 0.00, "irq": 0.00, "soft": 0.00, "steal": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 100.00},
+						{"cpu": "2", "usr": 95.00, "nice": 0.00, "sys": 5.00, "iowait": 0.00, "irq": 0.00, "soft": 0.00, "steal": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 0.00}
+					],
+					"node-load": [
+						{"node": "all", "usr": 37.21, "nice": 0.33, "sys": 4.98, "iowait": 1.66, "irq": 0.33, "soft": 0.66, "steal": 0.33, "guest": 1.33, "gnice": 0.00, "idle": 53.16},
+						{"node": "0", "usr": 8.46, "nice": 0.50, "sys": 4.98, "iowait": 2.49, "irq": 0.50, "soft": 1.00, "steal": 0.50, "guest": 1.99, "gnice": 0.00, "idle": 79.60},
+						{"node": "1", "usr": 95.00, "nice": 0.00, "sys": 5.00, "iowait": 0.00, "irq": 0.00, "soft": 0.00, "steal": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 0.00}
+					],
+					"sum-interrupts": [
+						{"cpu": "all", "intr": 1235.00},
+						{"cpu": "0", "intr": 45.00},
+						{"cpu": "1", "intr": 90.00},
+						{"cpu": "2", "intr": 135.00}
+					],
+					"individual-interrupts": [
+						{"cpu": "0", "intr": [
+							{"name": "0", "value": 1.00},
+							{"name": "1", "value": 2.00},
+							{"name": "17", "value": 3.00},
+							{"name": "132", "value": 4.00},
+							{"name": "NMI", "value": 5.00},
+							{"name": "LOC", "value": 6.00},
+							{"name": "ERR", "value": 1.00},
+							{"name": "MIS", "value": 1.00}
+						] },
+						{"cpu": "1", "intr": [
+							{"name": "0", "value": 2.00},
+							{"name": "1", "value": 4.00},
+							{"name": "17", "value": 6.00},
+							{"name": "132", "value": 8.00},
+							{"name": "NMI", "value": 10.00},
+							{"name": "LOC", "value": 12.00},
+							{"name": "ERR", "value": 0.00},
+							{"name": "MIS", "value": 0.00}
+						] },
+						{"cpu": "2", "intr": [
+							{"name": "0", "value": 3.00},
+							{"name": "1", "value": 6.00},
+							{"name": "17", "value": 9.00},
+							{"name": "132", "value": 12.00},
+							{"name": "NMI", "value": 15.00},
+							{"name": "LOC", "value": 18.00},
+							{"name": "ERR", "value": 0.00},
+							{"name": "MIS", "value": 0.00}
+						] }
+					],
+					"soft-interrupts": [
+						{"cpu": "0", "intr": [
+							{"name": "HI", "value": 0.00},
+							{"name": "TIMER", "value": 1.00},
+							{"name": "NET_TX", "value": 2.00},
+							{"name": "NET_RX", "value": 3.00},
+							{"name": "BLOCK", "value": 4.00},
+							{"name": "IRQ_POLL", "value": 5.00},
+							{"name": "TASKLET", "value": 6.00},
+							{"name": "SCHED", "value": 7.00},
+							{"name": "HRTIMER", "value": 8.00},
+							{"name": "RCU", "value": 9.00}
+						] },
+						{"cpu": "1", "intr": [
+							{"name": "HI", "value": 0.00},
+							{"name": "TIMER", "value": 2.00},
+							{"name": "NET_TX", "value": 4.00},
+							{"name": "NET_RX", "value": 6.00},
+							{"name": "BLOCK", "value": 8.00},
+							{"name": "IRQ_POLL", "value": 10.00},
+							{"name": "TASKLET", "value": 12.00},
+							{"name": "SCHED", "value": 14.00},
+							{"name": "HRTIMER", "value": 16.00},
+							{"name": "RCU", "value": 18.00}
+						] },
+						{"cpu": "2", "intr": [
+							{"name": "HI", "value": 0.00},
+							{"name": "TIMER", "value": 3.00},
+							{"name": "NET_TX", "value": 6.00},
+							{"name": "NET_RX", "value": 9.00},
+							{"name": "BLOCK", "value": 12.00},
+							{"name": "IRQ_POLL", "value": 15.00},
+							{"name": "TASKLET", "value": 18.00},
+							{"name": "SCHED", "value": 21.00},
+							{"name": "HRTIMER", "value": 24.00},
+							{"name": "RCU", "value": 27.00}
+						] }
+					]
+				},
+				{
+					"timestamp": "21:27:25",
+					"cpu-load": [
+						{"cpu": "all", "usr": 37.62, "nice": 0.33, "sys": 4.95, "iowait": 1.65, "irq": 0.33, "soft": 0.66, "steal": 0.33, "guest": 1.32, "gnice": 0.00, "idle": 52.81},
+						{"cpu": "0", "usr": 18.45, "nice": 0.97, "sys": 9.71, "iowait": 4.85, "irq": 0.97, "soft": 1.94, "steal": 0.97, "guest": 3.88, "gnice": 0.00, "idle": 58.25},
+						{"cpu": "1", "usr": 0.00, "nice": 0.00, "sys": 0.00, "iowait": 0.00, "irq": 0.00, "soft": 0.00, "steal": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 100.00},
+						{"cpu": "2", "usr": 95.00, "nice": 0.00, "sys": 5.00, "iowait": 0.00, "irq": 0.00, "soft": 0.00, "steal": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 0.00}
+					],
+					"node-load": [
+						{"node": "all", "usr": 37.62, "nice": 0.33, "sys": 4.95, "iowait": 1.65, "irq": 0.33, "soft": 0.66, "steal": 0.33, "guest": 1.32, "gnice": 0.00, "idle": 52.81},
+						{"node": "0", "usr": 9.36, "nice": 0.49, "sys": 4.93, "iowait": 2.46, "irq": 0.49, "soft": 0.99, "steal": 0.49, "guest": 1.97, "gnice": 0.00, "idle": 78.82},
+						{"node": "1", "usr": 95.00, "nice": 0.00, "sys": 5.00, "iowait": 0.00, "irq": 0.00, "soft": 0.00, "steal": 0.00, "guest": 0.00, "gnice": 0.00, "idle": 0.00}
+					],
+					"sum-interrupts": [
+						{"cpu": "all", "intr": 1237.00},
+						{"cpu": "0", "intr": 45.00},
+						{"cpu": "1", "intr": 90.00},
+						{"cpu": "2", "intr": 135.00}
+					],
+					"individual-interrupts": [
+						{"cpu": "0", "intr": [
+							{"name": "0", "value": 1.00},
+							{"name": "1", "value": 2.00},
+							{"name": "17", "value": 3.00},
+							{"name": "132", "value": 4.00},
+							{"name": "NMI", "value": 5.00},
+							{"name": "LOC", "value": 6.00},
+							{"name": "ERR", "value": 1.00},
+							{"name": "MIS", "value": 1.00}
+						] },
+						{"cpu": "1", "intr": [
+							{"name": "0", "value": 2.00},
+							{"name": "1", "value": 4.00},
+							{"name": "17", "value": 6.00},
+							{"name": "132", "value": 8.00},
+							{"name": "NMI", "value": 10.00},
+							{"name": "LOC", "value": 12.00},
+							{"name": "ERR", "value": 0.00},
+							{"name": "MIS", "value": 0.00}
+						] },
+						{"cpu": "2", "intr": [
+							{"name": "0", "value": 3.00},
+							{"name": "1", "value": 6.00},
+							{"name": "17", "value": 9.00},
+							{"name": "132", "value": 12.00},
+							{"name": "NMI", "value": 15.00},
+							{"name": "LOC", "value": 18.00},
+							{"name": "ERR", "value": 0.00},
+							{"name": "MIS", "value": 0.00}
+						] }
+					],
+					"soft-interrupts": [
+						{"cpu": "0", "intr": [
+							{"name": "HI", "value": 0.00},
+							{"name": "TIMER", "value": 1.00},
+							{"name": "NET_TX", "value": 2.00},
+							{"name": "NET_RX", "value": 3.00},
+							{"name": "BLOCK", "value": 4.00},
+							{"name": "IRQ_POLL", "value": 5.00},
+							{"name": "TASKLET", "value": 6.00},
+							{"name": "SCHED", "value": 7.00},
+							{"name": "HRTIMER", "value": 8.00},
+							{"name": "RCU", "value": 9.00}
+						] },
+						{"cpu": "1", "intr": [
+							{"name": "HI", "value": 0.00},
+							{"name": "TIMER", "value": 2.00},
+							{"name": "NET_TX", "value": 4.00},
+							{"name": "NET_RX", "value": 6.00},
+							{"name": "BLOCK", "value": 8.00},
+							{"name": "IRQ_POLL", "value": 10.00},
+							{"name": "TASKLET", "value": 12.00},
+							{"name": "SCHED", "value": 14.00},
+							{"name": "HRTIMER", "value": 16.00},
+							{"name": "RCU", "value": 18.00}
+						] },
+						{"cpu": "2", "intr": [
+							{"name": "HI", "value": 0.00},
+							{"name": "TIMER", "value": 3.00},
+							{"name": "NET_TX", "value": 6.00},
+							{"name": "NET_RX", "value": 9.00},
+							{"name": "BLOCK", "value": 12.00},
+							{"name": "IRQ_POLL", "value": 15.00},
+							{"name": "TASKLET", "value": 18.00},
+							{"name": "SCHED", "value": 21.00},
+							{"name": "HRTIMER", "value": 24.00},
+							{"name": "RCU", "value": 27.00}
+						] }
+					]
+				}
+			]
+		}
+	]
+}}
+### iostat 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           1.13    0.02    0.85    0.33    0.00   97.67
+
+Device             tps    kB_read/s    kB_wrtn/s    kB_dscd/s    kB_read    kB_wrtn    kB_dscd
+dm-0              0.00         0.04         0.02         0.00       4000       2000          0
+md127             0.00         0.00         0.00         0.00         40          0          0
+nvme0n1           0.21         4.50         7.50         0.00     450000     750000          0
+sda               0.08         1.00         0.50         0.04     100000      50000       4000
+
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+          38.54    0.33    5.98    1.66    0.33   53.16
+
+Device             tps    kB_read/s    kB_wrtn/s    kB_dscd/s    kB_read    kB_wrtn    kB_dscd
+dm-0              0.00         0.00         0.00         0.00          0          0          0
+md127             4.00         4.00        12.00         0.00          4         12          0
+nvme0n1         900.00     61728.00         0.00         0.00      61728          0          0
+sda              54.00       300.00      1024.00        32.00        300       1024         32
+
+
+### iostat -x -p ALL -t 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+12/24/26 21:27:23
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           1.13    0.02    0.85    0.33    0.00   97.67
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+sda              0.05      1.00     0.00   1.96    0.80    20.00    0.03      0.50     0.00   1.64    3.00    16.67    0.00      0.04     0.00   0.00    0.50   400.00    0.00    1.29    0.00   0.01
+sda1             0.04      0.90     0.00   2.20    0.97    22.50    0.03      0.45     0.00   1.69    3.07    15.52    0.00      0.04     0.00   0.00    0.50   400.00    0.00    0.00    0.00   0.01
+nvme0n1          0.09      4.50     0.00   0.00    0.22    50.00    0.12      7.50     0.00   0.00    0.25    62.50    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.89    0.00   0.00
+dm-0             0.00      0.04     0.00   0.00    3.00    40.00    0.00      0.02     0.00   0.00    4.00    40.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.00   0.00
+loop0            0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.00   0.00
+md127            0.00      0.00     0.00   0.00    0.00     4.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.00   0.00
+
+
+12/24/26 21:27:24
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+          38.54    0.33    5.98    1.66    0.33   53.16
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+sda             12.00    300.00     3.00  20.00    7.50    25.00   40.00   1024.00     6.00  13.04    5.00    25.60    2.00     32.00     1.00  33.33    1.50    16.00    2.00    2.50    0.29  35.00
+sda1            10.00    250.00     3.00  23.08    8.00    25.00   40.00   1024.00     6.00  13.04    5.00    25.60    2.00     32.00     1.00  33.33    1.50    16.00    0.00    0.00    0.28  34.00
+nvme0n1        900.00  61728.00     0.00   0.00    0.78    68.59    0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.70  99.00
+dm-0             0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.00   0.00
+loop0            0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.00   0.00
+md127            1.00      4.00     0.00   0.00    0.00     4.00    3.00     12.00     0.00   0.00    0.00     4.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.00   0.00
+
+
+### iostat -x -s -h 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           1.1%    0.0%    0.8%    0.3%    0.0%   97.7%
+
+      tps      kB/s    rqm/s   await  areq-sz  aqu-sz  %util Device
+     0.00      0.1k     0.00    3.33    40.0k    0.00   0.0% dm-0
+     0.00      0.0k     0.00    0.00     4.0k    0.00   0.0% md127
+     0.21     12.0k     0.00    0.24    57.1k    0.00   0.0% nvme0n1
+     0.08      1.5k     0.00    1.62    19.2k    0.00   0.0% sda
+
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+          38.5%    0.3%    6.0%    1.7%    0.3%   53.2%
+
+      tps      kB/s    rqm/s   await  areq-sz  aqu-sz  %util Device
+     0.00      0.0k     0.00    0.00     0.0k    0.00   0.0% dm-0
+     4.00     16.0k     0.00    0.00     4.0k    0.00   0.0% md127
+   900.00     60.3M     0.00    0.78    68.6k    0.70  99.0% nvme0n1
+    54.00      1.3M    10.00    5.43    25.1k    0.29  35.0% sda
+
+
+### iostat -d --human --compact -x -g both sda sdb 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+sda              0.05      1.0k     0.00   2.0%    0.80    20.0k    0.03      0.5k     0.00   1.6%    3.00    16.7k    0.00      0.0k     0.00   0.0%    0.50   400.0k    0.00    1.29    0.00   0.0%
+ both            0.05      1.0k     0.00   2.0%    0.80    20.0k    0.03      0.5k     0.00   1.6%    3.00    16.7k    0.00      0.0k     0.00   0.0%    0.50   400.0k    0.00    1.29    0.00   0.0%
+
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+sda             12.00    300.0k     3.00  20.0%    7.50    25.0k   40.00      1.0M     6.00  13.0%    5.00    25.6k    2.00     32.0k     1.00  33.3%    1.50    16.0k    2.00    2.50    0.29  35.0%
+ both           12.00    300.0k     3.00  20.0%    7.50    25.0k   40.00      1.0M     6.00  13.0%    5.00    25.6k    2.00     32.0k     1.00  33.3%    1.50    16.0k    2.00    2.50    0.29  17.5%
+
+
+### iostat -d -m -y -z 1 1
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+
+Device             tps    MB_read/s    MB_wrtn/s    MB_dscd/s    MB_read    MB_wrtn    MB_dscd
+md127             4.00         0.00         0.01         0.00          0          0          0
+nvme0n1         900.00        60.28         0.00         0.00         60          0          0
+sda              54.00         0.29         1.00         0.03          0          1          0
+
+
+### iostat -xc -p sda -o JSON 1 2
+{"sysstat": {
+	"hosts": [
+		{
+			"nodename": "host",
+			"sysname": "Linux",
+			"release": "7.0.14-linuxkit",
+			"machine": "aarch64",
+			"number-of-cpus": 3,
+			"date": "12/24/26",
+			"statistics": [
+				{
+					"avg-cpu":  {"user": 1.13, "nice": 0.02, "system": 0.85, "iowait": 0.33, "steal": 0.00, "idle": 97.67},
+					"disk": [
+						{"disk_device": "sda", "r/s": 0.05, "w/s": 0.03, "d/s": 0.00, "f/s": 0.00, "rkB/s": 1.00, "wkB/s": 0.50, "dkB/s": 0.04, "rrqm/s": 0.00, "wrqm/s": 0.00, "drqm/s": 0.00, "rrqm": 1.96, "wrqm": 1.64, "drqm": 0.00, "r_await": 0.80, "w_await": 3.00, "d_await": 0.50, "f_await": 1.29, "rareq-sz": 20.00, "wareq-sz": 16.67, "dareq-sz": 400.00, "aqu-sz": 0.00, "util": 0.01},
+						{"disk_device": "sda1", "r/s": 0.04, "w/s": 0.03, "d/s": 0.00, "f/s": 0.00, "rkB/s": 0.90, "wkB/s": 0.45, "dkB/s": 0.04, "rrqm/s": 0.00, "wrqm/s": 0.00, "drqm/s": 0.00, "rrqm": 2.20, "wrqm": 1.69, "drqm": 0.00, "r_await": 0.97, "w_await": 3.07, "d_await": 0.50, "f_await": 0.00, "rareq-sz": 22.50, "wareq-sz": 15.52, "dareq-sz": 400.00, "aqu-sz": 0.00, "util": 0.01}
+					]
+				},
+				{
+					"avg-cpu":  {"user": 38.54, "nice": 0.33, "system": 5.98, "iowait": 1.66, "steal": 0.33, "idle": 53.16},
+					"disk": [
+						{"disk_device": "sda", "r/s": 12.00, "w/s": 40.00, "d/s": 2.00, "f/s": 2.00, "rkB/s": 300.00, "wkB/s": 1024.00, "dkB/s": 32.00, "rrqm/s": 3.00, "wrqm/s": 6.00, "drqm/s": 1.00, "rrqm": 20.00, "wrqm": 13.04, "drqm": 33.33, "r_await": 7.50, "w_await": 5.00, "d_await": 1.50, "f_await": 2.50, "rareq-sz": 25.00, "wareq-sz": 25.60, "dareq-sz": 16.00, "aqu-sz": 0.29, "util": 35.00},
+						{"disk_device": "sda1", "r/s": 10.00, "w/s": 40.00, "d/s": 2.00, "f/s": 0.00, "rkB/s": 250.00, "wkB/s": 1024.00, "dkB/s": 32.00, "rrqm/s": 3.00, "wrqm/s": 6.00, "drqm/s": 1.00, "rrqm": 23.08, "wrqm": 13.04, "drqm": 33.33, "r_await": 8.00, "w_await": 5.00, "d_await": 1.50, "f_await": 0.00, "rareq-sz": 25.00, "wareq-sz": 25.60, "dareq-sz": 16.00, "aqu-sz": 0.28, "util": 34.00}
+					]
+				}
+			]
+		}
+	]
+}}
+### pidstat -urdwvsR -p ALL 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+21:27:24        0         1    0.00    0.00    0.00    0.00    0.00     2  init
+21:27:24        0        42    0.00    3.00    0.00    0.00    3.00     7  kworker/0:1H-kb
+21:27:24        1       100   55.00   20.00    5.00   25.00   80.00     5  worker
+21:27:24    100000       200   95.00    5.00    0.00    0.00  100.00     9  my (odd) prog
+21:27:24       33       300  313.00  407.00    0.00   90.00  720.00     1  late
+21:27:24    65534       400    7.00    1.00    0.00    0.00    8.00     5  early
+21:27:24      100       500    0.00    0.00    0.00    0.00    0.00     9  parent
+21:27:24        0   4194303    0.00    0.00    0.00    0.00    0.00     4  grower
+
+21:27:23      UID       PID  minflt/s  majflt/s     VSZ     RSS   %MEM  Command
+21:27:24        0         1      0.00      0.00   20010   12004   0.08  init
+21:27:24        0        42      0.00      0.00   20420   12168   0.08  kworker/0:1H-kb
+21:27:24        1       100    500.00      2.00   21000   12400   0.08  worker
+21:27:24    100000       200      0.00      0.00   22000   12800   0.08  my (odd) prog
+21:27:24       33       300    116.00    207.00   23000   13200   0.08  late
+21:27:24    65534       400     10.00      1.00   24000   13600   0.08  early
+21:27:24      100       500      0.00      0.00   25000   14000   0.09  parent
+21:27:24        0   4194303      0.00      0.00   24530   15212   0.10  grower
+
+21:27:23      UID       PID StkSize  StkRef  Command
+21:27:24        0         1     132      33  init
+21:27:24        0        42     132      33  kworker/0:1H-kb
+21:27:24        1       100     136      34  worker
+21:27:24    100000       200     132      33  my (odd) prog
+21:27:24       33       300     132      33  late
+21:27:24    65534       400     132      33  early
+21:27:24      100       500     132      33  parent
+21:27:24        0   4194303     132      33  grower
+
+21:27:23      UID       PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+21:27:24        0         1      0.00      0.00      0.00       0  init
+21:27:24        0        42      0.00      0.00      0.00       0  kworker/0:1H-kb
+21:27:24        1       100     40.00    800.00      4.00       4  worker
+21:27:24    100000       200      0.00      0.00      0.00       0  my (odd) prog
+21:27:24       33       300      2.18      1.28      1.37     806  late
+21:27:24    65534       400      1.00      0.00      0.00       0  early
+21:27:24      100       500      0.00      0.00      0.00       0  parent
+21:27:24        0   4194303      0.00      0.00      0.00       0  grower
+
+21:27:23      UID       PID   cswch/s nvcswch/s  Command
+21:27:24        0         1      0.00      0.00  init
+21:27:24        0        42      7.00      0.00  kworker/0:1H-kb
+21:27:24        1       100     11.00      5.00  worker
+21:27:24    100000       200      0.00      0.00  my (odd) prog
+21:27:24       33       300   1007.00   1107.00  late
+21:27:24    65534       400      1.00      1.00  early
+21:27:24      100       500      0.00      0.00  parent
+21:27:24        0   4194303      0.00      0.00  grower
+
+21:27:23      UID       PID threads   fd-nr  Command
+21:27:24        0         1       1       4  init
+21:27:24        0        42       1       5  kworker/0:1H-kb
+21:27:24        1       100       3       4  worker
+21:27:24    100000       200       1       3  my (odd) prog
+21:27:24       33       300       1       3  late
+21:27:24    65534       400       1       3  early
+21:27:24      100       500       1       3  parent
+21:27:24        0   4194303       1       6  grower
+
+21:27:23      UID       PID prio policy  Command
+21:27:24        0         1    0 NORMAL  init
+21:27:24        0        42    0 NORMAL  kworker/0:1H-kb
+21:27:24        1       100   50   FIFO  worker
+21:27:24    100000       200    0 NORMAL  my (odd) prog
+21:27:24       33       300    0  BATCH  late
+21:27:24    65534       400    0   IDLE  early
+21:27:24      100       500   10     RR  parent
+21:27:24        0   4194303    0 NORMAL  grower
+
+21:27:24      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+21:27:25        0         1    0.00    0.00    0.00    0.00    0.00     3  init
+21:27:25        0        42    0.00    3.00    0.00    0.00    3.00     8  kworker/0:1H-kb
+21:27:25        1       100   50.00   20.00   10.00   25.00   80.00     6  worker
+21:27:25    100000       200   95.00    5.00    0.00    0.00  100.00    10  my (odd) prog
+21:27:25       33       300    7.00    1.00    0.00    0.00    8.00     2  late
+21:27:25      100       500    0.00    0.00    0.00    0.00    0.00    10  parent
+21:27:25        0   4194303    0.00    0.00    0.00    0.00    0.00     5  grower
+
+21:27:24      UID       PID  minflt/s  majflt/s     VSZ     RSS   %MEM  Command
+21:27:25        0         1      0.00      0.00   20010   12004   0.08  init
+21:27:25        0        42      0.00      0.00   20420   12168   0.08  kworker/0:1H-kb
+21:27:25        1       100    500.00      2.00   21000   12400   0.08  worker
+21:27:25    100000       200      0.00      0.00   22000   12800   0.08  my (odd) prog
+21:27:25       33       300     10.00      1.00   23000   13200   0.08  late
+21:27:25      100       500      0.00      0.00   25000   14000   0.09  parent
+21:27:25        0   4194303      0.00      0.00   26030   17212   0.11  grower
+
+21:27:24      UID       PID StkSize  StkRef  Command
+21:27:25        0         1     132      33  init
+21:27:25        0        42     132      33  kworker/0:1H-kb
+21:27:25        1       100     148      37  worker
+21:27:25    100000       200     132      33  my (odd) prog
+21:27:25       33       300     132      33  late
+21:27:25      100       500     132      33  parent
+21:27:25        0   4194303     132      33  grower
+
+21:27:24      UID       PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+21:27:25        0         1      0.00      0.00      0.00       0  init
+21:27:25        0        42      0.00      0.00      0.00       0  kworker/0:1H-kb
+21:27:25        1       100     40.00    800.00      4.00       4  worker
+21:27:25    100000       200      0.00      0.00      0.00       0  my (odd) prog
+21:27:25       33       300      1.00      0.00      0.00       0  late
+21:27:25      100       500      0.00      0.00      0.00       0  parent
+21:27:25        0   4194303      0.00      0.00      0.00       0  grower
+
+21:27:24      UID       PID   cswch/s nvcswch/s  Command
+21:27:25        0         1      0.00      0.00  init
+21:27:25        0        42      7.00      0.00  kworker/0:1H-kb
+21:27:25        1       100     11.00      5.00  worker
+21:27:25    100000       200      0.00      0.00  my (odd) prog
+21:27:25       33       300      1.00      1.00  late
+21:27:25      100       500      0.00      0.00  parent
+21:27:25        0   4194303      0.00      0.00  grower
+
+21:27:24      UID       PID threads   fd-nr  Command
+21:27:25        0         1       1       4  init
+21:27:25        0        42       1       5  kworker/0:1H-kb
+21:27:25        1       100       3       5  worker
+21:27:25    100000       200       1       3  my (odd) prog
+21:27:25       33       300       1       3  late
+21:27:25      100       500       1       3  parent
+21:27:25        0   4194303       1       6  grower
+
+21:27:24      UID       PID prio policy  Command
+21:27:25        0         1    0 NORMAL  init
+21:27:25        0        42    0 NORMAL  kworker/0:1H-kb
+21:27:25        1       100   50   FIFO  worker
+21:27:25    100000       200    0 NORMAL  my (odd) prog
+21:27:25       33       300    0  BATCH  late
+21:27:25      100       500   10     RR  parent
+21:27:25        0   4194303    0 DEADLN  grower
+
+Average:      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+Average:        0         1    0.00    0.00    0.00    0.00    0.00     -  init
+Average:        0        42    0.00    3.00    0.00    0.00    3.00     -  kworker/0:1H-kb
+Average:        1       100   52.50   20.00    7.50   25.00   80.00     -  worker
+Average:    100000       200   95.00    5.00    0.00    0.00  100.00     -  my (odd) prog
+Average:       33       300  160.00  204.00    0.00   45.00  364.00     -  late
+Average:      100       500    0.00    0.00    0.00    0.00    0.00     -  parent
+Average:        0   4194303    0.00    0.00    0.00    0.00    0.00     -  grower
+
+Average:      UID       PID  minflt/s  majflt/s     VSZ     RSS   %MEM  Command
+Average:        0         1      0.00      0.00   20010   12004   0.08  init
+Average:        0        42      0.00      0.00   20420   12168   0.08  kworker/0:1H-kb
+Average:        1       100    500.00      2.00   21000   12400   0.08  worker
+Average:    100000       200      0.00      0.00   22000   12800   0.08  my (odd) prog
+Average:       33       300     63.00    104.00   23000   13200   0.08  late
+Average:      100       500      0.00      0.00   25000   14000   0.09  parent
+Average:        0   4194303      0.00      0.00   25280   16212   0.10  grower
+
+Average:      UID       PID StkSize  StkRef  Command
+Average:        0         1     132      33  init
+Average:        0        42     132      33  kworker/0:1H-kb
+Average:        1       100     142      36  worker
+Average:    100000       200     132      33  my (odd) prog
+Average:       33       300     132      33  late
+Average:      100       500     132      33  parent
+Average:        0   4194303     132      33  grower
+
+Average:      UID       PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+Average:        0         1      0.00      0.00      0.00       0  init
+Average:        0        42      0.00      0.00      0.00       0  kworker/0:1H-kb
+Average:        1       100     40.00    800.00      4.00       4  worker
+Average:    100000       200      0.00      0.00      0.00       0  my (odd) prog
+Average:       33       300      1.59      0.64      0.69     403  late
+Average:      100       500      0.00      0.00      0.00       0  parent
+Average:        0   4194303      0.00      0.00      0.00       0  grower
+
+Average:      UID       PID   cswch/s nvcswch/s  Command
+Average:        0         1      0.00      0.00  init
+Average:        0        42      7.00      0.00  kworker/0:1H-kb
+Average:        1       100     11.00      5.00  worker
+Average:    100000       200      0.00      0.00  my (odd) prog
+Average:       33       300    504.00    554.00  late
+Average:      100       500      0.00      0.00  parent
+Average:        0   4194303      0.00      0.00  grower
+
+Average:      UID       PID threads   fd-nr  Command
+Average:        0         1       1       4  init
+Average:        0        42       1       5  kworker/0:1H-kb
+Average:        1       100       3       4  worker
+Average:    100000       200       1       3  my (odd) prog
+Average:       33       300       1       3  late
+Average:      100       500       1       3  parent
+Average:        0   4194303       1       6  grower
+
+Average:      UID       PID prio policy  Command
+Average:        0         1    0 NORMAL  init
+Average:        0        42    0 NORMAL  kworker/0:1H-kb
+Average:        1       100   50   FIFO  worker
+Average:    100000       200    0 NORMAL  my (odd) prog
+Average:       33       300    0  BATCH  late
+Average:      100       500   10     RR  parent
+Average:        0   4194303    0 DEADLN  grower
+### pidstat -urdwvRl -h -p ALL 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+# Time        UID       PID    %usr %system  %guest   %wait    %CPU   CPU  minflt/s  majflt/s     VSZ     RSS   %MEM   kB_rd/s   kB_wr/s kB_ccwr/s iodelay   cswch/s nvcswch/s threads   fd-nr prio policy  Command
+21:27:24        0         1    0.00    0.00    0.00    0.00    0.00     2      0.00      0.00   20010   12004   0.08      0.00      0.00      0.00       0      0.00      0.00       1       4    0 NORMAL  /sbin/init splash
+21:27:24        0        42    0.00    3.00    0.00    0.00    3.00     7      0.00      0.00   20420   12168   0.08      0.00      0.00      0.00       0      7.00      0.00       1       5    0 NORMAL  kworker/0:1H-kb
+21:27:24        1       100   55.00   20.00    5.00   25.00   80.00     5    500.00      2.00   21000   12400   0.08     40.00    800.00      4.00       4     11.00      5.00       3       4   50   FIFO  /usr/bin/worker --size 10 --name a b
+21:27:24    100000       200   95.00    5.00    0.00    0.00  100.00     9      0.00      0.00   22000   12800   0.08      0.00      0.00      0.00       0      0.00      0.00       1       3    0 NORMAL  my (odd) prog
+21:27:24       33       300  313.00  407.00    0.00   90.00  720.00     1    116.00    207.00   23000   13200   0.08      2.18      1.28      1.37     806   1007.00   1107.00       1       3    0  BATCH  late -x
+21:27:24    65534       400    7.00    1.00    0.00    0.00    8.00     5     10.00      1.00   24000   13600   0.08      1.00      0.00      0.00       0      1.00      1.00       1       3    0   IDLE  early
+21:27:24      100       500    0.00    0.00    0.00    0.00    0.00     9      0.00      0.00   25000   14000   0.09      0.00      0.00      0.00       0      0.00      0.00       1       3   10     RR  parent of many
+21:27:24        0   4194303    0.00    0.00    0.00    0.00    0.00     4      0.00      0.00   24530   15212   0.10      0.00      0.00      0.00       0      0.00      0.00       1       6    0 NORMAL  grower
+
+# Time        UID       PID    %usr %system  %guest   %wait    %CPU   CPU  minflt/s  majflt/s     VSZ     RSS   %MEM   kB_rd/s   kB_wr/s kB_ccwr/s iodelay   cswch/s nvcswch/s threads   fd-nr prio policy  Command
+21:27:25        0         1    0.00    0.00    0.00    0.00    0.00     3      0.00      0.00   20010   12004   0.08      0.00      0.00      0.00       0      0.00      0.00       1       4    0 NORMAL  /sbin/init splash
+21:27:25        0        42    0.00    3.00    0.00    0.00    3.00     8      0.00      0.00   20420   12168   0.08      0.00      0.00      0.00       0      7.00      0.00       1       5    0 NORMAL  kworker/0:1H-kb
+21:27:25        1       100   50.00   20.00   10.00   25.00   80.00     6    500.00      2.00   21000   12400   0.08     40.00    800.00      4.00       4     11.00      5.00       3       5   50   FIFO  /usr/bin/worker --size 10 --name a b
+21:27:25    100000       200   95.00    5.00    0.00    0.00  100.00    10      0.00      0.00   22000   12800   0.08      0.00      0.00      0.00       0      0.00      0.00       1       3    0 NORMAL  my (odd) prog
+21:27:25       33       300    7.00    1.00    0.00    0.00    8.00     2     10.00      1.00   23000   13200   0.08      1.00      0.00      0.00       0      1.00      1.00       1       3    0  BATCH  late -x
+21:27:25      100       500    0.00    0.00    0.00    0.00    0.00    10      0.00      0.00   25000   14000   0.09      0.00      0.00      0.00       0      0.00      0.00       1       3   10     RR  parent of many
+21:27:25        0   4194303    0.00    0.00    0.00    0.00    0.00     5      0.00      0.00   26030   17212   0.11      0.00      0.00      0.00       0      0.00      0.00       1       6    0 DEADLN  grower
+### pidstat -utdwR -T ALL -U 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+21:27:23        USER      TGID       TID    %usr %system  %guest   %wait    %CPU   CPU  Command
+21:27:24        root        42         -    0.00    3.00    0.00    0.00    3.00     7  kworker/0:1H-kb
+21:27:24        root         -        42    0.00    1.00    0.00    0.00    1.00     7  |__kworker/0:1H-kb
+21:27:24      daemon       100         -   55.00   20.00    5.00   25.00   80.00     5  worker
+21:27:24      daemon         -       100   35.00   12.00    1.00   15.00   48.00     5  |__worker
+21:27:24      daemon         -       101   24.00    8.00    0.00   10.00   32.00     5  |__pool-1
+21:27:24    100000       200         -   95.00    5.00    0.00    0.00  100.00     9  my (odd) prog
+21:27:24    100000         -       200   57.00    3.00    0.00    0.00   60.00     9  |__my (odd) prog
+21:27:24    www-data       300         -  313.00  407.00    0.00   90.00  720.00     1  late
+21:27:24    www-data         -       300  310.00  406.00    0.00   90.00  716.00     1  |__late
+21:27:24      nobody       400         -    7.00    1.00    0.00    0.00    8.00     5  early
+21:27:24      nobody         -       400    4.00    0.00    0.00    0.00    4.00     5  |__early
+
+21:27:23        USER      TGID       TID    usr-ms system-ms  guest-ms  Command
+21:27:24        root        42         -         0        30         0  kworker/0:1H-kb
+21:27:24        root         -        42         0        10         0  |__kworker/0:1H-kb
+21:27:24      daemon       100         -       600       230        50  worker
+21:27:24      daemon         -       100       380       130        10  |__worker
+21:27:24      daemon         -       101       260        90         0  |__pool-1
+21:27:24    100000       200         -       950        50         0  my (odd) prog
+21:27:24    100000         -       200       570        30         0  |__my (odd) prog
+21:27:24    www-data       300         -      8190     10130         0  late
+21:27:24    www-data         -       300      8160     10120         0  |__late
+21:27:24      nobody       400         -        70        10         0  early
+21:27:24      nobody         -       400        40         0         0  |__early
+21:27:24       uuidd       500         -       400       300         0  parent
+21:27:24       uuidd         -       500       240       180         0  |__parent
+
+21:27:23        USER      TGID       TID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+21:27:24      daemon       100         -     40.00    800.00      4.00       4  worker
+21:27:24      daemon         -       100     24.00    480.00      2.40       2  |__worker
+21:27:24      daemon         -       101     16.00    320.00      1.60       1  |__pool-1
+21:27:24    www-data       300         -      2.18      1.28      1.37     806  late
+21:27:24    www-data         -       300      1.78      1.28      1.37     806  |__late
+21:27:24      nobody       400         -      1.00      0.00      0.00       0  early
+21:27:24      nobody         -       400      0.60      0.00      0.00       0  |__early
+
+21:27:23        USER      TGID       TID   cswch/s nvcswch/s  Command
+21:27:24        root        42         -      7.00      0.00  kworker/0:1H-kb
+21:27:24        root         -        42      4.00      0.00  |__kworker/0:1H-kb
+21:27:24      daemon       100         -     11.00      5.00  worker
+21:27:24      daemon         -       100      6.00      3.00  |__worker
+21:27:24      daemon         -       101      4.00      2.00  |__pool-1
+21:27:24    www-data       300         -   1007.00   1107.00  late
+21:27:24    www-data         -       300   1006.00   1106.00  |__late
+21:27:24      nobody       400         -      1.00      1.00  early
+
+21:27:23        USER      TGID       TID prio policy  Command
+21:27:24    www-data       300         -    0  BATCH  late
+21:27:24    www-data         -       300    0  BATCH  |__late
+
+21:27:24        USER      TGID       TID    %usr %system  %guest   %wait    %CPU   CPU  Command
+21:27:25        root        42         -    0.00    3.00    0.00    0.00    3.00     8  kworker/0:1H-kb
+21:27:25        root         -        42    0.00    1.00    0.00    0.00    1.00     8  |__kworker/0:1H-kb
+21:27:25      daemon       100         -   50.00   20.00   10.00   25.00   80.00     6  worker
+21:27:25      daemon         -       100   30.00   12.00    6.00   15.00   48.00     6  |__worker
+21:27:25      daemon         -       101   21.00    8.00    3.00   10.00   32.00     6  |__pool-1
+21:27:25    100000       200         -   95.00    5.00    0.00    0.00  100.00    10  my (odd) prog
+21:27:25    100000         -       200   57.00    3.00    0.00    0.00   60.00    10  |__my (odd) prog
+21:27:25    www-data       300         -    7.00    1.00    0.00    0.00    8.00     2  late
+21:27:25    www-data         -       300    4.00    0.00    0.00    0.00    4.00     2  |__late
+
+21:27:24        USER      TGID       TID    usr-ms system-ms  guest-ms  Command
+21:27:25        root        42         -         0        30         0  kworker/0:1H-kb
+21:27:25        root         -        42         0        10         0  |__kworker/0:1H-kb
+21:27:25      daemon       100         -       550       230       100  worker
+21:27:25      daemon         -       100       330       130        60  |__worker
+21:27:25      daemon         -       101       230        90        30  |__pool-1
+21:27:25    100000       200         -       950        50         0  my (odd) prog
+21:27:25    100000         -       200       570        30         0  |__my (odd) prog
+21:27:25    www-data       300         -        70        10         0  late
+21:27:25    www-data         -       300        40         0         0  |__late
+21:27:25       uuidd       500         -       400       300         0  parent
+21:27:25       uuidd         -       500       240       180         0  |__parent
+
+21:27:24        USER      TGID       TID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+21:27:25      daemon       100         -     40.00    800.00      4.00       4  worker
+21:27:25      daemon         -       100     24.00    480.00      2.40       2  |__worker
+21:27:25      daemon         -       101     16.00    320.00      1.60       1  |__pool-1
+21:27:25    www-data       300         -      1.00      0.00      0.00       0  late
+21:27:25    www-data         -       300      0.60      0.00      0.00       0  |__late
+
+21:27:24        USER      TGID       TID   cswch/s nvcswch/s  Command
+21:27:25        root        42         -      7.00      0.00  kworker/0:1H-kb
+21:27:25        root         -        42      4.00      0.00  |__kworker/0:1H-kb
+21:27:25      daemon       100         -     11.00      5.00  worker
+21:27:25      daemon         -       100      6.00      3.00  |__worker
+21:27:25      daemon         -       101      4.00      2.00  |__pool-1
+21:27:25    www-data       300         -      1.00      1.00  late
+
+21:27:24        USER      TGID       TID prio policy  Command
+21:27:25        root   4194303         -    0 DEADLN  grower
+21:27:25        root         -   4194303    0 DEADLN  |__grower
+
+Average:        USER      TGID       TID    %usr %system  %guest   %wait    %CPU   CPU  Command
+Average:        root        42         -    0.00    3.00    0.00    0.00    3.00     -  kworker/0:1H-kb
+Average:        root         -        42    0.00    1.00    0.00    0.00    1.00     -  |__kworker/0:1H-kb
+Average:      daemon       100         -   52.50   20.00    7.50   25.00   80.00     -  worker
+Average:      daemon         -       100   32.50   12.00    3.50   15.00   48.00     -  |__worker
+Average:      daemon         -       101   22.50    8.00    1.50   10.00   32.00     -  |__pool-1
+Average:    100000       200         -   95.00    5.00    0.00    0.00  100.00     -  my (odd) prog
+Average:    100000         -       200   57.00    3.00    0.00    0.00   60.00     -  |__my (odd) prog
+Average:    www-data       300         -  160.00  204.00    0.00   45.00  364.00     -  late
+Average:    www-data         -       300  157.00  203.00    0.00   45.00  360.00     -  |__late
+
+Average:        USER      TGID       TID    usr-ms system-ms  guest-ms  Command
+Average:        root        42         -         0        30         0  kworker/0:1H-kb
+Average:        root         -        42         0        10         0  |__kworker/0:1H-kb
+Average:      daemon       100         -       575       230        75  worker
+Average:      daemon         -       100       355       130        35  |__worker
+Average:      daemon         -       101       245        90        15  |__pool-1
+Average:    100000       200         -       950        50         0  my (odd) prog
+Average:    100000         -       200       570        30         0  |__my (odd) prog
+Average:    www-data       300         -      4130      5070         0  late
+Average:    www-data         -       300      4100      5060         0  |__late
+Average:       uuidd       500         -       400       300         0  parent
+Average:       uuidd         -       500       240       180         0  |__parent
+
+Average:        USER      TGID       TID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+Average:      daemon       100         -     40.00    800.00      4.00       4  worker
+Average:      daemon         -       100     24.00    480.00      2.40       2  |__worker
+Average:      daemon         -       101     16.00    320.00      1.60       1  |__pool-1
+Average:    www-data       300         -      1.59      0.64      0.69     403  late
+Average:    www-data         -       300      1.19      0.64      0.69     403  |__late
+
+Average:        USER      TGID       TID   cswch/s nvcswch/s  Command
+Average:        root        42         -      7.00      0.00  kworker/0:1H-kb
+Average:        root         -        42      4.00      0.00  |__kworker/0:1H-kb
+Average:      daemon       100         -     11.00      5.00  worker
+Average:      daemon         -       100      6.00      3.00  |__worker
+Average:      daemon         -       101      4.00      2.00  |__pool-1
+Average:    www-data       300         -    504.00    554.00  late
+Average:    www-data         -       300    503.00    553.00  |__late
+
+Average:        USER      TGID       TID prio policy  Command
+Average:    www-data       300         -    0  BATCH  late
+Average:    www-data         -       300    0  BATCH  |__late
+Average:        root   4194303         -    0 DEADLN  grower
+Average:        root         -   4194303    0 DEADLN  |__grower
+### pidstat -u -I --human -H -C worker -T CHILD 1 2
+Linux 7.0.14-linuxkit (host) 	12/24/26 	_aarch64_	(3 CPU)
+
+1798165643    UID       PID    usr-ms system-ms  guest-ms  Command
+1798165644      0        42         0        30         0  kworker/0:1H-kb
+1798165644      1       100       600       230        50  worker
+
+1798165644    UID       PID    usr-ms system-ms  guest-ms  Command
+1798165645      0        42         0        30         0  kworker/0:1H-kb
+1798165645      1       100       550       230       100  worker
+
+Average:      UID       PID    usr-ms system-ms  guest-ms  Command
+Average:        0        42         0        30         0  kworker/0:1H-kb
+Average:        1       100       575       230        75  worker

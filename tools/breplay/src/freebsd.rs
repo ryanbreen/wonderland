@@ -471,6 +471,12 @@ fn read_settings(master: &File) -> io::Result<[u32; 26]> {
             let c = t.c_cc[slot];
             if c != DISABLED || matches!(slot, VTIME | VMIN) {
                 v[i + 7] = c.into();
+            } else if slot == VDISCARD
+                && t.c_lflag & lflag::ICANON == 0
+                && t.c_cc[VLNEXT] != DISABLED
+            {
+                // As in native.c: a program whose key ^O is has to turn it off here.
+                v[i + 7] = 15;
             }
         }
     }

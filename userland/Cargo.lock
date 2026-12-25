@@ -204,6 +204,7 @@ name = "bash"
 version = "0.1.0"
 dependencies = [
  "bu-shell",
+ "bu-sys",
 ]
 
 [[package]]
@@ -936,6 +937,7 @@ dependencies = [
  "bu-bytes",
  "bu-bzip2",
  "bu-case",
+ "bu-cipher",
  "bu-crc",
  "bu-diag",
  "bu-flate",
@@ -948,7 +950,6 @@ dependencies = [
  "bu-regex",
  "bu-sys",
  "bu-time",
- "bu-tls",
  "bu-walk",
  "bu-xz",
  "bu-zstd",
@@ -987,6 +988,14 @@ name = "bu-choice"
 version = "0.1.0"
 dependencies = [
  "bu-quote",
+]
+
+[[package]]
+name = "bu-cipher"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1154,6 +1163,7 @@ dependencies = [
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
+ "bu-ssh",
  "bu-sys",
  "bu-tls",
 ]
@@ -1592,6 +1602,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-fmt",
+ "bu-inet",
  "bu-lines",
  "bu-locale",
  "bu-nls",
@@ -1603,6 +1614,16 @@ dependencies = [
  "bu-time",
  "printf",
  "test",
+]
+
+[[package]]
+name = "bu-ssh"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-flate",
+ "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1690,6 +1711,7 @@ dependencies = [
 name = "bu-tls"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-hash",
  "bu-sys",
 ]
@@ -2846,6 +2868,7 @@ dependencies = [
  "bu-ntlm",
  "bu-quic",
  "bu-roff",
+ "bu-ssh",
  "bu-sys",
  "bu-tftp",
  "bu-time",
@@ -4104,6 +4127,7 @@ name = "ipcalc"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-opt",
  "bu-sys",
@@ -5042,10 +5066,7 @@ dependencies = [
 name = "mpstat"
 version = "0.1.1"
 dependencies = [
- "bu-diag",
- "bu-proc",
- "bu-sys",
- "bu-time",
+ "bu-activity",
 ]
 
 [[package]]
@@ -6630,8 +6651,8 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
- "bu-telnet",
  "libbreenix",
 ]
 

@@ -1,0 +1,12 @@
+{
+  "FULLADDRESS":"2001:0db8:0000:0000:0000:0000:0000:0005",
+  "ADDRESS":"2001:db8::5",
+  "FULLNETWORK":"2001:0db8:0000:0000:0000:0000:0000:0000",
+  "NETWORK":"2001:db8::",
+  "NETMASK":"ffff:ffff:ffff:ffff:ffff:ffff:ffff:fff8",
+  "PREFIX":"125",
+  "ADDRSPACE":"Documentation",
+  "MINADDR":"2001:db8::",
+  "MAXADDR":"2001:db8::7",
+  "ADDRESSES":"8"
+}

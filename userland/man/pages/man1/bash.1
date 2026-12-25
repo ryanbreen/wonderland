@@ -39,9 +39,27 @@ Start as a login shell. Run /etc/profile, and then the first of .bash_profile,
 \&.bash_login, and .profile in the home directory. A name that begins with a
 hyphen does the same. See STARTUP FILES.
 .TP
+.BR \-r ", " \-\-restricted
+Start a restricted shell, as the name rbash also does. See RESTRICTED SHELL.
+.TP
 .B \-s
 Read commands from standard input, and use the operands as $1, $2, and
 so on.
+.TP
+.BR \-D ", " \-\-dump\-strings
+List each string of the form $"..." in double quotes, except those in arithmetic, and run
+nothing.
+.B \-\-dump\-po\-strings
+writes them as a catalog for
+.BR gettext (1).
+.TP
+.B \-\-debugger
+Before the first command, run /usr/share/bashdb/bashdb\-main.inc, the debugger that the
+Debian package bashdb installs, with
+.B extdebug
+on.
+.B "\-O extdebug"
+does the same. Without the file there is a warning.
 .TP
 .BI \-O " NAME"
 Turn on an option of
@@ -105,10 +123,37 @@ to resolve symbolic links in
 .B cd
 and
 .BR pwd ,
-and
 .B \-t
 .RB ( onecmd )
-to end after one command.
+to end after one command,
+.B \-k
+.RB ( keyword )
+to take every NAME=VALUE among the arguments of a command as an assignment in front of
+it, and
+.B \-p
+.RB ( privileged ).
+.PP
+With
+.BR \-p ,
+the shell takes no functions, no
+.BR SHELLOPTS ,
+and no
+.B BASHOPTS
+from its environment, runs no file that
+.B BASH_ENV
+or
+.B ENV
+names, and does not use
+.B CDPATH
+or a new value of
+.BR GLOBIGNORE .
+A shell whose effective user is not its real one does the same, runs none of its startup
+files, and goes on as the real user. With
+.B \-p
+it stays the other user, until
+.BR "set +p" ,
+and a login shell that is still the other user when it ends runs no logout files. The
+original runs those with the rights of the other user.
 .SH VARIABLES
 .TP
 .BR NAME=(...) ", " NAME[SUBSCRIPT]=VALUE
@@ -137,7 +182,8 @@ and
 show functions.
 .PP
 The shell sets
-.BR BASH ", " BASHOPTS ", " BASHPID ", " BASH_ALIASES ", " BASH_ARGV0 ,
+.BR BASH ", " BASHOPTS ", " BASHPID ", " BASH_ALIASES ", " BASH_ARGC ", " BASH_ARGV ,
+.BR BASH_ARGV0 ,
 .BR BASH_CMDS ,
 .BR BASH_COMMAND ", " BASH_EXECUTION_STRING ", " BASH_LINENO ", " BASH_REMATCH ,
 .BR BASH_SOURCE ", " BASH_SUBSHELL ", " BASH_VERSINFO ", " BASH_VERSION ,
@@ -161,6 +207,23 @@ and
 Without
 .BR HOME ,
 the home directory is the one of the user's account.
+.TP
+.BR BASH_ARGC ", " BASH_ARGV
+The number of arguments of each function call and each file of
+.BR source ,
+the innermost first, and all of the arguments, the last one first. The calls are there
+only while
+.B extdebug
+is on. The parameters of the script are the last ones, as they are when a command outside
+every function first uses one of the two, or turns
+.B extdebug
+on.
+.TP
+.B GLOBIGNORE
+Patterns, with colons between them, for names that no pathname pattern finds. A new value
+also turns on
+.BR dotglob ,
+and without the variable that is off. A value from the environment does not count.
 .TP
 .B IGNOREEOF
 How many times Ctrl-D at the start of a line does not end the shell. A value that
@@ -302,7 +365,13 @@ The word as input, with a newline.
 Standard output and standard error together, to a file or a pipe.
 .TP
 .BR {NAME}>FILE
-A free descriptor, whose number NAME gets. {NAME}>&\- closes it.
+A free descriptor, whose number NAME gets. {NAME}>&\- closes it, and NAME can be an element
+of an array. It stays open after the command, except with
+.BR "shopt \-s varredir_close" .
+.TP
+.BR "<>/dev/tcp/HOST/PORT" ", " "<>/dev/udp/HOST/PORT"
+A connection to a server, where PORT is a number or the name of a service. < and > open
+one too.
 .TP
 .BR "N>&M\-"
 Move a descriptor.
@@ -517,18 +586,49 @@ starts it with TEXT. The others are as in
 .TP
 .B shopt [\-pqsu] [\-o] [NAME]...
 Show the options, or turn them on or off. These have an effect:
-.BR autocd ", " cdable_vars ", " cdspell ", " checkhash ", " checkjobs ", " checkwinsize ,
+.BR assoc_expand_once ", " autocd ", " cdable_vars ", " cdspell ", " checkhash ,
+.BR checkjobs ", " checkwinsize ,
 .BR cmdhist ,
 .BR direxpand ", " dirspell ", " dotglob ", " execfail ,
-.BR expand_aliases ", " extglob ", " failglob ", " force_fignore ,
-.BR globstar ", " histappend ", " histreedit ", " histverify ", " hostcomplete ,
+.BR expand_aliases ", " extdebug ", " extglob ", " extquote ", " failglob ", " force_fignore ,
+.BR globskipdots ", " globstar ", " gnu_errfmt ", " histappend ", " histreedit ,
+.BR histverify ", " hostcomplete ,
 .BR huponexit ,
 .BR inherit_errexit ", " interactive_comments ", " lastpipe ", " lithist ,
 .BR localvar_inherit ", " localvar_unset ", " mailwarn ", " no_empty_cmd_completion ,
-.BR nocaseglob ", " nocasematch ", " nullglob ", " patsub_replacement ,
+.BR nocaseglob ", " nocasematch ", " noexpand_translation ", " nullglob ,
+.BR patsub_replacement ,
 .BR progcomp ", " progcomp_alias ", " promptvars ", " shift_verbose ", " sourcepath ,
+.BR varredir_close ,
 and
 .BR xpg_echo .
+.IP
+.B extdebug
+is for debuggers. It turns on
+.B errtrace
+and
+.BR functrace ,
+fills
+.B BASH_ARGC
+and
+.BR BASH_ARGV ,
+and lets
+.B "declare \-F NAME"
+show the line and the file of a function. When the trap for DEBUG ends with a status other
+than 0, the command does not run, and with 2 the function or the file returns.
+.IP
+.B assoc_expand_once
+leaves the subscript of an associative array as it is in the arguments of
+.BR let ", " printf ", " read ", " test ,
+and
+.BR unset .
+Without
+.BR globskipdots ,
+a pattern that begins with a period finds . and .. too.
+.B gnu_errfmt
+writes FILE:LINE: in front of the messages of the shell itself.
+.B noexpand_translation
+takes $"..." as it stands, like single quotes. There are no translations of such strings.
 .IP
 At a prompt,
 .B autocd
@@ -567,13 +667,47 @@ there is none. The commands of <( ) and >( ) are no jobs, so they need their num
 .BR \-n .
 .B \-p
 puts the number of the process that the status is of into a variable, and leaves it unset
-if there is no such process or a signal ended the wait. With job control,
+if there is no such process or a signal ended the wait. An element of an array keeps its
+value then. With job control,
 .B \-f
 waits until a job ends, and not until it stops.
 .PP
 .B "export \-f"
 gives a function to the bash commands that the shell starts. A shell takes a
 function from its environment only if the text is that one function.
+.SH RESTRICTED SHELL
+After its startup files, a restricted shell refuses
+.IP \(bu 2
+.BR cd ", " pushd ,
+and
+.BR popd ;
+.IP \(bu 2
+a change of
+.BR SHELL ", " PATH ", " HISTFILE ", " ENV ,
+or
+.BR BASH_ENV ;
+.IP \(bu 2
+a name with a slash as a command, and for
+.BR source ", " history ,
+and
+.BR "hash \-p" ;
+.IP \(bu 2
+every redirection of output to a file;
+.IP \(bu 2
+.B exec
+with a command,
+.BR "command \-p" ,
+.B enable
+to turn on or remove a command, and
+.BR "set +r" .
+.PP
+It takes no functions and options from the environment. A script that it runs by its name
+is not restricted, so
+.B PATH
+should hold only folders where the user cannot write, with only commands that start no
+other shell.
+.B "set \-r"
+begins the restrictions at once.
 .SH STARTUP FILES
 .TP
 A login shell
@@ -597,8 +731,6 @@ an interactive shell runs the file that
 names. A login shell reads no file with
 .BR \-\-posix ,
 and /etc/profile and .profile with the name sh.
-.PP
-A shell whose real and effective user differ reads none of the user's files.
 .SH PROMPT
 .B PS1
 is before a command,
@@ -920,37 +1052,27 @@ Commands:
 which reads a built-in from a file.
 .PP
 Options:
-.B "set \-k"
-and
-.BR \-p ;
 the
 .B shopt
-options
-.BR assoc_expand_once ,
-those that begin with
+options that begin with
 .BR compat ,
-.BR extdebug ", " gnu_errfmt ", " noexpand_translation ,
-and
-.BR varredir_close ,
-which cannot be turned on, and
-.B extquote
-and
-.BR globskipdots ,
-which cannot be turned off; and, when bash starts,
-.BR \-D ", " \-p ", " \-r ", " \-\-debugger ", " \-\-dump\-strings ,
-.BR \-\-dump\-po\-strings ", " \-\-pretty\-print ,
-and
-.BR \-\-restricted .
+which cannot be turned on; and
+.B \-\-pretty\-print
+when bash starts.
 .PP
 Variables:
-.BR BASH_ARGC ", " BASH_ARGV ", " BASH_COMPAT ,
-and
+.BR BASH_COMPAT ,
+where every value but 5.2 and 52 gives an error, and
 .BR BASH_LOADABLES_PATH .
 .PP
 Different from bash:
 .IP \(bu 2
 A keyboard macro keeps everything that was typed, also when it came faster than the
 shell read it.
+.IP \(bu 2
+After Ctrl\-Z in a list such as { sleep 5; echo done; }, the rest of the list does not run.
+.IP \(bu 2
+A pattern never matches a part of a character of several bytes.
 .IP \(bu 2
 In a pattern such as ${!NAME}, the ! never begins an expansion of the history.
 .IP \(bu 2
@@ -1008,6 +1130,11 @@ shows a command substitution as it was written.
 counts from the next line.
 .IP \(bu 2
 Several coprocesses can run at once without a warning.
+.IP \(bu 2
+What a function does to NAME after
+.B "local \-n NAME=NAME"
+reaches the variable outside, also where that is a reference to another one. The original
+then reads the name of the other one, and can lose a value that is assigned.
 .IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"

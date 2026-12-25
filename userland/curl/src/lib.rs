@@ -41,6 +41,7 @@ mod services;
 mod shown;
 mod sign;
 mod smtp;
+mod ssh;
 mod store;
 mod table;
 mod talk;

@@ -23,11 +23,17 @@ pub enum Toggle {
     DirSpell,
     DotGlob,
     ExecFail,
+    /// A subscript in an argument of `unset` and the like is as it stands.
+    ExpandOnce,
     ExpandAliases,
+    ExtDebug,
     ExtGlob,
+    ExtQuote,
     FailGlob,
     ForceIgnore,
+    GlobSkipDots,
     GlobStar,
+    GnuErrors,
     HistAppend,
     HistReedit,
     HistVerify,
@@ -44,13 +50,17 @@ pub enum Toggle {
     NoCaseGlob,
     NoCaseMatch,
     NoEmptyCommands,
+    NoExpandTranslation,
     NullGlob,
     PatSub,
     ProgComp,
     ProgCompAlias,
     PromptVars,
+    /// Like `LoginShell`, for a restricted shell.
+    Restricted,
     ShiftVerbose,
     SourcePath,
+    VarRedirClose,
     XpgEcho,
 }
 const COUNT: usize = Toggle::XpgEcho as usize + 1;
@@ -70,7 +80,7 @@ use Kind::{Fixed, Prompt, Told, Works};
 
 const TOGGLES: [(&str, bool, Kind); 57] = [
     ("autocd", false, Works(Toggle::AutoCd)),
-    ("assoc_expand_once", false, Fixed),
+    ("assoc_expand_once", false, Works(Toggle::ExpandOnce)),
     ("cdable_vars", false, Works(Toggle::CdableVars)),
     ("cdspell", false, Works(Toggle::CdSpell)),
     ("checkhash", false, Works(Toggle::CheckHash)),
@@ -90,15 +100,15 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("dotglob", false, Works(Toggle::DotGlob)),
     ("execfail", false, Works(Toggle::ExecFail)),
     ("expand_aliases", false, Works(Toggle::ExpandAliases)),
-    ("extdebug", false, Fixed),
+    ("extdebug", false, Works(Toggle::ExtDebug)),
     ("extglob", false, Works(Toggle::ExtGlob)),
-    ("extquote", true, Fixed),
+    ("extquote", true, Works(Toggle::ExtQuote)),
     ("failglob", false, Works(Toggle::FailGlob)),
     ("force_fignore", true, Works(Toggle::ForceIgnore)),
     ("globasciiranges", true, Works(Toggle::AsciiRanges)),
-    ("globskipdots", true, Fixed),
+    ("globskipdots", true, Works(Toggle::GlobSkipDots)),
     ("globstar", false, Works(Toggle::GlobStar)),
-    ("gnu_errfmt", false, Fixed),
+    ("gnu_errfmt", false, Works(Toggle::GnuErrors)),
     ("histappend", false, Works(Toggle::HistAppend)),
     ("histreedit", false, Works(Toggle::HistReedit)),
     ("histverify", false, Works(Toggle::HistVerify)),
@@ -119,16 +129,20 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ),
     ("nocaseglob", false, Works(Toggle::NoCaseGlob)),
     ("nocasematch", false, Works(Toggle::NoCaseMatch)),
-    ("noexpand_translation", false, Fixed),
+    (
+        "noexpand_translation",
+        false,
+        Works(Toggle::NoExpandTranslation),
+    ),
     ("nullglob", false, Works(Toggle::NullGlob)),
     ("patsub_replacement", true, Works(Toggle::PatSub)),
     ("progcomp", true, Works(Toggle::ProgComp)),
     ("progcomp_alias", false, Works(Toggle::ProgCompAlias)),
     ("promptvars", true, Works(Toggle::PromptVars)),
-    ("restricted_shell", false, Fixed),
+    ("restricted_shell", false, Told(Toggle::Restricted)),
     ("shift_verbose", false, Works(Toggle::ShiftVerbose)),
     ("sourcepath", true, Works(Toggle::SourcePath)),
-    ("varredir_close", false, Fixed),
+    ("varredir_close", false, Works(Toggle::VarRedirClose)),
     ("xpg_echo", false, Works(Toggle::XpgEcho)),
 ];
 
@@ -207,6 +221,14 @@ pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> 
         return Err([name, reason.as_bytes()].concat());
     }
     shell.toggles.change(index, on);
+    if TOGGLES[index].2 == Works(Toggle::ExtDebug) {
+        shell.set_option(Opt::ErrTrace as usize, on);
+        shell.set_option(Opt::FuncTrace as usize, on);
+        if on {
+            // The stack of calls begins with the script.
+            let _ = shell.argument_stack();
+        }
+    }
     if TOGGLES[index].2 == Works(Toggle::Comments) {
         // It is an option of `set` as well.
         shell.set_option(Opt::Comments as usize, on);

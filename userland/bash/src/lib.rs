@@ -14,6 +14,9 @@ Usage: bash [OPTION]... [SCRIPT [ARG]...]
 Run shell commands from a script, a string, or standard input.
 
 Long options, which come before the others:
+  --debugger     Run the debugger bashdb first, if it is installed
+  --dump-po-strings  Like -D, as a catalog for gettext
+  --dump-strings  List the strings $\"...\", like -D
   --login        Start as a login shell, like -l
   --init-file F  Read F in place of ~/.bashrc, as --rcfile does
   --noediting    Read lines at a terminal without the editor
@@ -21,14 +24,17 @@ Long options, which come before the others:
   --norc         Do not read ~/.bashrc
   --posix        Follow POSIX where bash differs from it
   --rcfile F     Read F in place of ~/.bashrc
+  --restricted   Refuse to leave the directory and its commands, like -r
   --verbose      Show the input as it is read, like -v
   --help         Show this guide
   --version      Show the version
 
   -c  Read the commands from the first operand; NAME becomes $0
+  -D  List the strings $\"...\", and run nothing
   -i  Prompt for commands, as on a terminal, and read ~/.bashrc first
   -l  Start as a login shell: run /etc/profile, and then the first of
       ~/.bash_profile, ~/.bash_login, and ~/.profile
+  -r  Refuse cd, a / in a command, and output to files, among others
   -s  Read standard input, and use the operands as $1, $2, ...
   -O NAME  Turn on an option of shopt. +O turns it off
 
@@ -42,8 +48,10 @@ Settings, which set can also change. A plus sign turns one off:
   -f  Do not expand pathname patterns
   -h  Remember where commands are
   -H  Expand ! from the history, which is the default for a prompt
+  -k  Take each NAME=VALUE of a command as one of its assignments
   -m  Control jobs, which is the default for -i on a terminal
   -n  Check the syntax without running commands
+  -p  Take nothing but variables from the environment, and keep another user
   -P  Resolve symbolic links in cd and pwd
   -t  Exit after one command
   -T  Let functions and subshells have the traps for DEBUG and RETURN

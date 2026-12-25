@@ -1,0 +1,6 @@
+: < /dev/tcp/127.0.0.1/1; echo $?
+if ! exec 5<> /dev/tcp/127.0.0.1/1; then echo closed; fi
+(echo > /dev/tcp/127.0.0.1/1) 2> /dev/null && echo open || echo closed
+echo x > /dev/udp/127.0.0.1/9; echo $?; { echo a; echo b >&3; } 3<> /dev/udp/127.0.0.1/9
+: < /dev/tcp/127.0.0.1; echo $?; : < /dev/tcp//80; echo $?; : < /dev/tcp/127.0.0.1/nosuch; echo $?
+echo x >> /dev/tcp/127.0.0.1/1; echo $?; echo x &> /dev/tcp/127.0.0.1/1; echo $?

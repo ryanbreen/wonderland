@@ -62,6 +62,9 @@ pub(crate) struct Job {
     /// The number of the URL on the command line, and of the transfer.
     pub(crate) number: u64,
     pub(crate) id: u64,
+    /// When its turn came. With -Z, that of the first ones comes at the same
+    /// time.
+    pub(crate) since: Instant,
 }
 impl Job {
     /// What the transfer sends, if it is no file of -T.
@@ -293,6 +296,7 @@ impl Jobs<'_> {
                 values,
                 number: self.urls,
                 id: self.id - 1,
+                since: Instant::now(),
             }));
         }
     }

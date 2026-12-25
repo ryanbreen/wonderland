@@ -1,0 +1,13 @@
+{prog}: connect: Connection refused
+{prog}: line 1: /dev/tcp/127.0.0.1/1: Connection refused
+{prog}: connect: Connection refused
+{prog}: line 2: /dev/tcp/127.0.0.1/1: Connection refused
+{prog}: line 5: /dev/tcp/127.0.0.1: No such file or directory
+{prog}: line 5: : Name or service not known
+{prog}: line 5: /dev/tcp//80: Invalid argument
+{prog}: line 5: nosuch: Servname not supported for ai_socktype
+{prog}: line 5: /dev/tcp/127.0.0.1/nosuch: Invalid argument
+{prog}: connect: Connection refused
+{prog}: line 6: /dev/tcp/127.0.0.1/1: Connection refused
+{prog}: connect: Connection refused
+{prog}: line 6: /dev/tcp/127.0.0.1/1: Connection refused

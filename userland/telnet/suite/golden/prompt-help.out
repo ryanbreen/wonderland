@@ -1,0 +1,58 @@
+telnet> ao              Send Telnet Abort output
+ayt             Send Telnet 'Are You There'
+brk             Send Telnet Break
+ec              Send Telnet Erase Character
+el              Send Telnet Erase Line
+escape          Send current escape character
+ga              Send Telnet 'Go Ahead' sequence
+ip              Send Telnet Interrupt Process
+nop             Send Telnet 'No operation'
+eor             Send Telnet 'End of Record'
+abort           Send Telnet 'Abort Process'
+susp            Send Telnet 'Suspend Process'
+eof             Send Telnet End of File Character
+synch           Perform Telnet 'Synch operation'
+getstatus       Send request for STATUS
+?               Display send options
+telnet> Usage: send will <value|option>
+"value" must be from 0 to 255
+Valid options are:
+	 "BINARY" "ECHO" "RCP" "SUPPRESS GO AHEAD" "NAME"
+	 "STATUS" "TIMING MARK" "RCTE" "NAOL" "NAOP" "NAOCRD"
+	 "NAOHTS" "NAOHTD" "NAOFFD" "NAOVTS" "NAOVTD" "NAOLFD"
+	 "EXTEND ASCII" "LOGOUT" "BYTE MACRO"
+	 "DATA ENTRY TERMINAL" "SUPDUP" "SUPDUP OUTPUT"
+	 "SEND LOCATION" "TERMINAL TYPE" "END OF RECORD"
+	 "TACACS UID" "OUTPUT MARKING" "TTYLOC" "3270 REGIME"
+	 "X.3 PAD" "NAWS" "TSPEED" "LFLOW" "LINEMODE" "XDISPLOC"
+	 "OLD-ENVIRON" "AUTHENTICATION" "ENCRYPT" "NEW-ENVIRON"
+telnet> define          Define an environment variable
+undefine        Undefine an environment variable
+export          Mark an environment variable for automatic export
+unexport        Don't mark an environment variable for automatic export
+send            Send an environment variable
+list            List the current environment variables
+?               Print help information
+telnet> export          Use local special character definitions
+import          Use remote special character definitions
+check           Verify remote special character definitions
+?               Print help information
+Special characters are local values
+telnet> status          Display current status of authentication information
+disable         Disable an authentication type ('auth disable ?' for more)
+enable          Enable an authentication type ('auth enable ?' for more)
+?               Print help information
+telnet> enable          Enable encryption. ('encrypt enable ?' for more)
+disable         Disable encryption. ('encrypt enable ?' for more)
+type            Set encryption type. ('encrypt type ?' for more)
+start           Start encryption. ('encrypt start ?' for more)
+stop            Stop encryption. ('encrypt stop ?' for more)
+input           Start encrypting the input stream
+-input          Stop encrypting the input stream
+output          Start encrypting the output stream
+-output         Stop encrypting the output stream
+status          Display current status of authentication information
+?               Print help information
+telnet> Usage: encrypt type <type> [input|output]
+Valid encryption types:
+telnet> 

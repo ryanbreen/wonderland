@@ -15,7 +15,7 @@ use bu_diag::{file_error, TROUBLE};
 use bu_sys::shell::{self as sys, Fork};
 use std::{
     ffi::OsStr,
-    io,
+    io::{self, BufRead},
     os::{fd::AsRawFd, unix::ffi::OsStrExt},
     path::Path,
     rc::Rc,
@@ -59,18 +59,25 @@ impl Shell {
         let (real, effective) = bu_sys::user_ids();
         let inherited = |shell: &Shell, name: &[u8]| {
             let value = shell.variables.get(name).and_then(|v| v.text().cloned());
-            value.filter(|_| !crate::edit::raised()).unwrap_or_default()
+            value.unwrap_or_default()
         };
-        for name in inherited(self, b"SHELLOPTS").split(|&b| b == b':') {
+        let settings = |shell: &Shell, name: &[u8]| {
+            let closed = shell.is_closed();
+            (!closed)
+                .then(|| inherited(shell, name))
+                .unwrap_or_default()
+        };
+        for name in settings(self, b"SHELLOPTS").split(|&b| b == b':') {
             // A name that this shell does not have is not an error here.
             let _ = options::set_named(self, name, true, &mut Default::default());
         }
-        for name in inherited(self, b"BASHOPTS").split(|&b| b == b':') {
+        for name in settings(self, b"BASHOPTS").split(|&b| b == b':') {
             let _ = toggles::set_named(self, name, true);
         }
         if self.variables.contains_key(&b"POSIXLY_CORRECT"[..]) {
             self.set_option(Opt::Posix as usize, true);
         }
+        self.notice(b"BASH_COMPAT");
         let [host, system, whole] = machine();
         let version = VERSION.iter().map(|part| part.as_bytes().to_vec());
         let version = version.chain([whole.clone().into_bytes()]);
@@ -145,6 +152,8 @@ impl Shell {
             ("BASHOPTS", Own::BashOptions),
             ("BASHPID", Own::Process),
             ("BASH_ALIASES", Own::Aliases),
+            ("BASH_ARGC", Own::ArgumentCounts),
+            ("BASH_ARGV", Own::Arguments),
             ("BASH_ARGV0", Own::Argument0),
             ("BASH_CMDS", Own::Commands),
             ("BASH_COMMAND", Own::Command),
@@ -187,7 +196,8 @@ impl Shell {
     }
 
     /// Close the pipes to the coprocesses that have ended, and unset their
-    /// variables.
+    /// variables. Those that are read-only stay, also where a coprocess could
+    /// not have them, because a restricted shell counts on its own.
     pub fn drop_coprocesses(&mut self) {
         for own in std::mem::take(&mut self.coprocesses) {
             if self.jobs.runs(own.pid) {
@@ -198,9 +208,15 @@ impl Shell {
                 sys::close(fd);
             }
             // One with the same name that came later has the variables.
-            if !own.replaced {
-                self.remove_variable(&own.name);
-                self.remove_variable(&[&own.name[..], b"_PID"].concat());
+            if own.replaced {
+                continue;
+            }
+            for name in [own.name.clone(), [&own.name[..], b"_PID"].concat()] {
+                if self.variables.get(&name).is_some_and(|v| v.readonly) {
+                    self.error_about(&name, "cannot unset: readonly variable");
+                } else {
+                    self.remove_variable(&name);
+                }
             }
         }
     }
@@ -208,20 +224,21 @@ impl Shell {
     /// The script closed a descriptor or gave it another file. If it was the
     /// end of a pipe to a coprocess, that has no number any more.
     pub fn forget_end(&mut self, fd: i32) {
-        let ends = self.coprocesses.iter_mut().flat_map(|own| {
-            let (name, replaced) = (&own.name, own.replaced);
-            let ends = own.ends.iter_mut().zip(0..);
-            ends.map(move |(end, index)| (end, index, name, replaced))
-        });
-        for (end, index, name, replaced) in ends {
-            if *end != Some(fd) {
-                continue;
+        let mut found = None;
+        for own in &mut self.coprocesses {
+            for (end, index) in own.ends.iter_mut().zip(0..) {
+                if *end == Some(fd) {
+                    *end = None;
+                    found = (!own.replaced).then(|| (own.name.clone(), index));
+                }
             }
-            *end = None;
-            let variable = self.variables.get_mut(name).filter(|_| !replaced);
-            if let Some(Value::List(list)) = variable.map(|variable| &mut variable.value) {
-                list.insert(index, b"-1".to_vec());
-            }
+        }
+        let Some((name, index)) = found.filter(|(name, _)| self.can_change(name)) else {
+            return;
+        };
+        let variable = self.variables.get_mut(&name);
+        if let Some(Value::List(list)) = variable.map(|variable| &mut variable.value) {
+            list.insert(index, b"-1".to_vec());
         }
     }
 
@@ -271,8 +288,14 @@ impl Shell {
                 }
             }
         }
-        self.put_array(name, items, false)?;
-        self.assign(&[name, b"_PID"].concat(), pid.to_string().into())?;
+        // The coprocess runs, also where a variable cannot name it.
+        let number = [name, b"_PID"].concat();
+        if self.can_change(name) {
+            self.put_array(name, items, false)?;
+            if self.can_change(&number) {
+                self.assign(&number, pid.to_string().into())?;
+            }
+        }
         self.status = 0;
         Ok(())
     }
@@ -335,6 +358,9 @@ pub fn enable(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Err(status) => return Ok(status),
     };
     let has = |letter| letters.contains(&letter);
+    if (has(b'f') || has(b'd') || !names.is_empty() && !has(b'n')) && shell.refuses(b"enable") {
+        return Ok(1);
+    }
     if has(b'f') {
         shell.error(b"enable: -f: cannot load a built-in from a file, which is not supported");
         return Ok(1);
@@ -542,8 +568,10 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             line.pop();
         }
         // A variable has no NUL.
-        let end = line.iter().position(|&b| b == 0).unwrap_or(line.len());
-        line.truncate(end);
+        if line.contains(&0) {
+            let end = line.iter().position(|&b| b == 0);
+            line.truncate(end.unwrap_or_default());
+        }
         if let Some(callback) = callback.filter(|_| taken % quantum == 0) {
             let place = format!(" {index} ");
             let line = quote::always(&line, shell.charset());
@@ -577,8 +605,11 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// unless they are to have all of it.
 struct Lines {
     whole: bool,
+    /// What was read, and where the part starts that no line has yet.
     text: Bytes,
     start: usize,
+    /// A line whose end was not read yet.
+    line: Bytes,
     ended: bool,
 }
 
@@ -588,6 +619,7 @@ impl Lines {
             whole,
             text: Vec::new(),
             start: 0,
+            line: Vec::new(),
             ended: false,
         }
     }
@@ -599,26 +631,21 @@ impl Lines {
             return Ok((end == End::Delimiter || !line.is_empty()).then_some(line));
         }
         loop {
-            let rest = &self.text[self.start..];
-            if let Some(end) = rest.iter().position(|&b| b == delimiter) {
-                self.start += end + 1;
-                return Ok(Some(rest[..=end].to_vec()));
-            }
-            if self.ended {
-                let line = rest.to_vec();
-                self.start = self.text.len();
+            let rest = &mut &self.text[self.start..];
+            self.start += rest.read_until(delimiter, &mut self.line)?;
+            if self.ended || self.line.last() == Some(&delimiter) {
+                let line = std::mem::take(&mut self.line);
                 return Ok((!line.is_empty()).then_some(line));
             }
-            self.text.drain(..std::mem::take(&mut self.start));
-            let old = self.text.len();
-            self.text.resize(old + (1 << 16), 0);
+            self.text.resize(1 << 16, 0);
             let count = loop {
-                match sys::read(0, &mut self.text[old..]) {
+                match sys::read(0, &mut self.text) {
                     Err(error) if error.kind() == io::ErrorKind::Interrupted && !stops() => {}
                     result => break result?,
                 }
             };
-            self.text.truncate(old + count);
+            self.text.truncate(count);
+            self.start = 0;
             self.ended = count == 0;
         }
     }
@@ -780,6 +807,9 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.hashed.clear();
     }
     if let Some(path) = path {
+        if path.contains(&b'/') && shell.refuses(&[b"hash: ", &path[..]].concat()) {
+            return Ok(1);
+        }
         if Path::new(OsStr::from_bytes(&path)).is_dir() {
             shell.error_about(&[b"hash: ", &path[..]].concat(), "Is a directory");
             return Ok(1);

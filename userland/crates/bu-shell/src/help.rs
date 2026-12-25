@@ -490,8 +490,12 @@ Without an argument, show the variables. A plus sign turns an option off.
   -e\tend after a command that fails (errexit)
   -f\tno file names for patterns (noglob)
   -h\tremember where commands are (hashall)
+  -k\teach NAME=VALUE of a command is an assignment (keyword)
   -m\tjob control (monitor)
   -n\tread commands, but do not run them (noexec)
+  -p\tno use of CDPATH and of a new GLOBIGNORE. +p gives up another user
+\t(privileged)
+  -r\tthe restrictions of bash -r, which last
   -t\tend after one command (onecmd)
   -u\tan unset variable is an error (nounset)
   -v\tshow the input (verbose)
@@ -506,8 +510,6 @@ Without an argument, show the variables. A plus sign turns an option off.
 \tinteractive-comments, nolog, pipefail, posix, and vi
   --\tthe other words are arguments, also if there are none
   -\tthe same, and turn -v and -x off
-
--k (keyword) and -p (privileged) are not there, and are errors.
 
 The status is 0, or more after an option that is not valid."),
     topic("shift", "shift [n]", "Drop the first arguments.", "\

@@ -1,24 +1,22 @@
 //! TLS server identity, for both versions. Check proof of possession
 //! independently of the caller's policy on path and hostname verification
 //! (RFC 8446 §4.4.3, and RFC 5246 §7.4.3 for the key exchange of TLS 1.2).
-mod der;
 mod describe;
 mod name;
 mod path;
 mod revoked;
-mod signature;
 mod status;
 mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use crate::{Doubts, Reason};
-pub(crate) use der::Der;
+pub(crate) use bu_cipher::der::Der;
+pub(crate) use bu_cipher::signature::{Algorithm, Key};
 pub use describe::{printable, Sheet};
 pub use name::Naming;
 pub(crate) use path::{refusal, text};
 pub use revoked::Revocations;
-pub(crate) use signature::{pkcs1, pss, roomy, Algorithm, Key};
 pub(crate) use status::status;
 pub use status::Status;
 use std::cell::Cell;
@@ -26,7 +24,7 @@ use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use store::anchors;
-pub(crate) use store::{blocks, collect, decode, import, texts};
+pub(crate) use store::{collect, import};
 
 /// The key of the certificate of the peer or of a client.
 pub(crate) fn leaf_key(raw: &[u8]) -> Option<Key<'_>> {

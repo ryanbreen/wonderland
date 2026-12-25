@@ -91,6 +91,96 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "json",
+      "argv": [
+        "-o",
+        "JSON",
+        "1",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 200
+        },
+        {
+          "wait": "{\"sysstat\": {",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "wait": "\"number-of-cpus\": ",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "wait": "\"statistics\": [",
+          "row": 10,
+          "any_col": true
+        },
+        {
+          "wait": "\"cpu-load\": [",
+          "row": 13,
+          "any_col": true
+        },
+        {
+          "wait": "{\"cpu\": \"all\", \"usr\": ",
+          "row": 14,
+          "any_col": true
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "interrupts",
+      "argv": [
+        "-I",
+        "SUM",
+        "1",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 200
+        },
+        {
+          "wait": "CPU    intr/s",
+          "row": 3,
+          "col": 14
+        },
+        {
+          "wait": "all",
+          "row": 4,
+          "col": 14
+        },
+        {
+          "wait": "Average:     all",
+          "row": 5,
+          "col": 1
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

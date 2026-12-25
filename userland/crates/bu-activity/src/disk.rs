@@ -1,6 +1,7 @@
 //! iostat(1): processor and device reports, as text and as JSON.
 use super::*;
-use std::time::Instant;
+use look::{Ink, Kind as Color, Look};
+use source::{processors, span, ticks, Source};
 
 /// A group's name, without one for the devices before the first -g.
 type Group = (Option<Vec<u8>>, Vec<Vec<u8>>);
@@ -64,14 +65,7 @@ impl Options {
                     o.json = true;
                 }
                 b"-j" => {
-                    let kind = take()?.as_bytes().to_ascii_lowercase();
-                    if kind.is_empty() || kind.contains(&b'/') {
-                        return Err(bad());
-                    }
-                    if !by(&kind).is_dir() {
-                        return Err(io::Error::other("Invalid type of persistent device name"));
-                    }
-                    o.persistent = Some(kind);
+                    o.persistent = Some(persistent_kind(take()?.as_bytes())?);
                     o.pretty = true;
                 }
                 b"-g" => {
@@ -150,6 +144,17 @@ impl Options {
     fn named(&self) -> Vec<Vec<u8>> {
         self.groups.iter().flat_map(|g| g.1.clone()).collect()
     }
+}
+/// Checks the kind of name that -j wants.
+pub(super) fn persistent_kind(kind: &[u8]) -> Result<Vec<u8>> {
+    let kind = kind.to_ascii_lowercase();
+    if kind.is_empty() || kind.contains(&b'/') {
+        return Err(bad());
+    }
+    if !by(&kind).is_dir() {
+        return Err(io::Error::other("Invalid type of persistent device name"));
+    }
+    Ok(kind)
 }
 fn by(kind: &[u8]) -> PathBuf {
     Path::new("/dev/disk").join(OsStr::from_bytes(&[b"by-", kind].concat()))
@@ -309,13 +314,23 @@ fn read(o: &Options, p: &Proc) -> Result<Table> {
     }
     Ok(table)
 }
+/// A device's name in /dev/disk/by-KIND.
+pub(super) fn persistent(kind: &[u8], name: &[u8]) -> Option<Vec<u8>> {
+    let links = fs::read_dir(by(kind)).into_iter().flatten().flatten();
+    let mut links = links.filter(|link| target(&link.path()).as_deref() == Some(name));
+    Some(links.next()?.file_name().as_bytes().to_vec())
+}
+/// The World Wide Name of a disk, which it keeps in any place, from its wwn- link.
+pub(super) fn stable(name: &[u8]) -> Option<Vec<u8>> {
+    let links = fs::read_dir(by(b"id")).into_iter().flatten().flatten();
+    let mut links = links.filter(|link| target(&link.path()).as_deref() == Some(name));
+    links.find_map(|link| Some(link.file_name().as_bytes().strip_prefix(b"wwn-")?.to_vec()))
+}
 /// The name to show: a device-mapper name for -N, or a persistent name for -j.
 fn label(o: &Options, name: &[u8]) -> Vec<u8> {
     if let Some(kind) = &o.persistent {
-        for link in fs::read_dir(by(kind)).into_iter().flatten().flatten() {
-            if target(&link.path()).as_deref() == Some(name) {
-                return link.file_name().as_bytes().to_vec();
-            }
+        if let Some(name) = persistent(kind, name) {
+            return name;
         }
     } else if o.mapper && name.starts_with(b"dm-") {
         let file = Path::new("/sys/block")
@@ -494,19 +509,19 @@ fn rows(o: &Options, now: &Table, old: &BTreeMap<Vec<u8>, Disk>) -> Vec<(Vec<u8>
             }
         };
         let mut sum = [0u64; 17];
-        let mut count = 0.;
+        // One that -g names and the system does not have is in the mean.
+        let count = if every { members.len() } else { names.len() };
         for (name, value) in members {
             let d = change(name, value);
             for (total, n) in sum.iter_mut().zip(d) {
                 *total = total.saturating_add(n)
             }
-            count += 1.;
             if !(o.only_groups || o.skip_idle && idle(&d)) {
                 out.push((label(o, name), d, 1.));
             }
         }
         if let Some(group) = group {
-            out.push((group.clone(), sum, f64::max(count, 1.)));
+            out.push((group.clone(), sum, count.max(1) as f64));
         }
     }
     out
@@ -514,7 +529,15 @@ fn rows(o: &Options, now: &Table, old: &BTreeMap<Vec<u8>, Disk>) -> Vec<(Vec<u8>
 
 pub(super) fn run(args: Vec<OsString>, w: &mut impl Write) -> Result<()> {
     let o = Options::parse(args)?;
-    let p = root();
+    let interval = o.numbers.first().copied().unwrap_or(0);
+    report(&o, &Look::new(), &mut source::Live::new(interval)?, w)
+}
+pub(super) fn report(
+    o: &Options,
+    look: &Look,
+    source: &mut dyn Source,
+    w: &mut impl Write,
+) -> Result<()> {
     let (unit, scale) = match o.unit {
         Some(b'm') => ("MB", 2048.),
         Some(b'G') => ("GB", 2097152.),
@@ -531,48 +554,47 @@ pub(super) fn run(args: Vec<OsString>, w: &mut impl Write) -> Result<()> {
         .unwrap_or(if interval == 0 { 1 } else { u32::MAX });
     let mut old = BTreeMap::new();
     let mut prev = [0; 10];
-    let mut last = Instant::now();
+    let mut last = 0;
     let skip = o.skip_first && interval > 0;
     for i in 0..u64::from(count) + u64::from(skip) {
-        if i > 0 {
-            wait(interval)?
+        if i > 0 && !source.next()? {
+            break;
         }
-        let time = seconds()?;
+        let p = source.proc();
+        let time = source.now()?;
         let stats = p.system_stat()?;
-        let ticks = array(
+        let counters = array(
             &stats
                 .iter()
                 .find(|(k, _)| k == b"cpu")
                 .ok_or_else(invalid)?
                 .1,
         );
-        let now = if o.disk { read(&o, &p)? } else { Table::new() };
-        let dt = if i == 0 {
-            uptime(&p)?
-        } else {
-            last.elapsed().as_secs_f64().max(1e-9)
-        };
-        last = Instant::now();
+        let now = if o.disk { read(o, p)? } else { Table::new() };
+        let read = ticks(p)?;
+        let dt = span(read, last);
+        last = read;
         if i == 0 {
-            let cpus = stats
-                .iter()
-                .filter(|(k, _)| k.starts_with(b"cpu"))
-                .count()
-                .saturating_sub(1);
+            let cpus = processors(p)?;
             let system = live_system()?;
             if o.json {
-                json_start(w, time, cpus, &system)?
+                json_start(w, &look.date(time)?, cpus, &system)?
             } else {
-                header(w, time, cpus, &system)?
+                header(w, &look.date(time)?, cpus, &system)?
             }
         }
         if i > 0 || !skip {
-            let shares = o.cpu.then(|| compact(cpu(ticks, prev)));
-            let rows = o.disk.then(|| rows(&o, &now, &old));
+            let shares = o.cpu.then(|| compact(cpu(counters, prev)));
+            let rows = o.disk.then(|| rows(o, &now, &old));
             let stamp = if o.epoch {
                 Some(time.to_string())
             } else if o.time {
-                Some(stamp(time, "%m/%d/%y %T")?)
+                let form = if look.iso {
+                    "%Y-%m-%dT%T%z"
+                } else {
+                    "%m/%d/%y %T"
+                };
+                Some(stamp(time, form)?)
             } else {
                 None
             };
@@ -588,20 +610,20 @@ pub(super) fn run(args: Vec<OsString>, w: &mut impl Write) -> Result<()> {
                 if i > u64::from(skip) {
                     writeln!(w, ",")?;
                 }
-                report.json(&o, w)?
+                report.json(o, w)?
             } else {
-                report.text(&o, w)?
+                report.text(o, look, w)?
             }
             w.flush()?;
         }
         if i == 0 && skip && !o.json {
             writeln!(w)?;
         }
-        prev = ticks;
+        prev = counters;
         old = now.into_iter().collect();
     }
     if o.json {
-        write!(w, "\n\t\t\t]\n\t\t}}\n\t]\n}}}}\n")?;
+        json_end(w)?;
     } else {
         writeln!(w)?;
     }
@@ -617,7 +639,7 @@ struct Report<'a> {
     scale: f64,
 }
 impl Report<'_> {
-    fn text(&self, o: &Options, w: &mut impl Write) -> Result<()> {
+    fn text(&self, o: &Options, look: &Look, w: &mut impl Write) -> Result<()> {
         writeln!(w)?;
         if let Some(stamp) = &self.stamp {
             writeln!(w, "{stamp}")?;
@@ -625,9 +647,10 @@ impl Report<'_> {
         if let Some(shares) = self.shares {
             writeln!(w, "avg-cpu:  %user   %nice %system %iowait  %steal   %idle")?;
             write!(w, "       ")?;
-            for n in shares {
+            for (i, n) in shares.into_iter().enumerate() {
                 let share = cell("", 7, Kind::Percent, n);
-                w.write_all(share.text(o, self.scale).as_bytes())?;
+                let color = if i == 5 { Color::Free } else { Color::Percent };
+                look.value(w, color, n, &share.text(o, self.scale))?;
             }
             writeln!(w, "\n")?;
         }
@@ -652,15 +675,20 @@ impl Report<'_> {
             for (name, disk, devices) in rows {
                 let values = columns(o, disk, self.dt, self.unit, *devices);
                 if !o.pretty {
-                    w.write_all(name)?;
-                    write!(w, "{:n$}", "", n = 13usize.saturating_sub(name.len()))?;
+                    let mut name = clean(name);
+                    name.resize(name.len().max(13), b' ');
+                    look.paint(w, Ink::Item, &name)?;
                 }
                 for column in part.iter().flat_map(|&i| &values[i]) {
-                    w.write_all(column.text(o, self.scale).as_bytes())?;
+                    let color = match column.kind {
+                        Kind::Percent if column.heading.ends_with("rqm") => Color::Merged,
+                        Kind::Percent => Color::Percent,
+                        _ => Color::Number,
+                    };
+                    look.value(w, color, column.value, &column.text(o, self.scale))?;
                 }
                 if o.pretty {
-                    w.write_all(b" ")?;
-                    w.write_all(name)?;
+                    look.paint(w, Ink::Item, &[b" ", &clean(name)[..]].concat())?;
                 }
                 writeln!(w)?;
             }
@@ -723,38 +751,6 @@ impl Report<'_> {
         write!(w, "\n\t\t\t\t}}")
     }
 }
-/// A name in a JSON string, which cannot hold a quote, a backslash, or a control as it is.
-fn quoted(name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for &b in name {
-        match b {
-            b'"' | b'\\' => out.extend([b'\\', b]),
-            0..=31 => out.extend(format!("\\u{b:04x}").bytes()),
-            _ => out.push(b),
-        }
-    }
-    out
-}
-fn json_start(w: &mut impl Write, time: u64, cpus: usize, system: &System) -> Result<()> {
-    write!(w, "{{\"sysstat\": {{\n\t\"hosts\": [\n\t\t{{\n")?;
-    let [os, host, release, machine] = system;
-    for (key, value) in [
-        ("nodename", host),
-        ("sysname", os),
-        ("release", release),
-        ("machine", machine),
-    ] {
-        write!(w, "\t\t\t\"{key}\": \"")?;
-        w.write_all(&quoted(value))?;
-        writeln!(w, "\",")?;
-    }
-    write!(
-        w,
-        "\t\t\t\"number-of-cpus\": {cpus},\n\t\t\t\"date\": \"{}\",\n\t\t\t\"statistics\": [\n",
-        stamp(time, "%m/%d/%y")?
-    )
-}
-
 /// One report of `stats` as the first reading after boot, for the tests.
 #[cfg(test)]
 pub(super) fn sample(args: &[&str], stats: &[u8], uptime: f64) -> Result<String> {
@@ -771,7 +767,7 @@ pub(super) fn sample(args: &[&str], stats: &[u8], uptime: f64) -> Result<String>
     if o.json {
         report.json(&o, &mut out)?
     } else {
-        report.text(&o, &mut out)?
+        report.text(&o, &Look::default(), &mut out)?
     }
     String::from_utf8(out).map_err(|_| invalid())
 }

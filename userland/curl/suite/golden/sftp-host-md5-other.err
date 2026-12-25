@@ -1,0 +1,6 @@
+{prog}: (60) Denied establishing ssh session: mismatch md5 fingerprint. Remote 4ff3e92732a72f2e2d7ceb768ea53890 is not equal to 00000000000000000000000000000000
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.

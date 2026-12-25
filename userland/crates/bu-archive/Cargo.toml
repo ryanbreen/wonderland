@@ -20,8 +20,8 @@ bu-lzw = { path = "../bu-lzw" }
 bu-sys = { path = "../bu-sys" }
 bu-hash = { path = "../bu-hash" }
 bu-locale = { path = "../bu-locale" }
+bu-cipher = { path = "../bu-cipher" }
 bu-mac = { path = "../bu-mac" }
-bu-tls = { path = "../bu-tls" }
 bu-bytes = { path = "../bu-bytes" }
 bu-time = { path = "../bu-time" }
 bu-regex = { path = "../bu-regex" }

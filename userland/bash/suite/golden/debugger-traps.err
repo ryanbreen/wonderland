@@ -1,0 +1,4 @@
+{prog}: line 5: unset: BASH_ARGC: cannot unset
+main: line 5: local: BASH_ARGV: variable may not be assigned value
+s: /usr/share/bashdb/bashdb-main.inc: No such file or directory
+s: warning: cannot start debugger; debugging mode disabled
