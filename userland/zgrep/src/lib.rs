@@ -383,7 +383,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Err(message) => {
             let _ = io::stderr()
                 .write_all(&[name.as_bytes(), b": ", message.as_bytes(), b"\n"].concat());
-            return 2.into();
+            return if search.kind == Kind::Zstd { 1 } else { 2 }.into();
         }
     };
     // bzgrep and zstdgrep succeed only if every file has a match (cases

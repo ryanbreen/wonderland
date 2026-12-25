@@ -344,6 +344,7 @@
     },
     {"id": "reader-leaves", "argv": ["-dc", "big.bz2"], "source": "gnu", "env": {"LC_ALL": "C"}, "stdout_prefix_bytes": 2, "fixture": "reader-leaves"},
     {"id": "folder-readonly", "argv": ["ro/b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "folder-readonly", "tree": ["ro"]},
-    {"id": "test-missing", "argv": ["-t", "none.bz2"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "test-missing", "argv": ["-t", "none.bz2"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "link-forced", "argv": ["-f", "l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "link", "tree": ["d", "l", "l.bz2"]}
   ]
 }

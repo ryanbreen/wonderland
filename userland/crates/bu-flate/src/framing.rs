@@ -266,14 +266,19 @@ fn decode_inner<I: Inflate>(
                     return Ok(result);
                 }
                 // The two magic bytes may straddle a buffer boundary.
-                if input.fill_buf()?.first() == Some(&31) {
+                if let Some(&byte) = input.fill_buf()?.first() {
                     input.consume(1);
-                    if input.fill_buf()?.first() == Some(&139) {
-                        first = result;
-                        continue;
+                    match input.fill_buf()?.first() {
+                        Some(139) if byte == 31 => {
+                            first = result;
+                            continue;
+                        }
+                        // Too short to say whether a member was to follow.
+                        None if byte != 0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                        _ => {}
                     }
                     work.charge(1)?;
-                    result.trailing = true;
+                    result.trailing = byte != 0;
                 }
                 loop {
                     let bytes = input.fill_buf()?;

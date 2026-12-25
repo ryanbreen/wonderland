@@ -17,7 +17,14 @@ fn skip(input: &mut impl Read, n: u64, work: &mut Work) -> io::Result<()> {
     Ok(())
 }
 
-pub fn unzip(input: &mut impl BufRead, out: &mut impl Write, work: &mut Work) -> io::Result<Stats> {
+/// Expand the first entry of an archive, and say whether there are more. What
+/// comes after the entry has no part in it, so an archive that is cut short
+/// there, or damaged, still gives it.
+pub fn unzip(
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+    work: &mut Work,
+) -> io::Result<(Stats, bool)> {
     let h = read::<30>(input)?;
     if long(&h, 0) != 0x04034b50 {
         return Err(corrupt());
@@ -74,34 +81,7 @@ pub fn unzip(input: &mut impl BufRead, out: &mut impl Write, work: &mut Work) ->
     if u64::from(compressed) != consumed {
         return Err(corrupt());
     }
-    let multiple = || invalid("has more than one entry -- unchanged");
-    let signature = u32::from_le_bytes(read(input)?);
-    if signature == 0x04034b50 {
-        return Err(multiple());
-    }
-    if signature != 0x02014b50 {
-        return Err(corrupt());
-    }
-    let dir = read::<42>(input)?;
-    if long(&dir, 12) != crc
-        || long(&dir, 16) != compressed
-        || long(&dir, 20) != length
-        || word(&dir, 6) != method
-    {
-        return Err(corrupt());
-    }
-    skip(
-        input,
-        [24, 26, 28]
-            .into_iter()
-            .map(|i| u64::from(word(&dir, i)))
-            .sum(),
-        work,
-    )?;
-    let end = read::<22>(input)?;
-    if long(&end, 0) != 0x06054b50 || word(&end, 8) != 1 || word(&end, 10) != 1 {
-        return Err(multiple());
-    }
-    skip(input, word(&end, 20).into(), work)?;
-    Ok(checked.stats)
+    let mut next = Vec::new();
+    input.take(4).read_to_end(&mut next)?;
+    Ok((checked.stats, next == b"PK\x03\x04"))
 }

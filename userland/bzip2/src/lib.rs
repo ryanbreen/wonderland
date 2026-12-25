@@ -310,7 +310,11 @@ impl Options {
     fn file(&mut self, path: &Path) -> Status {
         let name = path.as_os_str().as_bytes();
         let replace = !self.stdout && self.mode != Mode::Test;
-        let meta = match fs::symlink_metadata(path) {
+        let entry = match fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(e) => return self.open_error(name, e),
+        };
+        let meta = match fs::metadata(path) {
             Ok(m) => m,
             Err(e) => return self.open_error(name, e),
         };
@@ -318,7 +322,8 @@ impl Options {
             self.message(&[b"Input file ", name, b" is a directory."]);
             return Status::FileError;
         }
-        if replace && !meta.is_file() {
+        // With -f a link stands for its file, and goes in place of it.
+        if replace && (!meta.is_file() || entry.is_symlink() && !self.force) {
             self.message(&[b"Input file ", name, b" is not a normal file."]);
             return Status::FileError;
         }
@@ -337,7 +342,7 @@ impl Options {
             return Status::FileError;
         }
         let mut options = OpenOptions::new();
-        if replace {
+        if replace && !self.force {
             options.custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
         }
         let input = match options.read(true).open(path) {
@@ -349,6 +354,10 @@ impl Options {
         }
         if !replace {
             return self.file_stream(name, None, &input, io::sink());
+        }
+        if !input.metadata().is_ok_and(|now| same(&now, &meta)) {
+            self.message(&[name, b": file changed during conversion"]);
+            return Status::FileError;
         }
         let Some(dest) = self.output(path) else {
             return Status::FileError;
@@ -385,7 +394,8 @@ impl Options {
         }
         drop(guard);
         if !self.keep {
-            if !same_file(path, &input) || !same_file(&dest, &out) {
+            let there = fs::symlink_metadata(path).is_ok_and(|now| same(&now, &entry));
+            if !there || !same_file(&dest, &out) {
                 self.message(&[name, b": file changed during conversion"]);
                 return Status::FileError;
             }
@@ -432,13 +442,7 @@ impl Options {
             Mode::Test => b"Can't open input ",
             _ => b"Can't open input file ",
         };
-        self.message(&[
-            what,
-            name,
-            b": ",
-            file_error(&e).as_bytes(),
-            b".",
-        ]);
+        self.message(&[what, name, b": ", file_error(&e).as_bytes(), b"."]);
         Status::FileError
     }
 
@@ -582,9 +586,13 @@ impl Options {
     }
 }
 
+fn same(a: &Metadata, b: &Metadata) -> bool {
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
 fn same_file(path: &Path, file: &File) -> bool {
     match (fs::symlink_metadata(path), file.metadata()) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        (Ok(a), Ok(b)) => same(&a, &b),
         _ => false,
     }
 }

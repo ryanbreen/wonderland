@@ -239,6 +239,8 @@ Frames:
       --size-hint=N          the likely size of standard input
       --target-compressed-block-size=N
                              aim for blocks of N bytes
+      --row-match-finder     search in rows, as greedy, lazy, and lazy2 always
+                             do here
       --[no-]compress-literals
                              compress what does not repeat (the default)
   -MN, --memory=N            memory limit for -d (default 128MiB)
@@ -584,6 +586,12 @@ impl Options {
                 (b"--rsyncable", None) => o.rsyncable = true,
                 // This is what every level does.
                 (b"--compress-literals", None) => o.plain = false,
+                // The strategies that can search in rows always do.
+                (b"--row-match-finder", None) => {}
+                (b"--no-row-match-finder", None) => {
+                    let text = "zstd: --no-row-match-finder is not supported: greedy, lazy, and lazy2 always search in rows \n";
+                    return Err(refuse(1, text));
+                }
                 (b"--no-compress-literals", None) => o.plain = true,
                 (b"--check", None) => o.check = true,
                 (b"--no-check", None) => o.check = false,

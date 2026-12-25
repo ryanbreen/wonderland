@@ -119,6 +119,10 @@ Set single parameters: wlog, clog, hlog, slog, mml, tlen, strat, ovlog, lhlog, l
 .B \-\-show\-default\-cparams
 Show the parameters that the level selects.
 .TP
+.B \-\-row\-match\-finder
+Search with a table of rows, for the strategies greedy, lazy, and lazy2. They always do here, and
+the others have no such table.
+.TP
 .B \-\-format=FORMAT
 Write zstd, gzip, xz, or lzma.
 .TP
@@ -231,6 +235,7 @@ ZSTD_CLEVEL supplies a default level, and ZSTD_NBTHREADS a default for \-T.
 .SH LIMITS
 Results differ in size from those of other encoders. Every Zstandard reader takes them.
 The three ways to train share one method, and choose other dictionaries than those of other programs.
-The lz4 format is not supported, nor are \-\-row\-match\-finder and \-\-no\-row\-match\-finder.
+The lz4 format is not supported, nor is \-\-no\-row\-match\-finder, as there is no other search for
+greedy, lazy, and lazy2.
 .SH SEE ALSO
 unzstd(1), zstdcat(1), zstdmt(1), zstdgrep(1), zstdless(1), tar(1)

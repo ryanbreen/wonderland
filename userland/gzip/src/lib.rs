@@ -97,7 +97,7 @@ struct Conversion {
 
 impl Conversion {
     fn restored_time(&self, opts: &Options) -> Option<u32> {
-        (opts.decode && opts.name == Some(true) && self.stats.mtime != 0)
+        (opts.decode && opts.time == Some(true) && self.stats.mtime != 0)
             .then_some(self.stats.mtime)
     }
     fn restored_name(&self, opts: &Options, path: &Path) -> Option<PathBuf> {
@@ -263,7 +263,12 @@ impl Run {
         }
         out.write_all(b"gzip: ")?;
         out.write_all(name.as_bytes())?;
-        writeln!(out, ": {reason}")
+        let colon = if e.kind() == io::ErrorKind::Unsupported {
+            ""
+        } else {
+            ":"
+        };
+        writeln!(out, "{colon} {reason}")
     }
 
     fn convert(
@@ -278,15 +283,14 @@ impl Run {
             size: 0,
         };
         if !self.opts.decode {
-            let (name, time) = if self.opts.name == Some(false) {
-                (None, 0)
-            } else {
-                (
-                    path.and_then(Path::file_name).map(OsStrExt::as_bytes),
-                    meta.and_then(|m| u32::try_from(m.mtime()).ok())
-                        .unwrap_or(0),
-                )
-            };
+            let name = path
+                .and_then(Path::file_name)
+                .filter(|_| self.opts.name != Some(false))
+                .map(OsStrExt::as_bytes);
+            let time = meta
+                .filter(|_| self.opts.time != Some(false))
+                .and_then(|m| u32::try_from(m.mtime()).ok())
+                .unwrap_or(0);
             let mut reader = BufReader::new(input);
             let mut stats = if self.opts.rsyncable {
                 bu_flate::encode_rsyncable(&mut reader, out, self.opts.level, name, time)?
@@ -346,7 +350,23 @@ impl Run {
             }
             [31, 30 | 31] => return Err(io::Error::other("pack format is unsupported")),
             [31, 160] => return Err(io::Error::other("SCO compress -H format is unsupported")),
-            [b'P', b'K'] => bu_flate::unzip(&mut reader, out, &mut self.work)?,
+            [b'P', b'K'] => {
+                let (stats, more) = bu_flate::unzip(&mut reader, out, &mut self.work)?;
+                if more {
+                    // A file on disk has to stand for all of the archive.
+                    if !self.opts.stdout && path.is_some() {
+                        let reason = "has more than one entry -- unchanged";
+                        return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
+                    }
+                    self.message(
+                        path.map_or(OsStr::new("stdin"), Path::as_os_str),
+                        " has more than one entry--rest ignored",
+                        2,
+                        false,
+                    );
+                }
+                stats
+            }
             _ if force_copy => {
                 io::copy(&mut reader, &mut *out)?;
                 Stats::default()
@@ -440,6 +460,14 @@ impl Run {
                 2,
                 false,
             );
+            return Ok(());
+        }
+        // Below a folder, only a suffix makes a file one to list or test.
+        let reads = self.opts.list || self.opts.test;
+        if self.opts.recursive && reads && self.opts.suffix(path).is_none() {
+            if self.opts.verbose {
+                self.message(name, ": unknown suffix -- ignored", 2, false);
+            }
             return Ok(());
         }
         if self.opts.stdout {
@@ -681,13 +709,16 @@ pub fn run_with_args(
         totals: Totals::default(),
         status: 0,
     };
+    let several = files.len() > 1;
     for file in files {
         if file == "-" {
             let input = bu_sys::stdin().and_then(|stdin| {
                 if state.opts.decode && !state.opts.force && stdin.is_terminal() {
                     return Err(io::Error::other("compressed data not read from a terminal"));
                 }
-                state.filter(stdin, None, None)
+                let meta = bu_sys::stdin_file().and_then(|file| file.metadata());
+                let meta = meta.ok().filter(Metadata::is_file);
+                state.filter(stdin, None, meta.as_ref())
             });
             if let Err(e) = input {
                 state.error(OsStr::new("stdin"), e)
@@ -697,7 +728,7 @@ pub fn run_with_args(
         }
     }
     let t = &state.totals;
-    if t.files > 1 && !state.opts.quiet {
+    if several && t.files > 0 && !state.opts.quiet {
         if state.opts.verbose {
             let _ = bu_sys::Stdout.write_all(b"                            ");
         }

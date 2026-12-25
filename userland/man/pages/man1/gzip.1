@@ -12,9 +12,10 @@ write a sequence of independent gzip members. The default level is 6.
 .PP
 An omitted file list or a single dash selects standard input and
 standard output. Decoding accepts concatenated gzip members, Unix
-compress streams, and single-entry deflated ZIP files. Use standard
-input or standard output for ZIP. Encrypted archives, pack, and
-SCO compress \-H are unsupported.
+compress streams, and deflated ZIP files. Use standard input or standard output
+for ZIP. Of several entries only the first is read, with a warning, and a file
+that has them is not replaced. Encrypted archives, pack, and SCO compress \-H
+are unsupported.
 .PP
 For file output, refuse an existing destination unless forced. When standard input
 is a terminal, ask first, and replace it if the answer begins with y. Keep the original
@@ -35,19 +36,27 @@ Retain input files when writing to disk.
 .TP
 .B \-r, \-\-recursive
 Process directory contents, including subdirectories. A file that has the suffix
-already, or none when decoding, is passed over without a message, unless \-v is
-given. A symbolic link is an error. With \-f, follow symbolic links to files.
+already, or none when decoding, testing, or listing, is passed over without a
+message, unless \-v is given. A symbolic link is an error. With \-f, follow symbolic links to files.
 Never descend through directory links.
 .TP
 .B \-l, \-\-list
 Show sizes, savings, and output names. For a sequence of gzip members,
-the expanded size describes the last member.
+the expanded size describes the last member. With several operands, a line with
+the totals follows.
 .TP
 .B \-t, \-\-test
 Decode without writing the contents. Check stored checksums where present.
 .TP
 .B \-n, \-\-no-name
 Omit the name and time when compressing. Ignore both when decoding.
+.TP
+.B \-m, \-M
+Omit or ignore only the time, or save and restore only the time. The last of \-n, \-N, \-m, and
+\-M decides.
+.TP
+.BR \-b " N, " \-\-bits= N
+Accept a number and ignore it. It once set the size of the codes of .Z files.
 .TP
 .B \-1, \-\-fast ... \-9, \-\-best
 Choose a search effort from 1 through 9. Higher levels search further for matches.
@@ -80,12 +89,13 @@ Warn unless quiet. Leave line endings unchanged.
 .TP
 .B \-\-rsyncable
 Choose byte-aligned restart points from the input during compression.
-A local edit can then leave later compressed blocks unchanged.
+A local edit then leaves later compressed blocks unchanged, so that a program
+such as rsync has less to send. The result is slightly larger.
 .TP
 .B \-\-synchronous
 Sync file contents and the destination directory before deleting input.
 .TP
-.B \-h, \-\-help
+.B \-h, \-H, \-\-help
 Show a command summary.
 .TP
 .B \-L, \-\-license

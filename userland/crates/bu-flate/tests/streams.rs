@@ -1,4 +1,4 @@
-use bu_flate::{decode, decode_live, encode, Format, Packer, Work};
+use bu_flate::{decode, decode_live, encode, encode_rsyncable, Format, Packer, Work};
 use std::io::{BufRead, BufReader, Cursor, Write};
 
 #[test]
@@ -264,18 +264,17 @@ fn only_a_complete_magic_starts_another_gzip_member() {
         Ok::<_, std::io::Error>((stats, out))
     };
     let plain = include_bytes!("../../../zcat/suite/golden/stdin.out");
-    for tail in [b"\x1fXYZ".as_slice(), b"\x1f"] {
-        let (stats, out) = decode_tail(tail).unwrap();
-        assert!(stats.trailing);
-        assert_eq!(out, plain);
-    }
+    let (stats, out) = decode_tail(b"\x1fXYZ").unwrap();
+    assert!(stats.trailing);
+    assert_eq!(out, plain);
     let (stats, out) = decode_tail(member).unwrap();
     assert_eq!(stats.members, 2);
     assert_eq!(out, plain.repeat(2));
-    assert_eq!(
-        decode_tail(b"\x1f\x8b\x08").unwrap_err().kind(),
-        std::io::ErrorKind::UnexpectedEof
-    );
+    // One byte is too short to be told from a cut member. The reference says so.
+    for cut in [b"\x1f\x8b\x08".as_slice(), b"\x1f"] {
+        let error = decode_tail(cut).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+    }
 }
 
 #[test]
@@ -491,4 +490,25 @@ fn slow_data_mean_the_same() {
             assert!(at > 0 || size < whole || out.starts_with(&plain));
         }
     }
+}
+
+#[test]
+fn rsyncable_output_settles_after_a_change() {
+    let data: Vec<u8> = (0..150_000u32)
+        .flat_map(|n| format!("{} {}\n", n % 977, n.wrapping_mul(2_654_435_761) >> 20).into_bytes())
+        .collect();
+    let changed = [b"one more line\n", &data[..]].concat();
+    let pack = |mut data: &[u8]| {
+        let mut out = vec![];
+        encode_rsyncable(&mut data, &mut out, 6, None, 0).unwrap();
+        out
+    };
+    let (a, b) = (pack(&data), pack(&changed));
+    // The checksum and the length are at the end.
+    let same = a.iter().rev().skip(8).zip(b.iter().rev().skip(8));
+    let same = same.take_while(|(x, y)| x == y).count();
+    assert!(same * 2 > a.len(), "{same} of {}", a.len());
+    let mut out = vec![];
+    decode(&mut &b[..], &mut out, Format::Gzip, &mut Work::default()).unwrap();
+    assert!(out == changed);
 }
