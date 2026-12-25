@@ -1,7 +1,11 @@
 //! Frames, RFC 8878 section 3.1.1, from one matcher or from parallel jobs.
 use super::*;
-use crate::matcher::Matcher;
+use crate::matcher::{Matcher, Part, PAD, UNKNOWN};
 use crate::params::{Long, Params};
+use crate::write::Packer;
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::sync::{mpsc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How to write one frame.
@@ -15,15 +19,19 @@ pub struct Settings<'a> {
     pub store_size: bool,
     pub dictionary: Option<&'a Dictionary>,
     pub store_id: bool,
+    /// Threads that compress, while this one reads and writes. Zero does all
+    /// of it here, and finds a little more, as nothing is cut into jobs.
     pub workers: usize,
     /// Bytes for each parallel job. Zero derives it from the window.
     pub job: usize,
     /// History each job takes from the one before: 9 is a whole window, and
-    /// each step down is half as much. 1 is none, and 0 is the default.
+    /// each step down is half as much. 1 is none, and 0 lets the strategy say.
     pub overlap: u32,
     /// Restart at points the content chooses, so that a change to the input
     /// changes little of the output.
     pub rsyncable: bool,
+    /// Store literals as they are, which is quicker to undo.
+    pub plain: bool,
     /// Aim for compressed blocks of this size. Zero uses full blocks.
     pub block: usize,
     /// Change the level between these limits as the output keeps up or not.
@@ -40,10 +48,11 @@ impl Settings<'_> {
             store_size: true,
             dictionary: None,
             store_id: true,
-            workers: 1,
+            workers: 0,
             job: 0,
             overlap: 0,
             rsyncable: false,
+            plain: false,
             block: 0,
             adapt: None,
         }
@@ -84,7 +93,7 @@ impl Settings<'_> {
     }
 }
 
-/// Input that is read ahead, so that the last block is known as such.
+/// The input. What was read too far waits in `ahead`.
 struct Source<R> {
     reader: R,
     ahead: Vec<u8>,
@@ -93,77 +102,303 @@ struct Source<R> {
     total: u64,
 }
 impl<R: Read> Source<R> {
-    /// Have `n` bytes ready, or all that are left.
-    fn fill(&mut self, n: usize) -> Result<()> {
-        if !self.ended && self.ahead.len() < n {
-            let want = (n - self.ahead.len()) as u64;
-            let got = self
-                .reader
-                .by_ref()
-                .take(want)
-                .read_to_end(&mut self.ahead)?;
-            self.ended = (got as u64) < want;
+    /// Read until `room` is full or the input ends, and return the count.
+    fn read(&mut self, room: &mut [u8]) -> Result<usize> {
+        let mut n = self.ahead.len().min(room.len());
+        room[..n].copy_from_slice(&self.ahead[..n]);
+        self.ahead.drain(..n);
+        while n < room.len() && !self.ended {
+            match self.reader.read(&mut room[n..]) {
+                Ok(0) => self.ended = true,
+                Ok(more) => n += more,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(n)
+    }
+    /// Append what follows the last block.
+    fn close(&mut self, s: &Settings<'_>, out: &mut Vec<u8>) -> Result<()> {
+        if s.size.is_some_and(|n| n != self.total) {
+            return Err(fault(Fault::Size));
+        }
+        if let Some(hash) = self.hash.take() {
+            out.extend(hash.finish().to_le_bytes());
         }
         Ok(())
     }
-    /// Take up to `n` bytes. The flag tells whether they are the last.
-    fn take(&mut self, n: usize) -> Result<(Vec<u8>, bool)> {
-        self.fill(n + 1)?;
-        let rest = self.ahead.split_off(n.min(self.ahead.len()));
-        let data = std::mem::replace(&mut self.ahead, rest);
-        if let Some(hash) = &mut self.hash {
-            hash.add(&data);
+    /// Whether nothing is left, as far as is known.
+    fn dry(&self) -> bool {
+        self.ended && self.ahead.is_empty()
+    }
+    /// Whether nothing is left. This can wait for input.
+    fn at_end(&mut self) -> Result<bool> {
+        if self.ahead.is_empty() && !self.ended {
+            let mut one = [0];
+            let n = self.read(&mut one)?;
+            self.ahead.extend(&one[..n]);
         }
-        self.total += data.len() as u64;
-        Ok((data, self.ahead.is_empty() && self.ended))
+        Ok(self.ahead.is_empty())
     }
 }
 
-/// Encode `data` as blocks and mark the last when the frame ends with it.
-fn blocks(m: &mut Matcher, data: &[u8], limit: usize, target: usize, end: bool, out: &mut Vec<u8>) {
-    let limit = limit.clamp(1, BLOCK);
-    let mut size = limit;
-    if target != 0 {
-        size = target.min(limit);
+/// A piece of the input, behind what it can repeat.
+struct Text {
+    /// More bytes than are in use, by `PAD` at least.
+    data: Vec<u8>,
+    /// The end of what was read, and of what was described.
+    len: usize,
+    at: usize,
+    /// The number of the first position.
+    base: u32,
+    /// Bytes of a dictionary at the front, while they can be used.
+    dict: usize,
+    low: usize,
+    window: usize,
+}
+impl Text {
+    /// Start behind `history`, in a buffer that is not in use any more.
+    fn new(mut data: Vec<u8>, history: &[u8], dict: bool, window: usize) -> Self {
+        let len = history.len();
+        if data.len() < len + PAD {
+            data.resize(len + PAD, 0);
+        }
+        data[..len].copy_from_slice(history);
+        Self {
+            data,
+            len,
+            at: len,
+            base: 1,
+            dict: if dict { len } else { 0 },
+            low: 0,
+            window,
+        }
     }
-    let mut rest = data;
-    loop {
-        let (piece, after) = rest.split_at(size.min(rest.len()));
-        rest = after;
-        let known = m.recent;
-        let found = m.block(piece);
-        let packed = write::compress(&found, piece.len());
-        let (kind, len, payload) = if piece.len() > 3 && piece.iter().all(|b| *b == piece[0]) {
-            (1, piece.len(), &piece[..1])
-        } else if let Some(data) = &packed {
-            (2, data.len(), &data[..])
-        } else {
-            (0, piece.len(), piece)
-        };
-        if kind != 2 {
-            // The decoder sees no sequences here, and keeps its offsets.
-            m.recent = known;
+    /// Have `n` bytes ready, or all that are left.
+    fn fill(&mut self, source: &mut Source<impl Read>, n: usize) -> Result<()> {
+        while self.len < self.at + n && !source.dry() {
+            let need = self.at + n + PAD;
+            if need > self.data.len() {
+                self.room(need);
+            }
+            // As far as asked, or as the buffer goes, so that a size that is
+            // too large in a header costs nothing.
+            let end = (self.at + n).min(self.data.len() - PAD);
+            self.len += source.read(&mut self.data[self.len..end])?;
         }
-        let last = end && rest.is_empty();
-        let head = len << 3 | kind << 1 | usize::from(last);
-        out.extend_from_slice(&head.to_le_bytes()[..3]);
-        out.extend_from_slice(payload);
-        if target != 0 {
-            size = (piece.len().max(1) * target / payload.len().max(1))
-                .clamp(target.min(limit), limit);
+        // A search sees some bytes past the end, which must not vary.
+        self.data[self.len..][..PAD].fill(0);
+        Ok(())
+    }
+    /// Read `size` bytes, or all there are, behind the history. `known` is
+    /// what the whole input may have.
+    fn load(
+        &mut self,
+        source: &mut Source<impl Read>,
+        size: usize,
+        known: Option<u64>,
+    ) -> Result<()> {
+        let end = self.at + size;
+        let known = known.map_or(2 * BLOCK, |n| usize::try_from(n).unwrap_or(usize::MAX));
+        // A size in a header can be wrong, so memory grows with the data.
+        let mut goal = self.at + known.min(size).min(64 * BLOCK);
+        while self.len < end && !source.dry() {
+            if goal + PAD > self.data.len() {
+                self.data.resize(goal + PAD, 0);
+            }
+            let to = end.min(self.data.len() - PAD);
+            self.len += source.read(&mut self.data[self.len..to])?;
+            if self.len == to && to < end {
+                // Only the exact size ends here, which one more byte tells.
+                if source.at_end()? {
+                    break;
+                }
+                goal = end.min((2 * goal).max(self.at + 2 * BLOCK));
+            }
         }
-        if rest.is_empty() {
+        self.data[self.len..][..PAD].fill(0);
+        Ok(())
+    }
+    /// Forget what the window has left behind, or take more memory.
+    fn room(&mut self, need: usize) {
+        let full = self.window + self.window.clamp(8 * BLOCK, 512 * BLOCK);
+        let whole = self.dict != 0 && self.at - self.dict <= self.window;
+        if self.data.len() < full || whole {
+            let size = (2 * self.data.len()).max(2 * BLOCK);
+            let size = if whole { size } else { size.min(full) };
+            self.data.resize(size.max(need), 0);
             return;
         }
+        let cut = self.at - self.window;
+        self.data.copy_within(cut..self.len, 0);
+        self.len -= cut;
+        self.at -= cut;
+        self.base += cut as u32;
+        self.low = self.low.saturating_sub(cut);
+        self.dict = 0;
+    }
+    /// The next `n` bytes, and what they can repeat.
+    fn part(&mut self, n: usize) -> Part<'_> {
+        let (start, end) = (self.at, self.at + n);
+        self.at = end;
+        // Once the frame is larger than the window the dictionary is gone.
+        let mut reach = self.window;
+        if self.dict != 0 {
+            if end - self.dict <= self.window {
+                reach = usize::MAX;
+            } else {
+                self.low = self.dict;
+                self.dict = 0;
+            }
+        }
+        Part {
+            data: &self.data,
+            base: self.base,
+            low: self.low,
+            start,
+            end,
+            reach,
+        }
+    }
+    /// The text before the first block, to learn from.
+    fn history(&self) -> Part<'_> {
+        Part {
+            data: &self.data,
+            base: self.base,
+            low: self.low,
+            start: self.at,
+            end: self.len,
+            reach: usize::MAX,
+        }
     }
 }
 
-struct Job {
-    /// History, then the job's own bytes from `start`.
-    data: Vec<u8>,
-    start: usize,
-    first: bool,
-    end: bool,
+/// Finds repeats and writes blocks.
+struct Worker {
+    matcher: Matcher,
+    packer: Packer,
+    /// The most pieces to divide a block into.
+    pieces: usize,
+    /// All positions so far are below this one.
+    base: u32,
+    /// Memory for a text, and for its blocks.
+    spare: Vec<u8>,
+    packed: Vec<u8>,
+}
+thread_local! {
+    /// Many small files would spend most of their time on new memory.
+    static KEPT: Cell<Option<Box<Worker>>> = const { Cell::new(None) };
+}
+impl Worker {
+    fn new(p: Params, long: Option<Long>) -> Self {
+        Self {
+            matcher: Matcher::new(p, long),
+            packer: Packer::new(),
+            pieces: pieces(&p),
+            base: 1,
+            spare: Vec::new(),
+            packed: Vec::new(),
+        }
+    }
+    fn retune(&mut self, p: Params) {
+        self.matcher.retune(p);
+        self.pieces = pieces(&p);
+    }
+    /// Go on with a text that this worker has not seen.
+    fn start(&mut self, text: &mut Text, first: bool, dictionary: Option<&Dictionary>) {
+        self.packer.reset();
+        self.matcher.reset(match (first, dictionary) {
+            (true, None) => [1, 4, 8],
+            (true, Some(d)) => {
+                if let Some(known) = &d.known {
+                    self.packer.learn(known);
+                }
+                d.offsets
+            }
+            _ => [UNKNOWN; 3],
+        });
+        let number = dictionary.filter(|_| first).map(|d| d.number);
+        if let Some(base) = number.and_then(|n| self.matcher.recall(n)) {
+            text.base = base;
+            return;
+        }
+        text.base = self.base;
+        self.number(text);
+        self.matcher.prime(text.history());
+        if let Some(number) = number {
+            self.matcher.keep(number, text.base);
+        }
+    }
+    /// Keep the numbers of all positions within 32 bits.
+    fn number(&mut self, text: &mut Text) {
+        if u32::try_from(text.data.len()).is_ok_and(|n| text.base.checked_add(n).is_some()) {
+            return;
+        }
+        self.matcher.renumber(text.base - 1);
+        text.base = 1;
+    }
+
+    /// Encode the next `n` bytes as blocks of `size` bytes, and mark the last
+    /// one when the frame ends with it.
+    fn blocks(&mut self, text: &mut Text, mut n: usize, s: &Sizes, end: bool, out: &mut Vec<u8>) {
+        let mut size = s.limit;
+        if s.target != 0 {
+            size = s.target.min(s.limit);
+        }
+        loop {
+            let len = size.min(n);
+            n -= len;
+            let part = text.part(len);
+            let piece = &part.data[part.start..part.end];
+            let start = out.len();
+            let end = end && n == 0;
+            let head = |shown: usize, kind: usize| {
+                let bytes = (shown << 3 | kind << 1 | usize::from(end)).to_le_bytes();
+                [bytes[0], bytes[1], bytes[2]]
+            };
+            if len > 3 && piece.iter().all(|b| *b == piece[0]) {
+                out.extend(head(len, 1));
+                out.push(piece[0]);
+            } else {
+                let known = self.matcher.recent;
+                self.matcher.block(part);
+                let most = if s.target != 0 { 1 } else { len / LEAST };
+                let most = most.clamp(1, self.pieces);
+                if !self.packer.pack(&self.matcher.found, len, most, end, out) {
+                    // The decoder sees no sequences here, and keeps its offsets.
+                    self.matcher.recent = known;
+                    out.truncate(start);
+                    out.extend(head(len, 0));
+                    out.extend_from_slice(piece);
+                }
+            }
+            let payload = out.len() - start - 3;
+            if s.target != 0 {
+                size =
+                    (len.max(1) * s.target / payload.max(1)).clamp(s.target.min(s.limit), s.limit);
+            }
+            if n == 0 {
+                self.base = text.base + text.len as u32;
+                return;
+            }
+        }
+    }
+}
+/// The most pieces to divide a block into.
+fn pieces(p: &Params) -> usize {
+    if p.strategy < 3 {
+        4
+    } else {
+        8
+    }
+}
+/// A block this small is not divided.
+const LEAST: usize = 16 << 10;
+struct Sizes {
+    /// The largest block.
+    limit: usize,
+    /// What a block should have once it is compressed, or zero.
+    target: usize,
 }
 
 /// The first point after which a rolling hash of 32 bytes has 19 zero bits.
@@ -186,151 +421,269 @@ fn sync_point(data: &[u8]) -> Option<usize> {
 
 /// A short input doesn't need tables for the whole window.
 fn fitted(mut p: Params, positions: usize) -> Params {
-    let log = positions.max(1 << 17).ilog2() + 2;
+    let log = positions.max(1 << 10).ilog2() + 2;
     p.chain = p.chain.min(log);
     p.hash = p.hash.min(log);
     p
 }
 
-fn first(m: &mut Matcher, dictionary: Option<&Dictionary>) {
-    m.recent = dictionary.map_or([1, 4, 8], |d| d.offsets);
+struct Job {
+    text: Text,
+    first: bool,
+    end: bool,
 }
 
+/// What the threads share.
+struct Shared<'a> {
+    s: &'a Settings<'a>,
+    sizes: Sizes,
+    /// The number of the job whose turn it is to add to the checksum.
+    hash: Mutex<(usize, Option<Hash>)>,
+    turn: Condvar,
+    /// Memory to use again: for texts, and for blocks.
+    texts: Mutex<Vec<Vec<u8>>>,
+    packs: Mutex<Vec<Vec<u8>>>,
+}
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Compress jobs until there are no more.
+fn work(
+    shared: &Shared,
+    jobs: &Mutex<mpsc::Receiver<(usize, Job)>>,
+    done: mpsc::Sender<(usize, Vec<u8>)>,
+) {
+    let s = shared.s;
+    let mut worker = Worker::new(s.params, s.long);
+    worker.packer.plain = s.plain;
+    loop {
+        let next = lock(jobs).recv();
+        let Ok((number, mut job)) = next else {
+            return;
+        };
+        let text = &mut job.text;
+        let mut hash = lock(&shared.hash);
+        while hash.0 != number {
+            hash = shared
+                .turn
+                .wait(hash)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        if let Some(hash) = &mut hash.1 {
+            hash.add(&text.data[text.at..text.len]);
+        }
+        hash.0 += 1;
+        drop(hash);
+        shared.turn.notify_all();
+        worker.start(text, job.first, s.dictionary);
+        let mut packed = lock(&shared.packs).pop().unwrap_or_default();
+        packed.clear();
+        let n = text.len - text.at;
+        worker.blocks(text, n, &shared.sizes, job.end, &mut packed);
+        lock(&shared.texts).push(job.text.data);
+        if done.send((number, packed)).is_err() {
+            return;
+        }
+    }
+}
+
+/// The history that each job takes from the one before.
+fn overlap(s: &Settings<'_>) -> usize {
+    // zstd(1): 9 is a whole window, and each step down is half as much. The
+    // default is between 6 and 9, by the strategy.
+    let log = match (s.overlap, s.params.strategy) {
+        (0, ..=4) => 6,
+        (0, 5 | 6) => 7,
+        (0, 7 | 8) => 8,
+        (0, _) => 9,
+        (n, _) => n.min(9),
+    };
+    (1usize << s.params.window >> (9 - log)) * usize::from(log > 1)
+}
+
+/// Read and write here, and compress in threads. The output does not depend on
+/// their number.
 fn parallel<R: Read>(
     s: &Settings<'_>,
     source: &mut Source<R>,
+    mut text: Text,
+    size: usize,
     out: &mut impl Write,
-    limit: usize,
+    sizes: Sizes,
 ) -> Result<()> {
-    let window = 1usize << s.params.window;
-    let size = if s.job == 0 { 4 * window } else { s.job };
-    let size = size.clamp(512 << 10, 1 << 30);
-    let overlap = match s.overlap {
-        0 => window / 8,
-        n => (window >> (9 - n.min(9))) * usize::from(n > 1),
+    let overlap = overlap(s);
+    let window = text.window;
+    let shared = Shared {
+        s,
+        sizes,
+        hash: Mutex::new((0, source.hash.take())),
+        turn: Condvar::new(),
+        texts: Mutex::default(),
+        packs: Mutex::default(),
     };
-    let content = s.dictionary.map_or(&[][..], |d| &d.content);
-    let mut history = Vec::new();
-    let mut is_first = true;
-    let mut done = false;
-    while !done {
-        let mut jobs = Vec::new();
-        while jobs.len() < s.workers.max(1) && !done {
-            let mut n = size;
-            let mut fresh = false;
-            if s.rsyncable {
-                source.fill(size)?;
-                if let Some(at) = sync_point(&source.ahead) {
-                    n = at;
-                    fresh = true;
+    let (send, jobs) = mpsc::channel();
+    let jobs = Mutex::new(jobs);
+    let (done, results) = mpsc::channel();
+    std::thread::scope(|scope| -> Result<()> {
+        // Without a sender, the threads end after the jobs that they have.
+        let send = send;
+        let mut done = Some(done);
+        let most = s.workers.max(1);
+        let (mut threads, mut sent, mut written) = (0, 0, 0);
+        let mut early = BTreeMap::new();
+        let mut last = false;
+        loop {
+            // One job waits, so that no thread does.
+            while !last && sent - written < most + most.div_ceil(4) {
+                let mut fresh = false;
+                if s.rsyncable {
+                    if let Some(at) = sync_point(&text.data[text.at..text.len]) {
+                        let rest = &text.data[text.at + at..text.len];
+                        source.ahead.splice(..0, rest.iter().copied());
+                        text.len = text.at + at;
+                        text.data[text.len..][..PAD].fill(0);
+                        fresh = true;
+                    }
                 }
+                last = source.at_end()?;
+                source.total += (text.len - text.at) as u64;
+                let keep = if fresh {
+                    0
+                } else {
+                    overlap.min(text.len - text.at)
+                };
+                let data = lock(&shared.texts).pop().unwrap_or_default();
+                let history = &text.data[text.len - keep..text.len];
+                let mut next = Text::new(data, history, false, window);
+                if !last {
+                    next.load(source, size, None)?;
+                }
+                let job = Job {
+                    text: std::mem::replace(&mut text, next),
+                    first: sent == 0,
+                    end: last,
+                };
+                if threads < most {
+                    threads += 1;
+                    let (shared, jobs) = (&shared, &jobs);
+                    let done = done.clone().ok_or_else(|| io::Error::other("no channel"))?;
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || work(shared, jobs, done))?;
+                }
+                // A thread that is gone shows below.
+                let _ = send.send((sent, job));
+                sent += 1;
             }
-            let (data, end) = source.take(n)?;
-            done = end;
-            let mut all = if is_first {
-                content.to_vec()
-            } else {
-                std::mem::take(&mut history)
-            };
-            let start = all.len();
-            all.extend(&data);
-            if !fresh {
-                history = data[data.len() - overlap.min(data.len())..].to_vec();
+            if last {
+                done = None;
             }
-            jobs.push(Job {
-                data: all,
-                start,
-                first: is_first,
-                end,
-            });
-            is_first = false;
+            if written == sent {
+                return Ok(());
+            }
+            let (number, packed) = results
+                .recv()
+                .map_err(|_| io::Error::other("a worker failed"))?;
+            early.insert(number, packed);
+            while let Some(packed) = early.remove(&written) {
+                out.write_all(&packed)?;
+                lock(&shared.packs).push(packed);
+                written += 1;
+            }
         }
-        let run = |job: &Job| {
-            let params = fitted(s.params, job.data.len());
-            let mut m = Matcher::new(params, s.long, limit, &job.data[..job.start], job.first);
-            if job.first {
-                first(&mut m, s.dictionary);
-            }
-            let mut packed = Vec::new();
-            blocks(
-                &mut m,
-                &job.data[job.start..],
-                limit,
-                s.block,
-                job.end,
-                &mut packed,
-            );
-            packed
-        };
-        let packed: Vec<Vec<u8>> = if let [job] = &jobs[..] {
-            vec![run(job)]
-        } else {
-            std::thread::scope(|scope| {
-                let threads: Vec<_> = jobs.iter().map(|job| scope.spawn(|| run(job))).collect();
-                threads
-                    .into_iter()
-                    .map(|t| t.join().map_err(|_| io::Error::other("a worker failed")))
-                    .collect::<Result<_>>()
-            })?
-        };
-        for data in packed {
-            out.write_all(&data)?;
-        }
-    }
+    })?;
+    source.hash = shared
+        .hash
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
+        .1;
     Ok(())
 }
 
+/// Compress in this thread.
 fn serial<R: Read>(
     s: &Settings<'_>,
     source: &mut Source<R>,
+    mut text: Text,
+    head: &[u8],
     out: &mut impl Write,
-    limit: usize,
+    sizes: Sizes,
 ) -> Result<()> {
-    let content = s.dictionary.map_or(&[][..], |d| &d.content);
+    let limit = sizes.limit;
     let mut params = s.params;
-    source.fill(BLOCK + 1)?;
+    text.fill(source, limit + 1)?;
     if source.ended {
-        params = fitted(params, content.len() + source.ahead.len());
+        params = fitted(params, text.len);
     }
-    let mut m = Matcher::new(params, s.long, limit, content, true);
-    first(&mut m, s.dictionary);
-    let mut packed = Vec::new();
+    let mut worker = match KEPT.take() {
+        Some(mut worker) if s.long.is_none() => {
+            worker.retune(params);
+            worker
+        }
+        _ => Box::new(Worker::new(params, s.long)),
+    };
+    worker.packer.plain = s.plain;
+    worker.start(&mut text, true, s.dictionary);
+    let mut packed = std::mem::take(&mut worker.packed);
+    packed.clear();
+    packed.extend_from_slice(head);
     let mut spent = [Duration::ZERO; 2];
     let mut level = s.adapt.map_or(0, |a| a.0);
     let mut count = 0;
     loop {
-        let (data, end) = source.take(limit.clamp(1, BLOCK))?;
+        text.fill(source, limit + 1)?;
+        worker.number(&mut text);
+        let n = limit.min(text.len - text.at);
+        let end = source.dry() && text.at + n == text.len;
         let start = Instant::now();
-        packed.clear();
-        blocks(&mut m, &data, limit, s.block, end, &mut packed);
+        if let Some(hash) = &mut source.hash {
+            hash.add(&text.data[text.at..][..n]);
+        }
+        source.total += n as u64;
+        worker.blocks(&mut text, n, &sizes, end, &mut packed);
         let middle = Instant::now();
-        out.write_all(&packed)?;
+        if !end && (packed.len() >= BLOCK / 2 || s.adapt.is_some()) {
+            out.write_all(&packed)?;
+            packed.clear();
+        }
         if end {
+            source.close(s, &mut packed)?;
+            out.write_all(&packed)?;
+            if worker.matcher.is_small() && text.data.len() <= 16 * BLOCK {
+                worker.spare = text.data;
+                worker.packed = packed;
+                KEPT.set(Some(worker));
+            }
             return Ok(());
         }
         spent[0] += middle - start;
         spent[1] += middle.elapsed();
         count += 1;
-        let Some((_, low, high)) = s.adapt else {
+        let Some((first, low, high)) = s.adapt else {
             continue;
         };
         if count % 8 != 0 {
             continue;
         }
-        // Compress harder while the output is what holds us up.
+        // Compress harder while the output is what holds us up, and then go
+        // back to the level that was asked for.
         let next = if spent[1] > spent[0] {
             level + 1
         } else {
-            level - 1
+            (level - 1).max(first.min(level))
         };
         let next = next.clamp(low, high);
         if next != level {
             level = next;
             let window = s.params.window;
-            m.retune(Params {
+            worker.retune(Params {
                 window,
                 ..Params::new(level, s.size)
             });
+            // The most recent text is worth the time to learn it again.
+            let mut recent = text.history();
+            recent.low = recent.low.max(recent.start.saturating_sub(1 << 20));
+            worker.matcher.prime(recent);
         }
         spent = [Duration::ZERO; 2];
     }
@@ -338,7 +691,7 @@ fn serial<R: Read>(
 
 /// Write one frame, and return the size of its input.
 pub fn encode_with(input: impl Read, mut out: impl Write, s: &Settings<'_>) -> Result<u64> {
-    let (head, limit) = s.header();
+    let (mut head, limit) = s.header();
     let mut source = Source {
         reader: input,
         ahead: Vec::new(),
@@ -346,17 +699,32 @@ pub fn encode_with(input: impl Read, mut out: impl Write, s: &Settings<'_>) -> R
         hash: s.checksum.then(Hash::new),
         total: 0,
     };
-    out.write_all(&head)?;
-    if s.workers > 1 && s.adapt.is_none() || s.rsyncable {
-        parallel(s, &mut source, &mut out, limit)?;
+    let sizes = Sizes {
+        limit: limit.clamp(1, BLOCK),
+        target: s.block,
+    };
+    let content = s.dictionary.map_or(&[][..], |d| &d.content);
+    let kept = KEPT.take().map(|mut worker| {
+        let data = std::mem::take(&mut worker.spare);
+        KEPT.set(Some(worker));
+        data
+    });
+    let mut text = Text::new(kept.unwrap_or_default(), content, true, limit);
+    let window = 1usize << s.params.window;
+    let size = if s.job == 0 { 4 * window } else { s.job };
+    let size = size.clamp(512 << 10, 1 << 30).max(overlap(s));
+    let shares = s.workers > 0 && s.adapt.is_none() && s.long.is_none() || s.rsyncable;
+    if shares {
+        text.load(&mut source, size, s.size)?;
+    }
+    if shares && (s.rsyncable || !source.at_end()?) {
+        out.write_all(&head)?;
+        parallel(s, &mut source, text, size, &mut out, sizes)?;
+        head.clear();
+        source.close(s, &mut head)?;
+        out.write_all(&head)?;
     } else {
-        serial(s, &mut source, &mut out, limit)?;
-    }
-    if s.size.is_some_and(|n| n != source.total) {
-        return Err(fault(Fault::Size));
-    }
-    if let Some(hash) = source.hash {
-        out.write_all(&hash.finish().to_le_bytes())?;
+        serial(s, &mut source, text, &head, &mut out, sizes)?;
     }
     out.flush()?;
     Ok(source.total)
