@@ -326,6 +326,13 @@ impl Door {
             ..Pass::default()
         })
     }
+    /// Whether the login for the next request covers its body.
+    pub(crate) fn hashes(&self) -> bool {
+        match &self.plain {
+            Plain::Server(auth) => auth.hashes_body(),
+            Plain::Proxy(gate) => gate.hashes_body(),
+        }
+    }
     /// Take a refusal, and tell whether another request can do better. `lasts` tells whether
     /// the connection takes one.
     pub(crate) fn refused(

@@ -1,5 +1,4 @@
 //! The header of an HTTP request.
-use super::body::Body;
 use super::connect::VERSIONS;
 use super::door::Pass;
 use super::{route, split, store, trace, Error, Options, Payload, Result, BAD};
@@ -407,14 +406,10 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     Ok((buf, chunked))
 }
 
-/// The bytes of a body, for a login that can cover them. No other needs them.
-/// Those of a flow are not there yet, so as in the original, the login says that
-/// there are none.
-pub(crate) fn hashed<'a>(opts: &Options, body: Option<&'a Payload>) -> Result<Cow<'a, [u8]>> {
-    const WAYS: [&str; 4] = ["digest", "anyauth", "proxy-digest", "proxy-anyauth"];
-    let lies = |body: &Body| body.lies() && !WAYS.iter().any(|way| opts.has(way));
-    let needs = |body: &&Payload| body.bytes.flow().is_none() && !lies(&body.bytes);
-    body.filter(needs)
+/// The bytes of a body, if a login covers them. No other needs them, and those
+/// of a flow all have to come first.
+pub(crate) fn hashed(body: Option<&Payload>, covers: bool) -> Result<Cow<'_, [u8]>> {
+    body.filter(|_| covers)
         .map_or(Ok(Default::default()), |body| body.bytes.whole())
 }
 

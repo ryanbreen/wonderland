@@ -43,8 +43,8 @@ enum Source {
 }
 
 /// The device and the number of a file, which all of its names have in common.
-type Place = (u64, u64);
-fn place(file: &Metadata) -> Place {
+pub(crate) type Place = (u64, u64);
+pub(crate) fn place(file: &Metadata) -> Place {
     (file.dev(), file.ino())
 }
 /// A file that stays where it is.
@@ -67,23 +67,27 @@ pub(crate) fn save(file: &Metadata) -> io::Result<()> {
     all.retain(|own| own.strong_count() > 0);
     let own = all.iter().filter_map(Weak::upgrade);
     for own in own.filter(|own| own.place == place(file) && own.saved.get().is_none()) {
-        let mut bytes = Vec::new();
-        let size = usize::try_from(own.size).map_err(|_| io::ErrorKind::OutOfMemory)?;
-        bytes.try_reserve_exact(size)?;
-        bytes.resize(size, 0);
-        let file = own.open()?;
-        let mut got = 0;
-        while got < size {
-            match read_at(&file, got as u64, &mut bytes[got..])? {
-                0 => break,
-                count => got += count,
-            }
-        }
-        bytes.truncate(got);
+        let bytes = load(&*own.open()?, 0, own.size)?;
         own.close();
         let _ = own.saved.set(bytes);
     }
-    Ok(())
+    flow::save(file)
+}
+/// This many bytes of a file from a place on, or those that it has.
+pub(crate) fn load(file: &File, from: u64, size: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let size = usize::try_from(size).map_err(|_| io::ErrorKind::OutOfMemory)?;
+    bytes.try_reserve_exact(size)?;
+    bytes.resize(size, 0);
+    let mut got = 0;
+    while got < size {
+        match read_at(file, from + got as u64, &mut bytes[got..])? {
+            0 => break,
+            count => got += count,
+        }
+    }
+    bytes.truncate(got);
+    Ok(bytes)
 }
 fn read_at(file: &File, at: u64, room: &mut [u8]) -> io::Result<usize> {
     loop {
@@ -220,6 +224,10 @@ impl Body {
             None => Ok(self.size),
         }
     }
+    /// The same, if someone knows it already.
+    pub(crate) fn known(&self) -> Option<u64> {
+        self.flow().map_or(Some(self.size), Flow::known)
+    }
     pub(crate) fn len(&self) -> u64 {
         self.size
     }
@@ -251,7 +259,11 @@ impl Body {
     }
     /// Whether this file has the bytes.
     pub(crate) fn within(&self, file: &Metadata) -> bool {
-        matches!(&self.source, Source::File(own) if own.place == place(file))
+        match &self.source {
+            Source::File(own) => own.place == place(file),
+            Source::Flow(flow) => flow.within(file),
+            _ => false,
+        }
     }
     /// All of the bytes, in memory.
     pub(crate) fn whole(&self) -> Result<Cow<'_, [u8]>> {
@@ -420,7 +432,7 @@ impl fmt::Display for Short {
 }
 impl std::error::Error for Short {}
 /// The error of a transfer whose file lost some of its bytes, or whose source
-/// cannot start again.
+/// fails or cannot start again.
 pub(crate) fn short(error: &io::Error) -> Option<Error> {
     if let Some(own) = flow::broken(error) {
         return Some(own);

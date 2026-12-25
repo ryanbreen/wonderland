@@ -186,12 +186,25 @@ Standard input, a pipe, and a device have no length, and go out as they are read
 in frames over HTTP/2 and HTTP/3, and as they are to an FTP server. The reply shows while the upload is still on its
 way. For standard input, this is so with a dash and with a dot, and
 .B \-s
-hides the progress meter with either, where the original shows it with a dot. When you give the length with
-.BR "\-H Content\-Length:" ,
-the bytes go out without chunks. HTTP/1.0, HTTP/1.1 with
-.B \-H Transfer\-Encoding:
-and no length, and the protocols other than HTTP and FTP get nothing before the command has read all of the
-input. For HTTP/1.0 the original ends with status 25, and for that field it sends an empty body.
+hides the progress meter with either, where the original shows it with a dot. When you know the length, give it with
+.B \-H Content\-Length:
+and leave the chunks out with
+.BR "\-H Transfer\-Encoding:" .
+With the first of these alone, the request has both chunks and a length, as in the original, and servers can
+disagree about its end. HTTP/1.0, HTTP/1.1 with only the second, a server that wants a Digest over the body (auth\-int),
+and the protocols other than HTTP and FTP get nothing before the command has read all of the
+input. For HTTP/1.0 the original ends with status 25, for that field it sends an empty body, and its Digest is always
+that of an empty body.
+.IP
+A read error ends the transfer with status 26, and no server hears that the upload is complete, except over
+FTP, which has no way to say so: there, the server keeps what came before the error. A directory is refused before anything
+goes out. The original takes an error for the end, and sends a directory as an empty file.
+.B \-m
+counts for the wait for input too. Input from a file that is also the target of a file:// URL, or the output,
+is read before the file is emptied. The original loses it.
+.IP
+A server can reply over HTTP/1.1 before it has all of the upload. The rest goes out while the reply shows. If the server
+goes away before that, the status is 55, unless the reply said that the connection ends with it.
 .IP
 After a redirect or a request for a login, a server needs the body again. A file on standard input starts over. What came through a pipe is gone,
 and the transfer ends with status 65.
@@ -514,7 +527,9 @@ Output that already reached standard output stays there.
 .SH AUTHENTICATION
 .TP
 .B \-u, \-\-user NAME[:PASSWORD]
-Use this login, prompting on the terminal if the password is omitted.
+Use this login, prompting on the terminal if the password is omitted. Without a terminal, the password is the
+first line of standard input, and the lines after it are there for
+.BR \-T .
 A password on the command line may be visible to other processes.
 .TP
 .B \-n, \-\-netrc, \-\-netrc\-file FILE, \-\-netrc\-optional

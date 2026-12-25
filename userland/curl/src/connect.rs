@@ -1940,6 +1940,8 @@ pub(crate) struct Line {
     rest: Option<Outgo>,
     /// How many bytes of it went out, and no one heard of.
     news: u64,
+    /// Why no more of it did, though the server never said that it leaves.
+    fault: Option<io::Error>,
     /// NTLM logged it in at the proxy that made the tunnel.
     bound: bool,
     /// How far a login is that belongs to the connection, at the server and at
@@ -2045,6 +2047,7 @@ impl Line {
             stopped: false,
             rest: None,
             news: 0,
+            fault: None,
             bound,
             login: Handshake::default(),
             entry: Handshake::default(),
@@ -2105,6 +2108,7 @@ impl Line {
             stopped: false,
             rest: None,
             news: 0,
+            fault: None,
             bound: false,
             login: Handshake::default(),
             entry: Handshake::default(),
@@ -2224,7 +2228,7 @@ impl Line {
                 if ahead.is_none() || along.is_none() {
                     show(stream, &mut lead).map_err(sent)?;
                 }
-                (self.rest, self.news) = (None, 0);
+                (self.rest, self.news, self.fault) = (None, 0, None);
                 let mut agreed = true;
                 // The start of the reply, as far as it came with an answer to
                 // the question whether to send the body.
@@ -2289,6 +2293,7 @@ impl Line {
                     rest: &mut self.rest,
                     news: &mut self.news,
                     stopped: &mut self.stopped,
+                    fault: &mut self.fault,
                 };
                 let input = &mut (&early[..]).chain(input);
                 let begun = input.fill_buf().map_err(|e| silent(failure(e)))?;
@@ -2405,11 +2410,16 @@ impl Line {
             _ => None,
         }
     }
-    /// How many bytes of a body went out while the reply was read.
-    pub(crate) fn fed(&mut self) -> u64 {
+    /// Count the bytes of a body that went out while the reply was read. Over
+    /// HTTP/1.1, they belong to the request, as in the reference.
+    pub(crate) fn tally(&mut self, info: &mut Report) {
         match &mut self.talk {
-            Talk::One(_) => std::mem::take(&mut self.news),
-            Talk::Many(streams) => streams.fed(),
+            Talk::One(_) => {
+                let news = std::mem::take(&mut self.news);
+                info.uploaded += news;
+                info.asked += news;
+            }
+            Talk::Many(streams) => info.uploaded += streams.fed(),
         }
     }
     /// The bytes from here on are those of a body, which the trace shows.
@@ -2439,19 +2449,21 @@ impl Line {
     pub(crate) fn finish(&mut self, lasts: bool) -> Result<bool> {
         match &mut self.talk {
             Talk::One(input) => {
-                // What is left of the body goes out, unless the server leaves.
+                // What is left of the body goes out. Only a server that said that
+                // it leaves can do so before that.
                 let mut both = Both {
                     input,
                     connection: &self.connection,
                     rest: &mut self.rest,
                     news: &mut self.news,
                     stopped: &mut self.stopped,
+                    fault: &mut self.fault,
                 };
-                if both.rest.is_some() {
-                    both.feed().map_err(failure)?;
-                    *both.stopped |= both.rest.take().is_some();
+                let clean = both.end(lasts).map_err(sending)?;
+                if let Some(fault) = self.fault.take().filter(|_| lasts) {
+                    return Err(sending(fault));
                 }
-                Ok(lasts && !self.stopped && input.buffer().is_empty())
+                Ok(lasts && clean && !self.stopped)
             }
             // The end of a stream can come after the last of its bytes. Until
             // then, the server can still say that the reply failed.
@@ -2677,8 +2689,9 @@ struct Both<'a> {
     rest: &'a mut Option<Outgo>,
     news: &'a mut u64,
     stopped: &'a mut bool,
+    fault: &'a mut Option<io::Error>,
 }
-impl Both<'_> {
+impl<'a> Both<'a> {
     /// Send what is left of the body until something arrives, or the end does.
     fn feed(&mut self) -> io::Result<()> {
         while let Some(out) = self
@@ -2711,8 +2724,8 @@ impl Both<'_> {
                 if body::short(&error).is_some() || transport_late(&error) {
                     return Err(error);
                 }
-                // The server takes no more. Its reply tells what that means.
-                (*self.rest, *self.stopped) = (None, true);
+                // The server takes no more. What it sent before is still good.
+                self.fail(error);
                 return Ok(());
             }
             self.connection.glance(true);
@@ -2730,17 +2743,88 @@ impl Both<'_> {
         }
         Ok(())
     }
+    /// Send no more of the body.
+    fn fail(&mut self, error: io::Error) {
+        (*self.rest, *self.stopped, *self.fault) = (None, true, Some(error));
+    }
+    /// The next bytes of the reply.
+    fn waiting(mut self) -> io::Result<&'a [u8]> {
+        self.feed()?;
+        let waiting = self.input.fill_buf()?;
+        let reset = |error: &mut io::Error| error.kind() == io::ErrorKind::ConnectionReset;
+        // The system tells of it only once, and the body heard it.
+        match waiting.is_empty().then(|| self.fault.take_if(reset)) {
+            Some(Some(error)) => Err(error),
+            _ => Ok(waiting),
+        }
+    }
+    /// Send what is left of the body after the reply, and tell whether nothing
+    /// else came. `lasts` tells that the server did not say that it leaves. As in
+    /// the reference, the body goes out then even if the server sends no more.
+    fn end(&mut self, lasts: bool) -> io::Result<bool> {
+        let mut clean = self.input.buffer().is_empty();
+        while self.rest.is_some() {
+            // What comes now belongs to no request.
+            self.input.consume(self.input.buffer().len());
+            let fed = self.feed();
+            let ends = self.input.buffer().is_empty();
+            clean &= ends;
+            let sent = match fed {
+                Ok(()) if self.rest.is_none() || !ends => continue,
+                Ok(()) if lasts => self.push(),
+                Ok(()) => Err(io::ErrorKind::BrokenPipe.into()),
+                Err(error) => Err(error),
+            };
+            match sent {
+                Err(error) if body::short(&error).is_some() || transport_late(&error) => {
+                    return Err(error);
+                }
+                Err(error) => self.fail(error),
+                Ok(()) => *self.stopped = true,
+            }
+        }
+        Ok(clean)
+    }
+    /// Send all that is left without a look at the reply, which is over.
+    fn push(&mut self) -> io::Result<()> {
+        while let Some(out) = self.rest {
+            if out.over() {
+                out.tell();
+                *self.rest = None;
+                break;
+            }
+            if out.empty() {
+                out.fill()?;
+            }
+            let sent = out.sent;
+            let done = out.write(self.input.get_mut(), PIECE);
+            *self.news += out.sent - sent;
+            done?;
+            if out.empty() {
+                out.show();
+            }
+        }
+        self.input.get_mut().flush()
+    }
 }
 impl Read for Both<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.feed()?;
-        self.input.read(buf)
+        let count = self.fill_buf()?.read(buf)?;
+        self.consume(count);
+        Ok(count)
     }
 }
 impl BufRead for Both<'_> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        self.feed()?;
-        self.input.fill_buf()
+        let own = Both {
+            input: self.input,
+            connection: self.connection,
+            rest: self.rest,
+            news: self.news,
+            stopped: self.stopped,
+            fault: self.fault,
+        };
+        own.waiting()
     }
     fn consume(&mut self, n: usize) {
         self.input.consume(n);
@@ -2865,15 +2949,15 @@ impl BufRead for Line {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         let waiting = match &mut self.talk {
             Talk::One(input) => {
-                let mut both = Both {
+                let both = Both {
                     input,
                     connection: &self.connection,
                     rest: &mut self.rest,
                     news: &mut self.news,
                     stopped: &mut self.stopped,
+                    fault: &mut self.fault,
                 };
-                both.feed()?;
-                input.fill_buf()
+                both.waiting()
             }
             Talk::Many(streams) => streams.fill_buf(),
         }?;

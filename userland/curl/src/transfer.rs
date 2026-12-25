@@ -265,14 +265,19 @@ fn unsaved(what: &str, name: &[u8], done: io::Result<()>) {
 }
 
 /// The bytes of a file, or of standard input for "-" and ".", and whether their
-/// count is known before they are read. That of a pipe is not.
+/// count is known before they are read. That of a pipe is not. The original sends
+/// a directory as an empty body.
 fn read(name: &[u8]) -> io::Result<(Body, bool)> {
-    if matches!(name, b"-" | b".") {
-        let own = io::stdin().as_fd().try_clone_to_owned()?;
-        return Ok((Body::flowing(Flow::new(own.into())), false));
+    let named = !matches!(name, b"-" | b".");
+    let file = match named {
+        true => File::open(OsStr::from_bytes(name))?,
+        false => io::stdin().as_fd().try_clone_to_owned()?.into(),
+    };
+    let meta = file.metadata()?;
+    if meta.is_dir() {
+        return Err(io::ErrorKind::IsADirectory.into());
     }
-    let file = File::open(OsStr::from_bytes(name))?;
-    match file.metadata()?.is_file() {
+    match named && meta.is_file() {
         true => Ok((Body::of(file)?, true)),
         false => Ok((Body::flowing(Flow::new(file)), false)),
     }
@@ -880,6 +885,9 @@ impl Try<'_, '_> {
         self.info.hop = self.info.start;
         let limit = duration(opts.get("max-time"))?;
         self.deadline = limit.and_then(|limit| self.info.start.checked_add(limit));
+        if let Some(flow) = self.body.and_then(|body| body.bytes.flow()) {
+            flow.limit(self.deadline);
+        }
         if self.sink.headed {
             return Err(HEADED);
         }
@@ -1194,7 +1202,8 @@ impl Try<'_, '_> {
                 self.info.heard |= ready.is_err();
                 ready?;
             }
-            let bytes = request::hashed(opts, sends)?;
+            let covers = door.hashes() || gate.as_ref().is_some_and(|gate| gate.hashes());
+            let bytes = request::hashed(sends, covers)?;
             // The digest covers the path alone, as the reference makes it.
             let what = (verb, &url.target[..], &bytes[..]);
             let entry = match gate {
@@ -1250,7 +1259,7 @@ impl Try<'_, '_> {
                 patience: request::expects(&req).then(|| request::patience(opts)),
             });
             if let Some(body) = sends.filter(|_| !chunked) {
-                meter::upload(Some(body.bytes.len()));
+                meter::upload(body.bytes.known());
             }
             let limits = (opts.size("limit-rate"), self.deadline);
             let mut headers = Vec::new();
@@ -1532,6 +1541,12 @@ impl Try<'_, '_> {
             if unwanted && !head {
                 trace::info("The requested document is not new enough");
                 let many = !line.old();
+                if !many {
+                    // What is left of an upload still goes out.
+                    let sent = line.finish(lasts);
+                    line.tally(self.info);
+                    sent?;
+                }
                 line.leave(many, self.pool);
                 return if status >= 400 && opts.has("fail-with-body") {
                     http_error()
@@ -1551,7 +1566,7 @@ impl Try<'_, '_> {
                 let trailer = reply.trailer.clone();
                 self.copy(reply, &mut line)?;
                 let lasts = line.finish(lasts);
-                self.info.uploaded += line.fed();
+                line.tally(self.info);
                 let lasts = lasts?;
                 let mut trailer = trailer.take();
                 trailer.extend(line.trailer());
@@ -1733,7 +1748,7 @@ impl Try<'_, '_> {
         needed: bool,
     ) -> Result<()> {
         let (lasts, _) = line.skip(reply, needed)?;
-        self.info.uploaded += line.fed();
+        line.tally(self.info);
         meter::turn();
         line.leave(lasts, self.pool);
         let ready = body.map_or(Ok(()), |body| body.bytes.begin());
@@ -1794,7 +1809,7 @@ impl Try<'_, '_> {
         } else {
             reply.copy_decoded(&mut tap, &mut paced, decoded, opts.has("tr-encoding"))
         };
-        self.info.uploaded += line.fed();
+        line.tally(self.info);
         let consumed = consumed.get();
         self.info.size = match &result {
             Ok(size) => *size,
