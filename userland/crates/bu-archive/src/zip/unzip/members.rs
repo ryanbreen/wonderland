@@ -196,7 +196,7 @@ pub(super) fn is_text(o: &Options, e: &Member) -> bool {
 /// what -a makes of it.
 pub(super) fn progress(o: &Options, e: &Member, name: Vec<u8>) -> Vec<u8> {
     let action = match (e.kind, e.packing()) {
-        (SYM, _) if o.mode == Mode::Extract => "linking",
+        (SYM, 0) if o.mode == Mode::Extract => "linking",
         (_, 0) => "extracting",
         (_, 8 | 9) => "inflating",
         (_, 12) => "bunzipping",

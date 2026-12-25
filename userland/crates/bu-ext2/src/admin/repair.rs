@@ -23,12 +23,12 @@ pub(super) fn run(
     }
     let (usage,flags,values)=match name {
         "debugfs"=>("[-cnw] [-b BYTES] [-R REQUEST | -f SCRIPT] [-z LOG] IMAGE\nInspect inodes and directories, or edit image metadata with -w.","Vwcn","bRfz"),
-        "e2undo"=>("[-fnv] [-o OFFSET] [-z LOG] UNDO IMAGE\nCheck and replay a saved set of blocks. Use -n to check only.","fnv","oz"),
+        "e2undo"=>("[-fhnv] [-o OFFSET] [-z LOG] UNDO IMAGE\nCheck and replay a saved set of blocks. Use -n to check only, and -h to show the header.","fhnv","oz"),
         _=>return Err(bad())
     };
     if args
         .first()
-        .is_some_and(|a| a == "--help" || name == "e2undo" && a == "-h")
+        .is_some_and(|a| a == "--help" || name == "e2undo" && a == "-h" && args.len() == 1)
     {
         return writeln!(out, "Usage: {name} {usage}");
     }

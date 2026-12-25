@@ -26,12 +26,19 @@ const OPTIONS: &[Entry] = &[
     ("beautify", "bf", Flag(false)),
     ("belloff", "bo", Text(b"")),
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
+    ("cindent", "cin", Flag(false)),
+    ("cinkeys", "cink", Text(b"0{,0},0),0],:,0#,!^F,o,O,e")),
+    ("cinoptions", "cino", Text(b"")),
+    ("cinscopedecls", "cinsd", Text(b"public,protected,private")),
+    ("cinwords", "cinw", Text(b"if,else,while,do,for,switch")),
     ("complete", "cpt", Text(b".,w,b,u,i")),
     ("completeopt", "cot", Text(b"menu,preview")),
+    ("digraph", "dg", Flag(false)),
     ("directory", "dir", Text(b"")),
     ("display", "dy", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
     ("equalalways", "ea", Flag(true)),
+    ("equalprg", "ep", Text(b"")),
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
@@ -43,6 +50,7 @@ const OPTIONS: &[Entry] = &[
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
     ("joinspaces", "js", Flag(true)),
+    ("keywordprg", "kp", Text(b"man")),
     ("laststatus", "ls", Number(1)),
     ("linebreak", "lbr", Flag(false)),
     ("list", "", Flag(false)),
@@ -58,6 +66,7 @@ const OPTIONS: &[Entry] = &[
         Text(b"IPLPPPQPP TPHPLIPpLpItpplpipbp"),
     ),
     ("paste", "", Flag(false)),
+    ("path", "pa", Text(b".,/usr/include,,")),
     ("prompt", "", Flag(true)),
     ("pumheight", "ph", Number(0)),
     ("pumwidth", "pw", Number(15)),
@@ -90,7 +99,7 @@ const OPTIONS: &[Entry] = &[
     ("swapfile", "swf", Flag(true)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
-    ("tags", "tag", Text(b"tags")),
+    ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
     ("term", "", Text(b"")),
     ("terse", "", Flag(false)),
     ("textwidth", "tw", Number(0)),
@@ -112,7 +121,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
     ("backup", "bk", &["no"]),
     ("compatible", "cp", &["no"]),
-    ("cindent", "cin", &["no"]),
     ("cursorline", "cul", &["no"]),
     ("encoding", "enc", &["=utf-8", "=utf8"]),
     ("fileencoding", "fenc", &["=", "=utf-8", "=utf8"]),
@@ -154,7 +162,9 @@ pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
 /// What paste turns off while it is on, so that typed text stays as it is.
 const PASTED: &[&str] = &[
     "autoindent",
+    "cindent",
     "expandtab",
+    "ruler",
     "showmatch",
     "smartindent",
     "smarttab",
@@ -176,6 +186,11 @@ fn lookup(key: &[u8]) -> Option<Entry> {
 /// format is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
     "autoindent",
+    "cindent",
+    "cinkeys",
+    "cinoptions",
+    "cinscopedecls",
+    "cinwords",
     "expandtab",
     "linebreak",
     "list",
@@ -291,12 +306,8 @@ fn string(s: &mut &[u8]) -> Vec<u8> {
             break;
         }
         *s = rest;
-        if b == b'\\'
-            && matches!(
-                rest.first(),
-                Some(b' ' | b'\t' | b'\\' | b'|' | b'"' | b'\n')
-            )
-        {
+        if b == b'\\' && !rest.is_empty() {
+            // Measured: it goes away in front of any character.
             value.push(rest[0]);
             *s = &rest[1..];
         } else {
@@ -587,6 +598,7 @@ impl Editor {
     pub(crate) fn set(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let mut s = blanks(args);
         if s.is_empty() {
+            self.table = true;
             for &entry in OPTIONS {
                 self.show_option(entry, true, out)?;
             }
@@ -620,6 +632,7 @@ impl Editor {
             return self.show_option(entry, false, out);
         }
         if name == b"all" && rest.first().is_none_or(blank) {
+            self.table = true;
             for &entry in OPTIONS {
                 self.show_option(entry, false, out)?;
             }
@@ -735,6 +748,10 @@ impl Editor {
 /// Options whose value has parts between commas.
 const LISTS: &[&str] = &[
     "belloff",
+    "cinkeys",
+    "cinoptions",
+    "cinscopedecls",
+    "cinwords",
     "complete",
     "completeopt",
     "directory",
@@ -742,6 +759,8 @@ const LISTS: &[&str] = &[
     "fileformats",
     "listchars",
     "nrformats",
+    "path",
+    "tags",
 ];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
@@ -781,6 +800,9 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
+        "cinoptions" => lengths(value).is_some(),
+        // Folders to search with those in them are not here.
+        "path" => !value.iter().any(|b| b"*;".contains(b)),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
         "complete" => value
@@ -808,6 +830,38 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .all(|unit| unit.scalar().is_some_and(|c| bu_locale::wcwidth(c) == 1)),
         _ => true,
     }
+}
+
+/// The lengths in cinoptions: a letter, ten times the number, and whether that counts
+/// shiftwidths. Vim's reference manual, cinoptions-values. None where a part has another
+/// letter, or one whose meaning is not here.
+pub fn lengths(value: &[u8]) -> Option<Vec<(u8, isize, bool)>> {
+    let read = |part: &[u8]| {
+        let (&key, rest) = part.split_first()?;
+        if !b">enf{}^L:=lbghpt+cC/(uUwWkmMj)".contains(&key) {
+            return None;
+        }
+        let (sign, rest) = match rest {
+            [b'-', rest @ ..] => (-1, rest),
+            _ => (1, rest),
+        };
+        let digits = rest.strip_suffix(b"s");
+        let number = std::str::from_utf8(digits.unwrap_or(rest)).ok()?;
+        if number.is_empty() {
+            let one = if digits.is_some() { 10 } else { 0 };
+            return Some((key, sign * one, digits.is_some()));
+        }
+        let (whole, part) = number.split_once('.').unwrap_or((number, "0"));
+        let digit = |text: &str| match text {
+            "" => Some(0),
+            _ if !text.bytes().all(|b| b.is_ascii_digit()) => None,
+            _ => text.parse::<i16>().ok().map(isize::from),
+        };
+        let tenths = digit(whole)? * 10 + digit(part.get(..1).unwrap_or(""))?;
+        Some((key, sign * tenths, digits.is_some()))
+    };
+    let parts = value.split(|&b| b == b',').filter(|part| !part.is_empty());
+    parts.map(read).collect()
 }
 
 /// The characters that show what list shows: Vim's reference manual, options.txt.

@@ -31,6 +31,8 @@ be read. A name matches in any spelling: ./a and .//a are the file a.
 Delete the entries that match the names or patterns. A word such as [Content_Types].xml is a
 name when a file here has it, or when it matches no entry as a pattern. Bytes that a transfer
 has added behind the archive go too, as with every change.
+A date of \-t or \-tt limits what the names delete. Without a name nothing is deleted, but a copy that \-\-out makes
+has only the entries of those dates. The options \-c, \-m, \-r, \-R, and \-z have no use here, and zip says so.
 .TP
 .B \-U, \-\-copy\-entries
 Copy the matching entries to the archive named by \-\-out.
@@ -65,6 +67,7 @@ Take only the names that match a pattern, or leave them out.
 A pattern is taken without / and ./ in front, as a name is, here and with \-d, \-U, and \-R.
 A name with @ in front is a file of patterns, one on each line.
 The list ends at the next option or at a separate @.
+Without names of files, the patterns choose among the entries for \-f, \-u, \-U, and \-F, and for \-\-out alone.
 .TP
 .B \-@, \-\-names\-stdin
 Read names from standard input, one on each line.
@@ -108,13 +111,15 @@ Store files with these suffixes, such as .gif:.zip.
 .TP
 .B \-j, \-\-junk\-paths, \-p, \-\-paths
 Store only the last part of each name, or the whole. The whole is the default.
-The patterns of \-i and \-x are for whole names all the same.
+The patterns of \-i and \-x are for whole names all the same. A name that no file has is a pattern for entries, and
+only its last part counts.
 .TP
 .B \-k, \-\-DOS\-names
 Shorten names to eight characters and three, and mark the entries as made by MS\-DOS.
 .TP
 .B \-l, \-\-to\-crlf, \-ll, \-\-from\-crlf
-Turn the line ends of text into CR LF, or CR LF into LF.
+Turn the line ends of text into CR LF, or CR LF into LF. The original \-ll also drops a
+final Ctrl-Z or CR.
 .TP
 .B \-X, \-\-no\-extra
 Leave out the owner and the times in seconds.
@@ -260,7 +265,14 @@ entries below it. This zip ends with status 18, and keeps them. It does the same
 that matches an entry whose file cannot be reached.
 .PP
 With \-FS and \-MM, a symbolic link that leads nowhere, or a name whose file is gone, ends the run with status 18,
-and the archive stays, also when an entry has the name. The original deletes the entry.
+and the archive stays, also when an entry has the name. This goes for each entry that a pattern matches.
+The original deletes the entry.
+.PP
+\-FS compares the time and the size of a file, and with \-y also the target of a link. The original keeps the old
+target when the link has changed within a second and the new target is as long.
+.PP
+When a file has taken the place of a folder in the archive, or a folder that of a file, zip says so, keeps the
+entry as it is, and ends with status 18. The original can write a damaged entry there, and with \-FS it loses the entry.
 .PP
 A name that starts with a slash can also match entries, which have no such slash. zip then takes their files from the
 root directory. The original takes them from the working directory, and with \-m it deletes the wrong files there.

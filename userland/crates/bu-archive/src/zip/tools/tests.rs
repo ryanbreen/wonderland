@@ -79,15 +79,19 @@ fn a_new_list_spares_what_an_older_one_led_to() {
         items: vec![item],
         ..Default::default()
     };
-    archive.save(&dir.join("a.zip"), &[0], false).unwrap();
+    archive.save(&dir.join("a.zip"), &[0], Onto::Nothing).unwrap();
     let (list, saved) = (dir.join("zipsplit.idx"), dir.join("saved"));
     fs::write(&saved, b"mine").unwrap();
     std::os::unix::fs::symlink("saved", &list).unwrap();
+    // A part of an earlier split.
+    let part = dir.join("a1.zip");
+    fs::write(&part, b"old").unwrap();
     let args = ["zipsplit".as_ref(), "-ib".as_ref(), dir.as_os_str()];
     let args = args.into_iter().map(OsString::from);
     execute("zipsplit", args.chain([dir.join("a.zip").into()])).unwrap();
     assert_eq!(fs::read(&list).unwrap(), b"    1 f\n");
     assert_eq!(fs::read(&saved).unwrap(), b"mine");
+    assert!(fs::read(&part).unwrap().starts_with(b"PK\x03\x04"));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -3,7 +3,8 @@
 use super::{
     buffer::{Buffer, Text},
     commands::Later,
-    pattern::{Found, Pattern, Place, Source},
+    more::SCRIPT,
+    pattern::{Alone, Found, Pattern, Place, Source},
     substitute::Substitution,
     Editor, Result,
 };
@@ -211,6 +212,36 @@ pub(super) struct Replaced {
 }
 
 impl Made {
+    /// The replacement of :s after a name. Measured: ~ stands for itself, and \r is the
+    /// character.
+    pub(super) fn for_name(replacement: &[u8]) -> Result<Self> {
+        if replacement.starts_with(b"\\=") {
+            return Err(SCRIPT);
+        }
+        let mut pieces = pieces(replacement);
+        for piece in &mut pieces {
+            if let Piece::Break = piece {
+                *piece = Piece::Unit(Unit::Scalar('\r'));
+            }
+        }
+        Ok(Self(pieces))
+    }
+
+    /// Change the first match in a text that is no line of a file, or all of them.
+    pub(super) fn replace_in(&self, pattern: &Pattern, text: &[u8], all: bool) -> Result<Vec<u8>> {
+        let source = Alone(text, 1);
+        let mut matches = Matches::new(all, 1, 1);
+        let mut out = ByteString::default();
+        let mut copied = 0;
+        while let Some(found) = matches.next(pattern, &source)? {
+            out.extend_from_slice(&text[copied..found.from().col]);
+            expand(&self.0, &source, &found, &mut out);
+            copied = found.to().col;
+        }
+        out.extend_from_slice(&text[copied..]);
+        Ok(out.0)
+    }
+
     /// Change the matches that start in a line, and in the lines that they go on to.
     pub(super) fn replace(
         &self,

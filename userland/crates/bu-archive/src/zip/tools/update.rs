@@ -2,6 +2,7 @@
 //! The old archive stays in place until the new one is complete and tested,
 //! and -m deletes files only after that.
 use super::options::{self, Mode, Options, Refusal, Unicode};
+use super::place::{Named, Place};
 use super::record::{Output, Verb};
 use super::report::{Progress, Report};
 use super::volumes::{Pause, Source, Volumes};
@@ -28,7 +29,11 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
                 "zip I/O error: {}\nzip error: {NOT_FOUND} ({option} pattern file '",
                 bu_diag::file_error(&e)
             );
-            return Err(fail(bu_sys::stdout(), &[text.as_bytes(), &file, b"')\n"], 18));
+            return Err(fail(
+                bu_sys::stdout(),
+                &[text.as_bytes(), &file, b"')\n"],
+                18,
+            ));
         }
         Err(Refusal::Words(mut lines)) => {
             let reason = lines.pop().unwrap_or_default();
@@ -436,8 +441,7 @@ impl Zip {
         self.report.step(&[b"Reading archive"])?;
         self.open()?;
         let edits = matches!(self.o.mode, Mode::Update | Mode::Freshen | Mode::Delete);
-        let ignored = ["m", "r", "R", "c"].iter().any(|o| self.o.has(o));
-        if self.o.mode == Mode::Delete && ignored {
+        if self.o.mode == Mode::Delete && self.o.drop_for_delete() {
             self.report
                 .warn(&[b"invalid option(s) used with -d; ignored."])?;
         }
@@ -458,7 +462,18 @@ impl Zip {
         } else if self.o.paths.len() > 1 {
             self.report.step(&[b"Scanning files"])?;
         }
-        if self.o.paths.len() == 1 && self.o.filters() && !self.o.has("R") {
+        // Without a name, -O alone copies the entries, too.
+        if self.o.paths.len() == 1 && self.o.out.is_some() && self.o.mode == Mode::Add {
+            if self.o.has("DF") {
+                let reason: &[u8] =
+                    b"Invalid command arguments (can't use --diff (-DF) with -d or -U)";
+                return Err(self.report.fail(&[reason], 16));
+            }
+            self.o.mode = Mode::Copy;
+        }
+        // These work on the entries when nothing is named.
+        let entries = matches!(self.o.mode, Mode::Update | Mode::Freshen | Mode::Copy);
+        if self.o.paths.len() == 1 && self.o.filters() && !entries {
             let reason: &[u8] = b"Invalid command arguments (nothing to select from)";
             return Err(self.report.fail(&[reason], 16));
         }
@@ -478,13 +493,30 @@ impl Zip {
 
     // ---- Entries of the archive, for -d and -U.
 
+    /// Whether -i, -x, -t, and -tt let an entry through.
+    pub(super) fn takes(&self, e: &Member, zone: &Zone) -> bool {
+        let time = e.timestamp(zone).map_or(0, Timestamp::seconds);
+        self.o.selected(&e.name) && self.o.in_time(time)
+    }
     /// Whether a word is the name of an entry and no pattern: a file here has that name too,
     /// or it matches nothing as a pattern.
     fn literal(&self, word: &[u8]) -> bool {
-        let name = options::stored(word);
+        let name = self.name_of(word);
         let mut names = self.archive.items.iter().map(|i| &i.entry.name);
-        names.clone().any(|n| n == name)
-            && (fs::symlink_metadata(path(word)).is_ok() || !names.any(|n| self.o.matches(name, n)))
+        names.clone().any(|n| *n == name)
+            && (fs::symlink_metadata(path(word)).is_ok()
+                || !names.any(|n| self.o.matches(&name, n)))
+    }
+    /// The name that a file or a pattern of this name gets in the archive.
+    fn name_of(&self, word: &[u8]) -> Vec<u8> {
+        let mut name = options::stored(word);
+        if self.o.has("j") {
+            name = name.rsplit(|&b| b == b'/').next().unwrap_or(name);
+        }
+        if self.o.has("k") {
+            return dos_name(name);
+        }
+        name.to_vec()
     }
     fn select(&mut self) -> Result<()> {
         let verb = if self.o.mode == Mode::Delete {
@@ -494,13 +526,23 @@ impl Zip {
         };
         let zone = zone();
         let words = self.o.paths[1..].to_vec();
+        let filters = self.o.filters() || self.o.since.or(self.o.before).is_some();
+        // -d without a name deletes nothing, and only a copy is without the others.
+        if words.is_empty() && filters && (verb == Verb::Copy || self.o.out.is_some()) {
+            let mut items = std::mem::take(&mut self.archive.items);
+            items.retain(|i| self.takes(&i.entry, zone));
+            if items.is_empty() {
+                return Err(self.nothing());
+            }
+            self.archive.items = items;
+        }
         for word in words {
-            let pattern = options::stored(&word);
+            let pattern = self.name_of(&word);
             let mut found = false;
             let exact = verb == Verb::Delete && self.literal(&word);
             for item in &mut self.archive.items {
                 let e = &item.entry;
-                if !self.o.picks(pattern, exact, &e.name) {
+                if !self.o.picks(&pattern, exact, &e.name) {
                     continue;
                 }
                 found = true;
@@ -578,7 +620,8 @@ impl Zip {
             // -FS says what is up to date only when nothing at all has changed.
             let edits = matches!(self.o.mode, Mode::Update | Mode::Freshen);
             if item.lost {
-                self.report.diagnostic(b"", &item.entry.name, b" missing or early")?;
+                self.report
+                    .diagnostic(b"", &item.entry.name, b" missing or early")?;
             } else if edits && item.picked && item.verb == Verb::Keep {
                 self.report.diagnostic(b"", &item.entry.name, CURRENT)?;
             }
@@ -604,34 +647,77 @@ impl Zip {
         Ok(())
     }
     fn operand(&mut self, name: &[u8]) -> Result<()> {
-        let p = path(name);
         self.here = name == b".";
         if name == b"-" {
-            return self.add(p, None, name.to_vec());
+            return self.add(path(name), None, name.to_vec());
         }
-        match self.metadata(p) {
-            Ok(meta) => self.visit(p, meta, &[], self.o.has("r")),
-            Err(e) => {
-                // The name can still be a pattern for entries.
-                if self.named(Some(name))? {
-                    return Ok(());
-                }
-                if self.absent_name(&e) {
-                    return self.miss(b"name not matched: ", name);
-                }
-                self.blocked(&e, name)
-            }
+        let file = Named::operand(name);
+        match file.find(self.o.has("y")) {
+            Place::Here(meta) => self.visit(&file.path, meta, &[], self.o.has("r")),
+            // The name can still be a pattern for entries.
+            _ if self.named(Some(name))? => Ok(()),
+            Place::Unknown(e) => self.blocked(&e, name),
+            Place::Other(_) | Place::Gone => self.miss(b"name not matched: ", name),
         }
     }
-    /// Whether the error says that no file has the name.
-    fn absent_name(&self, e: &io::Error) -> bool {
-        use io::ErrorKind::{InvalidFilename, NotADirectory, NotFound};
-        matches!(e.kind(), InvalidFilename | NotADirectory | NotFound)
-            || e.raw_os_error() == Some(bu_sys::errno::ELOOP)
+    /// Take the files of the entries that match, or those of every entry, and tell
+    /// whether there is such an entry.
+    fn named(&mut self, word: Option<&[u8]>) -> Result<bool> {
+        let pattern = word.map(|word| self.name_of(word));
+        let exact = word.is_some_and(|word| self.literal(word));
+        let names = self.archive.items.iter().map(|i| &i.entry.name).enumerate();
+        let names: Vec<_> = names
+            .filter(|(_, n)| pattern.as_ref().is_none_or(|p| self.o.picks(p, exact, n)))
+            .map(|(i, n)| (i, n.clone()))
+            .collect();
+        for (i, name) in &names {
+            if word.is_some() {
+                self.report.diagnostic(b"including ", name, b"")?;
+            }
+            let file = Named::entry(word, name);
+            match file.find(self.o.has("y")) {
+                Place::Here(meta) => self.renew(*i, &file.path, &meta, false)?,
+                Place::Other(meta) => self.renew(*i, &file.path, &meta, true)?,
+                Place::Unknown(e) if word.is_some() => self.blocked(&e, name)?,
+                Place::Gone if word.is_some() => self.gone(*i, &file.path)?,
+                Place::Gone | Place::Unknown(_) => self.archive.items[*i].lost = true,
+            }
+        }
+        Ok(!names.is_empty())
+    }
+    /// The file of an entry that was asked for is not there.
+    fn gone(&mut self, index: usize, p: &Path) -> Result<()> {
+        // -FS would delete the entry, and -MM asks for the file.
+        if self.o.mode == Mode::Sync && self.o.has("MM") {
+            let name = self.report.named(p.as_os_str().as_bytes());
+            return self.miss(b"name not matched: ", &name);
+        }
+        self.archive.items[index].lost = true;
+        Ok(())
+    }
+    /// Add a name that a directory holds, and all below it.
+    fn find(&mut self, p: &Path, patterns: &[Vec<u8>]) -> Result<()> {
+        let name = p.as_os_str().as_bytes();
+        match Named::operand(name).find(self.o.has("y")) {
+            Place::Here(meta) => self.visit(p, meta, patterns, true),
+            Place::Unknown(e) => self.blocked(&e, name),
+            // A dangling link, or a file that has gone since its directory was read.
+            Place::Other(_) | Place::Gone => {
+                match self.old.get(&self.name_of(name)).copied() {
+                    // It was there when the archive was made.
+                    Some(index) => self.gone(index, p),
+                    None => {
+                        let bare = name.strip_prefix(b"./").filter(|_| self.here);
+                        self.miss(b"name not matched: ", bare.unwrap_or(name))
+                    }
+                }
+            }
+        }
     }
     /// Whether the file at `p` can be read, as far as that can be told without a wait.
     fn opens(&self, p: &Path) -> bool {
         let meta = self.metadata(p);
+        // `chosen` has only names that were found.
         meta.is_ok_and(|m| m.is_dir() || m.is_symlink() || m.is_file() && File::open(p).is_ok())
     }
     fn metadata(&self, p: &Path) -> Result<fs::Metadata> {
@@ -639,63 +725,6 @@ impl Zip {
             fs::symlink_metadata(p)
         } else {
             fs::metadata(p)
-        }
-    }
-    /// Add the files whose entries match, or those of every entry, and tell
-    /// whether there is such an entry.
-    fn named(&mut self, word: Option<&[u8]>) -> Result<bool> {
-        let names = self.archive.items.iter().map(|i| &i.entry.name).enumerate();
-        let pattern = word.map(options::stored);
-        let exact = word.is_some_and(|word| self.literal(word));
-        // The entries have lost the slash that the names of their files start with.
-        let root: &[u8] = match word {
-            Some([b'/', ..]) => b"/",
-            _ => b"",
-        };
-        let mut there = false;
-        let names: Vec<_> = names
-            .filter(|(_, n)| pattern.is_none_or(|p| self.o.picks(p, exact, n)))
-            .map(|(i, n)| (i, n.clone()))
-            .collect();
-        for (i, name) in &names {
-            if pattern.is_some() {
-                self.report.diagnostic(b"including ", name, b"")?;
-            }
-            let file = [root, name.strip_suffix(b"/").unwrap_or(name)].concat();
-            let p = path(&file);
-            let found = self.metadata(p);
-            there |= !found.as_ref().is_err_and(|e| self.absent_name(e));
-            match found {
-                Ok(meta) => self.visit(p, meta, &[], false)?,
-                // The entry matches a name that was given, and its file is not gone.
-                Err(e) if pattern.is_some() && !self.absent_name(&e) => self.blocked(&e, name)?,
-                Err(_) => self.archive.items[*i].lost = true,
-            }
-        }
-        // -FS would delete the entry, and -MM asks for the file.
-        if let Some(word) = word.filter(|_| !names.is_empty() && !there) {
-            if self.o.mode == Mode::Sync && self.o.has("MM") {
-                self.miss(b"name not matched: ", word)?;
-            }
-        }
-        Ok(!names.is_empty())
-    }
-    /// Add a name that a directory holds, and all below it.
-    fn find(&mut self, p: &Path, patterns: &[Vec<u8>]) -> Result<()> {
-        match self.metadata(p) {
-            Ok(meta) => self.visit(p, meta, patterns, true),
-            // A dangling link, or a file that has gone since its directory was read.
-            Err(e) if self.absent_name(&e) => {
-                let name = p.as_os_str().as_bytes();
-                let name = name.strip_prefix(b"./").filter(|_| self.here);
-                let name = name.unwrap_or(p.as_os_str().as_bytes());
-                // It was there when the archive was made.
-                if self.old.contains_key(options::stored(name)) && self.named(Some(name))? {
-                    return Ok(());
-                }
-                self.miss(b"name not matched: ", name)
-            }
-            Err(e) => self.blocked(&e, p.as_os_str().as_bytes()),
         }
     }
     /// Add one file, or with `recurse` all that a directory holds. With -R,
@@ -713,23 +742,7 @@ impl Zip {
         if dir && self.directories.contains(&id) {
             return Ok(());
         }
-        // The archive can stand in a directory that goes into it. So can a link
-        // to it, which -y sees as a file of its own, and which the new archive
-        // replaces.
-        let replaced = || {
-            let target = self.replaced.get_or_init(|| {
-                let meta = fs::symlink_metadata(path(&self.target)).ok()?;
-                Some((meta.dev(), meta.ino()))
-            });
-            self.o.out.is_none() && *target == Some(id)
-        };
-        if self
-            .archive
-            .source
-            .as_ref()
-            .is_some_and(|s| s.is(&meta) || replaced())
-            || !dir && p == path(&self.target)
-        {
+        if self.is_archive(p, &meta) {
             return Ok(());
         }
         let mut name = options::stored(p.as_os_str().as_bytes()).to_vec();
@@ -747,11 +760,8 @@ impl Zip {
                     })
             });
         let top = name == b"./" || name == b"/";
-        // A socket goes the way of a file that can't be opened, as it can't.
-        let socket = meta.mode() & TYPE == SOCKET;
-        let special = !dir && !meta.is_file() && !meta.is_symlink() && !socket;
         let excluded = dir && self.o.excluded_below(&name);
-        if wanted && !top && !(dir && self.o.has("D")) && self.allowed(special, &meta, p)? {
+        if wanted && !top && self.allowed(&meta, p)? {
             self.add(p, Some(&meta), name)?;
         }
         if dir && recurse {
@@ -771,9 +781,28 @@ impl Zip {
         }
         Ok(())
     }
-    /// Whether to read this kind of file: -FI turns named pipes on.
-    fn allowed(&mut self, special: bool, meta: &fs::Metadata, p: &Path) -> Result<bool> {
-        if !special {
+    /// The archive can stand in a directory that goes into it. So can a link to it, which -y
+    /// sees as a file of its own, and which the new archive replaces.
+    fn is_archive(&self, p: &Path, meta: &fs::Metadata) -> bool {
+        let replaced = || {
+            let target = self.replaced.get_or_init(|| {
+                let meta = fs::symlink_metadata(path(&self.target)).ok()?;
+                Some((meta.dev(), meta.ino()))
+            });
+            self.o.out.is_none() && *target == Some((meta.dev(), meta.ino()))
+        };
+        let source = self.archive.source.as_ref();
+        source.is_some_and(|s| s.is(meta) || replaced())
+            || !meta.is_dir() && p == path(&self.target)
+    }
+    /// Whether to take this kind of file: -D leaves out folders, and -FI turns named pipes on.
+    fn allowed(&mut self, meta: &fs::Metadata, p: &Path) -> Result<bool> {
+        if meta.is_dir() {
+            return Ok(!self.o.has("D"));
+        }
+        // A socket goes the way of a file that can't be opened, as it can't.
+        let socket = meta.mode() & TYPE == SOCKET;
+        if meta.is_file() || meta.is_symlink() || socket {
             return Ok(true);
         }
         let name = p.as_os_str().as_bytes();
@@ -795,16 +824,28 @@ impl Zip {
         Ok(false)
     }
 
-    /// Decide about one file whose name in the archive would be `name`.
+    /// Decide about the file that an entry was made of. The entry keeps its name. `other` says
+    /// that something of another sort has its place now.
+    fn renew(&mut self, index: usize, p: &Path, meta: &fs::Metadata, other: bool) -> Result<()> {
+        if !other && (self.is_archive(p, meta) || !self.allowed(meta, p)?) {
+            return Ok(());
+        }
+        let item = &mut self.archive.items[index];
+        let name = item.entry.name.clone();
+        if !self.o.in_time(meta.mtime()) {
+            item.lost = true;
+            return Ok(());
+        }
+        if item.picked || !self.o.selected(&name) {
+            return Ok(());
+        }
+        self.chosen.insert(name.clone(), p.to_owned());
+        self.put(Some(index), name, p, Some(meta), other)
+    }
+    /// Decide about one file that would be `name` in the archive before -j and -k.
     fn add(&mut self, p: &Path, meta: Option<&fs::Metadata>, mut name: Vec<u8>) -> Result<()> {
         let dir = meta.is_some_and(fs::Metadata::is_dir);
-        let now = || SystemTime::now().duration_since(UNIX_EPOCH);
-        let time = match meta {
-            Some(meta) => meta.mtime(),
-            // Standard input has the time of now.
-            None => now().map_or(0, |d| d.as_secs() as i64),
-        };
-        if meta.is_some() && !self.o.in_time(time) {
+        if meta.is_some_and(|m| !self.o.in_time(m.mtime())) {
             if let Some(&i) = self.old.get(&name) {
                 self.archive.items[i].lost = true;
             }
@@ -813,26 +854,32 @@ impl Zip {
         if !self.o.selected(&name) {
             return Ok(());
         }
-        if self.o.has("j") {
-            if dir {
-                return Ok(());
-            }
-            name = name.rsplit(|&b| b == b'/').next().unwrap_or(&name).to_vec();
+        if self.o.has("j") && dir {
+            return Ok(());
         }
-        if self.o.has("k") {
-            name = dos_name(&name);
-        }
+        name = self.name_of(&name);
+        // The operand . gives its files names without it.
+        let bare = p.strip_prefix(".").unwrap_or(p);
+        let file = if self.here { bare } else { p };
         if let Some(other) = self.chosen.get(&name) {
-            if other == p {
+            // What replaces an entry can be given twice, however it is written.
+            let again = other.strip_prefix(".").unwrap_or(other) == bare;
+            if other == file || again && self.old.contains_key(&name) {
                 return Ok(());
             }
-            let mut names = [other.as_os_str().as_bytes(), p.as_os_str().as_bytes()];
+            let mut names = [other, file].map(|p| {
+                let mut name = p.as_os_str().as_bytes().to_vec();
+                if dir && !name.ends_with(b"/") {
+                    name.push(b'/');
+                }
+                name
+            });
             names.sort_unstable();
             let mut text = [
                 b"\tzip warning:   first full name: ",
-                names[0],
+                &names[0][..],
                 b"\n                      second full name: ",
-                names[1],
+                &names[1],
                 b"\n                     name in zip file repeated: ",
                 &name,
                 b"\n",
@@ -845,14 +892,7 @@ impl Zip {
             let reason: &[u8] = b"Invalid command arguments (cannot repeat names in zip file)";
             return Err(self.report.fail(&[reason], 16));
         }
-        self.chosen.insert(name.clone(), p.to_owned());
-        if self.o.has("MM") && meta.is_some_and(fs::Metadata::is_file) {
-            if let Err(e) = File::open(p) {
-                let file = p.as_os_str().as_bytes();
-                return Err(self.report.fail_file(&e, NOT_FOUND, file, 18));
-            }
-        }
-        let length = meta.filter(|m| m.is_file()).map_or(0, fs::Metadata::len);
+        self.chosen.insert(name.clone(), file.to_owned());
         let mut index = self.old.get(&name).copied();
         if index.is_none() {
             let alike = self.alike.get(&plain(&name)).copied();
@@ -865,6 +905,38 @@ impl Zip {
             // Another spelling of the name has brought the file.
             return Ok(());
         }
+        self.put(index, name, p, meta, false)
+    }
+    /// Put a file in the place of an entry, or behind them all, if the mode asks for it.
+    fn put(
+        &mut self,
+        index: Option<usize>,
+        name: Vec<u8>,
+        p: &Path,
+        meta: Option<&fs::Metadata>,
+        other: bool,
+    ) -> Result<()> {
+        let dir = meta.is_some_and(fs::Metadata::is_dir);
+        if self.o.has("MM") && !other && meta.is_some_and(fs::Metadata::is_file) {
+            if let Err(e) = File::open(p) {
+                let file = p.as_os_str().as_bytes();
+                return Err(self.report.fail_file(&e, NOT_FOUND, file, 18));
+            }
+        }
+        let now = || SystemTime::now().duration_since(UNIX_EPOCH);
+        let time = match meta {
+            Some(meta) => meta.mtime(),
+            // Standard input has the time of now.
+            None => now().map_or(0, |d| d.as_secs() as i64),
+        };
+        // The data of a link are its target.
+        let length = meta.filter(|m| m.is_file() || m.is_symlink()).map_or(0, fs::Metadata::len);
+        let link = match meta {
+            Some(m) if m.is_symlink() && !other => {
+                Some(fs::read_link(p)?.into_os_string().into_vec())
+            }
+            _ => None,
+        };
         let verb = match index {
             Some(i) => {
                 let item = &mut self.archive.items[i];
@@ -875,7 +947,11 @@ impl Zip {
                 let age = |t: i64| t.saturating_add(step - 1).div_euclid(step);
                 let old = e.timestamp(zone()).map(Timestamp::seconds);
                 let newer = old.is_none_or(|t| age(time) > age(t));
-                let changed = old.is_none_or(|t| age(time) != age(t)) || length != e.size;
+                // Two links can be made in one second, and their targets have one length.
+                let target = link.as_ref().map(|target| bu_crc::crc32(0, target));
+                let changed = old.is_none_or(|t| age(time) != age(t))
+                    || length != e.size
+                    || target.is_some_and(|crc| crc != e.crc);
                 let take = match self.o.mode {
                     Mode::Update | Mode::Freshen => newer,
                     Mode::Sync => changed,
@@ -895,9 +971,8 @@ impl Zip {
         };
         let input = match meta {
             None => Input::Stdin,
-            Some(m) if m.is_symlink() => {
-                Input::Bytes(fs::read_link(p)?.into_os_string().into_vec())
-            }
+            Some(_) if other => Input::Other,
+            Some(_) if link.is_some() => Input::Bytes(link.unwrap_or_default()),
             Some(_) if dir => Input::Bytes(Vec::new()),
             Some(_) => Input::File(p.to_owned()),
         };

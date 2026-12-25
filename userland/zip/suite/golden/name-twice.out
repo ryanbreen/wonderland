@@ -1,0 +1,5 @@
+	zip warning:   first full name: ./d/
+                      second full name: d/
+                     name in zip file repeated: d/
+
+zip error: Invalid command arguments (cannot repeat names in zip file)

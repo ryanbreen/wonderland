@@ -27,7 +27,7 @@ enum Atime {
 
 /// The names of the accounts asked for so far. Most files have the same few owners.
 #[derive(Default)]
-pub(crate) struct Known(RefCell<BTreeMap<(bool, u32), Vec<u8>>>);
+pub(crate) struct Known(RefCell<HashMap<(bool, u32), Vec<u8>>>);
 
 impl Known {
     pub(crate) fn user(&self, id: u32) -> Vec<u8> {

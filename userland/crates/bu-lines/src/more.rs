@@ -1,6 +1,7 @@
 //! The ex commands that Vim has and POSIX does not: its reference manual, index.txt.
 use super::{
     address::number,
+    arguments::Arguments,
     buffer::Text,
     buffers::{Deletion, Each, Leaving, List, Step},
     files,
@@ -9,6 +10,7 @@ use super::{
     seen,
     settings::Scope,
     tabs::Tabs,
+    tags::Tags,
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
@@ -46,6 +48,7 @@ pub(crate) enum More {
     First,
     Last,
     WriteNext,
+    SplitTag,
     /// Go to a buffer by its number or its name, or list them.
     Buffer,
     Step(Step),
@@ -55,6 +58,7 @@ pub(crate) enum More {
     Hide,
     /// Run a command in each file of a list.
     Each(List),
+    Arguments(Arguments),
     View,
     /// Make a window, for another file if there is an argument.
     Split {
@@ -75,10 +79,16 @@ pub(crate) enum More {
     WindowKey,
     EachWindow,
     Tab(Tabs),
+    Tag(Tags),
+    /// Open a file that the option path leads to, in this window or in another.
+    Find {
+        split: bool,
+    },
     Set(Scope),
     Let,
     Messages,
     Directory,
+    Digraphs,
     Nothing,
     /// Refused, with the reason.
     Refused(&'static str),
@@ -128,6 +138,11 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("hide", 3, More::Hide),
     ("bufdo", 5, More::Each(List::Buffers)),
     ("argdo", 5, More::Each(List::Arguments)),
+    ("argument", 4, More::Arguments(Arguments::Go)),
+    ("argadd", 4, More::Arguments(Arguments::Add)),
+    ("argedit", 4, More::Arguments(Arguments::Edit)),
+    ("argdelete", 4, More::Arguments(Arguments::Delete)),
+    ("argdedupe", 6, More::Arguments(Arguments::Unique)),
     ("view", 3, More::View),
     ("setlocal", 4, More::Set(Scope::Local)),
     ("setglobal", 4, More::Set(Scope::Global)),
@@ -142,6 +157,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("let", 3, More::Let),
     ("messages", 3, More::Messages),
     ("pwd", 2, More::Directory),
+    ("digraphs", 3, More::Digraphs),
     ("nohlsearch", 3, More::Nothing),
     ("syntax", 2, More::Refused(COLORS)),
     ("highlight", 2, More::Refused(COLORS)),
@@ -233,6 +249,18 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("tabmove", 4, More::Tab(Tabs::Move)),
     ("tabdo", 4, More::Tab(Tabs::Each)),
     ("tabs", 4, More::Tab(Tabs::List)),
+    ("tag", 2, More::Tag(Tags::Go)),
+    ("tags", 4, More::Tag(Tags::List)),
+    ("tnext", 2, More::Tag(Tags::Next)),
+    ("tprevious", 2, More::Tag(Tags::Previous)),
+    ("tNext", 2, More::Tag(Tags::Previous)),
+    ("tfirst", 2, More::Tag(Tags::First)),
+    ("trewind", 2, More::Tag(Tags::First)),
+    ("tlast", 2, More::Tag(Tags::Last)),
+    ("pop", 2, More::Tag(Tags::Back)),
+    ("stag", 3, More::SplitTag),
+    ("find", 3, More::Find { split: false }),
+    ("sfind", 2, More::Find { split: true }),
 ];
 
 /// The names of those that do something here.
@@ -414,7 +442,9 @@ fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> 
     }
 }
 
-const NO_RANGE: &str = "No range allowed";
+const NOT_FOUND: &str = "Cannot find the file in path";
+const NO_MORE: &str = "No more such files in path";
+pub(crate) const NO_RANGE: &str = "No range allowed";
 const ONE_WINDOW: &str = "Only the current window can be closed by its number";
 
 impl More {
@@ -423,11 +453,14 @@ impl More {
         match self {
             More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer => Some(Unit::Buffer),
             More::Each(List::Buffers) => Some(Unit::Buffer),
-            More::Each(List::Arguments) => Some(Unit::Argument),
+            More::Each(List::Arguments) | More::Arguments(_) => Some(Unit::Argument),
             More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
             More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
             More::Tab(_) => Some(Unit::Page),
             More::Step(_)
+            | More::Tag(_)
+            | More::SplitTag
+            | More::Find { .. }
             | More::Split { .. }
             | More::SplitNew { .. }
             | More::Placed(_)
@@ -463,7 +496,10 @@ impl More {
             | More::Let
             | More::Messages
             | More::Directory
+            | More::Digraphs
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
+            | More::Tag(Tags::List)
+            | More::Arguments(Arguments::Unique)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
@@ -498,7 +534,9 @@ impl More {
                 | More::Buffers
                 | More::Messages
                 | More::Directory
+                | More::Digraphs
                 | More::Changes
+                | More::Tag(Tags::List)
         )
     }
 
@@ -678,6 +716,23 @@ impl Key {
 }
 
 impl Editor {
+    /// Go to the tag of a name, in this window or in a new one.
+    pub fn find_tag(
+        &mut self,
+        name: &[u8],
+        which: usize,
+        window: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let what = match window {
+            true => More::SplitTag,
+            false => More::Tag(Tags::Go),
+        };
+        let mut nothing = std::io::empty();
+        let mut input = Input::typed(&mut nothing);
+        self.more(what, false, Some((which, which)), name, &mut input, out)
+    }
+
     /// Run one of these commands. Returns a print suffix, as the others do.
     pub(crate) fn more(
         &mut self,
@@ -726,6 +781,7 @@ impl Editor {
                 return Ok(());
             }
             More::Retab => return self.retab(range.unwrap_or(all), args, bang),
+            More::Digraphs => return self.digraphs(args, bang, out),
             More::Registers => return self.show_registers(args, out),
             More::Marks => return self.show_marks(args, out),
             More::DeleteMarks => return self.delete_marks(args, bang),
@@ -822,6 +878,16 @@ impl Editor {
                 };
                 return self.in_each(each, input, out);
             }
+            More::Arguments(what) => {
+                // The files can have a command in front of them.
+                let mut args = args;
+                let first = match what {
+                    Arguments::Edit => super::commands::first_command(&mut args)?,
+                    _ => None,
+                };
+                self.change_arguments(what, range, args, bang, out)?;
+                return self.run_first(first, input, out);
+            }
             More::Hide if args.is_empty() => {
                 // Closing the window hides its text.
                 self.own_window(range)?;
@@ -868,6 +934,35 @@ impl Editor {
                     _ => self.file_command(b'e', None, &args, false, out),
                 });
                 return self.settle_window(from, result, first, input, out);
+            }
+            More::Tag(what) => return self.tags(what, args, range.map(|r| r.1), bang, out),
+            More::SplitTag => {
+                let from = self.number;
+                self.make_window(false, None, b"", out)?;
+                let result = self.tags(Tags::Go, args, range.map(|r| r.1), bang, out);
+                return self.settle_window(from, result, None, input, out);
+            }
+            More::Find { split } => {
+                if args.is_empty() {
+                    return Err("Argument required");
+                }
+                let name = self.filename(args)?;
+                let count = range.map_or(1, |r| r.1.max(1));
+                let mut found = self.found_in_path(&name)?;
+                if found.len() < count {
+                    let why = if found.is_empty() { NOT_FOUND } else { NO_MORE };
+                    return Err(self.blame(&name, why));
+                }
+                let name = Self::escaped(&found.swap_remove(count - 1));
+                if split {
+                    let across = false;
+                    let split = More::Split {
+                        across,
+                        view: false,
+                    };
+                    return self.more(split, false, None, &name, input, out);
+                }
+                self.file_command(b'e', None, &name, bang, out)?;
             }
             More::SplitBuffer => {
                 let mut args = args;
@@ -1033,19 +1128,43 @@ impl Editor {
             self.buffer.focus(row);
             self.cursor = col.unwrap_or_else(|| self.first_text());
         }
+        if range.is_some() {
+            self.typist = Some(typist);
+            return self.type_in_lines(keys, !plain, ids, out);
+        }
+        let held = self.buffer.hold(true);
+        typist.type_keys(self, keys, self.in_global, !plain, out);
+        self.buffer.hold(held);
+        self.typist = Some(typist);
+        self.typed = true;
+        self.checkpoint()
+    }
+    /// Type keys at the start of each of some lines.
+    pub(crate) fn type_in_lines(
+        &mut self,
+        keys: &[u8],
+        mapped: bool,
+        ids: Vec<u64>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         let held = self.buffer.hold(true);
         let mut hint = 0;
-        if range.is_none() {
-            typist.type_keys(self, keys, self.in_global, !plain, out);
-        }
-        for id in ids {
+        let mut ids = ids.into_iter();
+        while let Some(id) = ids.next() {
             let Some(row) = self.buffer.position_near(id, hint) else {
                 continue;
             };
             hint = row;
             self.buffer.focus(row);
-            typist.type_keys(self, keys, true, !plain, out);
+            typist.type_keys(self, keys, true, mapped, out);
             if self.quit || crate::interrupted() {
+                break;
+            }
+            if self.waits() {
+                let rest = ids.collect();
+                self.later
+                    .push_back(super::commands::Later::Normal(keys.to_vec(), mapped, rest));
                 break;
             }
         }
@@ -1111,15 +1230,9 @@ impl Editor {
                 }
             });
         }
-        let same = lines.len() == hi + 1 - lo
-            && lines
-                .iter()
-                .zip(&self.buffer.lines[lo - 1..hi])
-                .all(|(a, b)| a.0 == b.text);
-        if !same {
-            let lines = lines.into_iter().map(|line| line.0).collect();
-            self.rework(lo, hi, lines);
-        }
+        // Measured: lines that were in order already are a step for undo all the same.
+        let lines = lines.into_iter().map(|line| line.0).collect();
+        self.rework(lo, hi, lines);
         self.buffer.focus(lo);
         Ok(())
     }
@@ -1159,7 +1272,10 @@ impl Editor {
                 Side::Right => width.saturating_sub(cells),
             };
             let new = [&self.gap(0, indent)[..], text].concat();
-            if new != line {
+            if new == line {
+                // Measured: this is a step for undo all the same.
+                self.buffer.touch(row);
+            } else {
                 self.buffer.edit(row - 1, 1, vec![new.into()])?;
             }
         }
@@ -1381,7 +1497,12 @@ impl Editor {
         }
     }
 
-    fn go_to_argument(&mut self, index: usize, force: bool, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn go_to_argument(
+        &mut self,
+        index: usize,
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         let file = match self.arguments.get(index) {
             Some(file) => file,
             None if self.arguments.len() < 2 => return Err("Only one file"),

@@ -1,17 +1,24 @@
 //! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
+mod cindent;
 mod complete;
+mod count;
+mod digraph;
 mod display;
 mod edit;
 mod format;
 mod insert;
 mod layout;
+mod line_window;
 mod motion;
+mod notice;
 mod object;
 mod operate;
 mod pager;
+mod places;
 mod prompt;
+mod reindent;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -295,15 +302,17 @@ pub fn run_with_args(
     let warning = editor.take_note();
     // A file starts at its first line on the screen, and at its last one without it.
     editor.ask = visual;
+    if let Some(tag) = tag {
+        // This comes first, because without it the first file of the list is opened next.
+        if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut io::sink()) {
+            return diag.error(e, 1);
+        }
+    }
     editor.arguments(
         files.iter().map(|s| s.as_bytes().to_vec()).collect(),
         recover,
     );
-    if let Some(tag) = tag {
-        if let Err(e) = editor.tag(tag.as_bytes(), false) {
-            return diag.error(e, 1);
-        }
-    } else if let Some(file) = files.first() {
+    if let Some(file) = files.first().filter(|_| tag.is_none()) {
         let result = if recover {
             editor.recover(file.as_bytes(), true)
         } else {
@@ -344,7 +353,11 @@ pub fn run_with_args(
         }
     }
     if visual {
-        vi.start(note, std::mem::take(&mut initial), tag.is_none());
+        vi.begin_session(
+            note.into_bytes(),
+            std::mem::take(&mut initial),
+            tag.is_none(),
+        );
     }
     while !vi.editor.done() {
         if !visual {
@@ -372,6 +385,7 @@ pub fn run_with_args(
         }
         match result {
             Ok(Some(sig)) => {
+                vi.editor.unmark();
                 // Both RAII guards have restored the tty and signal actions.
                 let _ = io::stderr().write_all(b"\r\n");
                 if let Err(e) = bu_sys::process::kill(std::process::id() as i32, sig) {
@@ -383,7 +397,7 @@ pub fn run_with_args(
             Err(e) => return diag.error(e, 1),
         }
     }
-    ExitCode::SUCCESS
+    u8::from(vi.notices.refused).into()
 }
 
 // bu-lines flushes ex output before starting a shell, including read and
@@ -447,11 +461,15 @@ fn screen(
     }
     let mut previous = Vec::<Vec<u8>>::new();
     vi.line_mode = false;
-    let unseen = std::mem::take(&mut vi.unseen);
-    if !unseen.is_empty() {
-        vi.print(&unseen, tty.size().0);
-    }
+    // What ex opened has a question only now.
+    vi.meet(Some(vi.origin_of_command()));
+    vi.editor.keep_copy();
     while !vi.editor.done() && !vi.line_mode {
+        // What the commands of the command line said.
+        let unseen = std::mem::take(&mut vi.unseen);
+        if !unseen.is_empty() {
+            vi.print(&unseen, tty.size().0);
+        }
         if let Some(active) = &mut screen {
             let (rows, cols) = tty.size();
             bu_lines::begin_work();
@@ -487,10 +505,13 @@ fn screen(
                     // A command that ran in the terminal is done, and so is what it said.
                     screen = Some(resume()?);
                     vi.unsay();
-                    if matches!(
-                        key,
-                        Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
-                    ) {
+                    // A question that nobody has seen yet takes no key.
+                    if vi.notices.asks()
+                        || matches!(
+                            key,
+                            Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
+                        )
+                    {
                         continue;
                     }
                 }
@@ -498,13 +519,13 @@ fn screen(
                     match pager.key(key, tty.size().0) {
                         After::Stay => continue,
                         done => {
-                            if key == &Key::Byte(b':') {
+                            if key == &Key::Byte(b':') && !vi.notices.asks() {
                                 let (rows, cols) = tty.size();
                                 vi.covered = Some(pager.screen(&vi.drawn, rows, cols));
                             }
                             vi.pager = None;
                             vi.unsay();
-                            if matches!(done, After::Done) {
+                            if matches!(done, After::Done) || vi.notices.asks() {
                                 continue;
                             }
                         }
@@ -524,6 +545,7 @@ fn screen(
                     tty: &tty,
                 };
                 bu_lines::begin_work();
+                let from = vi.origin_of_command();
                 match key {
                     Some(key) => vi.key(key, &mut out),
                     None => vi.give_up(&mut out),
@@ -531,6 +553,7 @@ fn screen(
                 if bu_lines::end_work() && out.screen.is_some() {
                     tty.raw()?;
                 }
+                vi.meet(Some(from));
                 // What the command said counts more, such as why it did not write the file.
                 if let Some(e) = vi.editor.keep_copy().filter(|_| !vi.said) {
                     vi.say(e);

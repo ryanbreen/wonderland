@@ -1,6 +1,7 @@
 //! Insert and replace mode, as Vim's reference manual describes them (insert.txt).
 use crate::complete::{Completion, Prefix};
-use crate::edit::{word, Result, Text, Visual, ESCAPE, NO_CHARACTER};
+use crate::digraph::{Pair, Taken};
+use crate::edit::{word, Result, Text, Visual, ESCAPE, EXPRESSION, NO_CHARACTER};
 use crate::motion::{blank, next, prev, Keys, Pos};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
@@ -15,24 +16,33 @@ pub struct Insertion {
     /// Ctrl-O runs one command and comes back. If the cursor was past the last character,
     /// it keeps the line.
     pub(crate) once: Option<Option<usize>>,
-    start: Pos,
+    pub(crate) start: Pos,
     copies: usize,
     /// Each copy goes on a new line.
     open: bool,
     replace: bool,
-    /// The characters that replace mode wrote over, or nothing where it added one.
-    replaced: Vec<Vec<u8>>,
+    /// Replace mode writes over the columns of the screen, and not over characters.
+    cells: bool,
+    /// What replace mode wrote over for each character, or nothing where it added one, and
+    /// how many blanks it put after that.
+    replaced: Vec<(Vec<u8>, usize)>,
     /// The text so far, as it was typed.
     typed: Vec<u8>,
     /// The line has only the blanks that autoindent put there.
     pub(crate) indented: bool,
+    /// The indent was typed, and cindent leaves it alone.
+    pub(crate) own_indent: bool,
     /// The indent that ^ Ctrl-D took from this line only.
     kept: Option<Vec<u8>>,
     /// The other lines of a block that get the same text.
     block: Option<(Vec<usize>, Edge)>,
-    /// The column that the cursor goes to after that.
-    left: usize,
+    /// The column of a block at which the cursor ends, or None to leave it as it is.
+    left: Option<usize>,
     quote: Option<Quote>,
+    /// What came after Ctrl-K.
+    pair: Option<Pair>,
+    /// With digraph, the character that the last key took back.
+    erased: Option<Vec<u8>>,
     /// Ctrl-R has asked for a register, or for one whose text goes in as it is.
     register: Option<bool>,
     /// Ctrl-X has asked for a kind of completion.
@@ -57,56 +67,51 @@ pub(crate) enum Edge {
 #[derive(Default)]
 pub(crate) struct Quote {
     radix: u32,
-    digits: usize,
     value: u32,
-    /// Whether a digit came, and not only the letter before them.
-    given: bool,
+    /// How many digits came, and the most that can.
+    digits: usize,
+    most: usize,
+    /// The bytes typed so far, for the last row.
+    typed: Vec<u8>,
 }
 
 impl Quote {
-    /// Take a key. Returns whether the number can go on.
+    /// Take a key. Returns whether it is a part of the number.
     pub(crate) fn digit(&mut self, b: u8) -> bool {
-        if self.digits == 0 && self.radix == 0 {
-            self.radix = match b {
-                b'0'..=b'9' => 10,
-                b'x' | b'X' | b'u' | b'U' => 16,
-                b'o' | b'O' => 8,
-                _ => return false,
+        // A letter gives the base, also after digits, whose value stays.
+        let base = match b {
+            b'x' | b'X' => Some((16, 2)),
+            b'u' => Some((16, 4)),
+            b'U' => Some((16, 8)),
+            b'o' | b'O' => Some((8, 3)),
+            b'0'..=b'9' if self.radix == 0 => Some((10, 3)),
+            _ => None,
+        };
+        match base {
+            Some(base) if self.radix == 0 || self.given() => (self.radix, self.most) = base,
+            None if self.radix > 0 => {}
+            _ => return false,
+        }
+        if let Some(digit) = char::from(b).to_digit(self.radix) {
+            let value = self.value.saturating_mul(self.radix).saturating_add(digit);
+            // Measured: a decimal or an octal number is at most 255.
+            self.value = match self.radix {
+                16 => value,
+                _ => value.min(255),
             };
-            if !b.is_ascii_digit() {
-                // The number of digits is at most what is left to 8.
-                self.digits = match b {
-                    b'x' | b'X' => 6,
-                    b'u' => 4,
-                    b'U' => 0,
-                    _ => 5,
-                };
-                return true;
-            }
-            self.digits = 5;
-        }
-        let Some(digit) = char::from(b).to_digit(self.radix) else {
-            return false;
-        };
-        if self.digits == 8 {
+            self.digits += 1;
+        } else if base.is_none() {
             return false;
         }
-        let value = self.value * self.radix + digit;
-        // Measured: a decimal or an octal number is at most 255.
-        self.value = match self.radix {
-            16 => value,
-            _ => value.min(255),
-        };
-        self.given = true;
-        self.digits += 1;
+        self.typed.push(b);
         true
     }
     pub(crate) fn full(&self) -> bool {
-        self.digits == 8
+        self.most > 0 && self.digits >= self.most
     }
     /// Whether there is a number to insert.
     pub(crate) fn given(&self) -> bool {
-        self.given
+        self.digits > 0
     }
     pub(crate) fn text(&self) -> Result<Vec<u8>> {
         let c = char::from_u32(self.value).ok_or("No such character")?;
@@ -116,23 +121,51 @@ impl Quote {
     }
 }
 
+/// The text that a key is after Ctrl-V.
+pub(crate) fn plain_key<'a>(key: &Key, character: &'a [u8]) -> Option<&'a [u8]> {
+    Some(match key {
+        Key::Byte(10) => b"\0",
+        Key::Byte(_) => character,
+        Key::Escape => &[ESCAPE],
+        Key::Enter => b"\r",
+        Key::Backspace => b"\x7f",
+        _ => return None,
+    })
+}
+
 impl Insertion {
     /// Whether the next key is data, and not a command or a mapping.
     pub(crate) fn quoting(&self) -> bool {
-        self.quote.is_some() || self.register.is_some()
+        self.quote.is_some() || self.pair.is_some() || self.register.is_some()
     }
-    /// The key that waits for the next one: Ctrl-V, or Ctrl-R.
-    pub(crate) fn waiting(&self) -> Option<u8> {
-        let register = self.register.map(|_| 18);
-        self.quote.as_ref().map(|_| 22).or(register)
+    /// The keys that wait for the next one: Ctrl-V, Ctrl-R, or Ctrl-K and a character.
+    pub(crate) fn waiting(&self) -> Vec<Key> {
+        if let Some(pair) = &self.pair {
+            return pair.keys();
+        }
+        if let Some(quote) = &self.quote {
+            let typed = quote.typed.iter().copied();
+            return [22].into_iter().chain(typed).map(Key::Byte).collect();
+        }
+        self.register.iter().map(|_| Key::Byte(18)).collect()
+    }
+    /// What the screen shows at the cursor while a key is to come.
+    pub(crate) fn sign(&self) -> Option<&[u8]> {
+        let quote = self.quote.as_ref().map(|_| &b"^"[..]);
+        let register = self.register.map(|_| &b"\""[..]);
+        self.pair.as_ref().map(Pair::sign).or(quote).or(register)
     }
     pub(crate) fn replacing(&self) -> bool {
         self.replace
     }
+    pub(crate) fn over_cells(&self) -> bool {
+        self.cells
+    }
     /// What the last characters of replace mode wrote over.
     pub(crate) fn covered(&self, count: usize) -> Vec<u8> {
         let from = self.replaced.len().saturating_sub(count);
-        self.replaced[from..].concat()
+        let taken = self.replaced[from..].iter().map(|(text, _)| &text[..]);
+        taken.collect::<Vec<_>>().concat()
     }
     /// Forget typed text that was erased.
     fn forget(&mut self, mut erased: &[u8]) {
@@ -170,7 +203,12 @@ impl Visual {
     }
 
     /// Insert at the cursor's line, and with Escape in the other lines of a block.
-    pub(crate) fn begin_block(&mut self, rows: Vec<usize>, edge: Edge, left: usize) -> Result<()> {
+    pub(crate) fn begin_block(
+        &mut self,
+        rows: Vec<usize>,
+        edge: Edge,
+        left: Option<usize>,
+    ) -> Result<()> {
         if let Some(&row) = rows.first() {
             let col = self.edge(row, edge)?.unwrap_or(0);
             self.pos = Pos::new(row, col);
@@ -214,7 +252,7 @@ impl Visual {
         let line = self.line(self.pos.row);
         match keys {
             (b'g', b'I') => self.pos.col = 0,
-            (b'g', _) => {
+            (b'g', b'i') => {
                 if let Ok((row, col)) = self.editor.buffer.marked(b'^') {
                     self.pos = self.clamp(Pos::new(row, col), true);
                 }
@@ -232,8 +270,9 @@ impl Visual {
             self.set_place(self.pos);
         }
         self.begin(n, matches!(keys, (0, b'o' | b'O')));
-        if keys == (0, b'R') {
+        if keys.1 == b'R' {
             self.insertion.replace = true;
+            self.insertion.cells = keys.0 == b'g';
         }
         Ok(())
     }
@@ -255,7 +294,8 @@ impl Visual {
         let at = row - usize::from(!below);
         self.pos = Pos::new(at + 1, indent.len());
         self.insertion.indented = !indent.is_empty();
-        self.editor.buffer.edit(at, 0, vec![indent.into()])
+        self.editor.buffer.edit(at, 0, vec![indent.into()])?;
+        self.indent_opened(below)
     }
 
     /// The blanks that autoindent keeps from a line.
@@ -264,22 +304,24 @@ impl Visual {
     }
 
     fn smart(&self) -> bool {
-        self.editor.flag("smartindent") && self.indents()
+        self.editor.flag("smartindent") && !self.indents_code() && self.indents()
     }
 
     /// Whether a new line starts with the indent of the one it comes from.
     fn indents(&self) -> bool {
-        self.editor.flag("autoindent") || self.editor.flag("smartindent")
+        let names = ["autoindent", "smartindent", "cindent"];
+        names.iter().any(|name| self.editor.flag(name))
     }
 
     /// The indent of a new line next to this text, and with `below` after it.
     fn indent_after(&self, line: &[u8], below: bool) -> Vec<u8> {
-        if !self.indents() {
+        // With cindent, cinkeys says whether a new line has an indent.
+        if !self.indents() || self.indents_code() {
             return vec![];
         }
         let blanks = line.iter().take_while(|b| blank(b)).count();
         let mut width = self.columns().width(&line[..blanks]);
-        if self.editor.flag("smartindent") && below {
+        if self.smart() && below {
             // Vim's reference manual, smartindent and cinwords.
             let text = line[blanks..].trim_ascii_end();
             let start = text.iter().take_while(|&&b| word(b)).count();
@@ -302,10 +344,20 @@ impl Visual {
                 self.pos.col = line.len();
             }
         }
-        let replace = self.insertion.replace;
+        self.begin_again();
+    }
+
+    /// Start another insertion of the same kind.
+    fn begin_again(&mut self) {
+        let (replace, cells) = (self.insertion.replace, self.insertion.cells);
         self.begin(1, false);
-        self.insertion.replace = replace;
-        self.keys = vec![Key::Byte(if replace { b'R' } else { b'i' })];
+        (self.insertion.replace, self.insertion.cells) = (replace, cells);
+        let keys: &[u8] = match (replace, cells) {
+            (_, true) => b"gR",
+            (true, _) => b"R",
+            _ => b"i",
+        };
+        self.keys = keys.iter().copied().map(Key::Byte).collect();
     }
 
     /// End the change so far, for a cursor key: what comes after it is another.
@@ -313,10 +365,7 @@ impl Visual {
         self.keys.pop();
         self.keys.push(Key::Escape);
         self.remember_change();
-        let replace = self.insertion.replace;
-        self.begin(1, false);
-        self.insertion.replace = replace;
-        self.keys = vec![Key::Byte(if replace { b'R' } else { b'i' })];
+        self.begin_again();
     }
 
     /// Take a key of insert or replace mode.
@@ -328,7 +377,16 @@ impl Visual {
             self.goal = None;
             return Ok(());
         }
+        if self.indent_for(&key, true)? {
+            return Ok(());
+        }
+        let erased = self.insertion.erased.take();
         let p = self.pos;
+        let line = self.line(p.row);
+        if key == Key::Backspace && self.editor.flag("digraph") {
+            let before = line[prev(line, p.col)..p.col].to_vec();
+            self.insertion.erased = Some(before).filter(|text| !text.is_empty());
+        }
         let line = self.line(p.row);
         match key {
             Key::Escape | Key::Byte(3) => {
@@ -380,14 +438,10 @@ impl Visual {
             Key::Byte(b @ (4 | 20)) => self.indent_line(b == 20)?,
             // Ctrl-] completes an abbreviation.
             Key::Byte(29) => self.abbreviate()?,
-            // Ctrl-G and Ctrl-K
-            Key::Byte(b @ (7 | 11)) => {
-                let what = match b {
-                    7 => "Ctrl-G is not available in insert mode",
-                    _ => "Digraphs are not available; use Ctrl-V u and the character's number",
-                };
-                return self.refuse(what);
-            }
+            // Ctrl-K
+            Key::Byte(11) => self.insertion.pair = Some(Pair::default()),
+            // Ctrl-G
+            Key::Byte(7) => return self.refuse("Ctrl-G is not available in insert mode"),
             Key::Byte(b) => {
                 if !word(b) {
                     self.abbreviate()?;
@@ -395,7 +449,11 @@ impl Visual {
                 if b.is_ascii_control() && b != b'\t' && self.editor.flag("beautify") {
                     return Ok(());
                 }
+                if let Some(text) = erased.and_then(|a| self.after_erased(&a, character)) {
+                    return self.type_plain(&text);
+                }
                 self.type_character(character)?;
+                self.indent_for(&key, false)?;
                 if matches!(b, b')' | b'}' | b']') && self.editor.flag("showmatch") {
                     let after = self.pos;
                     self.pos.col = prev(self.line(after.row), after.col);
@@ -410,10 +468,17 @@ impl Visual {
             Key::Paste(data) => self.paste(&data)?,
             Key::Backspace => self.backspace()?,
             Key::Delete if p.col < line.len() => {
-                self.erase(p, Pos::new(p.row, next(line, p.col)))?
+                self.erase(p, Pos::new(p.row, next(line, p.col)))?;
+                // The blanks that gR put after its last character come first.
+                if let Some((_, blanks)) = self.insertion.replaced.last_mut() {
+                    *blanks = blanks.saturating_sub(1);
+                }
             }
             Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
-            Key::Insert => self.insertion.replace = !self.insertion.replace,
+            Key::Insert => {
+                self.insertion.replace = !self.insertion.replace;
+                self.insertion.cells = false;
+            }
             Key::Left | Key::Right | Key::Home | Key::End => {
                 let col = match key {
                     Key::Left => prev(line, p.col),
@@ -471,6 +536,7 @@ impl Visual {
 
     /// Say why a key does nothing, and stay in insert mode.
     pub(crate) fn refuse(&mut self, why: &str) -> Result<()> {
+        let why = self.editor.explain(why);
         self.say(why);
         self.alert = self.editor.flag("errorbells");
         Ok(())
@@ -483,6 +549,10 @@ impl Visual {
             // Ctrl-O and Ctrl-P before the name put the text in as it is.
             if matches!(name, 15 | 16 | 18) && !plain {
                 self.insertion.register = Some(name != 18);
+                return Ok(());
+            }
+            if name == EXPRESSION {
+                self.asking = Some(EXPRESSION);
                 return Ok(());
             }
             let Ok((lines, shape)) = self.contents(name) else {
@@ -498,6 +568,17 @@ impl Visual {
                 self.type_text(&text)
             };
         }
+        if let Some(pair) = self.insertion.pair.take() {
+            match pair.take(&self.editor, &key, character) {
+                Taken::First(pair) => self.insertion.pair = Some(pair),
+                Taken::Text(text) => {
+                    self.wrap(&text)?;
+                    self.type_plain(&text)?;
+                }
+                Taken::Nothing => {}
+            }
+            return Ok(());
+        }
         let Some(mut quote) = self.insertion.quote.take() else {
             return Ok(());
         };
@@ -512,7 +593,7 @@ impl Visual {
                 return Ok(());
             }
         }
-        let number = quote.given;
+        let number = quote.given();
         if number {
             let text = quote.text()?;
             self.wrap(&text)?;
@@ -521,13 +602,11 @@ impl Visual {
         let text: &[u8] = match key {
             // The key that ends a number has its own meaning.
             _ if number => return self.input_key(key, character),
-            Key::Byte(10) => b"\0",
-            Key::Byte(_) => character,
-            Key::Escape => &[ESCAPE],
-            Key::Enter => b"\r",
-            Key::Backspace => b"\x7f",
             Key::Paste(data) => return self.paste(&data),
-            _ => return self.refuse(NO_CHARACTER),
+            _ => match plain_key(&key, character) {
+                Some(text) => text,
+                None => return self.refuse(NO_CHARACTER),
+            },
         };
         self.wrap(text)?;
         self.type_plain(text)
@@ -548,6 +627,10 @@ impl Visual {
     fn type_character(&mut self, character: &[u8]) -> Result<()> {
         self.smart_indent(character)?;
         self.insertion.indented = false;
+        if character.first().is_some_and(blank) {
+            let line = &self.line(self.pos.row)[..self.pos.col];
+            self.insertion.own_indent |= line.iter().all(blank);
+        }
         if !character.first().is_some_and(blank) {
             self.wrap(character)?;
         }
@@ -572,11 +655,15 @@ impl Visual {
             while !rest.is_empty() {
                 let (character, tail) = rest.split_at(next(rest, 0));
                 let p = self.pos;
-                let line = self.line(p.row);
-                let end = Pos::new(p.row, next(line, p.col));
-                self.insertion.replaced.push(line[p.col..end.col].to_vec());
-                self.erase(p, end)?;
-                self.insert(character)?;
+                let (end, blanks) = match self.insertion.cells {
+                    true => self.under_cells(character),
+                    false => (next(self.line(p.row), p.col), 0),
+                };
+                let old = self.line(p.row)[p.col..end].to_vec();
+                self.insertion.replaced.push((old, blanks));
+                self.erase(p, Pos::new(p.row, end))?;
+                self.insert(&[character, &b" ".repeat(blanks)].concat())?;
+                self.pos.col -= blanks;
                 rest = tail;
             }
         } else {
@@ -584,6 +671,27 @@ impl Visual {
         }
         self.insertion.typed.extend_from_slice(text);
         Ok(())
+    }
+
+    /// Where the text ends that a character takes the columns of, and how many blanks have to
+    /// follow it, because it is narrower than the last one of that.
+    pub(crate) fn under_cells(&self, character: &[u8]) -> (usize, usize) {
+        let line = self.line(self.pos.row);
+        let columns = self.columns();
+        let before = &line[..self.pos.col];
+        let from = columns.width(before);
+        let to = columns.width(&[before, character].concat());
+        let (mut end, mut col) = (self.pos.col, from);
+        while end < line.len() && col < to {
+            let after = next(line, end);
+            col = columns.width(&line[..after]);
+            if col > to && line[end] == b'\t' {
+                // A tab gets narrower, and what comes after it stays.
+                return (end, 0);
+            }
+            end = after;
+        }
+        (end, col.saturating_sub(to))
     }
 
     /// What a Tab adds at the cursor.
@@ -632,7 +740,7 @@ impl Visual {
     fn smart_indent(&mut self, character: &[u8]) -> Result<()> {
         let p = self.pos;
         let line = self.line(p.row);
-        if !self.editor.flag("smartindent")
+        if !self.smart()
             || !matches!(character, b"}" | b"#")
             || p.col == 0
             || !line[..p.col].iter().all(blank)
@@ -700,6 +808,7 @@ impl Visual {
                 .buffer
                 .edit(p.row - 1, 1, vec![head, tail.into()])?;
             self.pos = Pos::new(p.row + 1, col);
+            self.indent_opened(true)?;
         }
     }
 
@@ -717,6 +826,19 @@ impl Visual {
         if indented && head.iter().all(blank) {
             head = b"";
         }
+        if self.insertion.cells {
+            // The rest of the line is written over, and then the next line.
+            let head = Text::from(head);
+            self.insertion.replaced.clear();
+            let lines = if p.row < self.end() { 1 } else { 2 };
+            let new = [head, Text::from(&b""[..])];
+            self.editor
+                .buffer
+                .edit(p.row - 1, 1, new[..lines].to_vec())?;
+            self.pos = Pos::new(p.row + 1, 0);
+            self.insertion.typed.push(b'\n');
+            return Ok(());
+        }
         if self.indents() {
             tail = &tail[tail.iter().take_while(|b| blank(b)).count()..];
         }
@@ -730,7 +852,7 @@ impl Visual {
         self.insertion.indented = !indent.is_empty();
         self.insertion.typed.push(b'\n');
         self.insertion.replaced.clear();
-        Ok(())
+        self.indent_opened(true)
     }
 
     /// Type a text in place of the one before the cursor, as it is.
@@ -757,14 +879,14 @@ impl Visual {
         if self.insertion.replace {
             let replaced = self.insertion.replaced.pop();
             let line = self.line(p.row);
-            let Some(old) = replaced else {
+            let Some((old, blanks)) = replaced else {
                 self.pos.col = prev(line, p.col);
                 self.insertion.start = self.insertion.start.min(self.pos);
                 return Ok(());
             };
             let start = Pos::new(p.row, prev(line, p.col));
             let erased = line[start.col..p.col].to_vec();
-            self.erase(start, p)?;
+            self.erase(start, Pos::new(p.row, p.col + blanks))?;
             self.insert(&old)?;
             self.pos = start;
             self.insertion.forget(&erased);
@@ -891,6 +1013,7 @@ impl Visual {
         let text = [indent.as_slice(), &line[rest..]].concat();
         self.pos.col = p.col.saturating_sub(rest) + at;
         self.insertion.kept = kept;
+        self.insertion.own_indent = true;
         if self.insertion.start.row == p.row {
             let start = self.insertion.start.col.saturating_sub(rest);
             self.insertion.start.col = start + indent.len();
@@ -971,10 +1094,12 @@ impl Visual {
                     let line = [&line[..col], &text, &line[col..]].concat();
                     self.editor.buffer.edit(row - 1, 1, vec![line.into()])?;
                 }
-                // Escape moves back over a character.
-                let line = self.line(start.row);
-                let col = self.columns().at_column(line, self.insertion.left);
-                self.pos = Pos::new(start.row, next(line, col));
+                if let Some(left) = self.insertion.left {
+                    // Escape moves back over a character.
+                    let line = self.line(start.row);
+                    let col = self.columns().at_column(line, left);
+                    self.pos = Pos::new(start.row, next(line, col));
+                }
             }
         }
         let _ = self.editor.buffer.mark(b'^', self.pos.row, self.pos.col);

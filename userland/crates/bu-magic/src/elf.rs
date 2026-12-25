@@ -150,21 +150,12 @@ fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usi
     let Some(kind) = start else {
         return end(text, "application/octet-stream");
     };
-    let (Some(arch), Some(version), Some(phoff), Some(shoff), Some(flags)) = (
-        file.number(&header, 18, 2),
-        file.number(&header, 20, 4),
-        file.field(&header, 28, 32, None),
-        file.field(&header, 32, 40, None),
-        file.field(&header, 36, 48, Some(4)),
-    ) else {
-        return end(text, "application/octet-stream");
-    };
-    let half = |narrow, wide| {
-        file.field(&header, narrow, wide, Some(2))
-            .map(|n| n as usize)
-    };
-    let (phentsize, phnum) = (half(42, 54)?, half(44, 56)?);
-    let (shentsize, shnum, shstrndx) = (half(46, 58)?, half(48, 60)?, half(50, 62)?);
+    // A file can end within its header. The parts are not looked for then.
+    let field = |narrow, wide, len| file.field(&header, narrow, wide, len).unwrap_or(0);
+    let (phoff, shoff) = (field(28, 32, None), field(32, 40, None));
+    let half = |narrow, wide| field(narrow, wide, Some(2)) as usize;
+    let (phentsize, phnum) = (half(42, 54), half(44, 56));
+    let (shentsize, shnum, shstrndx) = (half(46, 58), half(48, 60), half(50, 62));
 
     let (programs, sections) = match details {
         true => (
@@ -188,10 +179,14 @@ fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usi
         0xff00.. => (" processor-specific,", "application/octet-stream"),
         _ => ("", "application/octet-stream"),
     };
-    text.extend(format!("{kind_name} {}", machine(arch, flags)).bytes());
-    text.extend(match version {
-        0 => &b" invalid version"[..],
-        1 => b" version 1",
+    text.extend(kind_name.bytes());
+    if let Some(arch) = file.number(&header, 18, 2) {
+        let flags = field(36, 48, Some(4));
+        text.extend(format!(" {}", machine(arch, flags)).bytes());
+    }
+    text.extend(match file.number(&header, 20, 4) {
+        Some(0) => &b" invalid version"[..],
+        Some(1) => b" version 1",
         _ => b"",
     });
     text.extend(system(abi).bytes());
@@ -200,6 +195,30 @@ fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usi
         return Some((Match::new(text, mime), header_length));
     }
 
+    // Where a table cannot be read as a whole, nothing is told from it but why. The reference
+    // reads the section with the names first.
+    let sizes = if file.wide { (56, 64) } else { (32, 40) };
+    let row = |table: u64, i: usize, size: usize| table.saturating_add(i as u64 * size as u64);
+    let programs_fault = if phnum == 0 {
+        None
+    } else if phentsize != sizes.0 {
+        Some(", corrupted program header size".to_owned())
+    } else {
+        (programs.len() < phnum.min(limits.elf_phnum)).then(|| {
+            let at = row(phoff, programs.len(), phentsize);
+            format!(", can't read elf program headers at {at}")
+        })
+    };
+    let names = row(shoff, shstrndx, shentsize);
+    let sections_fault = if shnum == 0 {
+        None
+    } else if shentsize != sizes.1 {
+        Some(", corrupted section header size".to_owned())
+    } else if file.table(names, shentsize, 1).is_empty() {
+        Some(format!(", missing section headers at {names}"))
+    } else {
+        None
+    };
     // Section headers list each note. A file without any has only segments.
     let mut notes = Notes::new(limits);
     if !notes.read(&file, &sections, SHT_NOTE, (16, 24), (20, 32)) {
@@ -232,8 +251,8 @@ fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usi
     if shnum == 0 {
         text.extend(notes.bytes());
     }
-    if programs.is_empty() && phnum != 0 {
-        text.extend(b", missing program headers");
+    if let Some(fault) = programs_fault.filter(|_| kind != 1) {
+        text.extend(fault.bytes());
     } else if kind != 1 && phnum == 0 {
         text.extend(b", no program header");
     } else if kind != 1 {
@@ -257,9 +276,14 @@ fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usi
         text.extend(b", no section header");
         return finish(text);
     }
+    if let Some(fault) = sections_fault {
+        text.extend(fault.bytes());
+        return Some((Match::new(text, mime), header_length));
+    }
     text.extend(notes.bytes());
-    if sections.is_empty() {
-        text.extend(b", missing section headers");
+    if sections.len() < shnum.min(limits.elf_shnum) {
+        let at = row(shoff, sections.len(), shentsize);
+        text.extend(format!(", can't read elf section at {at}").bytes());
         return finish(text);
     }
     if has_debug_info(&file, &sections, shstrndx, limits) {

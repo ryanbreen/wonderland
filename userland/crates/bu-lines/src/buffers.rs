@@ -8,7 +8,7 @@ use super::{
     maps::{Side, TabCommand, WindowCommand},
     names, recovery, seen,
     settings::Local,
-    Buffer, Editor, Input, Result, MODIFIED, WRITE,
+    Buffer, Editor, Input, Result, TagStack, MODIFIED, WRITE,
 };
 use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -19,6 +19,9 @@ pub struct Jump {
     line: Spot,
     col: usize,
 }
+
+/// The ways back that a window has: where its jumps came from, and its tags.
+pub type Trail = (Vec<Jump>, TagStack);
 
 /// A line by its identity, or by its number while the text of its file is not there.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +76,9 @@ impl Buffer {
         self.changes = changes
             .filter_map(|&(row, col)| Some((self.line_id(row)?, col)))
             .collect();
+        for at in 0..self.changes.len() {
+            self.follow_line(self.changes[at].0);
+        }
     }
 
     /// Take the place of another text: its registers are for all files, and so is the clock
@@ -101,7 +107,7 @@ pub(crate) struct Other {
     /// The window that had it is another one, or gone, so that :ls does not know its line.
     apart: bool,
     disk: Disk,
-    recovery: recovery::Recovery,
+    pub(crate) recovery: recovery::Recovery,
     local: Local,
 }
 
@@ -175,6 +181,14 @@ pub(crate) struct Each {
     /// How it leaves each file.
     pub how: Leaving,
     pub command: Vec<u8>,
+}
+
+/// The jumps of all windows.
+fn lists_of<'a>(
+    own: &'a mut Vec<Jump>,
+    trails: &'a mut BTreeMap<usize, Trail>,
+) -> impl Iterator<Item = &'a mut Vec<Jump>> {
+    std::iter::once(own).chain(trails.values_mut().map(|trail| &mut trail.0))
 }
 
 const NOT_LISTED: &str = "There is no listed buffer";
@@ -320,14 +334,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// Make all arguments known files.
+    /// Make all arguments known files. The text that is here keeps its name, or has none.
     pub(crate) fn list_arguments(&mut self) {
         for name in self.arguments.clone() {
-            if self.name.is_empty() && self.others.is_empty() && self.buffer.is_empty() {
-                self.name = name;
-            } else {
-                self.expect(&name, None);
-            }
+            self.expect(&name, None);
         }
     }
     /// Put a name in the list.
@@ -349,6 +359,7 @@ impl Editor {
 
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
+        self.not_aside()?;
         if how.hide || self.flag("hidden") || self.elsewhere.contains(&self.number) {
             return Ok(true);
         }
@@ -411,6 +422,7 @@ impl Editor {
     }
     /// Make a file the one that is edited: a known one by its number, or with 0 a new one.
     fn enter(&mut self, number: usize, name: &[u8], keep: bool, out: &mut dyn Write) -> Result<()> {
+        self.not_aside()?;
         self.quiet = true;
         let there = self
             .other_file(number)
@@ -442,6 +454,7 @@ impl Editor {
             None => (&b""[..], self.fresh_format()),
         };
         self.load(name, data, format);
+        self.recovery.fresh = self.recovery.marked != self.name;
         if let Some(past) = before.flatten() {
             self.buffer.follow(past);
         }
@@ -482,12 +495,15 @@ impl Editor {
     /// place, whose text is not read here.
     pub(crate) fn make_room(&mut self, number: usize, name: &[u8], keep: bool) {
         if number == self.number {
+            self.leave_jump(self.buffer.dot, self.cursor);
             self.place = self.here();
             self.left = self.loosen();
             return;
         }
         let known = self.others.iter().position(|other| other.number == number);
-        self.leave_jump(self.buffer.dot, self.cursor);
+        if !self.is_vacant() {
+            self.leave_jump(self.buffer.dot, self.cursor);
+        }
         if keep && self.buffer.modified() {
             // The copy has everything, though no key makes a new one while it is hidden.
             self.recovery.expire();
@@ -576,7 +592,7 @@ impl Editor {
         let lists = || {
             self.jumps
                 .iter()
-                .chain(self.window_jumps.values().flatten())
+                .chain(self.trails.values().flat_map(|trail| &trail.0))
         };
         let own = lists().filter(|jump| jump.file == number);
         let ids = own.filter_map(|jump| match jump.line {
@@ -584,7 +600,7 @@ impl Editor {
             Spot::Row(_) => None,
         });
         let rows = self.buffer.rows_of(ids);
-        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
             list.retain_mut(|jump| match jump.line {
                 Spot::Line(id) if jump.file == number => match rows.get(&id) {
@@ -603,11 +619,12 @@ impl Editor {
     pub(crate) fn fasten(&mut self) {
         let left = std::mem::take(&mut self.left);
         self.buffer.take_back(&left);
-        let (number, buffer) = (self.number, &self.buffer);
-        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        let (number, buffer) = (self.number, &mut self.buffer);
+        let lists = lists_of(&mut self.jumps, &mut self.trails);
         for jump in lists.flatten().filter(|jump| jump.file == number) {
             if let Spot::Row(row) = jump.line {
                 if let Some(id) = buffer.line_id(row.min(buffer.len())) {
+                    buffer.follow_line(id);
                     jump.line = Spot::Line(id);
                 }
             }
@@ -619,18 +636,53 @@ impl Editor {
         if self.jumping || !self.ask {
             return;
         }
-        if let Some(id) = self.buffer.line_id(row) {
-            let line = Spot::Line(id);
-            self.jumps.retain(|jump| jump.line != line);
-            self.jumps.push(Jump {
-                file: self.number,
-                line,
-                col,
-            });
-            // Vim's reference manual, jumplist: it keeps 100.
-            let extra = self.jumps.len().saturating_sub(100);
-            self.jumps.drain(..extra);
+        // A file without a line has a place all the same, until it has its first line.
+        let id = self.buffer.line_id(row);
+        if id.is_none() && !self.buffer.is_empty() {
+            return;
         }
+        id.inspect(|&id| self.buffer.follow_line(id));
+        let line = id.map_or(Spot::Row(1), Spot::Line);
+        let (file, first) = (self.number, self.buffer.line_id(1).map(Spot::Line));
+        self.jumps.retain_mut(|jump| {
+            if let (true, Spot::Row(_), Some(Spot::Line(id))) =
+                (jump.file == file, jump.line, first)
+            {
+                self.buffer.follow_line(id);
+                jump.line = Spot::Line(id);
+            }
+            jump.file != file || jump.line != line
+        });
+        self.jumps.push(Jump { file, line, col });
+        // Vim's reference manual, jumplist: it keeps 100.
+        let extra = self.jumps.len().saturating_sub(100);
+        self.jumps.drain(..extra);
+    }
+    /// Give the jumps whose lines went away the lines in their place, each of which is in the
+    /// list once. Returns how far from the end a place is that was so far from it before.
+    pub fn settle_jumps(&mut self, mut back: usize) -> usize {
+        let file = self.number;
+        let mut changed = false;
+        for jump in self.jumps.iter_mut().filter(|jump| jump.file == file) {
+            if let Spot::Line(id) = jump.line {
+                let heir = self.buffer.heir(id);
+                changed |= heir != id;
+                jump.line = Spot::Line(heir);
+            }
+        }
+        if changed {
+            for at in (0..self.jumps.len()).rev() {
+                let jump = &self.jumps[at];
+                let mut later = self.jumps[at + 1..].iter();
+                if later.any(|other| (other.file, other.line) == (jump.file, jump.line)) {
+                    if self.jumps.len() - at < back {
+                        back -= 1;
+                    }
+                    self.jumps.remove(at);
+                }
+            }
+        }
+        back
     }
     /// The file, the row, and the column of a place in the jump list.
     pub fn jump(&self, at: usize) -> Option<(usize, usize, usize)> {
@@ -890,6 +942,7 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.not_aside()?;
         let mut numbers = Vec::new();
         let mut wrong = Ok(());
         for word in words(args) {
@@ -992,7 +1045,7 @@ impl Editor {
     }
     fn forget(&mut self, at: usize) {
         let number = self.others.remove(at).number;
-        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
             list.retain(|jump| jump.file != number);
         }
@@ -1134,6 +1187,14 @@ impl Editor {
             if each.list.is_some() {
                 self.went = None;
             }
+            if self.is_met() {
+                // The command waits for the answer about this file.
+                each.range.0 = at;
+                each.command = command;
+                self.later.push_back(Later::Each(each));
+                self.note = first;
+                return Ok(());
+            }
             if let Err(error) = self.execute(&command, input, out) {
                 self.checkpoint()?;
                 if self.starting {
@@ -1159,7 +1220,7 @@ impl Editor {
             if self.quit {
                 break;
             }
-            if self.asking.is_some() {
+            if self.waits() {
                 // The others wait for the answers.
                 each.range.0 = next.unwrap_or(usize::MAX);
                 each.command = command;
@@ -1176,6 +1237,35 @@ impl Editor {
         self.make_room(0, b"", keep);
         self.load(b"", b"", self.fresh_format());
         self.quiet = true;
+    }
+
+    /// Fail while the text that is edited is no file, and has its window for a while only.
+    pub fn not_aside(&self) -> Result<()> {
+        match self.aside {
+            Some(_) => Err("Not in the window of command lines"),
+            None => Ok(()),
+        }
+    }
+    /// Edit a text that is no file, with a name for :ls. The one that was edited stays.
+    pub fn open_aside(&mut self, name: &[u8], text: &[u8]) {
+        self.make_room(0, name, true);
+        self.load(b"", text, Default::default());
+        self.buffer.passing = true;
+        (self.loaded, self.went) = (false, None);
+        self.unlisted = false;
+        (self.aside, self.aside_closes) = (Some(self.number), false);
+    }
+    /// End that. Returns the number of the text, for `forget_aside` once another file is
+    /// edited.
+    pub fn close_aside(&mut self) -> Option<usize> {
+        self.aside_closes = false;
+        self.aside.take()
+    }
+    pub fn forget_aside(&mut self, number: Option<usize>) {
+        let at = self.others.iter().position(|o| Some(o.number) == number);
+        if let Some(at) = at {
+            self.empty_other(at, Deletion::Wipe);
+        }
     }
 
     /// Close the window, or fail if it is the last one or its text would be lost.
@@ -1390,7 +1480,9 @@ impl Editor {
             return Ok(());
         };
         let name = self.name_of(number).unwrap_or_default().to_vec();
-        if !self.elsewhere.contains(&number)
+        if self.aside.is_some() {
+            // The text that is not saved can be seen when this one is closed.
+        } else if !self.elsewhere.contains(&number)
             || !self.window_command(WindowCommand::Find(number), out)?
         {
             self.enter(number, &name, true, out)?;

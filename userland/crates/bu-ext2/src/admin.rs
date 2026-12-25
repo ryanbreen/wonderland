@@ -140,7 +140,7 @@ fn open_failure(
         said = said.and_then(|()| {
             out.flush()?;
             bu_sys::messages().write_all(&std::mem::take(&mut text))?;
-            crate::contents(out, f, path).map(|_| ())
+            crate::contents(out, f, 0, path).map(|_| ())
         });
     }
     if let Err(e) = said {

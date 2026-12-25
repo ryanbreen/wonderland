@@ -1,0 +1,64 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 40 visible true
+1|last
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|use.c                                                         3,1            All
+10|static two
+11|mid
+12|static two
+13|last
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|use.c                                                         1,1            All
+21|:tags
+22|  # TO tag         FROM line  in file/text
+23|>
+24|Press ENTER or type command to continue
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 40 visible true
+1|~
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|use.c                                                         3,1            All
+9|static two
+10|mid
+11|static two
+12|last
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|use.c                                                         1,1            All
+20|:tags
+21|  # TO tag         FROM line  in file/text
+22|  1  1 two                 1  static two
+23|>
+24|Press ENTER or type command to continue
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 1 visible true

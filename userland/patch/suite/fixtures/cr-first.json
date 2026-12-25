@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "f",
+      "kind": "file",
+      "text": "1\nQ\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n"
+    },
+    {
+      "path": "change",
+      "kind": "file",
+      "text": "--- a/f\n+++ b/f\n@@ -1,4 +1,4 @@\n 1\r\n-2\r\n+two\r\n 3\r\n 4\r\n@@ -8,5 +8,5 @@\n 8\n 9\r\n-10\r\n+ten\r\n 11\r\n 12\n"
+    }
+  ]
+}
