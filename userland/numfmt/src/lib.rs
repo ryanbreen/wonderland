@@ -67,45 +67,97 @@ struct Format {
 }
 
 impl Format {
-    fn parse(mut text: &str) -> Option<Self> {
+    /// Read a template with one `%f`. The error is the whole message.
+    fn parse(whole: &str) -> Result<Self, String> {
+        let shown = bu_quote::locale(whole);
         let mut f = Self::default();
-        while let Some((literal, rest)) = text.split_once('%') {
+        let mut text = whole;
+        let mut spec = loop {
+            let Some((literal, rest)) = text.split_once('%') else {
+                return Err(format!("format {shown} has no % directive"));
+            };
             f.before.push_str(literal);
-            if let Some(tail) = rest.strip_prefix('%') {
-                f.before.push('%');
-                text = tail;
-                continue;
+            match rest.strip_prefix('%') {
+                Some(tail) => {
+                    f.before.push('%');
+                    text = tail;
+                }
+                None => break rest,
             }
-            let (spec, tail) = rest.split_once('f')?;
-            let spec = if let Some(s) = spec.strip_prefix('\'') {
-                f.grouping = true;
-                s
-            } else {
-                spec
-            };
-            let width = if let Some((w, p)) = spec.split_once('.') {
-                f.precision = Some(p.parse::<usize>().ok().filter(|&n| n <= 1000)?);
-                w
-            } else {
-                spec
-            };
-            f.zero = width.starts_with('0');
-            if !width.is_empty() {
-                f.width = Some(
-                    width
-                        .parse::<isize>()
-                        .ok()
-                        .filter(|n| n.unsigned_abs() <= 1_000_000)?,
-                );
-            }
-            if tail.replace("%%", "").contains('%') {
-                return None;
-            }
-            f.after = tail.replace("%%", "%");
-            return Some(f);
+        };
+        while let Some(flag) = spec
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '\'' | '0' | ' '))
+        {
+            f.grouping |= flag == '\'';
+            f.zero |= flag == '0';
+            spec = &spec[1..];
         }
-        None
+        let invalid = || format!("invalid format {shown}, directive must be %[0]['][-][N][.][N]f");
+        let number = |spec: &mut &str| {
+            let signed = usize::from(spec.starts_with(['+', '-']));
+            let digits = spec[signed..]
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(spec.len() - signed);
+            let (number, rest) = spec.split_at(if digits == 0 { 0 } else { signed + digits });
+            *spec = rest;
+            (!number.is_empty()).then(|| number.parse::<isize>().unwrap_or(isize::MAX))
+        };
+        f.width = number(&mut spec);
+        if f.width.is_some_and(|n| n.unsigned_abs() > 1_000_000) {
+            return Err(format!("invalid width in format {shown}"));
+        }
+        if spec.is_empty() {
+            return Err(format!("format {shown} ends in %"));
+        }
+        if let Some(rest) = spec.strip_prefix('.') {
+            spec = rest;
+            f.precision = Some(match number(&mut spec) {
+                None => 0,
+                Some(places @ 0..=1000) => places as usize,
+                Some(_) => return Err(format!("invalid precision in format {shown}")),
+            });
+        }
+        let tail = spec.strip_prefix('f').ok_or_else(invalid)?;
+        if tail.replace("%%", "").contains('%') {
+            return Err(format!("format {shown} has too many % directives"));
+        }
+        // Behind the number, two percent signs stay two.
+        f.after = tail.into();
+        Ok(f)
     }
+}
+
+/// The size of a unit: digits, a letter, or both, with an i after the letter for powers
+/// of 1024.
+fn unit_size(text: &str) -> Option<Number> {
+    let text = text.trim_ascii_start();
+    let text = text.strip_prefix('+').unwrap_or(text);
+    let digits = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let (count, unit) = text.split_at(text.len() - digits.len());
+    let count: u64 = match count {
+        "" if unit.is_empty() => return None,
+        "" => 1,
+        count => count.parse().ok()?,
+    };
+    let (unit, base) = match unit.strip_suffix('i') {
+        Some(unit) if !unit.is_empty() => (unit, 1024),
+        Some(_) => return None,
+        None => (unit, 1000_u64),
+    };
+    let power = match unit {
+        "" => 0,
+        "k" | "K" => 1,
+        "M" => 2,
+        "G" => 3,
+        "T" => 4,
+        "P" => 5,
+        "E" => 6,
+        _ => return None,
+    };
+    let size = count.checked_mul(base.checked_pow(power)?)?;
+    (size != 0).then(|| integer(size.into()))
 }
 
 struct Options<'a> {
@@ -234,11 +286,10 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
                 }
             }
             "from-unit" | "to-unit" => {
-                let (value, _) =
-                    parse(arg.as_bytes(), "auto", &opts.numbers.point).map_err(|_| bad())?;
-                if value.is_negative() || value.is_zero() || value.scale() != 0 {
-                    return Err(bad());
-                }
+                let Some(value) = arg.to_str().and_then(unit_size) else {
+                    let size = bu_quote::locale(arg);
+                    return Err(DIAG.error(format!("invalid unit size: {size}"), 1));
+                };
                 if opt.name == "to-unit" {
                     opts.divisor = value;
                 } else {
@@ -259,7 +310,8 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
                 })
             }
             "format" => {
-                opts.format = arg.to_str().and_then(Format::parse).ok_or_else(bad)?;
+                opts.format =
+                    Format::parse(arg.to_str().ok_or_else(bad)?).map_err(|e| DIAG.error(e, 1))?;
                 formatted = true;
             }
             "debug" => opts.debug = true,
@@ -296,6 +348,9 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
             "zero-terminated" => opts.term = 0,
             _ => unreachable!(),
         }
+    }
+    if grouping && formatted {
+        return Err(DIAG.error("--grouping cannot be combined with --format", 1));
     }
     grouping |= opts.format.grouping;
     opts.grouping = grouping;

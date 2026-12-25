@@ -246,7 +246,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Ok(index) => index,
             Err(e) => {
                 complain("cannot read database ", &file, &e);
-                statuses.push(bu_diag::FAILURE);
                 continue;
             }
         };

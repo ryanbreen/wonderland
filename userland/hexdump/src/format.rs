@@ -391,10 +391,15 @@ impl Field {
                     let shift = 64 - self.bytes * 8;
                     (((value << shift) as i64) >> shift).to_string()
                 }
-                Kind::Float if self.bytes == 4 => {
-                    f64::from(f32::from_bits(value as u32)).to_string()
+                Kind::Float => {
+                    let value = match self.bytes {
+                        4 => f64::from(f32::from_bits(value as u32)),
+                        _ => f64::from_bits(value),
+                    };
+                    let text = bu_fmt::real(&self.spec, value)
+                        .ok_or_else(|| error("bad format"))?;
+                    return out.write_all(text.as_bytes());
                 }
-                Kind::Float => f64::from_bits(value).to_string(),
                 Kind::Offset | Kind::Unsigned => match self.plain {
                     Some((base, padding)) if self.width <= DIGITS => {
                         return self.digits(out, value, base, padding);

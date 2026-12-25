@@ -177,6 +177,8 @@ pub struct Args {
     pub console: Option<OsString>,
     pub flags: Vec<u8>,
     pub operands: Vec<OsString>,
+    /// The idle seconds that showkey ends after.
+    pub timeout: Option<u64>,
 }
 impl Args {
     /// The -C device, or else the first keyboard among standard input,
@@ -195,6 +197,11 @@ impl Args {
         }
         Ok(first)
     }
+}
+
+fn seconds(value: &[u8]) -> io::Result<u64> {
+    let number = std::str::from_utf8(value).ok().and_then(|v| v.parse().ok());
+    number.ok_or_else(|| error("a timeout is a number of seconds"))
 }
 
 pub fn command(
@@ -231,6 +238,7 @@ pub fn command(
                     b"help" => b'h',
                     b"version" => b'V',
                     b"console" if name != "showkey" => b'C',
+                    b"timeout" if name == "showkey" => b't',
                     _ => {
                         options
                             .iter()
@@ -240,6 +248,10 @@ pub fn command(
                     }
                 };
                 if let Some(value) = attached {
+                    if flag == b't' {
+                        args.timeout = Some(seconds(value)?);
+                        continue;
+                    }
                     if flag != b'C' {
                         return Err(error("unexpected option value"));
                     }
@@ -268,6 +280,16 @@ pub fn command(
                                 .ok_or_else(|| error("missing console device"))?
                         };
                         args.console = Some(path);
+                        break;
+                    }
+                    b't' if name == "showkey" => {
+                        let value = match &flags[i + 1..] {
+                            [] => words
+                                .next()
+                                .ok_or_else(|| error("option requires an argument -- 't'"))?,
+                            rest => OsStr::from_bytes(rest).to_owned(),
+                        };
+                        args.timeout = Some(seconds(value.as_bytes())?);
                         break;
                     }
                     b'b' if name == "loadkeys" => {

@@ -78,6 +78,12 @@
     {"id": "locale-from", "argv": ["--from=iec", "1,5K"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
     {"id": "locale-from-point", "argv": ["--from=iec", "1.5K"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
     {"id": "locale-grouping", "argv": ["--grouping", "--", "1234567", "-1234", "0,5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
-    {"id": "locale-format", "argv": ["--format=%'14.2f|", "1234567,891"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
+    {"id": "locale-format", "argv": ["--format=%'14.2f|", "1234567,891"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "unit-letters", "argv": ["--from-unit=4Ki", "--to-unit=k", "2048"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "unit-refused", "argv": ["--to-unit=Kx", "1"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "format-percent-signs", "argv": ["--format=%%%05f%% left", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "format-two-numbers", "argv": ["--format=%f of %f", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "format-directive", "argv": ["--format=%5x", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "format-and-grouping", "argv": ["--grouping", "--format=%f", "42"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

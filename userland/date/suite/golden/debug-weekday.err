@@ -1,0 +1,53 @@
+{prog}: parsed date part: (Y-M-D) 2020-01-02
+{prog}: parsed day part: this Fri (day ordinal=0 number=5)
+{prog}: parsed time part: 03:04:05.500000000
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: using specified time as starting value: '03:04:05'
+{prog}: warning: day (this Fri) ignored when explicit dates are given
+{prog}: starting date/time: '(Y-M-D) 2020-01-02 03:04:05'
+{prog}: '(Y-M-D) 2020-01-02 03:04:05' = 1577934245 epoch-seconds
+{prog}: timezone: TZ="UTC" environment value
+{prog}: final: 1577934245.500000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2020-01-02 03:04:05 (UTC)
+{prog}: final: (Y-M-D) 2020-01-02 03:04:05 (UTC+00)
+{prog}: output format: '%s'
+{prog}: parsed date part: (Y-M-D) 0020-01-05
+{prog}: parsed number part: 05:00:00
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: warning: adjusting year value 20 to 2020
+{prog}: using specified time as starting value: '05:00:00'
+{prog}: starting date/time: '(Y-M-D) 2020-01-05 05:00:00'
+{prog}: '(Y-M-D) 2020-01-05 05:00:00' = 1578200400 epoch-seconds
+{prog}: timezone: TZ="UTC" environment value
+{prog}: final: 1578200400.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2020-01-05 05:00:00 (UTC)
+{prog}: final: (Y-M-D) 2020-01-05 05:00:00 (UTC+00)
+{prog}: output format: '%s'
+{prog}: parsed datetime part: (Y-M-D) 2020-07-02 12:00:00
+{prog}: parsed local_zone part: isdst=1
+{prog}: parsed relative part: -14 day(s)
+{prog}: parsed relative part: -14 day(s) +90 seconds
+{prog}: input timezone: TZ="CET-1CEST,M3.5.0,M10.5.0/3" in date string, dst
+{prog}: using specified time as starting value: '12:00:00'
+{prog}: starting date/time: '(Y-M-D) 2020-07-02 12:00:00'
+{prog}: after date adjustment (+0 years, +0 months, -14 days),
+{prog}:     new date/time = '(Y-M-D) 2020-06-18 12:00:00'
+{prog}: '(Y-M-D) 2020-06-18 12:00:00' = 1592474400 epoch-seconds
+{prog}: after time adjustment (+0 hours, +0 minutes, +90 seconds, +0 ns),
+{prog}:     new time = 1592474490 epoch-seconds
+{prog}: timezone: TZ="CET-1CEST,M3.5.0,M10.5.0/3" environment value
+{prog}: final: 1592474490.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2020-06-18 10:01:30 (UTC)
+{prog}: final: (Y-M-D) 2020-06-18 12:01:30 (UTC+02)
+{prog}: output format: '%s'
+{prog}: parsed number part: 00:00:00
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: using specified time as starting value: '00:00:00'
+{prog}: using current date as starting value: '(Y-M-D) 2026-12-25'
+{prog}: starting date/time: '(Y-M-D) 2026-12-25 00:00:00'
+{prog}: '(Y-M-D) 2026-12-25 00:00:00' = 1798156800 epoch-seconds
+{prog}: timezone: TZ="UTC" environment value
+{prog}: final: 1798156800.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2026-12-25 00:00:00 (UTC)
+{prog}: final: (Y-M-D) 2026-12-25 00:00:00 (UTC+00)
+{prog}: output format: '%s'

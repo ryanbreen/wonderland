@@ -1,0 +1,4 @@
+{prog}: error: unknown word 'JUNK'
+{prog}: parsed date part: (Y-M-D) 2020-01-02
+{prog}: error: parsing failed, stopped at ' 5 days'
+{prog}: invalid date '2020-01-02 JUNK 5 days'

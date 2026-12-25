@@ -1,0 +1,19 @@
+{prog}: warning: value 2020 has 4 digits. Assuming YYYY/MM/DD
+{prog}: parsed date part: (Y-M-D) 2020-01-31
+{prog}: parsed time part: 03:00:00pm
+{prog}: parsed relative part: +1 month(s)
+{prog}: input timezone: TZ="JST-9" in date string
+{prog}: using specified time as starting value: '15:00:00'
+{prog}: starting date/time: '(Y-M-D) 2020-01-31 15:00:00'
+{prog}: warning: when adding relative months/years, it is recommended to specify the 15th of the months
+{prog}: after date adjustment (+0 years, +1 months, +0 days),
+{prog}:     new date/time = '(Y-M-D) 2020-03-02 15:00:00'
+{prog}: warning: month/year adjustment resulted in shifted dates:
+{prog}:      adjusted Y M D: 2020 02 31
+{prog}:    normalized Y M D: 2020 03 02
+{prog}: '(Y-M-D) 2020-03-02 15:00:00' = 1583128800 epoch-seconds
+{prog}: timezone: TZ="JST-9" environment value
+{prog}: final: 1583128800.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2020-03-02 06:00:00 (UTC)
+{prog}: final: (Y-M-D) 2020-03-02 15:00:00 (UTC+09)
+{prog}: output format: '%s'

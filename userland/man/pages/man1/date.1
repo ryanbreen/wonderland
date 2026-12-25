@@ -24,7 +24,10 @@ Set the clock with privilege. The numeric form MMDDhhmm[[CC]YY][.ss] also
 sets it.
 .TP
 .B \-\-debug, \-\-resolution
-Explain input parsing or print the clock resolution.
+Explain input parsing or print the clock resolution. The explanation goes to
+standard error: each part of a date as it was read, the time zone and where it comes
+from, the time that relative words start at, what they move it to, and warnings
+about a date that may not be the one that was meant.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
@@ -48,10 +51,9 @@ A count with a sign can end in ago or hence right after a number or a zone, as i
 %^ and %# change the case of ASCII letters alone. The original also changes others in a
 locale of ISO 8859, but not in one of UTF\-8, and leaves an i as it is in Turkish.
 .PP
---debug traces a plain date with an optional time, and an epoch count. For
-relative words and a zone in the text it shows the date that they lead to, not
-each step. For other expressions it prints only the input and the resolved
-time.
+--debug names what it stopped at in an expression that it cannot read, and it can be another
+word than the one that the original names. When a count is out of range it says no more
+than that the date is invalid, where the original names a line of its source.
 .SH EXAMPLE
 .EX
 date -u -d yesterday '+%F %T'

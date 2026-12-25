@@ -2,7 +2,7 @@
 .SH NAME
 ranlib \- refresh the symbol index of an archive
 .SH SYNOPSIS
-.B ranlib [\-D|\-U] [\-t] ARCHIVE ...
+.B ranlib [\-D|\-U] [\-t] [@FILE] ARCHIVE ...
 .SH DESCRIPTION
 Rebuild each archive index with the same writer as ar s.
 The index associates defined external names with the archive members that supply them.
@@ -16,6 +16,14 @@ Use current metadata when writing the index.
 .TP
 .B \-t
 Update just the date of an existing index. An archive without an index fails.
+.TP
+.B @FILE
+Take the words in FILE as arguments here. Quotes and backslashes keep blanks in a
+word. A name that cannot be read is an archive.
+.SH EXIT STATUS
+1 when an archive could not be updated or none was named, and else 0. An option that
+ranlib does not have is named in a message and left out, which does not change the
+status, as with the original.
 .SH LIMITS
 The members of an index are little-endian ELF64 objects. There are no plugins,
 so \-\-plugin is refused.
