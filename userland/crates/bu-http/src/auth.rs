@@ -231,6 +231,12 @@ impl Digest {
                 Some(*["auth", "auth-int"].iter().find(|want| offers(want))?)
             }
         };
+        // These go back to the server in a field, which cannot hold such characters.
+        let back = [b"realm".as_slice(), b"nonce", b"opaque", b"algorithm"];
+        let mut back = back.iter().filter_map(|name| c.get(name)).flatten();
+        if back.any(u8::is_ascii_control) {
+            return None;
+        }
         Some(Self {
             hash: match base.unwrap_or(&name) {
                 b"MD5" => "md5",

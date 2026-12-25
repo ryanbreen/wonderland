@@ -702,13 +702,14 @@ impl Options {
             return Ok(None);
         };
         let text = text.as_bytes();
-        let parsed = web::address(text, self).and_then(|proxy| match proxy.scheme {
+        let parsed =
+            web::address(text, self).map_err(|text| format!("Error parsing proxy URL {text}"));
+        let parsed = parsed.and_then(|proxy| match proxy.scheme {
             Scheme::Http => Ok(proxy),
-            _ => Err("Unsupported scheme"),
+            _ => Err(format!("Error in proxy URL {}: Must be HTTP", masked(text))),
         });
         parsed.map(Some).map_err(|error| {
-            let text = masked(text);
-            self.note(format_args!("Error parsing proxy URL {text}: {error}.\n"));
+            self.note(format_args!("{error}.\n"));
             told(8)
         })
     }

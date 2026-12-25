@@ -32,8 +32,10 @@ After a syntax error the next line starts afresh. GNU bc 1.07.1 can take the nex
 line as part of the one with the error, and then drops it too. An exponent larger
 than 2147483649 and an array index larger than 16777215 are refused.
 .PP
-The last digit of s, c, a, l, and e is the one that GNU bc prints, which is not always the
-digit of the exact value: c(2) is -.4159 at scale 4. j is exact, where GNU bc is off by
+The digits of s, c, a, l, and e are those that GNU bc prints, which are not always those of
+the exact value. The last can be off: c(2) is -.4159 at scale 4. With a large argument
+more of s and c are: at scale 20, s(10^15) has six right digits, and s(10^25) has none.
+Raise scale by the number of digits in the argument to get them right. j is exact, where GNU bc is off by
 one or two in the last digit at a scale below 5. A scale between 0 and 1 counts as 0.
 GNU bc takes it for a number that is too large, and sets the largest scale.
 .PP

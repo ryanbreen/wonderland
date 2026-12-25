@@ -87,21 +87,49 @@ impl Page {
     }
 }
 
+struct Fresh {
+    /// The URLs of the file with the logins that they came for.
+    urls: [(Vec<u8>, Option<Login>); 2],
+    came: Came,
+}
+/// How a file got here.
+#[derive(Clone, Copy)]
+pub(super) struct Came {
+    /// The number of the walk that asked for it.
+    pub walk: usize,
+    /// It came then. A server can also say that it is the one that was here before.
+    pub new: bool,
+    /// The walk looked for links in it.
+    pub read: bool,
+}
 #[derive(Default)]
 pub(super) struct Saved {
     files: HashMap<Vec<u8>, Rc<Place>>,
-    /// The URLs that a redirect led to, by the paths of the files, which have the
-    /// names of others.
+    /// The URLs that lead to files and did not give them their names, by the paths
+    /// of the files.
     led: HashMap<Vec<u8>, Vec<Vec<u8>>>,
-    /// The files that came whole in this run, by their paths. Each has its URLs
-    /// with the logins that they came for.
-    fresh: HashMap<Vec<u8>, [(Vec<u8>, Option<Login>); 2]>,
+    /// The URLs that gave the files their names, by the paths of the files, and
+    /// whether something else went there since.
+    gave: HashMap<Vec<u8>, (Vec<Url>, bool)>,
+    /// The files that this run asked for and has whole, by their paths.
+    fresh: HashMap<Vec<u8>, Fresh>,
     pages: Table<Page>,
     sheets: Table<Page>,
 }
-fn key(url: &Url) -> Vec<u8> {
+pub(super) fn key(url: &Url) -> Vec<u8> {
     let port = url.port.to_be_bytes();
     [&url.host[..], &port, &url.target].concat()
+}
+/// Whether two URLs name the same page of a site, as `/d/` and `/d/index.html` do.
+fn same_page(a: &Url, b: &Url, opt: &Options) -> bool {
+    let page = opt.names.page.as_deref().unwrap_or(b"index.html");
+    let whole = |url: &Url| {
+        let (all, query) = split(&url.target, b'?');
+        let path = all.strip_suffix(page).filter(|rest| rest.ends_with(b"/"));
+        let path = path.unwrap_or(all).to_vec();
+        (self::place(url), path, query.to_vec())
+    };
+    whole(a) == whole(b)
 }
 impl Saved {
     /// Note a file for the URLs that lead to it. `css` tells the kind of a
@@ -115,13 +143,35 @@ impl Saved {
     ) {
         let name = opt.path(&place.dirs, &place.name);
         let place = Rc::new(place);
+        let own = match () {
+            _ if opt.given_name => None,
+            _ if opt.last_name => Some(last),
+            _ => Some(asked),
+        };
+        if let Some(own) = own {
+            let (gave, over) = self.gave.entry(name.clone()).or_default();
+            if std::mem::take(over) {
+                // Without a host or a folder in the names, different pages can have
+                // the same one, and the last page has it.
+                let other = |url: &mut Url| !same_page(url, own, opt);
+                for url in gave.extract_if(.., other) {
+                    let place = self.files.get(&key(&url));
+                    if place.is_some_and(|place| opt.path(&place.dirs, &place.name) == name) {
+                        self.files.remove(&key(&url));
+                    }
+                }
+            }
+            if !gave.iter().any(|url| key(url) == key(own)) {
+                gave.push(own.clone());
+            }
+        }
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
         }
-        if key(asked) != key(last) {
-            let led = self.led.entry(name.clone()).or_default();
-            if !led.contains(&key(last)) {
-                led.push(key(last));
+        let own = own.map(key);
+        for url in [asked, last].map(key) {
+            if own.as_ref() != Some(&url) {
+                self.leads(&name, url);
             }
         }
         if let Some((css, letters)) = css {
@@ -140,10 +190,16 @@ impl Saved {
         }
     }
 
-    /// Remember that a file came whole, with its URLs as in `add`.
-    pub fn came(&mut self, path: Vec<u8>, urls: [(&Url, Option<Login>); 2]) {
+    fn leads(&mut self, path: &[u8], url: Vec<u8>) {
+        let led = self.led.entry(path.to_vec()).or_default();
+        if !led.contains(&url) {
+            led.push(url);
+        }
+    }
+    /// Remember that a file is here whole, with its URLs as in `add`.
+    pub fn came(&mut self, path: Vec<u8>, urls: [(&Url, Option<Login>); 2], came: Came) {
         let urls = urls.map(|(url, login)| (key(url), login));
-        self.fresh.insert(path, urls);
+        self.fresh.insert(path, Fresh { urls, came });
     }
     /// Forget what a file had, as something else goes there now. That holds for
     /// every URL that led to it.
@@ -161,7 +217,11 @@ impl Saved {
             }
         }
         self.fresh.remove(path);
-        // The URL that gave the file its name leads here with whatever is in it.
+        // The URL that gave the file its name leads here still, if what comes now is
+        // the same page.
+        if let Some((_, over)) = self.gave.get_mut(path) {
+            *over = true;
+        }
         for url in self.led.remove(path).unwrap_or_default() {
             let place = self.files.get(&url);
             if place.is_some_and(|place| opt.path(&place.dirs, &place.name) == path) {
@@ -169,36 +229,43 @@ impl Saved {
             }
         }
     }
-    /// The file that an earlier URL of the run left for this one. Another login can
-    /// get another file. A page comes with its own URL and its links.
+    /// The file that an earlier URL of the run left for this one, with what is
+    /// known of the walk. Another login can get another file.
     pub fn earlier(
         &self,
         url: &Url,
         login: &Option<Login>,
         opt: &Options,
-    ) -> Option<(Name, Option<(Url, Links)>)> {
+    ) -> Option<(Rc<Place>, Came)> {
         let key = key(url);
         let place = self.files.get(&key)?;
-        let own = opt.path(&place.dirs, &place.name);
-        let mut urls = self.fresh.get(&own)?.iter();
+        let fresh = self.fresh.get(&opt.path(&place.dirs, &place.name))?;
+        let mut urls = fresh.urls.iter();
         urls.find(|(url, known)| *url == key && known == login)?;
+        Some((place.clone(), fresh.came))
+    }
+    /// Let another URL lead to a file, until something else goes there.
+    pub fn lead(&mut self, opt: &Options, url: &Url, place: Rc<Place>) {
+        self.leads(&opt.path(&place.dirs, &place.name), key(url));
+        self.files.insert(key(url), place);
+    }
+    /// The links of a page that `earlier` found, with the URL of the page.
+    pub fn links(&self, place: &Place, opt: &Options) -> Option<(Url, Links)> {
+        let own = opt.path(&place.dirs, &place.name);
+        let page = self.pages.get(&own).map(|page| (page, false));
+        let (page, css) = page.or_else(|| Some((self.sheets.get(&own)?, true)))?;
         let mut now = Place::clone(place);
         now.settle(opt).ok()?;
-        let name = opt.placed(&now.dirs, &now.name);
-        let page = self.pages.get(&own).map(|page| (page, false));
-        let page = page.or_else(|| Some((self.sheets.get(&own)?, true)));
-        let Some((page, css)) = page else {
-            return Some((name, None));
-        };
         let file = entry(&now.parent(opt).ok()?, &now.name).open_read_nofollow();
         let mut links = page.links(css, opt);
         io::copy(&mut file.ok()?, &mut links).ok()?;
         links.finish();
-        Some((name, Some((page.url.clone(), links))))
+        Some((page.url.clone(), links))
     }
 
     /// Convert every page, and return how many there were.
     pub fn convert(mut self, opt: &Options) -> Result<usize> {
+        opt.listing.forget();
         let mut settled = Vec::new();
         for place in self.files.values_mut() {
             let mut new = Place::clone(place);
@@ -248,9 +315,12 @@ impl Saved {
         opt.say(format_args!("{all}.\n{near}-{far}\n"));
         let mut backup = None;
         if opt.backup {
-            let (kept, free) = target::originals(&parent, &page.place.name, page.place.added);
+            let (name, added) = (&page.place.name, page.place.added);
+            let (kept, free) = target::originals(&opt.listing, &parent, name, added);
             let time = old.metadata()?.modified()?;
-            if !kept.iter().any(|name| holds(&parent, name, &text, time)) {
+            // The last one is that of the page, so an older one does not count.
+            let last = kept.last();
+            if !last.is_some_and(|name| holds(&parent, name, &text, time)) {
                 backup = Some(free);
             }
         }
