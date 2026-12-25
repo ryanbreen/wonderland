@@ -47,7 +47,8 @@ impl Rule {
     }
 }
 
-struct Cursor<'a>(&'a str);
+/// The rest of a zone's rules, and whether they may hold mistakes.
+struct Cursor<'a>(&'a str, bool);
 impl Cursor<'_> {
     fn eat(&mut self, s: &str) -> bool {
         if let Some(rest) = self.0.strip_prefix(s) {
@@ -61,7 +62,9 @@ impl Cursor<'_> {
         let n = self.0.bytes().take_while(u8::is_ascii_digit).count();
         let val = self.0[..n].parse().map_err(|_| Bad)?;
         self.0 = &self.0[n..];
-        if (min..=max).contains(&val) {
+        if self.1 {
+            Ok(i64::clamp(val, min, max))
+        } else if (min..=max).contains(&val) {
             Ok(val)
         } else {
             Err(Bad)
@@ -143,7 +146,9 @@ impl Zone {
             future: None,
         }
     }
-    /// None uses localtime if installed. Empty TZ explicitly requests UTC.
+    /// None uses localtime if installed. Empty TZ explicitly requests UTC, which has the
+    /// name of the zone file that the C library reads for it. What TZ holds is never an
+    /// error: a name without a file gives UTC under the letters that it starts with.
     pub fn load(tz: Option<&str>) -> Result<Self> {
         let Some(name) = tz else {
             return match std::fs::read("/etc/localtime") {
@@ -153,8 +158,10 @@ impl Zone {
             };
         };
         let name = name.strip_prefix(':').unwrap_or(name);
-        if matches!(name, "" | "UTC" | "UTC0") {
-            return Ok(Self::utc());
+        match name {
+            "" if tz == Some("") => return Ok(Self::fixed("Universal", 0)),
+            "" | "UTC" | "UTC0" => return Ok(Self::utc()),
+            _ => (),
         }
         if name.split('/').all(|p| !matches!(p, "" | "." | "..")) && !name.contains(',') {
             if let Ok(bytes) = std::fs::read(std::path::Path::new("/usr/share/zoneinfo").join(name))
@@ -162,41 +169,72 @@ impl Zone {
                 return Self::tzif(&bytes);
             }
         }
-        Self::posix(name)
+        Ok(Self::lenient(name))
+    }
+    /// Read as much of a TZ value as has a meaning, as the C library does.
+    fn lenient(spec: &str) -> Self {
+        let mut c = Cursor(spec, true);
+        let Ok(name) = c.name(false) else {
+            return Self::fixed("", 0);
+        };
+        let Ok(west) = c.time(24) else {
+            return Self::fixed(&name, 0);
+        };
+        let zone = Self::fixed(&name, -west);
+        let Ok(name) = c.name(false) else {
+            return zone;
+        };
+        let east = c.time(24).map_or(3600 - west, |west| -west);
+        let rules = c.rule().and_then(|start| Ok((start, c.rule()?)));
+        zone.with_summer(name, east, rules.unwrap_or_else(|_| Self::american()))
+    }
+    /// The rules that hold where a zone names a summer time and no rule.
+    fn american() -> (Rule, Rule) {
+        let sunday = |month, week| Rule {
+            day: DateRule::Month(month, week, 0),
+            time: 7200,
+        };
+        (sunday(3, 2), sunday(11, 1))
+    }
+    fn with_summer(mut self, name: String, east: i64, rules: (Rule, Rule)) -> Self {
+        self.types.push(Offset {
+            name,
+            east,
+            dst: true,
+        });
+        self.future = Some(Recurring {
+            standard: 0,
+            summer: Some(rules),
+        });
+        self
     }
     /// POSIX offsets count westward. Store seconds east internally.
     pub fn posix(spec: &str) -> Result<Self> {
         Self::rules(spec, false)
     }
     fn rules(spec: &str, footer: bool) -> Result<Self> {
-        let mut c = Cursor(spec);
+        let mut c = Cursor(spec, false);
         let name = c.name(footer)?;
         let east = if c.0.is_empty() { 0 } else { -c.time(24)? };
-        let mut z = Self::fixed(&name, east);
-        if !c.0.is_empty() {
-            let name = c.name(footer)?;
-            let east = if c.0.is_empty() || c.0.starts_with(',') {
-                east + 3600
-            } else {
-                -c.time(24)?
-            };
-            z.types.push(Offset {
-                name,
-                east,
-                dst: true,
-            });
-            if c.0.is_empty() {
-                c = Cursor(",M3.2.0,M11.1.0")
-            }
-            z.future = Some(Recurring {
-                standard: 0,
-                summer: Some((c.rule()?, c.rule()?)),
-            });
-            if !c.0.is_empty() {
-                return Err(Bad);
-            }
+        let zone = Self::fixed(&name, east);
+        if c.0.is_empty() {
+            return Ok(zone);
         }
-        Ok(z)
+        let name = c.name(footer)?;
+        let east = if c.0.is_empty() || c.0.starts_with(',') {
+            east + 3600
+        } else {
+            -c.time(24)?
+        };
+        let rules = if c.0.is_empty() {
+            Self::american()
+        } else {
+            (c.rule()?, c.rule()?)
+        };
+        if !c.0.is_empty() {
+            return Err(Bad);
+        }
+        Ok(zone.with_summer(name, east, rules))
     }
     pub(super) fn at(&self, t: i64) -> &Offset {
         let n = self.transitions.partition_point(|&(time, _)| time <= t);
@@ -223,8 +261,10 @@ impl Zone {
         }
         &self.types[if n == 0 { 0 } else { self.transitions[n - 1].1 }]
     }
-    pub(super) fn local(&self, wall: i64, dst: Option<bool>) -> Result<i64> {
-        // A gap has no round trip. In a fold prefer the earlier instant.
+    /// The instant of a wall clock. A gap has none. A fold has two, and the one whose
+    /// offset is nearest to `near` holds, as in the C library: a first look starts
+    /// from UTC, and a date that moves starts from the offset that it had.
+    pub(super) fn local(&self, wall: i64, dst: Option<bool>, near: i64) -> Result<i64> {
         self.types
             .iter()
             .filter_map(|o| {
@@ -232,11 +272,11 @@ impl Zone {
                 let actual = self.at(t);
                 (actual.east == o.east && dst.is_none_or(|d| d == actual.dst)).then_some(t)
             })
-            .min()
+            .min_by_key(|t| (wall - t - near).abs())
             .ok_or(Error::Date)
     }
-    pub(super) fn shifted(&self, wall: i64) -> Result<i64> {
-        self.local(wall, None).or_else(|_| {
+    pub(super) fn shifted(&self, wall: i64, near: i64) -> Result<i64> {
+        self.local(wall, None, near).or_else(|_| {
             // In a gap, applying the pre-transition offset lands after the
             // jump and applying the new offset lands before it.
             for before in &self.types {
@@ -251,21 +291,25 @@ impl Zone {
     }
     /// The time of a wall clock, counted in seconds as if the zone were UTC,
     /// where the caller may say whether it is in daylight saving time. If it is
-    /// not, it is told in the nearest offset of that kind.
-    pub fn told(&self, wall: i64, dst: Option<bool>) -> Result<i64> {
-        self.local(wall, dst).or_else(|_| {
-            let t = self.shifted(wall)?;
+    /// not, it is told in the nearest offset of that kind. `near` chooses between two
+    /// times that a clock shows twice, and keeps the offset for the next call.
+    pub fn told(&self, wall: i64, dst: Option<bool>, near: &mut i64) -> Result<i64> {
+        let told = self.local(wall, dst, *near).or_else(|_| {
+            let t = self.shifted(wall, 0)?;
             // A year has both kinds, unless the zone stopped changing.
-            let near = (0..520).flat_map(|week| [t - week * 7 * DAY, t + week * 7 * DAY]);
-            let offset = dst.and_then(|dst| near.map(|t| self.at(t)).find(|o| o.dst == dst));
+            let weeks = (0..520).flat_map(|week| [t - week * 7 * DAY, t + week * 7 * DAY]);
+            let offset = dst.and_then(|dst| weeks.map(|t| self.at(t)).find(|o| o.dst == dst));
             Ok(offset.map_or(t, |o| wall - o.east))
-        })
+        })?;
+        *near = wall - told;
+        Ok(told)
     }
     /// The midnight that starts the local day `days` after the one `t` is in.
-    /// A day whose midnight a transition skips starts where the clock resumes.
+    /// A day whose midnight a transition skips starts where the clock resumes, and
+    /// one that has two midnights starts at the first.
     pub fn midnight(&self, t: Timestamp, days: i64) -> Result<Timestamp> {
         let day = (t.seconds() + self.at(t.seconds()).east).div_euclid(DAY) + days;
-        Timestamp::new(self.shifted(day * DAY)?, 0)
+        Timestamp::new(self.shifted(day * DAY, DAY)?, 0)
     }
     pub(super) fn abbreviation(&self, s: &str, now: i64) -> Option<bool> {
         // Only the current and upcoming seasonal names are local. Older

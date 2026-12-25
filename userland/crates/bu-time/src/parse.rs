@@ -13,7 +13,7 @@ fn number(s: &str) -> Result<i64> {
 }
 fn year(s: &str) -> Result<i64> {
     let n = number(s)?;
-    Ok(if s.len() > 2 {
+    Ok(if s.len() != 2 {
         n
     } else if n < 69 {
         2000 + n
@@ -30,6 +30,7 @@ fn fraction(s: &str, negative: bool) -> Result<i128> {
         + i128::from(negative && s[n..].bytes().any(|b| b != b'0')))
 }
 fn epoch(s: &str) -> Result<Timestamp> {
+    let s = s.trim_start();
     let neg = s.starts_with('-');
     let s = s.strip_prefix(['+', '-']).unwrap_or(s);
     let (whole, part) = s.split_once(['.', ',']).unwrap_or((s, "0"));
@@ -77,38 +78,60 @@ fn ordinal(s: &str) -> Option<i64> {
         _ => return None,
     })
 }
-fn zone_hours(s: &str) -> Option<i64> {
-    Some(match s {
-        "ut" | "utc" | "gmt" | "wet" | "z" => 0,
-        "bst" | "west" | "cet" | "met" | "wat" => 1,
-        "cest" | "mest" | "eet" | "cat" => 2,
-        "eest" | "msk" | "eat" => 3,
-        "jst" | "kst" => 9,
-        "aest" => 10,
-        "aedt" => 11,
-        "nzst" => 12,
-        "nzdt" => 13,
-        "hst" => -10,
-        "akst" => -9,
-        "akdt" | "pst" => -8,
-        "pdt" | "mst" => -7,
-        "mdt" | "cst" => -6,
-        "cdt" | "est" => -5,
-        "edt" | "ast" => -4,
-        "adt" => -3,
-        _ if s.len() == 1 && (b'a'..=b'i').contains(&s.as_bytes()[0]) => {
-            i64::from(s.as_bytes()[0] - b'a' + 1)
+/// The minutes that a named zone is east of UTC, and whether it is daylight saving time.
+fn named_zone(s: &str) -> Option<(i64, bool)> {
+    let minutes = match s {
+        "ut" | "utc" | "gmt" | "wet" => 0,
+        "cet" | "met" | "mez" | "wat" => 60,
+        "cat" | "eet" | "sast" => 120,
+        "eat" | "msk" => 180,
+        "ist" => 330,
+        "sgt" => 480,
+        "jst" | "kst" => 540,
+        "gst" => 600,
+        "nzst" => 720,
+        "nst" => -210,
+        "art" | "brt" => -180,
+        "ast" | "clt" => -240,
+        "est" => -300,
+        "cst" => -360,
+        "mst" => -420,
+        "pst" => -480,
+        "akst" => -540,
+        "hast" | "hst" => -600,
+        "sst" => -720,
+        "bst" | "west" => return Some((60, true)),
+        "cest" | "mest" | "mesz" => return Some((120, true)),
+        "eest" => return Some((180, true)),
+        "msd" => return Some((240, true)),
+        "nzdt" => return Some((780, true)),
+        "brst" => return Some((-120, true)),
+        "ndt" => return Some((-150, true)),
+        "adt" | "clst" => return Some((-180, true)),
+        "edt" => return Some((-240, true)),
+        "cdt" => return Some((-300, true)),
+        "mdt" => return Some((-360, true)),
+        "pdt" => return Some((-420, true)),
+        "akdt" => return Some((-480, true)),
+        "hadt" => return Some((-540, true)),
+        _ => {
+            // The letters of the armed forces. J is the local time.
+            let &[letter] = s.as_bytes() else {
+                return None;
+            };
+            60 * match letter {
+                b'a'..=b'i' => i64::from(letter - b'a') + 1,
+                b'k'..=b'm' => i64::from(letter - b'k') + 10,
+                b'n'..=b'y' => -i64::from(letter - b'n') - 1,
+                b'z' => 0,
+                _ => return None,
+            }
         }
-        _ if s.len() == 1 && (b'k'..=b'm').contains(&s.as_bytes()[0]) => {
-            i64::from(s.as_bytes()[0] - b'k' + 10)
-        }
-        _ if s.len() == 1 && (b'n'..=b'y').contains(&s.as_bytes()[0]) => {
-            -i64::from(s.as_bytes()[0] - b'n' + 1)
-        }
-        _ => return None,
-    })
+    };
+    Some((minutes, false))
 }
-fn tokenize(mut s: &str) -> Result<Vec<String>> {
+fn tokenize(source: &str) -> Result<Vec<String>> {
+    let mut s = source;
     let mut tokens = vec![];
     while let Some(c) = s.chars().next() {
         if c.is_ascii_whitespace() {
@@ -138,13 +161,22 @@ fn tokenize(mut s: &str) -> Result<Vec<String>> {
             s = &s[1..];
             continue;
         }
+        // Digits around it make it a decimal point, as a comma can be too.
+        let point = matches!(c, '.' | ',')
+            && s[1..].starts_with(|c: char| c.is_ascii_digit())
+            && source[..source.len() - s.len()].ends_with(|c: char| c.is_ascii_digit());
+        if point {
+            tokens.push(".".into());
+            s = &s[1..];
+            continue;
+        }
         let n = if c.is_ascii_alphabetic() {
             s.bytes()
                 .take_while(|b| b.is_ascii_alphabetic() || *b == b'.')
                 .count()
         } else if c.is_ascii_digit() {
             s.bytes().take_while(u8::is_ascii_digit).count()
-        } else if "+-:,./".contains(c) {
+        } else if "+-:,/".contains(c) {
             1
         } else {
             return Err(Bad);
@@ -228,7 +260,7 @@ impl<'a> Input<'a> {
         number(self.pop()?)
     }
     fn decimal(&mut self, negative: bool) -> Result<i128> {
-        if self.eat(".") || self.eat(",") {
+        if self.eat(".") {
             fraction(self.pop()?, negative)
         } else {
             Ok(0)
@@ -254,6 +286,13 @@ impl<'a> Input<'a> {
         }
         Ok(sign * (h * 3600 + m * 60))
     }
+    /// Whether a signed number is next that is no count of units.
+    fn signed(&self) -> bool {
+        matches!(self.get(0), "+" | "-")
+            && digits(self.get(1))
+            && self.get(2) != "."
+            && unit(self.get(2)).is_none()
+    }
     fn relative(&mut self, x: &mut Items) -> Result<bool> {
         let signed = matches!(self.get(0), "+" | "-");
         let mut i = usize::from(signed);
@@ -264,7 +303,7 @@ impl<'a> Input<'a> {
         } else if signed {
             return Ok(false);
         }
-        let decimal = numeric && matches!(self.get(i), "." | ",") && digits(self.get(i + 1));
+        let decimal = numeric && self.get(i) == "." && digits(self.get(i + 1));
         if decimal {
             i += 2
         }
@@ -314,26 +353,22 @@ impl<'a> Input<'a> {
         let mut min = 0;
         let mut sec = 0;
         let mut ns = 0;
+        // After a clock with minutes, a signed number is always an offset.
+        let mut signed = self.signed();
         if self.eat(":") {
             min = self.num()?;
             if self.eat(":") {
                 sec = self.num()?;
                 ns = self.decimal(false)?
             }
+            signed = matches!(self.get(0), "+" | "-") && digits(self.get(1)) && self.get(2) != ".";
         }
         if matches!(self.get(0), "am" | "pm") {
             if !(1..=12).contains(&h) {
                 return Err(Bad);
             }
             h = h % 12 + if self.pop()? == "pm" { 12 } else { 0 };
-        } else if x.offset.is_none()
-            && x.dst.is_none()
-            && matches!(self.get(0), "+" | "-")
-            && digits(self.get(1))
-            && !matches!(self.get(2), "." | ",")
-        {
-            // A signed integer immediately after a clock belongs to the
-            // clock, even if a bare relative unit follows the offset.
+        } else if signed && x.offset.is_none() && x.dst.is_none() {
             x.offset = Some(self.zone_number()?);
         }
         if h > 23 || min > 59 || sec > 59 {
@@ -345,11 +380,18 @@ impl<'a> Input<'a> {
         let a = self.get(0);
         if let Some(m) = month(a) {
             self.pop()?;
+            // MONTH-DAY-YEAR has a year.
+            let dashes = self.eat("-");
             let d = self.num()?;
-            let y = if self.eat(",") {
+            let y = if dashes {
+                if !self.eat("-") {
+                    return Err(Bad);
+                }
+                Some(year(self.pop()?)?)
+            } else if self.eat(",") {
                 Some(year(self.pop()?)?)
             } else {
-                self.optional_year()?
+                None
             };
             once(&mut x.date, (y, m, d))?;
         } else if digits(a) {
@@ -378,18 +420,16 @@ impl<'a> Input<'a> {
                 self.pop()?;
                 self.eat("-");
                 self.pop()?;
-                let date = if a.len() >= 4 {
-                    self.eat("-");
-                    (Some(n), m, self.num()?)
+                let y = if self.eat("+") {
+                    Some(self.num()?)
+                } else if self.eat("-") {
+                    Some(year(self.pop()?)?)
+                } else if digits(self.get(0)) {
+                    Some(year(self.pop()?)?)
                 } else {
-                    let y = if self.eat("-") {
-                        Some(year(self.pop()?)?)
-                    } else {
-                        self.optional_year()?
-                    };
-                    (y, m, n)
+                    None
                 };
-                once(&mut x.date, date)?;
+                once(&mut x.date, (y, m, n))?;
             } else {
                 return Ok(false);
             }
@@ -397,17 +437,6 @@ impl<'a> Input<'a> {
             return Ok(false);
         }
         Ok(true)
-    }
-    fn optional_year(&mut self) -> Result<Option<i64>> {
-        if digits(self.get(0))
-            && !matches!(self.get(1), ":" | "am" | "pm")
-            && unit(self.get(1)).is_none()
-            && (self.get(0).len() >= 4 || self.get(0).len() == 2)
-        {
-            Ok(Some(year(self.pop()?)?))
-        } else {
-            Ok(None)
-        }
     }
 
     fn items(&mut self, z: &Zone, now: i64) -> Result<Items> {
@@ -447,33 +476,29 @@ impl<'a> Input<'a> {
             if self.date(&mut x)? {
                 continue;
             }
-            if a == "t" && x.date.is_some() && self.get(2) == ":" {
+            if a == "t" && x.date.is_some() && digits(self.get(1)) && self.get(1).len() <= 2 {
                 self.pop()?;
+                let hour = self.num()?;
+                if self.get(0) != ":" && !self.signed() {
+                    return Err(Bad);
+                }
+                self.time(&mut x, hour)?;
                 continue;
             }
             // After a date it starts the time, and is no zone.
             if a == "t" && x.date.is_some() && x.clock.is_none() {
                 return Err(Bad);
             }
-            if matches!(a, "+" | "-") {
-                let off = self.zone_number()?;
-                if x.clock.is_none() && x.offset.is_none() {
-                    return Err(Bad);
-                }
-                if let Some(base) = x.offset.as_mut() {
-                    *base += off
-                } else {
-                    x.offset = Some(off)
-                }
+            self.pop()?;
+            if a == "j" && x.offset.is_none() && x.dst.is_none() {
                 continue;
             }
-            self.pop()?;
             if digits(a) {
                 let n = number(a)?;
                 if matches!(self.get(0), ":" | "am" | "pm") {
                     self.time(&mut x, n)?
                 } else if let Some((y @ None, _, _)) = &mut x.date {
-                    if x.clock.is_some() || a.len() == 4 {
+                    if x.clock.is_some() || a.len() > 2 {
                         *y = Some(year(a)?)
                     } else {
                         self.time(&mut x, n)?
@@ -486,21 +511,27 @@ impl<'a> Input<'a> {
                 } else if a.len() <= 2 {
                     self.time(&mut x, n)?
                 } else {
-                    if n / 100 > 23 || n % 100 > 59 {
+                    // An offset may follow an hour, and not an hour with minutes.
+                    if n / 100 > 23 || n % 100 > 59 || self.signed() {
                         return Err(Bad);
                     }
                     once(&mut x.clock, (n / 100 * 3600 + n % 100 * 60, 0))?
                 }
-            } else if matches!(a, "utc" | "ut" | "gmt" | "z") {
-                once(&mut x.offset, 0)?;
-            } else if let Some(dst) = z.abbreviation(a, now) {
-                once(&mut x.dst, dst || self.eat("dst"))?;
-            } else if let Some(h) = zone_hours(a) {
-                let summer = self.eat("dst");
-                once(&mut x.offset, h * 3600 + i64::from(summer) * 3600)?
-            } else {
-                return Err(Bad);
+                continue;
             }
+            let utc = matches!(a, "utc" | "ut" | "gmt" | "z");
+            if let Some(dst) = z.abbreviation(a, now).filter(|_| !utc) {
+                once(&mut x.dst, dst || self.eat("dst"))?;
+                continue;
+            }
+            let (minutes, summer) = named_zone(a).ok_or(Bad)?;
+            let mut offset = minutes * 60;
+            if !summer && self.eat("dst") {
+                offset += 3600;
+            } else if !summer && self.signed() {
+                offset += self.zone_number()?;
+            }
+            once(&mut x.offset, offset)?
         }
         if x.dst.is_some() && x.offset.is_some() {
             return Err(Bad);
@@ -516,7 +547,7 @@ impl Items {
         let (cy, cm, cd) = civil(today);
         let (year, m, d) = self.date.unwrap_or((None, cm, cd));
         let y = year.unwrap_or(cy);
-        if y > 1_000_002_000 || !(1..=12).contains(&m) || !(1..=length(y, m)).contains(&d) {
+        if y > LAST_YEAR || !(1..=12).contains(&m) || !(1..=length(y, m)).contains(&d) {
             return Err(Bad);
         }
         let mut day = days(y, m, d);
@@ -540,25 +571,31 @@ impl Items {
         } else if keep && self.clock.is_none() && self.dst.is_none() {
             now.sec
         } else {
-            z.local(wall, self.dst)?
+            z.local(wall, self.dst, 0)?
         };
         let sec = if self.months == 0 && self.days == 0 {
             initial
         } else {
             let (y, m, d) = civil(day);
             let month = i128::from(y * 12 + m - 1) + self.months;
-            if month.abs() > 13_000_000_000 || self.days.abs() > 400_000_000_000 {
+            if month.abs() > 13_000_000_000 || (self.days + i128::from(d)).abs() > i32::MAX.into() {
                 return Err(Error::Range);
             }
             let month = month as i64;
             let new_day =
                 days(month.div_euclid(12), month.rem_euclid(12) + 1, d) + self.days as i64;
             let target = new_day * DAY + clock;
-            if self.offset.is_some() || self.dst.is_some() {
-                // Preserve the explicit zone's resolved offset across the shift.
+            let east = z.at(initial).east;
+            if self.dst.is_some() {
                 target - (wall - initial)
+            } else if self.offset.is_some() {
+                // Preserve the explicit zone's resolved offset across the shift. The
+                // original looks up the target in the local zone on its way there, which
+                // moves a clock time that the local zone skips.
+                let local = z.shifted(target, east)?;
+                local + z.at(local).east - (wall - initial)
             } else {
-                z.shifted(target)?
+                z.shifted(target, east)?
             }
         };
         Timestamp::from_nanos(i128::from(sec) * BILLION + nano + self.elapsed)
@@ -574,7 +611,7 @@ impl CalendarInput {
     /// Carry excess months and days into the following year or month.
     pub fn normalized(&self) -> Option<(i64, i64, i64)> {
         let (year, month, day) = self.date;
-        if year > 1_000_002_000 || month > i32::MAX as i64 || day > i32::MAX as i64 {
+        if year > LAST_YEAR || month > i32::MAX as i64 || day > i32::MAX as i64 {
             return None;
         }
         let y = year + (month - 1).div_euclid(12);
@@ -641,10 +678,17 @@ impl Zone {
         let s = input.trim();
         let override_zone;
         let (zone, s) = if let Some(rest) = s.strip_prefix("TZ=\"") {
-            let (name, body) = rest.split_once('"').ok_or(Bad)?;
+            let (mut name, mut body) = (String::new(), rest.chars());
+            loop {
+                match body.next().ok_or(Bad)? {
+                    '"' => break,
+                    '\\' => name.push(body.next().filter(|c| matches!(c, '"' | '\\')).ok_or(Bad)?),
+                    c => name.push(c),
+                }
+            }
             // Use the same UTC fallback as the TZ environment setting.
-            override_zone = Self::load(Some(name)).unwrap_or_else(|_| Self::utc());
-            (&override_zone, body.trim())
+            override_zone = Self::load(Some(&name)).unwrap_or_else(|_| Self::utc());
+            (&override_zone, body.as_str().trim())
         } else {
             (self, s)
         };

@@ -113,6 +113,13 @@
     {"id": "locale-names", "argv": ["-u", "-d", "@951782400", "+%A %a %B %b|%c|%x|%X|%r|%p %P|%^A %^p %#p|%12A|%-6b|%012B"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
     {"id": "locale-era", "argv": ["-u", "-d", "@951782400", "+%EY|%EC|%Ey|%EX|%Ec"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
     {"id": "locale-default", "argv": ["-u", "-d", "@1000000000"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
-    {"id": "locale-missing", "argv": ["-u", "-d", "@1000000000", "+%A %c"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_ZZ"}}
+    {"id": "locale-missing", "argv": ["-u", "-d", "@1000000000", "+%A %c"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_ZZ"}},
+    {"id": "clock-changes", "argv": ["-f", "-", "+%F %T %z"], "source": "gnu"},
+    {"id": "clock-changes-east", "argv": ["-f", "-", "+%F %T %z"], "source": "gnu"},
+    {"id": "date-orders", "argv": ["-u", "-f", "-", "+%F %T %z"], "source": "gnu"},
+    {"id": "zone-names", "argv": ["-u", "-f", "-", "+%F %T %z"], "source": "gnu"},
+    {"id": "quoted-zone", "argv": ["-d", "TZ=\"Eu\\\"rope\" 2020-07-01 12:00", "+%s"], "source": "gnu"},
+    {"id": "last-second", "argv": ["-u", "-d", "@67768036191676799", "+%F %T"], "source": "gnu"},
+    {"id": "after-last-second", "argv": ["-u", "-d", "@67768036191676800", "+%F %T"], "source": "gnu"}
   ]
 }
