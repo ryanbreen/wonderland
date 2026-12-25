@@ -24,6 +24,35 @@ fn chpasswd_default_cost() {
     assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
 }
 
+/// Options come before login.defs, whose method counts for chpasswd with -P only.
+#[test]
+fn login_defs_names_the_method_and_its_rounds() {
+    let mut config = edit::Defaults::default();
+    config.parse(b"ENCRYPT_METHOD SHA256\nSHA_CRYPT_MIN_ROUNDS 6000\nSHA_CRYPT_MAX_ROUNDS 7000\n");
+    let method = |tool: &str, options: &[(&'static str, &'static str)], c: &edit::Defaults| {
+        let option = |&(name, value): &(&'static str, &'static str)| bu_opt::OptionValue {
+            name,
+            value: Some(OsStr::new(value)),
+        };
+        let args = Args(bu_opt::Parsed {
+            options: options.iter().map(option).collect(),
+            operands: vec![],
+        });
+        let hash = passwords::Method::asked(tool, &args, c).unwrap().hash(b"new").unwrap();
+        let text = String::from_utf8(hash).unwrap();
+        text.rsplitn(3, '$').last().unwrap().to_string()
+    };
+    assert_eq!(method("chgpasswd", &[], &config), "$5$rounds=7000");
+    assert_eq!(method("chpasswd", &[], &config), "$6$rounds=7000");
+    assert_eq!(method("chpasswd", &[("prefix", "/x")], &config), "$5$rounds=7000");
+    let sha = ("crypt-method", "SHA512");
+    assert_eq!(method("chgpasswd", &[sha], &config), "$6$rounds=7000");
+    assert_eq!(method("chgpasswd", &[sha, ("sha-rounds", "2000")], &config), "$6$rounds=2000");
+    let mut config = edit::Defaults::default();
+    config.parse(b"ENCRYPT_METHOD YESCRYPT\n");
+    assert_eq!(method("chgpasswd", &[], &config), "$6$rounds=500000");
+}
+
 fn password_db() -> Db {
     Db {
         users: decode(b"ann:x:1:10::/:/bin/sh\n", "passwd").unwrap(),
@@ -1513,4 +1542,24 @@ fn pwunconv_offline_diagnosis() {
     convert::run(&root, "pwunconv", false).unwrap();
     assert_eq!(Db::load(&root).err().unwrap(), "missing shadow".into());
     fs::remove_dir_all(root).unwrap();
+}
+
+/// The minimum age holds a password that is current, and no other.
+#[test]
+fn a_password_that_has_to_be_changed_can_be() {
+    let today = ac::today();
+    let hash = String::from_utf8(passwords::Method::default().hash(b"Old-word-1").unwrap()).unwrap();
+    for (last, min, max, inactive, taken) in [
+        (today - 5, "20", "99999", "", false),
+        (today - 5, "20", "3", "", true),
+        (today - 5, "0", "3", "1", false),
+        (0, "20", "99999", "", true),
+        (today + 40, "0", "99999", "", true),
+    ] {
+        let line = format!("ann:{hash}:{last}:{min}:{max}:7:{inactive}::");
+        let row: Row = line.split(':').map(|field| field.as_bytes().to_vec()).collect();
+        let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
+        let new = passwords::own(&row, true, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
+        assert_eq!(new.is_ok(), taken, "{last} {min} {max}");
+    }
 }

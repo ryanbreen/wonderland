@@ -36,7 +36,7 @@ Show the state and aging fields.
 With -S, report every account.
 .TP
 .B \-n, \-\-mindays DAYS
-Set the minimum age. Until then only root can change the password again.
+Set the minimum age. Until then only root can change the password again, unless it has to be changed.
 .TP
 .B \-x, \-\-maxdays DAYS
 Set the maximum age.
@@ -48,7 +48,13 @@ Set the grace period.
 Set the warning interval.
 .TP
 .B \-q, \-\-quiet
-Omit the message after a change of the other fields.
+Omit the message after a change of the other fields, and with \-k the name of the account.
+.TP
+.B \-k, \-\-keep\-tokens
+Hold root to what an ordinary user is held to when the account has a password: root is asked for the current one, and passwd changes nothing before the minimum age, or when the account or its password has expired for good. A password that has not expired is changed too, as with Debian's passwd, whose manual page says otherwise. It goes with no option that changes another field, and not with \-S.
+.TP
+.B \-r, \-\-repository NAME
+Change the password in this place. NAME can only be files, which is the default. Any other one, such as nis or ldap, is an error with status 6.
 .TP
 .B \-s, \-\-stdin
 Take the new password from standard input, without a question: the first line there, or all of it where there is no end of a line. A terminal is read like a file, and shows what is typed. Only root can use this, and the exit status is otherwise 6. Without a password there, nothing changes, and the exit status is 10, where that of the original is 0. With an option that changes another field, or with \-S, nothing is read.
@@ -78,9 +84,7 @@ An option is not known, or its value is wrong.
 .B 10
 The password was not changed.
 .SH LIMITS
-\-k (\-\-keep\-tokens) and \-r (\-\-repository) of the original
-are missing, and are refused as unknown options. The options \-l, \-u, and \-d of one
-run exclude each other here.
+The options \-l, \-u, and \-d of one run exclude each other here.
 .SH FILES
 .TP
 .I /var/log/auth.log

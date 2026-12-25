@@ -98,6 +98,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     {
         return Err("elevated invocation refused".into());
     }
+    if tool == "passwd" {
+        passwords::check(a)?;
+    }
     if matches!(tool, "newgrp" | "sg") && !offline {
         groups::require_listed(a)?;
     }
@@ -197,7 +200,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
                 }
             }
             "chpasswd" => passwords::batch(&root, &mut db, a)?,
-            "chgpasswd" => batch::groups(&mut db, a)?,
+            "chgpasswd" => batch::groups(&root, &mut db, a)?,
             "newusers" => homes = Some(batch::users(&root, &mut db, a)?),
             "groupmems" => batch::membership(&mut db, a, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
@@ -275,7 +278,7 @@ pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secre
 fn renew_row(root: &Path, db: &mut Db, login: &str, ask: &mut dyn FnMut(&str) -> Result<Secret>) -> Result<()> {
     let c = edit::Defaults::load(root)?;
     let row = db.password(name(login.as_bytes())?, |user| aging(&c, false, user, b""))?;
-    db.passwords[row][1] = passwords::own(&db.passwords[row], ask)
+    db.passwords[row][1] = passwords::own(&db.passwords[row], false, ask)
         .map_err(|_| Failure::from("Authentication token manipulation error"))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())

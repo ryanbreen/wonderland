@@ -355,7 +355,8 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
         .collect();
     let assignments = a.has("export") || a.has("newline");
     let show_head = !rows.is_empty() && !a.has("noheadings") && !assignments && !detail;
-    let aligned = !assignments && !a.has("raw") && !a.has("colon-separate");
+    let raw = a.has("raw") || a.has("print0");
+    let aligned = !assignments && !raw && !a.has("colon-separate");
     for row in show_head.then_some(&heading).into_iter().chain(rows) {
         let mut line = vec![];
         for (i, v) in row.iter().enumerate() {
@@ -398,9 +399,9 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
                 line.extend_from_slice(b"=\"");
                 line.extend(escaped(v, true));
                 line.push(b'"');
-            } else if a.has("raw") {
+            } else if raw {
                 line.extend(escaped(v, false))
-            } else if aligned && right(cols[i]) {
+            } else if aligned && right(cols[i]) && !(v.is_empty() && i + 1 == cols.len()) {
                 line.resize(line.len() + widths[i] - v.len(), b' ');
                 line.extend(v)
             } else if aligned && i + 1 < cols.len() {
@@ -530,7 +531,9 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     users.sort_by_key(|(_, r)| parse::id(&r[2]));
     let mut rows = Vec::new();
     let flag = |yes| if yes { b"1".to_vec() } else { b"0".to_vec() };
-    let defs = if a.has("system-accs") || a.has("user-accs") {
+    // Both together are every account, as neither is.
+    let one_kind = a.has("system-accs") != a.has("user-accs");
+    let defs = if one_kind {
         let mut config = edit::Defaults::default();
         match fs::read(root.join("etc/login.defs")) {
             Ok(data) => config.parse(&data),
@@ -544,7 +547,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     for (at, u) in users {
         let login = &u[0];
         let uid = number(&u[2])?;
-        if a.has("user-accs") || a.has("system-accs") {
+        if one_kind {
             let regular = uid == 0
                 || (defs.number("UID_MIN", 1000)?..=defs.number("UID_MAX", 60000)?).contains(&uid);
             let system = (defs.number("SYS_UID_MIN", 101)?..=defs.number("SYS_UID_MAX", 999)?)
@@ -553,11 +556,11 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
                 continue;
             }
         }
-        if chosen.as_ref().is_some_and(|chosen| !chosen.contains(&at)) {
-            continue;
-        }
         let explicit = |g: &Row| members(&g[3]).any(|v| v == login);
-        if a.has("groups") && !groups.iter().any(|g| explicit(g) && wanted_group(g)) {
+        let named = chosen.as_ref().map(|chosen| chosen.contains(&at));
+        let member = || a.has("groups") && groups.iter().any(|g| explicit(g) && wanted_group(g));
+        // -l and -g each add accounts.
+        if (named.is_some() || a.has("groups")) && named != Some(true) && !member() {
             continue;
         }
         let supp = |field: usize| {

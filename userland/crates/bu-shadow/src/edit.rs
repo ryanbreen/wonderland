@@ -144,6 +144,21 @@ impl Defaults {
         days.flatten()
             .map_or(vec![], |n| n.to_string().into_bytes())
     }
+    /// The rounds of the SHA methods, if a setting has them. The original picks a
+    /// number between the two at random. This is the larger one.
+    pub(super) fn rounds(&self) -> Option<u32> {
+        let given = ["SHA_CRYPT_MIN_ROUNDS", "SHA_CRYPT_MAX_ROUNDS"].iter();
+        given
+            .filter_map(|key| {
+                let value = self.0.get(key.as_bytes())?;
+                count(value).unwrap_or_else(|| {
+                    let text = shown(value);
+                    bu_sys::eprintln!("configuration error - cannot parse {key} value: '{text}'");
+                    None
+                })
+            })
+            .max()
+    }
     pub(super) fn number(&self, key: &str, default: u32) -> Result<u32> {
         self.0
             .get(key.as_bytes())

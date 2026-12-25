@@ -30,3 +30,5 @@ one-chosen-columns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 one-bad-column	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lslogins	util-linux 2.41.5-0+deb13u1
 supplementary	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lslogins	util-linux 2.41.5-0+deb13u1
 output-and-pwd	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lslogins	util-linux 2.41.5-0+deb13u1
+logins-and-groups	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lslogins	util-linux 2.41.5-0+deb13u1
+both-kinds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lslogins	util-linux 2.41.5-0+deb13u1

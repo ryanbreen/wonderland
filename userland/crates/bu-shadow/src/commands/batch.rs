@@ -12,9 +12,9 @@ fn input(a: &Args) -> Result<Secret> {
     passwords::whole(source)
 }
 
-pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
+pub(super) fn groups(root: &Path, db: &mut Db, a: &Args) -> Result<()> {
     passwords::one_form(a)?;
-    let method = passwords::Method::asked(a)?;
+    let method = passwords::Method::asked("chgpasswd", a, &edit::Defaults::load(root)?)?;
     let data = input(a)?;
     for (i, line) in data.0.split_inclusive(|b| *b == b'\n').enumerate() {
         let line = line.strip_suffix(b"\n").unwrap_or(line);

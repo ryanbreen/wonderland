@@ -41,12 +41,13 @@ edit the accounts that have other names, except a name that starts with a
 hyphen or a plus sign.
 .SH PASSWORDS
 The second field of /etc/shadow holds a password hash, and that of /etc/gshadow
-the hash of a group's password. passwd, gpasswd, chpasswd, chgpasswd, newusers,
-and su and login for an expired password write the method SHA512 ($6$), whatever
-ENCRYPT_METHOD in /etc/login.defs says. SHA_CRYPT_MIN_ROUNDS and
-SHA_CRYPT_MAX_ROUNDS there do not count either. Only \-c and \-m of chpasswd(8) and
-chgpasswd(8) choose another. A hash of another method stays as it is
-when another account or another field changes.
+the hash of a group's password. passwd, gpasswd, chpasswd, newusers,
+and su and login for an expired password write the method SHA512 ($6$).
+chpasswd(8) and chgpasswd(8) have \-c and \-m to choose another, and chgpasswd,
+and chpasswd with \-P, use the one that ENCRYPT_METHOD in /etc/login.defs names.
+SHA_CRYPT_MIN_ROUNDS and SHA_CRYPT_MAX_ROUNDS there count for these two programs
+only. A hash of another method stays as it is when another account or another
+field changes.
 .PP
 chfn, chsh, login, newgrp, passwd, sg, su, sudo, sudoedit, sulogin, and vlock
 check a typed password. With their own code, every build checks these methods of

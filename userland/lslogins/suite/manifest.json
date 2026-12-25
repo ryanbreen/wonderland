@@ -468,6 +468,34 @@
       ],
       "source": "gnu",
       "fixture": "accounts"
+    },
+    {
+      "id": "logins-and-groups",
+      "argv": [
+        "-R",
+        "db",
+        "-l",
+        "alpha",
+        "-g",
+        "team",
+        "-o",
+        "USER,PWD-EXPIR"
+      ],
+      "fixture": "accounts",
+      "source": "gnu"
+    },
+    {
+      "id": "both-kinds",
+      "argv": [
+        "-R",
+        "db",
+        "-u",
+        "-s",
+        "-o",
+        "USER,UID"
+      ],
+      "fixture": "accounts",
+      "source": "gnu"
     }
   ],
   "provenance": "bcapture --linux uses the private account fixture at the container root."

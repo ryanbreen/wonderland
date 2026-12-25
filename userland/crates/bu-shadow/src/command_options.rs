@@ -14,6 +14,8 @@ pub(super) fn options(tool: &str) -> Option<(&'static str, &'static [Spec])> {
                 Spec::new("inactive", Some('i'), Arg::Required),
                 Spec::new("warndays", Some('w'), Arg::Required),
                 Spec::new("quiet", Some('q'), Arg::Flag),
+                Spec::new("keep-tokens", Some('k'), Arg::Flag),
+                Spec::new("repository", Some('r'), Arg::Required),
                 Spec::new("stdin", Some('s'), Arg::Flag),
                 Spec::new("prefix", Some('P'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
@@ -34,6 +36,8 @@ Change a password or inspect its status.
   -i, --inactive DAYS  Set the grace period.
   -w, --warndays DAYS  Set the warning interval.
   -q, --quiet  Omit the message after a change of the other fields.
+  -k, --keep-tokens  Ask root for the current password too.
+  -r, --repository NAME  Change the password in this place, which can be files.
   -s, --stdin  Take the new password from standard input, for root only.
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
