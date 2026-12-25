@@ -849,8 +849,8 @@ impl Root {
         let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
         let owner = if o.tar && restore_owner && !o.numeric {
             (
-                self.users.resolve(Table::Users, &e.accounts[0], e.uid),
-                self.groups.resolve(Table::Groups, &e.accounts[1], e.gid),
+                self.users.resolve(Table::Users, e.owners()[0], e.uid),
+                self.groups.resolve(Table::Groups, e.owners()[1], e.gid),
             )
         } else if o.tar {
             (e.uid, e.gid)

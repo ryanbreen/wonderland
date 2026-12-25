@@ -61,6 +61,8 @@ pub(super) struct Writer<'a, W> {
     waited: usize,
     /// Room for the parts of files, as large as a record of the archive.
     record: Vec<u8>,
+    /// Room for the headers of a member.
+    head: Vec<u8>,
 }
 impl<W: Write> Writer<'_, W> {
     pub(super) fn reject(&mut self, err: io::Error) -> Result<()> {
@@ -216,7 +218,8 @@ impl<W: Write> Writer<'_, W> {
         e.validate()?;
         if self.o.tar {
             // A member that does not fit the format is not named as dumped.
-            let mut head = Vec::new();
+            let mut head = std::mem::take(&mut self.head);
+            head.clear();
             tar::header(&mut head, self.format, &e, &self.o.metadata)?;
             if self.o.verbose {
                 let name = if self.o.display.transformed {
@@ -232,6 +235,7 @@ impl<W: Write> Writer<'_, W> {
                 }
             }
             self.out.write_all(&head)?;
+            self.head = head;
             let inventory = e.dumpdir.as_ref().filter(|_| self.format == Format::Gnu);
             let size = inventory.map_or(e.stored, |data| data.len() as u64);
             if self.o.volume.multi && size != 0 {
@@ -679,8 +683,7 @@ impl<W: Write> Writer<'_, W> {
             self.walk.enter(self.o, root, &p, name, id)?;
             let mut children = vec![];
             let mut add = |leaf: &std::ffi::OsStr, ino| {
-                let mut next = prefix.clone();
-                next.extend_from_slice(leaf.as_bytes());
+                let next = [&prefix[..], leaf.as_bytes()].concat();
                 children.push((next, ino));
             };
             if let Some(names) = names {
@@ -859,6 +862,7 @@ pub(super) fn archive(
         pending: BTreeMap::new(),
         waited: 0,
         record: Vec::new(),
+        head: Vec::new(),
     };
     if o.tar {
         writer.record = vec![0; o.blocking.buffer()];
@@ -957,6 +961,7 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         pending: BTreeMap::new(),
         waited: 0,
         record: Vec::new(),
+        head: Vec::new(),
     };
     let mut stack = Vec::new();
     writer.member(&root, root.name(), Some(dev ^ 1), &mut stack, None)?;

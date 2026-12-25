@@ -5,10 +5,17 @@ pub(crate) fn put(dest: &mut [u8], v: &[u8]) {
     let n = dest.len().min(v.len());
     dest[..n].copy_from_slice(&v[..n])
 }
+/// Fill the field with the digits of a number that fits.
+fn octal(dest: &mut [u8], mut v: u64) {
+    for digit in dest.iter_mut().rev() {
+        *digit = b'0' + (v & 7) as u8;
+        v >>= 3;
+    }
+}
 pub(super) fn num(dest: &mut [u8], v: i64, gnu: bool) -> Result<()> {
     let width = dest.len() - 1;
     if v >= 0 && v < (1i64 << (3 * width)) {
-        put(dest, format!("{v:0width$o}").as_bytes())
+        octal(&mut dest[..width], v as u64);
     } else if gnu {
         let b = (v as i128).to_be_bytes();
         dest.copy_from_slice(&b[16 - dest.len()..]);
@@ -29,7 +36,8 @@ fn field(dest: &mut [u8], v: i64, gnu: bool, kind: &str) -> Result<()> {
 }
 pub(super) fn emit(w: &mut impl Write, h: &mut Block) -> Result<()> {
     let sum = checksum(h);
-    put(&mut h[148..156], format!("{sum:06o}\0 ").as_bytes());
+    octal(&mut h[148..154], sum);
+    put(&mut h[154..156], b"\0 ");
     w.write_all(h)
 }
 pub(super) fn prefix(

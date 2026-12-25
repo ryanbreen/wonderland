@@ -24,7 +24,7 @@ pub(super) const TEST_LABEL: u8 = 2;
 
 pub(crate) type Block = [u8; 512];
 pub(crate) fn field(b: &[u8]) -> &[u8] {
-    b.split(|&c| c == 0).next().unwrap_or_default()
+    &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]
 }
 fn value(b: &[u8]) -> Result<i64> {
     if b[0] & 128 != 0 {
@@ -39,15 +39,20 @@ fn value(b: &[u8]) -> Result<i64> {
         return n.try_into().map_err(|_| bad("base-256 overflow"));
     }
     let s = field(b).trim_ascii_start();
-    // What follows the blank that ends a number is not part of it.
-    let end = s.iter().position(u8::is_ascii_whitespace);
-    let s = &s[..end.unwrap_or(s.len())];
-    // No number of up to 20 octal digits is too large.
-    if s.len() <= 20 && s.iter().all(|b| matches!(b, b'0'..=b'7')) {
-        Ok(s.iter().fold(0, |n, b| n * 8 + i64::from(b - b'0')))
-    } else {
-        number(digits(s, 8)?)
+    let mut n = 0;
+    for (i, &c) in s.iter().enumerate() {
+        match c {
+            // No number of up to 20 octal digits is too large.
+            b'0'..=b'7' if i < 20 => n = n << 3 | i64::from(c - b'0'),
+            // What follows the blank that ends a number is not part of it.
+            _ if c.is_ascii_whitespace() => break,
+            _ => {
+                let end = s.iter().position(u8::is_ascii_whitespace);
+                return number(digits(&s[..end.unwrap_or(s.len())], 8)?);
+            }
+        }
     }
+    Ok(n)
 }
 /// Put a value that can be read in the place of each number of a header that cannot, and
 /// name those in the original's words. Without a size, the header is of no use.
@@ -438,19 +443,19 @@ impl Pax {
             e.link = link
         }
         if let Some(user) = self.user {
-            e.user = user
+            e.accounts[0] = Some(std::mem::replace(&mut e.user, user));
         }
         if let Some(group) = self.group {
-            e.group = group
+            e.accounts[1] = Some(std::mem::replace(&mut e.group, group));
         }
         // The number of a pax record counts for more than any name.
         if let Some(uid) = self.uid {
             e.uid = uid;
-            e.accounts[0].clear();
+            e.accounts[0] = Some(Vec::new());
         }
         if let Some(gid) = self.gid {
             e.gid = gid;
-            e.accounts[1].clear();
+            e.accounts[1] = Some(Vec::new());
         }
         e.precise_time = self.time.is_some();
         e.mtime = self.time.unwrap_or(e.mtime);
@@ -544,7 +549,6 @@ pub(crate) fn entry(h: &Block) -> Result<Entry> {
             _ => "v7",
         },
         name,
-        accounts: [account(265), account(297)],
         mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
         uid: number(unsigned(&h[108..116])?)?,
         gid: number(unsigned(&h[116..124])?)?,

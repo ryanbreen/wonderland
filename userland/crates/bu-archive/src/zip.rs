@@ -1,4 +1,5 @@
 //! ZIP archives: the members, their data, and the programs that use them.
+mod ahead;
 mod crypt;
 mod decode;
 mod deflate64;

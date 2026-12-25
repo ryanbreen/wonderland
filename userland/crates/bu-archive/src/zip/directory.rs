@@ -155,10 +155,11 @@ impl Directory {
         order.sort_unstable_by_key(|&i| entries[i].offset);
         let mut boundary = start;
         let mut mismatched = Vec::new();
+        let mut near = ahead::Ahead::new(r);
         for i in order.into_iter().rev() {
             let entry = &mut entries[i];
             let offset = entry.offset;
-            if !entry.locate(r, boundary, work, loose)? {
+            if !entry.locate(&mut near, boundary, work, loose)? {
                 mismatched.push(i);
             }
             boundary = offset;

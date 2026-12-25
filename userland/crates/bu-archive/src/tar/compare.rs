@@ -123,8 +123,8 @@ impl Comparison {
             (e.uid, e.gid)
         } else {
             (
-                self.users.resolve(Table::Users, &e.accounts[0], e.uid),
-                self.groups.resolve(Table::Groups, &e.accounts[1], e.gid),
+                self.users.resolve(Table::Users, e.owners()[0], e.uid),
+                self.groups.resolve(Table::Groups, e.owners()[1], e.gid),
             )
         };
         if m.uid() != uid {
