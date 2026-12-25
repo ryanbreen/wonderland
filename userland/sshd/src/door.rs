@@ -129,6 +129,12 @@ impl Door {
     pub fn count(&mut self, pipe: PipeReader, peer: SocketAddr, pid: i32) {
         self.guests.push(Guest { pipe, peer, pid });
     }
+    /// The processes of all connections that have not ended.
+    #[cfg(target_os = "breenix")]
+    pub fn processes(&self) -> impl Iterator<Item = i32> + '_ {
+        let guests = self.guests.iter().map(|guest| guest.pid);
+        guests.chain(self.users.keys().copied())
+    }
     /// Look which users have gone.
     fn look(&mut self) {
         self.seen = caught(SIGCHLD);
