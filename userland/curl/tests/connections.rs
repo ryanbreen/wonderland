@@ -182,6 +182,50 @@ fn a_file_goes_out_whole_when_the_reply_replaces_it() {
 
 /// A server can end a connection between two transfers, also after a last word.
 #[test]
+fn a_failure_ends_a_transfer_that_waits_for_its_server() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let place = listener.local_addr().unwrap();
+    let peer = thread::spawn(move || {
+        let mut waiting = Vec::new();
+        for _ in 0..3 {
+            let mut stream = listener.accept().unwrap().0;
+            // The request comes in one part.
+            let mut request = [0; 4096];
+            let size = stream.read(&mut request).unwrap();
+            let verb = request[..size].split(|b| *b == b' ').next().unwrap();
+            waiting.push((verb.to_vec(), stream));
+        }
+        waiting.sort_by(|a, b| a.0.cmp(&b.0));
+        // This one is in the pause ahead of its next try when the others end.
+        let busy = b"HTTP/1.1 503 No\r\nRetry-After: 30\r\nContent-Length: 0\r\n\r\n";
+        waiting[0].1.write_all(busy).unwrap();
+        thread::sleep(Duration::from_millis(500));
+        let reply = b"HTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n";
+        waiting[1].1.write_all(reply).unwrap();
+        // This one gets no reply, and curl ends it.
+        let _ = waiting[2].1.read(&mut [0]);
+    });
+    let url = format!("http://{place}/");
+    let begin = std::time::Instant::now();
+    let again = ["-f", "--retry", "3", "--retry-all-errors", "-X"];
+    let args = [
+        &["-Z", "--fail-early"],
+        &again[..],
+        &["BUSY", &url, "--next", "-f", "-X", "FAILS", &url, "--next"],
+        &again,
+        &["WAITS", &url],
+    ];
+    let done = curl(&args.concat());
+    let errors = String::from_utf8_lossy(&done.stderr);
+    assert_eq!(done.status.code(), Some(22), "{errors}");
+    // Neither of the others tries again.
+    assert_eq!(errors.matches("(42)").count(), 2, "{errors}");
+    // Well before the limit of -m.
+    assert!(begin.elapsed() < Duration::from_secs(8));
+    peer.join().unwrap();
+}
+
+#[test]
 fn a_connection_that_ended_takes_no_transfer() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());

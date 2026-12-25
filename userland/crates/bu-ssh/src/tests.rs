@@ -419,11 +419,16 @@ fn known_hosts() {
     }
     assert_eq!(known.kinds("h", 2222), [Kind::Ed25519]);
     // A pattern that is like each port names none, so the line without one still counts.
+    let row = format!("[h]:*0 {}\nh {}\n", line(0), line(1));
+    let known = Known::read(row.as_bytes());
+    assert_eq!(known.check("h", 2220, &raw(1)), Verdict::Changed);
     for (hosts, bare) in [
         ("*", Verdict::Known),
         ("[h]:*", Verdict::Known),
         ("[*]:2222", Verdict::Changed),
         ("*,[h]:2222", Verdict::Changed),
+        ("[h]:*2", Verdict::Changed),
+        ("[h]:???*", Verdict::Changed),
     ] {
         let rows = format!("{hosts} {}\nh {}\n", line(0), line(1));
         let known = Known::read(rows.as_bytes());

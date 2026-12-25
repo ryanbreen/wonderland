@@ -142,24 +142,58 @@ impl Cut {
         error.get_ref().is_some_and(|own| own.is::<Self>())
     }
 }
-/// Read a line. One that a server sent can end without a carriage return (RFC 9112
-/// section 2.2), and hold any character but a null.
+/// What a reply has that breaks the protocol, where a caller can want to tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Malformed {
+    /// The first line is not one of HTTP/1.
+    Start,
+    /// A line of the header has no colon.
+    Colon,
+    /// A line holds a null character.
+    Null,
+    /// The length of the body is not a number, or there are two of them.
+    Length,
+}
+impl std::error::Error for Malformed {}
+impl std::fmt::Display for Malformed {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        bad().fmt(f)
+    }
+}
+impl Malformed {
+    /// What an error tells of a reply.
+    pub fn of(error: &io::Error) -> Option<Self> {
+        error.get_ref()?.downcast_ref().copied()
+    }
+}
+impl From<Malformed> for io::Error {
+    fn from(own: Malformed) -> Self {
+        Self::new(io::ErrorKind::InvalidData, own)
+    }
+}
 fn line(input: &mut impl BufRead, budget: &mut u64) -> io::Result<Vec<u8>> {
+    Ok(ended(input, budget)?.0)
+}
+/// A line, which can hold any character but a null, and its end, which can be a line feed
+/// alone (RFC 9112 section 2.2).
+fn ended(input: &mut impl BufRead, budget: &mut u64) -> io::Result<(Vec<u8>, &'static [u8])> {
     let mut row = Vec::new();
     *budget -= input.take(*budget).read_until(10, &mut row)? as u64;
-    if row.pop() != Some(b'\n') {
+    if !row.ends_with(b"\n") {
         return Err(match *budget == 0 {
             true => bad(),
             false => io::Error::new(io::ErrorKind::InvalidData, Cut),
         });
     }
-    if row.ends_with(b"\r") {
-        row.pop();
-    }
+    let end: &[u8] = match row.ends_with(b"\r\n") {
+        true => b"\r\n",
+        false => b"\n",
+    };
+    row.truncate(row.len() - end.len());
     if row.contains(&0) {
-        return Err(bad());
+        return Err(Malformed::Null.into());
     }
-    Ok(row)
+    Ok((row, end))
 }
 /// A token of RFC 9110 section 5.6.2, such as a method or a field name.
 pub fn token(word: &[u8]) -> bool {
@@ -168,11 +202,12 @@ pub fn token(word: &[u8]) -> bool {
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_|~\x60".contains(b))
 }
-/// The name and the value of a field. Spaces before the colon do not count, and a
-/// name that is no token is that of no field that anything asks for.
+/// A field of a reply. A server can give one a name that is no token, such as one with a blank.
+/// It is then not the field that the name without the blank would be.
 fn field(row: &[u8]) -> io::Result<(&[u8], &[u8])> {
-    let i = row.iter().position(|&b| b == b':').ok_or_else(bad)?;
-    Ok((row[..i].trim_ascii_end(), row[i + 1..].trim_ascii()))
+    let colon = row.iter().position(|&b| b == b':');
+    let i = colon.ok_or(Malformed::Colon)?;
+    Ok((&row[..i], row[i + 1..].trim_ascii()))
 }
 fn number(digits: &[u8], radix: u32) -> io::Result<u64> {
     if !digits.iter().all(u8::is_ascii_hexdigit) {
@@ -216,7 +251,7 @@ impl Response {
         }
     }
     pub fn read(input: &mut impl BufRead, head: bool, mut display: impl Write) -> io::Result<Self> {
-        Self::parse(input, head, Form::One, |row| {
+        Self::parse(input, head, Form::One, |row, _| {
             if row.is_empty() {
                 Ok(())
             } else {
@@ -230,7 +265,7 @@ impl Response {
         head: bool,
         headers: &mut Vec<u8>,
     ) -> io::Result<Self> {
-        Self::parse(input, head, Form::One, |row| {
+        Self::parse(input, head, Form::One, |row, _| {
             headers.extend_from_slice(row);
             headers.extend_from_slice(b"\r\n");
             Ok(())
@@ -238,15 +273,15 @@ impl Response {
     }
     /// Like read_raw, but status 101 is a reply, after which the server speaks
     /// another protocol, and a reply can have other transfer codings than chunks,
-    /// which `copy_decoded` undoes.
+    /// which `copy_decoded` undoes. The headers keep the ends of their lines.
     pub fn read_switch(
         input: &mut impl BufRead,
         head: bool,
         headers: &mut Vec<u8>,
     ) -> io::Result<Self> {
-        Self::parse(input, head, Form::Switch, |row| {
+        Self::parse(input, head, Form::Switch, |row, end| {
             headers.extend_from_slice(row);
-            headers.extend_from_slice(b"\r\n");
+            headers.extend_from_slice(end);
             Ok(())
         })
     }
@@ -256,7 +291,7 @@ impl Response {
         head: bool,
         headers: &mut Vec<u8>,
     ) -> io::Result<Self> {
-        Self::parse(input, head, Form::Two, |row| {
+        Self::parse(input, head, Form::Two, |row, _| {
             headers.extend_from_slice(row);
             headers.extend_from_slice(b"\r\n");
             Ok(())
@@ -268,7 +303,7 @@ impl Response {
         head: bool,
         headers: &mut Vec<u8>,
     ) -> io::Result<Self> {
-        Self::parse(input, head, Form::Three, |row| {
+        Self::parse(input, head, Form::Three, |row, _| {
             headers.extend_from_slice(row);
             headers.extend_from_slice(b"\r\n");
             Ok(())
@@ -278,45 +313,56 @@ impl Response {
         input: &mut impl BufRead,
         head: bool,
         form: Form,
-        mut display: impl FnMut(&[u8]) -> io::Result<()>,
+        mut display: impl FnMut(&[u8], &[u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
         let old = matches!(form, Form::One | Form::Switch);
+        // wget refuses what could steer a terminal, as CVE-2004-1488 did.
+        let steady = |row: &[u8]| {
+            let steers = |b: &u8| b.is_ascii_control() && !b"\t\r".contains(b);
+            match form == Form::One && row.iter().any(steers) {
+                true => Err(bad()),
+                false => Ok(()),
+            }
+        };
         let mut budget = 65536;
         loop {
-            let first = line(input, &mut budget)?;
+            let (first, end) = ended(input, &mut budget)?;
             let (name, rest) = url::split(&first, b' ');
             let version = match name {
                 b"HTTP/3" if form == Form::Three => "3",
                 b"HTTP/2" if form == Form::Two => "2",
                 b"HTTP/1.1" if old => "1.1",
                 b"HTTP/1.0" if old => "1",
-                _ => return Err(bad()),
+                _ => return Err(Malformed::Start.into()),
             };
             if rest.len() < 3 || rest.get(3).is_some_and(|b| *b != 32) {
-                return Err(bad());
+                return Err(Malformed::Start.into());
             }
-            let status = number(&rest[..3], 10)? as u16;
+            let status = number(&rest[..3], 10).map_err(|_| Malformed::Start)? as u16;
             let switched = status == 101;
             // Some servers refuse with a status of their own, such as 999.
             if status < 100 || switched && form != Form::Switch {
-                return Err(bad());
+                return Err(Malformed::Start.into());
             }
-            display(&first)?;
+            steady(&first)?;
+            display(&first, end)?;
             let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
             loop {
-                let row = line(input, &mut budget)?;
-                // wget refuses what could steer a terminal, as CVE-2004-1488 did.
-                let steers = |b: &u8| b.is_ascii_control() && !b"\t\r".contains(b);
-                if form == Form::One && row.iter().any(steers) {
-                    return Err(bad());
-                }
+                let (row, end) = ended(input, &mut budget)?;
+                steady(&row)?;
                 if row.is_empty() {
-                    display(&row)?;
+                    display(&row, end)?;
                     break;
                 }
                 match fields.last_mut() {
                     // The rest of a folded value (RFC 9112 section 5.2).
-                    Some((_, value)) if old && row[0].is_ascii_whitespace() => {
+                    Some((key, value)) if old && matches!(row[0], b' ' | b'\t') => {
+                        // curl does not take one that says where the body ends.
+                        let frames = [&b"content-length"[..], b"transfer-encoding"];
+                        let frame = frames.iter().any(|name| key.eq_ignore_ascii_case(name));
+                        if frame && form == Form::Switch {
+                            return Err(bad());
+                        }
                         if !value.is_empty() {
                             value.push(b' ');
                         }
@@ -329,7 +375,7 @@ impl Response {
                         Err(e) => return Err(e),
                     },
                 }
-                display(&row)?;
+                display(&row, end)?;
             }
             let mut length = None;
             let mut chunked = false;
@@ -339,10 +385,10 @@ impl Response {
                         let len = match number(n.trim_ascii(), 10) {
                             // Some servers tell an unknown length as -1.
                             Err(_) if form == Form::One => continue,
-                            len => len?,
+                            len => len.map_err(|_| Malformed::Length)?,
                         };
                         if length.replace(len).is_some_and(|x| x != len) {
-                            return Err(bad());
+                            return Err(Malformed::Length.into());
                         }
                     }
                 }
@@ -362,9 +408,9 @@ impl Response {
             };
             let transfer = fields.iter().filter(named).map(|(_, value)| &value[..]);
             let transfer = coding::chunked(transfer);
-            if length.is_some() && transfer.is_some() {
-                return Err(bad());
-            }
+            // The chunks count and not the length, but no other reply comes over a connection
+            // whose server has both (RFC 9112 section 6.3).
+            let both = length.is_some() && transfer.is_some();
             if status < 200 && !switched {
                 continue;
             }
@@ -389,7 +435,7 @@ impl Response {
             };
             let lasts = !says(b"close") && (version != "1" || says(b"keep-alive"));
             return Ok(Self {
-                lasts: lasts && !matches!(framing, Framing::Close),
+                lasts: lasts && !both && !matches!(framing, Framing::Close),
                 version,
                 status,
                 reason: rest.get(4..).unwrap_or_default().to_vec(),
@@ -471,7 +517,10 @@ impl Response {
     /// The file name of a Content-Disposition field (RFC 6266), without any
     /// directory. Names that no file can have give None.
     pub fn disposition(&self) -> Option<Vec<u8>> {
-        let mut rest = url::split(self.header(b"Content-Disposition")?, b';').1;
+        let field = self.header(b"Content-Disposition")?;
+        // Some servers leave out what the reply is.
+        let (first, more) = url::split(field, b';');
+        let mut rest = if first.contains(&b'=') { field } else { more };
         while !rest.is_empty() {
             let (key, tail) = url::split(rest, b'=');
             let tail = tail.trim_ascii_start();
