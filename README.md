@@ -334,7 +334,6 @@ pages have the rest, under LIMITS. A limit that the original has too is not here
 | [`tune2fs`](userland/man/pages/man8/tune2fs.8) | Adding or removing features and journals, and changing a mounted disk. |
 | [`fdisk`](userland/man/pages/man1/fdisk.1), [`sfdisk`](userland/man/pages/man1/sfdisk.1), [`cfdisk`](userland/man/pages/man8/cfdisk.8) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
 | **Programs and the system** | |
-| [`stdbuf`](userland/man/pages/man1/stdbuf.1) | Any effect on programs other than Wonderland's own and those built with Breenix's C library. |
 | [`objdump`](userland/man/pages/man1/objdump.1) | Disassembly for processors other than AArch64, and most SVE and SME instructions. |
 | [`ldd`](userland/man/pages/man1/ldd.1) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](userland/man/pages/man1/top.1) | The display by memory node. |
