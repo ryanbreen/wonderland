@@ -57,7 +57,7 @@ order. Check modes are diagnose-first, quiet and silent.
 The first one that is not empty names the locale whose order text
 has. In that of a language, such as en_US.UTF\-8, the letters count first, then their
 accents, then their case, and last, in most languages, marks and blanks: a, B, c.
-Two lines can be equal there with other bytes. They stay in the order of the
+On Linux, two lines can be equal there with other bytes. They stay in the order of the
 input, \-u keeps the first one, and \-c accepts them. In C, POSIX, and C.UTF\-8 the
 bytes decide, so capital letters come before small ones and accented letters after
 both: B, a, c.
@@ -96,7 +96,8 @@ writes.
 .SH LIMITS
 On macOS, FreeBSD, and Breenix, whose own locales do not give the order of a
 language, it comes from the file orders, for locales with UTF\-8 that the system
-has. In another locale, or without that file, the bytes decide.
+has. In another locale, or without that file, the bytes decide. They also decide between
+lines that have the same weights in that file, so only the same line is equal there.
 .PP
 The order in that file is close to that of Debian, and not the same. The two differ in
 .IP \(bu 2
