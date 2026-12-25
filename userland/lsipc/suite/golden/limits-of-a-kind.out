@@ -1,0 +1,20 @@
+{
+   "ipclimits": [
+      {
+         "id": null,
+         "resource": "SEMMNI"
+      },{
+         "id": null,
+         "resource": "SEMMNS"
+      },{
+         "id": null,
+         "resource": "SEMMSL"
+      },{
+         "id": null,
+         "resource": "SEMOPM"
+      },{
+         "id": null,
+         "resource": "SEMVMX"
+      }
+   ]
+}

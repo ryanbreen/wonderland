@@ -143,7 +143,14 @@ own, a name after a backslash, which has none, an address on another host, /dev/
 .PP
 A list that does not exist or is no plain file is reported to the sender, and the other
 members get the message. If the aliases or a list cannot be read for another reason, nobody
-of the alias gets the message, and all of it waits in the queue.
+of the alias gets the message, and all of it waits in the queue. Whoever got the message at
+another address of it by then gets no second copy.
+.PP
+A mail server on this host uses its own aliases. When it puts a recipient off and does not
+answer later, the aliases here also tell who has the message from the recipients that it
+took, and those get no second copy. While one of these aliases cannot be read, the others
+wait. When the server answers again, it gets the recipient, and may send a member of two
+aliases a copy for each.
 .SH MAILBOXES
 A message is added to /var/mail/NAME in the mbox format, with >From for a line that starts
 with From and a blank. A lock file, NAME.lock, and flock(2) keep other writers out. A lock
@@ -184,8 +191,10 @@ relay is spoken to without encryption and without a password. A .forward file is
 Addresses in the message's own fields get a domain and are otherwise sent as written.
 .PP
 A message waits for at most five days, and then the sender gets it back. A report that
-cannot be delivered goes to postmaster, or to root when nobody has that name. One that root
-cannot get either is dropped when it comes from the queue, which the system log says.
+cannot be delivered goes to postmaster, or to root when nobody has that name. If root
+refuses it too, the message is tried until it is five days old and then dropped, which the
+system log says. An alias that leads to more recipients than fit in an envelope of 8 MiB is
+refused, with a report to the sender.
 .PP
 Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes.
 A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes

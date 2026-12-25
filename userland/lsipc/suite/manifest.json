@@ -61,6 +61,64 @@
         "-q"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "limits",
+      "argv": [
+        "-o",
+        "RESOURCE,DESCRIPTION"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "limits-of-a-kind",
+      "argv": [
+        "-s",
+        "-g",
+        "-J",
+        "-y",
+        "-o",
+        "ID,RESOURCE"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "newline",
+      "argv": [
+        "-q",
+        "-g",
+        "-n",
+        "-o",
+        "RESOURCE,DESCRIPTION"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "column-of-another-kind",
+      "argv": [
+        "-m",
+        "-o",
+        "ID,SVAL,KEY"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "two-forms",
+      "argv": [
+        "-m",
+        "-J",
+        "-r"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "not-found",
+      "argv": [
+        "-m",
+        "-i",
+        "99"
+      ],
+      "source": "gnu"
     }
   ]
 }
