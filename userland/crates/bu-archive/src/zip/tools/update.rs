@@ -332,9 +332,30 @@ impl Zip {
 
     fn open(&mut self) -> Result<()> {
         let archive = path(&self.name);
-        let found = self.name != b"-" && archive.try_exists()?;
         // An option that works on entries alone needs an archive to read.
         let must = self.o.out.is_some() || self.o.lists() && self.o.paths.len() == 1;
+        let mut found = self.name != b"-";
+        if found {
+            // The new archive replaces this one, so only its folder has to be writable. An
+            // archive without write permission stays as it is all the same.
+            let tests = self.o.paths.len() == 1
+                && self.o.has("T")
+                && !self.o.has("z")
+                && self.o.mode == Mode::Add;
+            let changes = !must && !self.o.lists() && !tests;
+            let reached = archive.try_exists().and_then(|found| {
+                if found && archive.is_file() && changes {
+                    File::options().write(true).open(archive)?;
+                }
+                Ok(found)
+            });
+            found = match reached {
+                Err(e) if !must => {
+                    return Err(self.report.fail_file(&e, NO_OUTPUT, &self.name, 15));
+                }
+                reached => reached.unwrap_or(false),
+            };
+        }
         if !found && !must {
             return Ok(());
         }
@@ -471,13 +492,14 @@ impl Zip {
             Verb::Copy
         };
         let zone = zone();
-        let patterns = self.o.paths[1..].to_vec();
-        for pattern in patterns {
+        let words = self.o.paths[1..].to_vec();
+        for word in words {
+            let pattern = options::stored(&word);
             let mut found = false;
-            let exact = verb == Verb::Delete && self.literal(&pattern);
+            let exact = verb == Verb::Delete && self.literal(pattern);
             for item in &mut self.archive.items {
                 let e = &item.entry;
-                if !self.o.picks(&pattern, exact, &e.name) {
+                if !self.o.picks(pattern, exact, &e.name) {
                     continue;
                 }
                 found = true;
@@ -492,7 +514,7 @@ impl Zip {
                 } else {
                     b"not in archive: "
                 };
-                self.miss(what, &pattern)?;
+                self.miss(what, &word)?;
             }
         }
         if verb == Verb::Copy && self.o.paths.len() > 1 {
@@ -542,7 +564,8 @@ impl Zip {
         let operands = self.o.paths[1..].to_vec();
         if self.o.has("R") {
             self.here = true;
-            self.find(Path::new("."), &operands)?;
+            let patterns = operands.iter().map(|word| options::stored(word).to_vec());
+            self.find(Path::new("."), &patterns.collect::<Vec<_>>())?;
         } else if operands.is_empty() && matches!(self.o.mode, Mode::Update | Mode::Freshen) {
             self.named(None)?;
         } else {
@@ -621,6 +644,7 @@ impl Zip {
     /// whether there is such an entry.
     fn named(&mut self, pattern: Option<&[u8]>) -> Result<bool> {
         let names = self.archive.items.iter().map(|i| &i.entry.name).enumerate();
+        let pattern = pattern.map(options::stored);
         let exact = pattern.is_some_and(|p| self.literal(p));
         let names: Vec<_> = names
             .filter(|(_, n)| pattern.is_none_or(|p| self.o.picks(p, exact, n)))
@@ -692,11 +716,7 @@ impl Zip {
         {
             return Ok(());
         }
-        let mut name = p.as_os_str().as_bytes();
-        while let Some(rest) = name.strip_prefix(b"./").or(name.strip_prefix(b"/")) {
-            name = rest;
-        }
-        let mut name = name.to_vec();
+        let mut name = options::stored(p.as_os_str().as_bytes()).to_vec();
         if dir && !name.ends_with(b"/") {
             name.push(b'/');
         }

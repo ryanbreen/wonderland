@@ -315,6 +315,15 @@ fn quoted(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
+/// A name or pattern as the archive has it: without "/" and "./" in front.
+pub(super) fn stored(word: &[u8]) -> &[u8] {
+    let mut rest = word;
+    while let Some(next) = rest.strip_prefix(b"./").or(rest.strip_prefix(b"/")) {
+        rest = next;
+    }
+    rest
+}
+
 /// Match `*` within one path component, and `**` across them.
 pub(super) fn matches_within(pattern: &[u8], name: &[u8]) -> bool {
     if let Some(at) = pattern.windows(2).position(|w| w == b"**") {
@@ -625,14 +634,14 @@ impl Options {
                                 &mut o.include
                             };
                             let Some(file) = pattern.strip_prefix(b"@") else {
-                                target.push(pattern);
+                                target.push(stored(&pattern).to_vec());
                                 continue;
                             };
                             let data = fs::read(path(file))
                                 .map_err(|e| Refusal::Patterns(e, id, pattern.clone()))?;
                             target.extend(
                                 data.split(|&b| b == b'\n')
-                                    .map(|l| l.strip_suffix(b"\r").unwrap_or(l).to_vec())
+                                    .map(|l| stored(l.strip_suffix(b"\r").unwrap_or(l)).to_vec())
                                     .filter(|l| !l.is_empty()),
                             );
                         }

@@ -62,6 +62,7 @@ Descend from the current directory, and take the files that match the patterns.
 .TP
 .B \-i, \-\-include, \-x, \-\-exclude
 Take only the names that match a pattern, or leave them out.
+A pattern is taken without / and ./ in front, as a name is, here and with \-d, \-U, and \-R.
 A name with @ in front is a file of patterns, one on each line.
 The list ends at the next option or at a separate @.
 .TP
@@ -107,6 +108,7 @@ Store files with these suffixes, such as .gif:.zip.
 .TP
 .B \-j, \-\-junk\-paths, \-p, \-\-paths
 Store only the last part of each name, or the whole. The whole is the default.
+The patterns of \-i and \-x are for whole names all the same.
 .TP
 .B \-k, \-\-DOS\-names
 Shorten names to eight characters and three, and mark the entries as made by MS\-DOS.

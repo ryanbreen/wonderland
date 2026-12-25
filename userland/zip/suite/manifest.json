@@ -156,6 +156,9 @@
     {"id": "fix-names", "argv": ["-F", "r.zip", "text", "-O", "o.zip"], "source": "gnu", "fixture": "changed"},
     {"id": "link-beside", "argv": ["-X", "-r", "out.zip", "real", "also"], "source": "gnu", "fixture": "beside"},
     {"id": "delete-literal-name", "argv": ["-d", "z.zip", "[C].xml"], "source": "gnu", "fixture": "literal-name", "tree": ["z.zip"]},
-    {"id": "delete-bytes-behind", "argv": ["-d", "z.zip", "b"], "source": "gnu", "fixture": "bytes-behind", "tree": ["z.zip"]}
+    {"id": "delete-bytes-behind", "argv": ["-d", "z.zip", "b"], "source": "gnu", "fixture": "bytes-behind", "tree": ["z.zip"]},
+    {"id": "patterns-dot", "argv": ["-r", "-sf", "out.zip", ".", "-x", "./d/*", "/text", "././l*", "dos", "./[[]b]"], "source": "gnu", "fixture": "files"},
+    {"id": "delete-dot", "argv": ["-d", "z.zip", "./C.xml"], "source": "gnu", "fixture": "literal-name", "tree": ["z.zip"]},
+    {"id": "read-only-archive", "argv": ["-d", "z.zip", "C.xml"], "source": "gnu", "fixture": "read-only", "tree": ["z.zip"]}
   ]
 }
