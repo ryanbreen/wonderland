@@ -219,10 +219,14 @@ impl View {
     fn posix(&self, kind: Kind, entry: &fs::DirEntry) -> Option<Object> {
         let file = entry.file_name().into_encoded_bytes();
         let semaphore = file.strip_prefix(b"sem.");
-        // Anybody can put a named pipe or a link in /dev/shm, also in place of a file
-        // that was just looked at. To open a pipe waits, and a link could lead to
-        // somebody's file, so what counts is what was opened.
+        // Anybody can put a named pipe or a link in /dev/shm. To open a pipe waits, or
+        // lets its writer go on and fail, and a link could lead to somebody's file, so
+        // neither is opened. A file can also give way to one of them after this look, so
+        // what counts is what was opened.
         let open = || {
+            if kind == Kind::PosixSemaphores && semaphore.is_none() || !entry.file_type().ok()?.is_file() {
+                return None;
+            }
             let flags = (OpenFlags::NONBLOCK | OpenFlags::NOFOLLOW) as i32;
             File::options().read(true).custom_flags(flags).open(entry.path()).ok()
         };

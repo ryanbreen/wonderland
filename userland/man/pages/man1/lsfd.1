@@ -111,7 +111,8 @@ FD is the number of a descriptor alone.
 \fBMODE, XMODE\fR
 The access: r, w, and x for a mapping. XMODE adds D for a file that is deleted,
 l or L for a lock for reading or writing, and m for a descriptor that the
-process watches with poll(2), select(2), or epoll(7).
+process watches with epoll(7), or waits for in poll(2) or select(2). Without
+\-l only the calls of its first thread count.
 .TP
 \fBFLAGS, POS, MNTID\fR
 The flags of open(2), the offset, and the mount of a descriptor.
@@ -215,12 +216,29 @@ picture of one moment.
 Only root sees the memory of other users' processes, and the state of
 descriptors in them. SOCK.SHUTDOWN and other details of sockets in another
 network namespace need the right to enter it.
+.PP
+To see what a process waits for in poll(2) or select(2), lsfd reads the
+process's memory, which may belong to a file system that does not answer. A
+helper process does this. After a second lsfd goes on without the m for that
+process, and after three such processes without it for the rest. The helper
+ends when the file system answers.
 .SH DIFFERENCES
 These differ from util\-linux on purpose:
 .IP \(bu 3
 OWNER is the name of the owner. util\-linux leaves it empty.
 .IP \(bu 3
 INODE of a pidfd is its own. util\-linux shows the first one's for each.
+.IP \(bu 3
+PIDFD.COMM is the command of any process that is there. util\-linux leaves it
+empty for one that \-p leaves out.
+.IP \(bu 3
+What is shown of a mapped file is true of that file. util\-linux looks for its
+name in its own mount namespace, and so can show another file. Without the
+right to open the mapping, lsfd looks in the namespace of the process, and
+shows an error if the file is no longer there.
+.IP \(bu 3
+With \-l, XMODE has m also for a descriptor that another thread waits for in
+the table that the threads share.
 .IP \(bu 3
 A signalfd that takes no signal has an empty mask. util\-linux ends there with
 an error.
@@ -229,8 +247,11 @@ A link is made only for a file or a directory that is still there, and what a
 URL cannot hold is written with a percent sign. util\-linux also makes links
 of names that are no paths, and writes control characters as they are.
 .IP \(bu 3
-With \-l, what a thread shares with its process is listed once, for every
-user. util\-linux repeats it when it may not ask the kernel.
+With \-l, what a thread shares with its process is listed once, also where
+kcmp(2) is not allowed. util\-linux repeats it there.
+.IP \(bu 3
+A newline in a command is \\x0a in ENDPOINTS. util\-linux starts another line
+there, which can look like another end.
 .IP \(bu 3
 The SOURCE of shared memory without a file is tmpfs for every user.
 util\-linux shows a device number to a user without rights.
@@ -246,7 +267,8 @@ values are cut at other places.
 A pipe on FreeBSD is open for reading and writing at both ends, so XMODE is rw.
 macOS and FreeBSD have no namespaces and none of the descriptors that only
 Linux has, and there lsfd leaves a column empty when the system does not tell
-its value. On macOS lsfd does not list mapped files.
+its value, such as the owner of a pipe or a socket. On macOS lsfd does not list
+mapped files.
 .SH EXAMPLES
 What a process has open, and the files that are deleted but still take room:
 .PP

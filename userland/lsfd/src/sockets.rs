@@ -206,11 +206,12 @@ fn ask(namespace: u64, interfaces: &[u32]) -> Asked {
 }
 
 impl Sockets {
-    /// Add the sockets of the network namespace that a process is in.
+    /// Add the sockets of the network namespace that a task is in, whose
+    /// directory in proc(5) is `base`.
     /// `own` tells whether this program is in the same one.
-    pub fn load(&mut self, proc: &Proc, pid: u32, namespace: u64, own: bool) {
+    pub fn load(&mut self, proc: &Proc, base: &str, namespace: u64, own: bool) {
         let table = |name: &str| {
-            let whose = if own { String::new() } else { format!("{pid}/") };
+            let whose = if own { String::new() } else { format!("{base}/") };
             let data = proc.read(format!("{whose}net/{name}")).unwrap_or_default();
             data.split(|&b| b == b'\n').skip(1).map(<[u8]>::to_vec).collect::<Vec<_>>()
         };
@@ -234,7 +235,7 @@ impl Sockets {
             ask(namespace, &interfaces)
         } else {
             // A thread can enter the other namespace on its own.
-            let link = proc.process(pid).join("ns/net");
+            let link = proc.procfs().join(base).join("ns/net");
             let enter = move || {
                 let file = std::fs::File::open(link)?;
                 bu_sys::namespace::setns(std::os::fd::AsFd::as_fd(&file), bu_sys::namespace::NEWNET)?;

@@ -86,7 +86,7 @@ pub fn address(socket: &Socket, column: &str) -> String {
 
 impl View<'_> {
     fn socket<'a>(&'a self, entry: &'a Entry) -> Option<&'a Socket> {
-        let status = entry.status.as_ref().ok().filter(|status| status.kind() == "SOCK")?;
+        let status = entry.status.as_ref().ok().filter(|_| entry.is_socket())?;
         entry.socket.as_ref().or_else(|| self.files.sockets.found.get(&status.inode))
     }
 
@@ -280,7 +280,10 @@ impl View<'_> {
             let other = &self.files.entries[other];
             let task = &self.files.tasks[other.task];
             let mut text = format!("{},", task.tid).into_bytes();
-            text.extend(&task.command);
+            // One end takes one line, whatever its command is called.
+            for &b in &task.command {
+                text.extend(if b == b'\n' { &b"\\x0a"[..] } else { std::slice::from_ref(&b) });
+            }
             text.push(b',');
             text.extend(self.cell(other, 0, "ASSOC"));
             match entry.status.as_ref().map(Status::kind) {
@@ -375,6 +378,7 @@ impl View<'_> {
         };
         let kind = status.kind();
         let device = matches!(kind, "BLK" | "CHR");
+        let count = |id: Option<u32>| id.map(|id| id.to_string()).unwrap_or_default();
         let driver = |block: bool| -> Vec<u8> {
             let devices = &self.files.devices;
             let table = if block { &devices.block } else { &devices.character };
@@ -410,8 +414,8 @@ impl View<'_> {
             "INODE" => status.inode.to_string(),
             "NLINK" => status.links.to_string(),
             "SIZE" => status.size.to_string(),
-            "FUID" => status.uid.to_string(),
-            "OWNER" => return self.user(status.uid),
+            "FUID" => count(status.uid),
+            "OWNER" => return status.uid.map(|id| self.user(id)).unwrap_or_default(),
             "DELETED" => u8::from(status.links == 0).to_string(),
             "MNTID" => entry.number("mnt_id").unwrap_or(0).to_string(),
             "FLAGS" => entry.flags().map(kernel::flags).unwrap_or_default(),
@@ -487,8 +491,8 @@ impl View<'_> {
             }
             (b"pidfd", "PIDFD.NSPID") => return entry.value("NSpid").unwrap_or_default().to_vec(),
             (b"pidfd", "PIDFD.COMM") => {
-                let found = self.files.tasks.iter().find(|task| Some(u64::from(task.pid)) == entry.number("Pid"));
-                return found.map(|task| task.command.clone()).unwrap_or_default();
+                let command = entry.number("Pid").and_then(|pid| self.files.commands.get(&pid));
+                return command.cloned().unwrap_or_default();
             }
             (b"bpf-map", "BPF-MAP.ID") => count("map_id"),
             (b"bpf-map", "BPF-MAP.TYPE.RAW") => count("map_type"),

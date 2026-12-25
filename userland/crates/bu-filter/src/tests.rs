@@ -129,6 +129,8 @@ fn an_expression_shows_as_json() {
             + r#""param":{"column":"RO"}}}"#
     );
     assert_eq!(Filter::all().dump(), "{\n\n}\n");
+    let escape = parse(b"NAME == \"\x1b\"", &columns).unwrap_or_else(|e| panic!("{e}"));
+    assert!(escape.dump().contains(r#""string": "\u001b""#));
 }
 
 #[test]

@@ -2,16 +2,17 @@
 use crate::{
     kernel,
     sockets::{self, Sockets},
+    waits::{self, Call},
 };
 use bu_proc::Proc;
+use bu_sys::namespace::{self, Resource};
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsString,
     fs::Metadata,
     io,
-    os::unix::{
-        ffi::OsStringExt,
-        fs::{FileExt, MetadataExt},
-    },
+    ops::Range,
+    os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::PathBuf,
 };
 
@@ -21,6 +22,9 @@ pub struct Task {
     pub command: Vec<u8>,
     pub uid: Option<u32>,
     pub kernel: bool,
+    /// The place of its descriptors in the list of files. A thread can share
+    /// those of the leader.
+    descriptors: Range<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,7 +40,8 @@ pub struct Status {
     pub own: (u64, u64),
     pub inode: u64,
     pub links: u64,
-    pub uid: u32,
+    /// Not every system tells the owner of a pipe or a socket.
+    pub uid: Option<u32>,
     pub size: u64,
 }
 
@@ -56,7 +61,7 @@ impl From<Metadata> for Status {
             own: numbers(m.rdev()),
             inode: m.ino(),
             links: m.nlink(),
-            uid: m.uid(),
+            uid: Some(m.uid()),
             size: m.len(),
         }
     }
@@ -108,6 +113,22 @@ pub struct Entry {
 }
 
 impl Entry {
+    fn is_descriptor(&self) -> bool {
+        matches!(self.assoc, Assoc::Descriptor(_))
+    }
+    fn descriptor(&self) -> Option<u32> {
+        match self.assoc {
+            Assoc::Descriptor(fd) => Some(fd),
+            Assoc::Named(_) => None,
+        }
+    }
+    fn is_directory(&self) -> bool {
+        matches!(self.assoc, Assoc::Named("cwd" | "rtd"))
+    }
+    /// Whether this is a socket, and not a file that has a socket's name.
+    pub fn is_socket(&self) -> bool {
+        self.name.as_deref().is_some_and(|name| name.starts_with(b"socket:["))
+    }
     /// The values of a key in its fdinfo record.
     pub fn values<'a>(&'a self, key: &'static str) -> impl Iterator<Item = &'a [u8]> {
         let lines = self.info.split(|&b| b == b'\n');
@@ -237,6 +258,8 @@ pub struct Files {
     pub entries: Vec<Entry>,
     pub devices: Devices,
     pub sockets: Sockets,
+    /// The commands of the processes that pidfds refer to.
+    pub commands: HashMap<u64, Vec<u8>>,
     /// The descriptors on each object, by their place in the entries.
     holders: HashMap<Object, Vec<usize>>,
 }
@@ -293,7 +316,7 @@ fn nameless(name: &std::path::Path) -> Option<Status> {
         None => (0o140000, name.strip_prefix("socket:[")?),
     };
     let inode = rest.strip_suffix(']')?.parse().ok()?;
-    Some(Status { mode, device: (0, 0), own: (0, 0), inode, links: 1, uid: 0, size: 0 })
+    Some(Status { mode, device: (0, 0), own: (0, 0), inode, links: 1, uid: None, size: 0 })
 }
 
 /// proc_pid_maps(5) writes a newline in a name as \012.
@@ -308,77 +331,80 @@ fn unescaped(name: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The descriptors that a system call waits for: poll(2), ppoll(2),
-/// select(2), and pselect(2). proc_pid_syscall(5) gives the call and its
-/// arguments, and proc_pid_mem(5) what they point to.
-fn waited(proc: &Proc, base: &str) -> HashSet<u32> {
-    // The numbers of the calls that take a list, and of those that take sets.
-    const CALLS: [&[u64]; 2] = if cfg!(target_arch = "x86_64") { [&[7, 271], &[23, 270]] } else { [&[73], &[72]] };
-    const MOST: usize = 1 << 16;
-    let mut found = HashSet::new();
-    let line = proc.read(format!("{base}/syscall")).unwrap_or_default();
-    let mut words = text(&line).split_ascii_whitespace();
-    let Some(call) = words.next().and_then(|word| word.parse().ok()) else { return found };
-    if !CALLS.concat().contains(&call) {
-        return found;
+/// The file by its name, for a mapping that proc(5) does not open for the
+/// caller. The name counts in the process's own mount namespace, and it can lead
+/// to another file by now, which has another number.
+fn by_name(proc: &Proc, pid: u32, map: &bu_proc::Mapping, name: &[u8], here: bool) -> Option<Metadata> {
+    if !name.starts_with(b"/") {
+        return None;
     }
-    let args: Vec<u64> = words.map_while(|word| u64::from_str_radix(word.trim_start_matches("0x"), 16).ok()).collect();
-    let (&[first, second, ..], Ok(memory)) = (&args[..], std::fs::File::open(proc.procfs().join(base).join("mem")))
-    else {
-        return found;
+    let path = |start: &[u8]| PathBuf::from(OsString::from_vec([start, name].concat()));
+    let file = match here {
+        true => std::fs::metadata(path(b"")),
+        false => proc.metadata(path(format!("{pid}/root").as_bytes())),
     };
-    let read = |at: u64, len: usize| {
-        let mut data = vec![0; len];
-        memory.read_exact_at(&mut data, at).is_ok().then_some(data)
+    let file = file.ok().filter(|file| file.ino() == map.inode)?;
+    // stat(2) tells of devices that no mount has in btrfs and overlayfs, and
+    // Breenix numbers the mount there and not its device.
+    let device = numbers(file.dev());
+    let mounted = || {
+        let mut devices = Devices::default();
+        devices.mounts(&proc.read(format!("{pid}/mountinfo")).unwrap_or_default());
+        devices.systems.contains_key(&device)
     };
-    if CALLS[0].contains(&call) {
-        // struct pollfd: a descriptor, and two short sets of events.
-        let list = read(first, 8 * (second as usize).min(MOST)).unwrap_or_default();
-        let numbers = list.chunks_exact(8).map(|poll| i32::from_ne_bytes([poll[0], poll[1], poll[2], poll[3]]));
-        found.extend(numbers.filter_map(|fd| u32::try_from(fd).ok()));
-    } else {
-        // An fd_set is a row of long words.
-        let count = (first as u32 as usize).min(MOST);
-        for &set in args.iter().skip(1).take(3).filter(|&&set| set != 0) {
-            let bytes = read(set, count.div_ceil(64) * 8).unwrap_or_default();
-            let watched = |n: &usize| {
-                let word = &bytes[n / 64 * 8..][..8];
-                u64::from_ne_bytes(word.try_into().unwrap_or_default()) >> (n % 64) & 1 == 1
-            };
-            found.extend((0..count.min(bytes.len() * 8)).filter(watched).map(|n| n as u32));
-        }
-    }
-    found
+    (cfg!(target_os = "breenix") || device == map.device || !mounted()).then_some(file)
 }
 
-/// Leave out what a thread shares with the process, whose files are listed
-/// first: always its memory, and mostly its directories and descriptors. It is
-/// taken to share those that are the same.
-fn apart(mut list: Vec<Entry>, leader: &[Entry]) -> Vec<Entry> {
-    let same = |entry: &Entry| {
+/// What a thread shares with the leader of its process, or None where the
+/// kernel does not say.
+#[derive(Clone, Copy)]
+struct Shared {
+    descriptors: Option<bool>,
+    directories: Option<bool>,
+}
+
+impl Shared {
+    fn new(proc: &Proc, pid: u32, tid: u32) -> Self {
+        let shares = |resource| if proc.native() { Some(true) } else { namespace::shares(pid, tid, resource).ok() };
+        Self { descriptors: shares(Resource::Files), directories: shares(Resource::Directories) }
+    }
+
+    /// Leave out what is listed with the leader. Where the kernel does not say,
+    /// the thread is taken to share what is the same. Return whether it shares
+    /// the descriptors.
+    fn leave_out(self, list: &mut Vec<Entry>, leader: &[Entry]) -> bool {
         let inode = |entry: &Entry| entry.status.as_ref().ok().map(|status| (status.device, status.inode));
-        let alike = |other: &&Entry| other.assoc == entry.assoc && other.name == entry.name;
-        entry.name.is_some() && leader.iter().find(alike).is_some_and(|other| inode(other) == inode(entry))
-    };
-    let descriptor = |entry: &&Entry| matches!(entry.assoc, Assoc::Descriptor(_));
-    let count = leader.iter().filter(descriptor).count();
-    let table = list.iter().filter(descriptor).count() == count && list.iter().filter(descriptor).all(same);
-    let directories = [Assoc::Named("cwd"), Assoc::Named("rtd")];
-    let shared = list.iter().filter(|entry| directories.contains(&entry.assoc)).all(same);
-    list.retain(|entry| match entry.assoc {
-        Assoc::Descriptor(_) => !table,
-        assoc => !(entry.mapping.is_some() || shared && directories.contains(&assoc)),
-    });
-    list
+        let same = |(a, b): (&Entry, &Entry)| {
+            a.name.is_some() && a.assoc == b.assoc && a.name == b.name && inode(a) == inode(b)
+        };
+        let alike = |kind: fn(&Entry) -> bool| {
+            let count = |list: &[Entry]| list.iter().filter(|entry| kind(entry)).count();
+            let pairs = list.iter().filter(|entry| kind(entry)).zip(leader.iter().filter(|entry| kind(entry)));
+            count(list) == count(leader) && pairs.into_iter().all(same)
+        };
+        let descriptors = self.descriptors.unwrap_or_else(|| alike(Entry::is_descriptor));
+        let directories = self.directories.unwrap_or_else(|| alike(Entry::is_directory));
+        list.retain(|entry| !(descriptors && entry.is_descriptor() || directories && entry.is_directory()));
+        descriptors
+    }
 }
 
-/// The files that a task holds, in the order of the listing.
-fn files(proc: &Proc, task: usize, held: &Task, wanted: &Wanted) -> Vec<Entry> {
-    let pid = held.pid;
-    let base = if held.tid == pid || proc.native() { pid.to_string() } else { format!("{pid}/task/{}", held.tid) };
+/// The files that a task holds, in the order of the listing, with its
+/// descriptors last. `base` is its directory in proc(5), `mount` is the mount
+/// namespace of this program, and `shared` is for a thread beside the leader.
+fn files(
+    proc: &Proc,
+    task: usize,
+    pid: u32,
+    base: &str,
+    mount: Option<&PathBuf>,
+    shared: Option<Shared>,
+) -> Vec<Entry> {
     let mut list = Vec::new();
     let link = |path: String, assoc| entry(task, assoc, proc.read_link(&path), || proc.metadata(&path));
-    list.extend(LINKS.map(|(name, assoc)| link(format!("{base}/{name}"), Assoc::Named(assoc))));
+    let apart = shared.is_none_or(|shared| shared.directories != Some(true));
+    let links = LINKS.into_iter().filter(|(name, _)| apart || *name == "exe");
+    list.extend(links.map(|(name, assoc)| link(format!("{base}/{name}"), Assoc::Named(assoc))));
     if !proc.native() {
         list.extend(NAMESPACES.map(|(name, assoc)| {
             let mut entry = link(format!("{base}/ns/{name}"), Assoc::Named(assoc));
@@ -394,27 +420,27 @@ fn files(proc: &Proc, task: usize, held: &Task, wanted: &Wanted) -> Vec<Entry> {
         }));
     }
     // macOS gives one mapping per call, which for every process takes seconds.
-    let maps = if cfg!(target_os = "macos") && proc.native() { Vec::new() } else { proc.maps(pid).unwrap_or_default() };
+    // Threads always share their memory.
+    let none = shared.is_some() || cfg!(target_os = "macos") && proc.native();
+    let maps = if none { Vec::new() } else { proc.maps(pid).unwrap_or_default() };
     let page = proc.page();
-    // Reading map_files takes a right that reading the names does not. A file
-    // that still has its name can be found by it.
-    let mut refused = false;
+    // Reading map_files takes a right that reading the names does not.
+    let mut refused = None;
+    let own = list.iter().find(|entry| entry.assoc == Assoc::Named("mnt")).and_then(|entry| entry.name.as_deref());
+    let here = own == mount.map(|name| name.as_os_str().as_encoded_bytes());
     for map in maps.into_iter().filter(|map| map.inode != 0) {
         let shared = map.permissions.get(3) == Some(&b's');
         let name = unescaped(&map.path);
         let gone = name.ends_with(b" (deleted)");
-        let mut status = || {
-            if refused && !gone {
-                return std::fs::metadata(PathBuf::from(std::ffi::OsString::from_vec(name.clone())));
-            }
-            let file = proc.metadata(format!("{pid}/map_files/{:x}-{:x}", map.start, map.end));
-            refused |= file.is_err();
-            match file {
-                Err(_) if !gone => std::fs::metadata(PathBuf::from(std::ffi::OsString::from_vec(name.clone()))),
-                file => file,
-            }
+        let file = match refused {
+            Some(code) => Err(code),
+            None => proc.metadata(format!("{pid}/map_files/{:x}-{:x}", map.start, map.end)).map_err(|e| {
+                refused = Some(code(&e)).filter(|_| e.kind() == io::ErrorKind::PermissionDenied);
+                code(&e)
+            }),
         };
-        let status = status().map(Status::from).map_err(|e| ("stat", code(&e)));
+        let file = file.or_else(|code| if gone { None } else { by_name(proc, pid, &map, &name, here) }.ok_or(code));
+        let status = file.map(Status::from).map_err(|code| ("stat", code));
         let is = |at: usize, letter: u8| map.permissions.get(at) == Some(&letter);
         list.push(Entry {
             name: Some(name),
@@ -427,6 +453,9 @@ fn files(proc: &Proc, task: usize, held: &Task, wanted: &Wanted) -> Vec<Entry> {
         });
     }
     let first = list.len();
+    if shared.is_some_and(|shared| shared.descriptors == Some(true)) {
+        return list;
+    }
     if proc.native() {
         for (fd, open) in proc.open_files(pid).unwrap_or_default() {
             let status = open.metadata.map(Status::from).or_else(|| nameless(&open.path));
@@ -451,16 +480,13 @@ fn files(proc: &Proc, task: usize, held: &Task, wanted: &Wanted) -> Vec<Entry> {
                 continue;
             }
             entry.info = proc.record(format!("{base}/fdinfo/{fd}")).unwrap_or_default();
-            if matches!(&entry.status, Ok(status) if status.kind() == "SOCK") {
+            if entry.is_socket() {
                 entry.protocol = protocol(&proc.procfs().join(path));
             }
             list.push(entry);
         }
     }
-    let mut watched = if wanted.watched && !proc.native() { waited(proc, &base) } else { HashSet::new() };
-    for entry in &list[first..] {
-        watched.extend(entry.watches());
-    }
+    let watched: HashSet<u32> = list[first..].iter().flat_map(Entry::watches).collect();
     for entry in &mut list[first..] {
         if let Some(flags) = entry.flags().filter(|flags| flags & kernel::PATH == 0) {
             entry.access = [flags & 3 != 1, flags & 3 != 0, false];
@@ -497,9 +523,12 @@ impl Files {
             entries: Vec::new(),
             devices: Devices::new(proc),
             sockets: Sockets::default(),
+            commands: HashMap::new(),
             holders: HashMap::new(),
         };
         let own = proc.read_link("self/ns/net").ok();
+        let mount = proc.read_link("self/ns/mnt").ok();
+        let mut calls = Vec::new();
         let mut networks = HashSet::new();
         let mut mounts = HashMap::new();
         for process in processes {
@@ -510,8 +539,11 @@ impl Files {
             if kernel && !wanted.threads {
                 continue;
             }
-            let threads = if wanted.threads { proc.tasks(pid).unwrap_or_default() } else { vec![pid] };
-            let first = found.entries.len();
+            let mut threads = if wanted.threads { proc.tasks(pid).unwrap_or_default() } else { vec![pid] };
+            // The leader is first, also where its number is not the lowest. Kept
+            // are its place, its number, and its files.
+            threads.sort_by_key(|&tid| tid != pid);
+            let mut leader: Option<(usize, u32, Range<usize>)> = None;
             for tid in threads {
                 let command = match tid == pid || proc.native() {
                     true => process.comm.clone(),
@@ -521,17 +553,32 @@ impl Files {
                     },
                 };
                 let place = found.tasks.len();
-                let task = Task { pid, tid, command, uid: effective(proc, pid, tid), kernel };
-                let list = files(proc, place, &task, wanted);
-                let list = if tid == pid { list } else { apart(list, &found.entries[first..]) };
-                found.tasks.push(task);
+                let thread = tid != pid && !proc.native();
+                let base = if thread { format!("{pid}/task/{tid}") } else { pid.to_string() };
+                let shared = leader.as_ref().map(|(_, first, _)| Shared::new(proc, *first, tid));
+                let mut list = files(proc, place, pid, &base, mount.as_ref(), shared);
+                let start = found.entries.len();
+                let end = |list: &[Entry]| start + list.len();
+                let descriptors = match (&leader, shared) {
+                    (Some((task, _, entries)), Some(shared))
+                        if shared.leave_out(&mut list, &found.entries[entries.clone()]) =>
+                    {
+                        found.tasks[*task].descriptors.clone()
+                    }
+                    _ => end(&list) - list.iter().filter(|entry| entry.is_descriptor()).count()..end(&list),
+                };
+                leader.get_or_insert((place, tid, start..end(&list)));
+                if wanted.watched && !proc.native() {
+                    calls.extend(Call::of(proc, &base, place));
+                }
+                found.tasks.push(Task { pid, tid, command, uid: effective(proc, pid, tid), kernel, descriptors });
                 let name = |assoc| {
                     let named = list.iter().find(|entry| entry.assoc == Assoc::Named(assoc));
                     named.and_then(|entry| Some((entry.name.clone()?, entry.status.as_ref().ok()?.inode)))
                 };
                 let space = name("mnt").map(|(name, _)| name);
                 let terminals = *mounts.entry(space).or_insert_with(|| {
-                    found.devices.mounts(&proc.read(format!("{pid}/mountinfo")).unwrap_or_default());
+                    found.devices.mounts(&proc.read(format!("{base}/mountinfo")).unwrap_or_default());
                     found.devices.terminals
                 });
                 let network = name("net");
@@ -543,7 +590,7 @@ impl Files {
                     // Without its links, a process's descriptors are out of
                     // reach as well.
                     if network.is_some() || own {
-                        found.sockets.load(proc, pid, network.map_or(0, |(_, inode)| inode), own);
+                        found.sockets.load(proc, &base, network.map_or(0, |(_, inode)| inode), own);
                     }
                 }
                 for mut entry in list {
@@ -555,6 +602,19 @@ impl Files {
                 }
             }
         }
+        for entry in found.entries.iter().filter(|entry| entry.class() == Some(b"pidfd")) {
+            if let Some(pid) = entry.number("Pid").filter(|&pid| pid != 0) {
+                let command = || proc.stat(pid.try_into().ok()?).ok().map(|stat| stat.comm);
+                found.commands.entry(pid).or_insert_with(|| command().unwrap_or_default());
+            }
+        }
+        // Without its answer, all but some marks in XMODE is known.
+        let _ = waits::each(proc, &calls, |task, fd| {
+            let entries = &mut found.entries[found.tasks[task].descriptors.clone()];
+            if let Ok(at) = entries.binary_search_by_key(&Some(fd), Entry::descriptor) {
+                entries[at].watched = true;
+            }
+        });
         Ok(found)
     }
 
@@ -564,7 +624,7 @@ impl Files {
         let system = Some(status.device);
         match status.kind() {
             "FIFO" => Some(Object::File(status.device, status.inode)),
-            "SOCK" => Some(Object::Unix(status.inode)),
+            "SOCK" if entry.is_socket() => Some(Object::Unix(status.inode)),
             "REG" if self.devices.systems.get(&status.device).is_some_and(|kind| kind == b"mqueue") => {
                 Some(Object::File(status.device, status.inode))
             }

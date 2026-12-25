@@ -76,7 +76,7 @@ pub fn ascii_only() -> bool {
 }
 
 /// A row's cells, one for each column. An empty cell has no value. A newline
-/// starts another line of the same cell.
+/// starts another line of the same cell, unless the table is `flat`.
 pub type Row = Vec<Vec<u8>>;
 
 #[derive(Default)]
@@ -94,6 +94,8 @@ pub struct Table {
     pub marked: Vec<usize>,
     /// What the cell in a row and a column links to, which only a table shows.
     pub links: BTreeMap<(usize, usize), String>,
+    /// A newline is part of the text, except in a list.
+    pub flat: bool,
 }
 
 /// The columns a comma-separated list names. An error holds the message, or
@@ -145,7 +147,7 @@ pub fn escape(text: &[u8], special: &[u8]) -> Vec<u8> {
 }
 
 /// A string for JSON (RFC 8259). A malformed byte becomes U+FFFD.
-fn json_string(text: &[u8]) -> String {
+pub fn json_string(text: &[u8]) -> String {
     let mut out = String::from("\"");
     for c in String::from_utf8_lossy(text).chars() {
         match c {
@@ -181,6 +183,17 @@ impl Table {
         })
     }
 
+    /// Whether a newline in a cell starts another line.
+    fn splits(&self, kind: Kind) -> bool {
+        !self.flat || matches!(kind, Kind::Lines | Kind::Numbers)
+    }
+
+    /// A cell of several lines as one, which the raw forms and JSON need.
+    fn one_line(&self, kind: Kind, cell: &[u8]) -> Vec<u8> {
+        let joined = !self.flat && !matches!(kind, Kind::Lines | Kind::Numbers);
+        cell.iter().map(|&b| if b == b'\n' && joined { b',' } else { b }).collect()
+    }
+
     fn branch<'a>(&self, column: usize, art: &'a str) -> &'a [u8] {
         match &self.tree {
             Some(tree) if tree.column == column => art.as_bytes(),
@@ -199,7 +212,7 @@ impl Table {
     pub fn print(&self, out: &mut dyn Write, format: Format, headings: bool) -> io::Result<()> {
         let names = || self.columns.iter().map(|column| self.title(column));
         let cells =
-            |row: usize| self.columns.iter().zip(&self.rows[row]).map(|(column, cell)| one_line(column.kind, cell));
+            |row: usize| self.columns.iter().zip(&self.rows[row]).map(|(column, cell)| self.one_line(column.kind, cell));
         match format {
             Format::Json => self.json(out),
             Format::Table => self.aligned(out, headings),
@@ -240,7 +253,8 @@ impl Table {
             .map(|place| {
                 let cells = self.rows[place.row].iter().enumerate().map(|(j, cell)| {
                     let art = |n| self.branch(j, if n == 0 { &place.first } else { &place.below });
-                    let lines = cell.split(|&b| b == b'\n').enumerate();
+                    let splits = self.splits(self.columns[j].kind);
+                    let lines = cell.split(|&b| b == b'\n' && splits).enumerate();
                     lines.map(|(n, text)| [art(n), &escape(text, b"")].concat()).collect()
                 });
                 cells.collect()
@@ -387,7 +401,7 @@ impl Table {
                     }
                     _ if cell.is_empty() => "null".into(),
                     Kind::Number => String::from_utf8_lossy(cell).into_owned(),
-                    Kind::Text => json_string(&one_line(column.kind, cell)),
+                    Kind::Text => json_string(&self.one_line(column.kind, cell)),
                 };
                 let comma = if j + 1 < self.columns.len() || !children[i].is_empty() { "," } else { "" };
                 writeln!(out, "{:inner$}\"{}\": {value}{comma}", "", column.name.to_ascii_lowercase())?;
@@ -404,12 +418,6 @@ impl Table {
         }
         Ok(())
     }
-}
-
-/// A cell of several lines as one, which the raw forms and JSON need.
-fn one_line(kind: Kind, cell: &[u8]) -> Vec<u8> {
-    let list = matches!(kind, Kind::Lines | Kind::Numbers);
-    cell.iter().map(|&b| if b == b'\n' && !list { b',' } else { b }).collect()
 }
 
 /// The part of a text that fits in `room` cells of the terminal.
@@ -476,6 +484,11 @@ mod tests {
         assert_eq!(print(&sample, Format::Table, false), "   1 /a  0 x\n     /bc   \n   2 /d  1 y\n");
         assert_eq!(print(&sample, Format::Raw, false), "1 /a,/bc 0 x\n2 /d 1 y\n");
         assert!(print(&sample, Format::Json, false).contains("\"path\": \"/a,/bc\""));
+        // A name that holds a newline does not look like two rows.
+        let flat = Table { flat: true, ..sample };
+        assert_eq!(print(&flat, Format::Table, false), "   1 /a\\x0a/bc 0 x\n   2 /d        1 y\n");
+        assert_eq!(print(&flat, Format::Raw, false), "1 /a\\x0a/bc 0 x\n2 /d 1 y\n");
+        assert!(print(&flat, Format::Json, false).contains("\"path\": \"/a\\n/bc\""));
     }
 
     #[test]

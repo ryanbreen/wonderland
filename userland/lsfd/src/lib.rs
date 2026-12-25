@@ -9,6 +9,7 @@ mod collect;
 mod columns;
 mod kernel;
 mod sockets;
+mod waits;
 
 use bu_filter::Filter;
 use bu_opt::{Arg::*, Parsed, Spec};
@@ -320,8 +321,12 @@ fn list(given: &Options<'_>, proc: &Proc, out: &mut dyn Write) -> Result<(), Fai
     let files = Files::collect(proc, &given.pids, &read).map_err(system)?;
     let users = proc.names(false);
     let view = View { files: &files, users: &users };
-    let mut table =
-        Table { name: NAME, columns: columns.iter().map(|known| known.column).collect(), ..Table::default() };
+    let mut table = Table {
+        name: NAME,
+        columns: columns.iter().map(|known| known.column).collect(),
+        flat: true,
+        ..Table::default()
+    };
     let host = if given.links { proc.read("sys/kernel/hostname").unwrap_or_default() } else { Vec::new() };
     let linked = |entry: &Entry| {
         let here = matches!(&entry.status, Ok(status) if status.links > 0 && matches!(status.kind(), "REG" | "DIR"));

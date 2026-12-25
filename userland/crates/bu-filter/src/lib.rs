@@ -367,7 +367,7 @@ fn object(depth: usize, members: &[String]) -> String {
 impl Node {
     /// A member of the JSON that shows the expression, `depth` levels deep.
     fn dump(&self, depth: usize) -> String {
-        let quoted = |text: &[u8]| format!("{:?}", String::from_utf8_lossy(text));
+        let quoted = |text: &[u8]| bu_table::json_string(text);
         let param = |name: &str, value: String| {
             let member = format!("\"{name}\": {value}");
             format!("\"param\": {}", object(depth, &[member]))
