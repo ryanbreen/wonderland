@@ -102,9 +102,10 @@ pub(crate) struct Talk {
     /// None only while TLS starts, and after that failed.
     wire: Option<Wire>,
     pub(crate) connection: Connection,
-    /// What came from the server, and how much of it is read.
+    /// Room for what came from the server, how much of it is read, and where it ends.
     ahead: Vec<u8>,
     at: usize,
+    end: usize,
     key: Key,
     /// NTLM logged the connection in at a proxy. As in the reference, no other
     /// transfer uses it then.
@@ -247,6 +248,7 @@ impl Talk {
             wire: Some(wire),
             connection,
             ahead: Vec::new(),
+            end: 0,
             at: 0,
             key,
             bound,
@@ -295,12 +297,16 @@ impl Talk {
     pub(crate) fn begin(&self, this: &Try) {
         self.connection.settle(this.opts, this.deadline);
     }
+    /// When the time is up, which until `begin` is that for connecting.
+    pub(crate) fn limit(&self) -> Option<Instant> {
+        self.connection.deadline.get()
+    }
     /// Whether the connection can serve another transfer, as far as this side
     /// can tell. A server that has something to say ends it.
     fn fit(&mut self) -> bool {
         let wire = &mut self.wire;
         let quiet = || wire.as_mut().is_some_and(|wire| wire.quiet());
-        self.at == self.ahead.len() && self.connection.idle(quiet)
+        self.at == self.end && self.connection.idle(quiet)
     }
     /// Turn to TLS. Bytes that came before it are not under its protection, so
     /// the server must not have sent any after it agreed.
@@ -315,11 +321,9 @@ impl Talk {
         Ok(())
     }
     fn protect(&mut self, this: &mut Try, url: &Url) -> Result<()> {
-        if self.at < self.ahead.len() {
+        if self.at < self.end {
             return Err(WEIRD);
         }
-        self.ahead.clear();
-        self.at = 0;
         let wire = self.wire.take().ok_or(WEIRD)?;
         let mut proxies = self.key.place.path.proxies.iter();
         let peer = tls::Peer {
@@ -390,20 +394,25 @@ impl Talk {
     /// Get more bytes, or None at the end of the connection.
     pub(crate) fn more(&mut self) -> io::Result<Option<usize>> {
         const PIECE: usize = 16 << 10;
+        if self.ahead.is_empty() {
+            self.ahead = vec![0; 4 * PIECE];
+        }
         if self.at > 0 {
-            self.ahead.drain(..self.at);
+            self.ahead.copy_within(self.at..self.end, 0);
+            self.end -= self.at;
             self.at = 0;
         }
-        let have = self.ahead.len();
-        self.ahead.resize(have + PIECE, 0);
+        if self.ahead.len() < self.end + PIECE {
+            self.ahead.resize(self.end + 4 * PIECE, 0);
+        }
         let wire = self.wire.as_mut().ok_or(io::ErrorKind::NotConnected)?;
         let read = loop {
-            match wire.read(&mut self.ahead[have..]) {
+            match wire.read(&mut self.ahead[self.end..]) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 other => break other,
             }
         };
-        self.ahead.truncate(have + *read.as_ref().unwrap_or(&0));
+        self.end += *read.as_ref().unwrap_or(&0);
         read.map(|n| Some(n).filter(|n| *n > 0))
     }
     /// The same with what is there now. If that is nothing, the error is
@@ -416,10 +425,10 @@ impl Talk {
     }
     /// What came and is not read yet.
     pub(crate) fn waiting(&self) -> &[u8] {
-        &self.ahead[self.at..]
+        &self.ahead[self.at..self.end]
     }
     pub(crate) fn consume(&mut self, count: usize) {
-        self.at = self.ahead.len().min(self.at + count);
+        self.at = self.end.min(self.at + count);
     }
     /// A line with its end. The trace and the file of -D get it too.
     pub(crate) fn line(&mut self, this: &mut Try) -> Result<Vec<u8>> {
@@ -539,7 +548,7 @@ impl Talk {
             Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
         let mut text = Vec::new();
         let result = loop {
-            if self.at == self.ahead.len() {
+            if self.at == self.end {
                 match self.more() {
                     Ok(Some(_)) => {}
                     Ok(None) => break Ok(false),

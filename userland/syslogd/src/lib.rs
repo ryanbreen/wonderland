@@ -15,7 +15,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, OpenOptions},
     io::{self, BufRead, Read, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::{
@@ -261,10 +261,7 @@ impl Net {
         let any = [Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
         let mut addresses: Vec<_> = match &self.address {
             None => any.map(|ip: IpAddr| SocketAddr::new(ip, self.port)).into(),
-            Some(name) => {
-                let name = std::str::from_utf8(name).map_err(|_| bad("bad address"))?;
-                (name, self.port).to_socket_addrs()?.collect()
-            }
+            Some(name) => bu_inet::endpoints(name, self.port)?,
         };
         addresses.retain(|a| if a.is_ipv4() { self.four } else { self.six });
         addresses.dedup();

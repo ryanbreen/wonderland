@@ -119,7 +119,7 @@ fn report(error: Option<(u8, u8)>, icmp: bool, target: bool) -> Hop {
 }
 
 fn run(o: Options) -> io::Result<ExitCode> {
-    let ip = destination(o.host)?;
+    let ip = destination(o.host).map_err(|_| io::Error::other("unknown host"))?;
     // A user who may not open the sockets is told so before any output.
     drop(Probe::new(
         SocketAddrV4::new(ip, if o.icmp { 0 } else { 33434 }),
