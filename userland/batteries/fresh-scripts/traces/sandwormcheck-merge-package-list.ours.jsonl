@@ -1,4 +1,4 @@
-{"line":38,"hop":1,"pass":1,"at":0.0,"ms":0.52,"command":"mktemp -d '/tmp/mergepkg.{temporary}'","status":"0","out":[26,"6580ffb1c77e","/tmp/mergepkg.{temporary}\n"],"alone":{"ms":0.359}}
+{"line":38,"hop":1,"pass":1,"at":0.0,"ms":0.52,"command":"mktemp -d /tmp/mergepkg.XXXXXX","status":"0","out":[26,"6580ffb1c77e","/tmp/mergepkg.{temporary}\n"],"alone":{"ms":0.359}}
 {"line":38,"hop":0,"pass":1,"at":1.61,"status":"0","$WORK":"/tmp/mergepkg.{temporary}","/tmp/mergepkg.{temporary}":[10,"2ebea98ca54e","(a folder)"]}
 {"line":44,"hop":1,"pass":1,"at":4.86,"ms":0.65,"command":"head -1 signatures/compromised-packages.txt","status":"0","out":[42,"dbb86f86f9ee","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.367}}
 {"line":84,"hop":1,"pass":1,"at":5.13,"ms":5.25,"command":"sort -u","status":"0","in":[75483,"c172c13d112e","@adminide-stack/clock-tik-browser@12.0.2"],"out":[75483,"c172c13d112e","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.722}}

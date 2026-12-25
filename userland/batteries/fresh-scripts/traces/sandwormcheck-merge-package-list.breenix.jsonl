@@ -1,4 +1,4 @@
-{"line":38,"hop":1,"pass":1,"at":0.0,"ms":0.28,"command":"mktemp -d '/tmp/mergepkg.{temporary}'","status":"0","out":[26,"6580ffb1c77e","/tmp/mergepkg.{temporary}\n"],"alone":{"ms":0.298}}
+{"line":38,"hop":1,"pass":1,"at":0.0,"ms":0.28,"command":"mktemp -d /tmp/mergepkg.XXXXXX","status":"0","out":[26,"6580ffb1c77e","/tmp/mergepkg.{temporary}\n"],"alone":{"ms":0.298}}
 {"line":38,"hop":0,"pass":1,"at":0.92,"status":"0","$WORK":"/tmp/mergepkg.{temporary}","/tmp/mergepkg.{temporary}":[10,"2ebea98ca54e","(a folder)"]}
 {"line":44,"hop":1,"pass":1,"at":4.02,"ms":1.29,"command":"head -1 signatures/compromised-packages.txt","status":"0","out":[42,"dbb86f86f9ee","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.303}}
 {"line":44,"hop":2,"pass":1,"at":4.05,"ms":1.64,"command":"grep -qi '^ecosystem,namespace,name,version'","status":"1","in":[42,"dbb86f86f9ee","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.322}}

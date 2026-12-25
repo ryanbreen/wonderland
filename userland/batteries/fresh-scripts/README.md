@@ -17,7 +17,9 @@ scripts. It stays on record. The same eight and the same two came out on both ma
 
 The same means the same standard output, standard error, exit status, and files, with their bytes and modes.
 The two that differ, differ only in the bytes of the compressed files that they write. Unpacked, the files that ours
-wrote on Debian hold the same bytes as the originals'. No command was missing, and no script stopped early.
+wrote on Debian hold the same bytes as the originals'. No command was missing. One script stops early by its own
+fault, with Debian's programs too: the last check of spring-boot-spikes-generate-docs, [as told below](#what-the-traces-showed).
+The programs on the Breenix were from the same commit: it keeps a record of the commit of each, and the record said so.
 
 | Script | First command that differs | Shortest command that shows it | Debian's | Ours |
 |---|---|---|---|---|
@@ -31,13 +33,30 @@ Another seed would have chosen others from the same search, and could have given
 are also of one kind: short, without a download, a server, a password, or root, and from public
 projects on GitHub.
 
+### What the first comparison left out
+
+A review of this battery found four things that the first comparison did not look at. So the programs of
+the first run, at `4c7caadc`, ran all ten again on the same day, on both machines, with the runner
+repaired. **The score stays eight of ten, with the same two.** `results.tsv` has this run in its
+`later` columns, but for vb-shell-tools-backup, which ran once more after the fix below.
+
+- **Seven exit statuses.** The lines that start neil-beat-health and club-quickbox-check-lang run the script
+  six and three times, and only the last status was compared. They now print each one. All nine are the same on
+  all sides, with the 1 that club-quickbox-check-lang gives for the copy with the mistakes.
+- **The status of a timed run.** One that failed would have counted as a fast one. None of the timed
+  runs of the second time failed: each gave the status and the standard output of its script's first run.
+- **What mktemp was asked for.** The masks for a random name also covered the X's of its template, so a mktemp
+  that gave the template back would have looked right. The first run's files and traces were compared again
+  without that, and nothing new differs. In the traces, 5 commands now show their template.
+- **Nine of the ten replays** of each command alone, [see below](#what-the-traces-showed).
+
 ### After the first run
 
 - **tar was at fault, and is fixed.** The original starts the xz program, and ours compresses by
   itself. It did so with settings of its own. So `XZ_OPT=-9 tar -cJf` and the like had no effect,
   large archives were packed and unpacked by one processor, an archive with a dictionary of more
   than 128 MiB was refused, and the header of a block did not give its sizes. The script showed only
-  the last of these.
+  the last of these. bzip2 and gzip were alike, with `BZIP2`, `BZIP`, and `GZIP`.
 - **gzip stays as it is.** It writes `aaaa` as a letter and a copy, and the original writes four
   letters. The format ([RFC 1951](https://www.rfc-editor.org/rfc/rfc1951)) leaves that choice to the
   program. The script's four files are 9,309 to 38,268 bytes, each 1 to 3 percent smaller than the
@@ -47,15 +66,15 @@ projects on GitHub.
   and lists a folder in the order in which the file system gives it. With the same names, order,
   times, and modes, tar writes the same bytes on both.
 
-The fix reaches one script, which ran again on Debian on the same day, at `c929dab0`:
+The fix reaches one script, which ran again on the same day, at `3fdcf3d9`:
 
-| Script | First run | After the fix |
+| vb-shell-tools-backup | First run | After the fix |
 |---|---|---|
-| vb-shell-tools-backup | differs: 804 bytes against 812 | still differs: 812 bytes against 812, with other matches inside |
+| Ours on Debian | differs: 804 bytes against 812 | still differs: 812 bytes against 812, with other matches inside |
+| Breenix | differs: 800 bytes against 812 | still differs: 808 bytes against 812. The tar inside is the machine's, as above |
 
 So the count of the second run is eight of ten too. Our xz chooses other matches than the original,
-and its files are not the same byte for byte, except for some small ones. It did not run again on
-Breenix.
+and its files are not the same byte for byte, except for some small ones.
 
 ## What the traces showed
 
@@ -102,8 +121,13 @@ what ours is. The third one could have shown:
   both sides, and gave the same output, errors, and status for each. When Breenix goes on with
   Debian's lists, as below, none of the 1,030 differs.
 
-The trace after the fix of tar has the same 24 checkpoints of vb-shell-tools-backup, and the same two differ: the
-archive on line 57, and its copy on line 66.
+The trace after the fix of tar has the same 24 checkpoints of vb-shell-tools-backup on both machines, and the same two
+differ: the archive on line 57, and its copy on line 66.
+
+Each command also runs alone ten times on the input that Debian's had, and the first trace compared only the last of
+the ten. With the programs of the first run, all ten of every command were compared later, and nothing new differs. On
+both machines 16 checkpoints do: 8 with the shell's messages, 3 with the keys, 4 of gzip, and the archive. On Breenix the
+10 of find do too. Each is one that the first trace had, differed in ten runs of ten, and had the same bytes as then.
 
 ## Time
 
@@ -128,7 +152,7 @@ say how long a script takes there, and not that Breenix is faster or slower than
 No script took longer with ours in the median. The one pair of manus-generate-harness that reached
 1.00 is the closest.
 
-After the fix of tar, vb-shell-tools-backup took 10.7 ms with ours, and 13.5 with Debian's.
+After the fix of tar, vb-shell-tools-backup took 10.9 ms with ours, and 16.9 with Debian's.
 
 ### Each command alone
 
@@ -229,7 +253,9 @@ You need Docker, Python 3.11 or later, and the Rust toolchain of this repository
     python3 userland/batteries/real-world/run.py trace batteries/fresh-scripts      # the traced copies. --breenix too
 
 The scripts are other people's. They run only in a throwaway container, or in a throwaway copy of a
-Breenix, and never directly on your own machine. A name after the folder, such as
+Breenix, and never directly on your own machine. A run empties `/tmp`, `/work`, `/box`, and `/home/user` on that
+copy, so it starts only where there is a file `/etc/throwaway`, which you make in the copy and nowhere else. The
+copy's programs have to come from Breenix's `bdev sync-userland`, which writes down their commit. A name after the folder, such as
 `batteries/fresh-scripts/neil-beat-health`, chooses one script.
 
 [real-world/run.py](../real-world/run.py) runs them, as it runs the real-world scripts: in a container without
@@ -251,7 +277,7 @@ a random name, and two more are for the same things in the traces.
 
 Compared are standard output, standard error, the exit status, and each file made or changed, with
 its bytes, its mode, and its time where a program set one. The masks are those that `masks.tsv` had
-before the first run, and none was added.
+before the first run. None was added, and those for a random name no longer cover the template.
 
 A small script of our own showed two faults of the runner on Breenix before any of the ten ran
 there: `at.sh` called mkdir and chmod by a path that Breenix does not have, and a file of the
@@ -260,10 +286,10 @@ system's was in `/tmp`. Both were repaired first, so no run of the ten was made 
 | Column of `results.tsv` | Meaning |
 |---|---|
 | `side` | `debian`, `ours` (our programs on Debian), or `breenix` |
-| `wonderland` | the commit of our programs |
+| `wonderland` | the commit of our programs. For Breenix it is what its own record says |
 | `exit` | the exit status |
 | `first run` | `same`, or what differs: stdout, stderr, status, or files. A later run never changes it |
-| `later wonderland`, `later run` | the same for the last run after a fix that reaches the script |
+| `later wonderland`, `later run` | the same for the last run since |
 | `ms`, `debian ms` | the median time on that side, and that of Debian's programs |
 | `ratio`, `spread` | ours over Debian's, and the lowest and the highest of the five pairs |
 | the last three | for a difference, the first command that differs, the shortest that shows it, and whose fault it is |
@@ -289,9 +315,14 @@ The trace must not change the script, so:
 
 - A stage that ends early, such as `head -1`, would stop the tap before it. `tee -p` goes on, so the stage
   before writes all that it has, and the kept bytes are the same each time. The status of that stage can then be 0
-  where the untraced one was ended by a signal. No script here looks at it.
+  where the untraced one was ended by a signal. No script here looks at it. Such a stage also does more than
+  without the trace: the loop on line 87 of software-engineering-word-counter prints all of its 1,002 words, of
+  which `head -n 10` reads ten. Those 1,002 checkpoints are among that script's 1,208. printf is a builtin
+  there, so they add nothing to the times of the commands.
 - Only `stage` reads standard input. `hop` leaves it to the command, and in a loop that reads a file to the loop.
 - `hop` and `stage` return the command's own status, for `set -e`, `||`, and `PIPESTATUS`, and `see` returns 0.
+  Where a look comes last in a function whose status counts, `return "$trace_s"` follows it on its line, and gives
+  the status that the look found. That is so once, in vb-shell-tools-backup.
 - They keep counts and statuses in files, because a stage or a `$(...)` is a subshell, whose variables are lost.
 
 On each of the three machines, the traced copy of each of the ten gave the output, files, and status of its
@@ -315,7 +346,7 @@ so that a page can play the sides next to each other:
 | `in`, `out`, `err`, and a path | the size, the start of the SHA-256, and the first 40 characters, after the masks. Empty ones are left out |
 | `$NAME` | a variable, up to 120 characters |
 | `differs` | for each part that is not Debian's, the first byte that differs, and 24 bytes of both from there. `reached` is a checkpoint that only one side has |
-| `alone` | the median time of the hop alone, and what differed then |
+| `alone` | the median time of the hop alone, and what differed then. In a later trace, `runs` says in how many of the runs, and one that did not come to the hop counts |
 
 `SCRIPT.ours.later.jsonl` is a trace after a fix, and the first one stays. The whole bytes stay out of the
 repository. `run.py trace` leaves them in its cache.
@@ -387,4 +418,5 @@ it, and the programs it calls. The input is the project's own sample when it has
 made in the shape that the script's text describes, large enough that every branch of its ordinary
 use runs. Before the list is committed, Debian 13's programs, with its bash or dash, run each script
 twice, with the same result, which is neither empty nor a failure. After that commit nobody changes
-the choice, a script, or its input.
+the choice, a script, or its input. The lines that start two of them print more since the first run,
+[as told above](#what-the-first-comparison-left-out).

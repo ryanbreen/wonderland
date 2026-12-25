@@ -5,9 +5,9 @@
 {"line":19,"hop":0,"pass":1,"at":2.67,"status":"0","$template":"/work/docs/spec/harness-projection.md","$out":"/work/.agents/HARNESS.md","$session_out":"/work/.agents/session/ENVELOPE.md","$legacy":"/work/.agents/harness.generated.md"}
 {"line":20,"hop":1,"pass":1,"at":3.58,"ms":0.3,"command":"mkdir -p /work/.agents/session","status":"0","alone":{"ms":0.283}}
 {"line":20,"hop":0,"pass":1,"at":4.41,"status":"0","/work/.agents/session":[10,"2ebea98ca54e","(a folder)"]}
-{"line":21,"hop":1,"pass":1,"at":5.32,"ms":0.24,"command":"mktemp '/tmp/idol-harness.{temporary}'","status":"0","out":[30,"5fec9b0deb2a","/tmp/idol-harness.{temporary}\n"],"alone":{"ms":0.274}}
+{"line":21,"hop":1,"pass":1,"at":5.32,"ms":0.24,"command":"mktemp /tmp/idol-harness.XXXXXX","status":"0","out":[30,"5fec9b0deb2a","/tmp/idol-harness.{temporary}\n"],"alone":{"ms":0.274}}
 {"line":21,"hop":0,"pass":1,"at":6.04,"status":"0","$tmp":"/tmp/idol-harness.{temporary}","/tmp/idol-harness.{temporary}":[0,"e3b0c44298fc",""]}
-{"line":22,"hop":1,"pass":1,"at":7.22,"ms":0.24,"command":"mktemp '/tmp/idol-session.{temporary}'","status":"0","out":[30,"e7f63da14590","/tmp/idol-session.{temporary}\n"],"alone":{"ms":0.273}}
+{"line":22,"hop":1,"pass":1,"at":7.22,"ms":0.24,"command":"mktemp /tmp/idol-session.XXXXXX","status":"0","out":[30,"e7f63da14590","/tmp/idol-session.{temporary}\n"],"alone":{"ms":0.273}}
 {"line":22,"hop":0,"pass":1,"at":8.04,"status":"0","$session_tmp":"/tmp/idol-session.{temporary}","/tmp/idol-session.{temporary}":[0,"e3b0c44298fc",""]}
 {"line":30,"hop":1,"pass":1,"at":9.24,"command":"git rev-parse --short HEAD","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
 {"line":30,"hop":2,"pass":1,"at":10.51,"command":"echo unknown","status":"0","out":[8,"7f51b4fb44db","unknown\n"],"alone":{}}
@@ -489,9 +489,9 @@
 {"line":19,"hop":0,"pass":2,"at":454.65,"status":"0","$template":"/work/docs/spec/harness-projection.md","$out":"/work/.agents/HARNESS.md","$session_out":"/work/.agents/session/ENVELOPE.md","$legacy":"/work/.agents/harness.generated.md"}
 {"line":20,"hop":1,"pass":2,"at":455.42,"ms":0.21,"command":"mkdir -p /work/.agents/session","status":"0","alone":{"ms":0.268}}
 {"line":20,"hop":0,"pass":2,"at":456.08,"status":"0","/work/.agents/session":[10,"2ebea98ca54e","(a folder)"]}
-{"line":21,"hop":1,"pass":2,"at":456.94,"ms":0.24,"command":"mktemp '/tmp/idol-harness.{temporary}'","status":"0","out":[30,"5fec9b0deb2a","/tmp/idol-harness.{temporary}\n"],"alone":{"ms":0.281}}
+{"line":21,"hop":1,"pass":2,"at":456.94,"ms":0.24,"command":"mktemp /tmp/idol-harness.XXXXXX","status":"0","out":[30,"5fec9b0deb2a","/tmp/idol-harness.{temporary}\n"],"alone":{"ms":0.281}}
 {"line":21,"hop":0,"pass":2,"at":457.65,"status":"0","$tmp":"/tmp/idol-harness.{temporary}","/tmp/idol-harness.{temporary}":[0,"e3b0c44298fc",""]}
-{"line":22,"hop":1,"pass":2,"at":458.81,"ms":0.23,"command":"mktemp '/tmp/idol-session.{temporary}'","status":"0","out":[30,"e7f63da14590","/tmp/idol-session.{temporary}\n"],"alone":{"ms":0.273}}
+{"line":22,"hop":1,"pass":2,"at":458.81,"ms":0.23,"command":"mktemp /tmp/idol-session.XXXXXX","status":"0","out":[30,"e7f63da14590","/tmp/idol-session.{temporary}\n"],"alone":{"ms":0.273}}
 {"line":22,"hop":0,"pass":2,"at":459.55,"status":"0","$session_tmp":"/tmp/idol-session.{temporary}","/tmp/idol-session.{temporary}":[0,"e3b0c44298fc",""]}
 {"line":30,"hop":1,"pass":2,"at":462.52,"command":"git rev-parse --short HEAD","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
 {"line":30,"hop":2,"pass":2,"at":463.89,"command":"echo unknown","status":"0","out":[8,"7f51b4fb44db","unknown\n"],"alone":{}}
