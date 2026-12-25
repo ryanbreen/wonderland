@@ -150,6 +150,17 @@ fn headers_with_other_lines_than_the_standard_has() {
     let steers = "HTTP/1.1 200 O\x1b[2K\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
     assert_eq!(read(steers, 1).unwrap().1.as_deref(), Some("\x1b[2K"));
     assert!(read(steers, 2).is_ok());
+    // The size of a chunk that comes back in an error has digits alone.
+    for (size, shown) in [
+        ("FFFFFFFFFFFFFFFF", true),
+        ("F\x1b[2J\x1b[H\x1b[8mAAAA", false),
+    ] {
+        assert_eq!(size.len(), 16);
+        let text = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{size}\r\n");
+        let error = read(&text, 2).unwrap_err();
+        let beyond = matches!(Malformed::of(&error), Some(Malformed::Beyond(_)));
+        assert_eq!(beyond, shown, "{size:?}");
+    }
 }
 
 #[test]

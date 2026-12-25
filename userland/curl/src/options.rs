@@ -270,6 +270,15 @@ impl Parser {
         console::detail("The etag options only work on a single URL");
         Err(Fault::Misused)
     }
+    /// Whether a line of a file gives a switch a value that says no. The original turns the
+    /// switch on, which can trust a wrong server or replace a file.
+    fn denied(&self, next: Option<Text>) -> bool {
+        let no = |value: Text| {
+            let mut words = ["false", "no", "off", "0"].iter();
+            words.any(|word| value.eq_ignore_ascii_case(word.as_bytes()))
+        };
+        self.depth > 0 && next.is_some_and(no)
+    }
     /// Take one word of options. The result tells whether `next` was the
     /// value of one.
     fn option(&mut self, word: Text, next: Option<&'static [u8]>) -> Result<bool> {
@@ -290,6 +299,9 @@ impl Parser {
             if plain {
                 if expanded.is_some() {
                     return Err(Fault::Expansion);
+                }
+                if self.denied(next) {
+                    return Err(Fault::Misused);
                 }
                 let on = on != name.contains("disable-ep");
                 if rule.name == "ssl" && on {
@@ -325,6 +337,9 @@ impl Parser {
                 }
             }
             if matches!(rule.takes, Takes::Switch | Takes::Fixed) {
+                if rest.is_empty() && self.denied(next) {
+                    return Err(Fault::Misused);
+                }
                 self.switch(rule, !table::negative(letter), next)?;
             } else if rest.is_empty() {
                 let value = next.ok_or(Fault::Bare)?;
@@ -748,10 +763,17 @@ impl Parser {
                 ));
                 console::warn("This may cause side-effects. Consider using double quotes?");
             }
+            let value = next.filter(|value| !value.is_empty());
+            let before = (self.now.urls.len(), self.now.opts.list.len());
             let result = match self.option(word, next) {
                 // A value for a switch.
-                Ok(false) if next.is_some_and(|value| !value.is_empty()) => Err(None),
-                Ok(_) => Ok(()),
+                Ok(false) if value.is_some() => Err(None),
+                Ok(_) => self.single().map_err(|fault| {
+                    // The transfers can go ahead without this line.
+                    self.now.urls.truncate(before.0);
+                    self.now.opts.list.truncate(before.1);
+                    Some(fault)
+                }),
                 // The text is out, and a URL is still missing.
                 Err(Fault::Shown) => Ok(()),
                 Err(fault) => Err(Some(fault)),

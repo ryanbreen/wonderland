@@ -100,12 +100,13 @@ impl Parts {
         let close = place.iter().position(|b| *b == b']');
         let name = close.map_or_else(|| split(place, b':').0, |at| &place[..=at]);
         parts.host = name.to_vec();
-        // What else is behind the brackets of an address is no port either.
-        let port = &place[name.len()..];
-        let port = port
-            .strip_prefix(b":")
-            .or(Some(port).filter(|port| !port.is_empty()));
-        parts.port = port.map(<[u8]>::to_vec);
+        parts.port = match &place[name.len()..] {
+            [] => None,
+            [b':', port @ ..] => Some(port.to_vec()),
+            // What else is behind the brackets of an address is no port. A digit there would
+            // be one without the bracket.
+            other => Some([b"]", other].concat()),
+        };
         if let Some(inner) = name.strip_prefix(b"[").and_then(|n| n.strip_suffix(b"]")) {
             let (host, zone) = split(inner, b'%');
             if inner.contains(&b'%') {
@@ -358,6 +359,10 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     }
     url.login = parts.login.clone();
     url.port = parts.number().unwrap_or(url.port);
+    if url.port == 0 && parts.port.is_some() {
+        // A proxy hears of it.
+        url.authority.extend(b":0");
+    }
     Ok((parts, url))
 }
 

@@ -18649,6 +18649,21 @@
       }
     },
     {
+      "id": "site-proxy-port-zero",
+      "argv": [
+        "-sS",
+        "-g",
+        "-x",
+        "127.0.0.1:29416",
+        "http://example.test:0/page",
+        "http://[::1]8080/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-fail-header",
       "argv": [
         "-sfI",

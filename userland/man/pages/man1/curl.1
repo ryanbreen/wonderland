@@ -43,6 +43,12 @@ A value without quotes ends at a space, and a warning says so when more than a c
 Reading ends at the first mistake. In FILE it ends the command with status 26, and in the
 file below, what comes before it counts and the transfers go ahead. The message
 gives the number of the line, where the original leaves out comments and empty lines when it counts.
+A value for a switch is a mistake. The switch counts all the same, except with the value false, no, off, or 0, where the
+original turns it on too. A second URL with
+.B \-\-etag\-save
+or
+.B \-\-etag\-compare
+is one as well, and does not count, where the original lets each URL of the file below replace the tag of the last.
 A
 .B next
 before the first URL of a file does nothing. A line that ends in a carriage return is as good as any

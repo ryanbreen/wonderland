@@ -835,7 +835,11 @@ impl<R: BufRead> Body<R> {
                     if size.len() > 16 {
                         return Err(Malformed::Digits.into());
                     }
-                    if let Some(size) = size.try_into().ok().filter(|_| size[0] > b'7') {
+                    if let Some(size) = size
+                        .try_into()
+                        .ok()
+                        .filter(|_| size[0] > b'7' && size.iter().all(u8::is_ascii_hexdigit))
+                    {
                         return Err(Malformed::Beyond(size).into());
                     }
                     self.state = match number(size, 16)? {

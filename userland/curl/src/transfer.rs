@@ -1694,7 +1694,11 @@ impl Try<'_, '_> {
                 let lasts = lasts?;
                 line.over();
                 line.leave(lasts, self.pool);
-                return Ok(());
+                // The body can take so long that there is no next try.
+                return match opts.has("fail-with-body") {
+                    true => http_error(),
+                    false => Ok(()),
+                };
             }
             // A server can ignore the date, or not know it for this resource. What a script asks
             // for with %{http_code} is the same either way. A 412 is an answer about the date.

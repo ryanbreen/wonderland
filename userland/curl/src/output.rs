@@ -95,14 +95,16 @@ impl<'a> Sink<'a> {
     pub(crate) fn made(&self) -> bool {
         self.regular && self.first == 0
     }
+    /// The file that has the name. The way to it can lead through a directory that
+    /// --create-dirs makes.
+    fn there(&self) -> Option<Metadata> {
+        let name = self.name.as_ref()?;
+        let _ = directories(self.opts, name);
+        std::fs::metadata(name).ok()
+    }
     /// Whether opening the output would empty this file.
     pub(crate) fn empties(&self, file: &Metadata) -> bool {
-        let own = self.name.as_ref().filter(|_| self.how == How::Replace);
-        if let Some(name) = own {
-            // The way to the file can lead through a directory that --create-dirs makes.
-            let _ = directories(self.opts, name);
-        }
-        let own = own.and_then(|name| std::fs::metadata(name).ok());
+        let own = (self.how == How::Replace).then(|| self.there()).flatten();
         file.is_file() && own.is_some_and(|own| (own.dev(), own.ino()) == (file.dev(), file.ino()))
     }
     /// Whether a header without its body would replace what a file holds, or go behind a part
@@ -111,9 +113,9 @@ impl<'a> Sink<'a> {
         // An earlier try leaves the file open, with the part that was there before.
         let opened = self.out.is_some() && self.first == 0;
         let new = opened || matches!(self.how, How::New { .. });
-        let own = self.name.as_ref().filter(|_| !new);
-        let own = own.and_then(|name| std::fs::metadata(name).ok());
-        own.is_some_and(|own| own.is_file() && own.len() > 0)
+        !new && self
+            .there()
+            .is_some_and(|own| own.is_file() && own.len() > 0)
     }
     /// Check that the file still is as long as it was for -C -.
     pub(crate) fn same(&self) -> Result<()> {

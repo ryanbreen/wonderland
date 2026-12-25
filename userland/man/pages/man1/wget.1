@@ -680,7 +680,12 @@ of the directory. HTTP uses HEAD for a single
 resource and retrieves documents when following links, under names in .tmp that
 do not stay. When HEAD gets status 500 or 501, GET is the next try, so with
 .B \-t1
-such a reply ends the run with status 4. The file of
+such a reply ends the run with status 4. When no file is in the way, the messages leave .tmp out of the name of a
+robots.txt file, and GNU wget writes there, over a file that has the name by
+.B \-E
+or
+.BR \-\-content\-disposition .
+The file of
 .B \-O
 is left alone, where GNU wget empties it. With
 .BR \-r ,

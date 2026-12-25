@@ -7,7 +7,6 @@ use line::{reason, send, Body, Reply, User};
 use links::Links;
 use ntlm::Handshake;
 use progress::{speed, Meter};
-use std::path::PathBuf;
 
 /// The schemes that this program speaks.
 const SCHEMES: [&str; 4] = ["http", "https", "ftp", "ftps"];
@@ -500,20 +499,20 @@ struct Fetch<'j, 'w, 'a> {
 fn suffix(opt: &Options, want: &Want, url: &Url) -> &'static str {
     let listed = !opt.accept.is_empty() || !opt.reject.is_empty();
     let rejected = || listed && !spider::fits(opt, opt.file_name(url).as_bytes());
-    // A file of the user that has the name of the rules stays.
-    let mine = || {
-        let name = opt.prefix.clone().into_iter().chain(opt.folders(url));
-        name.chain([opt.file_name(url)])
-            .collect::<PathBuf>()
-            .exists()
-    };
     if opt.checks() && (want.walk || want.list) {
         ".tmp.tmp"
-    } else if opt.delete || opt.checks() && want.rules && mine() || !opt.checks() && rejected() {
+    } else if opt.delete || opt.checks() && want.rules || !opt.checks() && rejected() {
         ".tmp"
     } else {
         ""
     }
+}
+
+/// Where the file of a URL goes.
+fn aim(job: &Job, want: &Want, url: &Url) -> Result<Target> {
+    let mut target = Target::new(job, url, suffix(job.opt, want, url))?;
+    target.brief = job.opt.checks() && want.rules;
+    Ok(target)
 }
 
 /// Get the file of a URL, trying again as the options allow.
@@ -524,7 +523,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         _ => (b"GET".to_vec(), None),
     };
     let checks = opt.checks() && !want.rules;
-    let target = Target::new(job, first, suffix(opt, want, first))?;
+    let target = aim(job, want, first)?;
     let looks = opt.timestamp && opt.no_since && target.compares()
         || opt.given_name && (opt.timestamp || opt.resume);
     let looks = looks && !want.rules;
@@ -864,8 +863,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.whole = false;
         // Who takes names from a server takes this one too, as in the original.
         if (opt.last_name || opt.given_name) && !self.url.scheme.is_ftp() {
-            let suffix = suffix(opt, self.want, &self.url);
-            self.target = Target::new(self.job, &self.url, suffix)?;
+            self.target = aim(self.job, self.want, &self.url)?;
         }
         Ok(Step::Next)
     }

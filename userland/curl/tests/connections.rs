@@ -222,6 +222,28 @@ fn a_file_stays_when_only_a_later_try_finds_it_current() {
     peer.join().unwrap();
 }
 
+/// The body of an error can take all the time that there was for another try.
+#[test]
+fn an_error_counts_when_the_time_for_another_try_is_over() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        reply(&stream, "503 Busy\r\nContent-Length: 5\r\n\r\n");
+        thread::sleep(Duration::from_millis(1200));
+        stream.write_all(b"busy\n").unwrap();
+    });
+    let path = std::env::temp_dir().join(format!("curl-late-{}", std::process::id()));
+    std::fs::write(&path, "kept\n").unwrap();
+    let name = path.to_str().unwrap();
+    let retry = ["--fail-with-body", "--retry", "1", "--retry-max-time", "1"];
+    let done = curl(&[&retry[..], &["-z", name, "-o", name, &url]].concat());
+    assert_eq!(done.status.code(), Some(22), "{done:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept\n");
+    std::fs::remove_file(&path).unwrap();
+    peer.join().unwrap();
+}
+
 /// The cookies and the Host of the command line go along when a redirect leads the same host
 /// to TLS.
 #[test]
