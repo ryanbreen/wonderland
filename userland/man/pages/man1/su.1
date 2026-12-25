@@ -45,8 +45,9 @@ Use this primary group (root only).
 Use this supplementary group (root only, repeatable).
 .TP
 .B \-P, \-\-pty
-Run on a new pseudoterminal. When nobody reads the output any more, su stops the command and ends,
-with the modes of the terminal as they were. The original leaves them changed.
+Run on a new pseudoterminal. When nobody reads the output any more, su stops the command and ends
+by SIGPIPE, also when its caller ignores that signal, with the modes of the terminal as they were.
+The original leaves them changed, and lets a command go on.
 .TP
 .B \-T, \-\-no\-pty
 Do not create a pseudoterminal.

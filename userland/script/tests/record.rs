@@ -175,3 +175,24 @@ fn a_reader_that_leaves_gets_a_whole_log() {
     assert!(log.contains("abc\r\n\nScript done on "), "{log}");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_timing_record_that_nobody_reads_is_a_failure() {
+    let dir = std::env::temp_dir().join(format!("timing-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut script = Command::new(env!("CARGO_BIN_EXE_script"));
+    script
+        .current_dir(&dir)
+        .env("SHELL", "/bin/sh")
+        .args(["-q", "-t", "-c", "echo hello", "log"])
+        .stderr(writer);
+    // This process ignores SIGPIPE, as Rust sets it, and so does its child.
+    let result = bu_sys::preserve_sigpipe(&mut script).output().unwrap();
+    let log = fs::read_to_string(dir.join("log")).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert_eq!(result.stdout, b"hello\r\n");
+    assert!(log.contains("hello\r\n\nScript done on "), "{log}");
+}

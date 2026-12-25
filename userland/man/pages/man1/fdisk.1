@@ -17,6 +17,9 @@ At the prompt for a command they leave the editor, which asks first if there are
 changes that were not written: an answer that starts with n goes back to them.
 When the editor is on a terminal and nobody reads its output any more, it ends with an
 error, writes nothing, and leaves the terminal as it was. The original leaves it changed.
+When the caller of fdisk ignores SIGPIPE, the editor goes on without its output: it
+still takes commands, w still writes the table, and the exit status is the usual one.
+The original goes on too, and reports a write error with status 1 at the end.
 .PP
 After a write to a device, the kernel reads the new table. If a partition of the
 disk is in use, fdisk warns at the start, and the kernel keeps the old table
