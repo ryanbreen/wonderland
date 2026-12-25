@@ -1230,6 +1230,7 @@
     {"id": "list-in-list", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "-T", "outer"], "source": "gnu", "fixture": "nested-lists"},
     {"id": "list-read-twice", "argv": ["-cvf", "/dev/null", "-T", "inner", "-T", "inner"], "source": "gnu", "fixture": "nested-lists"},
     {"id": "named-twice", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "a", "a"], "source": "gnu", "fixture": "nested-lists"},
-    {"id": "no-date", "argv": ["-tvf", "a.tar"], "source": "gnu", "fixture": "no-date"}
+    {"id": "no-date", "argv": ["-tvf", "a.tar"], "source": "gnu", "fixture": "no-date"},
+    {"id": "name-cut-at-slash", "argv": ["-xvf", "a.tar", "--strip-components=11"], "source": "gnu", "fixture": "name-cut-at-slash", "tree": ["file"]}
   ]
 }

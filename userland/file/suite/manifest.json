@@ -193,6 +193,7 @@
     {"id": "script-archive", "argv": ["app.pyz", "install.sh"], "source": "gnu", "fixture": "script-archive"},
     {"id": "extension-packed", "argv": ["--extension", "gz-plain", "gz-name", "tar-ustar", "cpio-newc", "cpio-crc", "cpio-odc", "cpio-binle"], "source": "gnu", "fixture": "packed"},
     {"id": "cut-programs", "argv": ["whole", "cut-19", "cut-40", "cut-150", "cut-300", "names-first", "wrong-size"], "source": "gnu", "fixture": "cut-programs"},
-    {"id": "captions", "argv": ["plain", "heads", "no-cue", "small"], "source": "gnu", "fixture": "captions"}
+    {"id": "captions", "argv": ["plain", "heads", "no-cue", "small"], "source": "gnu", "fixture": "captions"},
+    {"id": "vorbis-keepass", "argv": ["release", "later", "early", "other", "old.kdb", "new.kdbx"], "source": "gnu", "fixture": "vorbis-keepass"}
   ]
 }

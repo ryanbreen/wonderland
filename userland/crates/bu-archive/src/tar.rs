@@ -520,6 +520,14 @@ fn pax_map(r: &mut impl Read, size: &mut u64) -> Result<Vec<(u64, u64)>> {
     skip(r, extra)?;
     Ok(spans)
 }
+/// Before POSIX, a slash at the end of its name was all that made a member a directory.
+fn plain_kind(name: &[u8]) -> u32 {
+    if name.ends_with(b"/") {
+        DIR
+    } else {
+        FILE
+    }
+}
 /// The member that a header describes, before other headers add to it.
 pub(crate) fn entry(h: &Block) -> Result<Entry> {
     let mut name = field(&h[..100]).to_vec();
@@ -528,7 +536,7 @@ pub(crate) fn entry(h: &Block) -> Result<Entry> {
     }
     let flag = h[156];
     let kind = match flag {
-        0 | b'0' if name.ends_with(b"/") => DIR,
+        0 | b'0' => plain_kind(&name),
         b'2' => SYM,
         b'3' => CHAR,
         b'4' => BLOCK,
@@ -758,6 +766,10 @@ fn scan(
         e.dumpdir = local.dumpdir.take();
         for fault in std::mem::take(&mut local.faults) {
             failure.get_or_insert(told_fault(&fault));
+        }
+        // The header has only the first bytes of a long name, which can end in a slash.
+        if let (0 | b'0', Some(name)) = (flag, &local.path) {
+            e.mode = plain_kind(name) | (e.mode & !TYPE);
         }
         let start = r.pos;
         let stored = local.size.unwrap_or(e.stored);
