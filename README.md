@@ -277,15 +277,15 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `sudo`, `su`, and `login` check the yescrypt password hashes that Debian makes only on Linux,
   with the system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck`
   replays journals, and checks and repairs ext2, ext3, and ext4, but refuses volumes with
-  encryption or quotas, does not look for bad blocks, and takes a damaged index of a directory
-  away instead of making it again. `resize2fs` and `debugfs` change only ext2. `fdisk` and
-  `sfdisk` show logical partitions, but do not change them. `objdump` disassembles AArch64 only.
-  `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept connections
-  only on Breenix, where `sshd` takes only public-key logins and forwards no ports. Elsewhere
-  `sshd` checks its keys and its configuration, and `ftpd` its command line. `sshd` knows every
-  keyword of OpenSSH 10.0, but warns about settings that it cannot carry out, or refuses to
-  start with them. `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart only
-  Breenix, and refuse to on other systems. The manual pages in
+  encryption or quotas, does not look for bad blocks or show progress, and takes a damaged index
+  of a directory away instead of making it again. `resize2fs` and `debugfs` change only ext2.
+  `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
+  AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
+  connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.
+  Elsewhere `sshd` checks its keys and its configuration, and `ftpd` its command line. `sshd`
+  knows every keyword of OpenSSH 10.0, but warns about settings that it cannot carry out, or
+  refuses to start with them. `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart
+  only Breenix, and refuse to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
