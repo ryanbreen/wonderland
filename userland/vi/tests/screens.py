@@ -179,6 +179,8 @@ CASES = [
     ("f", "", [f"6GA {X}{P}<F5>"]),
     ("f", "", [f"60GAf{N}<F5>"]),
     ("code.c", "", [f"GA{N}<F5>"]),
+    # This one is last: the window keeps its size.
+    ("f", "", ["20G", "z4\r", "\x04"]),
 ]
 
 

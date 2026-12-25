@@ -208,6 +208,8 @@
 =	text 195	a {\nb http://x:1;\nc d;\ne;\n}\n
 =	text 196	one 1\nx\ntwo 2\n
 =	text 197	soap\nmilk\nbread\n
+=	text 198	c\na\nb
+=	text 199	\ta\n b\nc
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1279,6 +1281,8 @@ text 194	1	1		3Glvk:s/zz/x/\rx	one\nto\nthree\nfour\n	2	2	w
 text 195	1	1	cin	gg=G	a {\n\tb http://x:1;\n\tc d;\n\te;\n}\n	1	1	
 text 196	1	1		$j\x01jx	one 1\nx\ntwo \n	3	4	2
 text 197	1	1		cgnoat\e/zz\rcgn	soap\nat\nmilk\nbread\n	2	2	
+text 198	1	1		:sort\r:sort\rux	\nb\nc\n	1	1	a
+text 199	1	1		:left\r:left\rux	\n b\nc\n	1	1	a
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

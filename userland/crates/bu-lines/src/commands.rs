@@ -1366,6 +1366,10 @@ impl Editor {
                 let times = if more == 0 { "time" } else { "times" };
                 let what = format!("{}ed {} {times}", char::from(cmd), more + 1);
                 self.note(hi - lo + 1, &what);
+                if self.ask && self.in_global && !self.note.is_empty() {
+                    // Measured: :g says it for each of its lines.
+                    writeln!(out, "{}", self.take_note()).map_err(|_| WRITE)?;
+                }
                 self.buffer.focus(hi);
             }
             4 if ex => {

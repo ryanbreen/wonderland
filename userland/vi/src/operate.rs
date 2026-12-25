@@ -649,7 +649,13 @@ impl Visual {
         } else {
             old
         };
-        self.editor.buffer.edit(row - 1, old, changed)?;
+        // Measured: undo counts the line below the block too.
+        let below = row + old;
+        if old == data.len() && below <= self.end() {
+            changed.push(self.line(below).into());
+        }
+        let taken = old + changed.len() - data.len();
+        self.editor.buffer.edit(row - 1, taken, changed)?;
         let corner = Pos::new(row, columns.reach(self.line(row), left).0);
         self.span(corner, Pos::new(row + data.len() - 1, end));
         if data.len() - old > self.editor.num("report") {

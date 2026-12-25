@@ -485,7 +485,9 @@ impl Visual {
             self.resize(false, Size::Exactly(size));
         } else {
             self.lowered = Some(size);
-            self.height = size.min(self.height.max(1));
+            self.follow(self.pos);
+            self.take_aim();
+            self.resized(size.min(self.height.max(1)), self.cols);
         }
     }
 

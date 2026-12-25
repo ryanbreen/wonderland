@@ -2610,3 +2610,20 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |~
 |~
 @3,5
+= f		20G	z4\r	\x04
+|f19 text
+|f20 text
+|f21 text
+|f22 text
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+@4,1

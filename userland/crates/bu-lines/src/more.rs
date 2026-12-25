@@ -1206,15 +1206,9 @@ impl Editor {
                 }
             });
         }
-        let same = lines.len() == hi + 1 - lo
-            && lines
-                .iter()
-                .zip(&self.buffer.lines[lo - 1..hi])
-                .all(|(a, b)| a.0 == b.text);
-        if !same {
-            let lines = lines.into_iter().map(|line| line.0).collect();
-            self.rework(lo, hi, lines);
-        }
+        // Measured: lines that were in order already are a step for undo all the same.
+        let lines = lines.into_iter().map(|line| line.0).collect();
+        self.rework(lo, hi, lines);
         self.buffer.focus(lo);
         Ok(())
     }
@@ -1254,7 +1248,10 @@ impl Editor {
                 Side::Right => width.saturating_sub(cells),
             };
             let new = [&self.gap(0, indent)[..], text].concat();
-            if new != line {
+            if new == line {
+                // Measured: this is a step for undo all the same.
+                self.buffer.touch(row);
+            } else {
                 self.buffer.edit(row - 1, 1, vec![new.into()])?;
             }
         }

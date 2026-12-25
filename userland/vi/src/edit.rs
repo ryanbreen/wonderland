@@ -802,7 +802,12 @@ impl Visual {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 if self.zsize != 0 {
                     let size = std::mem::take(&mut self.zsize);
+                    if !entered {
+                        return Err(NOT_HERE);
+                    }
+                    // Measured: the text and the cursor stay where they are, if they can.
                     self.lower(size);
+                    return Ok(());
                 }
                 self.reposition(k, count)
             }
