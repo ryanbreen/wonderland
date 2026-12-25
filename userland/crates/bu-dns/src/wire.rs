@@ -218,11 +218,24 @@ pub fn name(text: &[u8], origin: &[u8]) -> Result<Name, &'static str> {
 }
 /// A name's text, always with its final dot.
 pub fn name_text(name: &[u8]) -> String {
+    shown_name(name, false)
+}
+/// The same, with labels in their own letters where they stand for some.
+pub fn shown_name(name: &[u8], letters: bool) -> String {
     let mut out = String::new();
     let mut at = 0;
     while let Some(&len) = name.get(at).filter(|n| **n != 0) {
         let end = at + 1 + usize::from(len);
-        for &b in &name[at + 1..end] {
+        let label = &name[at + 1..end];
+        let own = letters.then(|| bu_idn::letters(label)).flatten();
+        let label = match &own {
+            Some(own) => {
+                out += own;
+                &[]
+            }
+            None => label,
+        };
+        for &b in label {
             match b {
                 b'"' | b'(' | b')' | b'.' | b';' | b'\\' | b'@' | b'$' => {
                     out.push('\\');

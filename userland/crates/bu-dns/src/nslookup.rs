@@ -95,6 +95,7 @@ impl Nslookup {
     fn new() -> Self {
         let rules = Rules {
             comments: true,
+            resolver: true,
             ..Rules::new(53, 3)
         };
         let config = Resolver::load(rules.port);
@@ -133,7 +134,6 @@ impl Nslookup {
                 },
                 "type" | "ty" | "querytype" | "query" | "qu" | "q" => {
                     match wire::type_number(value) {
-                        Some(IXFR) => say("*** Query type IXFR is not available (dig has it)\n"),
                         Some(ty) => self.ty = Some((ty, value.into())),
                         None => say(&format!("unknown query type: {value}\n")),
                     }
@@ -225,7 +225,7 @@ impl Nslookup {
     }
     fn use_server(&mut self, name: &[u8]) -> Result<()> {
         match Family::ANY.resolve(name, self.rules.port) {
-            Ok(servers) => self.servers = servers,
+            Ok(servers) => (self.servers, self.rules.resolver) = (servers, false),
             Err(why) => return stop(1, why),
         }
         Ok(())
@@ -264,8 +264,9 @@ impl Nslookup {
             self.failed = true;
             return Ok(());
         };
-        if ty == Some(AXFR) {
-            let (whole, _) = ask::transfer(reply, |reply| {
+        if ty == Some(AXFR) || ty == Some(IXFR) && reply.rest.is_some() {
+            let since = (ty == Some(IXFR)).then_some(rules.serial);
+            let (whole, _) = ask::transfer(reply, since, |reply| {
                 let head = self.introduction(reply);
                 self.answer(reply, &names[at], head);
             });
