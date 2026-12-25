@@ -335,6 +335,8 @@ impl Troff<'_> {
         let yes = |b: bool| i64::from(b);
         let flow = self.diversions.last();
         let value = match name {
+            // The number that -n gives is that of a page that has begun.
+            "%" if !self.top.started && self.pages == 0 => 0,
             "%" => self.page_number,
             "an-margin" => return self.margin().map(|n| n.to_string()),
             "nl" => {

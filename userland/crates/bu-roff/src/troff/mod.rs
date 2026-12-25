@@ -426,10 +426,7 @@ impl<'a> Troff<'a> {
                 self.end_man();
             }
             self.done = true;
-            // A page that the last line filled is not followed by another.
-            let empty = self.top.cells.is_empty() && self.top.lines.is_empty();
-            let blank = self.top.position == 0 && empty;
-            if self.top.started && !(blank && self.pages > 0) {
+            if self.top.started {
                 self.eject();
             }
         } else if self.top.started {

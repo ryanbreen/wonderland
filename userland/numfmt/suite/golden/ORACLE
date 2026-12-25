@@ -15,3 +15,4 @@ format-percent-signs	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e
 format-two-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 numfmt	coreutils 9.7-3
 format-directive	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 numfmt	coreutils 9.7-3
 format-and-grouping	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 numfmt	coreutils 9.7-3
+no-newline-at-the-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 numfmt	coreutils 9.7-3

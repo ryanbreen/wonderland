@@ -113,12 +113,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Err(e) => return bu_man_error(&e),
         }
     }
-    let mut updater = Updater {
-        command: NAME,
-        config: &config,
-        options,
-        counts: Default::default(),
-    };
+    let mut updater = Updater::new(NAME, &config, options);
     if let Some(file) = parsed.last("filename") {
         if let Err(e) = updater.file(Path::new(file), &wanted) {
             return bu_man_error(&e);

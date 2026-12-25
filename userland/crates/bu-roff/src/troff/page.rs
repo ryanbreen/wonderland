@@ -380,7 +380,9 @@ impl Troff<'_> {
                 .any(|(from, to)| (*from..=*to).contains(&self.page_number));
         if wanted {
             cells.sort_by_key(|c| (c.row, c.column));
-            let rows = self.top.length.min(i64::from(i32::MAX)) / VERTICAL;
+            // A page that `.pl` made shorter keeps the lines it has.
+            let length = self.top.length.min(i64::from(i32::MAX));
+            let rows = length.max(self.top.high) / VERTICAL;
             super::tty::render(&cells, rows, self.settings, &mut self.out);
         }
     }

@@ -176,63 +176,63 @@ const HELP: &str = "Usage: nano [options] [[+line[,column]] file]...
 A plus sign can also be followed by a search: +/text, or +?text to search
 backward, with c (case), and r (regular expression) before the slash.
 
-  -A  Home goes to the first character that is not blank
-  -B  back up a file before it is saved over
-  -C DIR  keep numbered backups in a directory
-  -D  use bold in place of reverse video
-  -E  insert spaces for Tab
-  -F  read files into new buffers
-  -G  make and heed vim-style lock files
-  -H  keep a log of searches and commands
-  -I  ignore the nanorc files
-  -J N  draw a stripe at column N
-  -K  read key sequences as they come
-  -L  do not add a newline at the end of a file
-  -M  drop trailing blanks when wrapping
-  -N  do not convert DOS and Mac files
-  -O  let an indented line start a paragraph
-  -P  keep a log of cursor positions
-  -Q REGEX  the text that marks a quoted line
-  -R  restrict file access
-  -S  wrap long lines on the screen
-  -T N  set the tab width
-  -U  clear a message at the next key
-  -V  show the version
-  -W  treat punctuation as part of words
-  -X TEXT  more characters that are part of words
-  -Y NAME  use this syntax for colors
-  -Z  let Backspace and Delete erase a marked region
-  -a  wrap long lines on the screen at blanks
-  -b  break long lines while typing
-  -c  show the cursor position
-  -d  swap the meaning of Backspace and Delete
-  -e  leave the row below the title bar empty
-  -f FILE  read only this nanorc file
-  -g  show the cursor in the help text and file browser
-  -h  show this help
-  -i  inherit indentation
-  -j  scroll by half a screen
-  -k  cut from the cursor to the line end
-  -l  number lines
-  -m  use the mouse
-  -n  do not read files, only write them
-  -o DIR  keep to the files in a directory
-  -p  leave ^S and ^Q to the terminal
-  -q  show the place in the text at the right edge
-  -r N  set the width for wrapping and justifying
-  -s PROGRAM  check spelling with this program
-  -t  save on exit without a question
-  -u  save files in Unix format
-  -v  open for viewing
-  -w  do not break long lines
-  -x  hide the help lines
-  -y  let Ctrl+Right stop at word ends
-  -z  list the names of the syntaxes
-  -@  accept a line number after a colon
-  -%  show state flags in the title bar
-  -_  show one bar at the bottom
-  -0  hide all bars
-  -/  use the key bindings of other editors
+  -A, --smarthome            Home goes to the first character that is not blank
+  -B, --backup               back up a file before it is saved over
+  -C, --backupdir=DIR        keep numbered backups in a directory
+  -D, --boldtext             use bold in place of reverse video
+  -E, --tabstospaces         insert spaces for Tab
+  -F, --multibuffer          read files into new buffers
+  -G, --locking              make and heed vim-style lock files
+  -H, --historylog           keep a log of searches and commands
+  -I, --ignorercfiles        ignore the nanorc files
+  -J, --guidestripe=N        draw a stripe at column N
+  -K, --rawsequences         read key sequences as they come
+  -L, --nonewlines           do not add a newline at the end of a file
+  -M, --trimblanks           drop trailing blanks when wrapping
+  -N, --noconvert            do not convert DOS and Mac files
+  -O, --bookstyle            let an indented line start a paragraph
+  -P, --positionlog          keep a log of cursor positions
+  -Q, --quotestr=REGEX       the text that marks a quoted line
+  -R, --restricted           restrict file access
+  -S, --softwrap             wrap long lines on the screen
+  -T, --tabsize=N            set the tab width
+  -U, --quickblank           clear a message at the next key
+  -V, --version              show the version
+  -W, --wordbounds           treat punctuation as part of words
+  -X, --wordchars=TEXT       more characters that are part of words
+  -Y, --syntax=NAME          use this syntax for colors
+  -Z, --zap                  let Backspace and Delete erase a marked region
+  -a, --atblanks             wrap long lines on the screen at blanks
+  -b, --breaklonglines       break long lines while typing
+  -c, --constantshow         show the cursor position
+  -d, --rebinddelete         swap the meaning of Backspace and Delete
+  -e, --emptyline            leave the row below the title bar empty
+  -f, --rcfile=FILE          read only this nanorc file
+  -g, --showcursor           show the cursor in the help text and file browser
+  -h, --help                 show this help
+  -i, --autoindent           inherit indentation
+  -j, --jumpyscrolling       scroll by half a screen
+  -k, --cutfromcursor        cut from the cursor to the line end
+  -l, --linenumbers          number lines
+  -m, --mouse                use the mouse
+  -n, --noread               do not read files, only write them
+  -o, --operatingdir=DIR     keep to the files in a directory
+  -p, --preserve             leave ^S and ^Q to the terminal
+  -q, --indicator            show the place in the text at the right edge
+  -r, --fill=N               set the width for wrapping and justifying
+  -s, --speller=PROGRAM      check spelling with this program
+  -t, --saveonexit           save on exit without a question
+  -u, --unix                 save files in Unix format
+  -v, --view                 open for viewing
+  -w, --nowrap               do not break long lines
+  -x, --nohelp               hide the help lines
+  -y, --afterends            let Ctrl+Right stop at word ends
+  -z, --listsyntaxes         list the names of the syntaxes
+  -@, --colonparsing         accept a line number after a colon
+  -%, --stateflags           show state flags in the title bar
+  -_, --minibar              show one bar at the bottom
+  -0, --zero                 hide all bars
+  -/, --modernbindings       use the key bindings of other editors
 
 Ctrl+O writes, Ctrl+F searches, and Ctrl+X closes the buffer.";
 

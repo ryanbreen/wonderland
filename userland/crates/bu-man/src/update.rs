@@ -17,6 +17,7 @@ use std::{
         fs::MetadataExt,
     },
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,6 +50,8 @@ pub struct Updater<'a> {
     pub config: &'a Config,
     pub options: Options,
     pub counts: Counts,
+    /// What each page said, by its device and inode.
+    read: HashMap<(u64, u64), Rc<whatis::Page>>,
 }
 
 type Entries = HashMap<(String, String), Entry>;
@@ -146,19 +149,25 @@ struct File {
     compression: Option<&'static str>,
 }
 
-impl Updater<'_> {
-    /// An updater that prints nothing, with counts of its own.
-    fn silent(&self) -> Updater<'_> {
-        Updater {
-            command: self.command,
-            config: self.config,
-            options: Options {
-                quiet: true,
-                test: false,
-                ..self.options
-            },
+impl<'a> Updater<'a> {
+    pub fn new(command: &'a str, config: &'a Config, options: Options) -> Self {
+        Self {
+            command,
+            config,
+            options,
             counts: Counts::default(),
+            read: HashMap::new(),
         }
+    }
+
+    /// An updater that prints nothing, with counts of its own.
+    fn silent(&self) -> Self {
+        let options = Options {
+            quiet: true,
+            test: false,
+            ..self.options
+        };
+        Self::new(self.command, self.config, options)
     }
 
     fn say(&self, line: impl Display) {
@@ -387,11 +396,11 @@ impl Updater<'_> {
         section: &str,
         old: &Index,
     ) -> Option<Entries> {
-        let aliases: HashSet<(&str, &str)> = old
+        let aliases: HashMap<(&str, &str), &Entry> = old
             .entries
             .iter()
             .filter(|e| e.kind == Kind::Alias && e.section == section)
-            .map(|e| (e.name.as_str(), e.extension.as_str()))
+            .map(|e| ((e.name.as_str(), e.extension.as_str()), e))
             .collect();
         let unindexed: HashSet<&str> = old
             .unindexed
@@ -403,10 +412,34 @@ impl Updater<'_> {
         if aliases.is_empty() && unindexed.is_empty() {
             return Some(found);
         }
+        // Most aliases are links to a page that the index holds. When that
+        // has not changed, neither has the alias, and it need not be read.
+        let pointed: HashMap<(&str, OsString), (i64, u32)> = old
+            .entries
+            .iter()
+            .filter(|e| e.kind == Kind::Page && !aliases.is_empty())
+            .map(|e| ((e.section.as_str(), file_name(e)), e.modified))
+            .collect();
+        let unchanged = |file: &File| {
+            let target = fs::read_link(directory.join(&file.file)).ok()?;
+            let section = match target.parent()?.to_str()? {
+                "" => section,
+                other => other.strip_prefix("../man")?,
+            };
+            let known = pointed.get(&(section, target.file_name()?.to_owned()))?;
+            let meta = fs::symlink_metadata(directory.join(&target)).ok()?;
+            (meta.is_file() && modified(&meta) == *known).then_some(())
+        };
         let mut silent = self.silent();
         for file in silent.files(directory, section) {
-            let alias = aliases.contains(&(file.name.as_str(), file.extension.as_str()));
+            let key = (file.name.as_str(), file.extension.as_str());
+            let old = aliases.get(&key);
+            let alias = old.is_some();
             if !alias && !unindexed.contains(name::decode(file.file.as_bytes()).as_str()) {
+                continue;
+            }
+            if let Some(&old) = old.filter(|_| unchanged(&file).is_some()) {
+                insert(&mut found, old.clone());
                 continue;
             }
             silent.page(pages, directory, section, &file, &mut found);
@@ -478,29 +511,40 @@ impl Updater<'_> {
         if meta.is_file() && meta.len() == 0 {
             return;
         }
-        let resolved = match page::resolve(&path, pages) {
-            Ok(resolved) => resolved,
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return,
-            Err(e) => {
-                self.warn(&path, bu_diag::file_error(&e));
-                return;
-            }
-        };
-        let (source, text) = match resolved {
-            Ok(found) => found,
-            Err(name) => {
-                if self.options.test || !self.options.quiet {
-                    command::report(
-                        self.command,
-                        &command::message(&[b"can't resolve ", name.as_bytes()]),
-                    );
+        // A page can have many links to it, and is read once.
+        let place = (meta.dev(), meta.ino());
+        let (alias, parsed) = if let Some(parsed) = self.read.get(&place) {
+            (link.is_symlink(), parsed.clone())
+        } else {
+            let resolved = match page::resolve(&path, pages) {
+                Ok(resolved) => resolved,
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return,
+                Err(e) => {
+                    self.warn(&path, bu_diag::file_error(&e));
+                    return;
                 }
-                self.warn(&path, "bad symlink or ROFF `.so' request");
-                return;
+            };
+            let (source, text) = match resolved {
+                Ok(found) => found,
+                Err(name) => {
+                    if self.options.test || !self.options.quiet {
+                        command::report(
+                            self.command,
+                            &command::message(&[b"can't resolve ", name.as_bytes()]),
+                        );
+                    }
+                    self.warn(&path, "bad symlink or ROFF `.so' request");
+                    return;
+                }
+            };
+            let text = encoding::text(&text, None, encoding::of_folder(pages));
+            let parsed = Rc::new(whatis::manual(&text));
+            if source == path {
+                self.read.insert(place, parsed.clone());
             }
+            (source != path || link.is_symlink(), parsed)
         };
         self.counts.pages += 1;
-        let parsed = whatis::manual(&encoding::text(&text, None, encoding::of_folder(pages)));
         let Some(first) = parsed.entries.first() else {
             self.warn(
                 &path,
@@ -512,7 +556,6 @@ impl Updater<'_> {
             );
             return;
         };
-        let alias = source != path || link.is_symlink();
         let own = parsed
             .entries
             .iter()

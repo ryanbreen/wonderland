@@ -84,6 +84,7 @@
     {"id": "format-percent-signs", "argv": ["--format=%%%05f%% left", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "format-two-numbers", "argv": ["--format=%f of %f", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "format-directive", "argv": ["--format=%5x", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "format-and-grouping", "argv": ["--grouping", "--format=%f", "42"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "format-and-grouping", "argv": ["--grouping", "--format=%f", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "no-newline-at-the-end", "argv": ["--to=si"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

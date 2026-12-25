@@ -624,6 +624,7 @@ impl Options<'_> {
                     }
                     Err(msg) => {
                         if self.invalid != "ignore" {
+                            out.flush()?;
                             DIAG.error(msg, 2);
                         }
                         if self.debug || matches!(self.invalid, "abort" | "fail") {
@@ -645,7 +646,6 @@ impl Options<'_> {
             line = &line[end + 1..];
             index += 1;
         }
-        out.write_all(&[self.term])?;
         Ok(true)
     }
 }
@@ -675,12 +675,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 if header > 0 {
                     out.write_all(&line)?;
                     header -= 1;
-                } else if !opts.record(
-                    line.strip_suffix(&[opts.term]).unwrap_or(&line),
-                    out,
-                    &mut status,
-                )? {
-                    break;
+                } else {
+                    // A last line that has no end gets none.
+                    let whole = line.strip_suffix(&[opts.term]);
+                    if !opts.record(whole.unwrap_or(&line), out, &mut status)? {
+                        break;
+                    }
+                    if whole.is_some() {
+                        out.write_all(&[opts.term])?;
+                    }
                 }
                 line.clear();
             }
@@ -689,6 +692,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 if !opts.record(arg.as_bytes(), out, &mut status)? {
                     break;
                 }
+                out.write_all(&[opts.term])?;
             }
         }
         Ok(())
