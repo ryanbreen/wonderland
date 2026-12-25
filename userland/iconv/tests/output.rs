@@ -101,6 +101,32 @@ fn many_inputs_need_few_descriptors() {
     assert_eq!(found, vec![(String::new(), whole); 4]);
 }
 
+/// The look at standard input needs a descriptor, and so do the files before it.
+#[test]
+fn a_file_and_standard_input_need_few_descriptors() {
+    let dir = std::env::temp_dir().join(format!("iconv-few-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mut found = Vec::new();
+    for limit in [5, 6, 7, 8] {
+        fs::write(dir.join("one"), "one\n").unwrap();
+        fs::write(dir.join("two"), "two\n").unwrap();
+        let script = format!("ulimit -n {limit}; exec \"$0\" -o out one -");
+        let result = Command::new("/bin/sh")
+            .args(["-c", &script, env!("CARGO_BIN_EXE_iconv")])
+            .current_dir(&dir)
+            .env("TMPDIR", &dir)
+            .stdin(fs::File::open(dir.join("two")).unwrap())
+            .output()
+            .unwrap();
+        let said = String::from_utf8(result.stderr).unwrap();
+        let text = fs::read_to_string(dir.join("out")).unwrap_or_default();
+        let _ = fs::remove_file(dir.join("out"));
+        found.push((said, text));
+    }
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(found, vec![(String::new(), "one\ntwo\n".into()); 4]);
+}
+
 /// One program fills the first pipe before it opens the second.
 #[test]
 fn pipes_are_opened_in_turn() {

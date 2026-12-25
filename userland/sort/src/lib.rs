@@ -158,7 +158,7 @@ use key::{Key, Order};
 use runs::{exhausted, Rows, Step, Storage};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek};
+use std::io::{BufRead, BufReader, Read};
 use std::num::NonZero;
 use std::os::{
     fd::{AsFd, BorrowedFd},
@@ -577,27 +577,19 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut opened = vec![];
     let mut places = vec![];
     store.fan = room_for(store.fan);
-    // A file of -o keeps what it holds until the result is sure. A merge of several files
-    // then goes to a scratch file first.
+    // A file of -o keeps what it holds until the result is sure. A merge of several files,
+    // which writes as it reads, then goes to a scratch file first.
     let old = output.and_then(|name| std::fs::metadata(name).ok());
     let old = old.filter(|meta| meta.is_file());
     let old = old.map(|meta| (meta.dev(), meta.ino()));
     let kept = old.is_some();
-    // The rows of a file that is sorted onto itself are nowhere else. Alone, they fit in the
-    // room that they had. With those of others they may not, so the result is whole first.
+    // The rows of a file that is sorted onto itself are nowhere else, so the result is whole
+    // in a scratch file from the first byte that goes over them until the last.
     let itself = kept
         && files.iter().any(|name| match name == "-" {
             true => place(io::stdin().as_fd()) == old,
             false => std::fs::metadata(name).ok().map(|m| (m.dev(), m.ino())) == old,
         });
-    let alone = itself && !many;
-    let mut held = SignalSet::default();
-    if itself {
-        for signal in [Signal::HUP, Signal::INT, Signal::QUIT, Signal::TERM] {
-            held.insert(signal);
-        }
-    }
-    let usual = SignalSet::current()?;
     if merge && !shared && (many || !kept) && files.len() <= store.fan {
         for file in std::mem::take(&mut files) {
             let (input, place) = input(&file, "cannot read")?;
@@ -633,21 +625,17 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     // Unless the output streams, no input is still being read by now.
     // Finish all scratch writes, and all that needs memory for each row,
     // before -o can truncate an input.
-    let mut send: Sender = if direct {
+    let send: Sender = if direct {
         Box::new(store.direct(opened, &order)?)
     } else if store.spilled() {
         if !rows.is_empty() {
             store.spill(&mut rows, &order, merge)?
         }
         drop(rows);
-        let held = if alone { held } else { SignalSet::default() };
-        Box::new(store.prepare(&order, held)?)
+        Box::new(store.prepare(&order)?)
     } else {
         Box::new(rows.prepare(&order, merge, true)?)
     };
-    if direct && kept || itself && many {
-        send = Box::new(store.whole(send)?);
-    }
     let mut size = 0;
     let send = |out: &mut dyn Write| {
         let mut out = Counted { out, size: 0 };
@@ -656,22 +644,17 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         result
     };
     let result = match output {
-        // The new rows go over the old ones, whose room on the disk they need, and a signal
-        // that ends the program waits for the last of them.
-        Some(path) if itself => {
-            let file = File::options().read(true).write(true).open(path);
-            // A file that cannot be read was read as standard input.
-            let file = file.or_else(|_| File::options().write(true).open(path));
-            let mut file = file.map_err(|e| failure("open", path, e))?;
-            held.block()?;
-            let sent = if alone {
-                let (store, moved) = (&mut store, None);
-                let mut over = runs::Over { file, store, moved };
-                send(&mut over).and_then(|()| over.finish())
-            } else {
-                let end = send(&mut file).and_then(|()| file.stream_position());
-                end.and_then(|end| file.set_len(end))
-            };
+        // A signal that ends the program waits until the file has all of the rows.
+        Some(path) if itself || direct && kept => {
+            let whole = store.whole(send)?;
+            let file = File::options().write(true).open(path);
+            let file = file.map_err(|e| failure("open", path, e))?;
+            let mut held = SignalSet::default();
+            for signal in [Signal::HUP, Signal::INT, Signal::QUIT, Signal::TERM] {
+                held.insert(signal);
+            }
+            let usual = held.block()?;
+            let sent = whole.replace(file, &mut size);
             usual.restore()?;
             sent
         }

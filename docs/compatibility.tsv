@@ -409,7 +409,7 @@ resize2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/l
 resizecons	kbd	2.7.1	kbd 2.7.1-2	7	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 resizepart	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 rev	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-rm	GNU Coreutils	9.7	coreutils 9.7-3	26	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+rm	GNU Coreutils	9.7	coreutils 9.7-3	27	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 rmdir	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 rnano	GNU nano	8.4	nano 8.4-1+deb13u1	49	https://ftp.gnu.org/gnu/nano/	unknown	0	none	8.4	nano 8.4-1+deb13u1	same
 route	net-tools	2.10	net-tools 2.10-1.3	44	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
@@ -487,7 +487,7 @@ syslogd	GNU Inetutils	2.6	inetutils-syslogd 2:2.6-3+deb13u3	7	https://ftp.gnu.or
 tabs	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	10	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 tac	GNU Coreutils	9.7	coreutils 9.7-3	20	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tail	GNU Coreutils	9.7	coreutils 9.7-3	37	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-tar	GNU tar	1.35	tar 1.35+dfsg-3.1	404	https://ftp.gnu.org/gnu/tar/	1.35	0	none	1.35	tar 1.35+dfsg-3.1	same
+tar	GNU tar	1.35	tar 1.35+dfsg-3.1	407	https://ftp.gnu.org/gnu/tar/	1.35	0	none	1.35	tar 1.35+dfsg-3.1	same
 taskset	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 tee	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 telinit	sysvinit	3.14	sysvinit-core 3.14-4	6	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-core 3.14-4	same
@@ -509,7 +509,7 @@ tracepath	iputils	20240905	iputils-tracepath 3:20240905-3	8	https://github.com/i
 traceroute	GNU Inetutils	2.6	inetutils-traceroute 2:2.6-3+deb13u3	3	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-traceroute 2:2.6-3+deb13u3	same
 tree	tree	2.2.1	tree 2.2.1-1	58	https://gitlab.com/OldManProgrammer/unix-tree/-/tags	unknown	0	none	2.2.1	tree 2.2.1-1	same
 true	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-truncate	GNU Coreutils	9.7	coreutils 9.7-3	16	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+truncate	GNU Coreutils	9.7	coreutils 9.7-3	17	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ts	moreutils	0.69	moreutils 0.69-1+b1	3	https://tracker.debian.org/pkg/moreutils	unknown	0	none	0.69	moreutils 0.69-1+b1	same
 tset	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	13	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 tsort	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

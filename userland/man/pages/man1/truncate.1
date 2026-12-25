@@ -14,7 +14,8 @@ KB, MB, and so on are powers of 1000, and KiB, MiB, and so on are the same as K 
 G, and T can be small letters. A letter alone is one of its unit. Prefix + or - to adjust,
 < or > to impose an upper or lower bound, / or % to round down or up to a multiple. Two of
 them, such as <+1, are refused. With more than one \-s, the last number counts, and an
-operation of an earlier one stays unless the last one has its own. Quote shell operators.
+operation of an earlier one stays unless the last one has its own. A minus becomes a plus
+then, so -s -2 -s 9 adds nine bytes. Quote shell operators.
 .TP
 .B \-r FILE, \-o
 Use a reference length as the starting point or interpret counts in I/O

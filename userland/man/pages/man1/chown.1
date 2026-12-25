@@ -25,7 +25,8 @@ with -L or none with -P.
 .TP
 .B \-h, \-\-no\-dereference, \-\-dereference
 Select links themselves or their targets. Recursive --dereference needs -H
-or -L.
+or -L. With -h, a link that -H or -L follows changes itself, and so does all that is in the
+directory that it leads to, but not that directory.
 .TP
 .B \-\-preserve\-root, \-\-no\-preserve\-root
 Forbid or allow a recursive operation on /.

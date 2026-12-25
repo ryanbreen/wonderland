@@ -113,9 +113,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     None => return diag.usage("multiple relative modifiers specified", 1),
                     Some(parts) => parts,
                 };
-                if sign != '=' {
-                    op = sign;
-                }
+                op = match (sign, op) {
+                    // The number brings its own sign, so only that it is relative stays.
+                    ('=', '-') => '+',
+                    ('=', _) => op,
+                    _ => sign,
+                };
                 count = match read(number) {
                     Ok(n) => n,
                     Err(reason) => {

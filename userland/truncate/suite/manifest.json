@@ -56,6 +56,7 @@
     {"id": "device", "argv": ["-s", "0", "/dev/null"], "source": "gnu"},
     {"id": "two-operations", "argv": ["-s", "<+1", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
     {"id": "earlier-operation", "argv": ["-s", "+4", "-s", "4", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
+    {"id": "earlier-minus", "argv": ["-s", "-2", "-s", "9", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
     {"id": "small-unit", "argv": ["-s", "2m", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
     {"id": "block-unit", "argv": ["-s", "1b", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]}
   ]

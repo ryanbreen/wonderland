@@ -545,7 +545,7 @@ pub fn run_with_args(
                 }
             };
             if recursive {
-                tree::walk(root, walk, visit)
+                tree::walk(root, walk, deref == Some(false), visit)
             } else {
                 visit(root, tree::At::whole(root), Event::Leaf)
             }

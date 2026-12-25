@@ -448,7 +448,8 @@ impl Remover<'_> {
                 let q = quote(path);
                 return Err(format!("cannot remove {q}: Is a directory"));
             }
-            if self.recursive {
+            // The system is not asked to remove a directory that stays, so see if it is empty.
+            if self.recursive || stays {
                 let dir = match at.open_directory() {
                     Ok(dir) => dir,
                     Err(e)
@@ -464,6 +465,9 @@ impl Remover<'_> {
                 };
                 bu_walk::verify_directory(&dir, id(&status)).map_err(error)?;
                 let children = bu_sys::children(&dir).map_err(error)?;
+                if !self.recursive && !children.is_empty() {
+                    return Err(error(io::ErrorKind::DirectoryNotEmpty.into()));
+                }
                 contents = (!children.is_empty()).then_some((dir, children));
             }
         }

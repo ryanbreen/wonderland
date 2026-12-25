@@ -182,6 +182,7 @@ pub fn run_with_args(
                 Err(e) => {
                     failed = true;
                     if !quiet {
+                        let _ = out.flush();
                         failure(file, &e);
                     }
                 }

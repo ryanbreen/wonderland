@@ -3,11 +3,11 @@ use super::{
     key::{Lead, Line, Order},
 };
 use bu_collate::find;
-use bu_sys::{ScratchFile, SignalSet};
+use bu_sys::ScratchFile;
 use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -43,7 +43,7 @@ fn buffer(size: usize) -> io::Result<Vec<u8>> {
 }
 
 /// Room for any row of a run. A merge gets all of its memory before it
-/// writes, because the file that it writes can be one that was sorted.
+/// writes, so without enough of it a file of -o stays as it was.
 #[derive(Default)]
 struct Held {
     line: Vec<u8>,
@@ -315,35 +315,25 @@ impl Storage {
     pub fn whole(
         &mut self,
         send: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-    ) -> io::Result<impl FnOnce(&mut dyn Write) -> io::Result<()>> {
+    ) -> io::Result<Whole<File>> {
+        let block = buffer(BLOCK)?;
         // It is read once and at once, so it is not worth a compressor.
-        let (result, file) = self.scratch()?;
+        let (scratch, file) = self.scratch()?;
         let written = bu_io::buffered(file, |out| send(out));
         written.map_err(|e| temporary("cannot write", e))?;
-        let mut lines = BufReader::with_capacity(BLOCK, File::open(result.path())?);
-        Ok(move |out: &mut dyn Write| loop {
-            let ready = lines.fill_buf().map_err(|e| temporary("cannot read", e))?;
-            if ready.is_empty() {
-                return Ok(());
-            }
-            if let Err(e) = out.write_all(ready) {
-                // The file holds neither what it held nor the whole result.
-                keep(result)?;
-                return Err(e);
-            }
-            let used = ready.len();
-            lines.consume(used);
+        let text = File::open(scratch.path()).map_err(|e| temporary("cannot read", e))?;
+        Ok(Whole {
+            scratch,
+            text,
+            block,
         })
     }
     pub fn spilled(&self) -> bool {
         !self.levels.is_empty()
     }
-    /// `held` are the signals to hold from here on. The programs that unpack the last runs
-    /// inherit that, so Ctrl-C does not end them while their rows go over the only copy.
     pub fn prepare<'a>(
         &mut self,
         order: &'a Order,
-        held: SignalSet,
     ) -> io::Result<impl FnOnce(&mut dyn Write) -> io::Result<()> + 'a> {
         let mut batch = vec![];
         for run in std::mem::take(&mut self.levels).into_iter().rev().flatten() {
@@ -355,64 +345,43 @@ impl Storage {
         }
         // The open descriptors keep the data alive. Drop the names before
         // writing stdout, where a closed pipe can terminate the process.
-        held.block()?;
         let inputs = self.readers(&batch, order)?;
         let merge = Merge::new(inputs, longest(&batch), self.end, order)?;
         Ok(move |out: &mut dyn Write| merge.run(out, true))
     }
 }
-/// Leave a file that has all of the rows.
-fn keep(result: ScratchFile) -> io::Result<()> {
-    let name = bu_quote::diagnostic(result.path());
-    result.keep()?;
-    bu_sys::eprintln!("sort: the whole result is in {name}");
-    Ok(())
+/// The result, before it goes over what a file held. That can be the only copy of its rows.
+pub struct Whole<R> {
+    scratch: ScratchFile,
+    text: R,
+    block: Vec<u8>,
 }
-
-/// A file that gets its own rows back in order. When it does not take them, as on a full
-/// disk that holds it in another form, all of them go to a scratch file.
-pub struct Over<'a> {
-    pub file: File,
-    pub store: &'a mut Storage,
-    pub moved: Option<(ScratchFile, File, io::Error)>,
-}
-impl Over<'_> {
-    fn rescue(&mut self) -> io::Result<(ScratchFile, File)> {
-        let done = self.file.stream_position()?;
-        self.file.rewind()?;
-        let (scratch, mut to) = self.store.scratch()?;
-        io::copy(&mut (&self.file).take(done), &mut to)?;
-        Ok((scratch, to))
-    }
-    /// Tell where the rows are, or cut off what is left of the old ones.
-    pub fn finish(mut self) -> io::Result<()> {
-        if let Some((scratch, _, e)) = self.moved {
-            keep(scratch)?;
-            return Err(e);
-        }
-        let end = self.file.stream_position()?;
-        self.file.set_len(end)
-    }
-}
-impl Write for Over<'_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if let Some((_, to, _)) = &mut self.moved {
-            return to.write(bytes);
-        }
-        match self.file.write(bytes) {
-            Err(e) if e.kind() != io::ErrorKind::Interrupted => {
-                let Ok((scratch, mut to)) = self.rescue() else {
-                    return Err(e);
-                };
-                let written = to.write(bytes);
-                self.moved = Some((scratch, to, e));
-                written
+impl<R: Read> Whole<R> {
+    /// Put the result in the place of what the file held. The file has neither until that is
+    /// done, so after any error the scratch file stays. `size` is how much was written.
+    pub fn replace(mut self, mut file: File, size: &mut usize) -> io::Result<()> {
+        *size = 0;
+        let copy = || {
+            loop {
+                let mut part = (&mut self.text).take(BLOCK as u64);
+                let part = part.read_to_end(&mut self.block);
+                part.map_err(|e| temporary("cannot read", e))?;
+                if self.block.is_empty() {
+                    break;
+                }
+                *size += self.block.len();
+                file.write_all(&self.block)?;
+                self.block.clear();
             }
-            result => result,
-        }
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
+            file.set_len(*size as u64)?;
+            bu_sys::server::close_checked(file)
+        };
+        copy().or_else(|e| {
+            let name = bu_quote::diagnostic(self.scratch.path());
+            self.scratch.keep()?;
+            bu_sys::eprintln!("sort: the whole result is in {name}");
+            Err(e)
+        })
     }
 }
 
@@ -998,36 +967,53 @@ fn work<T: Send>(threads: usize, jobs: impl Iterator<Item = T> + Send, job: impl
     });
 }
 
+/// The error comes when a part of the only copy is overwritten, from the disk that the result
+/// is on, or from the one that it goes to.
 #[test]
-fn rows_that_do_not_fit_go_to_a_scratch_file() -> io::Result<()> {
-    let dir = std::env::temp_dir().join(format!("sort-over-{}", std::process::id()));
+fn an_error_on_either_side_leaves_the_whole_result() -> io::Result<()> {
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::from_raw_os_error(bu_sys::errno::EIO))
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("sort-whole-{}", std::process::id()));
     std::fs::create_dir(&dir)?;
     let result = (|| {
-        let name = dir.join("rows");
-        std::fs::write(&name, "b\na\n")?;
-        // The first row goes in, and then the file takes no more.
-        let mut store = Storage::default();
-        store.dirs.push(dir.clone());
-        let mut file = File::options().read(true).write(true).open(&name)?;
-        file.write_all(b"a\n")?;
-        let mut shut = File::open(&name)?;
-        shut.seek(io::SeekFrom::Start(2))?;
-        let mut over = Over {
-            file: shut,
-            store: &mut store,
-            moved: None,
+        let old = dir.join("rows");
+        let rows = "row\n".repeat(BLOCK);
+        let begin = |rows: &str| {
+            std::fs::write(&old, rows)?;
+            let mut store = Storage::default();
+            store.dirs.push(dir.clone());
+            store.whole(|out| out.write_all(rows.as_bytes()))
         };
-        over.write_all(b"b\n")?;
-        over.write_all(b"c\n")?;
-        assert!(over.finish().is_err());
-        let other = |entry: io::Result<std::fs::DirEntry>| {
-            entry
-                .map(|entry| entry.path())
-                .ok()
-                .filter(|path| *path != name)
+        let kept = || -> io::Result<String> {
+            let mut names = std::fs::read_dir(&dir)?.filter_map(|entry| Some(entry.ok()?.path()));
+            let Some(name) = names.find(|name| *name != old) else {
+                return Ok(String::new());
+            };
+            let text = std::fs::read_to_string(&name)?;
+            std::fs::remove_file(name)?;
+            Ok(text)
         };
-        let kept = std::fs::read_dir(&dir)?.find_map(other).unwrap();
-        assert_eq!(std::fs::read_to_string(kept)?, "a\nb\nc\n");
+        let mut size = 0;
+        let whole = begin(&rows)?;
+        let whole = Whole {
+            scratch: whole.scratch,
+            text: whole.text.take(2 * BLOCK as u64).chain(Broken),
+            block: whole.block,
+        };
+        let file = File::options().write(true).open(&old)?;
+        let error = whole.replace(file, &mut size);
+        assert!(error.is_err_and(|e| e.to_string().starts_with("cannot read temporary file: ")));
+        assert!(size == 2 * BLOCK && kept()? == rows);
+        // A file that takes nothing. It is not read either, as it may not be readable.
+        let error = begin(&rows)?.replace(File::open(&old)?, &mut size);
+        assert!(error.is_err() && kept()? == rows);
+        let file = File::options().write(true).open(&old)?;
+        begin(&rows)?.replace(file, &mut size)?;
+        assert!(kept()?.is_empty() && std::fs::read_to_string(&old)? == rows);
         Ok(())
     })();
     std::fs::remove_dir_all(dir)?;

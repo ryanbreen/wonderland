@@ -7,7 +7,7 @@ rm \- remove file names and directory trees
 Removing a symbolic link leaves its target in place. The names . and ..
 are refused. A slash after a link means the directory that it leads to: rm \-r LINK/
 removes everything in that directory. The link and the directory itself stay, with an
-error.
+error unless \-f is given. rm \-d LINK/ removes nothing.
 .SH OPTIONS
 .TP
 .B \-r, \-R, \-\-recursive

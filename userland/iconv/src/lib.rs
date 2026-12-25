@@ -248,8 +248,8 @@ type Input<'a> = (&'a OsStr, Option<Box<dyn BufRead>>);
 /// The most inputs that are open at a time.
 const OPEN: usize = 64;
 
-/// The descriptors to leave free beside them: for a scratch file, the bytes of its name or
-/// the look at standard input, and an input that is opened in its turn.
+/// The descriptors to leave free beside them: for a scratch file, the bytes of its name, and
+/// an input that is opened in its turn.
 const SPARE: usize = 3;
 
 /// The limit of the process, or that of the system (ENFILE).
@@ -273,12 +273,20 @@ fn output(path: &OsStr, inputs: &mut [Input]) -> io::Result<(File, bool)> {
     let holds = dest.is_file() && dest.len() > 0;
     let mut wait = false;
     let mut spare = Vec::new();
+    // This takes a descriptor for a moment, so it comes before the inputs take theirs.
+    let stdin = match inputs.iter().any(|(name, _)| *name == "-") {
+        true => {
+            let file = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+            file.metadata().ok()
+        }
+        false => None,
+    };
     for (at, (name, opened)) in inputs.iter_mut().enumerate() {
         if at == 1 {
             spare.extend((0..SPARE).map_while(|_| file.try_clone().ok()));
         }
         let source = if *name == "-" {
-            File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
+            stdin.clone()
         } else {
             const READ: u32 = 4;
             let source = std::fs::metadata(&*name);
@@ -297,10 +305,10 @@ fn output(path: &OsStr, inputs: &mut [Input]) -> io::Result<(File, bool)> {
                 }
                 Ok(source)
             });
-            Ok(source.map_err(|e| no_input(name, e))?)
+            Some(source.map_err(|e| no_input(name, e))?)
         };
         if dest.is_file() {
-            wait |= source.is_ok_and(|now| now.dev() == dest.dev() && now.ino() == dest.ino());
+            wait |= source.is_some_and(|now| now.dev() == dest.dev() && now.ino() == dest.ino());
         }
     }
     if holds && !wait {

@@ -54,6 +54,8 @@ type Id = (u64, u64);
 struct Level {
     path: PathBuf,
     id: Id,
+    /// A link led here, and the link is what changes.
+    link: bool,
     children: std::vec::IntoIter<Child>,
 }
 
@@ -70,8 +72,9 @@ fn above(dir: Option<&File>, level: &Level) -> io::Result<File> {
 }
 
 /// Depth first. The names come as the file system gives them. `one_file_system` has no
-/// effect.
-pub fn walk(start: &Path, options: Options, mut visit: impl FnMut(&Path, At, Event)) {
+/// effect. With `links`, Leave is about a link that led to a directory, not about the
+/// directory.
+pub fn walk(start: &Path, options: Options, links: bool, mut visit: impl FnMut(&Path, At, Event)) {
     let root = Path::new("/");
     let root = match options
         .preserve_root
@@ -113,10 +116,12 @@ pub fn walk(start: &Path, options: Options, mut visit: impl FnMut(&Path, At, Eve
             Some(id) if !ancestors.insert(id) => visit(&path, at, Event::Cycle),
             Some(id) => {
                 visit(&path, at, Event::Enter);
+                let itself = |entry| Found::open(entry, false)?.look();
+                let link = links && follow && itself(entry).is_ok_and(|look| look.is_symlink());
                 let read =
                     open(entry, follow, id).and_then(|dir| Ok((bu_sys::children(&dir)?, dir)));
                 match read {
-                    Ok((children, dir)) => entered = Some((children.into_iter(), dir, id)),
+                    Ok((children, dir)) => entered = Some((children.into_iter(), dir, id, link)),
                     Err(e) => {
                         visit(&path, at, Event::Unread(e));
                         visit(&path, at, Event::Leave);
@@ -125,10 +130,15 @@ pub fn walk(start: &Path, options: Options, mut visit: impl FnMut(&Path, At, Eve
                 }
             }
         }
-        if let Some((children, dir, id)) = entered {
+        if let Some((children, dir, id, link)) = entered {
             parent = Some(dir);
             let path = std::mem::take(&mut path);
-            levels.push(Level { path, id, children });
+            levels.push(Level {
+                path,
+                id,
+                link,
+                children,
+            });
         }
         loop {
             let Some(level) = levels.last_mut() else {
@@ -139,17 +149,30 @@ pub fn walk(start: &Path, options: Options, mut visit: impl FnMut(&Path, At, Eve
                 (child, kind) = (next.name, next.kind);
                 break;
             }
-            if let (Some(done), Some(dir)) = (levels.pop(), &parent) {
-                ancestors.remove(&done.id);
+            let Some(done) = levels.pop() else { return };
+            ancestors.remove(&done.id);
+            if let Some(dir) = parent.as_ref().filter(|_| !done.link) {
                 visit(&done.path, At::Open(dir), Event::Leave);
             }
-            let Some(level) = levels.last() else { return };
-            match above(parent.as_ref(), level) {
-                Ok(dir) => parent = Some(dir),
-                Err(e) => {
+            let level = levels.last();
+            let up = level.map(|level| above(parent.as_ref(), level));
+            if done.link {
+                let at = match (&up, done.path.file_name()) {
+                    (Some(Ok(dir)), Some(name)) => At::Name(Entry {
+                        parent: Some(dir),
+                        name: Path::new(name),
+                    }),
+                    _ => At::whole(&done.path),
+                };
+                visit(&done.path, at, Event::Leave);
+            }
+            match (level, up) {
+                (Some(_), Some(Ok(dir))) => parent = Some(dir),
+                (Some(level), Some(Err(e))) => {
                     let at = At::whole(&level.path);
                     return visit(&level.path, at, Event::Unread(e));
                 }
+                _ => return,
             }
         }
     }
@@ -176,7 +199,7 @@ fn a_link_in_the_place_of_a_folder_leads_nowhere() -> io::Result<()> {
             let mut swapped = false;
             let mut seen = 0;
             let mut unread = 0;
-            walk(&top.join("d"), Options::default(), |_, at, event| {
+            walk(&top.join("d"), Options::default(), false, |_, at, event| {
                 let now = match event {
                     Event::Enter => place == 0,
                     Event::Leaf => place == 1,
@@ -198,6 +221,44 @@ fn a_link_in_the_place_of_a_folder_leads_nowhere() -> io::Result<()> {
             });
             // The link itself, or all of the folder: two of its directories come twice.
             assert_eq!((seen, unread), [(3, 1), (7, 0)][place], "{moment}");
+        }
+        Ok(())
+    })();
+    fs::remove_dir_all(&root)?;
+    result
+}
+
+/// As in the original, -h changes the links that -H and -L follow, and what is behind them.
+#[test]
+fn a_link_that_was_followed_can_be_what_changes() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("chown-links-{}", std::process::id()));
+    fs::create_dir_all(root.join("d"))?;
+    let result = (|| {
+        fs::create_dir(root.join("out"))?;
+        fs::write(root.join("out/x"), "")?;
+        symlink("d", root.join("l"))?;
+        symlink("../out", root.join("d/k"))?;
+        for (follow, links, expected) in [
+            (Follow::Arguments, true, &["l/k", "l"][..]),
+            (Follow::Arguments, false, &["l/k", "d"]),
+            (Follow::Logical, true, &["l/k/x", "l/k", "l"]),
+            (Follow::Logical, false, &["l/k/x", "out", "d"]),
+        ] {
+            let options = Options {
+                follow,
+                ..Default::default()
+            };
+            let mut left = Vec::new();
+            walk(&root.join("l"), options, links, |_, at, event| {
+                if matches!(event, Event::Leave | Event::Leaf) {
+                    let look = at.find(false).and_then(|found| found.look());
+                    left.push(look.unwrap().ino);
+                }
+            });
+            let id = |name: &&str| root.join(name).symlink_metadata().unwrap().ino();
+            let expected: Vec<u64> = expected.iter().map(id).collect();
+            assert_eq!(left, expected, "{follow:?} {links}");
         }
         Ok(())
     })();

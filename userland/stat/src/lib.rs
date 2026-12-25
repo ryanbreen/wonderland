@@ -707,6 +707,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         for operand in parsed.operands {
             let path = Path::new(operand);
             if volume && path == Path::new("-") {
+                let _ = out.flush();
                 DIAG.error(
                     "using '-' to denote standard input does not work in file system mode",
                     1,
@@ -722,6 +723,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     } else {
                         "statx"
                     };
+                    let _ = out.flush();
                     DIAG.error(
                         format!(
                             "cannot {action} {}: {}",
