@@ -1,1 +1,1 @@
-{prog}: SCTP sockets are not supported
+{prog}: no support for `AF INET (sctp)' on this system.

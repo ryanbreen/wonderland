@@ -26,9 +26,6 @@ const PROGRAM: &str = " PID/Program name    ";
 const PROGRAM_WIDTH: usize = 20;
 
 pub fn print(n: &Net, o: &Options, names: &Names, w: &mut dyn Write) -> Result<()> {
-    if o.has("sctp") {
-        return Err(refuse("netstat: SCTP sockets are not supported\n", 1));
-    }
     let none = o.families.iter().all(|f| *f == "ddp") && !o.protocols();
     let (v4, v6) = (o.family("inet"), o.family("inet6"));
     let any = !v4 && !v6;
@@ -136,11 +133,9 @@ impl Show<'_> {
             ("raw", "raw", "raw6"),
         ] {
             let chosen = self.o.has(option);
-            if self.o.protocols() && !chosen {
-                continue;
-            }
             for (file, six) in [(file, false), (file6, true)] {
-                if !(if six { v6 } else { v4 }) {
+                let family = if six { v6 } else { v4 };
+                if !family || self.o.protocols() && !chosen {
                     continue;
                 }
                 match self.n.table(file) {
@@ -162,11 +157,140 @@ impl Show<'_> {
                     }
                 }
             }
-            // The reference tries SCTP next.
-            let sctp = option == "tcp" && !self.o.protocols() && self.o.families.is_empty();
-            if sctp && self.o.has("verbose") && self.n.table("sctp/assocs").is_err() {
-                note("AF INET (sctp)", w)?
+            let sctp = self.o.has("sctp") || !self.o.protocols();
+            if option == "tcp" && sctp && v4 {
+                self.sctp(w)?
             }
+        }
+        Ok(())
+    }
+    /// The sockets of SCTP, of both families: those that listen, and the
+    /// associations. Each has a row for every further address.
+    fn sctp(&self, w: &mut dyn Write) -> Result<()> {
+        for (file, server) in [("sctp/eps", true), ("sctp/assocs", false)] {
+            if !self.wanted(server) {
+                continue;
+            }
+            let data = match self.n.table(file) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    let name = "AF INET (sctp)";
+                    if self.o.has("sctp") {
+                        w.flush()?;
+                        return Err(unsupported(name));
+                    }
+                    if self.o.has("verbose") && self.o.families.is_empty() {
+                        note(name, w)?
+                    }
+                    return Ok(());
+                }
+                data => data?,
+            };
+            for line in lines(&data).skip(1) {
+                let f: Vec<_> = fields(line).collect();
+                if server {
+                    self.endpoint(&f, w)?
+                } else {
+                    self.association(&f, w)?
+                }
+            }
+        }
+        Ok(())
+    }
+    fn endpoint(&self, f: &[&[u8]], w: &mut dyn Write) -> Result<()> {
+        let [_, _, _, state, _, port, user, inode, ref rest @ ..] = f[..] else {
+            return Err(invalid());
+        };
+        let near = self.ends(rest, port, true);
+        write!(w, "{:20}", "sctp")?;
+        self.pairs(&near, None, (state, user, inode), w)
+    }
+    fn association(&self, f: &[&[u8]], w: &mut dyn Write) -> Result<()> {
+        let [_, _, _, state, _, _, _, send, receive, user, inode, port, peer, ref rest @ ..] =
+            f[..]
+        else {
+            return Err(invalid());
+        };
+        let middle = rest.iter().position(|&f| f == b"<->");
+        let (near, far) = rest.split_at(middle.ok_or_else(invalid)?);
+        let (near, far) = (
+            self.ends(near, port, false),
+            self.ends(&far[1..], peer, false),
+        );
+        let (receive, send): (u32, u32) = (num(receive)?, num(send)?);
+        write!(w, "{:<5} {receive:>6} {send:>6} ", "sctp")?;
+        self.pairs(&near, Some(&far), (state, user, inode), w)
+    }
+    /// The addresses at the start of a list, with the port after the first
+    /// or after each. A star marks the one that packets go to. Any option for
+    /// numbers shows the addresses as numbers, as in the original.
+    fn ends(&self, list: &[&[u8]], port: &[u8], each: bool) -> Vec<Vec<u8>> {
+        let options = ["numeric-ports", "numeric-users", "symbolic"];
+        let numbers = Names::numeric();
+        let names = if options.iter().any(|s| self.o.has(s)) {
+            &numbers
+        } else {
+            self.names
+        };
+        let ip = |text: &&[u8]| {
+            let text = text.strip_prefix(b"*").unwrap_or(text);
+            std::str::from_utf8(text).ok()?.parse().ok()
+        };
+        let mut out = vec![];
+        for ip in list.iter().map_while(ip) {
+            let mut text = names.show(ip);
+            if each || out.is_empty() {
+                text = [&text[..], b":", port].concat()
+            }
+            out.push(text)
+        }
+        out
+    }
+    /// The addresses of both ends side by side, or those of a listener in the
+    /// width of both, the state after the first of them, and what the options
+    /// add after the last.
+    fn pairs(
+        &self,
+        near: &[Vec<u8>],
+        far: Option<&[Vec<u8>]>,
+        (state, user, inode): (&[u8], &[u8], &[u8]),
+        w: &mut dyn Write,
+    ) -> Result<()> {
+        let mut state = tcp_state(num(state)?);
+        let count = near.len().max(far.map_or(1, |far| far.len()));
+        for i in 0..count {
+            if i > 0 {
+                write!(w, "\n{:20}", "")?
+            }
+            let of = |list: &[Vec<u8>]| list.get(i).cloned().unwrap_or_default();
+            match far {
+                Some(far) => {
+                    padded(w, &of(near), 23)?;
+                    w.write_all(b" ")?;
+                    padded(w, &of(far), 23)?
+                }
+                None => padded(w, &of(near), 47)?,
+            }
+            write!(w, " {state:<11}")?;
+            state = ""
+        }
+        self.owner(user, num(inode)?, w)?;
+        if self.o.has("timers") {
+            w.write_all(b" ")?
+        }
+        writeln!(w)
+    }
+    /// The columns of -e and -p.
+    fn owner(&self, user: &[u8], inode: u64, w: &mut dyn Write) -> Result<()> {
+        if self.o.extend > 0 {
+            let id: u32 = num(user)?;
+            let name = self.users.get(&id).cloned();
+            w.write_all(b" ")?;
+            padded(w, &name.unwrap_or_else(|| id.to_string().into()), 10)?;
+            write!(w, " {inode:<10}")?;
+        }
+        if self.o.has("programs") {
+            w.write_all(b" ")?;
+            self.program(inode, w)?
         }
         Ok(())
     }
@@ -196,24 +320,13 @@ impl Show<'_> {
         let state = hex(state)?;
         let state = match protocol {
             "raw" => state.to_string(),
-            "tcp" => (*STATES.get(state as usize).unwrap_or(&STATES[0])).into(),
+            "tcp" => tcp_state(state).into(),
             _ if state == 7 => String::new(),
             _ if state == 1 => STATES[1].into(),
             _ => STATES[0].into(),
         };
         write!(w, "{state:<11}")?;
-        let inode = num(inode)?;
-        if self.o.extend > 0 {
-            let id: u32 = num(user)?;
-            let name = self.users.get(&id).cloned();
-            w.write_all(b" ")?;
-            padded(w, &name.unwrap_or_else(|| id.to_string().into()), 10)?;
-            write!(w, " {inode:<10}")?;
-        }
-        if self.o.has("programs") {
-            w.write_all(b" ")?;
-            self.program(inode, w)?
-        }
+        self.owner(user, num(inode)?, w)?;
         if self.o.has("timers") {
             let (kind, when) = pair(timer)?;
             let kind = match hex(kind)? {
@@ -327,6 +440,10 @@ impl Show<'_> {
     }
 }
 
+/// The word for a state of a socket, which SCTP shares with TCP.
+fn tcp_state(state: u32) -> &'static str {
+    STATES.get(state as usize).unwrap_or(&STATES[0])
+}
 fn pair(text: &[u8]) -> Result<(&[u8], &[u8])> {
     let colon = text.iter().position(|&b| b == b':').ok_or_else(invalid)?;
     Ok((&text[..colon], &text[colon + 1..]))

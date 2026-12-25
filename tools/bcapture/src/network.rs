@@ -394,9 +394,12 @@ fn tables(at: &Path, listed: &mut Entries) -> Result<()> {
     let lines = listed.keys().any(|p| numbered(p) && p.ends_with("/cmdline"));
     listed.retain(|path, _| !numbered(path));
     for (path, fields) in listed.iter_mut() {
-        let Some(name) = path.strip_prefix("proc/net/") else {
+        let file = matches!(&fields["kind"], Json::String(kind) if kind == "file");
+        let Some(name) = path.strip_prefix("proc/net/").filter(|_| file) else {
             continue;
         };
+        // A table in a folder, such as sctp/assocs, has a dash there.
+        let name = name.replace('/', "-");
         fields.insert(
             "text".into(),
             Json::String(String::from_utf8(read(at.join("tables").join(name))?)?),
@@ -459,12 +462,15 @@ mod tests {
         let dir = tempdir().unwrap();
         fs::create_dir(dir.path().join("tables")).unwrap();
         fs::write(dir.path().join("tables/raw"), "new\n").unwrap();
+        fs::write(dir.path().join("tables/sctp-eps"), "ends\n").unwrap();
         fs::write(dir.path().join("holders"), "3=77 5=78\07065\08 (perl) S 1\n").unwrap();
         let mut listed = Entries::new();
         for (path, kind) in [
             ("proc", "directory"),
             ("proc/net", "directory"),
             ("proc/net/raw", "file"),
+            ("proc/net/sctp", "directory"),
+            ("proc/net/sctp/eps", "file"),
             ("proc/4", "directory"),
         ] {
             listed.insert(path.into(), entry(path, kind, None));
@@ -474,6 +480,7 @@ mod tests {
         Fixture::parse(&text).unwrap();
         assert!(!listed.contains_key("proc/4") && text.contains("\"target\":\"socket:[78]\""));
         assert!(text.contains("\"text\":\"new\\n\"") && text.contains("8 (perl) S 1\\n"));
+        assert!(text.contains("\"text\":\"ends\\n\""));
         assert!(!listed.contains_key("proc/8/cmdline"));
         // The fixture that lists a command line gets the new ones.
         listed.insert("proc/4/cmdline".into(), entry("proc/4/cmdline", "file", None));

@@ -3,7 +3,7 @@
 netstat \- show sockets, routes, interfaces, groups, and protocol counters
 .SH SYNOPSIS
 .B netstat
-[\-vWnNceopal] [\-t] [\-u] [\-U] [\-w] [\-x] [\-4] [\-6] [\-A FAMILY]
+[\-vWnNceopal] [\-t] [\-u] [\-U] [\-S] [\-w] [\-x] [\-4] [\-6] [\-A FAMILY]
 .br
 .B netstat \-r
 [\-nvecFC] [\-4] [\-6] [\-A FAMILY]
@@ -44,6 +44,12 @@ the counters of IPv6. TCP has the same for both.
 .BR \-t ", " \-\-tcp ", " \-u ", " \-\-udp ", " \-U ", " \-\-udplite ", " \-w ", " \-\-raw
 Those of a protocol.
 .TP
+.BR \-S ", " \-\-sctp
+Those of SCTP, of IPv4 and IPv6. A socket with several addresses has a row for each
+further one. The ports are shown as numbers, and the state is that of the socket: an
+association that is still being set up shows CLOSE. As in the original, the kernel's
+table counts as one of IPv4, so \-6 hides it, and there is no timer to show.
+.TP
 .BR \-x ", " \-\-unix
 Those of the host itself.
 .TP
@@ -66,7 +72,8 @@ Show hosts, ports, and users as numbers.
 .BR \-\-numeric\-ports ,
 and
 .B \-\-numeric\-users
-do so for one of them.
+do so for one of them. For SCTP, each of them shows hosts as numbers, and so does
+.BR \-N .
 .TP
 .BR \-p ", " \-\-programs
 Add the number of the process that has the socket, and its program. When more
@@ -93,7 +100,7 @@ With \-r, show the routes, or the cache of them, which Linux keeps empty for
 IPv4.
 .TP
 .BR \-N ", " \-\-symbolic
-Accepted. It changes nothing.
+Accepted. It shows the hosts of SCTP sockets as numbers, and changes nothing else.
 .TP
 .BR \-V ", " \-\-version ", " \-h ", " \-\-help
 Show the version, or a short help.
@@ -117,9 +124,9 @@ wrong options. As in the net\-tools netstat, a missing table of counters is
 reported and is no failure.
 .SH LIMITS
 These are refused: \-M and \-\-masquerade, whose table Linux no longer has, \-Z and
-\-\-context, the sockets of Bluetooth (\-2, \-\-l2cap, \-f, \-\-rfcomm, and
-\-\-bluetooth), and those of SCTP (\-S and \-\-sctp, except with \-s). So are the
-families ax25, netrom, rose, ipx, and x25. The family ddp, also \-\-ddp and
+\-\-context, which say so when the kernel has no SELinux, and the sockets of Bluetooth
+(\-2, \-\-l2cap, \-f, \-\-rfcomm, and \-\-bluetooth). So are the families ax25,
+netrom, rose, ipx, and x25. The family ddp, also \-\-ddp and
 \-\-appletalk, is accepted and shows nothing.
 .PP
 The net\-tools netstat takes \-\-tcpip for a family that it does not know. Here
