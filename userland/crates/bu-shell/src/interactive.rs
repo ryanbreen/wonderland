@@ -792,7 +792,13 @@ impl Shell {
                     let trapped = self.traps.traps_interrupt();
                     let interrupt = self.traps.interrupting() == Some(SIGINT);
                     if interrupt && drawing.editor.settings.is(Switch::EchoControlCharacters) {
-                        drawing.out.extend(b"^C");
+                        // The key is that of the terminal's settings.
+                        let key = raw.modes.c_cc[cc::VINTR];
+                        if key < b' ' || key == 0x7f {
+                            drawing.out.extend([b'^', key ^ 0x40]);
+                        } else {
+                            drawing.out.push(key);
+                        }
                     }
                     // After the action, `read` goes on with the line.
                     let ends = interrupt && (asked.command || !trapped);

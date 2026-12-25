@@ -43,7 +43,6 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `getopts` gives 1 when its name is read-only, and so does `shopt -so` with a name that is
   not an option.
 - The text of a job leaves out here-documents, and keeps the `!` of `! command &`.
-- A value of `SHLVL` that is too high starts over without a warning.
 - `printf '%('` does not show the character after an unfinished format, which the
   reference takes from memory that it did not write.
 - An option that is wrong when bash starts gives one line, and a hint to `--help`. The
