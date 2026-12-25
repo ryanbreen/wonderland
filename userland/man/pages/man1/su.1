@@ -4,13 +4,15 @@ su \- Run a shell or a command as another user
 .SH SYNOPSIS
 .B su [OPTION]... [\-] [USER [ARGUMENT]...]
 .SH DESCRIPTION
-su asks for USER's password and runs a shell with USER's identity. Root is not asked. Whoever knows root's password may become root: as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel.
+su asks for USER's password and runs a shell with USER's identity. Root is not asked. The prompt goes to standard error, and the password comes from standard input, which can be a pipe. An account without a password is refused, where Debian's su lets the caller in. Whoever knows root's password may become root: as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel.
 .PP
-Without \-\-login the caller's directory and environment stay, apart from HOME, SHELL, USER, and LOGNAME. A root shell gets the PATH /usr/sbin:/usr/bin:/sbin:/bin, where the original keeps the caller's. With \-\-login, the shell starts in USER's home with a fresh environment.
+Without \-\-login the caller's directory and environment stay, apart from HOME, SHELL, USER, and LOGNAME. For root, USER and LOGNAME stay too, except on Breenix. A root shell gets the PATH /usr/sbin:/usr/bin:/sbin:/bin, where the original keeps the caller's. With \-\-login, the shell starts in USER's home with a fresh environment.
 .PP
 A command from \-c runs in a session of its own, without a terminal to send input to. \-\-session-command keeps the caller's session. \-\-pty gives the command a terminal of its own.
 .PP
-su checks passwords hashed with SHA512 ($6$) in every build. On Linux, a build that is not static checks each method that the system's libcrypt has, such as the yescrypt ($y$) that Debian's passwd writes. Any other hash is refused, and the log says so. passwd(5) says more.
+su checks passwords hashed with SHA512 ($6$), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt ($y$) that Debian's passwd writes, with the system's libcrypt. With any other hash, su says that it cannot check the password, starts nothing, and records why. passwd(5) says more.
+.PP
+An expired or inactive account is refused, also when root asks. su says so after the right password, and not before.
 .PP
 A refusal is recorded before the delay, so ending su does not hide it.
 .SH OPTIONS
@@ -25,7 +27,7 @@ Run COMMAND with the shell's \-c option.
 Like \-c, but stay in the caller's session.
 .TP
 .B \-s, \-\-shell=SHELL
-Run SHELL instead of the one in the account.
+Run SHELL instead of the one in the account. If /etc/shells does not list the account's shell, only root can change it: for others su says so and runs the account's.
 .TP
 .B \-m, \-p, \-\-preserve\-environment
 Keep HOME, SHELL, USER, LOGNAME, and PATH.

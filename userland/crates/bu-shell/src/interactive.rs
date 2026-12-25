@@ -240,8 +240,7 @@ impl Drawing<'_> {
     fn finish(&mut self) {
         if !self.below {
             self.draw();
-            self.screen
-                .finish(self.editor.line.ends_with(b"\n"), &mut self.out);
+            self.screen.finish(&mut self.out);
         }
     }
 
@@ -445,8 +444,13 @@ impl Shell {
             .value(b"TMOUT")
             .and_then(|limit| crate::builtins::seconds(&limit));
         let limit = limit.filter(|limit| first && !limit.is_zero());
+        let prompt = self.prompt(first);
+        if first {
+            // A command in the prompt can outlive a job.
+            self.notify();
+        }
         let asked = Asked {
-            prompt: self.prompt(first),
+            prompt,
             start: self.typing.draft.take().unwrap_or_default(),
             command: true,
             hidden: false,
@@ -455,7 +459,13 @@ impl Shell {
             delimiter: Some(b'\n'),
         };
         match self.type_line(&asked)? {
-            Typed::Line(line) => Ok(Some([&line[..], b"\n"].concat())),
+            Typed::Line(line) => {
+                if let Err(unwind) = self.run_traps() {
+                    self.unwind = Some(unwind);
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                Ok(Some([&line[..], b"\n"].concat()))
+            }
             Typed::End => Ok(None),
             Typed::Time => {
                 self.error_text(b"\x07timed out waiting for input: auto-logout\n");
@@ -588,7 +598,8 @@ impl Shell {
             out: Vec::new(),
             below: false,
             plain,
-            hidden: asked.hidden,
+            // After `stty -echo` the keys do not show in the editor either.
+            hidden: asked.hidden || usual.c_lflag & lflag::ECHO == 0,
         };
         drawing.mark_pastes(true);
         drawing.start();
@@ -743,6 +754,26 @@ impl Shell {
                 Waited::Key(byte @ (b'\r' | b'\n')) if own_end => drawing.editor.put_byte(byte),
                 Waited::Key(byte) => drawing.editor.push(byte),
                 Waited::Again => {}
+                Waited::Size => {
+                    // What the action writes comes at the cursor, and the line
+                    // stays as it was. So does the terminal, as for a match.
+                    self.specs.complained = false;
+                    self.lend(drawing.editor, list);
+                    let edited = self.terminal.edited.replace((normal, raw.modes));
+                    let result = self.run_traps();
+                    self.terminal.edited = edited;
+                    self.lend(drawing.editor, list);
+                    if let Err(unwind) = result {
+                        self.unwind = Some(unwind);
+                        drawing.mark_pastes(false);
+                        drawing.write(self);
+                        return Ok(Typed::Signal);
+                    }
+                    raw.set()?;
+                    if std::mem::take(&mut self.specs.complained) {
+                        drawing.start();
+                    }
+                }
                 Waited::End => {
                     drawing.mark_pastes(false);
                     drawing.write(self);
@@ -815,6 +846,9 @@ impl Shell {
         if !pastes && window() != drawing.editor.size && window().1 != 0 {
             drawing.editor.size = window();
             self.follow_size(false);
+            if asked.command && self.traps.follows_window() {
+                return Ok(Waited::Size);
+            }
             drawing.erase();
             return Ok(Waited::Again);
         }
@@ -937,7 +971,8 @@ impl Shell {
         let editor = [&b"VISUAL"[..], b"EDITOR"]
             .iter()
             .find_map(|name| self.value(name).filter(|value| !value.is_empty()));
-        let editor = editor.unwrap_or_else(|| if vi { &b"vi"[..] } else { b"emacs" }.to_vec());
+        let other: &[u8] = if vi { b"vi" } else { b"emacs" };
+        let editor = editor.unwrap_or_else(|| self.usual_editor(other));
         if !text.is_empty() {
             self.record_line(true, text);
         }
@@ -974,6 +1009,8 @@ enum Waited {
     End,
     Time,
     Signal,
+    /// The window has a new size, for which there is an action.
+    Size,
 }
 
 // The built-in.

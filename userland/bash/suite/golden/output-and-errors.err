@@ -1,0 +1,10 @@
+{prog}: line 7: x: bad
+{prog}: line 7: 1/0: division by 0 (error token is "0")
+{prog}: line 1: x: m
+{prog}: line 1: x: m
+{prog}: line 1: q: unbound variable
+{prog}: line 1: x: m
+{prog}: line 1: q: unbound variable
+{prog}: line 1: q: unbound variable
+{prog}: line 1: .: nosuch: file not found
+{prog}: line 11: nosuch: No such file or directory

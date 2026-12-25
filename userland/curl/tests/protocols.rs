@@ -304,8 +304,8 @@ fn ftp_upload_keeps_to_the_rate() {
         &["-sS", "--limit-rate", "42", "-T", "hello.txt", &target],
         &dir,
     );
-    // 21 bytes at 42 bytes a second.
-    assert!(start.elapsed() >= Duration::from_millis(490));
+    // The last of the 21 bytes waits for 20 at 42 bytes a second.
+    assert!(start.elapsed() >= Duration::from_millis(476));
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(peer.join().unwrap().1, b"hello from the bench\n");
     // The time limit also ends a slow upload.

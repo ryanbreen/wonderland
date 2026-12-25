@@ -64,6 +64,28 @@ fn special_bits_and_links_prevent_replacement_but_allow_stdout() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn a_file_as_standard_input_gives_its_time() {
+    let path = std::env::temp_dir().join(format!("gzip-time-{}", std::process::id()));
+    let mut file = fs::File::options();
+    let file = file.read(true).write(true).create_new(true).open(&path);
+    let file = file.unwrap();
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(0x1234_5678);
+    file.set_modified(time).unwrap();
+    for (args, expected) in [
+        ("-c", 0x1234_5678),
+        ("-cn", 0),
+        ("-cm", 0),
+        ("-cnM", 0x1234_5678),
+    ] {
+        let mut gzip = Command::new(env!("CARGO_BIN_EXE_gzip"));
+        gzip.arg(args).stdin(file.try_clone().unwrap());
+        let output = gzip.output().unwrap();
+        assert_eq!(output.stdout[4..8], u32::to_le_bytes(expected), "{args}");
+    }
+    fs::remove_file(path).unwrap();
+}
+
 /// Enough to compress for longer than it takes to notice the output.
 #[test]
 fn a_signal_removes_the_partial_output() {

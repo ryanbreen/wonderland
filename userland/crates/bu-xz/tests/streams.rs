@@ -1,4 +1,4 @@
-use bu_xz::{decode, encode, Format, Meter, Options, MIB};
+use bu_xz::{decode, encode, Branch, Filter, Format, Meter, Options, MIB};
 
 #[test]
 fn idle_at_packet_or_block_boundary() {
@@ -33,6 +33,27 @@ fn idle_at_packet_or_block_boundary() {
         decode(frame.as_slice(), &mut restored, opt, &mut Meter::default()).unwrap();
         assert!(restored == bytes);
     }
+}
+
+#[test]
+fn bytes_that_filters_hold_back_fit_in_a_packet() {
+    // An LZMA2 packet holds at most 2 MiB, which zeros fill. The end releases
+    // what the filters kept of the first 2 MiB.
+    let input = vec![0; 4 * MIB - 1];
+    let filter = |branch| Some(Filter::Branch(branch, 0));
+    let opt = Options {
+        filters: [
+            filter(Branch::X86),
+            filter(Branch::Ia64),
+            filter(Branch::RiscV),
+        ],
+        ..Options::default()
+    };
+    let mut frame = vec![];
+    encode(input.as_slice(), &mut frame, opt).unwrap();
+    let mut restored = vec![];
+    decode(frame.as_slice(), &mut restored, opt, &mut Meter::default()).unwrap();
+    assert!(restored == input);
 }
 
 #[test]

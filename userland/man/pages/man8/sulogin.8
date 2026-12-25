@@ -4,11 +4,11 @@ sulogin \- Ask for the root password before a maintenance shell
 .SH SYNOPSIS
 .B sulogin [OPTION]... [TTY]
 .SH DESCRIPTION
-sulogin protects a maintenance shell that init starts when the system cannot finish booting. It asks for root's password until it is right. Control-D leaves, so that the boot goes on.
+sulogin protects a maintenance shell that init starts when the system cannot finish booting. It asks for root's password until it is right. Control-D leaves, so that the boot goes on. Enter ends the password, also on a line that sends a carriage return and does not turn it into a newline. When root has no password, Enter alone starts the shell.
 .PP
 When root's account is locked or cannot be read there is no shell unless \-\-force is given. sulogin says so, waits for Enter, and exits with status 1, or with status 0 when the timeout passes first.
 .PP
-With \-\-force and such an account, sulogin asks for Enter to start the shell or Control-D to leave. The shell runs on the console, with its standard output and standard error there too, and sulogin exits with the shell's status. A root password that sulogin cannot check is not such an account: \-\-force does not skip it. passwd(5) says which hashes the builds check. A static build, or a system whose libcrypt is not there, refuses the yescrypt that Debian's passwd writes.
+With \-\-force and such an account, sulogin asks for Enter to start the shell or Control-D to leave. The shell runs on the console, with its standard output and standard error there too, and sulogin exits with the shell's status. A root password that sulogin cannot check is not such an account: \-\-force does not skip it. passwd(5) says which hashes the builds check. A static build, or a system whose libcrypt is not there, cannot check the yescrypt that Debian's passwd writes, and says so.
 .PP
 $SUSHELL or $sushell names the shell. When it cannot run, sulogin tries root's login shell and then /bin/sh.
 .PP

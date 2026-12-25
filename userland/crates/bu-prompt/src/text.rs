@@ -120,10 +120,16 @@ impl Editor {
             BeginningOfHistory | EndOfHistory => {
                 let begins = function == BeginningOfHistory;
                 let place = if begins { 0 } else { history.len() };
+                if begins && history.len() == 0 {
+                    return Fine;
+                }
                 if self.place == place {
                     return Alert;
                 }
                 self.switch(place, history);
+                if self.mode == Mode::Command {
+                    self.point = 0;
+                }
                 Fine
             }
             FetchHistory => {

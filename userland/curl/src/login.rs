@@ -76,14 +76,19 @@ fn unasked(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
         let (user, secret) = split(login, b':');
         (decode(user), decode(secret))
     });
-    if opts.has("netrc-optional") && own.is_some() {
+    let whole = url.login.as_ref().is_some_and(|own| own.contains(&b':'));
+    if opts.has("netrc-optional") && whole {
         return Ok(own);
     }
     Ok(listed(opts, url)?.or(own))
 }
-/// What the .netrc file has for a server, if the options ask for the file.
+/// What the .netrc file has for a server, and for the user in the URL if it names one, if
+/// the options ask for the file.
 fn listed(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
-    Ok(asked(opts)?.and_then(|text| credentials(&text, &url.host)))
+    let user = url.login.as_deref().map(|login| split(login, b':').0);
+    let user = user.filter(|user| !user.is_empty());
+    let user = user.map(bu_http::url::decode);
+    Ok(asked(opts)?.and_then(|text| credentials(&text, &url.host, user.as_deref())))
 }
 /// The .netrc file, if the options ask for it.
 pub(crate) fn asked(opts: &Options) -> Result<Option<Vec<u8>>> {
@@ -223,13 +228,21 @@ fn token(data: &mut &[u8]) -> Option<Vec<u8>> {
     *data = tail;
     Some(word.to_vec())
 }
-fn credentials(mut data: &[u8], host: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+/// The first login and password of a host in a .netrc file. One of another user than `user`
+/// does not count, and a password without a login is good for `user`. A login without a
+/// password counts if nothing better follows.
+fn credentials(mut data: &[u8], host: &[u8], user: Option<&[u8]>) -> Option<(Vec<u8>, Vec<u8>)> {
     let mut selected = false;
     let mut login = None;
     let mut password = None;
+    let mut lone = None;
     while let Some(key) = token(&mut data) {
         match key.as_slice() {
             b"machine" | b"default" => {
+                if let (true, None, Some(secret), Some(user)) = (selected, &login, &password, user)
+                {
+                    return Some((user.to_vec(), Vec::clone(secret)));
+                }
                 selected = key == b"default" || token(&mut data)?.eq_ignore_ascii_case(host);
                 login = None;
                 password = None;
@@ -252,19 +265,58 @@ fn credentials(mut data: &[u8], host: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
             }
             _ => return None,
         }
-        if selected && login.is_some() && password.is_some() {
-            return Some((login?, password?));
+        if !selected {
+            continue;
+        }
+        if let Some(login) = login
+            .as_ref()
+            .filter(|login| user.is_none_or(|user| user == *login))
+        {
+            match &password {
+                Some(password) => return Some((login.clone(), password.clone())),
+                None => lone = lone.or_else(|| Some((login.clone(), Vec::new()))),
+            }
         }
     }
-    None
+    match (login, password, user) {
+        (None, Some(secret), Some(user)) if selected => Some((user.to_vec(), secret)),
+        _ => lone,
+    }
 }
 
 #[test]
 fn netrc_records_do_not_mix() {
     let data = b"machine other login xx password other\nmachine first login n\xff password \"two words\"\nmachine last login z";
     assert_eq!(
-        credentials(data, b"FIRST").unwrap(),
+        credentials(data, b"FIRST", None).unwrap(),
         (b"n\xff".to_vec(), b"two words".to_vec())
     );
-    assert!(credentials(data, b"last").is_none());
+    assert_eq!(
+        credentials(data, b"last", None),
+        Some((b"z".to_vec(), Vec::new()))
+    );
+    assert!(credentials(data, b"nowhere", None).is_none());
+}
+
+#[test]
+fn the_user_in_a_url_picks_a_netrc_record() {
+    let data = b"machine h login a password 1\nmachine h login b password 2\nmachine h login c\ndefault password 3";
+    let secret = |host: &[u8], user: &[u8]| {
+        let (login, secret) = credentials(data, host, Some(user))?;
+        assert_eq!(login, user);
+        Some(secret)
+    };
+    for (host, user, want) in [
+        ("h", "b", "2"),
+        ("h", "c", "3"),
+        ("h", "x", "3"),
+        ("i", "a", "3"),
+    ] {
+        assert_eq!(
+            secret(host.as_bytes(), user.as_bytes()).unwrap(),
+            want.as_bytes()
+        );
+    }
+    // The password of one user is not for another.
+    assert!(credentials(b"machine h login a password 1", b"h", Some(b"x")).is_none());
 }

@@ -142,65 +142,89 @@
     {
       "id": "x86",
       "argv": [
-        "--x86"
+        "-c",
+        "--x86=start=5",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "powerpc",
       "argv": [
-        "--powerpc"
+        "-c",
+        "--powerpc",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "ia64",
       "argv": [
-        "--ia64"
+        "-c",
+        "--ia64=start=4080",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "arm",
       "argv": [
-        "--arm"
+        "-c",
+        "--arm",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "armthumb",
       "argv": [
-        "--armthumb"
+        "-c",
+        "--armthumb",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "sparc",
       "argv": [
-        "--sparc"
+        "-c",
+        "--sparc",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "arm64",
       "argv": [
-        "--arm64"
+        "-c",
+        "--arm64=start=4294963200",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "riscv",
       "argv": [
-        "--riscv"
+        "-c",
+        "--riscv",
+        "--lzma2"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "cross_decode": true
     },
     {
       "id": "bcj",
       "argv": [
         "-dc"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "as-lzma",
@@ -547,6 +571,10 @@
     {"id": "folder-readonly", "argv": ["ro/b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "folder-readonly", "tree": ["ro"]},
     {"id": "long-tail", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "bad-next-header", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "cut-padding", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "cut-padding", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "flush-threads", "argv": ["-c", "-T2", "--flush-timeout=200"], "source": "gnu", "cross_decode": true},
+    {"id": "chains", "argv": ["-c", "--filters1=x86:start=16 lzma2=preset=1", "--filters2=delta:dist=4--lzma2", "--block-list=1:1000,2:500,0:0"], "source": "gnu", "cross_decode": true},
+    {"id": "robot-branches", "argv": ["--robot", "-lvv", "five.xz"], "source": "gnu", "fixture": "branches"},
+    {"id": "bad-filters", "argv": ["--filters=x86:start=4KiB arm:start=4k,start=x lzma2"], "source": "gnu"}
   ]
 }

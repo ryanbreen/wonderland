@@ -1,0 +1,26 @@
+# Errors of the grammar, and what still runs after them.
+t() { bash -c "$1"; echo "= $?"; }
+t '[[ a == ]]
+echo no'; t '[[ a b ]]'; t 'for ((i=0;i<1;i++) do :; done'; t 'x=(1 2'; t 'x=`echo a'; t 'echo `if`; echo on'; t 'echo $(('
+t 'x=(a & b); echo on'; t 'a b() { :; }; echo on'; t 'case a in a) echo q'; t 'f() {'; t 'cat <<E
+text'; t 'cat <<$"E"
+in
+E
+echo on'; printf 'cat <<E\nlast\\' > f; bash f; echo; printf 'cat <<E\nlast' > f; bash f; echo; bash -c 'echo a; }'; echo $?
+# The line of a redirection that fails, and LINENO at the second word.
+cat > l <<'E'
+while read x
+do :
+done < nofile
+{ echo a
+echo b; } > /no/x
+echo $LINENO \
+  $LINENO
+[[ a &&
+ b ]] && echo $LINENO
+f() {
+ :
+} < nofile
+f
+E
+bash l

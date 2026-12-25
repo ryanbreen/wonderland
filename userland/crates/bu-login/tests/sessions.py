@@ -1,9 +1,8 @@
 """Drive the session programs on pseudoterminals, as root, in a container.
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
-sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd, and
-userdel. The test replaces
-/etc/passwd, so it runs only where /.dockerenv exists. The container needs the
+sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd,
+userdel, pwconv, and pwunconv. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
 SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
 """
 import fcntl
@@ -25,6 +24,7 @@ import traceback
 BINS = Path(sys.argv[1]).resolve()
 if not Path("/.dockerenv").exists():
     sys.exit("run this in a container: it replaces the account files")
+CLOSED = b"Your account has expired; please contact your system administrator."
 GOOD, ROOT_PW, NEW = b"first-secret", b"root-secret", b"second-secret"
 RECORD = 400 if os.uname().machine == "aarch64" else 384
 
@@ -159,6 +159,8 @@ def log():
 
 def install():
     put("/etc/profile", "")
+    if not Path("/bin/ash").exists():
+        Path("/bin/ash").symlink_to("dash")
     for name, mode in (("su", 0o4755), ("login", 0o755), ("true", 0o755)):
         if (BINS / name).exists():
             Path("/bin", name).unlink(missing_ok=True)
@@ -180,7 +182,8 @@ def test_login():
     seen = t.end(0).replace(b"\r", b"")
     assert b"\n2001\n2001\n2001 2100\n" in seen, seen
     assert b"H=/home/ua S=/bin/sh U=ua P=/usr/bin:/bin:/usr/local/bin T=xterm X=\n" in seen, seen
-    assert b"\n0027\n/home/ua\n" in seen and GOOD not in seen, seen
+    # A group of the user's own gets the owner's bits of UMASK 027.
+    assert b"\n0007\n/home/ua\n" in seen and GOOD not in seen, seen
     assert records("/run/utmp") == [(7, line, "ua")] and records("/var/log/wtmp") == [(7, line, "ua")]
     assert os.stat("/var/log/wtmp").st_mode & 0o777 == 0o644
     t = Terminal("/bin/login", "2001").password().expect(b"Last login: ").expect(f" on {line}".encode())
@@ -191,21 +194,24 @@ def test_login():
 
 
 def test_login_refusals():
-    """Every refusal looks the same, is recorded, and starts nothing."""
+    """Every refusal is recorded, and starts nothing. All look the same, but for
+    the right password of an account that has expired."""
     shadow("ub", 7, "1")
     shadow("old", 1, "!")
     answers = set()
     for name, secret, why, shown in (
         ("ua", b"wrong", "password", "ua"), ("ub", GOOD, "account-expired", "ub"),
-        ("old", GOOD, "password", "old"), ("svc", GOOD, "password", "svc"),
+        ("ub", b"wrong", "password", "ub"), ("old", GOOD, "password", "old"), ("svc", GOOD, "password", "svc"),
         ("root", ROOT_PW, "root-login", "root"), ("nobody-here", GOOD, "unknown-or-malformed-account", "UNKNOWN"),
     ):
         start = time.monotonic()
-        answers.add(Terminal("/bin/login", name).password(secret).end(0))
+        seen = Terminal("/bin/login", name).password(secret).end(1 if why == "account-expired" else 0)
+        assert (CLOSED in seen) == (why == "account-expired"), seen
+        answers.add(seen.replace(CLOSED + b"\r\n\r\nAuthentication failure", b"\r\nLogin incorrect"))
         assert time.monotonic() - start > 0.9
         assert f"refused:{why}" in log().splitlines()[-1], log()
         assert records("/var/log/btmp")[-1][2] == shown
-    assert answers == {b"Password: \r\nLogin incorrect\r\n"}, answers
+    assert answers == {b"Password: \r\n\r\nLogin incorrect\r\n"}, answers
     assert os.stat("/var/log/btmp").st_mode & 0o777 == 0o600
     assert records("/run/utmp") == records("/var/log/wtmp") == []
     put("/etc/nologin", "closed for repairs\n")
@@ -217,6 +223,12 @@ def test_login_refusals():
     t.end(0)
     t = Terminal("/bin/login").expect(b"login: ")
     assert b"timed out" in t.end(0)
+    # Where ROOT_LOGIN says nothing, root logs in on any line, as in Debian.
+    put("/etc/login.defs", "TTYPERM 0600\nTTYGROUP 0\n")
+    t = Terminal("/bin/login", "root").password(ROOT_PW).expect(b"# ")
+    stat = os.stat(t.slave)
+    assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o777) == (0, 0, 0o600), stat
+    t.send(b"exit\n").end(0)
 
 
 def test_aged_password():
@@ -239,7 +251,8 @@ def test_aged_password():
     shadow("ua", 2, "100")
     shadow("ua", 4, "10")
     shadow("ua", 6, "1")
-    assert b"New password" not in Terminal("/bin/login", "ua").password(NEW).end(0)
+    seen = Terminal("/bin/login", "ua").password(NEW).end(1)
+    assert b"New password" not in seen and CLOSED in seen, seen
 
 
 def test_signals_restore_the_echo():
@@ -297,13 +310,25 @@ def test_su():
 
 
 def test_su_refusals():
-    said = {Terminal("/bin/su", name, uid=2002).password(secret).end(1)
-            for name, secret in (("ua", b"wrong"), ("missing", GOOD), ("svc", GOOD))}
+    shadow("ub", 7, "1")
+    said = {Terminal("/bin/su", name, uid=2001).password(secret).end(1)
+            for name, secret in (("ua", b"wrong"), ("missing", GOOD), ("svc", GOOD), ("ub", b"wrong"))}
     assert said == {b"Password: \r\nsu: Authentication failure\r\n"}, said
-    assert [r[2] for r in records("/var/log/btmp")] == ["ua", "missing", "svc"]
-    assert b"only root" in Terminal("/bin/su", "-g", "root", "ua", uid=2002).password().end(1)
-    assert b"no terminal" in subprocess.run(
-        ["/bin/su", "ua"], user=2002, group=2002, start_new_session=True, capture_output=True).stderr
+    assert [r[2] for r in records("/var/log/btmp")] == ["ua", "missing", "svc", "ub"]
+    # The date of an account is for who knows its password, and for root.
+    for seen in (Terminal("/bin/su", "ub", uid=2001).password().end(1), Terminal("/bin/su", "ub").end(1)):
+        assert CLOSED in seen, seen
+    assert b"only root" in Terminal("/bin/su", "-g", "root", "ua", uid=2002).end(1)
+    # The password can come through a pipe, and the shell gets what follows it.
+    for typed, status, out in ((GOOD + b"\necho $(id -u)\n", 0, b"2001\n"), (b"wrong\nid\n", 1, b""), (b"", 1, b"")):
+        done = subprocess.run(["/bin/su", "ua"], input=typed, user=2002, group=2002, start_new_session=True,
+                              capture_output=True)
+        assert (done.returncode, done.stdout) == (status, out), (typed, done)
+    # Only root picks another shell for an account whose shell is not in the list.
+    put("/etc/shells", "/bin/ash\n")
+    seen = Terminal("/bin/su", "-s", "/bin/true", "ua", "-c", "echo I am $(id -u)", uid=2002).password().end(0)
+    assert b"using restricted shell /bin/sh" in seen and b"I am 2001" in seen, seen
+    put("/etc/shells", "/bin/sh\n/bin/ash\n")
     # The record is written before the delay, and limits do not prevent it.
     count = len(records("/var/log/btmp"))
     logged = log().count("refused:password")
@@ -321,8 +346,7 @@ def test_su_refusals():
     assert out.split()[-1] in (b"8", b"4"), out
     put("/etc/login.defs", "FAIL_DELAY 0\n")
     shadow("ua", 7, "1")
-    Terminal("/bin/su", "ua", uid=2002).password().end(1)
-    assert b"Authentication failure" in Terminal("/bin/su", "ua").end(1)
+    assert CLOSED in Terminal("/bin/su", "ua", uid=2002).password().end(1)
 
 
 def test_su_passes_signals_on():
@@ -371,8 +395,8 @@ def test_runuser():
 
 def test_default_environment():
     """runuser(1): USER and LOGNAME change unless the target is root. With -u,
-    SHELL and PATH stay the caller's. su names root too, as the users suite's
-    su-root-ok case requires."""
+    SHELL and PATH stay the caller's. su does the same, and names root only on
+    Breenix, where the users suite's su-root-ok case requires it."""
     caller = {"HOME": "/h", "SHELL": "/bin/ash", "USER": "caller", "LOGNAME": "caller", "PATH": "/bin:/usr/bin"}
     show = 'echo "$HOME $SHELL $USER $LOGNAME $PATH"'
     own = "/bin:/usr/bin"
@@ -383,7 +407,7 @@ def test_default_environment():
         (("runuser", "-p", "-u", "ua", "--", "/bin/sh", "-c", show), f"/h /bin/ash caller caller {own}"),
         (("runuser", "ua", "-c", show), f"/home/ua /bin/sh ua ua {own}"),
         (("runuser", "root", "-c", show), f"/root /bin/sh caller caller {fixed}"),
-        (("su", "root", "-c", show), f"/root /bin/sh root root {fixed}"),
+        (("su", "root", "-c", show), f"/root /bin/sh caller caller {fixed}"),
     ):
         done = subprocess.run([BINS / argv[0], *argv[1:]], env=caller, capture_output=True, stdin=subprocess.DEVNULL)
         assert done.stdout.decode() == want + "\n", (argv, want, done)
@@ -494,8 +518,12 @@ def test_sulogin():
     # A root password of a hash method sulogin cannot check is no reason for
     # --force to skip it: sulogin refuses as it does without --force.
     shadow("root", 1, "$nobody$0123456789abcdef$0123456789abcdefghijklmnopqrstuvwxyzABCDE")
-    t = Terminal(BINS / "sulogin", "-e").expect(b"cannot be read").send(b"\n")
+    t = Terminal(BINS / "sulogin", "-e").expect(b"cannot be checked").send(b"\n")
     assert b"# " not in t.end(1)
+    # Without a password there, Enter is all it takes. A line may send it as a carriage return.
+    shadow("root", 1, "")
+    t = Terminal(BINS / "sulogin").expect(b"continue): ").send(b"\r")
+    t.expect(b"# ").send(b"exit\n").end(0)
     shadow("root", 1, "!")
     t = Terminal(BINS / "sulogin").expect(b"locked").send(b"\n")
     assert b"# " not in t.end(1)
@@ -520,6 +548,33 @@ def test_vlock():
     assert b"only root" in Terminal(BINS / "vlock", "-a", uid=2001).end(1)
     shadow("root", 1, "!")
     assert b"no password" in Terminal(BINS / "vlock", env={"USER": "svc"}).end(1)
+
+
+def test_without_shadow():
+    # pwunconv(8) leaves the hashes in passwd, and every program finds them there.
+    # So they do when pwconv(8) has made shadow and cannot write passwd.
+    subprocess.run([BINS / "pwunconv"], check=True)
+    assert not Path("/etc/shadow").exists()
+    for halfway in (False, True):
+        if halfway:
+            Path("/etc/passwd-").unlink()
+            Path("/etc/passwd-").mkdir()
+            assert subprocess.run([BINS / "pwconv"], capture_output=True).returncode == 5
+            Path("/etc/passwd-").rmdir()
+            assert Path("/etc/shadow").exists() and "ua:$" in Path("/etc/passwd").read_text()
+        assert b"\r\n2001\r" in Terminal("/bin/su", "ua", "-c", "id -u", uid=2002).password().end(0)
+        Terminal("/bin/su", "ua", uid=2002).password(b"wrong").end(1)
+        t = Terminal(BINS / "sulogin", "-e").password(ROOT_PW, b"continue): ")
+        t.expect(b"# ").send(b"exit\n").end(0)
+        Terminal(BINS / "vlock", uid=2001).expect(b"unlock it.").send(b"\n").password().end(0)
+    subprocess.run([BINS / "pwconv"], check=True)
+    assert "ua:x:" in Path("/etc/passwd").read_text()
+    Terminal("/bin/su", "ua", "-c", "true", uid=2002).password().end(0)
+    Path("/etc/shadow").unlink()
+    # A lost shadow file is not the same: x is the password of nobody.
+    put("/etc/passwd", "root:x:0:0::/root:/bin/sh\nua:x:2001:2001::/home/ua:/bin/sh\n"
+        "ub:x:2002:2002::/home/ub:/bin/sh\n")
+    Terminal("/bin/su", "ua", uid=2002).password(b"x").end(1)
 
 
 def test_account_removal():

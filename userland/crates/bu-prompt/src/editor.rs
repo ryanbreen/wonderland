@@ -71,6 +71,15 @@ pub trait Host {
     fn quote(&mut self, text: &[u8], _quote: Option<u8>, _starts: bool) -> Vec<u8> {
         text.to_vec()
     }
+    /// Whether a name has characters that a word can have only in quotes.
+    fn needs_quotes(&mut self, _name: &[u8]) -> bool {
+        false
+    }
+    /// What follows the name of a directory, or nothing if the path is not
+    /// one. `_typed` is whether the line has the whole name.
+    fn slash(&mut self, _path: &[u8], _typed: bool, _settings: &Settings) -> Option<&'static [u8]> {
+        None
+    }
     /// The character that shows what kind of file this is.
     fn kind_of(&mut self, _path: &[u8]) -> Option<u8> {
         None
@@ -401,20 +410,26 @@ impl Editor {
         } else {
             before
         };
-        if before == self.specials {
-            return;
-        }
         for mode in [Mode::Emacs, Mode::Insert] {
             let own = functions(mode);
             let map = self.map_mut(mode);
             for (key, function) in before.iter().zip(own) {
-                if *key != 0 && map.get(&[*key]) == Some(&Binding::Run(function)) {
+                if *key != 0
+                    && !specials.contains(&Some(*key))
+                    && map.get(&[*key]) == Some(&Binding::Run(function))
+                {
                     map.bind(&[*key], Binding::Run(SelfInsert));
                 }
             }
             for (key, function) in specials.iter().zip(own) {
-                // A key that starts longer sequences keeps doing that.
-                if let Some(key) = key.filter(|key| !map.goes_on(&[*key])) {
+                // A macro, a command, or a key that starts longer sequences
+                // stays. Every other binding makes way at each line.
+                let Some(key) = *key else { continue };
+                let stays = matches!(
+                    map.get(&[key]),
+                    Some(Binding::Macro(_) | Binding::Command(_))
+                );
+                if !stays && !map.goes_on(&[key]) {
                     map.bind(&[key], Binding::Run(function));
                 }
             }
@@ -426,6 +441,10 @@ impl Editor {
         self.prepare();
         if self.is_vi() {
             self.mode = Mode::Insert;
+            self.target = crate::init::Target {
+                mode: Mode::Insert,
+                start: b"",
+            };
         }
         self.place = history.len();
         self.is_loose = false;

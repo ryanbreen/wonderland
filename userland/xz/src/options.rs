@@ -1,8 +1,9 @@
-//! xz(1), options, custom compressor filter chains, and environment. The words
-//! of the errors are the reference's.
-use super::*;
+//! xz(1), options and environment. The words of the errors are the reference's.
+use super::{
+    chain::{describe, flushes, legacy, Chain},
+    *,
+};
 use bu_opt::{Arg, OptionValue, Spec};
-use bu_xz::{FinderKind, Search};
 pub(super) type Usage<T> = Result<T, String>;
 
 const TABLE: &[Spec] = &[
@@ -58,6 +59,17 @@ const TABLE: &[Spec] = &[
     Spec::new("sparc", None, Arg::Optional),
     Spec::new("riscv", None, Arg::Optional),
     Spec::new("delta", None, Arg::Optional),
+    Spec::new("filters", None, Arg::Required),
+    Spec::new("filters1", None, Arg::Required),
+    Spec::new("filters2", None, Arg::Required),
+    Spec::new("filters3", None, Arg::Required),
+    Spec::new("filters4", None, Arg::Required),
+    Spec::new("filters5", None, Arg::Required),
+    Spec::new("filters6", None, Arg::Required),
+    Spec::new("filters7", None, Arg::Required),
+    Spec::new("filters8", None, Arg::Required),
+    Spec::new("filters9", None, Arg::Required),
+    Spec::new("filters-help", None, Arg::Flag),
     Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("verbose", Some('v'), Arg::Flag),
     Spec::new("no-warn", Some('Q'), Arg::Flag),
@@ -67,12 +79,21 @@ const TABLE: &[Spec] = &[
     Spec::new("long-help", Some('H'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const CHAIN: &str = "Unsupported filter chain or filter options";
-/// The largest dictionary that the reference writes.
-const DICT: u64 = 1536 << 20;
-
+/// The power of two that a suffix stands for.
+pub(super) fn scale(suffix: &[u8]) -> Option<u32> {
+    match suffix.split_first() {
+        None => Some(0),
+        Some((unit, b"" | b"i" | b"iB" | b"B")) => match unit.to_ascii_lowercase() {
+            b'k' => Some(10),
+            b'm' => Some(20),
+            b'g' => Some(30),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 /// Read a count with an optional suffix. xz(1), OPTIONS, integer suffixes.
-fn number(name: &str, text: &[u8], min: u64, max: u64) -> Usage<u64> {
+pub(super) fn number(name: &str, text: &[u8], min: u64, max: u64) -> Usage<u64> {
     if text == b"max" {
         return Ok(max);
     }
@@ -85,17 +106,7 @@ fn number(name: &str, text: &[u8], min: u64, max: u64) -> Usage<u64> {
             "{text}: Value is not a non-negative decimal integer"
         ));
     }
-    let shift = match suffix.split_first() {
-        None => Some(0),
-        Some((unit, b"" | b"i" | b"iB" | b"B")) => match unit.to_ascii_lowercase() {
-            b'k' => Some(10),
-            b'm' => Some(20),
-            b'g' => Some(30),
-            _ => None,
-        },
-        _ => None,
-    };
-    let Some(shift) = shift else {
+    let Some(shift) = scale(suffix) else {
         return Err(format!(
             "{}: Invalid multiplier suffix\n\
              Valid suffixes are 'KiB' (2^10), 'MiB' (2^20), and 'GiB' (2^30).",
@@ -111,7 +122,7 @@ fn number(name: &str, text: &[u8], min: u64, max: u64) -> Usage<u64> {
         .filter(|n| (min..=max).contains(n))
         .ok_or_else(|| format!("Value of the option '{name}' must be in the range [{min}, {max}]"))
 }
-fn small(name: &str, text: &[u8], min: usize, max: usize) -> Usage<usize> {
+pub(super) fn small(name: &str, text: &[u8], min: usize, max: usize) -> Usage<usize> {
     number(name, text, min as u64, max as u64).map(|n| n as usize)
 }
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
@@ -154,184 +165,34 @@ pub(super) fn limit(n: usize) -> String {
     }
 }
 
-#[derive(Default)]
-struct Chain {
-    count: usize,
-    last: bool,
-    /// Whether a filter came after the one that must be last.
-    after: bool,
-}
-impl Chain {
-    fn add(&mut self, o: &mut Options, key: &str, args: &[u8]) -> Usage<()> {
-        if self.count == 4 {
-            return Err("Maximum number of filters is four".into());
-        }
-        self.after |= self.last;
-        let mut settings = vec![];
-        let shown = |s: &[u8]| String::from_utf8_lossy(s).into_owned();
-        for pair in args.split(|b| *b == b',').filter(|p| !p.is_empty()) {
-            let at = pair.iter().position(|b| *b == b'=');
-            let Some(at) = at.filter(|&at| at + 1 < pair.len()) else {
-                return Err(format!(
-                    "{}: Options must be 'name=value' pairs separated with commas",
-                    shown(args)
-                ));
-            };
-            settings.push((&pair[..at], &pair[at + 1..]));
-        }
-        let unknown = |name: &[u8]| Err(format!("{}: Invalid option name", shown(name)));
-        if key == "delta" {
-            let mut dist = 1;
-            for (name, value) in settings {
-                match name {
-                    b"dist" => dist = small("dist", value, 1, 256)?,
-                    _ => return unknown(name),
-                }
-            }
-            if self.count == 3 || self.after {
-                self.after = true;
-            } else {
-                o.delta[self.count] = dist;
-            }
-        } else {
-            self.last = true;
-            o.lzma1 = key == "lzma1";
-            o.level = 6;
-            o.extreme = false;
-            let (mut lc, mut lp, mut pb) = (3, 0, 2);
-            let mut search = Search::default();
-            for (name, value) in settings {
-                let wrong = || format!("{}: Invalid option value", shown(value));
-                match name {
-                    b"preset" => {
-                        let (&[level @ b'0'..=b'9'] | &[level @ b'0'..=b'9', b'e']) = value else {
-                            let text = shown(value);
-                            return Err(format!("Unsupported LZMA1/LZMA2 preset: {text}"));
-                        };
-                        o.extreme = value.len() == 2;
-                        o.level = level - b'0';
-                        search = Search::default();
-                        (lc, lp, pb) = (3, 0, 2);
-                    }
-                    b"dict" => search.dict = number("dict", value, 4096, DICT)? as usize,
-                    b"lc" => lc = small("lc", value, 0, 4)?,
-                    b"lp" => lp = small("lp", value, 0, 4)?,
-                    b"pb" => pb = small("pb", value, 0, 4)?,
-                    b"mode" => {
-                        search.fast = Some(match value {
-                            b"fast" => true,
-                            b"normal" => false,
-                            _ => return Err(wrong()),
-                        })
-                    }
-                    b"mf" => {
-                        search.finder = Some(match value {
-                            b"bt2" => FinderKind::Bt2,
-                            b"bt3" => FinderKind::Bt3,
-                            b"bt4" => FinderKind::Bt4,
-                            b"hc3" => FinderKind::Hc3,
-                            b"hc4" => FinderKind::Hc4,
-                            _ => return Err(wrong()),
-                        })
-                    }
-                    b"depth" => search.depth = small("depth", value, 0, u32::MAX as usize)?,
-                    b"nice" => search.nice = small("nice", value, 2, 273)?,
-                    _ => return unknown(name),
-                }
-            }
-            if lc + lp > 4 {
-                return Err("The sum of lc and lp must not exceed 4".into());
-            }
-            o.search = search;
-            // LZMA specification, properties byte.
-            o.prop = ((pb * 5 + lp) * 9 + lc) as u8;
-        }
-        self.count += 1;
-        Ok(())
-    }
-    /// Whether xz can write with these filters.
-    fn check(&self, o: &Options) -> Usage<()> {
-        if self.count == 0 {
-            return Ok(());
-        }
-        if o.format == Format::Lzma && (self.count != 1 || !o.lzma1) {
-            return Err("The .lzma format supports only the LZMA1 filter".into());
-        }
-        if self.after || !self.last {
-            return Err(CHAIN.into());
-        }
-        if o.lzma1 && !matches!(o.format, Format::Raw | Format::Lzma) {
-            return Err("LZMA1 cannot be used with the .xz format".into());
-        }
-        let (_, nice, finder, _) = o.settings();
-        let least = match finder {
-            FinderKind::Bt2 => 2,
-            FinderKind::Hc3 | FinderKind::Bt3 => 3,
-            _ => 4,
-        };
-        if nice < least {
-            return Err(CHAIN.into());
-        }
-        Ok(())
-    }
-}
-fn splits(value: &[u8]) -> Usage<Vec<usize>> {
-    if value.is_empty() {
-        return Err(": Invalid argument to --block-list".into());
+/// The sizes of --block-list, each with the number of its filter chain.
+fn splits(value: &[u8]) -> Usage<Vec<(usize, u8)>> {
+    if matches!(value, b"" | [b',', ..]) {
+        let value = String::from_utf8_lossy(value);
+        return Err(format!("{value}: Invalid argument to --block-list"));
     }
     let mut list = vec![];
     for item in value.split(|b| *b == b',') {
-        if list.last() == Some(&0) {
+        if matches!(list.last(), Some((0, _))) {
             return Err("0 can only be used as the last element in --block-list".into());
         }
-        let item = match item {
-            [b'0', b':', rest @ ..] => rest,
-            [chain @ b'1'..=b'9', b':', ..] => {
-                let n = chain - b'0';
+        let (chain, size) = match item {
+            [n @ b'0'..=b'9', b':'] => {
+                let n = n - b'0';
                 return Err(format!(
-                    "filter chain {n} used by --block-list but not specified with --filters{n}="
+                    "In --block-list, block size is missing after filter chain number '{n}:'"
                 ));
             }
-            _ => item,
+            [n @ b'0'..=b'9', b':', size @ ..] => (n - b'0', size),
+            _ => (0, item),
         };
-        let n = match list.last() {
+        list.push(match list.last() {
             Some(&last) if item.is_empty() => last,
-            _ => small("block-list", item, 0, usize::MAX)?,
-        };
-        list.push(n)
+            _ => (small("block-list", size, 0, usize::MAX)?, chain),
+        })
     }
     Ok(list)
 }
-/// The filters as --lzma2 and --delta would give them.
-fn filters(o: &Options) -> String {
-    let mut text = String::new();
-    for dist in o.delta.iter().filter(|&&d| d != 0) {
-        text.push_str(&format!("--delta=dist={dist} "));
-    }
-    let dict = match o.dict() {
-        n if n % MIB == 0 => format!("{}MiB", n / MIB),
-        n if n % 1024 == 0 => format!("{}KiB", n / 1024),
-        n => n.to_string(),
-    };
-    let (fast, nice, finder, depth) = o.settings();
-    let (lc, lp, pb) = (o.prop % 9, o.prop / 9 % 5, o.prop / 45);
-    let id = if legacy(o) { 1 } else { 2 };
-    let mode = if fast { "fast" } else { "normal" };
-    let mf = match finder {
-        FinderKind::Hc3 => "hc3",
-        FinderKind::Hc4 => "hc4",
-        FinderKind::Bt2 => "bt2",
-        FinderKind::Bt3 => "bt3",
-        FinderKind::Bt4 => "bt4",
-    };
-    text + &format!(
-        "--lzma{id}=dict={dict},lc={lc},lp={lp},pb={pb},mode={mode},nice={nice},mf={mf},depth={depth}"
-    )
-}
-fn legacy(o: &Options) -> bool {
-    o.format == Format::Lzma || o.lzma1
-}
-
 impl Command {
     /// Do what one option says. An unread value is a flag's.
     fn option(&mut self, option: &OptionValue, chain: &mut Chain) -> Usage<()> {
@@ -412,17 +273,18 @@ impl Command {
             key @ "flush-timeout" => {
                 self.timeout = number(key, text, 0, u64::MAX)?.min(i32::MAX as u64) as usize
             }
-            key @ ("lzma1" | "lzma2" | "delta") => chain.add(&mut self.opt, key, text)?,
-            "x86" | "powerpc" | "ia64" | "arm" | "armthumb" | "sparc" | "arm64" | "riscv" => {
-                return Err(bu_xz::BCJ.into())
+            key @ ("lzma1" | "lzma2" | "delta" | "x86" | "powerpc" | "ia64" | "arm"
+            | "armthumb" | "sparc" | "arm64" | "riscv") => chain.add(&mut self.opt, key, text)?,
+            "filters-help" => self.info = b'F',
+            "filters" => chain.read(&mut self.opt, option.name, text)?,
+            key if key.starts_with("filters") => {
+                let mut o = Options::default();
+                Chain::default().read(&mut o, key, text)?;
+                self.chains[usize::from(key.as_bytes()[7] - b'0')] = Some(o);
             }
             preset => {
                 if chain.count != 0 {
-                    self.opt.search = Search::default();
-                    self.opt.delta = [0; 3];
-                    self.opt.prop = Options::default().prop;
-                    self.opt.lzma1 = false;
-                    *chain = Chain::default();
+                    chain.clear(&mut self.opt);
                 }
                 match preset {
                     "extreme" => self.opt.extreme = true,
@@ -516,11 +378,18 @@ impl Command {
             let text = "With --format=raw, --suffix=.SUF is required unless writing to stdout";
             return Err(text.into());
         }
+        let xz = mode == Mode::Compress && matches!(o.format, Format::Auto | Format::Xz);
+        if !xz && !self.blocks.is_empty() {
+            if self.verbose >= 0 {
+                eprintln!("{name}: --block-list is ignored unless compressing to the .xz format");
+            }
+            self.blocks.clear();
+        }
         if o.format == Format::Raw && chain.count == 0 && self.verbose >= 0 {
             eprintln!("{name}: Using a preset in raw mode is discouraged.\n{name}: The exact options of the presets may vary between software versions.")
         }
         if mode == Mode::Compress || o.format == Format::Raw {
-            chain.check(o)?;
+            chain.check(o, mode == Mode::Compress)?;
         }
         if mode != Mode::Compress {
             o.memory = self.decode;
@@ -528,7 +397,7 @@ impl Command {
                 o.mt_memory = soft_limit();
             }
             if o.format == Format::Raw && mode != Mode::List && self.verbose > 1 {
-                eprintln!("{name}: Filter chain: {}", filters(&self.opt));
+                eprintln!("{name}: Filter chain: {}", describe(&self.opt));
                 self.needs(name, self.opt.dict() + MIB / 2, self.decode);
             }
             return Ok(());
@@ -536,13 +405,55 @@ impl Command {
         if o.format == Format::Lzip {
             return Err("Compression of lzip files (.lz) is not supported".into());
         }
-        if self.timeout > 0 || matches!(o.format, Format::Lzma | Format::Raw) {
+        let missing = |&n: &u8| n != 0 && self.chains[usize::from(n)].is_none();
+        if let Some(n) = self.blocks.iter().map(|b| b.1).find(missing) {
+            return Err(format!(
+                "filter chain {n} used by --block-list but not specified with --filters{n}="
+            ));
+        }
+        if self.timeout > 0 {
+            let used = self.used();
+            if let Some(n) = used.iter().find(|&&n| !flushes(&self.chain(n))) {
+                return Err(format!(
+                    "Filter chain {n} is incompatible with --flush-timeout"
+                ));
+            }
+        }
+        let o = &mut self.opt;
+        let single = matches!(o.format, Format::Lzma | Format::Raw);
+        if self.timeout > 0 && o.format != Format::Lzma && o.threaded() && self.verbose >= 0 {
+            eprintln!("{name}: Switching to single-threaded mode due to --flush-timeout");
+        }
+        if self.timeout > 0 || single {
             (o.threads, o.threaded_one) = (1, false)
         }
-        if self.timeout > 0 && (o.lzma1 || o.format == Format::Lzma) {
-            return Err("Filter chain 0 is incompatible with --flush-timeout".into());
-        }
         self.fit(name)
+    }
+    /// The options with the filters of chain N.
+    fn chain(&self, n: u8) -> Options {
+        let chain = self.chains[usize::from(n)].filter(|_| n != 0);
+        chain.map_or(self.opt, |c| Options {
+            level: c.level,
+            extreme: c.extreme,
+            prop: c.prop,
+            filters: c.filters,
+            search: c.search,
+            ..self.opt
+        })
+    }
+    /// The chains that the blocks take.
+    fn used(&self) -> Vec<u8> {
+        let mut used: Vec<_> = self.blocks.iter().map(|b| b.1).collect();
+        used.sort_unstable();
+        used.dedup();
+        if used.is_empty() {
+            used.push(0)
+        }
+        used
+    }
+    pub(super) fn intervals(&self) -> Vec<(usize, Options)> {
+        let blocks = self.blocks.iter();
+        blocks.map(|&(size, n)| (size, self.chain(n))).collect()
     }
     /// With -vv, say how much memory something needs.
     fn needs(&self, name: &str, need: usize, most: usize) {
@@ -569,24 +480,31 @@ impl Command {
             most
         };
         let threaded = o.threaded();
-        let longest = self.blocks.iter().max();
-        if let (Some(&n), Some(1..)) = (longest, self.blocks.last()) {
+        let longest = self.blocks.iter().map(|b| b.0).max();
+        if let (Some(n), Some((1.., _))) = (longest, self.blocks.last()) {
             if o.block_size == 0 && threaded {
                 o.block_size = n;
             }
         }
-        let (each, threads) = (o.worker_memory(), o.requested());
+        let threads = o.requested();
+        let used = self.used();
+        let chains: Vec<_> = used.iter().map(|&n| self.chain(n)).collect();
+        let most_of = |f: fn(Options) -> usize| chains.iter().map(|&o| f(o)).max().unwrap_or(0);
+        let o = &self.opt;
+        let each = most_of(Options::worker_memory);
         let fitting = (o.memory / each).min(threads);
         let need = each.saturating_mul(if threaded { threads } else { 1 });
-        let (one, budget) = (o.encoder_memory(), o.memory);
+        let (one, budget) = (most_of(Options::encoder_memory), o.memory);
         if details {
-            eprintln!("{name}: Filter chain: {}", filters(&self.opt));
+            if used[0] == 0 {
+                eprintln!("{name}: Filter chain: {}", describe(&self.opt));
+            }
             if threaded {
                 eprintln!("{name}: Using up to {threads} threads.");
             }
             self.needs(name, need, most);
             // The window, and the decoder's own tables.
-            let decoder = (self.opt.dict() + MIB / 2).div_ceil(MIB);
+            let decoder = (most_of(Options::dict) + MIB / 2).div_ceil(MIB);
             eprintln!("{name}: Decompression will need {decoder} MiB of memory.");
         }
         if threaded && fitting > 0 {
@@ -614,18 +532,34 @@ impl Command {
         if self.no_adjust || self.opt.format == Format::Raw {
             return Err(self.too_low(one));
         }
-        let old = self.opt.dict();
-        for dict in (1..=old / MIB).rev() {
-            self.opt.search.dict = dict * MIB;
-            if self.opt.encoder_memory() <= most {
-                if self.verbose >= 0 {
-                    let id = if legacy(&self.opt) { 1 } else { 2 };
-                    eprintln!("{name}: Adjusted LZMA{id} dictionary size from {} MiB to {dict} MiB to not exceed the memory usage limit of {shown} MiB", old.div_ceil(MIB));
+        for n in used {
+            let mut o = self.chain(n);
+            let old = o.dict();
+            let mut dict = old / MIB;
+            while o.encoder_memory() > most {
+                if dict == 0 {
+                    return Err(self.too_low(o.encoder_memory()));
                 }
-                return Ok(());
+                o.search.dict = dict * MIB;
+                dict -= 1;
+            }
+            if o.dict() == old {
+                continue;
+            }
+            if self.verbose >= 0 {
+                let id = if legacy(&o) { 1 } else { 2 };
+                let chain = match n {
+                    0 => String::new(),
+                    n => format!(" for --filters{n}"),
+                };
+                eprintln!("{name}: Adjusted LZMA{id} dictionary size{chain} from {} MiB to {} MiB to not exceed the memory usage limit of {shown} MiB", old.div_ceil(MIB), o.dict() / MIB);
+            }
+            match &mut self.chains[usize::from(n)] {
+                Some(chain) if n != 0 => chain.search = o.search,
+                _ => self.opt.search = o.search,
             }
         }
-        Err(self.too_low(self.opt.encoder_memory()))
+        Ok(())
     }
     fn too_low(&self, need: usize) -> String {
         format!(

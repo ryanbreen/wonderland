@@ -58,6 +58,8 @@ pub struct Directory {
 pub struct Options {
     pub mode: Mode,
     pub output: Output,
+    /// The option -c was given, so the output may be a terminal.
+    pub stdout: bool,
     pub dir: Option<Directory>,
     pub format: Format,
     pub force: bool,
@@ -239,6 +241,8 @@ Frames:
       --size-hint=N          the likely size of standard input
       --target-compressed-block-size=N
                              aim for blocks of N bytes
+      --row-match-finder     search in rows, as greedy, lazy, and lazy2 always
+                             do here
       --[no-]compress-literals
                              compress what does not repeat (the default)
   -MN, --memory=N            memory limit for -d (default 128MiB)
@@ -420,6 +424,7 @@ impl Options {
                 _ => Mode::Compress,
             },
             output: if cat { Output::Stdout } else { Output::Beside },
+            stdout: cat,
             dir: None,
             format: Format::Zstd,
             force: cat,
@@ -453,6 +458,11 @@ impl Options {
             advanced: Vec::new(),
             files: Vec::new(),
         }
+    }
+
+    fn use_stdout(&mut self) {
+        self.output = Output::Stdout;
+        self.stdout = true;
     }
 
     /// False means that a help or version request is done.
@@ -504,7 +514,7 @@ impl Options {
                         b'z' => o.mode = Mode::Compress,
                         b't' => o.mode = Mode::Test,
                         b'l' => o.mode = Mode::List,
-                        b'c' => o.output = Output::Stdout,
+                        b'c' => o.use_stdout(),
                         b'o' => o.output = Output::File(following(&mut args)?),
                         b'D' => o.dictionary = Some(following(&mut args)?),
                         b'k' => o.remove = false,
@@ -547,7 +557,7 @@ impl Options {
                 (b"--decompress" | b"--uncompress", None) => o.mode = Mode::Decompress,
                 (b"--test", None) => o.mode = Mode::Test,
                 (b"--list", None) => o.mode = Mode::List,
-                (b"--stdout" | b"--to-stdout", None) => o.output = Output::Stdout,
+                (b"--stdout" | b"--to-stdout", None) => o.use_stdout(),
                 (b"--force", None) => o.force = true,
                 (b"--keep", None) => o.remove = false,
                 (b"--rm", None) => o.remove = true,
@@ -584,6 +594,12 @@ impl Options {
                 (b"--rsyncable", None) => o.rsyncable = true,
                 // This is what every level does.
                 (b"--compress-literals", None) => o.plain = false,
+                // The strategies that can search in rows always do.
+                (b"--row-match-finder", None) => {}
+                (b"--no-row-match-finder", None) => {
+                    let text = "zstd: --no-row-match-finder is not supported: greedy, lazy, and lazy2 always search in rows \n";
+                    return Err(refuse(1, text));
+                }
                 (b"--no-compress-literals", None) => o.plain = true,
                 (b"--check", None) => o.check = true,
                 (b"--no-check", None) => o.check = false,

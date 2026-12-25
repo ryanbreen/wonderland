@@ -1,0 +1,9 @@
+connection 1, TLS 1.3, ALPN h2, request 1
+GET /negotiate HTTP/2
+:method: GET
+:scheme: https
+:authority: localhost:29433
+:path: /negotiate
+authorization: Negotiate alice@EXAMPLE.TEST for HTTP/localhost@EXAMPLE.TEST, bound to the certificate
+accept: */*
+

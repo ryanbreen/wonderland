@@ -3,7 +3,7 @@
 //! own, so that no meter counts them and the trace of the transfer stays about
 //! the transfer.
 use super::{
-    connect::{Line, Load, Place, Speech},
+    connect::{Line, Load, Place, Speech, HALT},
     login, message,
     options::Options,
     report::Report,
@@ -51,6 +51,18 @@ pub(crate) fn system(name: &[u8], port: u16) -> std::io::Result<Vec<SocketAddr>>
         return Ok(own.map(|ip| SocketAddr::new(ip, port)).into());
     }
     bu_inet::endpoints(name, port)
+}
+/// The same by the end of a time, or None.
+pub(crate) fn within(
+    name: &[u8],
+    port: u16,
+    end: Option<Instant>,
+) -> Option<std::io::Result<Vec<SocketAddr>>> {
+    if local(name) || bu_inet::parse_ip(name).is_some() {
+        return Some(system(name, port));
+    }
+    let own = name.to_vec();
+    HALT.within(end, move || system(&own, port))
 }
 /// The server of --doh-url.
 pub(crate) fn server(opts: &Options) -> Option<&'static [u8]> {

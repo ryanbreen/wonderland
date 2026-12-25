@@ -272,6 +272,9 @@ fn list_local(shell: &mut Shell) -> Flow<i32> {
         .collect();
     names.sort_unstable();
     let mut text = Vec::new();
+    if (shell.frames.last()).is_some_and(|frame| frame.options.is_some()) {
+        text.extend(b"local -\n");
+    }
     for name in names {
         let line = shell.declaration(&name, "declare");
         text.extend(line.into_iter().flat_map(|(_, line)| line));
@@ -641,6 +644,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let every = matches!(&subscript[..], b"@" | b"*");
         if every && is_array && !shell.is_map(&name) {
             shell.variable(&name).value = Value::List(Default::default());
+            shell.notice(&name);
             continue;
         }
         if !is_array {
