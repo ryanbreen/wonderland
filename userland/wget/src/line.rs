@@ -938,6 +938,28 @@ pub(super) struct Reply {
     pub raw: Vec<u8>,
 }
 
+/// The header of a request as the log has it. The URL of FTP that a proxy gets has
+/// the password in it, and a login with Basic is one that anyone can read.
+fn secretless(head: &[u8], url: &Url) -> String {
+    let mut out = String::new();
+    for (index, row) in head.split_inclusive(|b| *b == b'\n').enumerate() {
+        let (name, value) = split(row, b':');
+        let named = |own: &&[u8]| name.eq_ignore_ascii_case(own);
+        let login = [&b"Authorization"[..], b"Proxy-Authorization"]
+            .iter()
+            .any(named);
+        let basic = value.trim_ascii_start().get(..6);
+        if index == 0 && url.scheme.is_ftp() {
+            out += &masked(row);
+        } else if login && basic.is_some_and(|basic| basic.eq_ignore_ascii_case(b"Basic ")) {
+            out += &format!("{}: Basic *password*\r\n", String::from_utf8_lossy(name));
+        } else {
+            out += &String::from_utf8_lossy(row);
+        }
+    }
+    out
+}
+
 /// Send a request, over the connection of the last one if it leads to the
 /// same server, and read the header of the reply. `alone` says that the reply
 /// has no body.
@@ -958,7 +980,7 @@ pub(super) fn send<'a>(
         let mut text = Vec::new();
         request.send(&mut text, body)?;
         let size = body.map_or(0, <[u8]>::len);
-        let text = String::from_utf8_lossy(&text[..text.len() - size]);
+        let text = secretless(&text[..text.len() - size], url);
         opt.trace(format_args!(
             "\n---request begin---\n{text}---request end---\n"
         ));
@@ -1083,4 +1105,20 @@ pub(super) fn send<'a>(
         tape,
     };
     Ok((Reply { head: reply, raw }, body))
+}
+
+#[test]
+fn a_request_in_the_log_has_no_password() {
+    let login = "Authorization: Basic dTpw\r\nProxy-Authorization: basic dTpw\r\n";
+    let head = format!("GET ftp://u:p%40w@h:2121/a?b HTTP/1.1\r\nHost: h:2121\r\n{login}\r\n");
+    let ftp = Url::parse(b"ftp://u:p%40w@h:2121/a").unwrap();
+    assert_eq!(
+        secretless(head.as_bytes(), &ftp),
+        "GET ftp://u:*password*@h:2121/a?b HTTP/1.1\r\nHost: h:2121\r\n\
+         Authorization: Basic *password*\r\nProxy-Authorization: Basic *password*\r\n\r\n"
+    );
+    // Nothing else changes, and a target is not taken for a login.
+    let head = "GET /?u=http://a:b@c/ HTTP/1.1\r\nAuthorization: Digest a=\"b\"\r\n\r\n";
+    let http = Url::parse(b"http://h/").unwrap();
+    assert_eq!(secretless(head.as_bytes(), &http), head);
 }

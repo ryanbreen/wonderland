@@ -148,6 +148,27 @@ fn a_file_with_another_name_is_compared_and_stays() {
 }
 
 #[test]
+fn links_of_a_page_with_another_name_are_followed() {
+    let site = Site::new(|line, fields| match line {
+        _ if fields.contains("If-Modified-Since: ") => status("304 Not Modified", ""),
+        "GET /p.html" => html("<a href=q>q</a>"),
+        "GET /q" => text("q"),
+        _ => status("404 Not Found", ""),
+    });
+    let place = Place::new("linked");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("http://{}/p.html", site.origin);
+    for name in ["p.html", "about"] {
+        place.put(name, "<a href=q>q</a>");
+        std::fs::hard_link(place.path(name), place.path("other")).unwrap();
+        assert_eq!(wget(&["-qrN", "-nH", &dir, &url]), 0, "{name}");
+        assert_eq!(place.read("q"), "q");
+        std::fs::remove_file(place.path("other")).unwrap();
+        std::fs::remove_file(place.path("q")).unwrap();
+    }
+}
+
+#[test]
 fn an_error_page_is_no_part_of_a_file() {
     let site = Site::new(|_, _| status("404 Not Found", "").replace(": 0", ": 4") + "gone");
     let place = Place::new("error");
@@ -330,7 +351,7 @@ fn server(own: fn(&str) -> Option<&'static str>) -> (SocketAddr, mpsc::Receiver<
                 };
                 let reply = match &seen[start..start + 4] {
                     _ if own(&seen).is_some() => match own(&seen).unwrap() {
-                        reply if reply.as_bytes()[3] == b' ' => reply,
+                        reply if reply.as_bytes().get(3) == Some(&b' ') => reply,
                         text => send(text),
                     },
                     "USER" => "331 word",
@@ -420,6 +441,20 @@ fn a_file_stays_when_ftp_brings_none_in_its_place() {
     // Nothing is what the server has here.
     assert_eq!(get("emptied", &[]), (0, String::new()));
     assert_eq!(place.names(), ["emptied", "kept", "rejected"]);
+}
+
+#[test]
+fn a_file_over_ftp_that_changed_gets_no_part_of_the_new_one() {
+    let (origin, _server) = server(|said| {
+        let sizes = said.matches("SIZE halves").count();
+        let last = said.lines().last().unwrap();
+        (last.starts_with("SIZE") && sizes > 1).then_some("213 6")
+    });
+    let place = Place::new("grown");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/halves");
+    assert_eq!(wget(&["-qt3", "-T4", "--waitretry=0", &dir, &url]), 4);
+    assert_eq!(place.read("halves"), "fi");
 }
 
 #[test]
@@ -653,6 +688,44 @@ fn a_server_of_ftp_that_is_busy_gets_another_try() {
     assert!(place.names().is_empty());
 }
 #[test]
+fn a_server_of_ftp_without_list_a_shows_every_directory() {
+    const ROWS: &str = "drwxr-xr-x 1 0 0 4 Jan 01 2025 d\r\n";
+    // It refuses LIST -a, and the directory in the first one is not lost.
+    let (origin, _) = server(|said| {
+        let below = said.contains("CWD /d");
+        match said.lines().last().unwrap() {
+            "SYST" => Some("215 Windows_NT"),
+            "LIST -a" => Some("500 what"),
+            "LIST" if below => Some("-rw-r--r-- 1 0 0 4 Jan 01 2025 in\r\n"),
+            "LIST" => Some(ROWS),
+            _ => None,
+        }
+    });
+    let place = Place::new("odd");
+    let dir = format!("-P{}", place.path(""));
+    let args = ["-qr", "-nH", "-t2", "-T4", "--waitretry=0", &dir];
+    let url = format!("ftp://{origin}/");
+    assert_eq!(wget(&[&args[..], &[&url]].concat()), 0);
+    assert_eq!(place.read("d/in"), "file");
+    // LIST -a brings nothing, and LIST alone is refused.
+    let busy = |said: &str| match said.lines().last().unwrap() {
+        "SYST" => Some("215 Windows_NT"),
+        "LIST -a" => Some(""),
+        "LIST" => Some("450 busy"),
+        _ => None,
+    };
+    let gone = |said: &str| match said.lines().last().unwrap() {
+        "SYST" => Some("215 Windows_NT"),
+        "LIST -a" => Some(""),
+        "LIST" => Some("550 gone"),
+        _ => None,
+    };
+    for (own, code) in [(busy as fn(&str) -> Option<&'static str>, 4), (gone, 8)] {
+        let url = format!("ftp://{}/", server(own).0);
+        assert_eq!(wget(&[&args[..], &[&url]].concat()), code);
+    }
+}
+#[test]
 fn a_proxy_gets_the_login_of_a_url_of_ftp() {
     let site = Site::new(|line, _| text(line));
     let place = Place::new("proxied");
@@ -695,6 +768,37 @@ fn a_link_over_ftp_is_made_or_followed_and_never_written_through() {
         (place.read("link"), place.read("own")),
         ("file".into(), "mine".into())
     );
+}
+
+#[test]
+fn a_link_over_ftp_takes_no_file_away() {
+    const ROWS: &str = "-rw-r--r-- 1 0 0 4 Jan 01 2025 a\r\n\
+                        lrwxrwxrwx 1 0 0 3 Jan 01 2025 link -> own\r\n\
+                        -rw-r--r-- 1 0 0 4 Jan 01 2025 z\r\n";
+    let (origin, _) = server(|said| listed(said, ROWS));
+    let url = format!("ftp://{origin}/");
+    let usual = ["-qr", "-nH", "-T4", "--no-retr-symlinks", &url];
+    let run = |place: &Place, args: &[&str]| {
+        let dir = format!("-P{}", place.path(""));
+        wget(&[&usual[..], args, &[&dir]].concat())
+    };
+    let place = Place::new("linked-over");
+    place.put("link", "mine");
+    assert_eq!(run(&place, &["--backups=1"]), 0);
+    assert_eq!(place.read("link.1"), "mine");
+    assert!(PathBuf::from(place.path("link")).is_symlink());
+    // What this run writes to is there in the end, and is where it should be.
+    let place = Place::new("owned");
+    let link = place.path("link");
+    for option in ["-O", "--save-cookies=", "-o", "--rejected-log="] {
+        assert_eq!(run(&place, &[&format!("{option}{link}")]), 3, "{option}");
+        assert!(!PathBuf::from(&link).is_symlink(), "{option}");
+        assert!(!place.names().contains(&"own".to_owned()), "{option}");
+        if option == "-O" {
+            assert_eq!(place.read("link"), "filefile");
+        }
+        let _ = std::fs::remove_file(&link);
+    }
 }
 
 #[test]

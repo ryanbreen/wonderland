@@ -502,6 +502,78 @@ fn a_server_that_sends_parts_gets_a_request_for_each() {
     }
 }
 
+#[test]
+fn parts_of_two_versions_make_no_file() {
+    let part = |from: usize, fields: &str| {
+        let body = &"abcdefgh"[from..from + 4];
+        let to = from + 3;
+        format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/8\r\n\
+             Content-Length: 4\r\n{fields}\r\n{body}"
+        )
+    };
+    let own = |fields: &str| fields.contains("Range: bytes=4-");
+    let whole = "HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: 8\r\n\r\nabcd";
+    for (second, code) in [("ETag: \"1\"\r\n", 0), ("ETag: \"2\"\r\n", 4), ("", 0)] {
+        // The connection breaks after the first part of the whole file.
+        let site = Site::new(move |_, fields| match own(fields) {
+            true => part(4, second),
+            false => whole.into(),
+        });
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qt3", "--waitretry=0", &dir, &url]), code);
+        assert_eq!(site.read("file").len(), if code == 0 { 8 } else { 4 });
+        // The server sends nothing but parts.
+        let site = Site::new(move |_, fields| match own(fields) {
+            true => part(4, second),
+            false => part(1, "ETag: \"1\"\r\n")
+                .replace("1-4/8", "1-3/8")
+                .replace(": 4", ": 3"),
+        });
+        std::fs::create_dir(site.dir()).unwrap();
+        std::fs::write(site.dir().join("file"), "a").unwrap();
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qct3", &dir, &url]), code);
+        assert_eq!(site.read("file").len(), if code == 0 { 8 } else { 4 });
+    }
+}
+
+#[test]
+fn a_link_that_two_parts_share_is_followed() {
+    const PAGE: &str = "<a href=\"/one\">1</a><a href=\"/two\">2</a>";
+    // The first reply breaks off, and the next one is a part that ends in a link.
+    let site = Site::new(|line, fields| {
+        let from = fields.split_once("Range: bytes=").map(|(_, rest)| {
+            let digits = rest.split('-').next().unwrap();
+            digits.parse::<usize>().unwrap()
+        });
+        let size = PAGE.len();
+        let kind = "Content-Type: text/html\r\nConnection: close";
+        match (line, from) {
+            ("GET /", None) => {
+                let start = &PAGE[..5];
+                format!("HTTP/1.1 200 OK\r\n{kind}\r\nContent-Length: {size}\r\n\r\n{start}")
+            }
+            ("GET /", Some(from)) => {
+                let end = size.min(if from < 12 { 12 } else { size });
+                let (body, to) = (&PAGE[from..end], end - 1);
+                format!(
+                    "HTTP/1.1 206 Partial Content\r\n{kind}\r\n\
+                     Content-Range: bytes {from}-{to}/{size}\r\n\r\n{body}"
+                )
+            }
+            ("GET /one" | "GET /two", _) => html("found"),
+            _ => status("404 Not Found", ""),
+        }
+    });
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qr", "--waitretry=0", &url]), 0);
+    assert_eq!(site.read("index.html"), PAGE);
+    assert_eq!(site.read("one") + &site.read("two"), "foundfound");
+}
+
 /// A pipe keeps the part that it got, so another try has to send it the rest of
 /// the same file. The reference does not look for a change.
 #[test]
@@ -664,8 +736,10 @@ fn a_converted_mirror_without_originals_reads_its_pages_again() {
     // The local links of the pages lead to names that the server does not have.
     let site = Site::new(|line, fields| match line {
         _ if fields.contains("If-Modified-Since: ") => status("304 Not Modified", ""),
-        "GET /" => html("<a href=/about>a</a><a href=/d/no>n</a>"),
+        "GET /" => html("<a href=/about>a</a><a href=/late>l</a><a href=/d/no>n</a>"),
         "GET /about" => html("<a href=/>home</a>"),
+        "GET /late" => html(&(" ".repeat(70_000) + "<link rel=stylesheet href=/look>")),
+        "GET /look" => html("a { background: url(/) }").replace("text/html", "text/css"),
         "GET /d/no" => html("no link"),
         _ => status("404 Not Found", ""),
     });
@@ -676,6 +750,8 @@ fn a_converted_mirror_without_originals_reads_its_pages_again() {
     // Only the file without a link is asked for if it is newer.
     assert_eq!(site.lines(), [&first[..], &first].concat());
     assert_eq!(site.read("about"), "<a href=\"index.html\">home</a>");
+    assert!(site.read("late").ends_with("href=\"look\">"));
+    assert_eq!(site.read("look"), "a { background: url(index.html) }");
 }
 
 #[test]

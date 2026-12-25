@@ -1046,20 +1046,13 @@ impl<'a> Visit<'_, 'a> {
         let mut answer = session.send("LIST", session.all)?;
         if session.odd && !answer.starts_with(b"1") {
             answer = session.send("LIST", b"")?;
+            if answer.starts_with(b"1") {
+                // That settles it for the directories that follow too.
+                (session.odd, session.all) = (false, b"");
+            }
         }
         if !answer.starts_with(b"1") {
-            if !answer.starts_with(b"5") {
-                return Err(session.broken());
-            }
-            self.steady = true;
-            if !opt.show {
-                opt.say(format_args!("\n"));
-            }
-            opt.note(format_args!(
-                "No such file or directory {}.\n\n",
-                bu_quote::locale(".")
-            ));
-            return Err(told(8));
+            return Err(self.unlisted(&answer));
         }
         session.step(format_args!("done.\n"));
         let mut text = Bounded(Vec::new());
@@ -1087,9 +1080,10 @@ impl<'a> Visit<'_, 'a> {
             // Such a server can take -a for the name of a file.
             data = session.data()?;
             session.step(format_args!("==> LIST ... "));
-            if !session.send("LIST", b"")?.starts_with(b"1") {
-                self.steady = true;
-                break;
+            let answer = session.send("LIST", b"")?;
+            if !answer.starts_with(b"1") {
+                // The empty list before says nothing of this directory.
+                return Err(self.unlisted(&answer));
             }
             session.step(format_args!("done.\n"));
         }
@@ -1107,6 +1101,23 @@ impl<'a> Visit<'_, 'a> {
             ));
         }
         Ok(text.0)
+    }
+    /// What to make of a refusal to list a directory.
+    fn unlisted(&mut self, answer: &[u8]) -> io::Error {
+        let opt = self.opt;
+        if !answer.starts_with(b"5") {
+            let session = self.session.as_ref().expect("the caller has one");
+            return session.broken();
+        }
+        self.steady = true;
+        if !opt.show {
+            opt.say(format_args!("\n"));
+        }
+        opt.note(format_args!(
+            "No such file or directory {}.\n\n",
+            bu_quote::locale(".")
+        ));
+        told(8)
     }
     /// The last line about a file.
     fn finish(&self, shown: &str, name: &Name, size: u64, came: u64, spent: Duration, tries: u64) {
@@ -1482,7 +1493,11 @@ impl<'a> Visit<'_, 'a> {
         }
         let session = self.session.as_mut().expect("opened above");
         let had = target.offset;
-        target.same(size, [None, None])?;
+        // An output that takes nothing back has its part in any case, and a file whose
+        // size is that of the part counts as complete below.
+        if target.onward || size == Some(had) {
+            target.same(size, [None, None], true)?;
+        }
         // A file that this run began to write is whole at its very size alone.
         if had > 0 && size.is_some_and(|size| size == had || size < had && !target.written) {
             opt.say(format_args!("File has already been retrieved.\n"));
@@ -1504,6 +1519,7 @@ impl<'a> Visit<'_, 'a> {
                 session.step(format_args!("\nREST failed, starting from scratch.\n\n"));
             }
         }
+        target.same(size, [None, None], append)?;
         session.step(format_args!("==> RETR {label} ... "));
         let answer = session.send("RETR", &name)?;
         if !answer.starts_with(b"1") {

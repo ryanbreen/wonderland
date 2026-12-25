@@ -218,6 +218,22 @@ fn document_base() -> Result<()> {
     Ok(())
 }
 
+/// As in GNU wget 1.25.0, which takes these links with -L and -np too.
+#[test]
+fn links_to_ftp_are_absolute_and_have_no_parent() -> Result<()> {
+    let url = Url::parse(b"http://a/d/")?;
+    let args = ["-r", "-L", "-np", "--follow-ftp", "http://a/d/"];
+    let (opt, _) = Options::parse(args.into_iter().map(OsString::from)).unwrap();
+    let mut links = links::Links::default();
+    links.write_all(b"<a href=ftp://a/x><a href=ftp://b/y><a href=/z><a href=../z>")?;
+    links.finish();
+    let mut walk = spider::Walk::new(url.clone());
+    walk.follow(&url, links, 0, &opt, &mut |_| false)?;
+    let found = Vec::from_iter(walk.queue().iter().map(show));
+    assert_eq!(found, ["http://a/d/", "ftp://a/x", "ftp://b/y"]);
+    Ok(())
+}
+
 #[test]
 fn option_spellings() {
     let (opts, _) = Options::parse(

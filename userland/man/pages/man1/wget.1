@@ -459,7 +459,9 @@ Look a name up again for each connection.
 .BI "\-t, \-\-tries=" N
 Try each file up to N times when a connection breaks or times out. Use 0 or
 inf for no limit. The default is 20. Another try asks for the rest of the file.
-If the server then tells another size than in the first reply, the download fails, where GNU wget reports success.
+If the server then tells another size than in the first reply, another ETag, or another
+time, the file changed in between. The download then fails and keeps only the first part,
+where GNU wget can put the two together and report success.
 .IP
 Standard output, a pipe, and a character device take nothing back, so another
 try asks for the rest of the file. From a server that sends all of it again,
@@ -620,7 +622,11 @@ End an HTML comment as SGML does, where each \-\- starts or ends one inside
 .B \-\-follow\-ftp
 Follow links from HTML pages to FTP servers, also those of other hosts, unless
 .B \-D
-or another option rules them out.
+or another option rules them out. As in GNU wget,
+.B \-L
+and
+.B \-np
+do not: they are about the links that lead to other pages over HTTP.
 .TP
 .B \-\-delete\-after
 Remove each file once it is complete and its links are known. It has a name of
@@ -690,6 +696,12 @@ keeps takes none, where GNU wget asks for it first.
 Make the symbolic links that a listing of an FTP server has, in a recursive run or for a
 pattern, and do not get what they lead to. A server can name any file of this system in
 one, so take care with what opens them later. This program never writes through them.
+A link does not take the place of a file that this run writes itself, which is the output of
+.BR \-O ,
+a log, cookies, the known hosts of HSTS, or an archive. The run goes on without it, and
+ends with status 3. GNU wget loses the output then. With
+.B \-\-backups
+an older file of that name gets a number first, where GNU wget loses it too.
 Neither
 .B \-\-spider
 nor
@@ -964,7 +976,8 @@ no request.
 The log is that of GNU wget 1.25.0, with these differences. With
 .B \-d
 it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
-password of a URL or an option, and the page that an FTP directory becomes leaves
+password of a URL or an option, also where a request has it for a proxy or for a login
+with Basic, and the page that an FTP directory becomes leaves
 the login out. Control characters from a server show as escapes, such as \e033, and
 so does a byte outside UTF-8 in the name of a file. That is so with
 .B \-d
@@ -1002,7 +1015,9 @@ path than that of the request, only HTTPS can set one that is for HTTPS only, an
 one that GNU wget calls a syntax error can count here.
 .PP
 An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave
-the login out. The record of a repetition has the digest of what it holds. The
+the login out. The record of a request still has all that was sent, and that of the
+arguments all that was typed, so both can hold a password, as with GNU wget.
+The record of a repetition has the digest of what it holds. The
 record of the arguments has no other text after them, and with
 .B \-\-no\-warc\-digests
 no record has a field for a digest.

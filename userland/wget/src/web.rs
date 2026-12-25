@@ -365,12 +365,28 @@ pub(super) fn converted(opt: &Options, target: &Target) -> bool {
     if !opt.converts() || opt.backup || !opt.walks() {
         return false;
     }
-    // A name such as `about` says nothing, and the start of the file does.
+    // A name such as `about` says nothing, and the first link in the file does, however
+    // late that comes. The file can be a page or a style sheet.
     let found = || {
-        let mut links = Kind::Html.links(opt, Letters::local(opt))?;
-        io::copy(&mut target.read().ok()?.take(1 << 16), &mut links).ok()?;
-        links.finish();
-        Some(!links.found.is_empty())
+        let mut file = target.read().ok()?;
+        let kinds = [Kind::Html, Kind::Css];
+        let mut kinds = kinds.map(|kind| kind.links(opt, Letters::local(opt)));
+        let mut text = vec![0; 64 * 1024];
+        loop {
+            let size = file.read(&mut text).ok()?;
+            for links in kinds.iter_mut().flatten() {
+                match size {
+                    0 => links.finish(),
+                    _ => links.write_all(&text[..size]).ok()?,
+                }
+                if !links.found.is_empty() {
+                    return Some(true);
+                }
+            }
+            if size == 0 {
+                return Some(false);
+            }
+        }
     };
     copied(opt, &target.name).is_some() || found().unwrap_or(false)
 }
@@ -743,7 +759,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             if self.size.is_some_and(|size| size != here) {
                 return Err(target::changed());
             }
-            self.target.same(Some(here), [None, None])?;
+            self.target.same(Some(here), [None, None], true)?;
             return self.complete(None);
         }
         let fine = matches!(status, 200..=300);
@@ -1064,7 +1080,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         };
         let marks = [&b"ETag"[..], b"Last-Modified"].map(|name| reply.header(name));
         let size = whole.filter(|_| !opt.ignore_length);
-        self.target.same(size, marks)?;
+        self.target.same(size, marks, partial)?;
         self.size = size;
         let field = reply.header(b"Last-Modified");
         let time = field.and_then(http_date);
@@ -1187,6 +1203,10 @@ impl<'a> Fetch<'_, '_, 'a> {
                 clock()
             ));
             return Ok(Step::Rest);
+        }
+        // Not before the last part, as a tag can stand in two of them.
+        if let Some(links) = &mut self.links {
+            links.finish();
         }
         self.target.stamp(self.job, time);
         if !fine {
@@ -1415,9 +1435,6 @@ impl<W: Write> Write for Sink<'_, W> {
         Ok(data.len())
     }
     fn flush(&mut self) -> Result<()> {
-        if let Some(links) = &mut self.tee.links {
-            links.finish();
-        }
         self.out.flush().inspect_err(|error| {
             self.error = Some(error.kind().into());
         })
