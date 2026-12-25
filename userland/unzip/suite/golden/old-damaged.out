@@ -1,0 +1,6 @@
+Archive:  z.zip
+    testing: tree                    
+  error:  invalid compressed data to explode
+    testing: code                     bad CRC 21c37381  (should be 526e42e7)
+    testing: last                     OK
+At least one error was detected in z.zip.

@@ -1,0 +1,494 @@
+Archive:  z.zip
+There is no zipfile comment.
+
+End-of-central-directory record:
+-------------------------------
+
+  Zip archive file size:                      1530 (00000000000005FAh)
+  Actual end-cent-dir record offset:          1508 (00000000000005E4h)
+  Expected end-cent-dir record offset:        1508 (00000000000005E4h)
+  (based on the length of the central directory and its expected offset)
+
+  This zipfile constitutes the sole disk of a single-part archive; its
+  central directory contains 17 entries.
+  The central directory is 864 (0000000000000360h) bytes long,
+  and its (expected) offset in bytes from the beginning of the zipfile
+  is 644 (0000000000000284h).
+
+
+Central directory entry #1:
+---------------------------
+
+  FAT.TXT
+
+  offset of local header from start of archive:   0
+                                                  (0000000000000000h) bytes
+  file system or operating system of origin:      MS-DOS, OS/2 or NT FAT
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             7 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  non-MSDOS external file attributes:             000000 hex
+  MS-DOS file attributes (20 hex):                arc 
+
+  There is no file comment.
+
+Central directory entry #2:
+---------------------------
+
+  RUN.EXE
+
+  offset of local header from start of archive:   42
+                                                  (000000000000002Ah) bytes
+  file system or operating system of origin:      MS-DOS, OS/2 or NT FAT
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             7 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  non-MSDOS external file attributes:             000000 hex
+  MS-DOS file attributes (07 hex):                rdo hid sys 
+
+  There is no file comment.
+
+Central directory entry #3:
+---------------------------
+
+  DIR
+
+  offset of local header from start of archive:   84
+                                                  (0000000000000054h) bytes
+  file system or operating system of origin:      MS-DOS, OS/2 or NT FAT
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         00000000
+  compressed size:                                0 bytes
+  uncompressed size:                              0 bytes
+  length of filename:                             3 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  non-MSDOS external file attributes:             000000 hex
+  MS-DOS file attributes (10 hex):                dir 
+
+  There is no file comment.
+
+Central directory entry #4:
+---------------------------
+
+  agrees
+
+  offset of local header from start of archive:   117
+                                                  (0000000000000075h) bytes
+  file system or operating system of origin:      MS-DOS, OS/2 or NT FAT
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             6 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  non-MSDOS external file attributes:             81A400 hex
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #5:
+---------------------------
+
+  differs
+
+  offset of local header from start of archive:   158
+                                                  (000000000000009Eh) bytes
+  file system or operating system of origin:      MS-DOS, OS/2 or NT FAT
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             7 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  non-MSDOS external file attributes:             812400 hex
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #6:
+---------------------------
+
+  LABEL
+
+  offset of local header from start of archive:   200
+                                                  (00000000000000C8h) bytes
+  file system or operating system of origin:      NTFS
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         00000000
+  compressed size:                                0 bytes
+  uncompressed size:                              0 bytes
+  length of filename:                             5 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  non-MSDOS external file attributes:             000000 hex
+  MS-DOS file attributes (08 hex):                lab 
+
+  There is no file comment.
+
+Central directory entry #7:
+---------------------------
+
+  amiga
+
+  offset of local header from start of archive:   235
+                                                  (00000000000000EBh) bytes
+  file system or operating system of origin:      Amiga
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             5 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Amiga file attributes (002217 octal):           -h---rwed
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #8:
+---------------------------
+
+  vms
+
+  offset of local header from start of archive:   275
+                                                  (0000000000000113h) bytes
+  file system or operating system of origin:      VMS
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             3 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  VMS file attributes (000754 octal):             (RWED,RWED,RE,R)
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #9:
+---------------------------
+
+  mac
+
+  offset of local header from start of archive:   313
+                                                  (0000000000000139h) bytes
+  file system or operating system of origin:      Macintosh HFS
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             3 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #10:
+---------------------------
+
+  unknown
+
+  offset of local header from start of archive:   351
+                                                  (000000000000015Fh) bytes
+  file system or operating system of origin:      unknown (77)
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             7 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #11:
+---------------------------
+
+  fifo
+
+  offset of local header from start of archive:   393
+                                                  (0000000000000189h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         00000000
+  compressed size:                                0 bytes
+  uncompressed size:                              0 bytes
+  length of filename:                             4 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (010644 octal):            prw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #12:
+---------------------------
+
+  char
+
+  offset of local header from start of archive:   427
+                                                  (00000000000001ABh) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         00000000
+  compressed size:                                0 bytes
+  uncompressed size:                              0 bytes
+  length of filename:                             4 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (020600 octal):            crw-------
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #13:
+---------------------------
+
+  block
+
+  offset of local header from start of archive:   461
+                                                  (00000000000001CDh) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         00000000
+  compressed size:                                0 bytes
+  uncompressed size:                              0 bytes
+  length of filename:                             5 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (060600 octal):            brw-------
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #14:
+---------------------------
+
+  socket
+
+  offset of local header from start of archive:   496
+                                                  (00000000000001F0h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         00000000
+  compressed size:                                0 bytes
+  uncompressed size:                              0 bytes
+  length of filename:                             6 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (140755 octal):            srwxr-xr-x
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #15:
+---------------------------
+
+  link
+
+  offset of local header from start of archive:   532
+                                                  (0000000000000214h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         d787d2c4
+  compressed size:                                2 bytes
+  uncompressed size:                              2 bytes
+  length of filename:                             4 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (120777 octal):            lrwxrwxrwx
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #16:
+---------------------------
+
+  set
+
+  offset of local header from start of archive:   568
+                                                  (0000000000000238h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             3 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (107755 octal):            -rwsr-sr-t
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+
+Central directory entry #17:
+---------------------------
+
+  Set
+
+  offset of local header from start of archive:   606
+                                                  (000000000000025Eh) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             3 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (107644 octal):            -rwSr-lr-T
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+

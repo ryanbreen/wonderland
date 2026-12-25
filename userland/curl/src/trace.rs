@@ -5,7 +5,7 @@ use bu_time::{Timestamp, Zone};
 use std::{
     cell::Cell,
     fs::File,
-    io::{self, Write},
+    io::Write,
     os::unix::ffi::OsStrExt,
     sync::{Mutex, MutexGuard, PoisonError},
     time::SystemTime,
@@ -91,7 +91,7 @@ pub(crate) fn file(text: bool, name: &[u8]) {
         console::warn(&format!("{own} overrides an earlier trace/verbose option"));
     }
     let out: Option<Box<dyn Write + Send>> = match name {
-        b"-" => Some(Box::new(io::stdout())),
+        b"-" => Some(Box::new(bu_sys::DataOutput)),
         b"%" => None,
         _ => match File::create(std::ffi::OsStr::from_bytes(name)) {
             Ok(file) => Some(Box::new(file)),
@@ -322,11 +322,11 @@ fn rows_of_the_dumps() {
     #[derive(Clone, Default)]
     struct Shared(Arc<Mutex<Vec<u8>>>);
     impl Write for Shared {
-        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
             self.0.lock().unwrap().extend(data);
             Ok(data.len())
         }
-        fn flush(&mut self) -> io::Result<()> {
+        fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
     }

@@ -171,7 +171,8 @@ Some of these names are large programs in their own right:
   NTLM. `curl` also signs in with a Kerberos ticket, speaks HTTP/2 and HTTP/3, looks names
   up over HTTPS, goes through HTTPS and SOCKS proxies, sends forms and mail, reads IMAP and
   POP3 mailboxes, prints what a WebSocket sends, copies files over SSH with SFTP and SCP,
-  searches LDAP directories, sends and receives MQTT messages, unpacks brotli and zstd
+  searches LDAP directories, sends and receives MQTT messages, moves files to and from SMB 1
+  shares, records and publishes RTMP streams, unpacks brotli and zstd
   replies, runs transfers in parallel, which share connections over HTTP/2 and HTTP/3, and
   keeps cookies. `wget` downloads recursively, goes through proxies, and writes WARC
   archives.
@@ -271,14 +272,14 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
   `curl` has one for 260 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
   of 20. An option without a case may work, may be missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` does not speak SMB or
-  RTMP, takes a password-protected SSH key in OpenSSH's own format only from the agent, and
+- **Limits.** Some commands do much less than their namesakes. `curl` speaks only SMB 1,
+  as the original does, takes a password-protected SSH key in OpenSSH's own format only from the agent, and
   signs in with Kerberos over HTTP, from a ticket in a file, but not over mail protocols or FTP.
   `sudo`, `su`, and `login` check the yescrypt password hashes that Debian makes only on Linux,
   with the system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck`
   replays journals, and checks and repairs ext2, ext3, and ext4, but refuses volumes with
   encryption or quotas, does not look for bad blocks or show progress, and takes a damaged index
-  of a directory away instead of making it again. `resize2fs` and `debugfs` change only ext2.
+  of a directory away instead of making it again. `debugfs` changes only ext2.
   `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
   AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
   connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.
@@ -493,13 +494,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,099 cases. bcapture records the 13,042 marked
-`"source":"gnu"`, and the 1,057 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,554 rows, for 580 commands: 13,424 name a pinned reference
-program (437 of them with a `manual:` note, for a case bcapture did not record), 114
+The suites' manifests hold 14,152 cases. bcapture records the 13,094 marked
+`"source":"gnu"`, and the 1,058 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 13,608 rows, for 580 commands: 13,478 name a pinned reference
+program (439 of them with a `manual:` note, for a case bcapture did not record), 114
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 582 of 14,099
-cases have no ORACLE row (582 of the 1,057 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 581 of 14,152
+cases have no ORACLE row (581 of the 1,058 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
