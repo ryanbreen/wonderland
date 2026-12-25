@@ -21,7 +21,7 @@ pub fn seek(_: BorrowedFd<'_>, _: i32) -> Result<()> {
     unsupported()
 }
 
-pub fn adjtimex(_: &mut [i64; 26]) -> Result<()> {
+pub fn adjtimex(_: &mut [i64; 26]) -> Result<i32> {
     unsupported()
 }
 
