@@ -100,7 +100,8 @@ pub(super) struct Zip {
     alike: HashMap<Vec<u8>, usize>,
     /// The file that the target names, by device and inode, once it matters.
     replaced: OnceCell<Option<(u64, u64)>>,
-    directories: BTreeSet<(u64, u64)>,
+    /// The directories around the file that is read.
+    directories: Vec<(u64, u64)>,
     missing: Vec<Vec<u8>>,
     /// Names whose files, or folders whose lists of names, could not be read.
     unread: Vec<Vec<u8>>,
@@ -298,7 +299,7 @@ impl Zip {
             old: HashMap::new(),
             alike: HashMap::new(),
             replaced: OnceCell::new(),
-            directories: BTreeSet::new(),
+            directories: Vec::new(),
             here: false,
             missing: Vec::new(),
             unread: Vec::new(),
@@ -647,7 +648,8 @@ impl Zip {
     ) -> Result<()> {
         let id = (meta.dev(), meta.ino());
         let dir = meta.is_dir();
-        if dir && !self.directories.insert(id) {
+        // With links, a directory can hold itself.
+        if dir && self.directories.contains(&id) {
             return Ok(());
         }
         // The archive can stand in a directory that goes into it. So can a link
@@ -704,9 +706,11 @@ impl Zip {
                 self.blocked(&e, p.as_os_str().as_bytes())?;
             }
             names.sort();
+            self.directories.push(id);
             for name in names {
                 self.find(&p.join(name), patterns)?;
             }
+            self.directories.pop();
         }
         Ok(())
     }
@@ -1351,8 +1355,13 @@ impl Zip {
                 continue;
             };
             let result = if item.entry.kind == DIR {
+                use io::ErrorKind::{DirectoryNotEmpty, NotADirectory, NotFound};
                 match fs::remove_dir(p) {
-                    Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
+                    // Through a link, a directory has two names. It is gone with the
+                    // first, and the link stays, as with the original.
+                    Err(e) if matches!(e.kind(), DirectoryNotEmpty | NotADirectory | NotFound) => {
+                        Ok(())
+                    }
                     other => other,
                 }
             } else {
@@ -1373,7 +1382,12 @@ impl Zip {
 /// The change times that -m itself gave to files, by device and inode: to
 /// delete one name of a file changes the file for its other names.
 #[derive(Default)]
-struct Changes(BTreeMap<(u64, u64), (i64, i64)>);
+struct Changes {
+    times: BTreeMap<(u64, u64), (i64, i64)>,
+    /// The files that lost a name. A directory that is reached through a link gives
+    /// one name two paths.
+    gone: BTreeSet<(u64, u64)>,
+}
 
 impl Changes {
     /// Whether the object read is no longer the one found, or was written to.
@@ -1382,7 +1396,7 @@ impl Changes {
         let id = |m: &fs::Metadata| (m.dev(), m.ino());
         let data = |m: &fs::Metadata| (m.len(), m.mtime(), m.mtime_nsec());
         let time = |m: &fs::Metadata| (m.ctime(), m.ctime_nsec());
-        let ours = self.0.get(&id(read)).copied();
+        let ours = self.times.get(&id(read)).copied();
         id(read) != id(now)
             || read.file_type() != now.file_type()
             || (read.is_file() || read.is_symlink()) && data(read) != data(now)
@@ -1396,7 +1410,15 @@ impl Changes {
         let (Some(read), Some(named)) = (&item.read, &item.named) else {
             return changed();
         };
-        let now = fs::symlink_metadata(p)?;
+        let now = match fs::symlink_metadata(p) {
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound
+                    && self.gone.contains(&(named.dev(), named.ino())) =>
+            {
+                return Ok(())
+            }
+            other => other?,
+        };
         if self.since(named, &now) {
             return changed();
         }
@@ -1415,9 +1437,10 @@ impl Changes {
         let shared = now.is_file() && now.nlink() > 1;
         let file = if shared { File::open(p).ok() } else { None };
         fs::remove_file(p)?;
+        self.gone.insert((now.dev(), now.ino()));
         if let Some(left) = file.and_then(|f| f.metadata().ok()) {
             let time = (left.ctime(), left.ctime_nsec());
-            self.0.insert((left.dev(), left.ino()), time);
+            self.times.insert((left.dev(), left.ino()), time);
         }
         Ok(())
     }

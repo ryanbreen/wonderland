@@ -65,7 +65,7 @@ impl Policy {
         if absolute {
             return Err(io::Error::other(format!(
                 "'--one-top-level' cannot be used with '--absolute-names'\n{}",
-                tar::blocking::USAGE
+                tar::blocking::hint()
             )));
         }
         if top.is_empty() {
@@ -79,7 +79,7 @@ impl Policy {
             let name = plain.strip_suffix(b".tar").unwrap_or(plain);
             if matches!(name, b"" | b"." | b"..") || name == base {
                 return Err(io::Error::other(format!(
-                    "Cannot deduce top-level directory name; please set it explicitly with --one-top-level=DIR\n{}", tar::blocking::USAGE
+                    "Cannot deduce top-level directory name; please set it explicitly with --one-top-level=DIR\n{}", tar::blocking::hint()
                 )));
             }
             *top = name.to_vec();

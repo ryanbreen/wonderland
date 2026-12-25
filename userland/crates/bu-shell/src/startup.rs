@@ -149,8 +149,12 @@ impl Shell {
         let own = [&b"/.bash_profile"[..], b"/.bash_login"].into_iter();
         let own = own.filter(|_| self.lenient());
         let mut files = own.map(|name| [&home[..], name].concat());
-        let readable = |path: &Bytes| bu_sys::check_access(path, bu_sys::Access::READ).is_ok();
-        let first = files.find(readable);
+        // One that cannot be read gives a message, and not another file.
+        let there = |path: &Bytes| {
+            let found = fs::metadata(OsStr::from_bytes(path));
+            !found.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        };
+        let first = files.find(there);
         let first = first.unwrap_or_else(|| [&home[..], b"/.profile"].concat());
         self.run_file(&first, true)
     }

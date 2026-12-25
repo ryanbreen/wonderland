@@ -37,8 +37,8 @@ class Volumes(unittest.TestCase):
                 p = self.tar(*args, label, "small", status=2)
                 self.assertEqual(archive.read_bytes(), b"keep")
                 self.assertEqual(p.stderr, b"tar: %s: Volume label is too long (limit is %d bytes)\n"
-                                 b"Try 'tar --help' or '/usr/bin/tar --usage' for more information.\n"
-                                 % (label, limit))
+                                 b"Try 'tar --help' or '%s --usage' for more information.\n"
+                                 % (label, limit, os.fsencode(TAR)))
         self.tar("-c", "--format=pax", "-V", "L" * 200, "-fout", "small")
 
     def test_numbered(self):
@@ -59,11 +59,33 @@ class Volumes(unittest.TestCase):
         self.tar("cLf", "20", "a", "member", data=b"n b\n")
         self.assertEqual(self.tar("-xMOf", "a", data=b"n b\n").stdout, self.data)
 
+    def test_names_run_out(self):
+        # As with GNU tar 1.35, each volume after the last name asks for one.
+        hook = "echo n$TAR_VOLUME >&$TAR_FD"
+        self.tar("-cL10", "-fa", "-fb", "-F", hook, "member")
+        files = ["-fa", "-fb", "-fn3", "-fn4"]
+        self.assertEqual(self.tar("-xMO", *files).stdout, self.data)
+        # GNU tar tries the same wrong volumes for ever.
+        p = self.tar("-xMO", "-Ftrue", "-fa", "-fn3", status=2)
+        self.assertIn(b"exiting now", p.stderr)
+
+    def test_standard_output_after_a_file(self):
+        (self.root / "folder").mkdir()
+        p = self.tar("-cML20", "-fa", "-ffolder", "member", data=b"n -\n")
+        (self.root / "b").write_bytes(p.stdout)
+        self.assertEqual(self.tar("-xMO", "-fa", "-fb").stdout, self.data)
+        self.assertFalse((self.root / "-").exists())
+
     def test_wrong_volume(self):
         src = Path(__file__).parent / "suite/fixtures/volumes.json"
         first, second = [bytes.fromhex(e["hex"]) for e in json.loads(src.read_text())["entries"]]
         (self.root / "one").write_bytes(first)
-        for start, pos in [(0, 0), (512, 0), (512, 134), (512, 379)]:
+        for start, pos, reason in [
+            (0, 0, b"does not match"),
+            (512, 0, b"is not continued on this volume"),
+            (512, 134, b"is the wrong size"),
+            (512, 379, b"is the wrong size"),
+        ]:
             with self.subTest(start=start, pos=pos):
                 # GNU Tar Internals, V and M. Change label, name, size, or offset
                 # without invalidating the checksum.
@@ -73,7 +95,7 @@ class Volumes(unittest.TestCase):
                 raw[start+148:start+156] = b"%06o\0 " % sum(raw[start:start+512])
                 (self.root / "two").write_bytes(raw)
                 p = self.tar("-xMO", "-Vset", "-fone", "-ftwo", status=2)
-                self.assertIn(b"Volume" if not start else b"continuation", p.stderr)
+                self.assertIn(reason, p.stderr)
                 self.assertEqual(p.stdout, first[1024:])
 
     def test_reference_boundary(self):
@@ -92,6 +114,12 @@ class Volumes(unittest.TestCase):
                 self.assertEqual(self.tar("-tM", *tapes).stdout, b"head\ntail\n")
                 self.assertEqual(self.tar("-xMO", *tapes, "tail").stdout, b"z" * 512)
 
+                if fmt == "gnu":
+                    raw[300] ^= 1
+                    second.write_bytes(raw)
+                    p = self.tar("-tM", *tapes, status=2)
+                    self.assertIn(b"does not look like a tar archive", p.stderr)
+                    raw[300] ^= 1
                 # A valid checksum alone cannot authorize a different member.
                 if fmt == "gnu":
                     raw[0] ^= 1
@@ -102,7 +130,7 @@ class Volumes(unittest.TestCase):
                 second.write_bytes(raw)
                 p = self.tar("-xMO", *tapes, status=2)
                 self.assertEqual(p.stdout, b"a" * size)
-                self.assertIn(b"continuation", p.stderr)
+                self.assertIn(b"is not continued on this volume", p.stderr)
 
     def test_boundary(self):
         (self.root / "head").write_bytes(bytes(3584))
@@ -119,7 +147,8 @@ class Volumes(unittest.TestCase):
         folder = self.root / "src"
         folder.mkdir()
         for i in range(12):
-            (folder / (str(i) + "n" * 100)).touch()
+            # A volume can start with a block of such a name, which is no header of type M.
+            (folder / (str(i) + "M" * 160)).touch()
         self.tar("-cG", "-b2", "-L1", "-fa", "-F", 'echo v$TAR_VOLUME >&$TAR_FD', "src")
         listing = self.tar("-tMG", "-fa", "-F", 'echo v$TAR_VOLUME >&$TAR_FD')
         self.assertEqual(len(listing.stdout.splitlines()), 13)

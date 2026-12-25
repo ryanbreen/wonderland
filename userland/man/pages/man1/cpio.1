@@ -28,8 +28,9 @@ A block count goes to standard error.
 Write the named files to the archive.
 .TP
 .B \-i, \-\-extract
-Restore selected members. Copy-in clears set-user-ID and set-group-ID
-bits even for the superuser. This differs from GNU cpio.
+Restore selected members. Copy-in clears the set-user-ID and set-group-ID
+bits of files even for the superuser. This differs from GNU cpio. A directory keeps
+its set-group-ID bit when an ordinary user restores it.
 .TP
 .B \-p, \-\-pass\-through
 Copy the named files below a directory without an archive.
@@ -247,6 +248,13 @@ directory, and names below a symbolic link in it. GNU cpio follows such a link.
 .PP
 A file whose checksum is wrong is extracted and reported, and cpio ends with
 status 2. GNU cpio ends with status 0.
+.PP
+Copy-in stops behind the last block of an archive on standard input, so that another cpio can read
+the archive that follows. With
+.B \-B
+or
+.B \-C
+that is a block of the size given.
 .PP
 Copy-out leaves out a file that it cannot read, whatever the format. GNU cpio can
 store such a file with several links as an empty one. Time stamps before 1970 do

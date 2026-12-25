@@ -98,6 +98,42 @@ class Incremental(unittest.TestCase):
                 self.assertIn(diagnostic, run.stderr)
                 self.assertFalse(self.snap.exists())
 
+    def test_shrunk_file_keeps_the_snapshot(self):
+        (self.d / "a").write_bytes(b"x" * 10240)
+        (self.d / "b").touch()
+        cut = "exec=[ $TAR_CHECKPOINT = 6 ] && truncate -s 1024 d/a; true"
+        self.tar("-cg", "state", "-f", "a", "-b1", "--checkpoint=1", "--checkpoint-action=" + cut,
+                 "d", status=1, error=b"File shrank by")
+        self.assertFalse(self.snap.exists())
+
+    def test_link_that_leads_nowhere(self):
+        # GNU tar 1.35 has an N record for the link, and its snapshot has it too.
+        away = self.root / "away"
+        away.write_bytes(b"saved")
+        for name in ("old", "new"):
+            if name == "new":
+                away.unlink()
+            (self.d / name).symlink_to("../away")
+            self.tar("-chg", "state", "-f", name, "d", status=int(name == "new"))
+        self.assertIn(b"Nnew\0Nold\0\0", (self.root / "new").read_bytes())
+        self.assertNotIn(b"new\0", self.snap.read_bytes())
+        (self.root / "out").mkdir()
+        for level in ("old", "new"):
+            self.tar("-xGf", level, "-C", "out")
+        self.assertEqual((self.root / "out/d/old").read_bytes(), b"saved")
+
+    def test_stripped_names_do_not_purge(self):
+        for name in ("e/same", "e/edit", "f/other"):
+            (self.d / name).parent.mkdir(exist_ok=True)
+            (self.d / name).write_bytes(b"1")
+        self.tar("-cg", "state", "-f", "base", "d")
+        (self.d / "e/edit").write_bytes(b"22")
+        self.tar("-cg", "state", "-f", "delta", "d")
+        for level in ("base", "delta"):
+            self.tar("-xGf", level, "--strip-components=2", "--one-top-level=out")
+        self.assertEqual(sorted(os.listdir(self.root / "out")), ["edit", "other", "same"])
+        self.assertEqual((self.root / "out/edit").read_bytes(), b"22")
+
     def test_snapshot_commit(self):
         self.tar("-cg", "state", "-f", "a", "d")
         original = self.snap.read_bytes()

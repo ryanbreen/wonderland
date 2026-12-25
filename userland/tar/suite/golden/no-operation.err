@@ -1,2 +1,2 @@
 {prog}: You must specify one of the '-Acdtrux', '--delete' or '--test-label' options
-Try '{prog} --help' or '/usr/bin/tar --usage' for more information.
+Try '{prog} --help' or '{prog} --usage' for more information.

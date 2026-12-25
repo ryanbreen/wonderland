@@ -82,6 +82,8 @@ struct Entry {
     gid: u32,
     user: Vec<u8>,
     group: Vec<u8>,
+    /// The names of a tar header that say who owns the member, whatever the numbers are.
+    accounts: [Vec<u8>; 2],
     mtime: (i64, i64),
     /// The file's time where --mtime gives the archive another. Listings show this one.
     own_time: Option<(i64, i64)>,
@@ -249,8 +251,10 @@ impl<R: Read> Input<R> {
         while self.ahead.len() - self.used < n {
             self.ahead.drain(..self.used);
             self.used = 0;
-            let mut chunk = [0; 4096];
-            match self.inner.read(&mut chunk) {
+            // The next archive can start behind these bytes.
+            let mut chunk = [0; 512];
+            let missing = (n - self.ahead.len()).min(chunk.len());
+            match self.inner.read(&mut chunk[..missing]) {
                 Ok(0) => break,
                 Ok(n) => self.ahead.extend_from_slice(&chunk[..n]),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -278,6 +282,27 @@ struct Output<W> {
     inner: W,
     pos: u64,
     failed: bool,
+}
+impl<W: Write> Output<W> {
+    /// Add `n` bytes of a file, read in the pieces in which the records are written.
+    /// Without a record, the pieces have any size.
+    fn copy(&mut self, file: &mut impl Read, mut n: u64, record: &mut [u8]) -> Result<()> {
+        if record.is_empty() {
+            return exact(file, self, n);
+        }
+        while n != 0 {
+            let room = record.len() - (self.pos % record.len() as u64) as usize;
+            let len = n.min(room as u64) as usize;
+            let got = match file.read(&mut record[..len]) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            self.write_all(&record[..got])?;
+            n -= got as u64;
+        }
+        Ok(())
+    }
 }
 impl<W: Write> Write for Output<W> {
     fn write(&mut self, b: &[u8]) -> Result<usize> {
@@ -324,6 +349,9 @@ fn run(
     if status == ExitCode::SUCCESS {
         opts.metadata.remove_sources()?;
     }
+    if status == ExitCode::SUCCESS && opts.unsteady.get() {
+        status = ExitCode::FAILURE;
+    }
     rejected.map_or(Ok(status), Err)
 }
 
@@ -336,8 +364,15 @@ fn read_archive(
     file: Option<&std::fs::File>,
 ) -> Result<ExitCode> {
     let is_tar = opts.tar;
+    let mut blocks;
+    let (size, stream): (_, &mut dyn Read) = if is_tar || opts.archive != b"-" {
+        (opts.blocking.buffer(), stream)
+    } else {
+        blocks = cpio::Blocks::new(stream, opts.cpio.block.unwrap_or(512));
+        (blocks.buffer(), &mut blocks)
+    };
     let mut input = Input::new(io::BufReader::with_capacity(
-        opts.blocking.buffer(),
+        size,
         progress::Records {
             inner: stream,
             options: opts,

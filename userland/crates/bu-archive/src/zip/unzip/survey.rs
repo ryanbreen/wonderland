@@ -249,16 +249,29 @@ fn member(data: &mut &[u8], number: usize, starts: &[u64], o: &Options) -> Optio
     // §4.4.17 has no NUL in a name, and the reference reads up to one.
     let mut name = converted(raw.split(|&b| b == 0).next()?, creator).into_owned();
     let mut misnamed = None;
+    // §4.4.4: bit 11 says that the name is UTF-8. The reference takes it so only from a
+    // member with extra fields.
+    let flagged = flags & 1 << 11 != 0 && !extra.is_empty() && o.unicode < 2;
+    let mut unicode = flagged;
+    if flagged {
+        name = raw.split(|&b| b == 0).next()?.to_vec();
+        if o.unicode == 1 && std::str::from_utf8(&name).is_ok() {
+            name = escaped(&name);
+        }
+    }
     match checked(fields.unicode, raw, o) {
-        Ok(Some(better)) if o.unicode == 1 => name = escaped(better),
-        Ok(Some(better)) => name = better.to_vec(),
+        Ok(Some(better)) => {
+            unicode = true;
+            name = if o.unicode == 1 { escaped(better) } else { better.to_vec() };
+        }
         Ok(None) => (),
         Err(note) => misnamed = Some(note),
     }
     let system = creator >> 8;
     // The systems whose names -L changes, from a capture of all of them.
     let lower = o.lower > 1 || o.lower == 1 && matches!(system, 0 | 2 | 4 | 9 | 10 | 15 | 17);
-    if lower {
+    // It leaves a name in Unicode as it is.
+    if lower && !unicode {
         name.make_ascii_lowercase();
     }
     let version = needed & 0xff;

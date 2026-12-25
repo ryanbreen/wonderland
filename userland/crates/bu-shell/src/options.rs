@@ -143,8 +143,11 @@ pub fn set_posix(shell: &mut Shell, on: bool) {
     }
     let toggles = &mut shell.toggles;
     toggles.set(Toggle::ExpandAliases, on || shell.interactive);
-    toggles.set(Toggle::InheritErrExit, on);
     toggles.set(Toggle::ShiftVerbose, on);
+    if on {
+        // It stays when POSIX mode ends.
+        toggles.set(Toggle::InheritErrExit, true);
+    }
 }
 
 fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Result<(), Bytes> {

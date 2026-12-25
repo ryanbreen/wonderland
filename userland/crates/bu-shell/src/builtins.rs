@@ -1,9 +1,7 @@
 //! Built-in utilities, POSIX.1-2024 XCU 2.15 and the pages it names.
 use crate::{
     ast::Bytes,
-    bash, compspec, declare,
-    directory::{self, absolute},
-    exec,
+    bash, compspec, declare, directory, exec,
     exec::{Found, Lookup},
     fc, help, history,
     input::{Host, Input},
@@ -22,6 +20,7 @@ use crate::{
 use bu_diag::{file_error, NOT_FOUND, TROUBLE};
 use bu_fmt::escape;
 use bu_sys::{
+    errno::EBADF,
     screen::poll_input,
     shell::{self as sys, Limit},
     signal::{Signal, SignalSet, SIGALRM, SIGPIPE},
@@ -29,6 +28,7 @@ use bu_sys::{
     terminal_attributes,
 };
 use std::{
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
     fs::File,
@@ -39,6 +39,7 @@ use std::{
         unix::{
             ffi::{OsStrExt, OsStringExt},
             fs::FileTypeExt,
+            fs::MetadataExt,
         },
     },
     path::Path,
@@ -482,6 +483,19 @@ fn bash_eval(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
 }
 
+/// What `printf` made and did not write yet.
+#[derive(Default)]
+struct Made(RefCell<Bytes>);
+
+impl io::Write for &Made {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// `printf` with `-v` and the conversions that only bash has.
 fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     const SYNOPSIS: &str = "[-v var] format [arguments]";
@@ -516,6 +530,7 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if words.is_empty() {
         return Ok(usage(shell, "printf", SYNOPSIS));
     }
+    let (made, written) = (Made::default(), Cell::new(0));
     let run = |shell: &Shell, words: Vec<OsString>| {
         let time = |seconds: i64, format: &str| {
             let seconds = match seconds {
@@ -525,7 +540,17 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             };
             shell.format_time(seconds, format.as_bytes())
         };
-        let report = |message: &str| shell.error_about(b"printf", message);
+        let report = |message: &str| {
+            // Whole lines come before the message, and the rest after it.
+            let mut text = made.0.borrow_mut();
+            let end = text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+            if end > 0 && target.is_none() {
+                let lines: Bytes = text.drain(..end).collect();
+                let status = write_out(shell, b"printf", &lines);
+                written.set(status.unwrap_or(1).max(written.get()));
+            }
+            shell.error_about(b"printf", message);
+        };
         let own = printf::Shell {
             charset: shell.charset(),
             numbers: shell.numbers(),
@@ -535,11 +560,12 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 report: &report,
             }),
         };
-        printf::text(&words[0], &words[1..], &own)
+        printf::text(&mut &made, &words[0], &words[1..], &own)
     };
     let words = words.iter().cloned().map(OsString::from_vec).collect();
-    let (text, valid) = run(shell, words);
-    let status = i32::from(!valid);
+    let valid = run(shell, words);
+    let status = i32::from(!valid).max(written.get());
+    let text = made.0.into_inner();
     let Some(target) = target else {
         return Ok(write_out(shell, b"printf", &text)?.max(status));
     };
@@ -660,7 +686,6 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.scripts.push(script);
     let mut input = Input::script();
     let result = shell.run_inside(&mut input, "");
-    let result = shell.run_return(result);
     shell.scripts.pop();
     shell.returns -= 1;
     if counted {
@@ -673,6 +698,7 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.lines_before = before;
     shell.line = line;
     shell.source = source;
+    let result = shell.run_return(result);
     if let Some(parameters) = parameters {
         // In bash, those that the file gave to `set` stay outside functions.
         if shell.bash && shell.replaced && shell.frames.is_empty() {
@@ -766,7 +792,10 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         // can be that of another directory by now.
         let here = shell.place.as_ref().filter(|place| is_current(place));
         if let Some(from) = here.filter(|_| shell.bash && !path.starts_with(b"/")) {
-            *path = absolute(path.strip_prefix(b"./").unwrap_or(path), from);
+            // What is left of `.//prog` is not an absolute path.
+            let rest = path.strip_prefix(b"./").unwrap_or(path);
+            let slash: &[u8] = if from.ends_with(b"/") { b"" } else { b"/" };
+            *path = [from, slash, rest].concat();
         }
     }
     let tried = match &found {
@@ -1101,7 +1130,7 @@ fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     if standard && known(name, shell).is_none() {
         let found = shell.search_path(name, standard_path(shell));
-        shell.external(words, &[], found, false)?;
+        shell.external(words, 0, &[], found, false)?;
         return Ok(shell.status);
     }
     let is_special = known(name, shell).is_some_and(|b| b.special);
@@ -1540,14 +1569,23 @@ pub fn seconds(text: &[u8]) -> Option<Duration> {
 
 /// Whether standard input is a terminal, which only a character device can be.
 /// One that does not report its modes could show what is typed, whatever the
-/// error is, so that is an error here too.
+/// error is, so that is an error here too, except for `/dev/null`.
 fn terminal_input() -> io::Result<bool> {
     let input = io::stdin();
     let file = File::from(input.as_fd().try_clone_to_owned()?);
-    if !file.metadata()?.file_type().is_char_device() {
+    let own = file.metadata()?;
+    if !own.file_type().is_char_device() {
         return Ok(false);
     }
-    terminal_attributes(input.as_fd()).map(|_| true)
+    let modes = terminal_attributes(input.as_fd()).map(|_| true);
+    modes.or_else(|error| {
+        let null = std::fs::metadata("/dev/null").is_ok_and(|null| null.rdev() == own.rdev());
+        if null {
+            Ok(false)
+        } else {
+            Err(error)
+        }
+    })
 }
 
 pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
@@ -1694,7 +1732,10 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     let terminal = match terminal_input() {
         Ok(terminal) => terminal,
-        Err(error) if silent => return refuse(shell, &error),
+        // Reading says it when there is no input at all.
+        Err(error) if silent && error.raw_os_error() != Some(EBADF) => {
+            return refuse(shell, &error)
+        }
         Err(_) => false,
     };
     // A time that the clock cannot hold is as good as no limit.
@@ -1943,7 +1984,8 @@ fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let mut text = String::new();
     let labelled = chosen.len() > 1;
     for (resource, setting) in chosen {
-        let current = match resource.limit.map_or(Ok([Some(PIPE_BUF); 2]), sys::limit) {
+        let own = |limit| shell.limit(limit);
+        let current = match resource.limit.map_or(Ok([Some(PIPE_BUF); 2]), own) {
             Ok(current) => current,
             // A kernel can lack one of them.
             Err(_) if all => continue,
@@ -1991,7 +2033,7 @@ fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             if hard && !soft { current[0] } else { value },
             if soft && !hard { current[1] } else { value },
         ];
-        if let Err(error) = sys::set_limit(limit, next) {
+        if let Err(error) = shell.set_limit(limit, next) {
             return refused(shell, &error);
         }
     }

@@ -1,0 +1,59 @@
+sh: line 1: $3: unbound variable
+= 127
+sh: line 1: 3: unbound variable
+= 127
+sh: line 1: 3: unbound variable
+= 127
+sh: line 1: 12: unbound variable
+= 127
+sh: line 1: $!: unbound variable
+= 127
+sh: line 1: nope: invalid indirect expansion
+= 1
+sh: line 1: nope: invalid indirect expansion
+= 1
+[]
+= 0
+sh: line 1: : invalid variable name
+= 1
+d
+= 0
+FUNCNAME
+[] BASH_VERSINFO BASH_VERSION LINENO SECONDS
+<declare><-a><a=([0]="1" [1]="b c")>
+<s='x y'>
+<set><--><'1'><'2 3'>
+sh: -c: line 1: unexpected EOF while looking for matching `"'
+= 2
+sh: -c: line 1: unexpected EOF while looking for matching `}'
+= 2
+sh: -c: line 1: unexpected EOF while looking for matching `"'
+= 2
+sh: line 1: nope: unbound variable
+= 1
+sh: line 1: a: unbound variable
+= 1
+sh: line 1: s: unbound variable
+= 1
+1 0
+0
+= 0
+sh: line 1: !1: unbound variable
+= 127
+sh: line 1: !1: unbound variable
+= 127
+sh: line 1: !a[3]: unbound variable
+= 127
+word
+= 0
+sh: line 1: nope[0]: invalid indirect expansion
+= 1
+sh: line 1: !1: gone
+= 127
+sh: line 1: !z: gone
+= 127
+sh: line 1: !1: invalid indirect expansion
+= 1
+0
+1
+= 0
