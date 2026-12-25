@@ -169,6 +169,61 @@ class Pager(unittest.TestCase):
             self.until(b"fifo is not a regular file (use -f to see it)")
             self.assertEqual(self.status(), 1)
 
+    def test_preprocessor_that_is_slow(self):
+        # Nobody has to wait for it, whether it is for the first file or for another.
+        slow = "|case %s in *last) sleep 60;; esac"
+        self.launch("last", LESSOPEN=slow)
+        time.sleep(0.3)
+        self.quit()
+        for keys in (b":e last\r", b":e save.in last\r"):
+            self.launch(PAGES, LESSOPEN=slow)
+            self.until(b"pipe.in")
+            os.write(self.master, keys)
+            time.sleep(0.3)
+            self.quit()
+        self.launch("last", LESSOPEN=slow)
+        time.sleep(0.3)
+        self.child.terminate()
+        self.assertEqual(self.status(), signal.SIGTERM)
+        # What is typed meanwhile is for the text, behind the commands of +.
+        self.launch("+G", PAGES, LESSOPEN="|sleep 1; cat %s")
+        time.sleep(0.3)
+        os.write(self.master, b"g/five\r")
+        self.until(b"\x1b[7mf\x1b[27m")
+        self.quit()
+
+    def test_examine_leaves_a_pipe_whole(self):
+        with tempfile.TemporaryDirectory() as root:
+            fifo = Path(root) / "fifo"
+            os.mkfifo(fifo)
+            both = os.open(fifo, os.O_RDWR)
+            self.addCleanup(os.close, both)
+            os.write(both, b"from the fifo\n")
+            for options, opener in ((["-f"], ""), ([], "|-cat %s")):
+                self.launch(*options, PAGES, pipe=True, LESSOPEN=opener)
+                self.child.stdin.write(b"from the pipe\n")
+                self.child.stdin.close()
+                self.until(b"pipe.in")
+                os.write(self.master, b":e save.in - %s\r" % os.fsencode(fifo))
+                self.until(b"save.in")
+                os.write(self.master, b":n")
+                self.until(b"from the pipe")
+                os.write(self.master, b":n")
+                self.until(b"from the fifo")
+                self.quit()
+                os.write(both, b"from the fifo\n")
+
+    def test_backward_search_in_a_part(self):
+        # ^S and 1 look at a part of the pattern, and a row that wraps is no end of a line.
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "wide"
+            path.write_bytes(b"thr\n" + (b"." * 77 + b"thr") * 9 + b"\n")
+            self.launch(path)
+            self.until(b"thr")
+            os.write(self.master, b"jjj?\x131(thr)$\r")
+            self.until(b"\x1b[7mt\x1b[27m")
+            self.quit()
+
     def test_names_in_commands(self):
         with tempfile.TemporaryDirectory() as root:
             for name in ("+x;touch y", "$(touch y)", "-a\ntouch y"):

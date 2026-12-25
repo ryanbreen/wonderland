@@ -119,8 +119,19 @@ impl Options {
     /// Write the settings, and return where they are.
     pub fn save(&self) -> io::Result<&Path> {
         let path = self.path.as_deref().ok_or(io::ErrorKind::NotFound)?;
-        // The file that a link leads to is the one to replace.
-        let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        // The file that a link leads to is the one to replace, also if there is none yet.
+        // As many links in a row as Linux follows, path_resolution(7).
+        let mut real = path.to_path_buf();
+        for _ in 0..40 {
+            let Ok(to) = fs::read_link(&real) else { break };
+            real = real.parent().unwrap_or(Path::new("")).join(to);
+        }
+        // A device such as /dev/null stays.
+        match fs::metadata(&real) {
+            Ok(old) if !old.is_file() => return Err(io::Error::other("Not a regular file")),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => (),
+        }
         let dir = real.parent().ok_or(io::ErrorKind::NotFound)?;
         fs::create_dir_all(dir)?;
         let temp = dir.join(format!(".toprc.{}", std::process::id()));

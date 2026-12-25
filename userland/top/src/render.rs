@@ -15,6 +15,18 @@ pub(super) struct View {
 }
 
 impl Frame {
+    /// What names a task to the system. The threads of macOS and FreeBSD have numbers
+    /// that are no PIDs.
+    pub(super) fn pid(&self, row: &Row) -> u32 {
+        if self.source.proc.native() {
+            row.process.pid
+        } else {
+            row.stat.pid
+        }
+    }
+    pub(super) fn row(&self, pid: u32) -> Option<&Row> {
+        self.rows.iter().find(|row| self.pid(row) == pid)
+    }
     pub(super) fn view(&self, o: &mut Options, height: usize, width: usize) -> View {
         let lines = match &o.session.place {
             Place::Tasks => return self.tasks(o, height, width),
@@ -22,8 +34,9 @@ impl Frame {
             Place::Fields(fields) => fields.draw(o, width, height),
             Place::Palette(palette) => palette.draw(o, width, height),
             Place::Inspect(inspect) => {
-                let row = self.rows.iter().find(|r| r.stat.pid == inspect.pid);
-                let name = row.map_or(&b"?"[..], |r| r.stat.comm.as_slice());
+                let name = self
+                    .row(inspect.pid)
+                    .map_or(&b"?"[..], |r| r.stat.comm.as_slice());
                 let (lines, message) = inspect.screen(o, name, height, width);
                 return View { lines, message };
             }
@@ -57,6 +70,7 @@ impl Frame {
         };
         let height = height.saturating_sub(panel.len());
         let mut page = 0;
+        let mut top = None;
         let mut remaining = if o.alternate {
             o.windows.iter().filter(|w| !w.off).count()
         } else {
@@ -84,30 +98,35 @@ impl Frame {
                 0 => room - 1,
                 n => n.min(room - 1),
             };
-            if now {
-                page = limit;
-            }
             let start = w.offset.min(tasks.len().saturating_sub(1));
             // A process can end between the sample and its first line.
-            lines.extend(
-                (start..tasks.len())
-                    .filter(|&at| {
-                        tasks
-                            .at(at)
-                            .is_some_and(|r| !r.process.gone(&self.source.proc))
-                    })
-                    .take(limit)
-                    .map(|at| tasks.line(at)),
-            );
+            let shown = (start..tasks.len())
+                .filter(|&at| {
+                    tasks
+                        .at(at)
+                        .is_some_and(|r| !r.process.gone(&self.source.proc))
+                })
+                .take(limit)
+                .collect::<Vec<_>>();
+            lines.extend(shown.iter().map(|&at| tasks.line(at)));
+            if now {
+                page = limit;
+                top = shown.first().and_then(|&at| tasks.at(at));
+            }
         }
         if !panel.is_empty() {
             lines.resize(height.max(lines.len()), Vec::new());
             lines.extend(panel);
         }
-        let first = first.map(|r| r.stat.pid);
+        // A signal for 0 or for a negative number goes to a group of processes.
+        let pid = top
+            .map(|r| self.pid(r))
+            .filter(|&pid| pid > 0 && i32::try_from(pid).is_ok());
+        let first = top.map(|r| r.stat.pid);
         drop(current);
         o.offset = offset;
         o.session.first = first;
+        o.session.pid = pid;
         o.session.element = element;
         o.session.page = page;
         o.session.count = count;

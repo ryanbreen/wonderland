@@ -5,12 +5,13 @@ use super::{
     glyph::Ruler,
     layout::{Layout, Page, Position},
     plain::{Plain, Seen},
-    Display, InputFile, Options, Source,
+    Display, InputFile, Opened, Options, Source,
 };
 use crate::options::Amount;
 use bu_bytes::ByteSlice;
 use bu_regex::Regex;
-use std::{cell::Cell, io, ops::Range};
+use bu_screen::{Decoder, Input, Key};
+use std::{cell::Cell, io, ops::Range, time::Duration};
 
 /// The input interval for / and ? differs from that for n and N.
 pub struct View<'a> {
@@ -19,6 +20,9 @@ pub struct View<'a> {
     pub page: &'a Page,
     pub layout: &'a Layout<'a, 'a>,
     pub display: &'a mut Display,
+    pub decoder: &'a mut Decoder,
+    /// What was typed in place of going on with the other files. The key loop has it next.
+    pub left: &'a mut Option<Input>,
 }
 
 pub struct Search {
@@ -293,7 +297,7 @@ impl Search {
 
     /// Whether the pattern matches in the first rows of a longer line, where the end of
     /// the last row is not the end of the line for `$`.
-    fn in_first_rows(&self, rows: &[u8]) -> io::Result<bool> {
+    fn in_first_rows(&self, rows: &[u8], line: &[u8]) -> io::Result<bool> {
         let seen = self.plain.of(rows);
         let text = seen.as_ref().map_or(rows, |seen| &seen.text);
         match std::str::from_utf8(text) {
@@ -301,7 +305,11 @@ impl Search {
                 let found = self.re.find_in_chunk(text, 0, (true, false));
                 Ok(found.map_err(io::Error::other)?.is_some())
             }
-            _ => Ok(self.range(rows, 0)?.is_some()),
+            // Such a match is there only as long as the rows below are not.
+            _ if self.range(rows, 0)?.is_none() => Ok(false),
+            _ => Ok(self
+                .range(line, 0)?
+                .is_some_and(|found| found.start < rows.len())),
         }
     }
 
@@ -336,7 +344,6 @@ impl Search {
         view: View<'_>,
         new_search: bool,
         reverse: bool,
-        mut acknowledge: impl FnMut(&mut Display) -> io::Result<bool>,
     ) -> io::Result<Option<(usize, usize)>> {
         let View {
             index,
@@ -344,6 +351,8 @@ impl Search {
             page,
             layout,
             display,
+            decoder,
+            left,
         } = view;
         let opt = layout.opt;
         let backwards = self.backwards ^ reverse;
@@ -414,7 +423,9 @@ impl Search {
             if place.row > 0 {
                 let start = layout.start(src, place)?;
                 let rows = src.text(at, start)?;
-                if self.in_first_rows(&rows)? != self.invert {
+                let end = src.next(at, false)?;
+                let line = src.text(at, end)?;
+                if self.in_first_rows(&rows, &line)? != self.invert {
                     return Ok(Some((index, at)));
                 }
             }
@@ -436,19 +447,28 @@ impl Search {
                 }
             } else if opt.files[file] != "-" {
                 let name = &opt.files[file];
-                match InputFile::examine(name, opt).and_then(|input| Source::new(input, opt)) {
-                    Ok(mut other) => {
+                match super::opened(InputFile::examine(name, opt), opt, display, decoder)? {
+                    Opened::File(input) => {
+                        let mut other = Source::new(input, opt)?;
                         let start = if backwards { other.len } else { 0 };
                         if let Some(pos) = self.find(&mut other, start, reverse, display, opt)? {
                             return Ok(Some((file, pos)));
                         }
                     }
-                    Err(e) => {
+                    Opened::Trouble(e) => {
                         display
                             .say(&super::say(super::open_trouble(name, &e)).unwrap_or_default())?;
-                        if !acknowledge(display)? {
-                            break;
+                        match decoder.read(&mut display.tty, Duration::MAX)? {
+                            Input::Key(Key::Enter) => (),
+                            input => {
+                                *left = Some(input);
+                                break;
+                            }
                         }
+                    }
+                    Opened::Left(input) => {
+                        *left = Some(input);
+                        break;
                     }
                 }
             }

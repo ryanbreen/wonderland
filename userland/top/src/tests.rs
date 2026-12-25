@@ -394,6 +394,77 @@ fn questions_about_a_task() {
 }
 
 #[test]
+fn only_a_process_in_view_is_offered() {
+    let system = System::new("offered");
+    let mut top = system.top(&["-o-PID"]);
+    let asked = |top: &mut Top, keys: &[u8]| {
+        assert_eq!(top.keys(keys), Action::Draw);
+        let question = top
+            .o
+            .question()
+            .map(|text| String::from_utf8(text).unwrap());
+        top.press(Key::Escape);
+        question
+    };
+    top.keys(b"A-");
+    assert_eq!(asked(&mut top, b"k").unwrap(), "PID to signal/kill ");
+    assert_eq!(asked(&mut top, b"r").unwrap(), "PID to renice ");
+    assert_eq!(asked(&mut top, b"Y").unwrap(), "inspect at PID ");
+    for keys in [&b"k\n"[..], b"k-1\n", b"r\n", b"Y\n"] {
+        assert_eq!(asked(&mut top, keys), None);
+    }
+    assert_eq!(top.keys(b"k7\n\n"), Action::Kill(7, 15));
+
+    // macOS and FreeBSD list the kernel as PID 0, which kill(2) takes for a group.
+    let stat = "0 (kernel) S 0 0 0 0 0 0 0 0 0 0 9 0 0 0 20 0 1 0 1 1048576 100\n";
+    system.write("proc/0/stat", stat);
+    let mut top = system.top(&["-o-PID"]);
+    assert_eq!(top.tasks()[0], "0");
+    assert_eq!(asked(&mut top, b"k").unwrap(), "PID to signal/kill ");
+    assert_eq!(asked(&mut top, b"k\n"), None);
+}
+
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+#[test]
+fn the_number_of_a_thread_is_no_pid() {
+    let own = std::process::id();
+    let o = options(&["-H", &format!("-p{own}")]);
+    let mut history = History::new(Proc::new("/"));
+    let frame = history.read(&o).unwrap();
+    let thread = frame.rows.iter().map(|row| row.stat.pid);
+    let thread = thread.clone().find(|&id| id != own).unwrap();
+    let mut top = Top { o, history, frame };
+    assert_eq!(top.keys(b"k\n0\n"), Action::Draw);
+    assert_eq!(top.keys(b"k\n\n"), Action::Kill(own, 15));
+    let refused = said(&format!("{thread} is a thread of PID {own}"));
+    assert_eq!(top.keys(format!("r{thread}\n").as_bytes()), refused);
+}
+
+#[test]
+fn every_screen_fits_in_every_window() {
+    let system = System::new("sizes");
+    let widths = |step| (1..=140).step_by(step);
+    for (keys, step) in [
+        (&b"f"[..], 1),
+        (b"h", 7),
+        (b"hh", 7),
+        (b"Z", 7),
+        (b"Y9\n", 7),
+        (b"Y9\n\n", 7),
+        (b"tm1C\x0b", 7),
+        (b"ttmmA", 7),
+    ] {
+        let mut top = system.top(&[]);
+        top.keys(keys);
+        for (width, height) in widths(step).flat_map(|w| (1..=50).map(move |h| (w, h))) {
+            let view = top.frame.view(&mut top.o, height, width);
+            let wide = |line: &Vec<u8>| bu_screen::columns(plain(line).as_bytes()) > width;
+            assert!(!view.lines.iter().any(wide), "{keys:?} {width} {height}");
+        }
+    }
+}
+
+#[test]
 fn secure_mode_refuses_what_changes_a_task() {
     let system = System::new("secure");
     let mut top = system.top(&["-s"]);
@@ -652,6 +723,20 @@ fn settings_are_read_as_they_were_saved() {
     let before = again.windows.iter().map(|w| w.args).collect::<Vec<_>>();
     let after = load(&[b"-c"]).unwrap();
     assert_ne!(before[2], after.windows[2].args);
+
+    // A link stays a link, also before its file is there.
+    let link = system.root.join("home/link");
+    std::os::unix::fs::symlink("../dots/top/toprc", &link).unwrap();
+    let linked = Options::load(&[], Some(link.clone()), &etc, true).unwrap();
+    linked.save().unwrap();
+    linked.save().unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(
+        fs::read(system.root.join("dots/top/toprc")).unwrap(),
+        theirs
+    );
+    let device = Options::load(&[b"-A"], Some("/dev/null".into()), &etc, true).unwrap();
+    assert_eq!(device.save().unwrap_err().to_string(), "Not a regular file");
 
     // -A does without the file.
     assert!(!load(&[b"-A"]).unwrap().alternate);

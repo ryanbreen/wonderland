@@ -248,7 +248,7 @@ impl Fields {
                     .put(name, field.name);
                 line.space(Look::default(), start + ABOVE + 7 - line.used());
                 let text = format!("= {}", field.about);
-                let room = each - 12;
+                let room = each.saturating_sub(12);
                 line.put(Look::default(), super::line::cells(text.as_bytes(), room).0);
             }
             out.push(line);

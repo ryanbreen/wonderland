@@ -24,7 +24,7 @@ mod settings;
 mod shell;
 mod style;
 
-use bu_screen::{Decoder, Input, Key};
+use bu_screen::{Decoder, Event, Input, Key};
 use bu_sys::signal::{SIGHUP, SIGINT};
 use display::{Bottom, Display};
 use glyph::Ruler;
@@ -175,6 +175,57 @@ fn open_trouble(name: &OsStr, error: &io::Error) -> Vec<u8> {
     }
     msg
 }
+
+/// What came of opening a file.
+enum Opened {
+    File(InputFile),
+    Trouble(io::Error),
+    /// The key or the signal of someone who did not wait for its preprocessor.
+    Left(Input),
+}
+/// Wait until it is known what stands for a file. A q ends the wait. Other keys, and
+/// what follows them, are for the text. An interrupt is for the preprocessor.
+fn opened(
+    file: io::Result<InputFile>,
+    opt: &Options,
+    display: &mut Display,
+    decoder: &mut Decoder,
+) -> io::Result<Opened> {
+    let mut file = match file {
+        Ok(file) => file,
+        Err(e) => return Ok(Opened::Trouble(e)),
+    };
+    let mut typed = decoder.is_waiting();
+    loop {
+        match file.settled(Duration::from_millis(20)) {
+            Ok(true) => return Ok(Opened::File(file)),
+            Ok(false) => (),
+            Err(e) => return Ok(Opened::Trouble(e)),
+        }
+        let left = match display.tty.wait(Duration::ZERO)? {
+            Event::Key(key @ (b'q' | b'Q')) if !typed => Input::Key(Key::Byte(key)),
+            Event::Key(key) => {
+                decoder.push(&[key]);
+                typed = true;
+                continue;
+            }
+            Event::Signal(SIGINT) if !opt.quit_intr => continue,
+            Event::Signal(sig) => Input::Signal(sig),
+            Event::Eof => Input::Eof,
+            Event::Suspend if opt.closed.has(Feature::Stop) => {
+                display.enter()?;
+                continue;
+            }
+            Event::Suspend => {
+                display.suspend()?;
+                continue;
+            }
+            Event::Resize | Event::Timeout => continue,
+        };
+        return Ok(Opened::Left(left));
+    }
+}
+
 fn tag_trouble(error: &io::Error) -> &'static str {
     if error.kind() == io::ErrorKind::Other {
         "No such tag in tags file"
@@ -428,7 +479,8 @@ fn view(
     let mut half = 0;
     let mut pending_keys = keys::Pending::default();
     if startup {
-        decoder.push(&opt.initial)
+        // What was typed before the text was there comes after it.
+        decoder.push_front(&opt.initial)
     }
     let mut header_start = 0;
     let mut body = 0;
@@ -452,6 +504,8 @@ fn view(
     let mut still = false;
     // The width of the screen, and the byte where a top row inside a line starts.
     let mut folded = None;
+    // The file that takes the place of the one that is followed.
+    let mut next: Option<InputFile> = None;
     loop {
         visit.at = top;
         if !first && !help && !opt.more {
@@ -467,9 +521,17 @@ fn view(
         let header_rows = opt.header.min(full.saturating_sub(1));
         let height = full - header_rows;
         let step = opt.step(rows.saturating_sub(header_rows), height);
-        let rotated = following && opt.follow_name && src.rotated(name);
-        if rotated {
-            *src = Source::new(InputFile::open(name, opt)?, opt)?;
+        if following && opt.follow_name && next.is_none() && src.rotated(name) {
+            next = Some(InputFile::open(name, opt)?);
+        }
+        let ready = match &mut next {
+            Some(input) => input.settled(Duration::ZERO)?,
+            None => false,
+        };
+        let replacement = next.take_if(|_| ready);
+        let rotated = replacement.is_some();
+        if let Some(input) = replacement {
+            *src = Source::new(input, opt)?;
             // A new descriptor already has its current size. An equal-length
             // rotation needs a redraw even when update sees no growth.
             changed = true;
@@ -1013,17 +1075,26 @@ fn view(
                         let mut troubles = Vec::new();
                         let mut there = Vec::new();
                         for file in &files {
-                            if !known(opt, file) {
-                                match InputFile::examine(file, opt) {
-                                    Ok(opened) if there.is_empty() => input = Some(opened),
-                                    Ok(_) => (),
-                                    Err(e) => {
+                            // Nor does one open early that this would take text from.
+                            if !known(opt, file) && !input::read_once(file, opt) {
+                                match opened(InputFile::examine(file, opt), opt, display, decoder)?
+                                {
+                                    Opened::File(file) if there.is_empty() => input = Some(file),
+                                    Opened::File(_) => (),
+                                    Opened::Trouble(e) => {
                                         troubles.push(open_trouble(file, &e));
                                         continue;
+                                    }
+                                    Opened::Left(key) => {
+                                        pending_input = Some(key);
+                                        break;
                                     }
                                 }
                             }
                             there.push(file.clone());
+                        }
+                        if pending_input.is_some() {
+                            continue;
                         }
                         files = there;
                         filename |= !troubles.is_empty();
@@ -1465,8 +1536,9 @@ fn view(
                                         message = say(MISSING);
                                         continue;
                                     }
-                                    match InputFile::examine(&file, opt) {
-                                        Ok(input) => {
+                                    let input = InputFile::examine(&file, opt);
+                                    match opened(input, opt, display, decoder)? {
+                                        Opened::File(input) => {
                                             visit.places.insert(file.clone(), Position::at(at));
                                             visit.marked = Some(low);
                                             opt.tag = None;
@@ -1474,10 +1546,11 @@ fn view(
                                             let to = names::enlist(&mut opt.files, index, file);
                                             return Ok(Action::Examine(to.0, input));
                                         }
-                                        Err(e) => {
+                                        Opened::Trouble(e) => {
                                             message = say(open_trouble(&file, &e));
                                             filename = true;
                                         }
+                                        Opened::Left(key) => pending_input = Some(key),
                                     }
                                     continue;
                                 }
@@ -1988,7 +2061,15 @@ fn view(
                     shell::run(display, opt, &command, b"", None)?;
                     // The editor can have replaced the file.
                     if src.rotated(&here) {
-                        *src = Source::new(InputFile::open(&here, opt)?, opt)?;
+                        let input = InputFile::open(&here, opt);
+                        match opened(input, opt, display, decoder)? {
+                            Opened::File(input) => *src = Source::new(input, opt)?,
+                            Opened::Trouble(e) => return Err(e),
+                            Opened::Left(key) => {
+                                pending_input = Some(key);
+                                continue;
+                            }
+                        }
                     } else {
                         src.reload();
                     }
@@ -2084,17 +2165,10 @@ fn view(
                         page: &page,
                         layout: &layout,
                         display: &mut *display,
+                        decoder: &mut *decoder,
+                        left: &mut pending_input,
                     };
-                    found = query.navigate(src, view, new_search, repeat.reverse, |display| {
-                        // Let the normal key loop handle signals and commands such as q.
-                        match decoder.read(&mut display.tty, Duration::MAX)? {
-                            Input::Key(Key::Enter) => Ok(true),
-                            input => {
-                                pending_input = Some(input);
-                                Ok(false)
-                            }
-                        }
-                    })?;
+                    found = query.navigate(src, view, new_search, repeat.reverse)?;
                     match found {
                         Some((file, pos)) if file == index => {
                             query.hit = Some(pos);
@@ -2424,7 +2498,7 @@ fn pages(
             examined = None;
             src
         } else {
-            let opened = examined.take().map_or_else(
+            let input = examined.take().map_or_else(
                 || {
                     if !opt.more {
                         InputFile::examine(name, opt)
@@ -2434,7 +2508,20 @@ fn pages(
                 },
                 Ok,
             );
-            let mut input = match opened {
+            let input = match input {
+                Ok(input) if interactive && input.waits() => {
+                    let (display, decoder) = terminal(screen, opt)?;
+                    match opened(Ok(input), opt, display, decoder)? {
+                        Opened::File(file) => Ok(file),
+                        Opened::Trouble(e) => Err(e),
+                        Opened::Left(Input::Signal(SIGINT)) => return Ok(Ended::Status(2)),
+                        Opened::Left(Input::Signal(sig)) => return Ok(Ended::Signal(sig)),
+                        Opened::Left(_) => break,
+                    }
+                }
+                input => input.and_then(InputFile::settle),
+            };
+            let mut input = match input {
                 Ok(file) => file,
                 Err(e) if interactive && !opt.more => {
                     // The file leaves the list. The one before it comes back with

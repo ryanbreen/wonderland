@@ -2,6 +2,7 @@
 use super::{
     columns::{index, Room, FIELDS},
     delay,
+    fields::Row,
     inspect::{self, Inspect},
     number,
     panel::Panel,
@@ -36,10 +37,11 @@ pub(super) enum Ask {
         exact: bool,
     },
     Filters,
-    KillPid(u32),
+    /// The PID that no answer stands for, here and below.
+    KillPid(Option<u32>),
     Signal(u32),
     /// For the group of the process, or for itself.
-    NicePid(u32, bool),
+    NicePid(Option<u32>, bool),
     Nice(u32),
     Group(u32),
     Delay,
@@ -48,7 +50,7 @@ pub(super) enum Ask {
     Width,
     Window,
     Rename,
-    Inspect(u32),
+    Inspect(Option<u32>),
     /// In the text of `Y`.
     Find,
 }
@@ -60,8 +62,10 @@ pub(super) struct Session {
     pub ask: Option<Ask>,
     /// The answer so far, and the ones before.
     pub line: Prompt,
-    /// The first task in view.
+    /// The first task in view, by its number there.
     pub first: Option<u32>,
+    /// The PID of its process, if one can be meant without typing it.
+    pub pid: Option<u32>,
     pub panel: Option<Panel>,
     pub element: Option<isize>,
     /// The newest is last.
@@ -109,16 +113,34 @@ fn signal(raw: &[u8]) -> Option<i32> {
     let name = name.strip_prefix(b"SIG").unwrap_or(&name);
     (SIGHUP..=LAST_NAMED).find(|&n| signame(n).trim_start_matches("SIG").as_bytes() == name)
 }
-/// The PID that an answer names. An empty or negative one is the default, and 0 is
-/// this program.
-fn target(raw: &[u8], default: u32) -> Option<u32> {
+fn integer() -> Action {
+    say("Unacceptable integer")
+}
+/// The PID that an answer names. An empty or negative one is the default, if there is
+/// one, and 0 is this program.
+fn target(raw: &[u8], default: Option<u32>, frame: &Frame) -> Result<Option<u32>, Action> {
     if raw.is_empty() {
-        return Some(default);
+        return Ok(default);
     }
-    match number::<i32>(raw)? {
-        0 => Some(std::process::id()),
-        n => Some(u32::try_from(n).unwrap_or(default)),
+    let pid = match number::<i32>(raw).ok_or_else(integer)? {
+        0 => std::process::id(),
+        n => match u32::try_from(n) {
+            Ok(pid) => pid,
+            Err(_) => return Ok(default),
+        },
+    };
+    // Another process can have the number of a thread as its PID.
+    let thread = |row: &&Row| row.stat.pid == pid && frame.pid(row) != pid;
+    match frame.rows.iter().find(thread) {
+        Some(row) => Err(Say(
+            format!("{pid} is a thread of PID {}", frame.pid(row)).into()
+        )),
+        None => Ok(Some(pid)),
     }
+}
+fn ask_pid(what: &str, default: Option<u32>) -> String {
+    let default = default.map(|pid| format!("[default pid = {pid}] "));
+    format!("{what} {}", default.unwrap_or_default())
 }
 
 impl Options {
@@ -164,9 +186,9 @@ impl Options {
                 }
                 return Some(text);
             }
-            Ask::KillPid(pid) => format!("PID to signal/kill [default pid = {pid}] "),
+            Ask::KillPid(pid) => ask_pid("PID to signal/kill", pid),
             Ask::Signal(pid) => format!("Send pid {pid} signal [15/sigterm] "),
-            Ask::NicePid(pid, _) => format!("PID to renice [default pid = {pid}] "),
+            Ask::NicePid(pid, _) => ask_pid("PID to renice", pid),
             Ask::Nice(pid) => format!("Renice PID {pid} to value "),
             Ask::Group(pid) => format!("set pid {pid} AGNI value to "),
             Ask::Delay => format!("Change delay from {:.1} to ", self.delay.as_secs_f64()),
@@ -184,7 +206,7 @@ impl Options {
                 let name = String::from_utf8_lossy(&self.name);
                 format!("Rename window '{name}' to (1-3 chars) ")
             }
-            Ask::Inspect(pid) => format!("inspect at PID [default pid = {pid}] "),
+            Ask::Inspect(pid) => ask_pid("inspect at PID", pid),
         };
         Some(text.into())
     }
@@ -257,7 +279,6 @@ impl Options {
             return Draw;
         };
         let text = raw.trim_ascii();
-        let integer = || say("Unacceptable integer");
         match ask {
             Ask::Window | Ask::Filters => (),
             Ask::User { .. } if text.is_empty() => self.filter = None,
@@ -273,19 +294,19 @@ impl Options {
                 Ok(p) => self.predicates.push(p),
                 Err(e) => return Say(e),
             },
-            Ask::KillPid(pid) => match target(text, pid) {
-                Some(pid) => self.session.ask = Some(Ask::Signal(pid)),
-                None => return integer(),
+            Ask::KillPid(pid) => match target(text, pid, frame) {
+                Ok(pid) => self.session.ask = pid.map(Ask::Signal),
+                Err(why) => return why,
             },
             Ask::Signal(pid) => match signal(text) {
                 Some(0) => (),
                 Some(n) => return Action::Kill(pid, n),
                 None => return say("Invalid signal"),
             },
-            Ask::NicePid(pid, group) => match target(text, pid) {
-                Some(pid) if group => self.session.ask = Some(Ask::Group(pid)),
-                Some(pid) => self.session.ask = Some(Ask::Nice(pid)),
-                None => return integer(),
+            Ask::NicePid(pid, group) => match target(text, pid, frame) {
+                Ok(pid) if group => self.session.ask = pid.map(Ask::Group),
+                Ok(pid) => self.session.ask = pid.map(Ask::Nice),
+                Err(why) => return why,
             },
             Ask::Nice(_) | Ask::Group(_) | Ask::Delay | Ask::Limit | Ask::Width
                 if text.is_empty() => {}
@@ -325,16 +346,17 @@ impl Options {
                 }
             }
             Ask::Inspect(pid) if text.is_empty() => {
-                self.session.place = Place::Inspect(Inspect::new(pid));
+                if let Some(pid) = pid {
+                    self.session.place = Place::Inspect(Inspect::new(pid));
+                }
             }
             Ask::Inspect(_) => match number::<i32>(text) {
                 Some(0) => (),
-                Some(n) => match frame
-                    .rows
-                    .iter()
-                    .find(|r| i32::try_from(r.stat.pid) == Ok(n))
+                Some(n) => match u32::try_from(n)
+                    .ok()
+                    .filter(|&pid| frame.row(pid).is_some())
                 {
-                    Some(row) => self.session.place = Place::Inspect(Inspect::new(row.stat.pid)),
+                    Some(pid) => self.session.place = Place::Inspect(Inspect::new(pid)),
                     None => {
                         return Say(format!("unable to inspect, pid {n} not found").into());
                     }
@@ -345,10 +367,6 @@ impl Options {
         Draw
     }
 
-    /// The task that the commands for one task mean.
-    fn first(&self) -> u32 {
-        self.session.first.unwrap_or_else(std::process::id)
-    }
     fn ask(&mut self, ask: Ask) -> Action {
         self.session.ask = Some(ask);
         Draw
@@ -383,7 +401,7 @@ impl Options {
         let Key::Byte(b) = key else {
             return self.scroll(key, frame, size.1);
         };
-        let first = self.first();
+        let (first, pid) = (self.session.first, self.session.pid);
         match b {
             b' ' => return Action::Refresh,
             b'q' => return Action::Quit,
@@ -519,14 +537,15 @@ impl Options {
                 }
             }
             b'v' if self.forest => {
-                if !self.collapsed.remove(&first) {
+                if let Some(first) = first.filter(|first| !self.collapsed.remove(first)) {
                     self.collapsed.insert(first);
                 }
             }
             b'F' if self.forest => {
-                (self.focus, self.offset) = match self.focus {
-                    None => (Some((first, self.offset)), 0),
-                    Some((_, offset)) => (None, offset),
+                (self.focus, self.offset) = match (self.focus, first) {
+                    (None, Some(first)) => (Some((first, self.offset)), 0),
+                    (None, None) => (None, self.offset),
+                    (Some((_, offset)), _) => (None, offset),
                 };
             }
             b'v' | b'F' => (),
@@ -538,10 +557,11 @@ impl Options {
             b'&' => return self.locate(frame, size.1),
 
             b'd' | b's' => return self.ask(Ask::Delay),
-            b'k' => return self.ask(Ask::KillPid(first)),
-            b'r' => return self.ask(Ask::NicePid(first, false)),
-            18 => return self.ask(Ask::NicePid(first, true)),
-            b'Y' => return self.ask(Ask::Inspect(first)),
+            b'k' | b'r' | 18 | b'Y' if frame.rows.is_empty() => (),
+            b'k' => return self.ask(Ask::KillPid(pid)),
+            b'r' => return self.ask(Ask::NicePid(pid, false)),
+            18 => return self.ask(Ask::NicePid(pid, true)),
+            b'Y' => return self.ask(Ask::Inspect(pid)),
             _ => return say("Unknown command - try 'h' for help"),
         }
         Draw

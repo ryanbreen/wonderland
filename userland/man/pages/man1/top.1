@@ -138,7 +138,7 @@ Show how far the window has moved.
 .TP
 .B k
 Send a signal, by name or number, to a process. The first task in view and SIGTERM are the defaults. Signal 0 sends
-nothing.
+nothing. There is no default for the process if the tasks of the window are hidden, or if the first has the PID 0.
 .TP
 .B r, Ctrl\-R
 Change the nice value of a process, or that of its autogroup, which only Linux has.
@@ -261,7 +261,7 @@ The inodes of the namespaces.
 The settings, if it exists. W writes the file that was read.
 .TP
 .B $XDG_CONFIG_HOME/procps/toprc, or ~/.config/procps/toprc
-The settings otherwise. W makes the folders.
+The settings otherwise. W makes the folders. A link stays a link, and W writes the file that it leads to.
 .TP
 .B /etc/topdefaultrc
 Settings for those who have none.
@@ -287,6 +287,9 @@ Y without lines in the settings file offers three files of the process, where th
 .IP \(bu 2
 A negative PID for k or r stands for the first task in view, as the reference's manual says. 0 stands for top itself.
 .IP \(bu 2
+While the tasks of a window are hidden, the reference still offers the first of them for k, r, Ctrl\-R, and Y. Here only
+a task in view is offered.
+.IP \(bu 2
 A delay below 0.1 seconds is saved as it is.
 .IP \(bu 2
 \-A is there as in newer versions of the reference.
@@ -300,7 +303,9 @@ On macOS and FreeBSD top reads the system without proc(5). Shared memory, code, 
 I/O, control groups, namespaces, autogroups, and login users are not there and show a hyphen or \-1. Unless top runs as
 root, neither do the sizes, times, threads, and faults of other users' processes. The time that is spent waiting for disks and in
 interrupts is 0 where the system does not count it. On FreeBSD, buffers are the buffer cache, the cache is the
-inactive pages, and the idle process of the kernel is listed with the time that no other process used.
+inactive pages, and the idle process of the kernel is listed with the time that no other process used. The threads of
+\-H have numbers that are no PIDs there. k, r, and Y offer the PID of the process of the first thread, and refuse the number
+of a thread.
 .SH EXAMPLES
 .TP
 .B top \-b \-n 1 \-o %MEM

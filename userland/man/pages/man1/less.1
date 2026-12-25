@@ -537,6 +537,12 @@ shows.
 .IP \(bu 2
 The original can write marks to the history file without \-\-save-marks. Here only that option does.
 .IP \(bu 2
+While a pipe in LESSOPEN has written nothing yet, q leaves less at once, and other keys wait for the text. In the
+original q waits as well.
+.IP \(bu 2
+With several names for :e, the original opens each at once, and then a pipe such as the standard input can lose its
+start. Here a pipe is opened when it is its turn.
+.IP \(bu 2
 A tags file has the lines of ctags, with a line number or a pattern. No other editor command in it is run.
 .SH EXAMPLES
 Look at a table with its first line in view, and shift it with the arrow keys.
