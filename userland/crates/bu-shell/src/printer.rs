@@ -5,6 +5,7 @@ use crate::{
     input::{Host, Input},
     parser::{Dialect, Parser},
     shell::{Function, Shell},
+    toggles::Toggle,
 };
 use std::io;
 
@@ -439,9 +440,16 @@ impl Printer {
             Target::Text(word) => (number(0) + "<<< ", word),
             Target::Duplicate { word, output } => {
                 let fd = redirect.fd.unwrap_or((*output).into());
-                let named = redirect.variable.is_some();
-                let fd = if named { String::new() } else { fd.to_string() };
-                (fd + if *output { ">&" } else { "<&" }, word)
+                let from = source(word);
+                // An expansion hides the number of the usual descriptor.
+                let known = from.ends_with(b"-") || from.iter().all(u8::is_ascii_digit);
+                let usual = fd == i32::from(*output) && !known;
+                let fd = match redirect.variable.is_some() || usual {
+                    true => String::new(),
+                    false => fd.to_string(),
+                };
+                let output = *output || from == b"-";
+                (fd + if output { ">&" } else { "<&" }, word)
             }
             Target::Here {
                 body,
@@ -508,6 +516,11 @@ impl Shell {
         Some([b"{ ", source, b"\n}"].concat())
     }
 
+    /// Whether functions and options from the environment do not count.
+    pub fn is_closed(&self) -> bool {
+        self.guarded_start || self.toggles.is(Toggle::Restricted)
+    }
+
     /// Take a function from the environment. Text with anything besides the
     /// one definition is no function, so nothing in it can run.
     pub fn import_function(&mut self, name: &[u8], value: &[u8]) -> bool {
@@ -519,7 +532,7 @@ impl Shell {
             return false;
         };
         let safe = |b: &u8| !b" \t\n;&|<>()$`'\"\\/=".contains(b);
-        if name.is_empty() || !name.iter().all(safe) || crate::edit::raised() {
+        if name.is_empty() || !name.iter().all(safe) || self.is_closed() {
             return false;
         }
         let mut input = Input::fragment([name, b"() ", body, b"\n"].concat(), 1);
@@ -542,6 +555,7 @@ impl Shell {
         };
         let source = source.borrow()[..].into();
         let function = Function {
+            line: 0,
             body,
             source,
             file: (*b"environment").into(),
@@ -558,7 +572,8 @@ impl Shell {
         let name = name
             .strip_prefix(b"BASH_FUNC_")
             .and_then(|name| name.strip_suffix(b"%%"));
-        let Some(name) = name.filter(|_| self.bash && value.starts_with(b"() {")) else {
+        let asks = self.bash && !self.is_closed() && value.starts_with(b"() {");
+        let Some(name) = name.filter(|_| asks) else {
             return;
         };
         let own = &self.program.name.as_bytes();

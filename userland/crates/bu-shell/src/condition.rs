@@ -169,7 +169,7 @@ impl Shell {
         };
         let name = self.follow(name).0;
         if self.is_map(&name) {
-            let key = self.subscript_text(&name, subscript)?;
+            let key = self.given_subscript(&name, subscript)?;
             if matches!(&key[..], b"@" | b"*") && !self.elements(&name).is_empty() {
                 return Ok(true);
             }

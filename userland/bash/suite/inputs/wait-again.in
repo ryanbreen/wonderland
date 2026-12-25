@@ -1,0 +1,9 @@
+(exit 4) & p=$!; sleep 0.1; wait; wait $p; echo $?; wait; wait $p 2> /dev/null; echo $?
+(exit 5) & p=$!; sleep 0.1; wait; jobs; wait -n; echo $?
+(sleep 0.05; exit 6) & p=$!; wait; wait $p 2> /dev/null; echo $?
+(sleep 0.3; exit 1) & a=$!; (sleep 0.05; exit 3) & b=$!; wait; wait $a 2> /dev/null; echo $?; wait $b; echo $?
+(sleep 0.05; exit 1) & a=$!; (sleep 0.3; exit 3) & b=$!; wait; wait $b 2> /dev/null; echo $?
+(exit 1) & a=$!; (exit 2) & b=$!; sleep 0.1; wait; wait $a 2> /dev/null; echo $?; wait $b; echo $?
+unset x; (exit 7) & wait -p 'x[@]' $!; echo "$? went on"; declare -p x; x[*]=1; echo "$? here too"
+declare -A m; (exit 8) & p=$!; wait -p 'm[@]' $p; echo $? $([ "${m['@']}" = $p ] && echo same) "${!m[@]}"
+sleep 1 & disown; p=$!; (v=1; wait -p v $p 2> /dev/null; echo $? "${v-unset}"); kill $p

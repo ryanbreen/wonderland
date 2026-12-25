@@ -58,6 +58,9 @@ pub fn canonical(full: &[u8]) -> io::Result<Bytes> {
 }
 
 pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    if shell.refuses(&args[0]) {
+        return Ok(1);
+    }
     let synopsis = if shell.bash {
         "[-L|[-P [-e]] [-@]] [dir]"
     } else {
@@ -97,7 +100,9 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     // An empty name is the working directory in bash.
     let here = shell.bash && target.is_empty();
     if here || !matches!(first, b"" | b"." | b"..") {
-        let list = shell.value(b"CDPATH").unwrap_or_default();
+        let list = shell.value(b"CDPATH");
+        let list = list.filter(|_| !shell.option(Opt::Privileged));
+        let list = list.unwrap_or_default();
         for entry in list.split(|&b| b == b':').filter(|_| !list.is_empty()) {
             if entry.is_empty() {
                 tries.push((target.clone(), false));

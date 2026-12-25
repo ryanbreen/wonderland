@@ -214,6 +214,11 @@ pub fn command(
             profile.push_str(r#"(allow file-read-data (literal "/private/etc/hosts"))"#);
         }
     }
+    if program == "bash" && case.id == "redirections-network" {
+        // Nothing listens on the ports that the case names.
+        profile.push_str(r#"(allow network-outbound (remote ip "localhost:*"))"#);
+        profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
+    }
     if program == "inetd" && case.id == "dispatch" {
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:*"))"#);
     }

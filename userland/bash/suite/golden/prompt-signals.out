@@ -1,0 +1,46 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 16 3 visible true
+1|$ bash -c 'kill -9 $$'
+2|Killed
+3|$ (bash -c 'kill -9 $$'; true)
+4|$ eval "bash -c 'kill \$\$'"; x=$(bash -c 'kill $$'); (kill $BASHPID) | true
+5|Terminated
+6|$ wait -p 'x[@]' 1 2>&1 | cat; echo went on
+7|bash: wait: pid 1 is not a child of this shell
+8|went on
+9|$ set +m; bash -c 'kill -9 $$'; echo quiet
+10|quiet
+11|$ set -m; (echo go >&2; cat) | true; echo no
+12|go
+13|^C
+14|$ echo "$? ${PIPESTATUS[*]}"
+15|130 130
+16|$
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 18 1 visible true
+1|$ bash -c 'kill -9 $$'
+2|Killed
+3|$ (bash -c 'kill -9 $$'; true)
+4|$ eval "bash -c 'kill \$\$'"; x=$(bash -c 'kill $$'); (kill $BASHPID) | true
+5|Terminated
+6|$ wait -p 'x[@]' 1 2>&1 | cat; echo went on
+7|bash: wait: pid 1 is not a child of this shell
+8|went on
+9|$ set +m; bash -c 'kill -9 $$'; echo quiet
+10|quiet
+11|$ set -m; (echo go >&2; cat) | true; echo no
+12|go
+13|^C
+14|$ echo "$? ${PIPESTATUS[*]}"
+15|130 130
+16|$ exit 0
+17|exit
