@@ -9,7 +9,7 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [4 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Systems](#systems) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Systems](#systems) · [Limits](#limits) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -63,12 +63,6 @@ MODE is one of these:
 - **`SIZE`**\
   Use a buffer of this many bytes. A size can have a unit: K, M, G, T, P, E, Z, Y, R, and Q are powers of 1024, as KiB and so on are, and KB and so on are powers of 1000.
 
-## Limits
-
-Nothing changes, and no warning says so on Linux, for a program that is linked statically, that sets its own buffers, as tee does, that uses none, as cat does, or that is set-user-ID for another user. The original has the same limits.
-
-The library is a file in memory, which COMMAND holds open as descriptor 900, or the next free one. It is there only while COMMAND runs and keeps the descriptor. A program that is started after that, or by another user, or in another PID namespace, runs without the settings, and the system's loader says on standard error that it cannot open the library. Where `/proc` is not mounted, stdbuf works as on macOS.
-
 ## Exit status
 
 That of COMMAND, 125 if stdbuf fails, 126 if COMMAND cannot be run, and 127 if it is not found.
@@ -76,6 +70,19 @@ That of COMMAND, 125 if stdbuf fails, 126 if COMMAND cannot be run, and 127 if i
 ## Systems
 
 On Linux, for AArch64 and x86-64, stdbuf works with any program that is linked with a shared C library. On Breenix, macOS, and FreeBSD, and on other processors, only a program that reads the three variables obeys them: Wonderland's own programs that buffer their standard streams, and those that use Breenix's C library. There stdbuf runs any other COMMAND after a warning on standard error, because the programs that it starts may obey the variables, as those of a shell do.
+
+## Limits
+
+Nothing changes, and no warning says so on Linux, for a program that is linked statically, that sets its own buffers, as tee does, that uses none, as cat does, or that is set-user-ID for another user. The original has the same limits.
+
+stdbuf writes the library to the home folder, and the original has it installed. Programs that COMMAND starts as another user cannot read it there. They run without the settings, and the system's loader says so on standard error.
+
+The library stays in memory instead when HOME is not set, when anybody but you and root can write to the home folder or one above it, when programs cannot run from there, or when its path has a space, a colon, or a dollar sign. COMMAND and the programs that it starts then hold it open as descriptor 900, or the next free one. One that closes the descriptor, as Python does for the programs that it starts, leaves those without the settings, and the loader says so. Where `/proc` is not mounted either, stdbuf works as on macOS.
+
+## Files
+
+- **`~/.cache/wonderland/libstdbuf-*.so`**\
+  The library, on Linux. stdbuf makes it when it is not there.
 
 ## Related
 

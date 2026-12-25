@@ -68,10 +68,19 @@ Nothing changes, and no warning says so on Linux, for a program that is linked
 statically, that sets its own buffers, as tee does, that uses none, as cat does, or that
 is set-user-ID for another user. The original has the same limits.
 .PP
-The library is a file in memory, which COMMAND holds open as descriptor 900, or the
-next free one. It is there only while COMMAND runs and keeps the descriptor. A
-program that is started after that, or by another user, or in another PID namespace,
-runs without the settings, and the system's loader says on standard error that it cannot
-open the library. Where /proc is not mounted, stdbuf works as on macOS.
+stdbuf writes the library to the home folder, and the original has it installed. Programs
+that COMMAND starts as another user cannot read it there. They run without the settings,
+and the system's loader says so on standard error.
+.PP
+The library stays in memory instead when HOME is not set, when anybody but you and root can
+write to the home folder or one above it, when programs cannot run from there, or when its
+path has a space, a colon, or a dollar sign. COMMAND and the programs that it starts then
+hold it open as descriptor 900, or the next free one. One that closes the descriptor, as
+Python does for the programs that it starts, leaves those without the settings, and the
+loader says so. Where /proc is not mounted either, stdbuf works as on macOS.
+.SH FILES
+.TP
+.I ~/.cache/wonderland/libstdbuf-*.so
+The library, on Linux. stdbuf makes it when it is not there.
 .SH SEE ALSO
 env(1), nohup(1), setvbuf(3)

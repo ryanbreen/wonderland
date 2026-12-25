@@ -1,5 +1,9 @@
 //! The requests that init of sysvinit reads from a FIFO, as telinit(8) and shutdown(8)
 //! write them. On Debian, systemd reads them there too.
+use bu_sys::{
+    handlers::caught,
+    signal::{SIGINT, SIGTERM},
+};
 use std::{
     ffi::OsString,
     fs::{File, OpenOptions},
@@ -53,6 +57,10 @@ fn patiently<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
                 if e.raw_os_error() == Some(bu_sys::errno::ENXIO)
                     || e.kind() == io::ErrorKind::WouldBlock => {}
             result => return result,
+        }
+        // shutdown(8) counts these, and has not asked for anything yet.
+        if [SIGINT, SIGTERM].into_iter().any(|sig| caught(sig) != 0) {
+            return Err(io::ErrorKind::Interrupted.into());
         }
         if Instant::now() >= end {
             return Err(io::Error::other(format!(

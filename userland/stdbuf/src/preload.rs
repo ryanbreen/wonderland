@@ -8,7 +8,16 @@
 //! `stdbuf` is one file and installs no library, so it makes the bytes itself. The
 //! layout follows the ELF specification (gABI) and the psABI supplements for
 //! AArch64 and x86-64. The code is assembled from the instructions beside it.
-use std::{ffi::OsStr, ffi::OsString, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::{OsStr, OsString},
+    fs::{self, File},
+    io::{self, Write},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    },
+    path::{Path, PathBuf},
+};
 
 /// Where the code starts. The rows and messages that it reads stand before it.
 const START: usize = 0x500;
@@ -319,31 +328,123 @@ fn library() -> Vec<u8> {
     file
 }
 
+/// Each kind of processor has a file of its own, for machines can share a home folder.
+const NAME: &str = if cfg!(target_arch = "aarch64") {
+    "libstdbuf-aarch64.so"
+} else {
+    "libstdbuf-x86_64.so"
+};
+
+/// Whether only this user and root can put something else in this place, now and later.
+/// The path has no links.
+fn safe(path: &Path) -> bool {
+    let user = bu_sys::user_ids().1;
+    path.ancestors().all(|part| {
+        fs::symlink_metadata(part)
+            .is_ok_and(|m| (m.uid() == 0 || m.uid() == user) && m.mode() & 0o022 == 0)
+    })
+}
+
+/// The library as a file of this user, made when it is not there.
+fn kept(library: &[u8], home: &Path) -> io::Result<PathBuf> {
+    // ST_NOEXEC of statvfs(3), from the libc crate: a loader could not map the file.
+    const NO_PROGRAMS: i64 = 8;
+    let refused = || io::Error::from(io::ErrorKind::PermissionDenied);
+    if !home.is_absolute() || !safe(&home.canonicalize()?) {
+        return Err(refused());
+    }
+    let folder = home.join(".cache/wonderland");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&folder)?;
+    let folder = folder.canonicalize()?;
+    // The loader splits LD_PRELOAD at some of these, and replaces what follows a $.
+    let special = |b: &u8| b.is_ascii_whitespace() || b":$".contains(b);
+    if !safe(&folder)
+        || folder.as_os_str().as_bytes().iter().any(special)
+        || bu_sys::statfs(&folder)?.f_flags & NO_PROGRAMS != 0
+    {
+        return Err(refused());
+    }
+    let path = folder.join(NAME);
+    if safe(&path) && fs::read(&path).is_ok_and(|found| found == library) {
+        return Ok(path);
+    }
+    let new = folder.join(format!("{NAME}.{}", std::process::id()));
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .open(&new)?;
+    let made = file
+        .write_all(library)
+        .and_then(|()| fs::rename(&new, &path));
+    if made.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    made.map(|()| path)
+}
+
+/// The library as a file in memory, whose descriptor stays open in the program and in
+/// those that it starts. The path names whichever process reads it: one with a process ID
+/// would lead to a stranger's file once that process has ended and its ID is used again.
+fn held(library: &[u8]) -> io::Result<PathBuf> {
+    // A number that neither a script nor a program with many files is likely to use.
+    let fd = bu_sys::memory_file(c"libstdbuf.so", library, 900)?;
+    let path = PathBuf::from(format!("/proc/self/fd/{fd}"));
+    fs::metadata(&path)?;
+    Ok(path)
+}
+
 /// The value of LD_PRELOAD with the library in it, or None where the program could
 /// not open the library.
 ///
-/// The library is a file in memory. Its descriptor stays open in the program, and
-/// the path names this process, which becomes that program, so the programs that it
-/// starts find the file too.
+/// Every program that the program starts gets this value too, also long after both have
+/// ended, so nobody else may ever be able to put another library in this place.
 pub fn setting(before: Option<&OsStr>) -> Option<OsString> {
     let library = library();
-    let before = before.unwrap_or_default().as_bytes();
-    // stdbuf can start stdbuf.
-    let there = |path: &&[u8]| {
-        path.starts_with(b"/proc/")
-            && std::fs::read(OsStr::from_bytes(path)).is_ok_and(|found| found == library)
+    let before = before.unwrap_or_default();
+    let mut parts = before.as_bytes().split(|b| b" :".contains(b));
+    let path = match std::env::var_os("HOME").map(|home| kept(&library, Path::new(&home))) {
+        Some(Ok(path)) => path,
+        // stdbuf can start stdbuf.
+        _ if parts.clone().any(|part| {
+            part.starts_with(b"/proc/self/fd/")
+                && fs::read(OsStr::from_bytes(part)).is_ok_and(|found| found == library)
+        }) =>
+        {
+            return Some(before.to_owned())
+        }
+        _ => held(&library).ok()?,
     };
-    if before.split(|b| b" :".contains(b)).any(|path| there(&path)) {
-        return Some(OsStr::from_bytes(before).to_owned());
+    if parts.any(|part| part == path.as_os_str().as_bytes()) {
+        return Some(before.to_owned());
     }
-    // A number that neither a script nor a program with many files is likely to use.
-    let fd = bu_sys::memory_file(c"libstdbuf.so", &library, 900).ok()?;
-    let path = format!("/proc/{}/fd/{fd}", std::process::id());
-    std::fs::metadata(&path).ok()?;
-    let mut value = before.to_vec();
+    let mut value = before.as_bytes().to_vec();
     if !value.is_empty() {
         value.push(b':');
     }
-    value.extend_from_slice(path.as_bytes());
-    Some(OsString::from(OsStr::from_bytes(&value)))
+    value.extend_from_slice(path.as_os_str().as_bytes());
+    Some(OsString::from_vec(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_that_others_can_change_is_not_safe() {
+        assert!(safe(Path::new("/")) && safe(Path::new("/usr/bin")));
+        assert!(!safe(Path::new("/tmp")));
+        let folder = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("stdbuf-home-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        // Anybody may write to a folder above it.
+        assert!(kept(b"", &folder).is_err());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        fs::remove_dir(folder).unwrap();
+    }
 }

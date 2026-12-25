@@ -68,7 +68,7 @@ These are only for Linux. They count when this command stops the machine itself:
 
 ## Systems
 
-On Linux, poweroff looks at the run level. In the levels 0 and 6 init is at the end of a shutdown, and poweroff is the command that stops the machine. In every other level, or in none, it runs `shutdown -h -P now` instead, which asks init. With `-f` or `-m` it asks nobody. In a container with processes of its own, only the container ends.
+On Linux, poweroff looks at the run level. In the levels 0 and 6 init is at the end of a shutdown, and poweroff is the command that stops the machine. In every other level, or in none, it runs `shutdown -h -P now` instead, which asks init. With `-f` or `-m` it asks nobody. In a container with processes of its own, only the container ends. Many containers may not do even that. There the command is refused before it does anything, and the network, the disks, and `/var/log/wtmp` stay as they are. The original does its preparations all the same.
 
 On Breenix, poweroff asks init, through `/run/breenix/svc.sock`, and init writes the record. With `-f`, init skips the orderly end of the services, and still waits for the processes to end.
 

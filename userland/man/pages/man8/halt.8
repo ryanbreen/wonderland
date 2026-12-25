@@ -58,7 +58,9 @@ shutdown, and halt is the command that stops the machine. In every other level, 
 none, it runs
 .B shutdown \-h \-H now
 instead, which asks init. With \-f or \-m it asks nobody. In a container with processes of
-its own, only the container ends.
+its own, only the container ends. Many containers may not do even that. There
+the command is refused before it does anything, and the network, the disks, and
+/var/log/wtmp stay as they are. The original does its preparations all the same.
 .PP
 On Breenix, halt asks init, through /run/breenix/svc.sock, and init writes the record. With
 \-f, init skips the orderly end of the services, and still waits for the processes to end.

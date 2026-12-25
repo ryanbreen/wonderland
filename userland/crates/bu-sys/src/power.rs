@@ -29,6 +29,18 @@ const HALT: u32 = 0xcdef_0123;
 const POWER_OFF: u32 = 0x4321_fedc;
 const RESTART2: u32 = 0xa1b2_c3d4;
 const KEXEC: u32 = 0x4558_4543;
+/// No command. The kernel refuses it with EINVAL, and first with EPERM a caller that may
+/// not stop the machine.
+const NOTHING: u32 = 1;
+
+/// Whether the kernel lets this process stop the machine. Root in a container often may not.
+pub fn allowed() -> io::Result<()> {
+    let refusal = call(NOTHING, c"");
+    match refusal.kind() {
+        ErrorKind::InvalidInput => Ok(()),
+        _ => Err(refusal),
+    }
+}
 
 /// Stop the machine at once, without a sync. This returns only when the kernel
 /// refuses. In a PID namespace of its own, only the namespace ends.
@@ -48,6 +60,10 @@ pub fn stop(how: Stop) -> io::Error {
         // Ctrl-Alt-Del restarts a halted machine. A PID namespace has no such switch.
         let _ = procctl::set_ctrl_alt_del(true);
     }
+    call(command, text)
+}
+
+fn call(command: u32, text: &CStr) -> io::Error {
     extern "C" {
         fn syscall(number: i64, ...) -> i64;
     }

@@ -9,7 +9,7 @@ Compared with **sysvinit 3.14**, the version in Debian 13, in all of its [11 tes
 **Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **Limits:** The option `-n`, a shutdown without init, is refused. SECONDS must be a whole number: the original takes any text, and reads what it can. With `-a`, the reason for a refusal goes to standard error, and not to the console.
+> **Limits:** The option `-c` does not cancel a countdown that the original began. Use the original for that. The option `-n`, a shutdown without init, is refused. SECONDS must be a whole number: the original takes any text, and reads what it can. With `-a`, the reason for a refusal goes to standard error, and not to the console.
 
 ## Examples
 
@@ -40,7 +40,7 @@ shutdown -c [MESSAGE...]
 
 Tell the logged-in users that the system is going down, and then ask init to take it down. Without `-r` or `-h`, the system goes to maintenance: one shell for root, and no services.
 
-TIME is now, a local hh:mm, or a number of minutes. A plus sign may stand before the minutes, and +hours:mm is a delay too. The command stays in the foreground until the deadline. An interrupt or a termination signal cancels it, and it goes on when its terminal is gone. There is one shutdown at a time.
+TIME is now, a local hh:mm, or a number of minutes. A plus sign may stand before the minutes, and +hours:mm is a delay too. The command stays in the foreground until the deadline. An interrupt or a termination signal cancels it until init is asked, and it goes on when its terminal is gone. There is one shutdown at a time. On Linux, that counts one of the original too.
 
 The users see the notice with MESSAGE at once when less than 15 minutes are left, and then every hour, every 30 minutes in the last 3 hours, every 15 in the last hour, and every minute in the last 10. During the last five minutes the command keeps users from logging in: it creates `/run/nologin`, with MESSAGE, unless that file exists. Cancellation removes only the files that it created.
 

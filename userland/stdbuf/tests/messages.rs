@@ -61,19 +61,23 @@ fn a_fifo_is_not_waited_for() {
 }
 
 /// Debian 13's programs take the settings through their own loader and C library, and
-/// so does a program that another one starts after it closed its descriptors. Without
-/// the settings, cut writes its first line at its end.
+/// so does a program that another one starts after it closed its descriptors. That one
+/// needs the file in the home folder. Without the settings, cut writes its first line at
+/// its end.
 #[cfg(target_os = "linux")]
 #[test]
 fn other_programs_obey() {
     use std::io::{BufRead, BufReader, Write};
+    let home = std::env::var_os("HOME").unwrap();
     let closing = "(exec 900>&-; exec cut -c1); true";
-    for command in [
-        &["cut", "-c1"][..],
-        &["sh", "-c", "cut -c1"],
-        &["bash", "-c", closing],
+    for (home, command) in [
+        ("/nowhere".as_ref(), &["cut", "-c1"][..]),
+        ("/nowhere".as_ref(), &["sh", "-c", "cut -c1"]),
+        (home.as_os_str(), &["cut", "-c1"]),
+        (home.as_os_str(), &["bash", "-c", closing]),
     ] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_stdbuf"))
+            .env("HOME", home)
             .arg("-oL")
             .args(command)
             .stdin(Stdio::piped())

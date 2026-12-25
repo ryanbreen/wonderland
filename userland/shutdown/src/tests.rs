@@ -32,35 +32,69 @@ fn action_and_warning_only() {
 }
 
 #[test]
-fn cancellation_releases_login_block() {
-    let base = std::env::temp_dir().join(format!("d3-{}", std::process::id()));
-    std::fs::create_dir(&base).unwrap();
-    let socket = base.join("cancel");
-    let block = base.join("nologin");
-    let pid = base.join("pid");
+fn cancellation_leaves_nothing_behind() {
+    let (mut system, _) = system("cancel", || Ok(()));
+    let base = system.dir.clone();
+    let [socket, block, pid] = ["cancel", "nologin", "pid"].map(|name| base.join(name));
+    system.pid = Some(pid.clone());
     let opts = Options::parse(
         ["-r", "+5", "back", "at nine"]
             .into_iter()
             .map(OsString::from),
     )
     .unwrap();
-    let mut peer = None;
-    let result = wait_for_cancel(&opts, &socket, &block, &Some(pid.clone()), |left| {
+    let (sent, answer) = std::sync::mpsc::channel();
+    system.broadcast = Box::new(move |_, left| {
         assert_eq!(left, 5);
         let text = std::fs::read_to_string(&block).unwrap();
         assert!(text.starts_with("\nThe system is going down on "));
         assert!(text.ends_with("\n\nback at nine \n"), "{text:?}");
         let id = std::fs::read_to_string(&pid).unwrap();
         assert_eq!(id, format!("{}\n", std::process::id()));
-        peer = Some(UnixStream::connect(&socket).unwrap());
-    })
-    .unwrap();
-    assert!(result);
-    let mut ack = [0];
-    std::io::Read::read_exact(&mut peer.unwrap(), &mut ack).unwrap();
-    assert_eq!(ack, *b"1");
-    assert!(!block.exists() && !socket.exists() && !pid.exists());
-    std::fs::remove_dir_all(base).unwrap();
+        assert_eq!(lock(&base).unwrap_err().to_string(), "already running.");
+        let mut peer = UnixStream::connect(&socket).unwrap();
+        let (sent, base) = (sent.clone(), base.clone());
+        let files = [&socket, &block, &pid].map(PathBuf::clone);
+        std::thread::spawn(move || {
+            let mut ack = [0];
+            std::io::Read::read_exact(&mut peer, &mut ack).unwrap();
+            // The next shutdown can start as soon as the answer is there.
+            let next = lock(&base).is_ok();
+            let left = files.iter().any(|file| file.exists());
+            sent.send((ack, next, left)).unwrap();
+        });
+    });
+    opts.run(&mut system).unwrap();
+    assert_eq!(answer.recv().unwrap(), (*b"1", true, false));
+    std::fs::remove_dir_all(&system.dir).unwrap();
+}
+
+#[test]
+fn a_countdown_of_another_program_stays() {
+    let (mut system, told) = system("other", || Ok(()));
+    std::fs::create_dir(&system.dir).unwrap();
+    let pid = system.dir.join("pid");
+    system.pid = Some(pid.clone());
+    let mut run = |words: &str| {
+        Options::parse(words.split_whitespace().map(OsString::from))
+            .unwrap()
+            .run(&mut system)
+            .map_err(|e| e.to_string())
+    };
+    // Process 1 always runs, and stands for the other countdown.
+    std::fs::write(&pid, "1\n").unwrap();
+    for words in ["-r now", "-r +5", "-k now"] {
+        assert_eq!(run(words), Err("already running.".into()), "{words}");
+    }
+    assert!(told.try_recv().is_err());
+    assert_eq!(std::fs::read(&pid).unwrap(), b"1\n");
+    // Nobody has such an ID, and a file without one is no countdown.
+    for old in ["2147483647\n", "", "0\n", "one\n"] {
+        std::fs::write(&pid, old).unwrap();
+        assert_eq!(run("-k now"), Ok(()), "{old:?}");
+        assert!(!pid.exists(), "{old:?}");
+    }
+    std::fs::remove_dir_all(&system.dir).unwrap();
 }
 
 #[test]

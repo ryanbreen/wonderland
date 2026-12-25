@@ -13,8 +13,9 @@ root, and no services.
 TIME is now, a local hh:mm, or a number of minutes. A plus sign may stand
 before the minutes, and +hours:mm is a delay too.
 The command stays in the foreground until the deadline. An interrupt or a
-termination signal cancels it, and it goes on when its terminal is gone. There
-is one shutdown at a time.
+termination signal cancels it until init is asked, and it goes on when its
+terminal is gone. There is one shutdown at a time. On Linux, that counts one of
+the original too.
 .PP
 The users see the notice with MESSAGE at once when less than 15 minutes are
 left, and then every hour, every 30 minutes in the last 3 hours, every 15 in the
@@ -100,7 +101,8 @@ The init of macOS and of FreeBSD takes no such requests, so there a request is
 refused before any user is told of it. Use the shutdown of that system. Only \-k
 and \-c work there.
 .SH LIMITS
-The option \-n, a shutdown without init, is refused. SECONDS must be a whole number: the
+The option \-c does not cancel a countdown that the original began. Use the original
+for that. The option \-n, a shutdown without init, is refused. SECONDS must be a whole number: the
 original takes any text, and reads what it can. With \-a, the reason for a refusal goes to
 standard error, and not to the console.
 .SH FILES

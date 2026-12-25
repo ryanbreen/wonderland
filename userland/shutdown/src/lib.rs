@@ -1,6 +1,7 @@
 //! SysV shutdown(8). A foreground countdown owns the cancellation socket.
 #![forbid(unsafe_code)]
 use bu_initctl::Stop;
+use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
@@ -26,7 +27,7 @@ Usage: shutdown [-akfFqQ] [-t SECONDS] [-r | -h [-H | -P]] TIME [MESSAGE...]
 Use now, minutes, +minutes, +hours:mm, or local hh:mm. Default to maintenance.
 -r restarts, -h halts, -H keeps power on, and -P turns it off.
 -k only broadcasts warnings. -c cancels a countdown.
--q reduces notices and -Q leaves only the last one.
+-q reduces notices, and -Q leaves at most the first and the last.
 -a goes ahead only while root or a user in /etc/shutdown.allow is at a console.
 -f skips the file system checks of the next start, and -F asks for them.
 -t names the seconds that processes have to end before init kills them.";
@@ -253,11 +254,16 @@ impl Options {
             (system.ready)()?;
         }
         // Until the end, so that there is one shutdown at a time.
-        let _lock = if system.root {
-            Some(lock(&system.dir)?)
+        let lock = if system.root {
+            let lock = lock(&system.dir)?;
+            system.alone()?;
+            Some(lock)
         } else {
             None
         };
+        if stop.is_some() || self.delay != 0 {
+            hold_signals()?;
+        }
         let mut checks = Made::default();
         if stop.is_some() {
             for (asked, name) in [
@@ -269,20 +275,30 @@ impl Options {
                 }
             }
         }
-        if self.delay != 0
-            && wait_for_cancel(self, &socket, &system.nologin, &system.pid, |left| {
+        if self.delay != 0 {
+            let end = wait_for_cancel(self, &socket, &system.nologin, &system.pid, |left| {
                 (system.broadcast)(self, left)
-            })?
-        {
-            return cancelled();
+            })?;
+            if let End::Cancelled(peer) = end {
+                return cancelled(checks, lock, peer);
+            }
         }
         (system.broadcast)(self, 0);
         let Some(stop) = stop else {
-            return cancelled();
+            return cancelled(checks, lock, None);
         };
-        (system.ask)(stop, self.seconds)?;
-        checks.keep();
-        Ok(())
+        // An interrupt still counts until init is asked.
+        if !interrupted() {
+            let asked = (system.ask)(stop, self.seconds);
+            if asked.is_ok() {
+                checks.keep();
+                return asked;
+            }
+            if !interrupted() {
+                return asked;
+            }
+        }
+        cancelled(checks, lock, None)
     }
 }
 
@@ -312,14 +328,16 @@ fn at_console(records: &[bu_utmp::Record], allow: &[u8]) -> bool {
 #[derive(Default)]
 struct Made(Vec<PathBuf>);
 impl Made {
-    /// A file that is there already stays as it is, and stays afterwards.
-    fn create(&mut self, path: &Path, text: &[u8]) -> io::Result<()> {
+    /// A file that is there already stays as it is, and stays afterwards. Say whether
+    /// this one is ours.
+    fn create(&mut self, path: &Path, text: &[u8]) -> io::Result<bool> {
         match File::create_new(path) {
             Ok(mut file) => {
                 self.0.push(path.to_owned());
-                file.write_all(text)
+                file.write_all(text)?;
+                Ok(true)
             }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -335,7 +353,15 @@ impl Drop for Made {
     }
 }
 
-fn cancelled() -> io::Result<()> {
+/// Leave nothing behind before anybody hears of it: whoever cancelled this shutdown can
+/// start another one at once, even while nobody reads our output.
+fn cancelled(checks: Made, lock: Option<File>, peer: Option<UnixStream>) -> io::Result<()> {
+    drop(checks);
+    drop(lock);
+    if let Some(mut peer) = peer {
+        // It is cancelled, even if the other side is gone.
+        let _ = peer.write_all(b"1");
+    }
     bu_sys::stdout().write_all(b"\r\nShutdown cancelled.\r\n")
 }
 
@@ -369,6 +395,25 @@ impl System {
             broadcast: Box::new(Options::broadcast),
         }
     }
+    /// The shutdown of sysvinit knows nothing of our lock. Its countdown, like ours, has
+    /// its process ID in the file, which it needs to be cancelled. A file of a process
+    /// that has ended goes away.
+    fn alone(&self) -> io::Result<()> {
+        let Some(path) = &self.pid else {
+            return Ok(());
+        };
+        let text = match fs::read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            result => result?,
+        };
+        let id = number(text.trim_ascii())
+            .filter(|&id| id != std::process::id())
+            .and_then(|id| i32::try_from(id).ok());
+        if id.is_some_and(|id| id > 0 && !bu_sys::process_gone(id)) {
+            return Err(already());
+        }
+        fs::remove_file(path)
+    }
     /// Without a list of users, everybody may.
     fn allows(&self) -> bool {
         match fs::read(&self.allow) {
@@ -379,6 +424,9 @@ impl System {
     }
 }
 
+fn already() -> io::Error {
+    io::Error::other("already running.")
+}
 fn lock(dir: &Path) -> io::Result<File> {
     match fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
@@ -390,10 +438,32 @@ fn lock(dir: &Path) -> io::Result<File> {
         .truncate(false)
         .open(dir.join("lock"))?;
     bu_sys::lock_exclusive(lock.as_fd()).map_err(|error| match error.kind() {
-        io::ErrorKind::WouldBlock => io::Error::other("already running."),
+        io::ErrorKind::WouldBlock => already(),
         _ => error,
     })?;
     Ok(lock)
+}
+/// These cancel a shutdown.
+const CANCEL: [i32; 2] = [SIGINT, SIGTERM];
+fn hold_signals() -> io::Result<()> {
+    // The shutdown comes though its terminal is gone.
+    for sig in [SIGHUP, SIGQUIT] {
+        sigaction(sig, Some(&Sigaction::ignore()), None)?;
+    }
+    for sig in CANCEL {
+        sigaction(sig, Some(&Sigaction::counted()), None)?;
+    }
+    Ok(())
+}
+fn interrupted() -> bool {
+    CANCEL.iter().any(|&sig| bu_sys::handlers::caught(sig) != 0)
+}
+
+/// How a countdown ends.
+enum End {
+    Deadline,
+    /// By a signal, or by this shutdown -c, which waits for an answer.
+    Cancelled(Option<UnixStream>),
 }
 fn wait_for_cancel(
     opts: &Options,
@@ -401,38 +471,27 @@ fn wait_for_cancel(
     block: &Path,
     pid: &Option<PathBuf>,
     mut broadcast: impl FnMut(u32),
-) -> io::Result<bool> {
+) -> io::Result<End> {
     let _ = fs::remove_file(socket);
     let listener = UnixListener::bind(socket)?;
-    use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
     let mut made = Made(vec![socket.to_owned()]);
     if let Some(path) = pid {
-        // The lock is ours, so a file that is there is of a process that has ended.
-        let _ = fs::remove_file(path);
-        made.create(path, format!("{}\n", std::process::id()).as_bytes())?;
-    }
-    // The shutdown comes though its terminal is gone.
-    for sig in [SIGHUP, SIGQUIT] {
-        sigaction(sig, Some(&Sigaction::ignore()), None)?;
-    }
-    let signals = [SIGINT, SIGTERM];
-    for sig in signals {
-        sigaction(sig, Some(&Sigaction::counted()), None)?;
+        // It was not there a moment ago.
+        if !made.create(path, format!("{}\n", std::process::id()).as_bytes())? {
+            return Err(already());
+        }
     }
     let start = Instant::now();
     let total = u64::from(opts.delay) * 60;
     let mut told = None;
     let mut blocked = opts.warn;
     loop {
-        if signals
-            .iter()
-            .any(|&sig| bu_sys::handlers::caught(sig) != 0)
-        {
-            return Ok(true);
+        if interrupted() {
+            return Ok(End::Cancelled(None));
         }
         let left = total.saturating_sub(start.elapsed().as_secs()).div_ceil(60) as u32;
         if left == 0 {
-            return Ok(false);
+            return Ok(End::Deadline);
         }
         if left <= 5 && !blocked {
             let mut text = format!("\nThe system is going down on {}\n\n", date(left)).into_bytes();
@@ -447,11 +506,8 @@ fn wait_for_cancel(
             broadcast(left)
         }
         told = Some(left);
-        if signals
-            .iter()
-            .any(|&sig| bu_sys::handlers::caught(sig) != 0)
-        {
-            return Ok(true);
+        if interrupted() {
+            return Ok(End::Cancelled(None));
         }
         let next = Duration::from_secs(total - u64::from(left - 1) * 60);
         let wait = next.saturating_sub(start.elapsed());
@@ -461,10 +517,8 @@ fn wait_for_cancel(
             result => result?,
         };
         if asked {
-            let (mut peer, _) = listener.accept()?;
-            drop(made);
-            peer.write_all(b"1")?;
-            return Ok(true);
+            let (peer, _) = listener.accept()?;
+            return Ok(End::Cancelled(Some(peer)));
         }
     }
 }

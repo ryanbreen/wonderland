@@ -78,8 +78,12 @@ fn now(plan: &Plan) -> io::Error {
 }
 
 /// Do what comes before the end, and then end it. Nothing of this may keep the machine
-/// from stopping, for by now there is nobody to help.
+/// from stopping, for by now there is nobody to help. But where the kernel would refuse
+/// the end, as in many containers, nothing of it is done.
 fn at_last(plan: &Plan, end: impl FnOnce(&Plan) -> io::Error) -> io::Error {
+    if let Err(refusal) = power::allowed() {
+        return refusal;
+    }
     if plan.record {
         let _ = bu_initctl::records().shutdown();
     }
