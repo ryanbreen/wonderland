@@ -3,6 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::ffi::OsStr;
 use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::process::ExitCode;
 
 const HELP: &str = r#"Usage: uniq [OPTION]... [INPUT [OUTPUT]]
@@ -209,7 +210,7 @@ fn misuse(text: String) -> io::Error {
 }
 
 /// The METHOD of --all-repeated or --group: the start of its name is enough.
-fn choose(option: &str, value: Option<&str>, default: &'static str) -> io::Result<&'static str> {
+fn choose(option: &str, value: Option<&OsStr>, default: &'static str) -> io::Result<&'static str> {
     let known: &[&str] = match option {
         "group" => &["prepend", "append", "separate", "both"],
         _ => &["none", "prepend", "separate"],
@@ -218,7 +219,10 @@ fn choose(option: &str, value: Option<&str>, default: &'static str) -> io::Resul
         return Ok(default);
     };
     // An empty one is the start of them all.
-    let fault = match known.iter().find(|name| name.starts_with(value)) {
+    let fault = match known
+        .iter()
+        .find(|name| name.as_bytes().starts_with(value.as_bytes()))
+    {
         Some(name) if !value.is_empty() => return Ok(name),
         Some(_) => "ambiguous",
         None => "invalid",
@@ -258,11 +262,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "repeated" => repeated = true,
             "duplicates" | "all-repeated" => {
                 all = true;
-                method = choose("all-repeated", val, "none")?
+                method = choose("all-repeated", o.value, "none")?
             }
             "group" => {
                 group = true;
-                method = choose("group", val, "separate")?
+                method = choose("group", o.value, "separate")?
             }
             "ignore-case" => cmp.fold = Some(Letters::current()),
             "skip-fields" => cmp.fields = number("fields to skip")?,
