@@ -576,16 +576,17 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut opened = vec![];
     let mut places = vec![];
     store.fan = room_for(store.fan);
-    // A file of -o keeps what it holds until the result is sure.
+    // A file of -o keeps what it holds until the result is sure. A merge of several files
+    // then goes to a scratch file first.
     let kept = output.is_some_and(|name| std::fs::metadata(name).is_ok_and(|meta| meta.is_file()));
-    if merge && !shared && !kept && files.len() <= store.fan {
+    if merge && !shared && (many || !kept) && files.len() <= store.fan {
         for file in std::mem::take(&mut files) {
             let (input, place) = input(&file, "cannot read")?;
             opened.push((file, input));
             places.push(place);
         }
     }
-    let direct = !opened.is_empty() && streams(&places);
+    let direct = !opened.is_empty() && (kept || streams(&places));
     let rest = if direct {
         vec![]
     } else {
@@ -613,7 +614,9 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     // Unless the output streams, no input is still being read by now.
     // Finish all scratch writes, and all that needs memory for each row,
     // before -o can truncate an input.
-    let send: Sender = if direct {
+    let send: Sender = if direct && kept {
+        Box::new(store.whole(opened, &order)?)
+    } else if direct {
         Box::new(store.direct(opened, &order)?)
     } else if store.spilled() {
         if !rows.is_empty() {

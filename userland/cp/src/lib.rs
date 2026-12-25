@@ -108,8 +108,14 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
                 ])
             }
             bu_copy::Action::CrossDevice => "copied ",
+            bu_copy::Action::CrossDirectory => {
+                return reports.line(format_args!("created directory {}", quote(dst)));
+            }
             bu_copy::Action::Removed => {
                 return reports.line(format_args!("removed {}", quote(dst)));
+            }
+            bu_copy::Action::RemovedDirectory => {
+                return reports.line(format_args!("removed directory {}", quote(dst)));
             }
             bu_copy::Action::Method { zeros } => {
                 let detection = if zeros { "zeros" } else { "no" };
@@ -421,7 +427,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     _ => Operation::AttributesOnly,
                 };
                 if opts.operation != Operation::Copy && opts.operation != op {
-                    return d.error("cannot make both hard and symbolic links", 1);
+                    return d.usage("cannot make both hard and symbolic links", 1);
                 }
                 opts.operation = op;
             }

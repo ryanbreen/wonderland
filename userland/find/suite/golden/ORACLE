@@ -119,3 +119,4 @@ gone-file	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d
 gone-xtype	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 find	findutils 4.10.0-3
 range-below	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 execdir-changes-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3; manual: the original looks at the second starting point before the command for the first one has run, and prints 0 for its size; find(1) says why ours does not
+regex-emacs-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3

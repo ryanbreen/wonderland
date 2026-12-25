@@ -46,10 +46,19 @@ opt-level = 3
 [profile.release.package.base64]
 opt-level = 3
 
+[profile.release.package.bc]
+opt-level = 3
+
 [profile.release.package.basenc]
 opt-level = 3
 
+[profile.release.package.bu-fmt]
+opt-level = 3
+
 [profile.release.package.bu-num]
+opt-level = 3
+
+[profile.release.package.bu-pcre]
 opt-level = 3
 
 [profile.release.package.bu-prompt]
@@ -88,6 +97,12 @@ opt-level = 3
 [profile.release.package.od]
 opt-level = 3
 
+[profile.release.package.printf]
+opt-level = 3
+
+[profile.release.package.pr]
+opt-level = 3
+
 [profile.release.package.rev]
 opt-level = 3
 
@@ -104,6 +119,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.wc]
+opt-level = 3
+
+[profile.release.package.xargs]
 opt-level = 3
 
 [profile.release.package.bu-bzip2]

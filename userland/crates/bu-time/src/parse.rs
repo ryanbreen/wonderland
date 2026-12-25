@@ -30,9 +30,10 @@ fn fraction(s: &str, negative: bool) -> Result<i128> {
         + i128::from(negative && s[n..].bytes().any(|b| b != b'0')))
 }
 fn epoch(s: &str) -> Result<Timestamp> {
-    let s = s.trim_start();
-    let neg = s.starts_with('-');
-    let s = s.strip_prefix(['+', '-']).unwrap_or(s);
+    // Measured: of several signs the last one counts, and blanks can stand around them.
+    let number_at = s.find(|c: char| !matches!(c, '+' | '-') && !c.is_ascii_whitespace());
+    let (signs, s) = s.split_at(number_at.unwrap_or(s.len()));
+    let neg = signs.trim_ascii_end().ends_with('-');
     let (whole, part) = s.split_once(['.', ',']).unwrap_or((s, "0"));
     let n = i128::from(number(whole)?) * BILLION + fraction(part, neg)?;
     Timestamp::from_nanos(if neg { -n } else { n })
@@ -498,8 +499,8 @@ impl<'a> Input<'a> {
                 let n = number(a)?;
                 if matches!(self.get(0), ":" | "am" | "pm") {
                     self.time(&mut x, n)?
-                } else if let Some((y @ None, _, _)) = (x.date.as_mut())
-                    .filter(|_| !x.relative && (x.clock.is_some() || a.len() > 2))
+                } else if let Some((y @ None, _, _)) =
+                    (x.date.as_mut()).filter(|_| !x.relative && (x.clock.is_some() || a.len() > 2))
                 {
                     // Only before the first relative item can a year follow its date.
                     *y = Some(year(a)?)

@@ -79,6 +79,14 @@ pub(crate) struct Past {
     history: History,
 }
 
+/// The text on the other side of ed's undo, while a global command runs.
+pub(crate) struct Side {
+    text: Vec<Line>,
+    dot: usize,
+    version: u64,
+    partial: bool,
+}
+
 pub(crate) fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |time| time.as_secs())
@@ -267,6 +275,52 @@ impl Buffer {
             self.pending.saved = history.writes;
         } else if let Some(change) = history.undo.last_mut() {
             change.saved = history.writes;
+        }
+    }
+    /// Undo what a global command of ed did so far, which started on line `dot`, or go back to
+    /// the other side of an undo. Returns the side that was left.
+    pub(crate) fn flip(&mut self, side: Option<Side>, dot: Option<usize>) -> Result<Side> {
+        let dot = dot.filter(|_| side.is_some() || !self.pending.edits.is_empty());
+        let dot = dot.ok_or(OLDEST)?;
+        let left = Side {
+            text: self.lines.clone(),
+            dot: self.dot,
+            version: self.version,
+            partial: self.partial,
+        };
+        if let Some(side) = side {
+            self.pending = Change::default();
+            self.lines = side.text;
+            self.dot = side.dot;
+            self.version = side.version;
+            self.partial = side.partial;
+        } else {
+            self.pending.dot = dot;
+            self.undo()?;
+            self.forget_changes();
+        }
+        Ok(left)
+    }
+    /// End a global command of ed that started on line `dot`. Undoing it goes back to there,
+    /// or if it undid something itself, to the other side of that. Without a line there is no
+    /// way back.
+    pub(crate) fn end_global(&mut self, side: Option<Side>, dot: Option<usize>) {
+        if let Some(side) = side {
+            self.pending = Change {
+                dot: side.dot,
+                version: side.version,
+                partial: side.partial,
+                edits: vec![Edit {
+                    at: 0,
+                    remove: self.len(),
+                    insert: side.text,
+                }],
+                ..Change::default()
+            };
+        } else if let Some(dot) = dot.filter(|_| !self.pending.edits.is_empty()) {
+            self.pending.dot = dot;
+        } else {
+            self.pending = Change::default();
         }
     }
     /// Drop the history, which starts with the file and not before it.

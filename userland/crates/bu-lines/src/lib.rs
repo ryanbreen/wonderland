@@ -248,6 +248,11 @@ pub struct Editor {
     numbered: bool,
     ignore_case: bool,
     in_global: bool,
+    /// The other side of an undo in the command list of ed's g, the line where g started, and
+    /// whether the rest of its lines have no turn any more.
+    side: Option<buffer::history::Side>,
+    started: Option<usize>,
+    cut: bool,
     /// Lines that :g has no turn for any more, by their identities.
     passed: HashSet<u64>,
     toggle: bool,
@@ -398,12 +403,16 @@ fn command_line(input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
     let Some(mut line) = read_line(input)? else {
         return Ok(None);
     };
-    while line.iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 1 {
+    while quoted_end(&line) {
         line.pop();
         line.push(b'\n');
         line.extend(read_line(input)?.ok_or("Unexpected end of file")?);
     }
     Ok(Some(line))
+}
+/// Whether a line ends in a backslash that no other one quotes.
+pub(crate) fn quoted_end(line: &[u8]) -> bool {
+    line.iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 1
 }
 
 impl Editor {
@@ -568,7 +577,10 @@ impl Editor {
                     .map_err(|_| WRITE)?;
             }
             out.flush().map_err(|_| WRITE)?;
-            let line = command_line(input)?;
+            let line = match self.options.ex {
+                true => command_line(input)?,
+                false => self.ed_line(input)?,
+            };
             self.checkpoint()?;
             let Some(line) = line else {
                 if !self.options.ex && self.buffer.modified() && !self.warned {
@@ -628,6 +640,41 @@ impl Editor {
             }
         }
         Ok(())
+    }
+    /// A command of ed, with the lines after it that it goes on in.
+    fn ed_line(&self, input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
+        let Some(mut line) = read_line(input)? else {
+            return Ok(None);
+        };
+        while quoted_end(&line) && self.goes_on(&line)? {
+            line.pop();
+            if !commands::after_address(&line).is_some_and(|s| s.starts_with(b"!")) {
+                line.push(b'\n');
+            }
+            line.extend(read_line(input)?.ok_or("Unexpected end of file")?);
+        }
+        Ok(Some(line))
+    }
+    /// Whether a backslash at its end takes a command of ed to the next line. Measured: it does
+    /// for a list of commands, for a replacement without its end, and for a shell command, which
+    /// keeps neither the backslash nor the newline.
+    fn goes_on(&self, line: &[u8]) -> Result<bool> {
+        let Some((command, mut rest)) = commands::after_address(line).and_then(<[u8]>::split_first)
+        else {
+            return Ok(false);
+        };
+        if *command == b'!' {
+            return Ok(true);
+        }
+        if !b"gvGVs".contains(command) || rest.is_empty() {
+            return Ok(false);
+        }
+        let delim = address::take(&mut rest)?;
+        // What is wrong with a pattern is for the command to say.
+        if !matches!(self.pattern_field(&mut rest, delim), Ok((_, true))) {
+            return Ok(false);
+        }
+        Ok(*command != b's' || !address::field(&mut rest, delim, false)?.1)
     }
     /// An empty line at ex's prompt goes to the next line and shows it.
     fn next_line(&mut self, out: &mut dyn Write) -> Result<()> {

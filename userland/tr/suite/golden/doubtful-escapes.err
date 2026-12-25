@@ -1,0 +1,3 @@
+{prog}: warning: the ambiguous octal escape \400 is being
+	interpreted as the 2-byte sequence \040, 0
+{prog}: warning: an unescaped backslash at end of string is not portable

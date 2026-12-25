@@ -5,6 +5,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use bu_time::{Times, Timestamp, Zone};
 use std::{
+    borrow::Cow,
     ffi::{OsStr, OsString},
     io::{self, BufRead, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
@@ -600,13 +601,17 @@ fn unfinished(bytes: &[u8]) -> usize {
 }
 
 /// Join a piece to the character that the last one left unfinished.
-fn whole(partial: &mut Vec<u8>, piece: &[u8], last: bool) -> Vec<u8> {
+fn whole<'a>(partial: &mut Vec<u8>, piece: &'a [u8], last: bool) -> Cow<'a, [u8]> {
+    // Most lines are one piece, and end in ASCII.
+    if partial.is_empty() && (last || piece.last().is_none_or(u8::is_ascii)) {
+        return Cow::Borrowed(piece);
+    }
     let mut bytes = std::mem::take(partial);
     bytes.extend_from_slice(piece);
     if !last {
         *partial = bytes.split_off(bytes.len() - unfinished(&bytes));
     }
-    bytes
+    Cow::Owned(bytes)
 }
 
 /// The length of the printable ASCII that starts these bytes, up to a space or not.
@@ -811,6 +816,9 @@ impl<W: Write> Row<'_, W> {
     ) -> io::Result<()> {
         let mut cell = self.cell(before, width);
         source.read(inputs, |piece| self.text(&mut cell, piece, false))?;
+        if cell.partial.is_empty() {
+            return Ok(());
+        }
         self.text(&mut cell, &[], true)
     }
 }
@@ -945,6 +953,7 @@ impl Style<'_> {
         };
         // Text that is not cut has tab stops of its own.
         let before = if self.clip { before } else { 0 };
+        let titles = bu_screen::columns(&date) + bu_screen::columns(title);
         let mut first = self.start;
         let mut margin = Vec::new();
         let mut row = Row {
@@ -989,12 +998,7 @@ impl Style<'_> {
             }
             if self.margins {
                 let label = format!("Page {page}");
-                let spaces = self
-                    .width
-                    .saturating_sub(
-                        bu_screen::columns(&date) + bu_screen::columns(title) + label.len(),
-                    )
-                    .max(2);
+                let spaces = self.width.saturating_sub(titles + label.len()).max(2);
                 out.write_all(&margin)?;
                 out.write_all(b"\n\n")?;
                 bu_io::pad(out, b' ', self.layout.indent)?;
