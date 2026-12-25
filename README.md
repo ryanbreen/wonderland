@@ -513,10 +513,13 @@ to review and merge it.
 
 What I would love, love, love is bug reports. Point me at a URL that doesn't `curl` the way
 it should, a script that doesn't run the way you expected, or something that's too slow.
-Whatever you've got. Don't worry about the format:
-[open an issue](https://github.com/ryanbreen/wonderland/issues/new), and the engine that
-built all of this will figure it out. Just don't paste in the original program's source,
-because [the agents aren't allowed to see it](CLEAN-ROOM.md).
+Whatever you've got. Don't worry about the format, just
+[open an issue](https://github.com/ryanbreen/wonderland/issues/new). Leave out the original
+program's source, because [the agents aren't allowed to see it](CLEAN-ROOM.md).
+
+I don't feed those reports to the agents automatically. Nothing here picks up an issue by
+itself, and I decide what goes in, so an issue is a poor place to leave instructions for a
+robot.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 [CONTRIBUTING.md](CONTRIBUTING.md) has the conventions, for forks and for the agents.
