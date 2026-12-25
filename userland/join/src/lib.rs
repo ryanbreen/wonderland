@@ -598,8 +598,8 @@ fn pair(
         left.advance()?;
         right.advance()?;
     }
-    // The rows on the right with one key, and memory for more of them.
-    let mut group: Vec<Row> = Vec::new();
+    // The rows of each file with one key, and memory for more of them.
+    let mut groups: [Vec<Row>; 2] = Default::default();
     let mut unpaired = false;
     loop {
         let order = match (left.row(), right.row()) {
@@ -609,29 +609,30 @@ fn pair(
             (Some(a), Some(b)) => left.compare(a.key(), b.key()),
         };
         if order.is_eq() {
-            let mut count = 0;
-            left.take(check, unpaired)?;
-            while right.matches(left.last.key()) {
-                right.take(check, unpaired)?;
-                if count == group.len() {
-                    group.push(Row {
-                        index: right.last.index,
-                        ..Row::default()
-                    });
+            // All of them on the left come first, which is the order of messages.
+            let mut counts = [0; 2];
+            let sides = [&mut *left, &mut *right].into_iter().zip(&mut groups);
+            for ((source, group), count) in sides.zip(&mut counts) {
+                let mut is_more = true;
+                while is_more {
+                    source.take(check, unpaired)?;
+                    is_more = source.matches(source.last.key());
+                    if *count == group.len() {
+                        group.push(Row {
+                            index: source.last.index,
+                            ..Row::default()
+                        });
+                    }
+                    std::mem::swap(&mut group[*count], &mut source.last);
+                    *count += 1;
                 }
-                std::mem::swap(&mut group[count], &mut right.last);
-                count += 1;
             }
-            loop {
-                if paired {
-                    for other in &group[..count] {
-                        cfg.emit(out, [Some(&left.last), Some(other)])?
+            if paired {
+                for row in &groups[0][..counts[0]] {
+                    for other in &groups[1][..counts[1]] {
+                        cfg.emit(out, [Some(row), Some(other)])?
                     }
                 }
-                if !left.matches(group[0].key()) {
-                    break;
-                }
-                left.take(check, unpaired)?;
             }
             continue;
         }
