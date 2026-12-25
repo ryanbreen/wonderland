@@ -14,6 +14,14 @@ if [ $# -gt 0 ]; then
     mount -n -a -T fstab
     # This folder stays the current one without a name, until env leaves it.
     umount -l /mnt
+    if [ "$1" = ours ]; then
+        # Our programs are all that /usr/bin, /bin, and /usr/sbin hold. The runner keeps Debian's.
+        mkdir /box/original
+        mount -n --bind /usr/bin /box/original
+        PATH=/box/original
+        mount -n --bind /programs /usr/bin
+        mount -n --bind /programs /usr/sbin
+    fi
     exec setpriv --reuid=1000 --regid=1000 --groups=1000 --inh-caps=-all --bounding-set=-all \
         --seccomp-filter=filter env --chdir=/ bash /usr/local/lib/real-world/guest.sh "$@"
 fi

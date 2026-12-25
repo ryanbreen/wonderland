@@ -77,6 +77,91 @@ use runs. Before the list is committed, Debian 13's programs, with its bash or d
 twice, with the same result, which is neither empty nor a failure. After that commit nobody changes
 the choice, a script, or its input.
 
+## The first run
+
+On December 25, 2026, with the programs of `4c7caadc`, before anything was fixed for these scripts:
+
+| Machine | The same in every way | Different |
+|---|---|---|
+| Debian 13 with only our commands and shells | 8 of 10 | 2 |
+| Breenix on ARM64, at its commit `fe8af61a`, with the same programs | 8 of 10 | 2 |
+
+This is the score of the round, and it stays. `results.tsv` has a row for each script and machine.
+No command that Debian's side ran was missing, no script stopped early, and standard output, standard error, and the exit
+status were the same in all twenty runs. The two scripts that differ are the same two on both machines,
+and each differs only in the bytes of the compressed files that it writes. Unpacked, the files
+that ours wrote on Debian hold the same bytes as the originals'.
+
+| Script | First command that differs | Shortest command that shows it | Debian's | Ours | Fault |
+|---|---|---|---|---|---|
+| vb-shell-tools-backup | `tar -ca` with a name that ends in `.tar.xz` | `tar -cJf - -T /dev/null \| wc -c` | 116 | 108 | our tar |
+| rhesus-shiv-repair-corrupt-fastqs | `gzip -c` | `printf aaaa \| gzip -c \| wc -c` | 24 | 22 | our gzip |
+
+- **tar** starts the xz program on Debian, and ours compresses by itself. Ours leaves out the two sizes that
+  Debian's xz writes in the header of a block, and it chooses other matches. The script's archive is 804
+  bytes and not 812. Our `xz` program differs too, and the script does not reach it: it writes the
+  sizes in a shorter header, so `echo a | xz -c` gives 60 bytes and not 68.
+- **gzip** finds other matches: it writes `aaaa` as a letter and a copy, and the original writes four letters. The
+  script's four files are 9,309 to 38,268 bytes, each 1 to 3 percent smaller than the original's.
+- **On Breenix** gzip's four files are ours on Debian, byte for byte. The backup is 800 bytes, for two reasons
+  that are the machine's: the tar inside holds the name of the account that ran it, and lists a folder in the
+  order in which the file system gives it. With the same names, order, times, and modes, tar writes the same bytes on both.
+  Nothing pointed to Breenix's kernel.
+
+A script that compares such a file with a stored checksum would notice. One that unpacks it does not.
+
+### Time
+
+Each time is that of the whole script, its shell included, in milliseconds, and is the median of five runs.
+Debian's programs and ours took turns in one container with two processors. The Breenix runs
+are **another machine's time**: a virtual machine with four processors on the same Mac, which was not idle. They
+say how long a script takes there, and not that Breenix is faster or slower than Linux.
+
+| Script | Debian's | Ours on Debian | Ratio | Spread | Breenix |
+|---|---|---|---|---|---|
+| manus-generate-harness | 352.9 | 237.9 | 0.67 | 0.63-1.00 | 181.4 |
+| neil-beat-health | 229.4 | 166.0 | 0.72 | 0.67-0.78 | 118.7 |
+| vb-shell-tools-backup | 13.3 | 10.7 | 0.81 | 0.56-0.87 | 6.8 |
+| sandwormcheck-merge-package-list | 31.8 | 24.4 | 0.77 | 0.64-0.83 | 24.6 |
+| club-quickbox-check-lang | 70.4 | 52.7 | 0.75 | 0.71-0.79 | 39.3 |
+| jsonsettings-generate-llms-txt | 153.7 | 79.4 | 0.52 | 0.49-0.52 | 55.8 |
+| software-engineering-word-counter | 59.0 | 32.1 | 0.54 | 0.53-0.60 | 26.3 |
+| ssl-tls-verify-gen-release-notes | 25.9 | 16.0 | 0.62 | 0.52-0.86 | 11.7 |
+| rhesus-shiv-repair-corrupt-fastqs | 111.4 | 73.6 | 0.66 | 0.55-0.75 | 50.8 |
+| spring-boot-spikes-generate-docs | 415.3 | 233.3 | 0.56 | 0.56-0.68 | 193.8 |
+
+No script took longer with ours. The one pair of manus-generate-harness that reached 1.00 is the closest.
+
+### How a run works
+
+`run.py whole` in [real-world](../real-world/) runs them, each machine with shells and commands of its own:
+
+- Debian's side is the container as it is, with its bash, and dash as `sh`.
+- Our side is the same container after `/usr/bin`, `/bin`, and `/usr/sbin` have been covered with a folder of our
+  programs, with our bash, and psh as `sh`. It has the programs that the ten scripts call, and chmod, env,
+  md5sum, and whoami. No program of Debian's can be found by its name or its usual path there, so one that we lack
+  would be missing.
+- Breenix is a throwaway copy of a virtual machine, reached over ssh, as an ordinary user. Its folders
+  `/work`, `/box`, and `/home/user` are made for the runs, so that a path that a script prints is the same.
+
+Compared are standard output, standard error, the exit status, and each file made or changed, with its bytes,
+its mode, and its time where a program set one. The masks are those that `masks.tsv` had before the first run, and none
+was added.
+
+A small script of our own showed two faults of the runner on Breenix before any of the ten ran there:
+`at.sh` called mkdir and chmod by a path that Breenix does not have, and a file of the system's was in `/tmp`. Both were
+repaired first, so no run of the ten was made again.
+
+| Column of `results.tsv` | Meaning |
+|---|---|
+| `side` | `debian`, `ours` (our programs on Debian), or `breenix` |
+| `wonderland` | the commit of our programs |
+| `exit` | the exit status |
+| `first run` | `same`, or what differs: stdout, stderr, status, or files. A later run never changes it |
+| `ms`, `debian ms` | the median time on that side, and that of Debian's programs |
+| `ratio`, `spread` | ours over Debian's, and the lowest and the highest of the five pairs |
+| the last three | for a difference, the first command that differs, the shortest that shows it, and whose fault it is |
+
 ## How the ten were chosen
 
 The search ran on December 25, 2026, and found 17,728 scripts with 241 queries. The first queries were words
@@ -138,4 +223,5 @@ prints it. Two masks in [masks.tsv](../real-world/masks.tsv) are theirs, for the
 a random name.
 
     python3 userland/batteries/real-world/run.py check batteries/fresh-scripts      # Debian's programs alone, twice
-    python3 userland/batteries/real-world/run.py compare batteries/fresh-scripts    # and ours beside them
+    python3 userland/batteries/real-world/run.py whole batteries/fresh-scripts      # and ours alone beside them
+    python3 userland/batteries/real-world/run.py whole --breenix SSH_CONFIG:HOST    # and a copy of a Breenix
