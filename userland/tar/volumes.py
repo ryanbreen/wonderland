@@ -37,8 +37,8 @@ class Volumes(unittest.TestCase):
                 p = self.tar(*args, label, "small", status=2)
                 self.assertEqual(archive.read_bytes(), b"keep")
                 self.assertEqual(p.stderr, b"tar: %s: Volume label is too long (limit is %d bytes)\n"
-                                 b"Try 'tar --help' or '/usr/bin/tar --usage' for more information.\n"
-                                 % (label, limit))
+                                 b"Try 'tar --help' or '%s --usage' for more information.\n"
+                                 % (label, limit, os.fsencode(TAR)))
         self.tar("-c", "--format=pax", "-V", "L" * 200, "-fout", "small")
 
     def test_numbered(self):
@@ -63,7 +63,12 @@ class Volumes(unittest.TestCase):
         src = Path(__file__).parent / "suite/fixtures/volumes.json"
         first, second = [bytes.fromhex(e["hex"]) for e in json.loads(src.read_text())["entries"]]
         (self.root / "one").write_bytes(first)
-        for start, pos in [(0, 0), (512, 0), (512, 134), (512, 379)]:
+        for start, pos, reason in [
+            (0, 0, b"does not match"),
+            (512, 0, b"is not continued on this volume"),
+            (512, 134, b"is the wrong size"),
+            (512, 379, b"is the wrong size"),
+        ]:
             with self.subTest(start=start, pos=pos):
                 # GNU Tar Internals, V and M. Change label, name, size, or offset
                 # without invalidating the checksum.
@@ -73,7 +78,7 @@ class Volumes(unittest.TestCase):
                 raw[start+148:start+156] = b"%06o\0 " % sum(raw[start:start+512])
                 (self.root / "two").write_bytes(raw)
                 p = self.tar("-xMO", "-Vset", "-fone", "-ftwo", status=2)
-                self.assertIn(b"Volume" if not start else b"continuation", p.stderr)
+                self.assertIn(reason, p.stderr)
                 self.assertEqual(p.stdout, first[1024:])
 
     def test_reference_boundary(self):
@@ -102,7 +107,7 @@ class Volumes(unittest.TestCase):
                 second.write_bytes(raw)
                 p = self.tar("-xMO", *tapes, status=2)
                 self.assertEqual(p.stdout, b"a" * size)
-                self.assertIn(b"continuation", p.stderr)
+                self.assertIn(b"is not continued on this volume", p.stderr)
 
     def test_boundary(self):
         (self.root / "head").write_bytes(bytes(3584))

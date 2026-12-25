@@ -20,6 +20,8 @@ impl<R: Read> Read for Body<'_, R> {
 #[derive(Default)]
 struct Group {
     aliases: Vec<Vec<u8>>,
+    /// How many names came before the data.
+    seen: u64,
     source: Option<Vec<u8>>,
     empty: Option<Entry>,
 }
@@ -51,13 +53,17 @@ fn link_group(
         e.hard = true;
         e.link = source.clone();
         if o.verbose {
-            cpio::pass::linked(source, &e.name);
+            cpio::pass::linked(&root.said(source), &root.said(&e.name));
         }
         return root.add(o, e, &mut r);
     }
-    if e.stored == 0 && (group.aliases.len() as u64 + 1) < e.nlink {
+    group.seen += 1;
+    if e.stored == 0 && group.seen < e.nlink {
+        root.skipped = root.stays(o, e)?;
+        if root.skipped {
+            return Ok(());
+        }
         group.aliases.push(std::mem::take(&mut e.name));
-        root.skipped = false;
         group.empty = Some(Entry {
             mode: e.mode,
             uid: e.uid,
@@ -96,7 +102,7 @@ fn link_group(
     // The reference makes these links from the last name to the first.
     if let Some(source) = group.source.as_ref().filter(|_| o.verbose && !skipped) {
         for name in linked.iter().rev() {
-            cpio::pass::linked(source, name);
+            cpio::pass::linked(&root.said(source), &root.said(name));
         }
     }
     failure.map_or(Ok(()), Err)
@@ -255,6 +261,10 @@ fn members<R: Read>(
             if !o.tar {
                 // cpio lists every member of a tar archive as a file.
                 e.letter = None;
+                if o.cpio.relative {
+                    let root = o.unrooted(&e.name, false)?;
+                    e.name.drain(..root);
+                }
             }
             o.preview(&mut e)?;
             if o.incremental && o.display.detailed {
@@ -289,15 +299,10 @@ fn members<R: Read>(
             let result = (|| -> Result<()> {
                 let original =
                     (o.tar && o.verbose && !o.display.transformed).then(|| e.name.clone());
-                let root_dir = o.tar
-                    && e.kind() == DIR
-                    && o.strip == 0
-                    && e.name
-                        .split(|&c| c == b'/')
-                        .all(|part| part.is_empty() || part == b".")
-                    && e.name.contains(&b'.');
+                let mut root_dir = false;
                 let directory = e.kind() == DIR;
-                let place_of = |name| -> Result<Option<Vec<u8>>> {
+                let mut given = Vec::new();
+                let mut place_of = |name| -> Result<Option<Vec<u8>>> {
                     let Some(name) = o.renamed(o.rewrite(name, 0)?)? else {
                         return Ok(None);
                     };
@@ -314,7 +319,22 @@ fn members<R: Read>(
                         let reason = "Member name contains '..'";
                         return Err(extract::refused(true, &name, reason));
                     }
+                    if !o.tar {
+                        given = selection::trim_dir(&name).to_vec();
+                        if o.cpio.relative {
+                            let root = given.iter().take_while(|&&c| c == b'/').count();
+                            given.drain(..root);
+                        }
+                    }
+                    // A name that --strip-components empties is no member, but with
+                    // --one-top-level it still stands for that directory.
+                    let own = if o.strip == 0 {
+                        name.contains(&b'.')
+                    } else {
+                        o.extraction.top.is_some()
+                    };
                     let mut name = destination(o, &name)?;
+                    root_dir = o.tar && directory && own && name.is_empty();
                     // cpio cannot make a file here, and then says so like for any name.
                     if name.is_empty() && !o.tar && !directory {
                         name.push(b'.');
@@ -396,12 +416,12 @@ fn members<R: Read>(
                 }
                 if !e.name.is_empty() && o.confirm("extract", &e.name)? {
                     if o.verbose && o.tar {
-                        display::listing(
-                            o,
-                            &e,
-                            e.header_block + 1,
-                            original.as_deref().unwrap_or(&e.name),
-                        )?;
+                        let shown = original.unwrap_or_else(|| match &o.extraction.top {
+                            Some(top) if e.name == b"." => top.clone(),
+                            Some(top) => [top, b"/".as_slice(), &e.name].concat(),
+                            None => e.name.clone(),
+                        });
+                        display::listing(o, &e, e.header_block + 1, &shown)?;
                     }
                     if e.letter == Some(b'M') {
                         let reason = "Cannot extract -- file is continued from another volume";
@@ -413,7 +433,7 @@ fn members<R: Read>(
                     if let Some(letter) = e.letter {
                         policy::cast(o, &e.name, letter)?;
                     }
-                    let shown = e.name.clone();
+                    let shown = if o.tar || named { e.name.clone() } else { given };
                     let mut swapped;
                     let mut body: &mut dyn Read = if o.tar {
                         &mut body
@@ -439,6 +459,9 @@ fn members<R: Read>(
                         dest.restore_before(&e.name, failure);
                         return dest.add(o, &e, &mut body);
                     }
+                    if !named {
+                        dest.show(&e.name, shown.clone());
+                    }
                     let added = if e.nlink > 1 && e.kind() == FILE {
                         let group = links.entry(e.id).or_default();
                         link_group(dest, o, &mut e, group, body)
@@ -446,7 +469,7 @@ fn members<R: Read>(
                         let linked = e.hard && o.verbose;
                         dest.add(o, &e, &mut body).inspect(|()| {
                             if linked && !dest.skipped {
-                                cpio::pass::linked(&e.link, &e.name);
+                                cpio::pass::linked(&dest.said(&e.link), &dest.said(&e.name));
                             }
                         })
                     };

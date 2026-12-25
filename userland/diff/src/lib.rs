@@ -144,6 +144,8 @@ struct Job<'a> {
     color: bool,
     active: HashSet<(usize, u64, u64)>,
     header: Vec<u8>,
+    /// What --paginate printed. The messages follow behind all of it.
+    pages: Vec<u8>,
 }
 fn input(name: &Path) -> Result<Vec<u8>> {
     let mut data = vec![];
@@ -177,6 +179,7 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
         color: false,
         active: HashSet::new(),
         header: b"diff".to_vec(),
+        pages: Vec::new(),
     };
     let mut width = 130;
     let mut style = None;
@@ -376,7 +379,16 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
                     }
                 }
             }
-            match job.compare(&a, &b, None, out) {
+            let result = if job.has("paginate") {
+                let mut messages = Vec::new();
+                let result = job.compare(&a, &b, None, &mut messages);
+                out.write_all(&std::mem::take(&mut job.pages))?;
+                out.write_all(&messages)?;
+                result
+            } else {
+                job.compare(&a, &b, None, out)
+            };
+            match result {
                 Ok(n) => status = status.max(n),
                 Err(e) => {
                     report_error(&e);
@@ -786,7 +798,9 @@ impl Job<'_> {
         {
             let mut bytes = self.render(&d, left, right);
             if self.has("paginate") {
-                bytes = self.paginate(&bytes, a, b)?;
+                let pages = self.paginate(&bytes, a, b)?;
+                self.pages.extend(pages);
+                bytes.clear();
             }
             // Two columns are announced even where they are empty.
             if !root && !self.has("paginate") && (columns || !bytes.is_empty()) {

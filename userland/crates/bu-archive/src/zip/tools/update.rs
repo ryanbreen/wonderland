@@ -100,7 +100,8 @@ pub(super) struct Zip {
     alike: HashMap<Vec<u8>, usize>,
     /// The file that the target names, by device and inode, once it matters.
     replaced: OnceCell<Option<(u64, u64)>>,
-    directories: BTreeSet<(u64, u64)>,
+    /// The directories around the file that is read.
+    directories: Vec<(u64, u64)>,
     missing: Vec<Vec<u8>>,
     /// Names whose files, or folders whose lists of names, could not be read.
     unread: Vec<Vec<u8>>,
@@ -298,7 +299,7 @@ impl Zip {
             old: HashMap::new(),
             alike: HashMap::new(),
             replaced: OnceCell::new(),
-            directories: BTreeSet::new(),
+            directories: Vec::new(),
             here: false,
             missing: Vec::new(),
             unread: Vec::new(),
@@ -647,7 +648,8 @@ impl Zip {
     ) -> Result<()> {
         let id = (meta.dev(), meta.ino());
         let dir = meta.is_dir();
-        if dir && !self.directories.insert(id) {
+        // With links, a directory can hold itself.
+        if dir && self.directories.contains(&id) {
             return Ok(());
         }
         // The archive can stand in a directory that goes into it. So can a link
@@ -704,9 +706,11 @@ impl Zip {
                 self.blocked(&e, p.as_os_str().as_bytes())?;
             }
             names.sort();
+            self.directories.push(id);
             for name in names {
                 self.find(&p.join(name), patterns)?;
             }
+            self.directories.pop();
         }
         Ok(())
     }

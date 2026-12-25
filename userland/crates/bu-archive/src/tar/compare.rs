@@ -56,6 +56,11 @@ impl Comparison {
         } else {
             None
         };
+        let stripped;
+        if o.strip != 0 {
+            stripped = extract::clean(&o.rewrite(name.to_vec(), 0)?, o.strip, false)?;
+            name = &stripped;
+        }
         name = &name[o.unrooted(name, false)?..];
         name = if e.kind() == DIR && name.len() > 1 {
             name.strip_suffix(b"/").unwrap_or(name)
@@ -118,8 +123,8 @@ impl Comparison {
             (e.uid, e.gid)
         } else {
             (
-                self.users.resolve(Table::Users, &e.user, e.uid),
-                self.groups.resolve(Table::Groups, &e.group, e.gid),
+                self.users.resolve(Table::Users, &e.accounts[0], e.uid),
+                self.groups.resolve(Table::Groups, &e.accounts[1], e.gid),
             )
         };
         if m.uid() != uid {

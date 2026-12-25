@@ -1436,6 +1436,7 @@
     {"id": "three-links", "argv": ["-iv"], "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["s", "h", "i"]},
     {"id": "three-links-odc", "argv": ["-iv"], "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["s", "h", "i"]},
     {"id": "climbing", "argv": ["-ivd", "--no-absolute-filenames"], "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["s", "a"]},
-    {"id": "climbing-create", "argv": ["-ov", "-H", "newc", "--no-absolute-filenames", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-names"}
+    {"id": "climbing-create", "argv": ["-ov", "-H", "newc", "--no-absolute-filenames", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-names"},
+    {"id": "names-as-written", "argv": ["-idv"], "source": "gnu", "fixture": "names-as-written", "tree": ["one", "two", "d/f"]}
   ]
 }

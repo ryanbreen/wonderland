@@ -62,7 +62,8 @@ pub struct Settings {
 
 fn misuse(text: impl std::fmt::Display) -> io::Error {
     io::Error::other(format!(
-        "{text}\nTry 'cpio --help' or '/usr/bin/cpio --usage' for more information."
+        "{text}\nTry 'cpio --help' or '{} --usage' for more information.",
+        crate::tar::blocking::started_by()
     ))
 }
 

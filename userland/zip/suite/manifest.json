@@ -151,6 +151,7 @@
     {"id": "log-nowhere", "argv": ["-lf", "none/log", "out.zip", "text"], "source": "gnu", "fixture": "files"},
     {"id": "output-without-name", "argv": ["out.zip", "text", "-O"], "source": "gnu", "fixture": "files"},
     {"id": "delete-nowhere", "argv": ["-r", "-d", "none.zip", "text"], "source": "gnu", "fixture": "files"},
-    {"id": "fix-names", "argv": ["-F", "r.zip", "text", "-O", "o.zip"], "source": "gnu", "fixture": "changed"}
+    {"id": "fix-names", "argv": ["-F", "r.zip", "text", "-O", "o.zip"], "source": "gnu", "fixture": "changed"},
+    {"id": "link-beside", "argv": ["-X", "-r", "out.zip", "real", "also"], "source": "gnu", "fixture": "beside"}
   ]
 }

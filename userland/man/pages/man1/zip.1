@@ -73,7 +73,8 @@ Take files changed on or after the date, or before it. Write mmddyyyy or yyyy\-m
 Make no entries for directories.
 .TP
 .B \-y, \-\-symlinks
-Store symbolic links as links.
+Store symbolic links as links. Otherwise zip stores what a link leads to, so a directory that is
+reached in two ways is stored under both names. A directory that holds itself is left out there.
 .TP
 .B \-FI, \-\-fifo
 Read named pipes, which are skipped otherwise.

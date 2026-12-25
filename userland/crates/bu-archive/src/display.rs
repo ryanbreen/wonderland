@@ -252,13 +252,13 @@ fn interrupted_reply() {
 fn mode(e: &Entry, hard: bool) -> Vec<u8> {
     let mut s = b"----------".to_vec();
     s[0] = match e.kind() {
+        _ if hard => b'h',
         DIR => b'd',
         SYM => b'l',
         BLOCK => b'b',
         CHAR => b'c',
         FIFO => b'p',
         SOCKET => b's',
-        _ if hard => b'h',
         _ => match e.letter {
             None => b'-',
             Some(b'M') => b'M',

@@ -653,6 +653,13 @@
     {"id": "git-link-between-renames", "argv": ["-p1", "--no-backup-if-mismatch"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-link-between-renames", "tree": ["a", "b", "c", "l", "m"]},
     {"id": "git-link-rename-over", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-link-rename-over", "tree": ["l", "m"]},
     {"id": "git-modes", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-modes", "tree": ["a", "b", "c"]},
-    {"id": "git-submodule", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-submodule", "tree": ["a", "s", "s.rej", "t"]}
+    {"id": "git-submodule", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-submodule", "tree": ["a", "s", "s.rej", "t"]},
+    {"id": "prereq", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "prereq", "tree": ["v"]},
+    {"id": "prereq-force", "argv": ["-f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "prereq-other", "tree": ["v"]},
+    {"id": "prereq-batch", "argv": ["-t"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "prereq-other", "tree": ["v"]},
+    {"id": "git-empty-again", "argv": ["-N", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-empty", "tree": ["empty"]},
+    {"id": "git-empty-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-empty", "tree": ["empty"]},
+    {"id": "git-copy-whole-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-copied", "tree": ["new", "old"]},
+    {"id": "line-ends", "argv": ["-l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-ends", "tree": ["f"]}
   ]
 }

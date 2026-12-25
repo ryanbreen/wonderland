@@ -44,6 +44,10 @@ pub(super) struct Writer<'a, W> {
     failure: Option<io::Error>,
     /// Whether a file could not be read and --ignore-failed-read made that a warning.
     unread: bool,
+    /// The directories that are being read, each with how many names wait behind its own.
+    dirs: Vec<(usize, PathBuf, Vec<u8>, fs::Metadata)>,
+    /// Whether the name of the member comes from a directory that --incremental read.
+    listed: bool,
     dest: Option<Identity>,
     inodes: BTreeMap<Identity, u64>,
     /// How many files have a new inode number.
@@ -104,7 +108,9 @@ impl<W: Write> Writer<'_, W> {
         root: &selection::Operand,
         name: &[u8],
         dump: Option<Vec<u8>>,
+        listed: bool,
     ) -> Result<()> {
+        self.listed = listed;
         match self.member(root, name, None, &mut Vec::new(), dump) {
             Err(e) if e.raw_os_error().is_some() => self.reject_source(name, "open", e),
             Err(e) => self.reject(e),
@@ -119,6 +125,29 @@ impl<W: Write> Writer<'_, W> {
         }
         let reason = format!("Cannot {action}: {}", bu_diag::file_error(&err));
         Err(extract::refused(self.o.tar, name, &reason))
+    }
+
+    /// Report a file that was not still while it was read. The status is then 1.
+    pub(super) fn moved(&self, name: &[u8], class: &'static str, what: &str) -> Result<()> {
+        self.o.unsteady.set(true);
+        if self.o.warn(class, true) {
+            let name = reporting::tar_name(name);
+            io::stderr().write_all(&[b"tar: ", &name[..], what.as_bytes(), b"\n"].concat())?;
+        }
+        Ok(())
+    }
+
+    /// Look again at the directories whose members are all in the archive.
+    fn leave(&mut self, waiting: usize) -> Result<()> {
+        while let Some((_, path, name, was)) = self.dirs.pop_if(|dir| waiting <= dir.0) {
+            // Setting the access time back changes the status too.
+            let ours = self.o.metadata.sets_atime();
+            let now = self.o.source_metadata(&path);
+            if now.is_ok_and(|now| changed(&was, &now, !ours)) {
+                self.moved(&name, "file-changed", CHANGED)?;
+            }
+        }
+        Ok(())
     }
 
     /// Name the operand in an error that has not been told, unless the archive is at fault.
@@ -221,8 +250,21 @@ impl<W: Write> Writer<'_, W> {
             } else {
                 exact(&mut file, &mut self.out, e.size)
             };
+            let now = file.metadata();
             let restored = self.o.metadata.restore(&file, &source);
-            if let Err(err) = copy {
+            let short = |err: &io::Error| err.kind() == io::ErrorKind::UnexpectedEof;
+            if self.o.tar && !self.out.failed && copy.as_ref().is_err_and(short) {
+                complete = false;
+                let missing = e.stored - (self.out.pos - start);
+                let text = format!(": File shrank by {missing} bytes; padding with zeros");
+                let before = self.o.unsteady.get();
+                self.moved(original, "file-shrank", &text)?;
+                if self.o.ignore_failed {
+                    self.o.unsteady.set(before);
+                    self.unread = true;
+                }
+                zeros(&mut self.out, missing)?;
+            } else if let Err(err) = copy {
                 complete = false;
                 // A short source cannot retract a streamed header. Report
                 // failure and fill its remaining bytes before the next one.
@@ -245,6 +287,12 @@ impl<W: Write> Writer<'_, W> {
                 zeros(&mut self.out, missing)?;
             }
             zeros(&mut self.out, pad(e.stored, self.format.align()))?;
+            if self.o.tar
+                && complete
+                && now.is_ok_and(|now| changed(&source, &now, true) || now.len() != e.size)
+            {
+                self.moved(original, "file-changed", CHANGED)?;
+            }
             if let Err(err) = restored {
                 self.reject_source(original, "utime", err)?;
             }
@@ -298,6 +346,14 @@ impl<W: Write> Writer<'_, W> {
             0
         };
         let m = match self.o.source_metadata(&p) {
+            // The directory named it a moment ago.
+            Err(e)
+                if self.o.tar
+                    && (parent_dev.is_some() || self.listed)
+                    && e.kind() == io::ErrorKind::NotFound =>
+            {
+                return self.moved(name, "file-removed", ": File removed before we read it")
+            }
             Err(e) => return self.refuse(name, "stat", e),
             Ok(m) => m,
         };
@@ -408,7 +464,12 @@ impl<W: Write> Writer<'_, W> {
             ..Entry::default()
         };
         let tar_members = self.o.tar || self.format.is_tar();
-        let track_link = tar_members && !self.o.hard_dereference && kind == FILE && m.nlink() > 1;
+        // A file that is named twice is a link to itself the second time.
+        let repeated = self.o.tar && (self.o.files.len() > 1 || self.o.op != b'c');
+        let track_link = tar_members
+            && !self.o.hard_dereference
+            && (kind == FILE || kind == SYM && self.o.tar)
+            && (repeated || m.nlink() > 1);
         if self.o.tar {
             self.o.metadata.apply(&mut e, self.o.numeric, &m)?;
             if kind == DIR && !e.name.ends_with(b"/") {
@@ -505,7 +566,7 @@ impl<W: Write> Writer<'_, W> {
                 return self.group(group);
             }
         }
-        if kind == SYM {
+        if kind == SYM && !e.hard {
             e.link = self.o.rewrite(
                 match fs::read_link(&p) {
                     Err(e) => return self.refuse(name, "readlink", e),
@@ -609,6 +670,9 @@ impl<W: Write> Writer<'_, W> {
                 tar::metadata::Sort::Inode => children.sort_by_key(|item| item.1),
                 tar::metadata::Sort::None => (),
             }
+            if !self.o.incremental {
+                self.dirs.push((stack.len(), p, name.to_vec(), m.clone()));
+            }
             stack.extend(
                 children
                     .into_iter()
@@ -634,6 +698,15 @@ impl<W: Write> Writer<'_, W> {
         }
         Ok(())
     }
+}
+const CHANGED: &str = ": file changed as we read it";
+/// Whether a file is not as it was. A new or a lost link alone does not count.
+fn changed(was: &fs::Metadata, now: &fs::Metadata, status: bool) -> bool {
+    let times = |m: &fs::Metadata| (m.mtime(), m.mtime_nsec());
+    let changes = |m: &fs::Metadata| (m.ctime(), m.ctime_nsec());
+    times(was) != times(now)
+        || was.is_file() && was.len() != now.len()
+        || status && was.nlink() == now.nlink() && changes(was) != changes(now)
 }
 pub(super) fn run(
     o: &Options,
@@ -663,11 +736,17 @@ pub(super) fn run(
             }
         })
         .transpose()?;
-    let dest = file
+    let mut dest = file
         .as_ref()
         .map(File::metadata)
         .transpose()?
         .map(|m| (m.dev(), m.ino()));
+    if o.tar && file.is_none() {
+        use std::os::fd::AsFd;
+        let out = File::from(io::stdout().as_fd().try_clone_to_owned()?).metadata();
+        let out = out.ok().filter(fs::Metadata::is_file);
+        dest = out.map(|m| (m.dev(), m.ino()));
+    }
     let mut left_out = None;
     let produce = |sink: &mut dyn Write| {
         archive(
@@ -734,6 +813,8 @@ pub(super) fn archive(
         },
         failure: None,
         unread: false,
+        dirs: Vec::new(),
+        listed: false,
         dest,
         inodes: BTreeMap::new(),
         numbered: 0,
@@ -765,6 +846,7 @@ pub(super) fn archive(
                     }
                     writer.reject(err)?;
                 }
+                writer.leave(stack.len())?;
             }
         }
     }
@@ -825,6 +907,8 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         },
         failure: None,
         unread: false,
+        dirs: Vec::new(),
+        listed: false,
         dest: None,
         inodes: BTreeMap::new(),
         numbered: 0,

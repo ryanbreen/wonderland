@@ -112,7 +112,7 @@ pub fn header(
     let rules = &settings.pax;
     let mut size = e.stored;
     let mut flag = match e.kind() {
-        FILE if e.hard => b'1',
+        _ if e.hard => b'1',
         FILE if f == Format::V7 => 0,
         FILE => b'0',
         SYM => b'2',
@@ -148,7 +148,7 @@ pub fn header(
             settings.version.encode(&mut p, &mut map, e, spans)?;
             size += map.len() as u64;
             if settings.version != sparse::Version::Zero {
-                sparse_name = keywords::expand(b"%d/GNUSparseFile.%p/%f", &e.name)?;
+                sparse_name = keywords::expand(b"%d/GNUSparseFile.%p/%f", &e.name, 1)?;
                 name = &sparse_name;
             }
         }

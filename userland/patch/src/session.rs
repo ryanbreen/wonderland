@@ -166,6 +166,41 @@ impl Session<'_> {
         }
     }
 
+    /// A patch can name the version of the file that it needs, in a line above it. That
+    /// has to be a word of the file.
+    fn version(&self, leading: &[u8], source: &[u8]) -> io::Result<()> {
+        let rows = leading.split(|&c| c == b'\n');
+        let mut found = rows.filter_map(|row| row.trim_ascii_start().strip_prefix(b"Prereq:"));
+        let Some(words) = found.next_back().map(<[u8]>::trim_ascii) else {
+            return Ok(());
+        };
+        let version = words.split(u8::is_ascii_whitespace).next();
+        let version = version.unwrap_or_default();
+        let mut words = source.split(u8::is_ascii_whitespace);
+        if version.is_empty() {
+            return Ok(());
+        }
+        let shown = self.quoted(OsStr::from_bytes(version));
+        if words.any(|word| word == version) {
+            let end = b" version.";
+            return self.detail(&[b"Good.  This file appears to be the ", &shown, end]);
+        }
+        let lacks = [b"his file doesn't appear to be the ", &shown[..], b" version -- "].concat();
+        if self.has("force") {
+            return self.progress(&[b"Warning: t", &lacks, b"patching anyway."]);
+        }
+        if self.has("batch") {
+            let text = [b"T", &lacks[..], b"aborting."].concat();
+            return Err(invalid(String::from_utf8_lossy(&text)));
+        }
+        self.stream().write_all(&[b"T", &lacks[..]].concat())?;
+        if self.agrees("patch anyway? [n] ")? {
+            Ok(())
+        } else {
+            Err(invalid("aborted"))
+        }
+    }
+
     /// The lines before a patch's first hunk, which may say what it changes.
     fn leading(&self, text: &[u8]) -> io::Result<()> {
         if text.is_empty() {
@@ -501,8 +536,13 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         };
         let index = first.strip_prefix(b"Index: ");
         let mut names = git.names;
-        // Undoing a copy changes the file that was copied.
-        let undone = git.moves == Some(Move::Copy) && opt.reverse;
+        // Undoing a copy changes the file that was copied, or makes it from the copy.
+        let undone = git.moves == Some(Move::Copy)
+            && opt.reverse
+            && names.as_ref().is_none_or(|[old, _]| {
+                let old = later.relative(old, strip);
+                old.map_or(true, |old| old.symlink_metadata().is_ok())
+            });
         let moves = git.moves.filter(|_| !undone);
         let mut heads = if let Some(names) = names.as_ref().filter(|_| bare) {
             names.clone().map(|name| Some((name, b"".as_slice())))
@@ -924,12 +964,14 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         if refused {
             refused_files.push(target.clone());
         }
-        let occupied = creating && exists && !source.is_empty();
+        let occupied = creating && exists && (bare || !source.is_empty());
         let mut settled = skipped;
         let mut clash = false;
         let mut unsaved = false;
-        if !skipped && !ed && (occupied || !bare && dest_null && !exists && !creating) {
-            let (action, state) = if occupied {
+        if !skipped && !ed && (occupied || dest_null && !exists && !creating) {
+            let (action, state) = if occupied && source.is_empty() {
+                ("empty out", "is already empty")
+            } else if occupied {
                 ("create", "already exists")
             } else {
                 ("delete", "does not exist")
@@ -957,6 +999,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     (creating, dest_null) = (dest_null, creating);
                 }
             }
+        }
+        if !skipped {
+            s.version(leading, &source)?;
         }
         if !ed && !bare {
             let start = &delta[offsets.first().copied().unwrap_or(0)..];
@@ -1170,8 +1215,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                         [b"*** ", b"--- "]
                     };
                     let mut content = vec![];
+                    let stated = leading.split_inclusive(|&c| c == b'\n');
+                    let mut stated = stated.filter(|row| row.starts_with(b"Index: "));
                     if index.is_some() {
                         content.extend([b"Index: ", name, b"\n"].concat());
+                    } else if let Some(row) = stated.next_back().filter(|_| file.is_some()) {
+                        content.extend(row);
                     }
                     for (mark, head) in marks.into_iter().zip(&heads) {
                         content.extend(mark);

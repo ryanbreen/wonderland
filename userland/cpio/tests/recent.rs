@@ -69,3 +69,24 @@ fn recent_members_show_the_time_of_day() {
         "{text}"
     );
 }
+
+/// Two archives in one file, as an initial RAM disk holds them, are read by two
+/// runs that share their standard input: the first stops behind the block that
+/// its archive ends in.
+#[test]
+fn a_run_leaves_the_next_archive_in_the_input() {
+    let path = std::env::temp_dir().join(format!("cpio-two-{}", std::process::id()));
+    let both = [archive(&[("first", 0)]), archive(&[("second", 0)])].concat();
+    std::fs::write(&path, both).unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    for name in ["first\n", "second\n"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_cpio"))
+            .args(["-it", "--quiet"])
+            .stdin(file.try_clone().unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8(result.stdout).unwrap(), name);
+        assert!(result.status.success());
+    }
+}

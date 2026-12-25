@@ -40,9 +40,8 @@ pub(crate) struct Settings {
     pub pax: keywords::Keywords,
 }
 
-const USAGE: &str = "\nTry 'tar --help' or '/usr/bin/tar --usage' for more information.";
 pub(crate) fn usage(message: &str) -> io::Error {
-    io::Error::other(format!("{message}{USAGE}"))
+    io::Error::other(format!("{message}\n{}", blocking::hint()))
 }
 
 pub(crate) fn choice(value: &[u8], key: &str, values: &[&str]) -> Result<usize> {
@@ -233,6 +232,10 @@ impl Settings {
             return Err(bad("system atime preservation is unavailable"));
         }
         File::open(p)
+    }
+
+    pub(crate) fn sets_atime(&self) -> bool {
+        self.atime == Atime::Replace
     }
 
     pub(crate) fn restore(&self, file: &File, m: &Metadata) -> Result<()> {
