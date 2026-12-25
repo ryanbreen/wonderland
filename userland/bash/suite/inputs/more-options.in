@@ -1,0 +1,21 @@
+> .a; > b.x; > c
+echo "= names"; GLOBIGNORE='*.x'; echo *; shopt dotglob; GLOBIGNORE=; echo *; unset GLOBIGNORE; echo *; g() { local GLOBIGNORE=c; echo *; }; g; echo *; GLOBIGNORE='*' bash -c 'echo *; GLOBIGNORE=c; echo *; set -p; GLOBIGNORE=; echo *'
+shopt -u globskipdots; echo .*; echo * .?; echo .[!.]*; echo ./.*; shopt -s dotglob; echo *; echo ?; shopt -u dotglob; GLOBIGNORE=x; echo .*; unset GLOBIGNORE; shopt -s globskipdots; echo .*
+echo "= privileged"; set -p; echo "$- $SHELLOPTS"; set +p; echo $-
+f() { echo F; }; export -f f; echo 'echo env' > env; BASH_ENV=./env bash -p -c 'f; echo $?'; BASH_ENV=./env bash -c f; unset -f f
+(CDPATH=/; set -p; cd dev; echo $?; set +p; cd dev); env BASHOPTS=nullglob SHELLOPTS=noglob bash -p -c 'shopt nullglob; echo $-'
+echo "= subscripts"; declare -A m; k='x y'; for o in -u -s; do shopt $o assoc_expand_once; m=([$k]=1); ((m[$k]++)); let "m[$k]++"; declare -p m; test -v 'm[$k]'; echo $?; read 'm[$k]' <<< r; printf -v 'm[$k]' %s p; echo "${#m[@]} ${m[x y]}"; unset 'm[$k]'; echo "${m[@]}"; done; k="q'r"; m=([$k]=1); unset "m[$k]"; echo ${#m[@]}
+echo "= messages"; shopt -s gnu_errfmt; nosuch; cd /nosuch; eval nosuch; g() { nosuch; [ 1 -eq x ]; }; g; ((1+)); bash -O gnu_errfmt -c 'if'; echo 'if then' > lib2; . ./lib2; shopt -u gnu_errfmt; nosuch
+echo "= strings"; x=1; echo $"a $x"; echo $((1+$"3"))
+shopt -s noexpand_translation
+echo $"a \"b 'c' \\ $(echo q)" "${x:+$"in $x"}"; y=$"v $x"; echo "$y"
+echo 'echo $"a" "$(echo $"b")"; f() { echo $""; }
+echo $"two
+lines \"q\""' > s; bash -D s; echo $?; bash --dump-po-strings s; bash -Dc 'echo $"x"; nosuch'; bash -D <<< $'echo $"a"\nif then'; echo $?
+echo "= keyword"
+set -k
+bash -c 'echo "a=$a $*"' x a=1 b; g() { echo "$* a=$a"; }; g a=1 x; echo "[$a]"; echo a\=1 'a=1' a+=2 "$x"a=1 1a=2; x=1 echo x=2; [ a=1 ]; echo $?; b=2 c=3; echo $b $c; let i=5; echo $-; set +k; echo a=1; bash -k -c 'echo a=1 b $SHELLOPTS'
+echo "= levels"; echo 'echo rc' > .bashrc; for o in +p -p -r; do HOME=$PWD SSH_CLIENT=x SHLVL=4 bash $o -c 'echo $SHLVL'; done
+echo "= ignored"; GLOBIGNORE=('*.x' s); echo *; unset 'GLOBIGNORE[0]'; echo *; unset GLOBIGNORE; l() { local GLOBIGNORE=zz; declare -g GLOBIGNORE='*.x'; echo *; }; l; echo *; unset GLOBIGNORE
+echo "= listed"; for o in '-D +n' '+n -D' '--dump-strings +n'; do bash $o -c 'echo $"m"; echo ran'; done; bash -D -c 'labels=([$"H"]=$"v" $"w"); echo a[$"k"]'
+set -k; v=blue; c() { echo "$color"; }; c color={$v,x{1,"$v"}}; set +k

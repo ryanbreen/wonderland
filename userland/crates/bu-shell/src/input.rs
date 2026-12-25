@@ -24,6 +24,8 @@ pub trait Host {
     /// Whether these lines are one command of the history.
     fn is_saved(&self, lines: &[u8]) -> bool;
     fn warn(&mut self, line: usize, message: &[u8]);
+    /// The text of `$"..."`, for `Dialect::lists`.
+    fn found_string(&mut self, _line: usize, _text: &[u8]) {}
     /// Whether another level of nesting fits on the stack.
     fn deep(&self) -> bool;
 }
@@ -73,6 +75,9 @@ pub struct Input {
     pub failed: Option<io::Error>,
     /// Whether a command from here has run or failed, and so set the status.
     pub ran: bool,
+    /// Whether a backslash that ends the text has no meaning, which is so in
+    /// a script and the standard input of bash.
+    pub lone_ends: bool,
     /// Text that the shell has shown for `set -v` already.
     seen: bool,
     /// Commands from `fc`, which go in the history like typed ones.
@@ -97,11 +102,15 @@ pub struct Input {
     /// first of them.
     marks: usize,
     splices: Vec<Splice>,
+    /// How many times text before the end changed or left.
+    changes: usize,
     /// How much text this command has taken from the source.
     taken: usize,
     /// Whether each `$((` of this command, by its place in the source, starts
     /// an arithmetic expansion.
     pub arithmetic: HashMap<usize, bool>,
+    /// Where the last string of this command ends that `bash -D` listed.
+    pub listed: usize,
 }
 
 impl Input {
@@ -114,6 +123,7 @@ impl Input {
             eof: false,
             failed: None,
             ran: false,
+            lone_ends: false,
             seen: false,
             again: false,
             saved: Vec::new(),
@@ -124,8 +134,10 @@ impl Input {
             next_alias: None,
             marks: 0,
             splices: Vec::new(),
+            changes: 0,
             taken: 0,
             arithmetic: HashMap::new(),
+            listed: 0,
         }
     }
     pub fn text(data: Bytes, line: usize) -> Self {
@@ -163,6 +175,7 @@ impl Input {
 
     /// Forget the previous command's text.
     pub fn start_command(&mut self) {
+        self.changes += 1;
         self.buf.drain(..self.pos);
         self.pos = 0;
         if self.buf.is_empty() {
@@ -173,6 +186,7 @@ impl Input {
         self.next_alias = None;
         self.taken = self.buf.len();
         self.arithmetic.clear();
+        self.listed = 0;
     }
 
     /// Remember this place. `keep` or `rewind` must follow.
@@ -197,6 +211,7 @@ impl Input {
 
     /// Go back to a mark, with the text as it was there.
     pub fn rewind(&mut self, mark: Mark) {
+        self.changes += 1;
         for splice in self.splices.drain(mark.splices..).rev() {
             let end = splice.at + splice.len;
             self.buf.splice(splice.at..end, splice.old);
@@ -206,6 +221,11 @@ impl Input {
         self.aliases.clone_from(&mark.aliases);
         self.next_alias = mark.next_alias;
         self.keep(mark);
+    }
+
+    /// This position, which is another one after a change of the text.
+    pub fn spot(&self) -> (usize, usize) {
+        (self.pos, self.changes)
     }
 
     /// Where this is in the source, which an alias has no place in.
@@ -277,11 +297,14 @@ impl Input {
             Source::Script => host.read_script(starts)?,
             Source::Fragment(_) => None,
         };
-        let mut lines = lines
-            .iter()
-            .flat_map(|lines| lines.split_inclusive(|&b| b == b'\n'));
-        let line = lines.next().map(<[u8]>::to_vec);
-        self.ahead.extend(lines.map(<[u8]>::to_vec));
+        let line = lines.map(|mut lines| {
+            let end = lines.iter().position(|&b| b == b'\n');
+            let len = end.map_or(lines.len(), |end| end + 1);
+            let rest = lines[len..].split_inclusive(|&b| b == b'\n');
+            self.ahead.extend(rest.map(<[u8]>::to_vec));
+            lines.truncate(len);
+            lines
+        });
         if let Some(line) = line.as_ref().filter(|_| self.again) {
             host.repeat_line(starts, line);
         }
@@ -307,14 +330,19 @@ impl Input {
             self.eof = true;
             return false;
         };
+        let slashes = line.iter().rev().take_while(|&&b| b == b'\\').count();
         // The last line can lack its newline, unless that would continue it.
-        if !line.ends_with(b"\n") && !line.ends_with(b"\\") {
+        if self.lone_ends && slashes % 2 == 1 {
+            line.pop();
+        } else if !line.ends_with(b"\n") && !line.ends_with(b"\\") {
             line.push(b'\n');
         }
         if !self.seen {
             host.line_read(&line);
         }
-        line.retain(|&b| b != 0);
+        if line.contains(&0) {
+            line.retain(|&b| b != 0);
+        }
         self.entry.extend_from_slice(&line);
         self.buf.extend_from_slice(&line);
         self.taken += line.len();
@@ -333,7 +361,15 @@ impl Input {
 
     /// The byte `n` past the current one, with line continuations removed.
     /// No byte before it may be a backslash.
+    #[inline]
     pub fn at(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
+        match self.buf.get(self.pos) {
+            Some(&b) if n == 0 && b != b'\\' => Some(b),
+            _ => self.further(host, n),
+        }
+    }
+
+    fn further(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
         // Nearly always the text is there and has no continuation.
         if let Some(&[ref before @ .., last]) = self.buf.get(self.pos..=self.pos + n) {
             if last != b'\\' && !before.contains(&b'\\') {
@@ -350,8 +386,25 @@ impl Input {
         self.raw(host, n)
     }
 
+    /// The current byte, if it was read already.
+    pub fn peek(&self) -> Option<u8> {
+        self.buf.get(self.pos).copied()
+    }
+
+    /// How many bytes of the text that was read are plain, from `n` past the
+    /// current one on.
+    pub fn run(&self, n: usize, plain: impl Fn(u8) -> bool) -> usize {
+        let rest = self.buf.get(self.pos + n..).unwrap_or_default();
+        rest.iter().take_while(|&&b| plain(b)).count()
+    }
+
     pub fn advance(&mut self, count: usize) {
         let end = self.pos + count;
+        if count == 1 && self.aliases.is_empty() {
+            self.line += usize::from(self.buf[self.pos] == b'\n');
+            self.pos = end;
+            return;
+        }
         // A newline in an alias is not one of the script's.
         let own = self.aliases.iter().map(|alias| alias.end).max();
         let start = own.unwrap_or(0).clamp(self.pos, end);
@@ -373,6 +426,11 @@ impl Input {
         Some(line)
     }
 
+    /// Text that was read already, from `n` past the current byte on.
+    pub fn text_at(&self, n: usize, len: usize) -> &[u8] {
+        &self.buf[self.pos + n..][..len]
+    }
+
     pub fn slice(&self, start: usize) -> &[u8] {
         &self.buf[start..self.pos]
     }
@@ -391,6 +449,7 @@ impl Input {
     }
 
     fn splice(&mut self, start: usize, end: usize, text: &[u8]) {
+        self.changes += 1;
         let old = self.buf.splice(start..end, text.iter().copied());
         if self.marks > 0 {
             self.splices.push(Splice {

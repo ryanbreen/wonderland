@@ -1,0 +1,9 @@
+shopt -s expand_aliases
+BASH_ALIASES[hi]='echo hello'
+alias; hi there; BASH_ALIASES+=([yo]='echo yo'); BASH_ALIASES[yo]+=yo
+alias; unset 'BASH_ALIASES[hi]'; alias
+BASH_ALIASES=([zz]='echo zz'); alias; echo "${#BASH_ALIASES[@]}"; BASH_ALIASES[a/b]=x; echo $?
+echo "= commands"; BASH_CMDS[foo]=$(type -P cat); foo <<< hi; BASH_CMDS+=([bar]=/bin/none); hash -t bar; BASH_CMDS[bar]+=x; hash -t bar; unset 'BASH_CMDS[bar]'; hash -t bar; hash -d foo bar; hash; BASH_CMDS=/bin/echo; hash -t 0
+bash -r -c 'BASH_CMDS[foo]=/bin/echo; echo $?; foo; BASH_CMDS=([foo]=/bin/echo); foo'
+echo "= levels"; for v in 5.2 52 9.9 abc 5 3.0 4. ' 5.2' ''; do BASH_COMPAT=$v; echo "$? $BASH_COMPAT"; done; unset BASH_COMPAT
+f() { local BASH_COMPAT=5.2; echo $BASH_COMPAT; }; f; BASH_COMPAT=9 eval 'echo $BASH_COMPAT'; BASH_COMPAT=7 bash -c 'echo $BASH_COMPAT'

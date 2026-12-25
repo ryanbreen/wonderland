@@ -1,0 +1,19 @@
+echo 'echo LIB $-' > lib; echo 'cd /; pwd; echo $-' > s
+cat > r <<'END'
+echo $-; shopt restricted_shell; cd /; echo "1 $?"; pushd /; popd; echo "$?"
+PATH=/x; echo no
+SHELL=x; echo no
+ENV=x; echo no
+unset PATH; echo "2 $?"; read HISTFILE <<< x; echo "$?"; declare BASH_ENV=x; echo "$?"
+echo a > f; echo "3 $?"; echo a >> f; echo a >| f; echo a <> f; echo a &> f; echo a 2>/dev/null; { echo a; } > f; echo "$?"; echo a 2>&1; read x < lib; echo $x; exec 3> f; echo "$?"
+/bin/echo x; echo "4 $?"; command /bin/echo x; command -p cat; echo "$?"; type /bin/cat; . ./lib; echo "5 $?"; exec cat; echo "6 $?"
+set +r; echo "7 $?"
+shopt -u restricted_shell; shopt restricted_shell; enable -n let; enable let; echo "8 $?"; enable -f x y; hash -p /bin/cat lcat; echo "9 $?"; hash -p cat lcat; echo $?
+history -r /x; echo "10 $?"; f() { cd /; echo in; }; f; eval 'cd /'; echo $?; (cd /); bash s; . lib; if cd /; then echo no; fi
+END
+bash -r r; echo "= $?"
+for o in -r --restricted; do bash $o -c 'cd /; echo "$? $-"'; done; (exec -a rbash "$BASH" -c 'cd /; echo $-'); bash -O restricted_shell -c 'echo $-'
+f() { echo F; }; export -f f; echo 'cd /; echo "$- $PWD"' > env; BASH_ENV=./env bash -r -c 'f; cd /'; env SHELLOPTS=noglob bash -r -c 'echo $-'
+bash -c 'set -r; cd /; echo $-; shopt restricted_shell'; bash +r -c 'cd /; pwd'
+printf '%s\n' 'coproc PATH { :; }' 'echo $?' wait PATH=/x 'echo "${PATH:+kept}"' > c; bash -r c
+readonly R=1; coproc R { :; }; echo $?; wait; echo $?; declare -p R; coproc Q { :; }; readonly Q; wait; echo ${#Q[@]}

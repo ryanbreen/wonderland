@@ -159,9 +159,8 @@ Some of these names are large programs in their own right:
   name references, every parameter expansion, `[[ ]]` with regular expressions, extended
   patterns, process substitution, coprocesses, and the traps for `ERR`, `DEBUG`, and
   `RETURN`. At a prompt it reads `~/.bashrc` and `~/.inputrc`, edits lines with the keys of
-  Emacs or vi, keeps `~/.bash_history` and expands `!`, and completes commands, files,
-  variables, users, and hosts. Some built-in commands and options are missing, such as
-  `complete`, `pushd`, `disown`, and `wait -n`.
+  Emacs or vi, keeps `~/.bash_history` and expands `!`, and completes words by the rules
+  of `complete`. The `compat` options and `enable -f` are missing.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
   profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
@@ -479,12 +478,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,575 cases. bcapture records the 12,491 marked
+The suites' manifests hold 13,587 cases. bcapture records the 12,503 marked
 `"source":"gnu"`, and the 1,084 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,003 rows, for 580 commands: 12,886 name a pinned reference
+ORACLE files hold 13,015 rows, for 580 commands: 12,898 name a pinned reference
 program (437 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,575
+no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,587
 cases have no ORACLE row (609 of the 1,084 marked `manual`).
 <!-- goldens: end -->
 
