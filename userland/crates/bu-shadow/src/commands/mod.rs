@@ -6,7 +6,7 @@ use std::io::{self, Write};
 pub(super) mod adduser;
 mod batch;
 mod convert;
-pub(super) use batch::aging;
+pub(super) use batch::{aging, undated};
 pub(crate) use groups::protected;
 pub(super) mod deluser;
 mod editor;
@@ -287,7 +287,7 @@ pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secre
 
 fn renew_row(root: &Path, db: &mut Db, login: &str, ask: &mut dyn FnMut(&str) -> Result<Secret>) -> Result<()> {
     let c = edit::Defaults::load(root)?;
-    let row = db.password(name(login.as_bytes())?, |user| aging(&c, user, b""))?;
+    let row = db.password(name(login.as_bytes())?, |user| undated(&c, user, b""))?;
     db.passwords[row][1] = passwords::own(&db.passwords[row], false, ask)
         .map_err(|_| Failure::from("Authentication token manipulation error"))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();

@@ -177,7 +177,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
         return fatal(BAD_HOME, "fatal: The home dir must be an absolute path.");
     }
     if let Some(home) = a.get("home").filter(|_| !system && a.has("no-create-home") && a.get("home") != Some(b"/nonexistent")) {
-        if let Err(e) = fs::metadata(ac::home_path(&root_path(a)?, path(home))?) {
+        if let Err(e) = ac::reach_home(&root_path(a)?, path(home)) {
             let (home, why) = (shown(home), bu_diag::file_error(&e));
             bu_sys::eprintln!("warn: The home dir {home} you specified can't be accessed: {why}\n");
         }

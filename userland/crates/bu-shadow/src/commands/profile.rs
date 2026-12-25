@@ -182,8 +182,7 @@ pub(super) fn change(
     };
     let row = &mut db.users[i];
     if tool == "chsh" {
-        let list = shells(root)?;
-        if uid != 0 && !list.contains(&row[6]) {
+        if uid != 0 && !shells(root)?.contains(&row[6]) {
             let text = format!("You may not change the shell for '{}'.", shown(user));
             return Err(Failure::whole(1, text));
         }
@@ -206,6 +205,7 @@ pub(super) fn change(
         if !parse::absolute(&shell) {
             return Err("expected an absolute shell path".into());
         }
+        let list = shells(root)?;
         if uid != 0 && !list.contains(&shell) {
             return Err(format!("{} is an invalid shell", shown(&shell)).into());
         }

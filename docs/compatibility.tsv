@@ -271,7 +271,7 @@ lsfd	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	20	https://www.kernel.o
 lsipc	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	3	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsirq	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	2	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 lslocks	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-lslogins	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	37	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+lslogins	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	38	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsmem	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	58	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsns	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	24	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsof	lsof	4.99.4	lsof 4.99.4+dfsg-2	17	https://github.com/lsof-org/lsof/releases	unknown	0	none	4.99.4	lsof 4.99.4+dfsg-2	same

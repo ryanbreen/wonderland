@@ -508,6 +508,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         None => index(&users, key),
     };
     let chosen: Option<Vec<_>> = match (detail, a.get("logins")) {
+        // One account has a report of its own, whatever -l and -g list.
         (Some(user), _) => Some(chosen(user).into_iter().collect()),
         (None, Some(list)) => Some(list.split(|b| *b == b',').filter_map(chosen).collect()),
         (None, None) => None,
@@ -551,9 +552,10 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         }
         let explicit = |g: &Row| members(&g[3]).any(|v| v == login);
         let named = chosen.as_ref().map(|chosen| chosen.contains(&at));
-        let member = || a.has("groups") && groups.iter().any(|g| explicit(g) && wanted_group(g));
+        let listed = a.has("groups") && detail.is_none();
+        let member = || listed && groups.iter().any(|g| explicit(g) && wanted_group(g));
         // -l and -g each add accounts.
-        if (named.is_some() || a.has("groups")) && named != Some(true) && !member() {
+        if (named.is_some() || listed) && named != Some(true) && !member() {
             continue;
         }
         let supp = |field: usize| {

@@ -1693,12 +1693,14 @@ impl Call<'_> {
         }
         // By the program for it, the terminal, or standard input.
         let read = |prompt: &[u8]| -> Result<Result<Secret, Stop>, u8> {
+            let deadline = patience.map(|wait| Instant::now() + wait);
             let start = |program: &OsString| {
-                Helper::start(self, program, prompt.strip_prefix(b"\x07").unwrap_or(prompt)).map_err(error)
+                let prompt = prompt.strip_prefix(b"\x07").unwrap_or(prompt);
+                Helper::start(self, program, prompt, deadline).map_err(error)
             };
             let helper = program.as_ref().map(start).transpose()?;
             let answer = helper.as_ref().and_then(|helper| helper.answer.as_ref());
-            let input = Input::new(answer.map_or(fd, AsFd::as_fd), patience.map(|wait| Instant::now() + wait), &ENDING);
+            let input = Input::new(answer.map_or(fd, AsFd::as_fd), deadline, &ENDING);
             Ok(if helper.is_some() {
                 input.secret_line()
             } else if terminal.is_none() {

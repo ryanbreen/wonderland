@@ -100,7 +100,7 @@ Ask with PROMPT. %H is the host name, %h is its first part, %u is the caller, %U
 Write the prompt to standard error and read the password from standard input. It does not go with \-A.
 .TP
 .B \-A, \-\-askpass
-Let a program ask for the password, also when there is a terminal: the one that SUDO_ASKPASS names, or else the one in /etc/sudo.conf. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo does this without \-A too if there is no terminal, such a program is named, and DISPLAY is set.
+Let a program ask for the password, also when there is a terminal: the one that SUDO_ASKPASS names, or else the one in /etc/sudo.conf. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo waits for the program to end. One that still runs when the time of passwd_timeout in sudoers(5) is over, or when a signal ends sudo, gets SIGTERM, where the original goes on waiting. sudo does this without \-A too if there is no terminal, such a program is named, and DISPLAY is set.
 .TP
 .B \-B, \-\-bell
 Ring the bell with the prompt.

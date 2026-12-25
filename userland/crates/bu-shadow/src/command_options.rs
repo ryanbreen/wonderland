@@ -315,7 +315,7 @@ Set group passwords in one batch.
             Some((
                 r#"Usage: newusers [OPTIONS] [FILE]
 Create or update accounts in a batch.
-  -r, --system  Allocate system IDs and omit aging limits.
+  -r, --system  Allocate system IDs and omit subordinate IDs.
   -b, --badname  Accept names that new accounts and groups do not get.
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.

@@ -75,6 +75,21 @@ fn renewal_default_cost() {
     passwords::verify(&db.passwords[0][1], &new).unwrap();
 }
 
+/// Nothing says how old a password without an entry in shadow(5) is.
+#[test]
+fn a_minimum_age_holds_no_password_of_passwd() {
+    let root = tree("undated", false);
+    fs::write(root.join("etc/login.defs"), b"PASS_MIN_DAYS 5\n").unwrap();
+    let mut db = password_db();
+    db.passwords.clear();
+    db.users[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
+    let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
+    renew_row(&root, &mut db, "ann", &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
+    let today = ac::today().to_string().into_bytes();
+    assert_eq!(db.passwords[0][2..4], [today, b"5".to_vec()]);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_first_password_fills_only_an_install_lock_or_an_empty_field() {
     let new = Secret(b"first\xffpassword".to_vec());

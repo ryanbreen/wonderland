@@ -478,6 +478,26 @@ def test_askpass():
         put("/etc/sudo.conf", "# Path askpass /none\nPath askpass /tmp/ask\n", mode)
         assert plain("-Ak", "id")[0] == status, mode
     os.unlink("/etc/sudo.conf")
+    # One that does not end holds sudo no longer than passwd_timeout, or a signal.
+    policy("Defaults !lecture, passwd_timeout=0.02\nua ALL=(root) ALL\n")
+    for first, status, says in ((f"echo '{GOOD.decode()}'; ", 0, b""), ("exec >&-; ", 1, b"no password was provided"),
+                                ("", 1, b"timed out reading password")):
+        put("/tmp/ask", f"#!/bin/sh\necho $$ > /tmp/ask.pid\n{first}exec sleep 30\n", 0o755)
+        put("/tmp/ask.pid", "", 0o666)
+        start = time.monotonic()
+        done = plain("-Ak", "id", "-u", env=ask)
+        assert done[0] == status and says in done[2] and time.monotonic() - start < 9, (first, done)
+        pid = int(Path("/tmp/ask.pid").read_text())
+        while runs(pid):
+            assert time.monotonic() - start < 9, first
+    policy("Defaults !lecture, passwd_timeout=0\nua ALL=(root) ALL\n")
+    put("/tmp/ask.pid", "", 0o666)
+    child = subprocess.Popen([SUDO, "-Ak", "id"], user=2001, group=2001, extra_groups=(), start_new_session=True,
+                             stdin=subprocess.DEVNULL, env={"PATH": "/bin", **ask})
+    while not Path("/tmp/ask.pid").read_text():
+        time.sleep(0.02)
+    child.send_signal(signal.SIGTERM)
+    assert child.wait(9) == -signal.SIGTERM
     os.umask(0o022)
 
 

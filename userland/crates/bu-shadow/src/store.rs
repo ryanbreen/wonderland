@@ -225,10 +225,15 @@ impl Db {
         if !self.plain {
             return Cow::Borrowed(&self.users);
         }
-        let own: HashMap<_, _> = self.passwords.iter().rev().map(|row| (&row[0], &row[1])).collect();
+        // A name can have more than one record. Each keeps its own password, and both
+        // tables have them in the same order.
+        let mut own: HashMap<_, Vec<_>> = HashMap::new();
+        for row in self.passwords.iter().rev() {
+            own.entry(&row[0]).or_default().push(&row[1]);
+        }
         let mut users = self.users.clone();
-        for user in users.iter_mut().filter(|user| user[1] == b"x") {
-            if let Some(hash) = own.get(&user[0]) {
+        for user in &mut users {
+            if let Some(hash) = own.get_mut(&user[0]).and_then(Vec::pop) {
                 user[1].clone_from(hash);
             }
         }
@@ -324,7 +329,7 @@ impl Db {
             let (group, name) = (shown(&group[0]), shown(name));
             return Err(Kind::Exists.with(format!(
                 "group '{group}' still names '{name}', and the account would get its rights; \
-                 gpasswd -d '{name}' '{group}' takes the name out"
+                 groupmems -g '{group}' -d '{name}' takes the name out"
             )));
         }
         Ok(())

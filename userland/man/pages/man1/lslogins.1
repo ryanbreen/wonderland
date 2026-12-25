@@ -44,7 +44,7 @@ Include the last failed login.
 Include supplementary groups.
 .TP
 .B \-g, \-\-groups LIST
-Select the members that these groups list, by name or ID. With \-l, the accounts of both lists are shown.
+Select the members that these groups list, by name or ID. With \-l, the accounts of both lists are shown. A LOGIN beside the options is reported alone, whatever \-l and \-g list.
 .TP
 .B \-L, \-\-last
 Include the last login.
@@ -115,6 +115,9 @@ or a locale that is not installed, they are in English.
 says where the files of a locale are.
 .SH LIMITS
 \-\-lastlog2\-file of the original is missing: the lastlog2 database is not read.
+.PP
+With \-g and a LOGIN, the original can report a member of the group in place of LOGIN.
+.PP
 \-R (\-\-root) is an addition.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so lslogins refuses there with status 1,

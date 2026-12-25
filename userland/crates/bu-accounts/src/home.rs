@@ -2,7 +2,7 @@
 //! owners, its mailbox, and its entry in the log of failed logins.
 use crate::carry::Copied;
 use crate::store::{io, owner, sync_dir};
-use crate::way::{Home, is_directory};
+use crate::way::{Home, reach_home};
 use crate::{Result, home_path, parse};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -116,7 +116,7 @@ impl Made {
         (uid, gid): Ids,
     ) -> std::io::Result<()> {
         match fs::DirBuilder::new().mode(0o700).create(&path) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists && is_directory(root, home) => {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && reach_home(root, home).is_ok() => {
                 return Ok(());
             }
             made => made?,

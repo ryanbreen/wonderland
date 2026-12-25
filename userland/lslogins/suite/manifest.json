@@ -485,6 +485,18 @@
       "source": "gnu"
     },
     {
+      "id": "nobody-beside-a-group",
+      "argv": [
+        "-R",
+        "db",
+        "-g",
+        "team",
+        "nobodyhere"
+      ],
+      "fixture": "accounts",
+      "source": "gnu"
+    },
+    {
       "id": "both-kinds",
       "argv": [
         "-R",

@@ -69,37 +69,30 @@ pub(super) fn membership(db: &mut Db, a: &Args, group: &[u8]) -> Result<()> {
     if let Some(login) = a.get("add") {
         user_row(&db.users, name(login)?)?;
     }
-    let mut list = members(&db.groups[i][3]).collect::<Vec<_>>();
-    if let Some(user) = a.get("add") {
-        if list.contains(&user) {
-            return Err("already a member".into());
-        }
-        list.push(user)
-    } else if let Some(user) = a.get("delete") {
-        let admin = db.secrets.as_ref().is_some_and(|rows| {
-            rows.iter()
-                .any(|r| r[0] == group && members(&r[2]).any(|m| m == user))
-        });
-        if !list.contains(&user) && !admin {
-            return Err("not a member".into());
-        }
-        list.retain(|m| *m != user);
-    } else {
-        list.clear()
-    }
-    db.groups[i][3] = list.join(&b',');
-    if let Some(table) = &mut db.secrets {
+    let list = &mut db.groups[i][3];
+    let mut secret = db.secrets.as_mut().map(|table| {
         let j = index(table, group).unwrap_or_else(|| {
-            table.push(vec![group.to_vec(), b"!".to_vec(), vec![], vec![]]);
+            table.push(vec![group.to_vec(), b"!".to_vec(), vec![], list.clone()]);
             table.len() - 1
         });
-        table[j][3] = db.groups[i][3].clone();
-        if let Some(user) = a.get("delete") {
-            table[j][2] = members(&table[j][2])
-                .filter(|m| *m != user)
-                .collect::<Vec<_>>()
-                .join(&b',');
+        &mut table[j]
+    });
+    let lists = |list: &[u8], user: &[u8]| members(list).any(|m| m == user);
+    let protected = |user| secret.as_ref().is_some_and(|row| row[2..].iter().any(|list| lists(list, user)));
+    match (a.get("add"), a.get("delete")) {
+        (Some(user), _) if lists(list, user) => return Err("already a member".into()),
+        (_, Some(user)) if !lists(list, user) && !protected(user) => return Err("not a member".into()),
+        _ => {}
+    }
+    // The two files can name different members, and each keeps its own.
+    for list in [&mut *list].into_iter().chain(secret.as_mut().map(|row| &mut row[3])) {
+        match a.get("add").or(a.get("delete")) {
+            Some(user) => edit::update_list(list, user, Some(user), Some(a.has("add"))),
+            None => list.clear(),
         }
+    }
+    if let (Some(user), Some(row)) = (a.get("delete"), secret) {
+        edit::update_list(&mut row[2], user, None, None);
     }
     Ok(())
 }
@@ -116,6 +109,14 @@ pub(crate) fn aging(c: &Defaults, user: &[u8], hash: &[u8]) -> Row {
         vec![],
         vec![],
     ]
+}
+
+/// The same for a password that is about to change. Nothing says when it was set, so
+/// no minimum age holds it.
+pub(crate) fn undated(c: &Defaults, user: &[u8], hash: &[u8]) -> Row {
+    let mut row = aging(c, user, hash);
+    row[2].clear();
+    row
 }
 
 /// The primary group of a new account, which is made when it does not exist. With

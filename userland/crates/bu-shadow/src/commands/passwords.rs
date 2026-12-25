@@ -300,8 +300,9 @@ pub(super) fn all(db: &Db, a: &Args, uid: u32) -> Result<()> {
     }
     let mut out = BufWriter::new(bu_sys::stdout());
     let secrets: HashMap<_, _> = db.passwords.iter().rev().map(|row| (&row[0], row)).collect();
-    for user in &db.users {
-        state(&mut out, user, secrets.get(&user[0]).copied(), db.plain)?;
+    for user in db.public().iter() {
+        let secret = secrets.get(&user[0]).filter(|_| !db.plain);
+        state(&mut out, user, secret.copied(), db.plain)?;
     }
     out.flush().map_err(ioerr).map_err(Failure::from)
 }
@@ -327,7 +328,8 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
         return state(&mut std::io::stdout(), &db.users[user_row(&db.users, user)?], secret, db.plain);
     }
     let c = edit::Defaults::load(root)?;
-    let n = db.password(user, |user| aging(&c, user, b""))?;
+    let fresh = if updates(a) { aging } else { undated };
+    let n = db.password(user, |user| fresh(&c, user, b""))?;
     let plain = db.plain;
     let row = &mut db.passwords[n];
     if a.has("stdin") && uid != 0 {

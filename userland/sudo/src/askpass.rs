@@ -52,9 +52,11 @@ fn named(text: &[u8]) -> Option<OsString> {
 pub struct Helper {
     pid: i32,
     pub answer: Option<io::PipeReader>,
+    /// When passwd_timeout ends.
+    pub deadline: Option<Instant>,
 }
 impl Helper {
-    pub fn start(call: &Call, program: &OsStr, prompt: &[u8]) -> io::Result<Self> {
+    pub fn start(call: &Call, program: &OsStr, prompt: &[u8], deadline: Option<Instant>) -> io::Result<Self> {
         let (answer, writer) = io::pipe()?;
         let pid = match shell::fork()? {
             Fork::Parent(pid) => pid,
@@ -64,14 +66,22 @@ impl Helper {
                 std::process::exit(1)
             }
         };
-        Ok(Self { pid, answer: Some(answer) })
+        Ok(Self { pid, answer: Some(answer), deadline })
     }
 }
 impl Drop for Helper {
     fn drop(&mut self) {
         // One that has more to say finds nobody there to read it.
         self.answer = None;
-        let _ = shell::wait(self.pid, true, false);
+        while matches!(shell::wait(self.pid, false, false), Ok(None)) {
+            // One that does not end keeps nobody waiting: not behind the time for
+            // the password, and not behind a signal that ends sudo.
+            if self.deadline.is_some_and(|end| Instant::now() >= end) || ENDING.iter().any(|&sig| caught(sig) != 0) {
+                let _ = bu_sys::signal::kill(self.pid, SIGTERM);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 /// Returns only on failure, with the reason.

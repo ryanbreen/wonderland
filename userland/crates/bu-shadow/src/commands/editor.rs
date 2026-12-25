@@ -136,18 +136,30 @@ impl Edit<'_> {
     }
 
     /// Both group files list the members. An edit of one carries over to the
-    /// other, for the groups that are in both.
+    /// other, for the groups that are in both. Where the two did not agree
+    /// before, only the names that came or went do.
     fn follow(&self, db: &mut Db) {
         let (true, Some(secrets)) = (self.group, &mut db.secrets) else {
             return;
         };
+        let public = self.files[0] == "group";
+        let old = if public { Some(&self.old.groups) } else { self.old.secrets.as_ref() };
         for g in &mut db.groups {
-            if let Some(s) = index(secrets, &g[0]).map(|i| &mut secrets[i]) {
-                if self.files[0] == "group" {
-                    s[3].clone_from(&g[3])
-                } else {
-                    g[3].clone_from(&s[3])
-                }
+            let Some(s) = index(secrets, &g[0]).map(|i| &mut secrets[i]) else {
+                continue;
+            };
+            let was = old.and_then(|rows| index(rows, &g[0]).map(|i| &rows[i][3]));
+            let (edited, other) = if public { (&g[3], &mut s[3]) } else { (&s[3], &mut g[3]) };
+            let Some(was) = was.filter(|was| *was != other) else {
+                other.clone_from(edited);
+                continue;
+            };
+            let lists = |list, user: &&[u8]| members(list).any(|m| m == *user);
+            for gone in members(was).filter(|user| !lists(edited, user)) {
+                edit::update_list(other, gone, None, None);
+            }
+            for new in members(edited).filter(|user| !lists(was, user)) {
+                edit::update_list(other, new, Some(new), Some(true));
             }
         }
     }

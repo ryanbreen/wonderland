@@ -232,8 +232,43 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     run("usermod", "-c", "T", "t", success=False, says=b"/etc/passwd has more than one entry of 't'")
     run("useradd", "gone", success=False, says=b"group 'old' still names 'gone'")
     assert files() == now
-    run("gpasswd", "-d", "gone", "old")
+    run("groupmems", "-g", "old", "-d", "gone")
     run("useradd", "-g", "old", "gone")
+    # The way out that useradd names works for an administrator too.
+    put("gshadow", b"staff:!::a\nold:!:past:a\nleft:!::\nwheel:x::a\n", 0o600)
+    run("useradd", "past", success=False, says=b"groupmems -g 'old' -d 'past' takes the name out")
+    run("groupmems", "-g", "old", "-d", "past")
+    run("useradd", "-g", "old", "past")
+    # Lists of members that differ stay apart when one name comes or goes.
+    def lists():
+        return [files()[name][0].rpartition(b":")[2] for name in ("group", "gshadow")]
+    for edit, want in ((("groupmod", "-a", "-U", "n", "staff"), [b"a,n", b"a,x,n"]),
+                       (("groupmod", "-U", "n", "staff"), [b"n", b"n"]),
+                       (("groupmems", "-g", "staff", "-a", "n"), [b"a,n", b"a,x,n"]),
+                       (("groupmems", "-g", "staff", "-d", "a"), [b"", b"x"]),
+                       (("groupmems", "-g", "staff", "-d", "x"), [b"a", b"a"])):
+        put("group", b"staff:x:1000:a\nwheel:x:10:a\nold:x:11:\n")
+        put("gshadow", b"staff:!::a,x\nold:!::\n", 0o600)
+        run(*edit)
+        assert lists() == want, (edit, lists())
+    # Without shadow, two entries of a name keep a password each.
+    kept = files()["shadow"]
+    (etc / "shadow").unlink()
+    twice = b"a:x:1000:1000::/home/a:/bin/sh\nt:one:1002:1000::/:/bin/sh\nt:two:1003:1000::/:/bin/sh\nt::1004:1000::/:/bin/sh\n"
+    put("passwd", twice)
+    run("usermod", "-c", "Ann", "a")
+    assert (etc / "passwd").read_bytes() == twice.replace(b"1000::/home", b"1000:Ann:/home", 1)
+    run("userdel", "t", success=False, says=b"more than one entry of 't'")
+    # A shell can go where nothing lists the shells.
+    run("chsh", "-s", "", "a")
+    assert (etc / "passwd").read_bytes().startswith(b"a:x:1000:1000:Ann:/home/a:\n")
+    run("chsh", "-s", "/bin/sh", "a", success=False, says=b"missing shells")
+    put("passwd", b"a:x:1000:1000::/home/a:/bin/sh\n")
+    put("shadow", b"\n".join(kept[:1]) + b"\n", 0o600)
+    # A home can be on a disk that is not there yet.
+    run("adduser", "--no-create-home", "--home", "/mnt/users/far", "--disabled-password", "--comment", "", "far",
+        says=b"warn: The home dir /mnt/users/far you specified can't be accessed: No such file or directory\n")
+    assert b":/mnt/users/far:" in (etc / "passwd").read_bytes() and not (etc.parent / "mnt").exists()
 
     # A date can have any of the forms that date(1) reads.
     for text, day in (("2031-1-2", b"22281"), ("Jan 2 2031", b"22281"), ("1/2/31", b"22281"), ("20000", b"20000")):

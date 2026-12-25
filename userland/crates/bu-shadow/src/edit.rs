@@ -411,22 +411,16 @@ fn group_fields(db: &mut Db, a: &Args, name: &[u8]) -> Result<()> {
         Ok(wanted)
     });
     if let Some(wanted) = list.transpose()? {
-        let mut all: Vec<_> = match a.has("append") {
-            true => members(&db.groups[i][3]).map(<[u8]>::to_vec).collect(),
-            false => vec![],
-        };
-        for user in wanted {
-            if !all.iter().any(|known| known == user) {
-                all.push(user.to_vec());
+        // The two files can name different members, and each keeps its own.
+        let secrets = db.secrets.iter_mut().flatten().filter(|row| row[0] == name);
+        for row in secrets.chain([&mut db.groups[i]]) {
+            if !a.has("append") {
+                row[3].clear();
+            }
+            for user in &wanted {
+                update_list(&mut row[3], user, Some(user), Some(true));
             }
         }
-        let field = all.join(&b',');
-        if let Some(secrets) = &mut db.secrets {
-            for row in secrets.iter_mut().filter(|row| row[0] == name) {
-                row[3].clone_from(&field);
-            }
-        }
-        db.groups[i][3] = field;
     }
     if let Some(hash) = a.get("password") {
         if db.secrets.is_none() {
