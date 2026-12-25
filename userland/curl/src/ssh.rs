@@ -887,15 +887,25 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     }
     // Without a size, no one knows whether there is as much as was asked for.
     let expected = most.filter(|_| size.is_some());
-    let ends = text.is_none_or(|text| text.ends_with(b"-"));
-    if guessed && ends && most != Some(0) {
-        // The open file can be longer than the one that is at its path now.
-        most = None;
+    if let Some(size) = size.filter(|_| guessed) {
+        // The open file can be longer than the one that is at its path now, so what was
+        // asked for counts, and not where that one ends.
+        let plain = text.map(|text| range(text, None));
+        if let Some(None) = plain {
+            // This part is as far from the end as it says only if that is the end.
+            let ends = file.ends(size);
+            if !ends.map_err(halted)? {
+                return file.close().map_err(halted).and(Err(RANGELESS));
+            }
+        } else {
+            most = plain.flatten().and_then(|(_, most)| most);
+        }
     }
     this.info.expected = expected;
     meter::expect(expected);
+    const WHOLE: &str = "File already completely downloaded";
     if most == Some(0) {
-        trace::info("File already completely downloaded");
+        trace::info(WHOLE);
         file.close().map_err(halted)?;
         this.sink.same()?;
         return this.sink.finish();
@@ -912,6 +922,10 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     {
         let text = format!("transfer closed with {left} bytes remaining to read");
         return Err(message(18, text));
+    }
+    if count == 0 && expected == Some(0) {
+        trace::info(WHOLE);
+        this.sink.same()?;
     }
     this.sink.finish()
 }
@@ -1063,18 +1077,25 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
     })?;
     let rest = if asks {
         // Another file can have come to this path since then.
-        let (known, _) = sftp.known(&handle, path).map_err(halted)?;
-        offset = match known.size {
-            Some(size) => size,
-            None if offset == 0 => 0,
-            // The server told it before.
-            None => return Err(message(LAYER.0, format!("{WHAT}: no size"))),
-        };
-        body.behind(offset)
+        let (known, guessed) = sftp.known(&handle, path).map_err(halted)?;
+        let no = |why| Err(message(LAYER.0, format!("{WHAT}: {why}")));
+        match known.size {
+            // The open file can be the one before or the one after.
+            Some(size) if guessed && size != offset => no("the file changed"),
+            None if offset > 0 => no("no size"),
+            size => {
+                offset = size.unwrap_or(0);
+                Ok(body.behind(offset))
+            }
+        }
     } else {
-        body.after(offset)
+        Ok(body.after(offset))
     };
-    rest.begin()?;
+    let rest = match rest.and_then(|rest| rest.begin().map(|()| rest)) {
+        Ok(rest) => rest,
+        // The session can go on without this file.
+        Err(error) => return sftp.close(handle).map_err(halted).and(Err(error)),
+    };
     let source = Cursor::new(rest);
     let mut file = sftp.upload(handle, offset);
     let result = send(this, line, source, &mut |bytes| {

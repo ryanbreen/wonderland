@@ -418,6 +418,18 @@ fn known_hosts() {
         assert_eq!(known.check(host, port, &raw(key)), want, "{host}:{port}");
     }
     assert_eq!(known.kinds("h", 2222), [Kind::Ed25519]);
+    // A pattern that is like each port names none, so the line without one still counts.
+    for (hosts, bare) in [
+        ("*", Verdict::Known),
+        ("[h]:*", Verdict::Known),
+        ("[*]:2222", Verdict::Changed),
+        ("*,[h]:2222", Verdict::Changed),
+    ] {
+        let rows = format!("{hosts} {}\nh {}\n", line(0), line(1));
+        let known = Known::read(rows.as_bytes());
+        assert_eq!(known.check("h", 2222, &raw(0)), Verdict::Known, "{hosts}");
+        assert_eq!(known.check("h", 2222, &raw(1)), bare, "{hosts}");
+    }
     // A certificate is no plain key.
     let name = b"ssh-ed25519-cert-v01@openssh.com";
     let signed = [&(name.len() as u32).to_be_bytes()[..], name].concat();
@@ -563,6 +575,29 @@ fn a_file_that_only_its_path_tells_about() {
     let handle = sftp.open(b"a", sftp::READS, None).unwrap();
     let (known, guessed) = sftp.known(&handle, b"a").unwrap();
     assert!(guessed && known.size == Some(6));
+    sftp.close(handle).unwrap();
+    // The end that the path names can be another one than that of the open file.
+    for (now, ends) in [("other\n", true), ("longer\n", false), ("less\n", false)] {
+        *site.swap.lock().unwrap() = Some(now.into());
+        let (mut file, known) = sftp.look(b"a", 0).unwrap();
+        let size = known.size.unwrap();
+        assert_eq!((size, file.ends(size).unwrap()), (now.len() as u64, ends));
+        file.close().unwrap();
+        site.put(b"home/user/a", Node::File(b"hello\n".to_vec()), 0o644);
+    }
+}
+
+/// One that tells about an open file, but not how large it is.
+#[test]
+fn a_size_that_only_the_path_tells() {
+    let mut site = site();
+    site.open_sizes = false;
+    let site = Arc::new(site);
+    let (stream, _) = reach(&site);
+    let mut sftp = sftp::Sftp::new(enter(stream, Offer::default())).unwrap();
+    let handle = sftp.open(b"a", sftp::READS, None).unwrap();
+    let (known, guessed) = sftp.known(&handle, b"a").unwrap();
+    assert!(guessed && known.size == Some(6) && known.mode == Some(0o100644));
 }
 
 /// A server for one client, which does what it is told after the login.

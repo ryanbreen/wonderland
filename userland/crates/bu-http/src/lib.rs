@@ -394,8 +394,10 @@ impl Response {
             if size == 0 {
                 return Ok(body.count);
             }
-            out.write_all(part)?;
+            let sent = out.write_all(part);
+            // It arrived, wherever it went.
             body.consume(size);
+            sent?;
         }
     }
     /// Like copy_body, undoing the codings of the reply: gzip, deflate, br, and

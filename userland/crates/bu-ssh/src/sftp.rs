@@ -338,22 +338,32 @@ impl<S: Read + Write> Sftp<S> {
         Ok(Handle(handle))
     }
     /// What the server tells about an open file, which can be nothing. The path of it
-    /// can lead to another file by now, and counts only when the server tells about
-    /// no open file. The second value says whether it did.
+    /// can lead to another file by now, and counts only for what the server does not
+    /// tell about an open one, if that is the size. The second value says whether it did.
     pub fn known(&mut self, handle: &Handle, path: &[u8]) -> Result<(Attributes, bool)> {
         let id = self.send(FSTAT, |message| message.string(&handle.0))?;
         self.told(id, path)
     }
     fn told(&mut self, id: u32, path: &[u8]) -> Result<(Attributes, bool)> {
-        match self.answer(id)?.of(ATTRS) {
-            Ok(mut fields) => return Ok((Attributes::read(&mut fields)?, false)),
-            Err(Error::Status(_)) => {}
+        let own = match self.answer(id)?.of(ATTRS) {
+            Ok(mut fields) => Attributes::read(&mut fields)?,
+            Err(Error::Status(_)) => Attributes::default(),
             Err(error) => return Err(error),
+        };
+        if own.size.is_some() {
+            return Ok((own, false));
         }
-        match self.stat(path, true) {
-            Err(Error::Status(_)) => Ok((Attributes::default(), true)),
-            known => Ok((known?, true)),
-        }
+        let there = match self.stat(path, true) {
+            Err(Error::Status(_)) => Attributes::default(),
+            known => known?,
+        };
+        let known = Attributes {
+            size: there.size,
+            owner: own.owner.or(there.owner),
+            mode: own.mode.or(there.mode),
+            times: own.times.or(there.times),
+        };
+        Ok((known, true))
     }
     pub fn open_dir(&mut self, path: &[u8]) -> Result<Handle> {
         let answer = self.ask(OPENDIR, |message| message.string(path))?;
@@ -514,8 +524,8 @@ pub struct Download<'a, S> {
     /// How many can be, which grows as the answers come.
     ahead: usize,
     over: bool,
-    /// Whether what is known of the file is that of its path, where another one can be
-    /// by now.
+    /// Whether the size that is known of the file is that of its path, where another
+    /// one can be by now.
     pub guessed: bool,
 }
 impl<S: Read + Write> Download<'_, S> {
@@ -531,6 +541,23 @@ impl<S: Read + Write> Download<'_, S> {
             false => self.asked.push_back((id, from, size)),
         }
         Ok(())
+    }
+    /// Whether the open file ends here.
+    pub fn ends(&mut self, place: u64) -> Result<bool> {
+        let handle = &self.handle.0;
+        // It can also end earlier. The byte in front tells.
+        for (from, there) in [(place.checked_sub(1), true), (Some(place), false)] {
+            let Some(from) = from else { continue };
+            let answer = self.sftp.ask(READ, |message| {
+                message.string(handle);
+                message.long(from);
+                message.number(1);
+            })?;
+            if there != (answer.status()? != Some(END)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// Read from here on, up to `size` bytes, or to the end. This comes ahead of the
     /// first piece.

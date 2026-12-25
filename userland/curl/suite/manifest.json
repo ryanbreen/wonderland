@@ -6394,6 +6394,22 @@
       }
     },
     {
+      "id": "site-redirect-malformed",
+      "argv": [
+        "-sSL",
+        "-w",
+        "%{exitcode} %{url_effective}\\n",
+        "http://127.0.0.1:29416/toward/ftp:21%2Ffile",
+        "http://127.0.0.1:29416/toward/sftp:x",
+        "http://127.0.0.1:29416/toward/ftp:%2F%2F%2F%2Fx"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-redirect-slashes",
       "argv": [
         "-sSL",

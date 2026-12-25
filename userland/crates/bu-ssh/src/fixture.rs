@@ -60,6 +60,10 @@ pub struct Site {
     pub handles: bool,
     /// Whether it tells the sizes of files.
     pub sizes: bool,
+    /// Whether it tells that of an open file.
+    pub open_sizes: bool,
+    /// What another client puts in the place of the next file as soon as that is open.
+    pub swap: Mutex<Option<Vec<u8>>>,
     pub offer: fn() -> Offer,
 }
 impl Site {
@@ -76,6 +80,8 @@ impl Site {
             paths: true,
             handles: true,
             sizes: true,
+            open_sizes: true,
+            swap: Mutex::default(),
             offer: Offer::default,
         };
         for dir in [&b""[..], b"home", b"home/user"] {
@@ -506,6 +512,18 @@ impl<'a> Files<'a> {
                     }
                 }
                 let handle = self.handle();
+                let path = match site.swap.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    Some(new) => {
+                        // The open one has no name any more.
+                        let away = [&path[..], b"\0"].concat();
+                        let new = item(Node::File(new), 0o644);
+                        if let Some(old) = disk.insert(path, new) {
+                            disk.insert(away.clone(), old);
+                        }
+                        away
+                    }
+                    None => path,
+                };
                 self.open.insert(handle, (path, how & sftp::APPENDS != 0));
                 Said::Handle(handle)
             }
@@ -587,7 +605,8 @@ impl<'a> Files<'a> {
                 match disk.get(&path) {
                     Some(item) => {
                         let mut known = attributes(item);
-                        known.size = known.size.filter(|_| site.sizes);
+                        let told = site.sizes && (kind != FSTAT || site.open_sizes);
+                        known.size = known.size.filter(|_| told);
                         Said::Known(known)
                     }
                     None => Said::Status(GONE),

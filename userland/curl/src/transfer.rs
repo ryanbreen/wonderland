@@ -1450,7 +1450,10 @@ impl Try<'_, '_> {
                 };
                 let (parts, next) = match name {
                     "file" => (Parts::read(Some(opts), &location), url.clone()),
-                    _ => address::read(opts, &location)?,
+                    _ => {
+                        address::beginning(&location)?;
+                        address::read(opts, &location)?
+                    }
                 };
                 // What drops the body for a web server does so here, now or at
                 // an earlier redirect.

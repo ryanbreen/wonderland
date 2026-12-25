@@ -33,11 +33,14 @@ impl Known {
         Self(text.split(|b| *b == b'\n').filter_map(line).collect())
     }
     /// The lines about a host. One without a port is about each port, but only as
-    /// long as no line has a key for this one. A line that takes the host out does so
-    /// for both of its names.
+    /// long as no line names this one and has a key for it. A pattern that is like any
+    /// port, such as `*`, names none. A line that takes the host out does so for both
+    /// of its names.
     fn about(&self, host: &str, port: u16) -> Vec<&Line> {
         let bare = host.to_ascii_lowercase();
         let whole = format!("[{bare}]:{port}");
+        // No server is at this port.
+        let none = format!("[{bare}]:0");
         let mut lines = Vec::new();
         for line in &self.0 {
             let named = [&bare, &whole].map(|name| fits(&line.hosts, name.as_bytes()));
@@ -45,7 +48,14 @@ impl Known {
                 lines.push((line, named[1].is_some()));
             }
         }
-        let own = port != 22 && lines.iter().any(|(line, own)| *own && !line.revoked);
+        let names = |hosts: &[u8]| {
+            let mut patterns = hosts.split(|b| *b == b',');
+            hosts.starts_with(b"|")
+                || patterns.any(|one| like(one, whole.as_bytes()) && !like(one, none.as_bytes()))
+        };
+        let mut found = lines.iter();
+        let own =
+            port != 22 && found.any(|(line, whole)| *whole && !line.revoked && names(&line.hosts));
         let lines = lines.into_iter();
         lines
             .filter(|(line, exact)| !own || *exact || line.revoked)

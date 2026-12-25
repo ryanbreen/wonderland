@@ -218,9 +218,8 @@ fn address(name: &[u8]) -> Option<Ipv4Addr> {
     let first = (0..).zip(&parts).map(|(at, part)| part << (24 - 8 * at));
     Some(first.fold(last, |all, part| all | part).into())
 }
-/// Where a redirect leads. It keeps the characters that a request can have, and a space
-/// in a query becomes a plus sign, as in a form.
-pub(crate) fn onward(from: &Url, text: &[u8]) -> Result<Url> {
+/// The scheme and the rest of where a redirect leads, if it names one.
+pub(crate) fn beginning(text: &[u8]) -> Result<Option<(Vec<u8>, &[u8])>> {
     let found = scheme(text);
     let bad = found
         .as_ref()
@@ -229,6 +228,12 @@ pub(crate) fn onward(from: &Url, text: &[u8]) -> Result<Url> {
         let text = "The redirect target URL could not be parsed: Unsupported number of slashes following scheme";
         return Err((3, text));
     }
+    Ok(found)
+}
+/// Where a redirect leads. It keeps the characters that a request can have, and a space
+/// in a query becomes a plus sign, as in a form.
+pub(crate) fn onward(from: &Url, text: &[u8]) -> Result<Url> {
+    let found = beginning(text)?;
     let text = match found {
         Some((name, rest)) => plain(&[&name, &b"://"[..], rest].concat()),
         None => text.to_vec(),

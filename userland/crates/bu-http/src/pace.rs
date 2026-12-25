@@ -65,10 +65,10 @@ impl Pace {
         let due =
             Duration::try_from_secs_f64(self.written as f64 / rate as f64).unwrap_or(Duration::MAX);
         let pause = due.saturating_sub(self.start.elapsed());
-        let pause = self.left().map_or(pause, |left| pause.min(left));
-        // A high rate asks for many short ones. They add up to one that is worth a sleep.
+        // A high rate asks for many short ones. They add up to one that is worth a sleep,
+        // which the deadline can cut short, but not leave out.
         if pause >= SHORT {
-            thread::sleep(pause);
+            thread::sleep(self.left().map_or(pause, |left| pause.min(left)));
         }
         Ok(n)
     }
@@ -121,6 +121,11 @@ fn rate_and_deadline() {
     assert_eq!(Pace::new(None, None).ahead(), None);
     let end = Instant::now() + Duration::from_millis(50);
     let mut late = Paced::new(io::sink(), Some(10), Some(end));
+    let error = late.write_all(&[0; 1000]).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    // So does one that is closer than the shortest pause.
+    let end = Instant::now() + SHORT / 2;
+    let mut late = Paced::new(io::sink(), Some(100), Some(end));
     let error = late.write_all(&[0; 1000]).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 }

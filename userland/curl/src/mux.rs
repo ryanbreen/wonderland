@@ -378,6 +378,8 @@ impl Hub {
                 Ok(time) => time,
                 Err(error) => break Err(error),
             };
+            // Whoever looks after the connection does not know the source.
+            let nap = time.into_iter().chain(source.map(|_| LOOK)).min();
             if state.driven {
                 // A look can give the socket something, as one through a tunnel
                 // of HTTP/2 does. That goes out only if someone sees to it.
@@ -385,16 +387,14 @@ impl Hub {
                     state.writes = true;
                     self.ring();
                 }
-                // The one that looks after the connection does not know the source.
-                let time = time.into_iter().chain(source.map(|_| LOOK)).min();
-                state = Self::park(state, want, time);
+                state = Self::park(state, want, nap);
                 continue;
             }
             // Let the others take what is there, as more would only cost memory. One of
             // them looks after the connection next, or tells another to.
             let come = self.knocks.load(Relaxed) > 0 || state.waiting.values().any(|w| w.rung);
             if come && state.core.unread() > AHEAD {
-                state = Self::park(state, want, time);
+                state = Self::park(state, want, nap);
                 continue;
             }
             let more = self.turn(&mut state);
