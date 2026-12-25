@@ -330,7 +330,9 @@ impl Search {
                 re.is_match_bytes(b"")
                     .map_err(|e| format!("(standard input): {e}"))?;
                 prefixes = None;
-                outline = re.outline().and_then(|outline| {
+                // The lines are taken apart by the locale, so the pattern has to go by it too.
+                let same = re.outline().filter(|outline| outline.charset == o.charset);
+                outline = same.and_then(|outline| {
                     let options = bu_regex::Options {
                         charset: o.charset,
                         ..Default::default()

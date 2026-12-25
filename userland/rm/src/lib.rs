@@ -43,9 +43,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         Ok(p) => p,
         Err(e) => {
             // The words up to the wrong one may name a file that begins with a dash.
-            let wrong =
-                (0..args.len()).find(|&i| bu_opt::getopt_native(OPTIONS, &args[..=i]).is_err());
-            let dashed = args[..=wrong.unwrap_or(0)].iter().find(|arg| {
+            let (mut right, mut wrong) = (0, args.len());
+            while wrong - right > 1 {
+                let middle = right + (wrong - right) / 2;
+                match bu_opt::getopt_native(OPTIONS, &args[..middle]) {
+                    Ok(_) => right = middle,
+                    Err(_) => wrong = middle,
+                }
+            }
+            let dashed = args[..wrong].iter().find(|arg| {
                 arg.len() > 1
                     && arg.as_bytes()[0] == b'-'
                     && Path::new(arg).symlink_metadata().is_ok()

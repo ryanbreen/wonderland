@@ -11,6 +11,8 @@ use bu_bytes::Charset;
 pub struct Outline {
     pub extended: Vec<u8>,
     pub exact: bool,
+    /// What a character is in it. A pattern can begin with (*UTF) in any locale.
+    pub charset: Charset,
 }
 
 /// How many characters an expression can stand for once its repetitions are
@@ -257,6 +259,7 @@ impl Regex {
         Some(Outline {
             extended: writer.out,
             exact: writer.exact,
+            charset: self.charset,
         })
     }
 }

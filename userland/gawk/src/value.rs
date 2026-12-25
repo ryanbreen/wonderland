@@ -23,6 +23,8 @@ pub(super) enum Value {
     Unset,
     /// What an unset variable gives when it is read.
     Blank,
+    /// A field that the record does not have. Lint says nothing of a variable that has it.
+    Absent,
     Num(f64),
     Short {
         input: bool,
@@ -204,7 +206,7 @@ impl Value {
     }
     pub(super) fn is_unset(&self) -> bool {
         match self {
-            Unset | Blank => true,
+            Unset | Blank | Absent => true,
             Pending(cell) => cell.borrow().is_none(),
             _ => false,
         }
@@ -222,7 +224,7 @@ impl Value {
     pub(super) fn numeric(&self) -> Option<f64> {
         match self {
             Num(n) => Some(*n),
-            Unset | Blank | Pending(_) => Some(0.),
+            Unset | Blank | Absent | Pending(_) => Some(0.),
             Big(s) => Some(prefix_with(s.as_bytes(), b'.')),
             _ if self.is_input() => looks_numeric(self.bytes()?),
             _ => None,

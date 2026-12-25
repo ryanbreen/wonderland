@@ -263,6 +263,7 @@
     {"id": "directory", "argv": ["-p", ">", "d"], "fixture": "directory", "env": {"TERM": "xterm"}, "steps": [{"wait": ">", "row": 1, "col": 1}, {"send": "h\r"}, {"wait": ">", "row": 3, "col": 1}, {"send": "f\r"}, {"wait": ">", "row": 5, "col": 1}, {"send": "a\r"}, {"send": "x\r"}, {"send": ".\r"}, {"wait": ">", "row": 8, "col": 1}, {"send": "Q\r"}, {"exit": true}], "source": "gnu"},
     {"id": "read-only-file", "argv": ["f"], "fixture": "read-only", "source": "gnu"},
     {"id": "slash-at-the-end", "argv": ["-v", "f"], "fixture": "read-only", "source": "gnu"},
-    {"id": "global-undo", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"}
+    {"id": "global-undo", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "global-edit", "argv": ["-s"], "source": "gnu"}
   ]
 }

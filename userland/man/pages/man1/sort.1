@@ -30,9 +30,10 @@ Report the first disorder, check silently or annotate key positions.
 .TP
 .B \-m, \-o FILE
 Merge already sorted inputs or send the result to a file. A merge writes while
-it reads, unless its output is one of its inputs, or a file that is already there
-with -o and not all inputs are files. It then reads all of them first, into
-temporary runs if need be.
+it reads, unless its output is a file that is already there with -o, or one of
+its inputs. It then reads all of them first, into temporary files if need be. So
+a merge that fails leaves the file as it was, where the original can have begun to
+replace it.
 .TP
 .B \-S SIZE, \-T DIR, \-\-batch\-size=N
 Set the buffer budget, temporary directory, and number of runs per merge.

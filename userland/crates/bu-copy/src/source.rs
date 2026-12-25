@@ -23,10 +23,15 @@ fn whole(path: &Path) -> Place<'_> {
     }
 }
 
-/// Open the directory at `place`, or remove it if it is empty, and anything else.
+/// Open the directory at `place`, or remove anything else. With `expected` it has to be the
+/// directory that was copied.
 fn visit(place: Place, expected: Option<Id>) -> io::Result<Visit> {
     let status = place.status()?;
     if !status.is_dir() {
+        if expected.is_some() {
+            // Nobody has copied what is there now.
+            return Err(io::Error::other("another file has taken its name"));
+        }
         place.remove(false)?;
         return Ok(Visit::Gone);
     }
@@ -44,8 +49,8 @@ fn visit(place: Place, expected: Option<Id>) -> io::Result<Visit> {
 
 impl Engine {
     /// Remove the tree at `src`, whose directory is the one with `m`. What cannot be removed
-    /// stays, with the directories above it, and the rest goes. Only the innermost directory
-    /// is open, so a low limit of descriptors is enough for any depth.
+    /// stays, with the directories above it, and the rest goes. No more than two directories
+    /// stay open, so a low limit of descriptors is enough for any depth.
     pub(super) fn remove_tree(&self, src: &Path, m: &Metadata) -> io::Result<()> {
         let mut failure: Option<(io::ErrorKind, String)> = None;
         let mut fail = |path: &Path, e: io::Error| {
@@ -63,6 +68,9 @@ impl Engine {
         };
         let mut levels: Vec<Level> = Vec::new();
         let mut open: Option<fs::File> = None;
+        // The directory above the open one, until something in that one was a directory. One
+        // that cannot be searched has no way up, and then nothing in it was opened either.
+        let mut parent: Option<fs::File> = None;
         let mut path = src.to_owned();
         loop {
             let place = match &open {
@@ -79,7 +87,7 @@ impl Engine {
                     false
                 }
                 Ok(Visit::Within(dir, level)) => {
-                    open = Some(dir);
+                    parent = open.replace(dir);
                     levels.push(level);
                     // The first turn below is for its first entry.
                     path.push("entry");
@@ -105,6 +113,9 @@ impl Engine {
                 path.pop();
                 let done = levels.pop().is_some_and(|level| level.kept);
                 let above = levels.last().map(|level| {
+                    if let Some(dir) = parent.take() {
+                        return Ok(dir);
+                    }
                     let up = Place {
                         parent: open.as_ref(),
                         name: Path::new(".."),
@@ -140,5 +151,47 @@ impl Engine {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bu-copy-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_file_in_the_place_of_the_source_stays() {
+        let dir = folder("replaced");
+        let source = dir.join("source");
+        fs::create_dir(&source).unwrap();
+        let seen = fs::symlink_metadata(&source).unwrap();
+        fs::remove_dir(&source).unwrap();
+        fs::write(&source, "new").unwrap();
+        let engine = Engine::new(Options::moving());
+        engine.remove_tree(&source, &seen).unwrap_err();
+        assert_eq!(fs::read(&source).unwrap(), b"new");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_directory_without_a_way_up_goes_too() {
+        let dir = folder("no-search");
+        let source = dir.join("source");
+        for name in ["a/b/c", "a/d/e", "f"] {
+            let path = source.join(name);
+            fs::create_dir_all(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+            fs::write(path.with_file_name("text"), "text").unwrap();
+        }
+        let seen = fs::symlink_metadata(&source).unwrap();
+        let engine = Engine::new(Options::moving());
+        engine.remove_tree(&source, &seen).unwrap();
+        assert!(!source.exists());
+        fs::remove_dir(&dir).unwrap();
     }
 }

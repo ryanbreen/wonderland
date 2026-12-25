@@ -123,13 +123,18 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
     let mut dialog = None;
     let mut quote = false;
     let mut search = None;
-    let mut shown = 0;
     // The first byte on the screen.
     let mut base = 0;
+    // The cursor and the first byte of what the screen shows. From then on there can be edits,
+    // and nothing that the terminal does or that cannot be read ends the command.
+    let mut shown = None;
     loop {
-        let (rows, cols) = tty.window();
+        let (mut rows, mut cols) = tty.window();
         if rows < 3 || cols < 20 || rows * cols > 4_194_304 {
-            return Err(io::Error::other("terminal size out of range"));
+            if shown.is_none() {
+                return Err(io::Error::other("terminal size out of range"));
+            }
+            (rows, cols) = (rows.clamp(3, 2048), cols.clamp(20, 2048));
         }
         let size_digits = offset_digits(ed.size().unwrap_or(ed.pos).saturating_sub(1));
         // As many groups of four as fit.
@@ -137,14 +142,18 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
         let fits = (1..=cols / 16)
             .map(|n| 4 * n)
             .take_while(|&n| columns(n) <= room);
-        let width = length.or(fits.last()).unwrap_or(1);
-        if columns(width) > room {
+        let most = fits.last().unwrap_or(1);
+        let mut width = length.unwrap_or(most);
+        if columns(width) > room && shown.is_some() {
+            width = most;
+        } else if columns(width) > room {
             let text = "term is too small (width) for selected line length";
             return Err(io::Error::other(text));
         }
         let line = width as u64;
         let page = line * (rows - 1) as u64;
         let here = ed.pos / line * line;
+        let before = (ed.pos, base);
         // Move the lines no more than the cursor needs.
         base = (base / line * line)
             .min(here)
@@ -153,15 +162,23 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
         let mut lines = match lines(&mut ed, start, rows - 1, width) {
             Ok(lines) => lines,
             // Go back to what could be read, and keep the edits.
-            Err(e) if ed.pos != shown => {
-                ed.seek(shown);
-                search = None;
-                dialog = Some(Dialog::Failed("Read", e));
-                continue;
-            }
-            Err(e) => return Err(e),
+            Err(e) => match shown {
+                Some((pos, first)) if (pos, first) != before => {
+                    ed.seek(pos);
+                    base = first;
+                    search = None;
+                    dialog = Some(Dialog::Failed("Read", e));
+                    continue;
+                }
+                Some(_) => {
+                    let mut lines = vec![vec![]; rows - 1];
+                    lines[0] = format!("Read failed: {}", bu_diag::file_error(&e)).into_bytes();
+                    lines
+                }
+                None => return Err(e),
+            },
         };
-        shown = ed.pos;
+        shown = Some((ed.pos, base));
         let state = if readonly {
             "-%%"
         } else if !ed.modified() {

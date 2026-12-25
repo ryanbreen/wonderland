@@ -100,9 +100,14 @@ fn add(pieces: &[Piece], steps: &mut Vec<Step>) -> Option<()> {
             })),
             Atom::Group(branches, id) if piece.min == piece.max && branches.len() == 1 => {
                 for _ in 0..piece.max.min(LONGEST) {
+                    let before = steps.len();
                     steps.extend(id.map(Step::Open));
                     add(&branches[0], steps)?;
                     steps.extend(id.map(Step::Close));
+                    if steps.len() == before {
+                        // Nothing stays nothing, however often it is repeated.
+                        break;
+                    }
                     if steps.len() > LONGEST {
                         return None;
                     }
@@ -232,6 +237,9 @@ mod tests {
                 }
             }
         }
+        // Repeats of nothing take no time.
+        let nothing = format!("{}{}", "(?:".repeat(9), "){200}".repeat(9));
+        assert!(Regex::new(&nothing).unwrap().straight.is_some());
         // A shorter run could go on.
         for pattern in [
             r"\w+a",

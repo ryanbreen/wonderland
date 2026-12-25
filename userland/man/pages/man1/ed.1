@@ -30,7 +30,8 @@ it. Either way ed then ends with status 1. A last command without a newline runs
 the original leaves it out, and a w there writes nothing.
 .PP
 g/RE/COMMANDS runs its commands on each matching line, and one u then takes back all
-that g changed. A u or an e among those commands acts there, and e ends the list.
+that g changed. A u or an e among those commands acts there. The commands after it in the
+list still run, for the text that is there then, and the lines after this one get no turn.
 V and G show each line and ask for its commands. They may be followed by p, l, or n, which
 says how a line is shown.
 .PP

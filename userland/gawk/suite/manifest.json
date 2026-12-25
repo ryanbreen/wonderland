@@ -651,6 +651,7 @@
     {"id": "parameter-called", "argv": ["function f(and) { return and() } BEGIN { print f(1) }"], "source": "gnu"},
     {"id": "namespace-reserved", "argv": ["BEGIN { print report::length }"], "source": "gnu"},
     {"id": "environment-copied-path", "argv": ["BEGIN { ENVIRON[\"X\"] = ENVIRON[\"AWKPATH\"]; system(\"echo $X\") }"], "source": "gnu"},
-    {"id": "read-is-scalar", "argv": ["BEGIN { x; print typeof(x); y = x; x[1] = 1 }"], "source": "gnu"}
+    {"id": "read-is-scalar", "argv": ["BEGIN { x; print typeof(x); y = x; x[1] = 1 }"], "source": "gnu"},
+    {"id": "read-is-scalar-lint", "argv": ["--lint", "BEGIN { y = x; z = y; w = x; x[1] = 1 }"], "source": "gnu"}
   ]
 }

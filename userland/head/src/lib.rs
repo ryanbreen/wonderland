@@ -111,28 +111,22 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 };
                 special = s.starts_with('-');
                 let digits = s.strip_prefix(['-', '+']).unwrap_or(s);
-                // More than there can be is all there is.
-                let large = |scale: &str| {
-                    let known = scale.is_empty()
-                        || bu_fmt::BlockSize::parse(&format!("1{scale}")).is_some();
-                    known.then_some(usize::MAX)
-                };
                 count = match digits.parse::<usize>().ok().or_else(|| {
-                    if let Some(suffix) = digits.strip_prefix('0') {
-                        if bu_fmt::BlockSize::parse(&format!("1{suffix}")).is_some()
-                            && !suffix.starts_with(|c: char| c.is_ascii_digit())
-                        {
-                            return Some(0);
-                        }
-                    }
                     match bu_fmt::BlockSize::parse(digits) {
                         Some(bu_fmt::BlockSize::Fixed(n, _)) => {
                             Some(n.get().try_into().unwrap_or(usize::MAX))
                         }
-                        _ if digits.starts_with(|c: char| c.is_ascii_digit()) => {
-                            large(digits.trim_start_matches(|c: char| c.is_ascii_digit()))
+                        _ => {
+                            let scale = digits.trim_start_matches(|c: char| c.is_ascii_digit());
+                            let number = digits.strip_suffix(scale).filter(|n| !n.is_empty())?;
+                            let one = format!("1{scale}");
+                            if !scale.is_empty() && bu_fmt::BlockSize::parse(&one).is_none() {
+                                return None;
+                            }
+                            // More than there can be is all there is.
+                            let zero = number.bytes().all(|b| b == b'0');
+                            Some(if zero { 0 } else { usize::MAX })
                         }
-                        _ => None,
                     }
                 }) {
                     Some(n) => n,
