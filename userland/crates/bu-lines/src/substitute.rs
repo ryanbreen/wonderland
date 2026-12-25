@@ -58,6 +58,7 @@ impl Substitution {
         let (mut pos, mut copied, mut count) = (0, 0, 0);
         let (mut stuck, mut changed) = (false, false);
         let mut out = ByteString::default();
+        let mut copy = Vec::new();
         let mut next = re.captures_at_bytes(data, 0).map_err(|_| INVALID)?;
         while let Some(groups) = next {
             let span = groups[0].clone().ok_or("Missing match")?;
@@ -83,7 +84,8 @@ impl Substitution {
             next = if pos == data.len() {
                 None
             } else if stuck {
-                self.search_on(re, data, pos).map_err(|_| INVALID)?
+                self.search_on(re, data, &mut copy, pos)
+                    .map_err(|_| INVALID)?
             } else {
                 re.captures_at_bytes(data, pos).map_err(|_| INVALID)?
             };
@@ -99,11 +101,17 @@ impl Substitution {
         &self,
         re: &Regex,
         data: &[u8],
+        copy: &mut Vec<u8>,
         pos: usize,
     ) -> std::result::Result<Option<Captures>, bu_regex::Error> {
-        let rest = [b" ", &data[pos..]].concat();
-        let found = re.captures_at_bytes(&rest, 1)?;
-        let moved = |span: std::ops::Range<usize>| span.start + pos - 1..span.end + pos - 1;
+        // The copy starts with a blank. What is before POS in it is not looked at again.
+        if copy.is_empty() {
+            copy.push(b' ');
+            copy.extend_from_slice(data);
+        }
+        copy[pos] = b' ';
+        let found = re.captures_at_bytes(copy, pos + 1)?;
+        let moved = |span: std::ops::Range<usize>| span.start - 1..span.end - 1;
         Ok(found.map(|groups| groups.into_iter().map(|g| g.map(moved)).collect()))
     }
 }

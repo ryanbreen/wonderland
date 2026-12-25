@@ -4,3 +4,5 @@ getopts: usage: getopts optstring name [arg ...]
 {prog}: line 2: getopts: -x: invalid option
 getopts: usage: getopts optstring name [arg ...]
 {prog}: option requires an argument -- a
+{prog}: line 5: r: readonly variable
+{prog}: line 5: r: readonly variable

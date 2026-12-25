@@ -16,3 +16,4 @@ printf -v x '%s-%s' a b; echo "$x"
 printf -v x 'a\0b'; echo "$x"
 printf -v y '%d' zz; echo "$? $y"
 printf -v; printf -v z; echo $?
+for v in 0.05 08 019 0x 0Xg 0a -08 ' 09' 1x; do printf '%d %f\n' "$v" "$v"; done

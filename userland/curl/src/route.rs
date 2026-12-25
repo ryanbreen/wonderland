@@ -210,8 +210,10 @@ fn matches(list: &[u8], host: &[u8]) -> bool {
         IpAddr::V4(ip) => (u128::from(u32::from(ip)) << 96, 32),
         IpAddr::V6(ip) => (u128::from(ip), 128),
     };
-    list.split(|b| matches!(b, b',' | b' ' | b'\t'))
-        .filter(|entry| !entry.is_empty())
+    // As in the reference, a blank ends an entry, and what follows up to the comma is none.
+    let blank = |b: &u8| matches!(b, b' ' | b'\t');
+    list.split(|b| *b == b',')
+        .filter_map(|entry| entry.split(blank).find(|word| !word.is_empty()))
         .any(|entry| {
             if let Some(ip) = address(host) {
                 let (net, size) = split(entry, b'/');
@@ -329,6 +331,8 @@ fn exemptions() {
         ("[::1]", "::1%lo", true),
         ("::1, 127.0.0.0/8", "::2", false),
         ("", "example.test", false),
+        ("other.test 127.0.0.1,x", "127.0.0.1", false),
+        ("x, \t127.0.0.1 y", "127.0.0.1", true),
     ] {
         assert_eq!(matches(list.as_bytes(), host.as_bytes()), exempt, "{list}");
     }

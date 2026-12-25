@@ -308,6 +308,28 @@ impl Storage {
         let merge = Merge::new(inputs, Longest::default(), self.end, order)?;
         Ok(move |out: &mut dyn Write| merge.run(out, true))
     }
+    /// Merge ordered files as they are read, all of them before the output begins.
+    pub fn whole(
+        &mut self,
+        files: Vec<(OsString, Box<dyn BufRead>)>,
+        order: &Order,
+    ) -> io::Result<impl FnOnce(&mut dyn Write) -> io::Result<()>> {
+        let merge = self.direct(files, order)?;
+        // It is read once and at once, so it is not worth a compressor.
+        let compressor = self.compressor.take();
+        let result = self.create(|out| merge(out))?;
+        self.compressor = compressor;
+        let mut lines = BufReader::with_capacity(BLOCK, File::open(result.path())?);
+        Ok(move |out: &mut dyn Write| loop {
+            let ready = lines.fill_buf().map_err(|e| temporary("cannot read", e))?;
+            if ready.is_empty() {
+                return Ok(());
+            }
+            out.write_all(ready)?;
+            let used = ready.len();
+            lines.consume(used);
+        })
+    }
     pub fn spilled(&self) -> bool {
         !self.levels.is_empty()
     }

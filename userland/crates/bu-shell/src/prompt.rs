@@ -153,6 +153,8 @@ impl Shell {
                 b'r' => vec![b'\r'],
                 b'\\' => vec![b'\\'],
                 // These mark text without a width, for the editor of lines.
+                // Only a shell with prompts has the marks for its editor.
+                b'[' | b']' if !self.session => Vec::new(),
                 b'[' => vec![UNSEEN],
                 b']' => vec![SEEN],
                 b'd' => time(b"%a %b %d"),
@@ -179,7 +181,7 @@ impl Shell {
                     let name = name.map(|name| base(OsStr::new(&name).as_bytes()).to_vec());
                     name.unwrap_or_else(|| b"tty".to_vec())
                 }
-                b's' => base(&self.name).to_vec(),
+                b's' => base(self.invoked.as_ref().unwrap_or(&self.name)).to_vec(),
                 b'u' => self.user_name(),
                 b'v' => b"5.2".to_vec(),
                 b'V' => b"5.2.37".to_vec(),
@@ -190,7 +192,7 @@ impl Shell {
                     shown_name(if name.is_empty() { &shown } else { name })
                 }
                 b'!' => self.history_number(!self.runs_typed).to_string().into(),
-                b'#' => (self.entries + usize::from(!self.runs_typed))
+                b'#' => (self.entries + usize::from(self.session && !self.runs_typed))
                     .to_string()
                     .into(),
                 b'$' if bu_sys::user_ids().1 == 0 => b"#".to_vec(),
@@ -241,19 +243,31 @@ impl Shell {
     /// Write how long the commands since then took, as `TIMEFORMAT` says.
     pub fn stop_clock(&mut self, clock: Clock, standard: bool) {
         let real = clock.start.elapsed().as_secs_f64();
-        let now = sys::times().unwrap_or(clock.times);
-        let since = |i: usize| (now[i] - clock.times[i]).max(0.0);
-        let (user, system) = (since(0) + since(2), since(1) + since(3));
         let format = if standard {
             b"real %2R\nuser %2U\nsys %2S".to_vec()
         } else {
             let own = self.value(b"TIMEFORMAT");
             own.unwrap_or_else(|| b"\nreal\t%3lR\nuser\t%3lU\nsys\t%3lS".to_vec())
         };
+        self.write_times(&format, real, clock.times);
+    }
+
+    /// Write how long the shell and its commands ran so far.
+    pub fn show_own_times(&mut self) {
+        let real = self.started.0.elapsed().as_secs_f64();
+        let own = self.value(b"TIMEFORMAT");
+        let format = own.unwrap_or_else(|| b"user\t%2lU\nsys\t%2lS".to_vec());
+        self.write_times(&format, real, <[f64; 4]>::default());
+    }
+
+    fn write_times(&mut self, format: &[u8], real: f64, before: [f64; 4]) {
+        let now = sys::times().unwrap_or(before);
+        let since = |i: usize| (now[i] - before[i]).max(0.0);
+        let (user, system) = (since(0) + since(2), since(1) + since(3));
         if format.is_empty() {
             return;
         }
-        match written_times(&format, [real, user, system], &self.numbers()) {
+        match written_times(format, [real, user, system], &self.numbers()) {
             Ok(text) => self.error_text(&[&text[..], b"\n"].concat()),
             Err(bad) => {
                 let reason = [b"TIMEFORMAT: `", &[bad][..], b"': invalid format character"];

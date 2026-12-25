@@ -10,9 +10,11 @@ use std::{fmt, ops::Range, sync::OnceLock};
 mod behind;
 mod class;
 mod folds;
+mod outline;
 mod parse;
 mod properties;
 mod run;
+mod straight;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -122,6 +124,8 @@ fn character(unit: bu_bytes::Unit, charset: Charset) -> Option<char> {
 pub struct Regex {
     charset: Charset,
     branches: Branches,
+    /// The same, if a search never has to go back in it.
+    straight: Option<straight::Straight>,
     groups: usize,
     // Mandatory literal, with its other cases, and maximum bytes before it.
     required: Option<(class::Set, usize)>,

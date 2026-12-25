@@ -10,8 +10,8 @@ use crate::{
 use std::{
     ffi::OsString,
     net::{IpAddr, SocketAddr},
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
+    os::unix::ffi::OsStringExt,
+    path::PathBuf,
 };
 
 pub type Values = Vec<Vec<u8>>;
@@ -137,7 +137,6 @@ const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
 const TUNNELS: &str = "this server makes no tunnels";
 const PASSWORDS: &str = "logins use public keys only";
-const CERTIFICATES: &str = "this server has no certificates";
 const KERBEROS: &str = "this server has no Kerberos";
 const HOSTBASED: &str = "this server has no host-based logins";
 const X11: &str = "this server has no X11 forwarding";
@@ -150,7 +149,13 @@ const MACS: &str = "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,
     hmac-sha2-256,hmac-sha2-512";
 const EXCHANGES: &str = "mlkem768x25519-sha256,curve25519-sha256,curve25519-sha256@libssh.org,\
     ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521";
-const KEYS: &str = "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
+pub const KEYS: &str = "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,\
+    ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,\
+    rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,\
+    ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
+    rsa-sha2-512,rsa-sha2-256";
+/// Those for the signature of an authority.
+const PLAIN: &str = "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
     rsa-sha2-512,rsa-sha2-256";
 
 const fn global(name: &'static str, form: Form, usual: &'static str, able: Able) -> Keyword {
@@ -384,13 +389,8 @@ pub const TABLE: &[Keyword] = &[
         "none",
         Every,
     ),
-    matched(
-        "trustedusercakeys",
-        File,
-        "none",
-        Only(&["none"], CERTIFICATES),
-    ),
-    matched("revokedkeys", File, "none", Judge(revoked)),
+    matched("trustedusercakeys", File, "none", Every),
+    matched("revokedkeys", File, "none", Every),
     global(
         "securitykeyprovider",
         File,
@@ -401,7 +401,7 @@ pub const TABLE: &[Keyword] = &[
         "authorizedprincipalsfile",
         Word("{k} missing argument."),
         "none",
-        Only(&["none"], CERTIFICATES),
+        Every,
     ),
     global(
         "versionaddendum",
@@ -409,29 +409,19 @@ pub const TABLE: &[Keyword] = &[
         "none",
         Only(&["none"], "the server's version has no addition"),
     ),
-    matched(
-        "authorizedkeyscommand",
-        Command,
-        "none",
-        Only(&["none"], "this server reads keys from files only"),
-    ),
+    matched("authorizedkeyscommand", Command, "none", Every),
     matched(
         "authorizedkeyscommanduser",
         Word("missing {k} argument."),
         "none",
-        Only(&["none"], "this server reads keys from files only"),
+        Every,
     ),
-    matched(
-        "authorizedprincipalscommand",
-        Command,
-        "none",
-        Only(&["none"], CERTIFICATES),
-    ),
+    matched("authorizedprincipalscommand", Command, "none", Every),
     matched(
         "authorizedprincipalscommanduser",
         Word("missing {k} argument."),
         "none",
-        Only(&["none"], CERTIFICATES),
+        Every,
     ),
     global(
         "hostkeyagent",
@@ -448,7 +438,7 @@ pub const TABLE: &[Keyword] = &[
     matched(
         "casignaturealgorithms",
         Algorithms(&Family::SIGNATURE),
-        "",
+        PLAIN,
         Every,
     ),
     matched(
@@ -481,7 +471,7 @@ pub const TABLE: &[Keyword] = &[
         "",
         Only(&[], "this server is one program"),
     ),
-    global("persourcepenaltyexemptlist", Own(exempt), "", Every),
+    global("persourcepenaltyexemptlist", Own(exempt), "none", Every),
     matched("loglevel", Own(log_level), "INFO", Only(&["INFO"], LOG)),
     global("syslogfacility", Own(log_facility), "", Only(&[], LOG)),
     matched(
@@ -491,7 +481,7 @@ pub const TABLE: &[Keyword] = &[
         Every,
     ),
     global("hostkey", File, "", Every),
-    global("hostcertificate", File, "", Only(&["none"], CERTIFICATES)),
+    global("hostcertificate", File, "", Every),
     matched("allowusers", Own(users), "", Every),
     matched("denyusers", Own(users), "", Every),
     matched("allowgroups", Own(groups), "", Every),
@@ -544,13 +534,8 @@ pub const TABLE: &[Keyword] = &[
         "no",
         Only(&["no"], "this server does not read an account's variables"),
     ),
-    matched("pubkeyauthoptions", Own(key_options), "", Every),
-    global(
-        "persourcepenalties",
-        Own(penalties),
-        "no",
-        Judge(no_penalties),
-    ),
+    matched("pubkeyauthoptions", Own(key_options), "none", Every),
+    global("persourcepenalties", Own(penalties), "yes", Every),
 ];
 
 /// Older names of a keyword, which the original still reads.
@@ -960,6 +945,12 @@ impl Family {
             "rsa-sha2-256",
         ],
         ours: &[
+            "ssh-ed25519-cert-v01@openssh.com",
+            "ecdsa-sha2-nistp256-cert-v01@openssh.com",
+            "ecdsa-sha2-nistp384-cert-v01@openssh.com",
+            "ecdsa-sha2-nistp521-cert-v01@openssh.com",
+            "rsa-sha2-512-cert-v01@openssh.com",
+            "rsa-sha2-256-cert-v01@openssh.com",
             "ssh-ed25519",
             "ecdsa-sha2-nistp256",
             "ecdsa-sha2-nistp384",
@@ -972,7 +963,27 @@ impl Family {
         missing: "Missing argument.",
     };
     const SIGNATURE: Self = Self {
+        known: &[
+            "ssh-ed25519",
+            "sk-ssh-ed25519@openssh.com",
+            "ecdsa-sha2-nistp256",
+            "ecdsa-sha2-nistp384",
+            "ecdsa-sha2-nistp521",
+            "sk-ecdsa-sha2-nistp256@openssh.com",
+            "webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
+            "ssh-rsa",
+            "rsa-sha2-256",
+            "rsa-sha2-512",
+        ],
         usual: PLAIN_KEYS,
+        ours: &[
+            "ssh-ed25519",
+            "ecdsa-sha2-nistp256",
+            "ecdsa-sha2-nistp384",
+            "ecdsa-sha2-nistp521",
+            "rsa-sha2-512",
+            "rsa-sha2-256",
+        ],
         ..Self::KEY
     };
 
@@ -1215,25 +1226,6 @@ fn sftp(values: &[Vec<u8>]) -> Verdict {
         true => sftp_options(&crate::config::words(&values[1]).unwrap_or_default()[1..]),
         false => Verdict::Done,
     }
-}
-
-/// A file of public keys is read at each login. The original's other kind of
-/// file, a key revocation list, has a format that this server does not read.
-fn revoked(values: &[Vec<u8>]) -> Verdict {
-    use std::io::Read;
-    let mut start = Vec::new();
-    let path = Path::new(std::ffi::OsStr::from_bytes(&values[0]));
-    if path.is_file() {
-        if let Ok(file) = std::fs::File::open(path) {
-            let _ = file.take(8).read_to_end(&mut start);
-        }
-    }
-    if start.starts_with(b"SSHKRL\n") {
-        return Verdict::Stop(
-            "this server reads a list of public keys, and not a key revocation list".into(),
-        );
-    }
-    Verdict::Done
 }
 
 fn exempt(words: &Words) -> Result<Values, Fault> {
@@ -1583,7 +1575,7 @@ fn key_options(words: &Words) -> Result<Values, Fault> {
 
 fn penalties(words: &Words) -> Result<Values, Fault> {
     let typed = words.typed;
-    let alone = |word: &Vec<u8>| word == b"yes" || word == b"no";
+    let alone = |word: &Vec<u8>| [&b"yes"[..], b"no"].contains(&&word.to_ascii_lowercase()[..]);
     if let Some(word) = words.all.iter().find(|word| alone(word)) {
         if words.all.len() > 1 {
             return fatal(format!(
@@ -1591,7 +1583,7 @@ fn penalties(words: &Words) -> Result<Values, Fault> {
                 shown(word)
             ));
         }
-        return Ok(words.one());
+        return Ok(vec![word.to_ascii_lowercase()]);
     }
     let times: [&[u8]; 7] = [
         b"crash",
@@ -1608,6 +1600,7 @@ fn penalties(words: &Words) -> Result<Values, Fault> {
         let modes: [&[u8]; 2] = [b"deny-all", b"permissive"];
         let count = |b: &[u8]| !b.is_empty() && b.iter().all(u8::is_ascii_digit);
         let fits = match name {
+            _ if at == word.len() => false,
             _ if times.contains(&name) => match seconds(value) {
                 Some(_) => true,
                 None => return fatal(format!("invalid {typed} time value.")),
@@ -1624,11 +1617,4 @@ fn penalties(words: &Words) -> Result<Values, Fault> {
         }
     }
     Ok(words.all.to_vec())
-}
-fn no_penalties(values: &[Vec<u8>]) -> Verdict {
-    if values == [b"no"] {
-        Verdict::Done
-    } else {
-        Verdict::Stop("this server does not hold failed logins against an address".into())
-    }
 }

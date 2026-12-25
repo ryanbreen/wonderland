@@ -22,18 +22,27 @@ period. Use p to print, d to delete and u to undo a change.
 .PP
 Run a shell command with ! followed by its text. A % in it is the name of the
 file, in single quotes where the shell would split the name or act on it, as it
-does with a number in front of > or <; the original puts the bare name there. Write the buffer with w
-and leave with q. An unwritten change causes a warning on the first q.
+does with a number in front of > or <; the original puts the bare name there. Write
+the buffer with w and leave with q. An unwritten change causes a warning on the first q.
 .PP
 Commands in a file stop at the first error, and those from a pipe go on after
-it. Either way ed then ends with status 1.
+it. Either way ed then ends with status 1. A last command without a newline runs, where
+the original leaves it out, and a w there writes nothing.
 .PP
-A FILE that is not there, or cannot be read, gives the buffer its name, and w writes
-it. The first change to a file that cannot be written brings a warning.
+g/RE/COMMANDS runs its commands on each matching line, and one u then takes back all
+that g changed. A u or an e among those commands acts there. The commands after it in the
+list still run, for the text that is there then, and the lines after this one get no turn.
+V and G show each line and ask for its commands. They may be followed by p, l, or n, which
+says how a line is shown.
+.PP
+A FILE that is not there gives the buffer its name, and w writes it. The first change to
+a file that cannot be written brings a warning.
 s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each
 once. A match of no characters does not move on, so s/x*/-/g is refused as an
 infinite loop on a line where one stands before the end. s alone repeats the last
-substitution, and there g and p turn those suffixes around.
+substitution, and there g and p turn those suffixes around. Another character can stand
+for the slashes. Inside, a backslash before it stays in the expression, so with | the
+pattern a\e|b is a or b.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_CTYPE ", " LANG
@@ -54,10 +63,11 @@ says, but [0\-9] also has the other digits and fractions that are between those 
 An equivalence class such as [[=a=]] has its one character alone. In the locale of a
 language, the original also takes that letter in the other case and with accents.
 .PP
-u and e cannot be used in the command list of g. A file that e cannot read
-leaves the buffer as it is, where the original empties it. w does not replace a file that
-is there and could not be read when it gave the buffer its name, where the original
-replaces it, until e or r reads the file. Write to another name, or add to the file with W.
+A file that e cannot read leaves the buffer as it is, where the original empties it.
+.PP
+w does not replace a file that is there and could not be read when it gave the buffer
+its name, not under another spelling of the name either, until e or r reads the file.
+The original replaces it. Write to another file, or add to this one with W.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

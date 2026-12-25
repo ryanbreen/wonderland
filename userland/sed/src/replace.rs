@@ -80,16 +80,13 @@ fn expand(
             }
         }
         let mut emit = |u| match (u, once.take().or(mode)) {
+            // One character stays one, as in tr and awk: a sharp s has no capital.
             (Scalar(c), Some(true)) => {
-                for x in c.to_uppercase() {
-                    out.push_unit(Scalar(x))
-                }
+                let mut letters = c.to_uppercase();
+                let letter = letters.next().filter(|_| letters.next().is_none());
+                out.push_unit(Scalar(letter.unwrap_or(c)))
             }
-            (Scalar(c), Some(false)) => {
-                for x in c.to_lowercase() {
-                    out.push_unit(Scalar(x))
-                }
-            }
+            (Scalar(c), Some(false)) => out.push_unit(Scalar(c.to_lowercase().next().unwrap_or(c))),
             _ => out.push_unit(u),
         };
         if let Some(n) = group {

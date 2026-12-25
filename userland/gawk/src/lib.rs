@@ -54,9 +54,7 @@ fn case(s: &[u8], upper: bool, bytes: bool) -> Vec<u8> {
                 }));
             }
             Unit::Scalar(c) => {
-                for ch in c.to_lowercase() {
-                    out.push_unit(Unit::Scalar(ch));
-                }
+                out.push_unit(Unit::Scalar(c.to_lowercase().next().unwrap_or(c)));
             }
             Unit::Invalid(b) => out.push(b),
         }

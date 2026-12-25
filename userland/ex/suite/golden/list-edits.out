@@ -1,0 +1,5 @@
+deep
+my file a.c a.h sub/deep.c
+deep
+b.c a.c
+b c

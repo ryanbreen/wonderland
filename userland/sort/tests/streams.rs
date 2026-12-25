@@ -35,6 +35,28 @@ fn a_merge_can_add_to_one_of_its_inputs() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// The original has already written over the file by then.
+#[test]
+fn a_merge_that_fails_keeps_the_old_result() {
+    let dir = std::env::temp_dir().join(format!("sort-keeps-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let rows: String = (0..60_000).map(|i| format!("{i:07}\n")).collect();
+    for name in ["one", "two"] {
+        fs::write(dir.join(name), &rows).unwrap();
+    }
+    fs::write(dir.join("result"), "old").unwrap();
+    // The limit lets the first inputs' rows through, and not all of them.
+    let out = Command::new("/bin/sh")
+        .args(["-c", "ulimit -f 200; exec \"$0\" -m -T . -o result one two"])
+        .arg(env!("CARGO_BIN_EXE_sort"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(fs::read_to_string(dir.join("result")).unwrap(), "old");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_check_ends_at_the_first_disorder() {
     for (option, stderr) in [("-c", "sort: -:2: disorder: a\n"), ("-C", "")] {

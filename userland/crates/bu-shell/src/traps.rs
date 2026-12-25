@@ -591,7 +591,7 @@ impl Shell {
                     continue;
                 }
                 let statuses = self.statuses.clone();
-                self.run_action(action)?;
+                self.run_action(action, "trap")?;
                 self.statuses = statuses;
                 continue;
             }
@@ -643,7 +643,7 @@ impl Shell {
             };
             self.jobs.ends -= 1;
             let statuses = self.statuses.clone();
-            result = self.run_action(action);
+            result = self.run_action(action, "trap");
             self.statuses = statuses;
             self.poll_jobs();
         }
@@ -696,7 +696,12 @@ impl Shell {
         let fixed = self.fixed_line.replace(self.line);
         let statuses = self.statuses.clone();
         let last_word = self.last_word.clone();
-        let result = self.run_action(action);
+        let label = match number {
+            ERR => "error trap",
+            DEBUG => "debug trap",
+            _ => "trap",
+        };
+        let result = self.run_action(action, label);
         self.last_word = last_word;
         self.statuses = statuses;
         self.fixed_line = fixed;
@@ -719,17 +724,20 @@ impl Shell {
         result
     }
 
-    fn run_action(&mut self, action: Bytes) -> Flow {
+    fn run_action(&mut self, action: Bytes, label: &'static str) -> Flow {
         let (status, line) = (self.status, self.line);
         let outer = self.trapped.replace((status, self.returns));
         // `set -e` also ends an action that interrupted a condition.
         let guarded = std::mem::take(&mut self.guarded);
-        let result = self.run_inside(&mut Input::text(action, 1), "trap");
+        // An error in an action for ERR or DEBUG has the line of the command.
+        let first = if label == "trap" { 1 } else { line };
+        let result = self.run_inside(&mut Input::text(action, first), label);
         self.guarded = guarded;
         self.trapped = outer;
         self.line = line;
         self.trap_answer = self.status;
         match result {
+            Err(Unwind::Discard) if self.subshells > 0 => result,
             // An error of the action's syntax is written, and no more.
             Ok(()) | Err(Unwind::Abort | Unwind::Discard | Unwind::Restart) => {
                 self.status = status;
@@ -741,6 +749,21 @@ impl Shell {
 
     /// Run the action for EXIT once, before the process ends.
     pub fn run_exit_trap(&mut self) {
+        self.loops = 0;
+        self.returns = 0;
+        self.run_exit_action();
+    }
+
+    /// Whether `exit` runs the action for EXIT where it is. In a function, the
+    /// action has the local variables, the parameters, and the redirections
+    /// that `exit` has, its own included, and so it does in a subshell. Else
+    /// it comes after the end of all commands that run.
+    pub fn ends_in_place(&self) -> bool {
+        !self.frames.is_empty() || self.subshells > 0 && !self.substitutes
+    }
+
+    /// The same as `run_exit_trap`, inside the functions and files that run.
+    pub fn run_exit_action(&mut self) {
         // A signal, or a new action that the old one sets, does not run one
         // again.
         if std::mem::replace(&mut self.traps.exiting, true) {
@@ -749,15 +772,31 @@ impl Shell {
         let Some(action) = self.traps.actions.get(&EXIT).cloned() else {
             return;
         };
-        self.loops = 0;
-        self.returns = 0;
         self.guarded = false;
         let status = self.status;
-        self.trapped = Some((status, 0));
+        self.trapped = Some((status, self.returns));
         let result = self.run(&mut Input::text(action, 1), "exit trap");
-        if !matches!(result, Err(Unwind::Exit | Unwind::Fatal)) {
+        if !matches!(result, Err(Unwind::Exit | Unwind::Fatal | Unwind::Return)) {
             self.status = status;
         }
+    }
+
+    /// The same for a command that fails after `set -e`. The functions that run
+    /// have lost their variables by then, and the action still has their names
+    /// and parameters. A subshell keeps all of it. A function or a built-in
+    /// with redirections ends before the action, with all that runs in it.
+    pub fn run_failure_action(&mut self) {
+        if !self.ends_in_place() {
+            return;
+        }
+        self.failing = self.redirected > 0;
+        if self.failing || self.traps.exiting || !self.traps.actions.contains_key(&EXIT) {
+            return;
+        }
+        if self.subshells == 0 {
+            self.drop_layers();
+        }
+        self.run_exit_action();
     }
 
     /// End as the signal would have ended the shell.

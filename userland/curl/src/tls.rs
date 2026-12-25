@@ -217,8 +217,7 @@ fn identity(opts: &Options, side: Side, short: bool) -> Result<Option<Identity>>
     }
     found.map(Some).map_err(|error| match error {
         IdentityError::Certificate => unread(wrong),
-        IdentityError::Key | IdentityError::Encrypted => closed(),
-        IdentityError::Mismatch => (58, "Private key does not match the certificate public key"),
+        IdentityError::Key | IdentityError::Encrypted | IdentityError::Mismatch => closed(),
     })
 }
 /// The key and the certificates of a PKCS #12 file.

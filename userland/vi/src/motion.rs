@@ -790,6 +790,9 @@ impl Visual {
                 let back = keys.1 == b';';
                 p = self.go_to_change(if back { n as isize } else { -(n as isize) })?;
             }
+            (b'g', b'd' | b'D') => {
+                (p, shape) = self.declaration(keys.1 == b'd')?;
+            }
             (b'g', b'n' | b'N') => return self.next_match(keys.1 == b'N', op.is_some()),
             _ => return Err(NOT_HERE),
         }
@@ -813,7 +816,8 @@ impl Visual {
         }
         let start = match found {
             Some(at) => at,
-            None => self.search_with(&re, self.pos, back, false, 1)?,
+            // Measured: no message says that there is none.
+            None => (self.search_with(&re, self.pos, back, false, 1)).or(Err("No character"))?,
         };
         let (_, end, _) = self
             .match_in(&re, start.row, start.col, true)?

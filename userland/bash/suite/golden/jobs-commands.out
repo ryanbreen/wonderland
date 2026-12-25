@@ -10,3 +10,19 @@ e
 1
 2
 143
+[1]+  Stopped                 sleep 5
+[2]   Running                 sleep 5 &
+[3]-  Running                 sleep 5 &
+[1]+  Running                 sleep 5 &
+[2]   Running                 sleep 5 &
+[3]-  Running                 sleep 5 &
+[1]   Running                 sleep 5 &
+[2]-  Stopped                 sleep 5
+[3]+  Stopped                 sleep 5
+[1]   Running                 sleep 5 &
+[2]-  Running                 sleep 5 &
+[3]+  Stopped                 sleep 5
+[3]+ sleep 5 &
+[1]   Running                 sleep 5 &
+[2]-  Running                 sleep 5 &
+[3]+  Running                 sleep 5 &

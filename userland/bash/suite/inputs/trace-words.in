@@ -1,3 +1,4 @@
 x="1 2"; y=; set -x; for i in $x "$x" 'q r'; do :; done; case $x in 1*) ;; esac; case "$x"$y in 1*) ;; esac; select i in $x; do break; done <<< 1; y=; y=""; z= y=1 :; declare q= r='a b'; a=(  1   2  ); a=($x); a[0]=; a+=(""); (( x = 1,  2 )); [[ $y == "$x"* ]]; [[ -z "" || a != 'b c' ]]; [[ a =~ ^a$ ]]; [[ 1 -lt 2 ]]; echo '' "a'b" $'a\tb' é 'a!b' '~' 'a~' a=b '{a' 'a#' '#a' '*' '['
 set -x; echo "a
 b" 'x\y' ^a % @ + , . / : = - _ '|' '&' ';' '(' '>' ']' '}' '?' '"' '`' '$x'; f() { local x=1 y; :; }; f; x=$(echo a) y=$x; x=$(y=1; echo $y)
+a=($'a\tb' $"c" "$'d'" [4]=$'it\'s')

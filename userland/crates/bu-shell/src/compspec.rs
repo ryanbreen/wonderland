@@ -552,8 +552,18 @@ impl Shell {
             self.variable(name.as_bytes()).export = exports;
         }
         if !exports {
-            let words = (0..).zip(scene.words.iter().cloned()).collect();
-            self.variable(b"COMP_WORDS").value = Value::List(words);
+            // `compgen` has no words, and shows those that there are.
+            let there = LINE
+                .iter()
+                .zip(&old)
+                .find(|(name, _)| **name == "COMP_WORDS");
+            let there = there.and_then(|(_, old)| old.clone());
+            if let Some(words) = there.filter(|_| !scene.typed) {
+                self.variables.insert(b"COMP_WORDS".to_vec(), words);
+            } else {
+                let words = (0..).zip(scene.words.iter().cloned()).collect();
+                self.variable(b"COMP_WORDS").value = Value::List(words);
+            }
             let current = scene.current.map_or(-1, |at| at as i64);
             self.set_default("COMP_CWORD", current.to_string().as_bytes());
         }
@@ -590,7 +600,7 @@ impl Shell {
         self.with_line(scene, false, |shell| {
             // A failure in it does not end the shell.
             let guarded = std::mem::replace(&mut shell.guarded, true);
-            let result = shell.call(&body, words, Vec::new());
+            let result = shell.call(&body, words);
             shell.guarded = guarded;
             let status = shell.status;
             let names = shell.element_values(b"COMPREPLY");

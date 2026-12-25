@@ -5,8 +5,9 @@ use crate::{
     edit::{Result, Visual},
     layout::{Layout, Place, Side, Split},
     motion::Pos,
+    places::Where,
 };
-use bu_lines::{Editor, Jump, Local, Size, WindowCommand};
+use bu_lines::{Editor, Local, Size, Trail, WindowCommand};
 use std::{collections::BTreeMap, io};
 
 mod tabs;
@@ -29,7 +30,7 @@ struct Line {
 
 /// What a window has of its own.
 #[derive(Clone, Default)]
-struct Window {
+pub(crate) struct Window {
     file: usize,
     line: Line,
     col: usize,
@@ -70,9 +71,9 @@ pub(crate) struct Windows {
     pub current: usize,
     /// The first line that the current window showed when the cursor came to it.
     pub entered: usize,
-    before: usize,
+    pub before: usize,
     made: usize,
-    others: BTreeMap<usize, Window>,
+    pub others: BTreeMap<usize, Window>,
     /// The tab pages, if there are more than one, and which of them is current.
     pages: Vec<tabs::Page>,
     pub page: usize,
@@ -118,12 +119,16 @@ impl Visual {
     }
 
     /// What the current window has of its own.
-    fn parked(&self) -> Window {
+    pub(crate) fn parked(&self) -> Window {
         Window {
             file: self.editor.number(),
             line: self.line_at(self.pos.row),
             col: self.pos.col,
-            top: self.line_at(self.top),
+            // Measured: the first line stays at the top when lines come above it.
+            top: match self.top {
+                1 => Line { id: None, row: 1 },
+                top => self.line_at(top),
+            },
             skip: self.skip,
             left: self.left,
             scrolled: self.scrolled,
@@ -142,14 +147,14 @@ impl Visual {
     }
 
     /// Take the place of a window whose file is here.
-    fn take_place(&mut self, window: &Window) {
+    pub(crate) fn take_place(&mut self, window: &Window) {
         self.editor.set_window_options(&window.options);
         self.editor.set_alternate(window.alternate);
         self.editor.left_at = window.left_at.clone();
         self.editor.index = window.argument;
         self.top = self.find_line(window.top);
         self.pos = Pos::new(self.find_line(window.line), window.col);
-        self.pos = self.clamp(self.pos, self.inserting);
+        self.pos = self.clamp(self.pos, self.inserting || self.beyond);
         self.skip = window.skip;
         self.left = window.left;
         self.scrolled = window.scrolled;
@@ -162,7 +167,7 @@ impl Visual {
         self.change = window.change;
     }
 
-    fn layout(&mut self) -> &mut Layout {
+    pub(crate) fn layout(&mut self) -> &mut Layout {
         let (rows, cols) = self.room();
         let current = self.windows.current;
         let layout = self.windows.layout.take();
@@ -179,7 +184,7 @@ impl Visual {
     }
 
     /// Tell the editor which files the other windows show.
-    fn tell_files(&mut self) {
+    pub(crate) fn tell_files(&mut self) {
         let others = self.windows.others.values().map(|window| window.file);
         let pages = self.windows.pages.iter().flat_map(tabs::Page::files);
         self.editor.elsewhere = others.chain(pages).collect();
@@ -195,7 +200,12 @@ impl Visual {
     }
 
     /// Make a window at the place of the current one, and go to it.
-    fn split(&mut self, across: bool, side: bu_lines::Side, size: Option<usize>) -> Result<()> {
+    pub(crate) fn split(
+        &mut self,
+        across: bool,
+        side: bu_lines::Side,
+        size: Option<usize>,
+    ) -> Result<()> {
         let old = self.windows.current;
         let new = self.windows.made + 1;
         if let bu_lines::Side::Page(after) = side {
@@ -258,8 +268,7 @@ impl Visual {
             self.aim.part = (2 * self.aim.row + 1, 2 * first);
         }
         self.aim.made = true;
-        let jumps = self.editor.jumps.clone();
-        self.editor.window_jumps.insert(old, jumps);
+        self.copy_trail(old);
         self.windows.others.insert(old, own);
         self.windows.made = new;
         self.windows.before = old;
@@ -274,15 +283,15 @@ impl Visual {
     }
 
     /// Go to another window, and leave the current one as it is, or for good.
-    fn enter(&mut self, id: usize, leave: Leave, out: &mut dyn io::Write) -> Result<()> {
+    pub(crate) fn enter(&mut self, id: usize, leave: Leave, out: &mut dyn io::Write) -> Result<()> {
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
         let old = self.windows.current;
-        let (own, jumps) = self.leave_for(id);
+        let (own, trail) = self.leave_for(id);
         let (force, hide) = match leave {
             Leave::Open => {
-                self.editor.window_jumps.insert(old, jumps);
+                self.editor.trails.insert(old, trail);
                 self.windows.others.insert(old, own);
                 (false, false)
             }
@@ -293,14 +302,22 @@ impl Visual {
         self.arrive_in(&next, force, hide, out)
     }
 
-    /// Take what the current window has of its own, and give the editor the jumps of the
-    /// one that is entered next. Returns the jumps of the current one too.
-    fn leave_for(&mut self, next: usize) -> (Window, Vec<Jump>) {
+    /// Take what the current window has of its own, and give the editor the ways back of the
+    /// one that is entered next. Returns those of the current one too.
+    fn leave_for(&mut self, next: usize) -> (Window, Trail) {
         self.unselect();
         self.locate();
         let own = self.parked();
-        let jumps = self.editor.window_jumps.remove(&next).unwrap_or_default();
-        (own, std::mem::replace(&mut self.editor.jumps, jumps))
+        let (jumps, tags) = self.editor.trails.remove(&next).unwrap_or_default();
+        let jumps = std::mem::replace(&mut self.editor.jumps, jumps);
+        let tags = std::mem::replace(&mut self.editor.tag_stack, tags);
+        (own, (jumps, tags))
+    }
+
+    /// Give a window the ways back that the current one keeps too.
+    fn copy_trail(&mut self, to: usize) {
+        let trail = (self.editor.jumps.clone(), self.editor.tag_stack.clone());
+        self.editor.trails.insert(to, trail);
     }
 
     /// Show the text of the window that is current now.
@@ -358,7 +375,7 @@ impl Visual {
             layout.equalize(current, Some(across), LEAST_WIDTH);
         }
         let closed = self.windows.others.remove(&id);
-        self.editor.window_jumps.remove(&id);
+        self.editor.trails.remove(&id);
         self.tell_files();
         let shown = |window: &Window| self.editor.elsewhere.contains(&window.file);
         if let Some(window) = closed.filter(shown) {
@@ -475,7 +492,9 @@ impl Visual {
             self.resize(false, Size::Exactly(size));
         } else {
             self.lowered = Some(size);
-            self.height = size.min(self.height.max(1));
+            self.follow(self.pos);
+            self.take_aim();
+            self.resized(size.min(self.height.max(1)), self.cols);
         }
     }
 
@@ -499,6 +518,9 @@ impl Visual {
         count: Option<usize>,
         out: &mut dyn io::Write,
     ) -> Result<()> {
+        if !matches!(key, b'q' | b'c' | 3 | 17) {
+            self.editor.not_aside()?;
+        }
         let n = count.unwrap_or(1).max(1);
         let current = self.windows.current;
         if key == b'T' {
@@ -506,6 +528,11 @@ impl Visual {
         }
         let ids = self.layout().ids();
         let at = ids.iter().position(|&id| id == current).unwrap_or(0);
+        match key {
+            b']' | 29 => return self.tag_key(false, n, true, out),
+            b'f' | 6 | b'F' => return self.open_named(Where::Window, key == b'F', n, out),
+            _ => {}
+        }
         // The other keys with Ctrl do the same as without it.
         let key = match key {
             8 => b'h',
@@ -647,7 +674,7 @@ impl Visual {
     }
 
     /// Remember how far down its window the cursor is, unless only the window's size changed.
-    fn take_aim(&mut self) {
+    pub(crate) fn take_aim(&mut self) {
         let (row, col) = self.cursor_cell();
         // Where scrolloff scrolls because of a new size, the place is still the old one.
         let kept = std::mem::take(&mut self.aim.resized) || row == self.aim.row;
@@ -663,12 +690,15 @@ impl Visual {
         let (part, whole) = self.aim.part;
         if old != height && whole != 0 {
             self.editor.window_changed(height);
-            let row = (part * height).div_ceil(whole).max(1) - 1;
-            let within = self.row_in_line(self.pos);
-            // Measured: the lines are folded as before, and only then get their width.
-            self.top = self.under(self.pos.row, row.saturating_sub(within));
-            self.skip = 0;
-            self.aim.row = row;
+            // Measured: a text that has room for all of its lines stays at the top.
+            if self.top > 1 || self.end() > height {
+                let row = (part * height).div_ceil(whole).max(1) - 1;
+                let within = self.row_in_line(self.pos);
+                // Measured: the lines are folded as before, and only then get their width.
+                self.top = self.under(self.pos.row, row.saturating_sub(within));
+                self.skip = 0;
+                self.aim.row = row;
+            }
             self.aim.resized = !std::mem::take(&mut self.aim.made);
         }
         self.cols = cols;
@@ -856,7 +886,7 @@ impl Visual {
 
 /// What happens to the window that another is entered from.
 #[derive(Clone, Copy)]
-enum Leave {
+pub(crate) enum Leave {
     Open,
     Closed { force: bool, hide: bool },
 }

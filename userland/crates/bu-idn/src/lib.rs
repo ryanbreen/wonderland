@@ -196,7 +196,7 @@ fn joined(first: u32, second: u32) -> Option<u32> {
 }
 /// The text with each letter and its marks as one character where there is one
 /// (Normalization Form C of UAX 15).
-fn composed(text: &str) -> String {
+pub fn composed(text: &str) -> String {
     if text.is_ascii() {
         return text.to_owned();
     }

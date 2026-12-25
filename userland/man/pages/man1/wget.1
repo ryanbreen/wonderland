@@ -132,7 +132,9 @@ FILE.2, up to N. A file that
 continues stays where it is, where GNU wget moves it and saves only the rest.
 A directory never moves. When one has the name of FILE, or is in the way of a
 file that has to move, the download fails and nothing moves. GNU wget loses the
-older FILE when a directory has the name of FILE.1.
+older FILE when a directory has the name of FILE.1. A file that this run writes itself,
+such as its log, does not move or make room either, and the download fails with status 3.
+GNU wget moves it.
 .TP
 .B \-\-unlink
 Remove a file that exists before writing it again, as
@@ -210,7 +212,7 @@ Leave new files with the current time.
 .TP
 .B \-\-xattr
 Note the URL, without a login, and the URL that a redirect came from, in the
-extended attributes of a file. On Breenix, this only says that it cannot.
+extended attributes of a file.
 .TP
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
@@ -507,7 +509,9 @@ k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 .TP
 .B \-r, \-\-recursive
 Follow same-origin links to depth five and create directories under
-the server name. Scan href, src, and CSS url() references.
+the server name. Scan href, src, and CSS url() references. An escape in a reference of a style
+sheet, such as "a\e20 b" or "a\e(b", is the character that it stands for, where GNU wget asks for a name
+with the backslash.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
 What came already is not asked for again, also when a redirect led to it.
 A reply without a media type counts as an HTML page.
@@ -645,6 +649,9 @@ Save all files in one directory, and number those with the same name.
 Make directories for a single file too. A file with the same name is replaced
 and gets no number, as with
 .BR \-r .
+A file that this run writes itself, such as its log or its cookies, is not replaced:
+the download fails with status 3. GNU wget loses one of the two. Where files get numbers,
+such a download takes the next one.
 .TP
 .B \-nH, \-\-no\-host\-directories
 Do not start with a directory for the host.
@@ -699,7 +706,10 @@ one, so take care with what opens them later. This program never writes through 
 A link does not take the place of a file that this run writes itself, which is the output of
 .BR \-O ,
 a log, cookies, the known hosts of HSTS, or an archive. The run goes on without it, and
-ends with status 3. GNU wget loses the output then. With
+ends with status 3. The same holds for the directories on the way to such a file, also when
+nothing is there yet, and for the name of a backup that
+.B \-\-backups
+would make. GNU wget loses the output then, or writes it where the server says. With
 .B \-\-backups
 an older file of that name gets a number first, where GNU wget loses it too.
 Neither

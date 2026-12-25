@@ -94,3 +94,6 @@ s 0
 a
 c
 s 0
++ compgen -F f
+1
+s 0

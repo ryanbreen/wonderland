@@ -5,10 +5,15 @@ use std::{
     thread,
 };
 
+/// Both kinds of addresses, in the order to try them.
+fn find(name: &[u8], rules: &Resolver) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+    super::find(name, rules, Family::Any).map(|host| (host.name, order(host.addresses)))
+}
 /// The parts of a reply: its flags beside those of every one, and its records.
 type Said = (u16, Vec<(&'static str, u16, Vec<u8>)>);
 /// A name server that says what `rule` has for a name, a kind, and whether the
-/// question came over TCP. It goes on until the tests end.
+/// question came over TCP. Over that, nothing to say ends the connection. It goes on
+/// until the tests end.
 struct Peer {
     address: SocketAddr,
     asked: Arc<Mutex<Vec<String>>>,
@@ -29,7 +34,7 @@ impl Peer {
                 let mark = if stream { " tcp" } else { "" };
                 asked.lock().unwrap().push(format!("{text} {kind}{mark}"));
                 let (flags, records) = rule(&text, kind, stream)?;
-                let mut out = [&bytes[..2], &(0x8180 | flags).to_be_bytes()].concat();
+                let mut out = [&bytes[..2], &(0x8180 ^ flags).to_be_bytes()].concat();
                 out.extend([0, 1, 0, records.len() as u8, 0, 0, 0, 0]);
                 out.extend(&bytes[12..r.at + 2]);
                 for (owner, kind, data) in records {
@@ -62,7 +67,9 @@ impl Peer {
                 stream.read_exact(&mut len).unwrap();
                 let mut bytes = vec![0; u16::from_be_bytes(len).into()];
                 stream.read_exact(&mut bytes).unwrap();
-                let reply = over(&bytes, true).unwrap();
+                let Some(reply) = over(&bytes, true) else {
+                    continue;
+                };
                 stream
                     .write_all(&(reply.len() as u16).to_be_bytes())
                     .unwrap();
@@ -98,7 +105,6 @@ fn usual(name: &str, kind: u16, stream: bool) -> Option<Said> {
         ("silent", _) | ("half", AAAA) => return None,
         ("half", _) => own("half.test"),
         ("broken", _) | ("four", AAAA) => (2, vec![]),
-        ("unread", _) => (1, vec![]),
         ("four", _) => own("four.test"),
         ("bare", _) => (0, vec![]),
         ("short", _) if !stream => (0x200, vec![]),
@@ -128,11 +134,10 @@ fn reason(name: &str, rules: &Resolver) -> String {
 
 #[test]
 fn a_lookup_ends_when_no_server_can_tell() {
-    // Nothing is behind a port that was open a moment ago.
-    let gone = UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // Nobody else gets this port, and only port 9 could send something there.
+    let held = UdpSocket::bind("127.0.0.1:0").unwrap();
+    held.connect("127.0.0.1:9").unwrap();
+    let gone = held.local_addr().unwrap();
     let again = "Temporary failure in name resolution";
     let start = Instant::now();
     let conf = "search a.test b.test\n";
@@ -145,11 +150,6 @@ fn a_lookup_ends_when_no_server_can_tell() {
         "Name or service not known"
     );
     assert_eq!(peer.asked(), ["none.test 1", "none.test 28"]);
-    assert_eq!(
-        reason("unread.test", &rules(&[peer.address], "")),
-        "Name or service not known"
-    );
-    assert_eq!(peer.asked().len(), 2);
     assert_eq!(
         reason("bare.test", &rules(&[peer.address], "")),
         "No address associated with hostname"
@@ -223,10 +223,12 @@ fn time_and_turns() {
     reason("silent.", &rules(&both, conf));
     assert_eq!((peers[0].asked().len(), peers[1].asked().len()), (2, 2));
     took(2.0);
-    // Only the question that is open goes on to the next server.
-    let (_, found) = find(b"half.test", &rules(&both, conf)).unwrap();
+    // Only the question that is open is asked again, and only of the server that is there.
+    let (_, found) = find(b"half.test", &rules(&both, "options timeout:1\n")).unwrap();
     assert_eq!(found, [IpAddr::from(FOUR)]);
-    assert_eq!(peers[1].asked(), ["half.test 28"]);
+    let asked = ["half.test 1", "half.test 28", "half.test 28"];
+    assert_eq!(peers[0].asked(), asked);
+    assert!(peers[1].asked().is_empty());
     took(4.0);
     for _ in 0..2 {
         peers[0].asked();
@@ -245,31 +247,280 @@ fn some_names_need_no_server() {
     assert_eq!(name, b"localhost");
     assert!(found.iter().all(IpAddr::is_loopback));
 }
-/// The reply for AAAA is cut short and comes first, and TCP says nothing.
 #[test]
-fn a_reply_that_is_cut_short_costs_no_other() {
-    let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+fn one_kind_of_address_and_the_names_on_the_way() {
+    let peer = Peer::new(usual);
+    let rules = rules(&[peer.address], "");
+    let host = super::find(b"alias.test", &rules, Family::V4).unwrap();
+    assert_eq!(peer.asked(), ["alias.test 1"]);
+    let names = ["alias.test", "mid.test"].map(|name| name.as_bytes().to_vec());
+    assert_eq!(
+        (&host.name[..], &host.aliases[..]),
+        (&b"end.test"[..], &names[..])
+    );
+    super::find(b"four.test", &rules, Family::V6).unwrap_err();
+    assert_eq!(peer.asked(), ["four.test 28", "four.test 28"]);
+}
+/// What two servers say about a name, the questions they get, what comes of it, and
+/// what Debian 13's getaddrinfo(3) makes of the same where that differs. For the
+/// first server, the second, and each turn there are two words, for A and AAAA:
+/// `ok` an address, `no` none, `cn` an alias alone, `nx` no such name, `sf` SERVFAIL, `fe` FORMERR, `xx` a
+/// record that is broken, `la` a server that points to others, `cu` a reply that is
+/// cut short, with none over TCP, `ct` one that TCP has whole, and `--` nothing.
+const CASES: [(&str, &str, &str, &str); 38] = [
+    // Each kind is settled, and no other server is asked.
+    ("okok sfsf", "1A 1AAAA", "1.4 1.6", ""),
+    ("okno okok", "1A 1AAAA", "1.4", ""),
+    ("nxok okok", "1A 1AAAA", "1.6", ""),
+    ("nono okok", "1A 1AAAA", "none", ""),
+    ("nonx okok", "1A 1AAAA", "unknown", ""),
+    ("okcn okok", "1A 1AAAA", "1.4", ""),
+    ("cnno okok", "1A 1AAAA", "unknown", ""),
+    ("ctct okok", "1A 1A/tcp 1AAAA 1AAAA/tcp", "1.4 1.6", ""),
+    // One is settled, and the server passes on the other.
+    ("oksf okok", "1A 1AAAA", "1.4", ""),
+    ("laok okok", "1A 1AAAA", "1.6", ""),
+    ("okfe okok", "1A 1AAAA", "1.4", ""),
+    ("sfno okok", "1A 1AAAA", "none", ""),
+    ("xxok okok", "1A 1AAAA", "1.6", "unknown"),
+    ("feno okok", "1A 1AAAA", "none", "unknown"),
+    // One is settled and the other is lost, for which the same server is asked again.
+    ("ok-- okok", "1A 1AAAA 1AAAA", "1.4", ""),
+    ("ok--.okok okok", "1A 1AAAA 1AAAA", "1.4 1.6", ""),
+    ("--cn.okcn okok", "1A 1A 1AAAA", "1.4", ""),
+    ("--ok okok", "1A 1A 1AAAA 2A", "1.6 2.4", "2.4 2.6"),
+    ("---- --no.okno", "1A 1AAAA 2A 2A 2AAAA", "2.4", ""),
+    ("--no.okno ----", "1A 1A 1AAAA", "1.4", ""),
+    // No server has an address, and one question stays open.
+    ("--no sfsf", "1A 1A 1AAAA 2A 2A", "fails", ""),
+    ("no-- oksf", "1A 1AAAA 1AAAA 2AAAA 2AAAA", "fails", "none"),
+    ("nx-- okok", "1A 1AAAA", "unknown", ""),
+    ("--nx okok", "1A 1AAAA", "unknown", "2.4 2.6"),
+    // A reply that is cut short is lost when TCP does not have it.
+    (
+        "okcu okok",
+        "1A 1AAAA 1AAAA 1AAAA/tcp 1AAAA/tcp",
+        "1.4",
+        "2.4 2.6",
+    ),
+    (
+        "cuct okcu",
+        "1A 1A 1A/tcp 1A/tcp 1AAAA 1AAAA/tcp 2A",
+        "1.6 2.4",
+        "fails",
+    ),
+    // Nothing is settled, so the next server has both questions.
+    ("sfsf okok", "1A 1AAAA 2A 2AAAA", "2.4 2.6", ""),
+    ("sf-- okok", "1A 1AAAA 2A 2AAAA", "2.4 2.6", ""),
+    ("lasf okno", "1A 1AAAA 2A 2AAAA", "2.4", ""),
+    ("fefe okok", "1A 1AAAA 2A 2AAAA", "2.4 2.6", "unknown"),
+    ("xxsf okok", "1A 1AAAA 2A 2AAAA", "2.4 2.6", "unknown"),
+    ("---- okok", "1A 1AAAA 2A 2AAAA", "2.4 2.6", ""),
+    // The second round, where it is settled, or where nothing is.
+    (
+        "fe--.okok ----",
+        "1A 1A 1AAAA 1AAAA 2A 2AAAA",
+        "1.4 1.6",
+        "",
+    ),
+    ("sfsf.okno sfsf", "1A 1A 1AAAA 1AAAA 2A 2AAAA", "1.4", ""),
+    (
+        "sfsf.ok-- sfsf.sfok",
+        "1A 1A 1AAAA 1AAAA 2A 2AAAA",
+        "1.4",
+        "",
+    ),
+    (
+        "sfsf sfsf",
+        "1A 1A 1AAAA 1AAAA 2A 2A 2AAAA 2AAAA",
+        "fails",
+        "",
+    ),
+    (
+        "fe-- ----",
+        "1A 1A 1AAAA 1AAAA 2A 2A 2AAAA 2AAAA",
+        "unknown",
+        "",
+    ),
+    (
+        "---- ----",
+        "1A 1A 1AAAA 1AAAA 2A 2A 2AAAA 2AAAA",
+        "fails",
+        "",
+    ),
+];
+/// The servers of `CASES`, for one row.
+fn servers(says: &str) -> Vec<Peer> {
+    let server = |(at, says): (usize, &str)| {
+        let turns: Vec<_> = says.split('.').map(String::from).collect();
+        let asked = Arc::new(Mutex::new([0; 2]));
+        Peer::new(move |_, kind, stream| {
+            let six = usize::from(kind == AAAA);
+            let mut asked = asked.lock().unwrap();
+            asked[six] += usize::from(!stream);
+            let turn = &turns[(asked[six] - 1).min(turns.len() - 1)];
+            let ip = match six {
+                0 => vec![192, 0, 2, at as u8 + 1],
+                _ => [&[0x20, 1, 0xd, 0xb8][..], &[0; 11], &[at as u8 + 1]].concat(),
+            };
+            let own = |ip| (0, vec![("n.test", kind, ip)]);
+            Some(match (&turn[six * 2..][..2], stream) {
+                ("ok", _) | ("ct", true) => own(ip),
+                ("xx", _) => own(ip[1..].to_vec()),
+                ("no", _) => (0, vec![]),
+                ("cn", _) => (
+                    0,
+                    vec![("n.test", CNAME, message::name(b"else.test", &[0]).unwrap())],
+                ),
+                ("nx", _) => (3, vec![]),
+                ("sf", _) => (2, vec![]),
+                ("fe", _) => (1, vec![]),
+                ("la", _) => (0x80, vec![]),
+                ("cu" | "ct", false) => (0x200, vec![]),
+                _ => return None,
+            })
+        })
+    };
+    says.split(' ').enumerate().map(server).collect()
+}
+#[test]
+fn what_ends_a_turn_and_a_lookup() {
+    let run = |(says, asked, comes, _): (&str, &str, &str, &str)| {
+        let peers = servers(says);
+        let both = [peers[0].address, peers[1].address];
+        let start = Instant::now();
+        let found = find(b"n.test", &rules(&both, "options timeout:1\n"));
+        let took = start.elapsed().as_secs_f32();
+        let own = match found {
+            Ok((_, found)) => {
+                let short = |ip: &IpAddr| match ip {
+                    IpAddr::V4(ip) => format!("{}.4", ip.octets()[3]),
+                    IpAddr::V6(ip) => format!("{}.6", ip.octets()[15]),
+                };
+                let mut found: Vec<_> = found.iter().map(short).collect();
+                found.sort();
+                found.join(" ")
+            }
+            Err(e) if e.to_string().contains("Temporary") => "fails".into(),
+            Err(e) if e.to_string().contains("No address") => "none".into(),
+            Err(_) => "unknown".into(),
+        };
+        let mut questions = Vec::new();
+        for (at, peer) in peers.iter().enumerate() {
+            let text = |own: String| {
+                let own = own.replace("n.test ", "").replace(" tcp", "/tcp");
+                let (kind, more) = own.split_at(own.find('/').unwrap_or(own.len()));
+                let kind = if kind == "1" { "A" } else { "AAAA" };
+                format!("{}{kind}{more}", at + 1)
+            };
+            questions.extend(peer.asked().into_iter().map(text));
+        }
+        questions.sort();
+        assert_eq!((&*own, &*questions.join(" ")), (comes, asked), "{says}");
+        // Each turn in which something is lost takes its second, and no other takes time.
+        let turns: Vec<Vec<_>> = says
+            .split(' ')
+            .map(|own| own.split('.').collect())
+            .collect();
+        let lost = |server: usize, kind: usize| {
+            let mark = ["A", "AAAA"][kind];
+            let count = questions
+                .iter()
+                .filter(|own| **own == format!("{}{mark}", server + 1));
+            let turns = &turns[server];
+            (0..count.count())
+                .filter(|at| &turns[(*at).min(turns.len() - 1)][kind * 2..][..2] == "--")
+                .count()
+        };
+        let seconds: usize = (0..2)
+            .map(|server| lost(server, 0).max(lost(server, 1)))
+            .sum();
+        let seconds = seconds as f32;
+        assert!(
+            (seconds..seconds + 0.9).contains(&took),
+            "{says}: {took} for {seconds}"
+        );
+    };
+    thread::scope(|scope| {
+        CASES
+            .map(|case| scope.spawn(move || run(case)))
+            .map(|own| own.join().unwrap())
+    });
+}
+#[test]
+fn the_search_list_ends_where_no_server_answers() {
+    let peer = Peer::new(|name, _, _| {
+        Some(match name.rsplit('.').next().unwrap() {
+            "quiet" => return None,
+            "broken" => (2, vec![]),
+            "bare" => (0, vec![]),
+            _ => (3, vec![]),
+        })
+    });
+    let asked = |name: &str, list: &str| {
+        let conf = format!("search {list}\noptions no-aaaa timeout:1 attempts:1\n");
+        let why = reason(name, &rules(&[peer.address], &conf));
+        (peer.asked().join(",").replace(" 1", ""), why)
+    };
+    let says = |asked: &str, why: &str| (String::from(asked), String::from(why));
+    let (again, unknown) = (
+        "Temporary failure in name resolution",
+        "Name or service not known",
+    );
+    assert_eq!(
+        asked("n", "broken quiet x"),
+        says("n.broken,n.quiet,n", again)
+    );
+    // The name as it is counts first when it comes first.
+    assert_eq!(
+        asked("n.quiet", "x bare"),
+        says("n.quiet,n.quiet.x,n.quiet.bare", again)
+    );
+    assert_eq!(
+        asked("n.x", "bare broken"),
+        says("n.x,n.x.bare,n.x.broken", unknown)
+    );
+    assert_eq!(
+        asked("n", "x bare broken"),
+        says("n.x,n.bare,n.broken,n", BARE)
+    );
+}
+/// A reply over TCP, for the one that is cut short, comes in the time of the other one.
+#[test]
+fn tcp_and_the_other_reply_take_their_time_together() {
+    let peer = Peer::new(|_, kind, stream| {
+        if kind == A && !stream {
+            return Some((0x200, vec![]));
+        }
+        thread::sleep(Duration::from_millis(600));
+        Some((0, vec![("n.test", A, FOUR.to_vec())]))
+    });
+    let start = Instant::now();
+    let (_, found) = find(b"n.test", &rules(&[peer.address], "")).unwrap();
+    assert_eq!(found, [IpAddr::from(FOUR)]);
+    assert!(start.elapsed() < Duration::from_millis(1100));
+}
+/// The time limit is for a whole reply over TCP, not for each part of it.
+#[test]
+fn a_reply_in_drops_has_one_limit() {
+    let peer = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = peer.local_addr().unwrap();
-    let _quiet = TcpListener::bind(address).unwrap();
     thread::spawn(move || {
-        let mut asked = [[0; 64]; 2].map(|mut bytes| {
-            let (len, from) = peer.recv_from(&mut bytes).unwrap();
-            (bytes[..len].to_vec(), from)
-        });
-        asked.sort_by_key(|(bytes, _)| bytes[bytes.len() - 3] != AAAA as u8);
-        for ((bytes, from), more) in asked.iter().zip([None, Some(FOUR)]) {
-            let flags = if more.is_none() { 0x83 } else { 0x81 };
-            let head = [&bytes[..2], &[flags, 0x80, 0, 1, 0]].concat();
-            let count = [more.is_some().into(), 0, 0, 0, 0];
-            let record =
-                more.map(|ip| [&[192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4], &ip[..]].concat());
-            let reply = [&head, &count[..], &bytes[12..], &record.unwrap_or_default()].concat();
-            peer.send_to(&reply, from).unwrap();
+        let mut held = Vec::new();
+        for stream in peer.incoming() {
+            let mut stream = stream.unwrap();
+            held.push(thread::spawn(move || {
+                while stream.write_all(&[1]).is_ok() {
+                    thread::sleep(Duration::from_millis(300));
+                }
+            }));
         }
     });
-    let conf = "options timeout:1 attempts:1\n";
-    let (_, found) = find(b"four.test", &rules(&[address], conf)).unwrap();
-    assert_eq!(found, [IpAddr::from(FOUR)]);
+    let start = Instant::now();
+    let conf = "options timeout:1 attempts:1 use-vc\n";
+    let why = reason("n.test", &rules(&[address], conf));
+    assert_eq!(why, "Temporary failure in name resolution");
+    assert!(start.elapsed() < Duration::from_millis(1900));
 }
 #[test]
 fn a_late_reply_counts() {

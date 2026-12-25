@@ -64,6 +64,7 @@
     {"id": "three-files", "argv": ["a", "b", "c"], "source": "gnu"},
     {"id": "skip-characters", "argv": ["-s2"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "width-characters", "argv": ["-c", "-w1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "unicode-blanks", "argv": ["-D", "-f1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "unicode-blanks", "argv": ["-D", "-f1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "method-before-operands", "argv": ["--group=x", "a", "b", "c"], "source": "gnu"}
   ]
 }

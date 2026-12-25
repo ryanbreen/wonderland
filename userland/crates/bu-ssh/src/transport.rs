@@ -702,6 +702,7 @@ pub(crate) struct Own {
     /// The names for it that the lists have, the best one first.
     pub(crate) names: Vec<&'static str>,
 }
+#[cfg(any(test, feature = "fixture"))]
 impl Own {
     pub(crate) fn new(key: Arc<Key>) -> Self {
         Self {

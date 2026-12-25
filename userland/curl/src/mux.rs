@@ -278,8 +278,9 @@ pub(crate) struct Hub {
     /// The list, which has the connection, and ends it with itself.
     trunks: Weak<Trunks>,
 }
-/// How many bytes can wait for threads that wake up.
-const AHEAD: usize = 1 << 20;
+/// How many bytes can wait for threads that wake up. One that looked for more behind that found a
+/// little each time, and rang for it.
+const AHEAD: usize = 1 << 19;
 /// How many times one thread reads from the network at most before the others look.
 const STEPS: usize = 32;
 /// How long to wait where no one tells that there is more.
@@ -327,7 +328,7 @@ impl Hub {
         // it takes longer than the part does.
         let mut more = self.step(state);
         for _ in 1..STEPS {
-            if !more || state.waiting.is_empty() || state.core.unread() > AHEAD / 2 {
+            if !more || state.waiting.is_empty() || state.core.unread() > AHEAD {
                 break;
             }
             more = self.step(state);

@@ -56,6 +56,8 @@ pub(crate) struct Sink<'a> {
     /// Standard output, where the user named no file.
     guard: bool,
     pub(crate) failed: Option<Error>,
+    /// How many bytes this wrote.
+    sent: usize,
     /// The headers of the replies that led here, which go in front of the first
     /// byte. A file keeps what it holds until then.
     pub(crate) before: Vec<u8>,
@@ -81,6 +83,7 @@ impl<'a> Sink<'a> {
             regular: false,
             guard: guard && io::stdout().is_terminal(),
             failed: None,
+            sent: 0,
             before: Vec::new(),
             skip: 0,
             skipped: false,
@@ -239,7 +242,14 @@ impl<'a> Sink<'a> {
     }
 }
 pub(crate) fn refused(bytes: usize) -> Error {
-    let text = format!("client returned ERROR on write of {bytes} bytes");
+    // The original gathers output, and names the buffer for what is larger than a page.
+    let text = match bytes > 4096 {
+        true => format!(
+            "Failure writing output to destination, passed {} returned 0",
+            bytes.min(16384)
+        ),
+        false => format!("client returned ERROR on write of {bytes} bytes"),
+    };
     super::message(23, text)
 }
 impl Write for Sink<'_> {
@@ -265,10 +275,19 @@ impl Write for Sink<'_> {
             return Ok(0);
         };
         match out.writer().write(data) {
-            Ok(n) => Ok(n),
+            Ok(n) => {
+                self.sent = self.sent.saturating_add(n);
+                Ok(n)
+            }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
             Err(error) => {
-                self.failed = Some(refused(data.len()));
+                // The original gathers a short text, and tells nobody that its reader left early.
+                let gone = self.name.is_none() && error.kind() == io::ErrorKind::BrokenPipe;
+                let short = self.sent.saturating_add(data.len()) < 4096;
+                self.failed = Some(match gone && short && !self.opts.lacks("buffer") {
+                    true => (23, ""),
+                    false => refused(data.len()),
+                });
                 Err(error)
             }
         }
@@ -291,7 +310,7 @@ fn create(name: &OsStr) -> io::Result<File> {
 }
 
 /// Make the directories that a file needs, for --create-dirs.
-fn directories(opts: &Options, path: &OsStr) -> io::Result<()> {
+pub(crate) fn directories(opts: &Options, path: &OsStr) -> io::Result<()> {
     let parent = std::path::Path::new(path).parent();
     match parent.filter(|_| opts.has("create-dirs")) {
         Some(parent) => std::fs::DirBuilder::new()
@@ -303,12 +322,14 @@ fn directories(opts: &Options, path: &OsStr) -> io::Result<()> {
 }
 
 /// Write what a side file such as the one of -D gets.
-pub(crate) fn side(name: &[u8]) -> io::Result<Box<dyn Write + Send>> {
+pub(crate) fn side(opts: &Options, name: &[u8]) -> io::Result<Box<dyn Write + Send>> {
     use std::os::unix::ffi::OsStrExt;
     Ok(if name == b"-" {
         bu_sys::stdout_ready()?;
         Box::new(bu_sys::DataOutput)
     } else {
-        Box::new(create(OsStr::from_bytes(name))?)
+        let name = OsStr::from_bytes(name);
+        directories(opts, name)?;
+        Box::new(create(name)?)
     })
 }
