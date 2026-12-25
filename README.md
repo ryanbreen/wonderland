@@ -231,10 +231,10 @@ Some of these names are large programs in their own right:
   codecs written here, and `zstd` trains dictionaries. **`unzip`** opens encrypted archives,
   AES included, and archives in several parts.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
-  **`sudo`** follows a sudoers policy, netgroups included, that `visudo` checks before it
-  installs it, and can run a command in another root directory. `sudoedit` runs your editor
-  without the other user's rights, and `sudoreplay` plays the sessions that the policy has
-  `sudo` log.
+  **`sudo`** follows a sudoers policy that `visudo` checks before it installs it. The
+  policy can use the netgroups in `/etc/netgroup`, and can let `sudo` run a command in
+  another root directory. `sudoedit` runs your editor without the other user's rights, and
+  `sudoreplay` plays the sessions that the policy has `sudo` log.
 
 And some facts about the whole:
 
@@ -281,19 +281,20 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Limits.** Some commands do much less than their namesakes. `curl` speaks only SMB 1, as
   the original does, takes a password-protected SSH key in OpenSSH's own format only from
   the agent, and signs in with Kerberos only from a ticket in a file and, like the original,
-  not over FTP. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
-  makes only on Linux, with the system's libcrypt, and not in a [static
+  not over FTP or to a SOCKS proxy. `sudo`, `su`, and `login` check the yescrypt password
+  hashes that Debian makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2,
-  ext3, and ext4, but refuses volumes with encryption or quotas, as `debugfs -w` does, keeps
-  no undo file, and takes a damaged index of a directory away instead of making it again.
-  `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump`
-  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
-  and `ftpd` accept connections only on Breenix, where `sshd` takes only public-key logins
-  and forwards no ports. Elsewhere `sshd` checks its keys and its configuration, and `ftpd`
+  ext3, and ext4, but refuses volumes with encryption or quotas, keeps no undo file, and
+  takes a damaged index of a directory away instead of making it again. `debugfs -w` refuses
+  the same volumes, and so does `resize2fs`, except to make a mounted one larger. `fdisk`
+  and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
+  AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd`
+  accept connections only on Breenix, where `sshd` takes only public-key logins and
+  forwards no ports. Elsewhere `sshd` checks its keys and its configuration, and `ftpd`
   its command line. `sshd` knows every keyword of OpenSSH 10.0, but warns about settings
-  that it cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and
-  `poweroff` can stop or restart only Breenix, and refuse to on other systems. The manual
-  pages in [`userland/man/pages`](userland/man/pages) state limits like these.
+  that it cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`,
+  and `poweroff` can stop or restart only Breenix, and refuse to on other systems. The
+  manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
   on macOS. On macOS, `sudo`, `su`, and `login` refuse to run, and `passwd`, `useradd`, and the
