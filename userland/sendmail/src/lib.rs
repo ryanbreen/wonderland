@@ -124,8 +124,7 @@ fn caller() -> Option<(Vec<u8>, Vec<u8>)> {
     if name.is_empty() {
         return None;
     }
-    let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid);
-    let gecos = account.map(|a| a.gecos.into_encoded_bytes());
+    let gecos = bu_sys::accounts::user(&name).map(|account| account.gecos);
     let mut full = Vec::new();
     // passwd(5): the name ends at the first comma, and an ampersand is the account name.
     for b in gecos.unwrap_or_default() {

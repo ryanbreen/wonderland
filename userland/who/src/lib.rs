@@ -57,9 +57,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 /// terminal, so it has to be printable.
 pub fn full_name(host: &[u8]) -> Vec<u8> {
     let (name, display) = host.split_at(host.iter().position(|&b| b == b':').unwrap_or(host.len()));
-    let known = (!name.is_empty()).then(|| bu_sys::resolve_host(name).ok());
-    let full = known.flatten().map(|(full, _)| full);
-    let full = full.filter(|full| full.iter().all(u8::is_ascii_graphic));
+    let full = (!name.is_empty()).then(|| hostname::full_name(name));
+    let full = full
+        .flatten()
+        .filter(|full| full.iter().all(u8::is_ascii_graphic));
     [full.as_deref().unwrap_or(name), display].concat()
 }
 fn run(p: Parsed<'_>) -> io::Result<()> {
