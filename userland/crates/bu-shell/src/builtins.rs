@@ -11,7 +11,7 @@ use crate::{
     pattern::Charset,
     prompt, quote,
     script::Script,
-    shell::{read_part, write_all, Call, End, Flow, Opt, Shell, Unwind},
+    shell::{read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
     stack,
     toggles::{self, Toggle},
     traps, umask,
@@ -27,9 +27,10 @@ use bu_sys::{
     terminal_attributes,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
     fs::File,
+    hash::BuildHasherDefault,
     io,
     os::{
         fd::AsFd,
@@ -40,6 +41,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
+    sync::LazyLock,
     time::{Duration, Instant},
 };
 
@@ -180,9 +182,15 @@ pub fn table() -> BTreeMap<&'static str, bool> {
     all.map(|own| (own.name, own.special)).collect()
 }
 
+/// The built-ins by their names, first those that only bash has.
+static BY_NAME: LazyLock<[HashMap<&[u8], &Builtin, BuildHasherDefault<NameHasher>>; 2]> =
+    LazyLock::new(|| {
+        [&BASH[..], &BUILTINS].map(|all| all.iter().map(|b| (b.name.as_bytes(), b)).collect())
+    });
+
 /// A built-in that every shell of this crate has.
 pub fn find(name: &[u8]) -> Option<&'static Builtin> {
-    BUILTINS.iter().find(|b| b.name.as_bytes() == name)
+    BY_NAME[1].get(name).copied()
 }
 
 /// A built-in of this shell.
@@ -195,10 +203,8 @@ pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
 
 /// The same, also when `enable -n` took it away.
 pub fn all_known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
-    let own = BASH
-        .iter()
-        .find(|b| shell.bash && b.name.as_bytes() == name);
-    own.or_else(|| find(name))
+    let own = BY_NAME[0].get(name).filter(|_| shell.bash);
+    own.copied().or_else(|| find(name))
 }
 
 /// The result of a special built-in after an error, whose message is written.
@@ -521,15 +527,16 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// Set a variable, or in bash an element. False means that this wrote an
 /// error.
-fn set_reference(shell: &mut Shell, word: &[u8], value: Bytes) -> Flow<bool> {
+pub fn set_reference(shell: &mut Shell, word: &[u8], value: Bytes) -> Flow<bool> {
     if !word.contains(&b'[') {
         return shell.try_assign(word, value);
     }
     let status = shell.status;
-    let Some(place) = shell.place_of(word)? else {
-        return Ok(false);
+    let result = match shell.place_of(word) {
+        Ok(Some(place)) => shell.put(&place, value, false),
+        Ok(None) => return Ok(false),
+        Err(unwind) => Err(unwind),
     };
-    let result = shell.put(&place, value, false);
     shell.went_on(result, status)
 }
 
@@ -575,6 +582,9 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         usage(shell, &command, "filename [arguments]");
         return failed(shell, TROUBLE);
     };
+    if name.contains(&b'/') && shell.refuses(&[&args[0][..], b": ", name].concat()) {
+        return Ok(1);
+    }
     if shell.bash && Path::new(OsStr::from_bytes(name)).is_dir() {
         shell.error_about(&[&args[0][..], b": ", name].concat(), "is a directory");
         return failed(shell, 1);
@@ -603,6 +613,12 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             line,
         });
     }
+    let given = if args.len() > 2 {
+        &args[2..]
+    } else {
+        &args[1..2]
+    };
+    let counted = shell.count_arguments(given);
     shell.returns += 1;
     shell.scripts.push(script);
     let mut input = Input::script();
@@ -610,6 +626,9 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let result = shell.run_return(result);
     shell.scripts.pop();
     shell.returns -= 1;
+    if counted {
+        shell.arguments.pop();
+    }
     if shell.bash {
         shell.calls.pop();
     }
@@ -693,6 +712,9 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.keeps_redirects = true;
         return Ok(0);
     };
+    if shell.refuses(b"exec") {
+        return Ok(1);
+    }
     let found = shell.look_up(command);
     if let Found::Nothing = found {
         shell.error_about(&[b"exec: ", &command[..]].concat(), "not found");
@@ -920,6 +942,10 @@ fn alias_line(shell: &Shell, name: &[u8], value: &[u8]) -> Bytes {
     [prefix, name, b"=", &quote::single(value), b"\n"].concat()
 }
 
+pub fn is_alias_name(name: &[u8]) -> bool {
+    !name.iter().any(|b| b" \t\n/$`='\"\\&;()<>|".contains(b))
+}
+
 fn alias(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let (letters, names) = match letters(shell, args, b"p", "[-p] [name[=value] ... ]") {
         Ok(found) => found,
@@ -939,7 +965,7 @@ fn alias(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let end = word.iter().skip(1).position(|&b| b == b'=');
         if let Some(end) = end {
             let (name, value) = (&word[..=end], &word[end + 2..]);
-            if name.iter().any(|b| b" \t\n/$`='\"\\&;()<>|".contains(b)) {
+            if !is_alias_name(name) {
                 let subject = [b"alias: `", name, b"'"].concat();
                 shell.error_about(&subject, "invalid alias name");
                 status = 1;
@@ -997,6 +1023,9 @@ fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Err(status) => return Ok(status),
     };
     let standard = letters.contains(&b'p');
+    if standard && shell.refuses(b"command: -p") {
+        return Ok(1);
+    }
     if let Some(&verbose) = letters.iter().rfind(|b| b"vV".contains(b)) {
         let mut status = i32::from(!words.is_empty());
         for word in words {

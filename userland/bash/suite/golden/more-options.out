@@ -1,0 +1,96 @@
+= names
+.a c
+dotglob        	on
+.a b.x c
+b.x c
+.a b.x
+b.x c
+b.x c
+.a b.x
+.a b.x
+. .. .a
+b.x c .. .a
+.a
+./. ./.. ./.a
+.a b.x c
+c
+.a
+.a
+= privileged
+hpBs braceexpand:hashall:interactive-comments:privileged
+hBs
+127
+env
+F
+1
+/dev
+nullglob       	off
+hpBc
+= subscripts
+declare -A m=(["x y"]="3" )
+0
+1 p
+
+declare -A m=(["x y"]="3" )
+1
+2 3
+3
+0
+= messages
+= strings
+a 1
+4
+a \"b 'c' \\ $(echo q) in $x
+v $x
+"a"
+"b"
+""
+"two
+lines \"q\""
+0
+#: s:1
+msgid "a"
+msgstr ""
+#: s:1
+msgid "b"
+msgstr ""
+#: s:1
+msgid ""
+msgstr ""
+#: s:2
+msgid ""
+"two\n"
+"lines \\\"q\\\""
+msgstr ""
+"x"
+"a"
+2
+= keyword
+a=1 b
+x a=1
+[]
+a=1 a=1 1a=1 1a=2
+
+1
+2 3
+hkBs
+a=1
+b braceexpand:hashall:interactive-comments:keyword
+= levels
+5
+5
+5
+= ignored
+.a .bashrc c env lib2 s
+b.x c env lib2 s
+.a .bashrc b.x c env lib2 s
+.a .bashrc c env lib2 s
+= listed
+"m"
+"m"
+"m"
+"H"
+"v"
+"w"
+"k"
+{blue,x{1,blue}}

@@ -1,0 +1,13 @@
+{prog}: line 5: `a/b': invalid alias name
+{prog}: line 1: /bin/echo: restricted
+{prog}: line 1: foo: command not found
+{prog}: line 1: /bin/echo: restricted
+{prog}: line 1: foo: command not found
+{prog}: line 8: BASH_COMPAT: 9.9: compatibility value out of range
+{prog}: line 8: BASH_COMPAT: abc: compatibility value out of range
+{prog}: line 8: BASH_COMPAT: 5: compatibility value out of range
+{prog}: line 8: BASH_COMPAT: 3.0: compatibility value out of range
+{prog}: line 8: BASH_COMPAT: 4.: compatibility value out of range
+{prog}: line 8: BASH_COMPAT:  5.2: compatibility value out of range
+{prog}: line 9: BASH_COMPAT: 9: compatibility value out of range
+{prog}: BASH_COMPAT: 7: compatibility value out of range

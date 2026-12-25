@@ -1,0 +1,15 @@
+{prog}: line 1: f: command not found
+{prog}: line 6: cd: dev: No such file or directory
+{prog}:8: nosuch: command not found
+{prog}: line 8: cd: /nosuch: No such file or directory
+{prog}:8: nosuch: command not found
+main:8: nosuch: command not found
+main: line 8: [: x: integer expression expected
+{prog}:8: ((: 1+: syntax error: operand expected (error token is "+")
+{prog}: -c:2: syntax error: unexpected end of file
+./lib2:1: syntax error near unexpected token `then'
+./lib2:1: `if then'
+{prog}: line 8: nosuch: command not found
+{prog}: line 2: syntax error near unexpected token `then'
+{prog}: line 2: `if then'
+{prog}: line 17: let: expression expected

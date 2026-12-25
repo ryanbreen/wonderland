@@ -25,7 +25,7 @@ screen 24x80 cursor 11 3 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -39,7 +39,7 @@ screen 24x80 cursor 12 18 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -53,7 +53,7 @@ screen 24x80 cursor 13 23 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -69,7 +69,7 @@ screen 24x80 cursor 17 3 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -88,7 +88,7 @@ screen 24x80 cursor 17 9 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -110,7 +110,7 @@ screen 24x80 cursor 19 13 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -131,7 +131,7 @@ screen 24x80 cursor 21 3 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -155,7 +155,7 @@ screen 24x80 cursor 23 6 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -180,7 +180,7 @@ screen 24x80 cursor 23 7 visible true
 4|^Z
 5|[1]+  Stopped                 ( echo go; cat )
 6|$ { kill -9 %1; disown %1; } 2> /dev/null
-7|$ (echo go; cat)
+7|$ (echo go >&2; cat) | true
 8|echo RAN
 9|go
 10|^C
@@ -205,7 +205,7 @@ screen 24x80 cursor 24 1 visible true
 3|^Z
 4|[1]+  Stopped                 ( echo go; cat )
 5|$ { kill -9 %1; disown %1; } 2> /dev/null
-6|$ (echo go; cat)
+6|$ (echo go >&2; cat) | true
 7|echo RAN
 8|go
 9|^C

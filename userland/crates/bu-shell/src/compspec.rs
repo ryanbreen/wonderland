@@ -454,16 +454,16 @@ impl Shell {
                 .collect::<Vec<_>>()
         };
         let wants = |which: &dyn Fn(&Variable) -> bool| {
-            let own = self.variables.iter();
-            let own = own.filter(|(_, variable)| which(variable));
-            with_start(own.map(|(name, _)| name.clone()), &word)
+            let own = self.names();
+            let own = own.filter(|name| self.variables.get(*name).is_some_and(which));
+            with_start(own.cloned(), &word)
         };
         match action {
             Alias => with_start(self.aliases.keys().cloned(), &word),
             ArrayVar => {
                 let is_list = |own: &Variable| matches!(own.value, Value::List(_));
                 let is_list = |name: &Bytes| self.with_variable(name, is_list);
-                let names = self.variables.keys();
+                let names = self.names();
                 let names = names.filter(|name| is_list(name) == Some(true));
                 with_start(names.cloned(), &word)
             }

@@ -29,9 +29,10 @@ use bu_sys::{
     signal::SIGINT,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap},
     ffi::{CString, OsStr, OsString},
+    hash::{BuildHasherDefault, Hasher},
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     rc::Rc,
@@ -68,6 +69,34 @@ pub enum Unwind {
 /// first use.
 type Localized<T> = Option<([Option<(OsString, bool)>; 5], Rc<T>)>;
 
+/// What has a name in the shell.
+pub type Names<T> = HashMap<Bytes, T, BuildHasherDefault<NameHasher>>;
+
+/// A quick hash of a name. The names come from the script, so nobody gains
+/// from names that meet, unlike with the keys of an associative array.
+#[derive(Default)]
+pub struct NameHasher(u64);
+
+impl Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for part in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..part.len()].copy_from_slice(part);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    fn write_usize(&mut self, word: usize) {
+        self.write_u64(word as u64);
+    }
+    fn finish(&self) -> u64 {
+        // The high bits of a product depend on all of the word.
+        self.0 ^ self.0 >> 32
+    }
+}
+
 pub type Flow<T = ()> = Result<T, Unwind>;
 
 /// A function, and what bash knows about it besides.
@@ -76,8 +105,9 @@ pub struct Function {
     pub body: Rc<Command>,
     /// The text of the body, to print it.
     pub source: Rc<[u8]>,
-    /// The file that it is from.
+    /// The file that it is from, and the line of its definition.
     pub file: Rc<[u8]>,
+    pub line: usize,
     pub export: bool,
     pub readonly: bool,
     /// Whether it has the traps for DEBUG and RETURN of its caller.
@@ -107,6 +137,9 @@ pub struct Frame {
     pub options: Option<Options>,
     /// Where this call's part of `Shell::temporary` begins.
     pub temporary: usize,
+    /// The variables of a name in `local -n name=name`, which are from outside
+    /// every function. `Shell::outside` has the name that each goes by.
+    pub outside: Vec<Bytes>,
 }
 
 /// Whether each of `OPTIONS` is on.
@@ -172,10 +205,44 @@ pub enum Opt {
     HistExpand = 18,
     History = 19,
     Comments = 20,
+    Keyword = 21,
     OneCommand = 22,
     Physical = 23,
     Posix = 24,
+    Privileged = 25,
     Emacs = 26,
+}
+
+/// How `-D` and its long forms list each `$"..."`.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Strings {
+    Plain,
+    /// As the entries of a catalog for gettext(1).
+    Catalog,
+}
+
+/// An entry without a translation.
+fn catalog_entry(text: &[u8]) -> Bytes {
+    let mut entry = b"msgid ".to_vec();
+    if text.contains(&b'\n') {
+        entry.extend(b"\"\"\n");
+    }
+    for line in text
+        .split_inclusive(|&b| b == b'\n')
+        .chain(text.is_empty().then_some(text))
+    {
+        entry.push(b'"');
+        for &byte in line {
+            match byte {
+                b'\n' => entry.extend(b"\\n"),
+                b'"' | b'\\' => entry.extend([b'\\', byte]),
+                _ => entry.push(byte),
+            }
+        }
+        entry.extend(b"\"\n");
+    }
+    entry.extend(b"msgstr \"\"\n");
+    entry
 }
 
 /// A descriptor to restore. It has no copy if the number was closed.
@@ -202,6 +269,14 @@ pub struct Shell {
     pub subshells: usize,
     /// The functions and files that run, the innermost last.
     pub calls: Vec<Call>,
+    /// The value of `GLOBIGNORE`, if a command of this shell assigned it.
+    pub ignored_names: Option<Bytes>,
+    /// The arguments of the calls while `shopt -s extdebug` was on, each with
+    /// the last argument first.
+    pub arguments: Vec<Vec<Bytes>>,
+    /// The parameters of the script in the same order, from when the script
+    /// first wanted them.
+    pub first_arguments: OnceCell<Vec<Bytes>>,
     /// The arrays that the arguments of the current commands assign. A word
     /// for one has the name, a NUL, a plus sign if it adds to the array, and
     /// the place in this list.
@@ -225,6 +300,10 @@ pub struct Shell {
     pub starts: bool,
     /// The status from before the last `return`.
     pub before_return: i32,
+    /// The status that the last action of a trap ended with.
+    pub trap_answer: i32,
+    /// Whether the last `Unwind::Interrupt` is that of SIGINT.
+    pub interrupted: bool,
     /// The last word of the last command, for `$_`.
     pub last_word: Bytes,
     /// `$0`.
@@ -235,10 +314,10 @@ pub struct Shell {
     /// The line that the action of a trap such as ERR is for.
     pub fixed_line: Option<usize>,
     pub parameters: Vec<Bytes>,
-    pub variables: HashMap<Bytes, Variable>,
+    pub variables: Names<Variable>,
     /// Environment entries that are not variables, which pass through.
     pub foreign: Vec<CString>,
-    pub functions: HashMap<Bytes, Function>,
+    pub functions: Names<Function>,
     pub aliases: BTreeMap<Bytes, Bytes>,
     pub options: Options,
     pub status: i32,
@@ -305,6 +384,16 @@ pub struct Shell {
     /// Still true in an interactive shell's children, whose messages name no
     /// line.
     pub session: bool,
+    /// Whether the shell started with `-p`, or for another user than the one
+    /// that it runs as. The environment has no say then.
+    pub guarded_start: bool,
+    /// Whether the shell only lists its strings that have translations.
+    pub strings: Option<Strings>,
+    /// Whether this is a restricted shell whose startup files have run. It
+    /// cannot leave its directory, its `PATH`, or its files.
+    pub restricted: bool,
+    /// Whether a built-in runs, and not a command that it runs in turn.
+    pub in_builtin: bool,
     /// `-c`, for the `$-` flags and the trace depth.
     pub from_string: bool,
     /// Whether this is a subshell of more than one command, whose status
@@ -370,15 +459,24 @@ impl Shell {
             announced: false,
             starts: false,
             before_return: 0,
+            ignored_names: None,
+            strings: None,
+            restricted: false,
+            guarded_start: false,
+            in_builtin: false,
+            trap_answer: 0,
+            interrupted: false,
+            arguments: Vec::new(),
+            first_arguments: OnceCell::new(),
             last_word: Bytes::new(),
             source: name.clone(),
             name,
             line: 0,
             fixed_line: None,
             parameters,
-            variables: HashMap::new(),
+            variables: Names::default(),
             foreign: Vec::new(),
-            functions: HashMap::new(),
+            functions: Names::default(),
             aliases: BTreeMap::new(),
             options,
             status: 0,
@@ -516,6 +614,27 @@ impl Shell {
         calls.chain(own.then_some(script)).collect()
     }
 
+    /// The arguments of each call, the innermost first, for `BASH_ARGC` and
+    /// `BASH_ARGV`.
+    pub fn argument_stack(&self) -> impl Iterator<Item = &Vec<Bytes>> {
+        let first = if self.frames.is_empty() {
+            let all = || self.parameters.iter().rev().cloned().collect();
+            Some(self.first_arguments.get_or_init(all))
+        } else {
+            self.first_arguments.get()
+        };
+        self.arguments.iter().rev().chain(first)
+    }
+
+    /// Remember the arguments of a call, if a debugger wants them.
+    pub fn count_arguments(&mut self, words: &[Bytes]) -> bool {
+        let counts = self.toggles.is(Toggle::ExtDebug);
+        if counts {
+            self.arguments.push(words.iter().rev().cloned().collect());
+        }
+        counts
+    }
+
     /// The file that commands are from now.
     pub fn file(&self) -> Rc<[u8]> {
         match self.calls.last() {
@@ -534,11 +653,28 @@ impl Shell {
             .filter(|((letter, _), on)| *on && *letter != 0)
             .map(|((letter, _), _)| letter)
             .collect();
+        flags.extend(self.restricted.then_some(b'r'));
         flags.extend(self.interactive.then_some(b'i'));
         flags.sort_unstable_by_key(|letter| (letter.is_ascii_uppercase(), *letter));
         flags.extend(self.from_string.then_some(b'c'));
         flags.extend(self.from_stdin.then_some(b's'));
         flags
+    }
+
+    /// Begin the restrictions, which last as long as the shell.
+    pub fn restrict(&mut self) {
+        self.restricted = true;
+        for name in ["SHELL", "PATH", "HISTFILE", "ENV", "BASH_ENV"] {
+            self.variable(name.as_bytes()).readonly = true;
+        }
+    }
+
+    /// Whether a restricted shell refuses something, with the message.
+    pub fn refuses(&self, what: &[u8]) -> bool {
+        if self.restricted {
+            self.error_about(what, "restricted");
+        }
+        self.restricted
     }
 
     /// Count one shell less while another program takes this one's place.
@@ -655,17 +791,20 @@ impl Shell {
         category: &str,
         load: impl Fn(&bu_nls::Variables, Reader) -> T,
     ) -> Rc<T> {
-        let find = |name: &str| {
+        let set = |name: &str| {
             let variable = self.variables.get(name.as_bytes())?;
-            let value = OsStr::from_bytes(variable.text()?).to_owned();
-            Some((value, variable.inherited))
+            Some((OsStr::from_bytes(variable.text()?), variable.inherited))
         };
+        let find = |name: &str| set(name).map(|(value, own)| (value.to_owned(), own));
         let keys = ["LC_ALL", category, "LANG", "LOCPATH", "PATH_LOCALE"];
-        let names = keys.map(find);
+        let is_same = |(of, key): (&Option<(OsString, bool)>, &str)| {
+            of.as_ref().map(|(value, own)| (&value[..], *own)) == set(key)
+        };
         let mut kept = kept.borrow_mut();
         match &*kept {
-            Some((of, value)) if *of == names => value.clone(),
+            Some((of, value)) if of.iter().zip(keys).all(is_same) => value.clone(),
             _ => {
+                let names = keys.map(find);
                 // The environment of the process stays as it was at the start,
                 // and has the other categories too.
                 let started = |key: &str| std::env::var_os(key);
@@ -779,14 +918,31 @@ impl Shell {
     /// A message with the name of the script and the line.
     pub fn located(&self, message: &[u8]) -> Bytes {
         let own = self.bash && self.session;
-        let mut text = if own { &self.name } else { &self.source }.clone();
-        if !self.session {
-            text.extend(format!(": line {}", self.line).as_bytes());
+        let mut text = if own {
+            self.short_name()
+        } else {
+            &self.source[..]
+        }
+        .to_vec();
+        // Before the first line, bash names none.
+        if !self.session && !(self.bash && self.line == 0) {
+            let start = if self.toggles.is(Toggle::GnuErrors) && !self.in_builtin {
+                ":"
+            } else {
+                ": line "
+            };
+            text.extend(format!("{start}{}", self.line).as_bytes());
         }
         text.extend(b": ");
         text.extend(message);
         text.push(b'\n');
         text
+    }
+
+    /// The name of the shell without its folder.
+    pub fn short_name(&self) -> &[u8] {
+        let start = self.name.iter().rposition(|&b| b == b'/');
+        &self.name[start.map_or(0, |slash| slash + 1)..]
     }
 
     pub fn error_text(&self, text: &[u8]) {
@@ -811,7 +967,9 @@ impl Shell {
     }
 
     pub fn error_about(&self, subject: &[u8], reason: &str) {
-        self.error(&[subject, b": ", reason.as_bytes()].concat());
+        // The variable that `local -n x=x` refers to has a NUL in its name.
+        let subject: Bytes = subject.iter().copied().filter(|&b| b != 0).collect();
+        self.error(&[&subject[..], b": ", reason.as_bytes()].concat());
     }
 
     /// Show a command for `set -x`, after the expanded `PS4`.
@@ -1088,12 +1246,30 @@ impl Shell {
 }
 
 impl Host for Shell {
+    fn found_string(&mut self, line: usize, text: &[u8]) {
+        let written = if self.strings == Some(Strings::Catalog) {
+            let place = if self.from_string {
+                b"-c"
+            } else {
+                &self.source[..]
+            };
+            let place = [b"#: ", place, format!(":{line}\n").as_bytes()].concat();
+            [place, catalog_entry(text)].concat()
+        } else {
+            [b"\"", text, b"\"\n"].concat()
+        };
+        let _ = crate::builtins::write_out(self, b"bash", &written);
+    }
+
     fn dialect(&self) -> Dialect {
         Dialect {
             bash: self.bash,
             groups: self.toggles.is(Toggle::ExtGlob),
             braces: self.option(Opt::BraceExpand),
             tildes: self.lenient(),
+            inner_quotes: self.lenient() && self.toggles.is(Toggle::ExtQuote),
+            literal: self.toggles.is(Toggle::NoExpandTranslation),
+            lists: self.strings.is_some(),
             no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
             charset: self.charset(),
         }

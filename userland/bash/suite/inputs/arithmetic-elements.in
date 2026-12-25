@@ -1,0 +1,9 @@
+(set -u; declare -A m=() ; ((m[k]++)); echo $? "${m[k]}"; echo $((m[q])))
+(set -u; a=([3]=1); echo $((a + a[2])); a=(); ((a[4] += 2)); echo "${a[4]}")
+(set -u; declare -A m; echo $((m[k])); echo no); (set -u; echo $((zz[1])); echo no); (set -u; ((zz++)); echo no)
+declare -A m; k='a b'; a=(0 1 2 3); i=2
+let 'a[$i]=7'; echo $? "${a[*]}"; let "a[\$i]+=1" 'a[i+1]=9' 'a[$((i-1))]=5'; echo $? "${a[*]}"
+let "m['a b']=1"; let 'm["$k"]+=1'; declare -p m; let "m['\$k']+=1"; echo "${m['$k']}"; m=()
+m[$k]=4; x='m[$k]'; echo $((x + 1)); [[ x -eq 4 ]]; echo $?; [[ 'm[$k]' -eq 4 ]]; echo $?; [[ 'a[$i]' -eq 8 ]]; echo $?
+y='a[$i]'; echo $((y)); declare -i n='a[$i]'; echo $n; n='m[$k]+1'; echo $n; k2='$k'; let "m[$k2]++"; declare -p m; m=()
+((m[\$k] += 1)); ((m['$k'] += 1)); ((m[$k] += 1)); echo ${#m[@]} "${m['$k']}" "${m[$k]}"
