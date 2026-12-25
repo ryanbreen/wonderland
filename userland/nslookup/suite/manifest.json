@@ -83,6 +83,20 @@
       }
     },
     {
+      "id": "half-failed",
+      "argv": [
+        "-port=29461",
+        "half.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "failed",
       "argv": [
         "-port=29461",

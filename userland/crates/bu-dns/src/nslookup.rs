@@ -293,8 +293,8 @@ impl Nslookup {
             // The second question is about what an alias stands for.
             let target = ask::follow(&reply.message, &names[at].wire);
             let target = target.as_ref().unwrap_or(&names[at].wire);
+            // The address is known, so silence about another one is no failure.
             let Some(reply) = rules.ask(&self.servers, target, &names[at].text, 28) else {
-                self.failed = true;
                 return Ok(());
             };
             let name = Name {

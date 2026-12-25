@@ -333,7 +333,9 @@ impl Message {
                 if !free && *own.get_or_insert(class) != class {
                     return Err(ODD);
                 }
-                let data = expand(ty, r, end)?;
+                // What follows data that cannot be read starts with that data.
+                let whole = r.at;
+                let data = expand(ty, r, end).inspect_err(|_| r.at = whole)?;
                 let record = Record {
                     name,
                     ty,
@@ -345,7 +347,7 @@ impl Message {
                     OPT if section == 2 => self.opt = Some(record),
                     TSIG if section == 2 => self.tsig = Some((record, start)),
                     _ => {
-                        crate::text::check(&record)?;
+                        crate::text::check(&record).inspect_err(|_| r.at = whole)?;
                         self.sections[section].push(record)
                     }
                 }

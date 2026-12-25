@@ -120,7 +120,7 @@ impl Ip<'_> {
             let path = std::path::Path::new(std::ffi::OsStr::from_bytes(file));
             let data = std::fs::read(path).map_err(|e| {
                 let why = strerror(e.raw_os_error().unwrap_or(0));
-                say(&[b"Cannot open file: ", why.as_bytes()], 255)
+                say(&[b"Cannot fopen: ", why.as_bytes()], 255)
             })?;
             let (list, whole) = messages(&data);
             for m in &list {

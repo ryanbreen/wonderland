@@ -231,16 +231,22 @@ impl Host {
             None => ask::resolver(&config, self.rules.port, self.family),
         };
         // An address stands for the name that its PTR record is at.
-        if let Some(ip) = bu_inet::parse_ip(&self.name).filter(|_| !self.list) {
+        let address = bu_inet::parse_ip(&self.name).filter(|_| !self.list);
+        if let Some(ip) = address {
             self.name = crate::reverse(ip);
             self.ty = Some(PTR);
         }
         let ndots = self.ndots.or(config.ndots).unwrap_or(1);
-        let names = match ask::names(&self.name, ndots, &config.search) {
+        let mut names = match ask::names(&self.name, ndots, &config.search) {
             Ok(names) => names,
             Err(why) => return stop(1, why),
         };
-        let alone = config.search.is_empty() || !ask::few_dots(&self.name, ndots);
+        // This command writes the name for an IPv6 address without the last dot.
+        if address.is_some_and(|ip| ip.is_ipv6()) {
+            names.iter_mut().for_each(|name| name.text = name.own());
+        }
+        let searched = !config.search.is_empty() && ask::few_dots(&self.name, ndots);
+        let alone = address.is_none() && !searched;
         self.family.acceptable(&mut servers);
         if servers.is_empty() {
             return Ok(1);
@@ -271,16 +277,17 @@ impl Host {
                 wire,
             });
             let name = target.as_ref().unwrap_or(name);
+            let mut failed = false;
             for ty in [28, 15, 65] {
+                // The addresses are known, so silence about the rest is no failure.
                 let Some(reply) = self.rules.ask(&servers, &name.wire, &name.text, ty) else {
-                    return Ok(1);
+                    continue;
                 };
                 self.answer(&reply, name, ty, true);
                 self.trailer(&reply, true);
-                if reply.message.rcode() != 0 {
-                    return Ok(1);
-                }
+                failed |= reply.message.rcode() != 0;
             }
+            return Ok(failed.into());
         }
         Ok(0)
     }

@@ -156,7 +156,7 @@ impl Options {
                 b"M" => self.family = MPLS,
                 b"N" | b"Numeric" => self.numeric = true,
                 _ if is("family", 1) => {
-                    self.family = match words.value()? {
+                    self.family = match words.given("family type")? {
                         b"inet" => INET,
                         b"inet6" => INET6,
                         b"link" => LINK,
@@ -166,7 +166,7 @@ impl Options {
                     }
                 }
                 _ if is("force", 2) => self.force = true,
-                _ if is("batch", 1) => self.batch = Some(words.value()?.into()),
+                _ if is("batch", 1) => self.batch = Some(words.given("batch file")?.into()),
                 _ if is("brief", 2) => self.brief = true,
                 _ if is("statistics", 1) => self.stats = self.stats.saturating_add(1),
                 _ if is("details", 1) => self.details = true,
@@ -182,14 +182,18 @@ impl Options {
                 _ if is("tshort", 2) => self.time = Some(true),
                 // The answer is read into a buffer that always holds it.
                 _ if is("rcvbuf", 2) => {
-                    let size = words.value()?;
+                    let size = words.given("rcvbuf size")?;
                     if number(size).is_none() {
                         return Err(say(&[b"Invalid rcvbuf size '", size, b"'"], 255));
                     }
                 }
-                _ if is("loops", 1) => self.loops = Some(words.number("loops value is invalid\n")?),
+                _ if is("loops", 1) => {
+                    let word = words.given("loop count")?;
+                    let n = number(word).ok_or_else(|| wrong(word, "loops value is invalid\n"));
+                    self.loops = Some(n?)
+                }
                 _ if is("netns", 1) => {
-                    let name = words.value()?;
+                    let name = words.given("netns")?;
                     netns::enter(net, name)?;
                     self.network = Some(name.into())
                 }

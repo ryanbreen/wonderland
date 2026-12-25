@@ -127,15 +127,8 @@ fn host(n: &Net, word: &[u8]) -> Result<Ip> {
     if word == b"default" {
         return Ok(Ip::UNSPECIFIED);
     }
-    n.host_v4(word).ok_or_else(|| {
-        let number = word.iter().all(|b| b.is_ascii_digit() || *b == b'.');
-        let why: &[u8] = if number || word.iter().any(|b| b"/#".contains(b)) {
-            b": Unknown host"
-        } else {
-            b": Host name lookup failure"
-        };
-        said(&[word, why])
-    })
+    n.host_v4(word)
+        .map_err(|why| said(&[word, b": ", why.as_bytes()]))
 }
 
 #[derive(Clone, Copy, PartialEq)]

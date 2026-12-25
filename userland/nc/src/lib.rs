@@ -390,11 +390,13 @@ fn failed(host: &[u8], to: SocketAddr, e: &io::Error, o: &Options) -> Failure {
         return Failure::default();
     }
     let proto = if o.udp { "udp" } else { "tcp" };
-    let rest = format!(
-        " port {} ({proto}) failed: {}",
-        to.port(),
-        bu_inet::reason(e)
-    );
+    // The time of -w ends a try that is still on its way, and the system's
+    // own limit is a failure.
+    let why = match (e.kind(), e.raw_os_error()) {
+        (io::ErrorKind::TimedOut, None) => "timed out: Operation now in progress".into(),
+        _ => format!("failed: {}", bu_inet::reason(e)),
+    };
+    let rest = format!(" port {} ({proto}) {why}", to.port());
     let label = peer_label(host, to.ip());
     fail([b"nc: connect to ", &label[..], rest.as_bytes()].concat())
 }

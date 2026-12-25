@@ -166,8 +166,8 @@ Change the settings of a kind of link. KIND is the kind that the link has, or,
 for one that is a port of a bridge or bond, bridge_slave or bond_slave.
 .TP
 .B link add \fR[link DEVICE] [name] NAME [SETTING]... [index N] [numtxqueues N] [numrxqueues N] \fBtype KIND \fR[ARGUMENT]...
-Add a virtual link. bond, bridge, dummy, geneve, ifb, ipvlan, ipvtap, macvlan,
-macvtap, nlmon, veth, vlan, vrf, and vxlan are kinds of link, and KINDS OF LINK has their
+Add a virtual link. bond, bridge, dummy, geneve, hsr, ifb, ipvlan, ipvtap, macvlan,
+macvtap, netkit, nlmon, vcan, veth, vlan, vrf, vxcan, vxlan, and xfrm are kinds of link, and KINDS OF LINK has their
 arguments.
 .TP
 .B link delete \fR{[dev] IFACE | group GROUP} [type KIND [ARGUMENT]...]
@@ -306,7 +306,8 @@ Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
 and connected asks again from the source address found.
 .TP
 .B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE | vrf VRF] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [encap ENCAP] [ttl\-propagate enabled|disabled] [nexthop HOP]... [nhid N]
-PREFIX may be default. TYPE is unicast, local, broadcast, multicast, anycast,
+PREFIX may be default. Without a table, a route goes to main, and a local,
+broadcast, or anycast one to local. TYPE is unicast, local, broadcast, multicast, anycast,
 blackhole, unreachable, prohibit, or throw. METRIC is mtu, advmss, window, rtt,
 rttvar, reordering, cwnd, ssthresh, rto_min, initcwnd, initrwnd, quickack,
 fastopen_no_cookie, or hoplimit with a number, features ecn, or congctl NAME.

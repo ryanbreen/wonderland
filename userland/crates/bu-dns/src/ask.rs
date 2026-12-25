@@ -278,8 +278,12 @@ impl Rules {
         let mut s = Stream(bu_inet::connect(to, limit).map_err(Failure::Setup)?);
         s.send(q).map_err(Failure::Talk)?;
         let mut bytes = s.message().map_err(Failure::Talk)?;
-        while !talk::same_opcode(&Message::read(&bytes), 0) {
+        let id = u16::from_be_bytes([q[0], q[1]]);
+        while talk::replies(id, &bytes) && !talk::same_opcode(&Message::read(&bytes), 0) {
             bytes = s.message().map_err(Failure::Talk)?;
+        }
+        if Message::read(&bytes).id != id {
+            return Err(Failure::Other);
         }
         match fits(&Message::read(&bytes)) {
             true => Ok((bytes, Some(s))),
@@ -304,9 +308,10 @@ impl Rules {
         trying();
         let last = servers.len().saturating_sub(1);
         let mut tries = self.tries;
+        // After a reply that was cut short, the next servers hear over TCP too.
+        let mut tcp = self.tcp || ty == wire::AXFR;
         for (at, server) in servers.iter().enumerate() {
             let to = server.at(self.port);
-            let mut tcp = self.tcp || ty == wire::AXFR;
             // The tries are for all the servers, and each gets at least one.
             let mut again = true;
             while again {

@@ -289,6 +289,12 @@ fn answer(q: &Query, way: &Way) -> Reply {
         }
         "failed.test." => r.flags = 0x82,
         "refused.test." => r.flags = 0x5,
+        // The address is there, and the other questions get errors.
+        "half.test." => match q.ty {
+            A => r.sections[0].push(record(&name, A, 1, 60, &[192, 0, 2, 5])),
+            AAAA => r.flags = 0x82,
+            _ => r.flags = 0x5,
+        },
         "long.test." => {
             if tcp {
                 let row = |n: u8| record(&name, TXT, 1, 60, &text(&[b'a' + n; 60]));

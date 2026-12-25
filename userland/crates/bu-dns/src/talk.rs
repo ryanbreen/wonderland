@@ -104,7 +104,10 @@ impl<S: Read + Write> Stream<S> {
         self.0.read_exact(&mut len)?;
         let mut bytes = vec![0; u16::from_be_bytes(len).into()];
         self.0.read_exact(&mut bytes)?;
-        Ok(bytes)
+        match bytes.is_empty() {
+            true => Err(io::Error::other("out of range")),
+            false => Ok(bytes),
+        }
     }
 }
 /// What a reply has to repeat: the name, the type, and the class that were
@@ -129,7 +132,7 @@ impl Asked<'_> {
             ));
             return false;
         }
-        if m.questions.is_empty() && self.0.is_some() {
+        if m.questions.is_empty() && self.0.is_some() && m.broken.is_none() {
             note(";; missing question section\n");
         }
         true
@@ -146,6 +149,26 @@ pub fn same_opcode(m: &Message, code: u16) -> bool {
         ));
     }
     same
+}
+/// Whether a message on a stream replies to the query with this number. There,
+/// nobody else can have sent another one, so the server is at fault.
+pub fn replies(id: u16, bytes: &[u8]) -> bool {
+    let got = Message::read(bytes);
+    if got.id != id && bytes.len() >= 2 {
+        note(&format!(
+            ";; ERROR: ID mismatch: expected ID {id}, got {}\n",
+            got.id
+        ));
+        return false;
+    }
+    marked(&got);
+    true
+}
+/// Tell about a reply that does not say that it is one.
+fn marked(m: &Message) {
+    if m.flags & 0x8000 == 0 {
+        note(";; Warning: query response not set\n");
+    }
 }
 /// The reply to a query over UDP. Replies to anything else do not count, and
 /// neither does one that `fits` turns down. Without a time limit the wait has no
@@ -166,7 +189,8 @@ pub fn receive(
         socket.set_read_timeout(left)?;
         let n = socket.recv(&mut packet)?;
         let got = Message::read(&packet[..n]);
-        if n < 12 || got.flags & 0x8000 == 0 {
+        if n < 12 {
+            note(";; Warning: short (< header size) message received\n");
             continue;
         }
         if got.id != id {
@@ -174,6 +198,9 @@ pub fn receive(
                 ";; Warning: ID mismatch: expected ID {id}, got {}\n",
                 got.id
             ));
+        }
+        marked(&got);
+        if got.id != id {
             continue;
         }
         if !fits(&got) {

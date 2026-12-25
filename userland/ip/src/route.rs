@@ -44,6 +44,10 @@ const UNSPECIFIED: u8 = 0;
 const UNICAST: u8 = 1;
 const LOCAL: u8 = 2;
 const BROADCAST: u8 = 3;
+const ANYCAST: u8 = 4;
+const NAT: u8 = 10;
+/// The table that the kernel looks at first, "local".
+const HOST_TABLE: u8 = 255;
 const BLACKHOLE: u8 = 6;
 pub const MAIN: u32 = 254;
 const BOOT: u8 = 3;
@@ -868,7 +872,8 @@ impl Ip<'_> {
                 b"help" => return Err(help::of(help::Object::Route)),
                 _ => {
                     let word = if key == b"to" { words.value()? } else { key };
-                    to = Some(Prefix::parse(word, family)?)
+                    let known = to.as_ref().map_or(0, |p: &Prefix| p.family);
+                    to = Some(Prefix::parse(word, family.max(known))?)
                 }
             }
         }
@@ -958,11 +963,16 @@ impl Ip<'_> {
             return self.fallback_route(kind == NEW, &to, c.via.as_ref(), c.dev, c.metric);
         }
         let index = c.dev.map(|d| self.index(d)).transpose()?;
-        let table = c.table.unwrap_or(MAIN);
         let node = c.kind.unwrap_or(if kind == NEW || family == MPLS {
             UNICAST
         } else {
             UNSPECIFIED
+        });
+        // What the kernel answers for itself is in a table of its own.
+        let table = c.table.unwrap_or(match node {
+            _ if family == MPLS => MAIN,
+            LOCAL | BROADCAST | ANYCAST | NAT => u32::from(HOST_TABLE),
+            _ => MAIN,
         });
         let scope = c.scope.unwrap_or(match node {
             _ if matches!(family, INET6 | MPLS) => 0,
@@ -1278,7 +1288,10 @@ impl<'a> Change<'a> {
                 b"src" => self.source = Some(Prefix::address(words.value()?, family)?),
                 b"from" => self.from = Some(Prefix::parse(words.value()?, family)?),
                 b"dev" | b"oif" => self.dev = Some(words.value()?),
-                b"table" => self.table = Some(ip.table(words.value()?)?),
+                b"table" => {
+                    let why = "\"table\" value is invalid\n";
+                    self.table = Some(ip.numbered(Set::Table, words.value()?, why)?)
+                }
                 b"vrf" => self.table = Some(ip.vrf_table(words)?),
                 b"nhid" => self.next_hop = Some(words.number("\"id\" value is invalid\n")?),
                 b"proto" | b"protocol" => {
@@ -1325,6 +1338,10 @@ impl<'a> Change<'a> {
                     // Next hops end the command.
                     let mut hop = Some(NextHop::default());
                     while let Some(mut h) = hop.take() {
+                        if words.peek().is_none() {
+                            let why = b"Error: unexpected end of line after \"nexthop\"";
+                            return Err(say(&[why], 255));
+                        }
                         while let Some(key) = words.next() {
                             match key {
                                 b"via" => h.via = Some(Self::gateway(words, family)?),
@@ -1357,11 +1374,7 @@ impl<'a> Change<'a> {
                     }
                 }
                 _ => {
-                    let mut word = if matches!(key, b"to" | b"type") {
-                        words.value()?
-                    } else {
-                        key
-                    };
+                    let mut word = if key == b"to" { words.value()? } else { key };
                     if let Some(kind) = kind_number(word).filter(|_| self.kind.is_none()) {
                         self.kind = Some(kind);
                         if key != b"to" {
@@ -1398,7 +1411,18 @@ impl<'a> Change<'a> {
                 }
                 1u32.to_ne_bytes().into()
             }
-            Unit::Plain => number(word).ok_or_else(bad)?.to_ne_bytes().into(),
+            Unit::Plain => {
+                let n = number(word).ok_or_else(bad)?;
+                // The kernel would keep another number than the one given.
+                match name {
+                    "hoplimit" if n > 255 => return Err(bad()),
+                    "quickack" | "fastopen_no_cookie" if n > 1 => {
+                        let why = format!("\"{name}\" value should be 0 or 1\n");
+                        return Err(wrong(word, &why));
+                    }
+                    _ => n.to_ne_bytes().into(),
+                }
+            }
             Unit::Time(parts) => {
                 let (ms, bare) = time(word).ok_or_else(bad)?;
                 if attr == 13 {

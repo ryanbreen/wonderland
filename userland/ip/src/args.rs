@@ -25,6 +25,14 @@ impl<'a> Words<'a> {
     pub fn value(&mut self) -> Result<&'a [u8]> {
         self.next().ok_or_else(incomplete)
     }
+    /// The value of an option before the object, called WHAT.
+    pub fn given(&mut self, what: &str) -> Result<&'a [u8]> {
+        let missing = || {
+            let text = format!("Error: argument \"{what}\" is required");
+            say(&[text.as_bytes()], 255)
+        };
+        self.next().ok_or_else(missing)
+    }
     pub fn on_off(&mut self, option: &str) -> Result<bool> {
         match self.value()? {
             b"on" => Ok(true),

@@ -33,7 +33,10 @@ impl Resolver {
             let mut words = crate::fields(line);
             match words.next() {
                 Some(b"nameserver") if self.servers.len() < 3 => {
-                    let server = words.next().and_then(|a| crate::numeric(a, port));
+                    let short = |a| crate::inet_aton(a).map(|ip| (ip, port).into());
+                    let server = words
+                        .next()
+                        .and_then(|a| crate::numeric(a, port).or_else(|| short(a)));
                     self.broken |= server.is_none();
                     self.servers.extend(server);
                 }
@@ -87,6 +90,9 @@ mod tests {
             let r = read(&format!("{text}nameserver 192.0.2.1\n"));
             assert!(r.broken && r.servers.len() == 1, "{text}");
         }
+        // An address in its short form is one.
+        let r = read("nameserver 127.1\n");
+        assert_eq!(r.servers, [([127, 0, 0, 1], 53).into()]);
         // A fourth server is never asked.
         assert!(
             !read(&format!(

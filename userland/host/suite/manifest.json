@@ -128,6 +128,21 @@
       }
     },
     {
+      "id": "half-failed",
+      "argv": [
+        "-p",
+        "29461",
+        "half.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "failed-counts",
       "argv": [
         "-s",
@@ -473,6 +488,23 @@
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "reverse-missing-six",
+      "argv": [
+        "-v",
+        "-p",
+        "29461",
+        "2001:db8::9",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {

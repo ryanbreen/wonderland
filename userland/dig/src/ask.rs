@@ -225,8 +225,12 @@ impl Session {
             _ => s.send(&q.bytes).and_then(|()| s.message()),
         };
         let mut bytes = bytes.map_err(Failure::Talk)?;
-        while !talk::same_opcode(&Message::read(&bytes), l.opcode) {
+        while talk::replies(q.id(), &bytes) && !talk::same_opcode(&Message::read(&bytes), l.opcode)
+        {
             bytes = s.message().map_err(Failure::Talk)?;
+        }
+        if Message::read(&bytes).id != q.id() {
+            return Err(Failure::Other);
         }
         match fits(&Message::read(&bytes)) {
             true => Ok((bytes, Some(s))),
@@ -295,8 +299,9 @@ impl Session {
                 return Ok(Outcome::Told);
             }
         };
+        // After a reply that was cut short, the next servers hear over TCP too.
+        let mut way = l.way();
         for (at, server) in servers.iter().enumerate() {
-            let mut way = l.way();
             let to = server.at(self.port.unwrap_or(way.port()));
             // The tries are for all the servers, and each gets at least one.
             let mut again = true;

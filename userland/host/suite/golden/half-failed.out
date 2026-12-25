@@ -1,0 +1,9 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+half.test has address 192.0.2.5
+Host half.test not found: 2(SERVFAIL)
+Host half.test not found: 5(REFUSED)
+Host half.test not found: 5(REFUSED)
