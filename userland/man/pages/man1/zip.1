@@ -31,6 +31,8 @@ be read. A name matches in any spelling: ./a and .//a are the file a.
 Delete the entries that match the names or patterns. A word such as [Content_Types].xml is a
 name when a file here has it, or when it matches no entry as a pattern. Bytes that a transfer
 has added behind the archive go too, as with every change.
+A date of \-t or \-tt limits what the names delete. Without a name nothing is deleted, but a copy that \-\-out makes
+has only the entries of those dates. The options \-c, \-m, \-r, \-R, and \-z have no use here, and zip says so.
 .TP
 .B \-U, \-\-copy\-entries
 Copy the matching entries to the archive named by \-\-out.
@@ -265,6 +267,9 @@ that matches an entry whose file cannot be reached.
 With \-FS and \-MM, a symbolic link that leads nowhere, or a name whose file is gone, ends the run with status 18,
 and the archive stays, also when an entry has the name. This goes for each entry that a pattern matches.
 The original deletes the entry.
+.PP
+\-FS compares the time and the size of a file, and with \-y also the target of a link. The original keeps the old
+target when the link has changed within a second and the new target is as long.
 .PP
 When a file has taken the place of a folder in the archive, or a folder that of a file, zip says so, keeps the
 entry as it is, and ends with status 18. The original can write a damaged entry there, and with \-FS it loses the entry.

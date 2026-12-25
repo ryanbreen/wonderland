@@ -64,7 +64,7 @@ the one that these cases were run from.
 | [bzip2](https://sourceware.org/bzip2/) | 1.0.8 | same | bzip2 1.0.8-6 | 183 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
 | [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | same | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 471 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
 | [Zstandard](https://github.com/meta/zstd/releases) | 1.5.7 | same | zstd 1.5.7+dfsg-1+deb13u1 | 191 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
-| [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | same | zip 3.0-15+deb13u1 | 107 | `zip zipnote zipsplit` |
+| [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | same | zip 3.0-15+deb13u1 | 113 | `zip zipnote zipsplit` |
 | [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 205 | `funzip unzip zip zipinfo` |
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 138 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 97 | `lzop` |
@@ -290,7 +290,7 @@ written by hand.
 | `uptime` | procps 4.0.4 | 2 | `operand` |
 | `vi` | none | 66 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 4 | `noact foreground` |
-| `zip` | none | 99 | `sealed-ask sealed-differ` |
+| `zip` | none | 102 | `sealed-ask sealed-differ` |
 
 ## Programs with no original, or no record of one
 

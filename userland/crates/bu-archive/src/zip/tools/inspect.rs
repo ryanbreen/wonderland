@@ -179,10 +179,20 @@ impl Archive {
             return Ok(());
         }
         let width = count.to_string().len();
+        // The names have eight characters at most, and none is that of an archive whose own
+        // name goes on with a digit: "reports2" gives "report_1".
         let stem = dest
             .file_stem()
             .ok_or_else(|| bad("invalid archive name"))?
             .as_bytes();
+        let stem = stem.split(|&b| b == b'.').find(|part| !part.is_empty()).unwrap_or(stem);
+        let length = stem.len().min(8usize.saturating_sub(width));
+        let mut start = stem[..length].to_vec();
+        if stem.get(length).is_some_and(u8::is_ascii_digit) {
+            if let Some(last) = start.last_mut() {
+                *last = if *last == b'_' { b'-' } else { b'_' };
+            }
+        }
         let mut index: Vec<_> = (parts.iter().zip(1..))
             .flat_map(|(part, n)| part.indices.iter().map(move |&i| (i, n)))
             .collect();
@@ -197,7 +207,18 @@ impl Archive {
             ];
             fail(out, lines, 15)
         };
-        for (k, part) in parts.into_iter().enumerate() {
+        let list = a.dir.join("zipsplit.idx");
+        let files: Vec<_> = (1..=count)
+            .map(|n| {
+                let end = format!("{n:0width$}.zip");
+                a.dir.join(path(&[&start, end.as_bytes()].concat()))
+            })
+            .collect();
+        // Nothing is written if one of them can't be, as those before it would be lost.
+        for file in files.iter().chain(a.has(b'i').then_some(&list)) {
+            self.yields(file).map_err(|cause| failed(bu_sys::stdout(), file, &cause))?;
+        }
+        for (k, (part, file)) in parts.into_iter().zip(files).enumerate() {
             if a.has(b'p') {
                 let n = k + 1;
                 write!(out, "Insert disk #{n} of {count} and hit return: ")?;
@@ -205,37 +226,26 @@ impl Archive {
                 io::stdin().lock().skip_until(b'\n')?;
             }
             if k == 0 && a.has(b'i') {
-                let file = a.dir.join("zipsplit.idx");
                 out.write_all(b"creating: ")?;
-                line(&mut out, file.as_os_str().as_bytes())?;
-                let mut list = Vec::new();
+                line(&mut out, list.as_os_str().as_bytes())?;
+                let mut text = Vec::new();
                 for &(i, n) in &index {
-                    write!(list, "{n:5} ")?;
-                    line(&mut list, &self.items[i].entry.name)?;
+                    write!(text, "{n:5} ")?;
+                    line(&mut text, &self.items[i].entry.name)?;
                 }
                 // The new file takes the name. An older one can be a link to something else.
                 let temp = a.dir.join(format!(".zip-{}", std::process::id()));
                 let made = bu_sys::ScratchFile::create_with_mode(temp, 0o666);
                 made.and_then(|(guard, mut to)| {
-                    to.write_all(&list)?;
-                    fs::rename(guard.path(), &file)
+                    to.write_all(&text)?;
+                    fs::rename(guard.path(), &list)
                 })
-                .map_err(|cause| failed(bu_sys::stdout(), &file, &cause))?;
+                .map_err(|cause| failed(bu_sys::stdout(), &list, &cause))?;
             }
-            let mut name = stem[..stem.len().min(8usize.saturating_sub(width))].to_vec();
-            name.extend(format!("{:0width$}.zip", k + 1).bytes());
-            let file = a.dir.join(path(&name));
             out.write_all(b"creating: ")?;
             line(&mut out, file.as_os_str().as_bytes())?;
-            // A part of an earlier split goes, but the archive stays, and so does a file that
-            // may not be written to.
-            let older = fs::OpenOptions::new().write(true).open(&file);
-            let kept = match older.and_then(|old| old.metadata()) {
-                Ok(old) => (self.source.as_ref().is_some_and(|archive| archive.is(&old)))
-                    .then(|| io::ErrorKind::AlreadyExists.into()),
-                Err(e) => Some(e).filter(|e| e.kind() != io::ErrorKind::NotFound),
-            };
-            if let Some(cause) = kept {
+            // After a pause, another disk can be there.
+            if let Err(cause) = self.yields(&file) {
                 return Err(failed(out, &file, &cause));
             }
             if let Err(e) = self.save(&file, &part.indices, Onto::Another) {
@@ -249,5 +259,18 @@ impl Archive {
             out.write_all(b"Done.\n")?;
         }
         Ok(())
+    }
+    /// Whether a part may take the place of `file`. A part of an earlier split goes, but the
+    /// archive stays, and so does what is no file or may not be written to.
+    fn yields(&self, file: &Path) -> Result<()> {
+        let old = match fs::metadata(file) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            old => old?,
+        };
+        // A pipe would wait for a reader.
+        if !old.is_file() || self.source.as_ref().is_some_and(|archive| archive.is(&old)) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::OpenOptions::new().write(true).open(file).map(drop)
     }
 }

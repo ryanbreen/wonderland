@@ -166,6 +166,9 @@
     {"id": "junk-freshen", "argv": ["-X", "-j", "-u", "z.zip", "-x", "d*", "f"], "source": "gnu", "fixture": "other-sort", "tree": ["z.zip"]},
     {"id": "copy-filtered", "argv": ["z.zip", "-O", "n.zip", "-x", "C.xml"], "source": "gnu", "fixture": "literal-name", "tree": ["n.zip"]},
     {"id": "dot-and-name", "argv": ["-X", "-r", "z.zip", ".", "d"], "source": "gnu", "fixture": "one-below"},
-    {"id": "name-twice", "argv": ["-X", "-r", "z.zip", "./d", "d"], "source": "gnu", "fixture": "one-below"}
+    {"id": "name-twice", "argv": ["-X", "-r", "z.zip", "./d", "d"], "source": "gnu", "fixture": "one-below"},
+    {"id": "delete-dated", "argv": ["-d", "-z", "-t", "2020-01-01", "z.zip"], "source": "gnu", "fixture": "dated", "tree": ["z.zip"]},
+    {"id": "delete-dated-out", "argv": ["-d", "-t", "2020-01-01", "z.zip", "-O", "n.zip"], "source": "gnu", "fixture": "dated", "tree": ["n.zip"]},
+    {"id": "delete-no-comment", "argv": ["-d", "-z", "z.zip", "old"], "source": "gnu", "fixture": "dated", "tree": ["z.zip"]}
   ]
 }

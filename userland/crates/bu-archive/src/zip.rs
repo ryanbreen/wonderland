@@ -92,10 +92,11 @@ fn dos_time(d: u32, zone: &Zone) -> Option<Timestamp> {
     let [day, hour, minute, second] = [d >> 16, d >> 11, d >> 5, d << 1].map(i64::from);
     let clock = (hour & 31) * 3600 + (minute & 63) * 60 + (second & 62);
     let wall = first.seconds() + ((day & 31) - 1) * 86400 + clock;
-    // Of a time that the clock shows twice, in autumn, this is the second, and one that it
-    // skips, in spring, is an hour before the time that comes an hour later.
-    let later = zone.told(wall + 3600, None, &mut 0).ok()?;
-    Timestamp::new(later - 3600, 0).ok()
+    // Of a time that the clock shows twice, in autumn, this is the second, which has the offset
+    // that is less. One that it skips, in spring, is an hour before the time that comes an hour
+    // later.
+    let told = |wall| zone.told(wall, None, &mut i64::from(i32::MIN)).ok();
+    Timestamp::new(told(wall)?.min(told(wall + 3600)? - 3600), 0).ok()
 }
 
 /// A time of 32 bits, §4.6, is signed: files can be older than 1970. From 2038 on, which the
@@ -210,13 +211,23 @@ fn line(out: &mut impl Write, data: &[u8]) -> Result<()> {
 
 #[test]
 fn a_time_that_the_clock_skips_or_shows_twice() {
-    let zone = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
-    let seconds = |month: u32, day: u32, hour: u32| {
-        let date = 46 << 25 | month << 21 | day << 16 | hour << 11 | 30 << 5;
-        dos_time(date, &zone).unwrap().seconds()
-    };
-    // 06:30 UTC, as Info-ZIP has it: in March there is no 02:30, and in November, 01:30 of
-    // standard time is the second.
-    assert_eq!(seconds(3, 8, 2), 1_772_951_400);
-    assert_eq!(seconds(11, 1, 1), 1_793_514_600);
+    // Half past each hour from 00:30 on, on the day when the clock goes forward and on that when
+    // it goes back: how many minutes after midnight of UTC UnZip 6.0 has it.
+    for (rule, spring, autumn) in [
+        ("EST5EDT,M3.2.0,M11.1.0", (3, 8, [330, 390, 390, 450]), (11, 1, [270, 390, 450, 510])),
+        ("CET-1CEST,M3.5.0,M10.5.0/3", (3, 29, [-30, 30, 30, 90]), (10, 25, [-90, -30, 90, 150])),
+        ("GMT0BST,M3.5.0/1,M10.5.0", (3, 29, [30, 30, 90, 150]), (10, 25, [-30, 90, 150, 210])),
+        ("AEST-10AEDT,M10.1.0,M4.1.0/3", (10, 4, [-570, -510, -510, -450]), (4, 5, [-630, -570, -450, -390])),
+    ] {
+        let zone = Zone::posix(rule).unwrap();
+        for (month, day, expected) in [spring, autumn] {
+            let date = 46 << 25 | month << 21 | day << 16;
+            let midnight = dos_time(date, &Zone::utc()).unwrap().seconds();
+            let minutes = [0, 1, 2, 3].map(|hour| {
+                let time = dos_time(date | hour << 11 | 30 << 5, &zone).unwrap();
+                (time.seconds() - midnight) / 60
+            });
+            assert_eq!(minutes, expected, "{rule} {month}");
+        }
+    }
 }

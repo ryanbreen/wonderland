@@ -441,8 +441,7 @@ impl Zip {
         self.report.step(&[b"Reading archive"])?;
         self.open()?;
         let edits = matches!(self.o.mode, Mode::Update | Mode::Freshen | Mode::Delete);
-        let ignored = ["m", "r", "R", "c"].iter().any(|o| self.o.has(o));
-        if self.o.mode == Mode::Delete && ignored {
+        if self.o.mode == Mode::Delete && self.o.drop_for_delete() {
             self.report
                 .warn(&[b"invalid option(s) used with -d; ignored."])?;
         }
@@ -528,7 +527,8 @@ impl Zip {
         let zone = zone();
         let words = self.o.paths[1..].to_vec();
         let filters = self.o.filters() || self.o.since.or(self.o.before).is_some();
-        if words.is_empty() && filters {
+        // -d without a name deletes nothing, and only a copy is without the others.
+        if words.is_empty() && filters && (verb == Verb::Copy || self.o.out.is_some()) {
             let mut items = std::mem::take(&mut self.archive.items);
             items.retain(|i| self.takes(&i.entry, zone));
             if items.is_empty() {
@@ -689,7 +689,8 @@ impl Zip {
     fn gone(&mut self, index: usize, p: &Path) -> Result<()> {
         // -FS would delete the entry, and -MM asks for the file.
         if self.o.mode == Mode::Sync && self.o.has("MM") {
-            return self.miss(b"name not matched: ", p.as_os_str().as_bytes());
+            let name = self.report.named(p.as_os_str().as_bytes());
+            return self.miss(b"name not matched: ", &name);
         }
         self.archive.items[index].lost = true;
         Ok(())
@@ -930,6 +931,12 @@ impl Zip {
         };
         // The data of a link are its target.
         let length = meta.filter(|m| m.is_file() || m.is_symlink()).map_or(0, fs::Metadata::len);
+        let link = match meta {
+            Some(m) if m.is_symlink() && !other => {
+                Some(fs::read_link(p)?.into_os_string().into_vec())
+            }
+            _ => None,
+        };
         let verb = match index {
             Some(i) => {
                 let item = &mut self.archive.items[i];
@@ -940,7 +947,11 @@ impl Zip {
                 let age = |t: i64| t.saturating_add(step - 1).div_euclid(step);
                 let old = e.timestamp(zone()).map(Timestamp::seconds);
                 let newer = old.is_none_or(|t| age(time) > age(t));
-                let changed = old.is_none_or(|t| age(time) != age(t)) || length != e.size;
+                // Two links can be made in one second, and their targets have one length.
+                let target = link.as_ref().map(|target| bu_crc::crc32(0, target));
+                let changed = old.is_none_or(|t| age(time) != age(t))
+                    || length != e.size
+                    || target.is_some_and(|crc| crc != e.crc);
                 let take = match self.o.mode {
                     Mode::Update | Mode::Freshen => newer,
                     Mode::Sync => changed,
@@ -961,9 +972,7 @@ impl Zip {
         let input = match meta {
             None => Input::Stdin,
             Some(_) if other => Input::Other,
-            Some(m) if m.is_symlink() => {
-                Input::Bytes(fs::read_link(p)?.into_os_string().into_vec())
-            }
+            Some(_) if link.is_some() => Input::Bytes(link.unwrap_or_default()),
             Some(_) if dir => Input::Bytes(Vec::new()),
             Some(_) => Input::File(p.to_owned()),
         };

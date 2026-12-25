@@ -44,6 +44,8 @@ other pair of a name and what it leads to.
   the link out of the inputs, as we do the archive;
 - an archive with the name of its own temporary file, which we refuse with status 15;
 - a volume that cannot be placed. We put back what the others replaced;
+- `-FS -y` with a link that got another target of the same length within a second. We take the new
+  one, and the reference keeps the old;
 - a directory that cannot be listed, a file that `-q` leaves out, and a socket. We name
   each on standard error, go on, and end with status 18. The reference says nothing about
   the first with `-q`, and ends with 0;

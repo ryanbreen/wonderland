@@ -6,8 +6,14 @@ zipsplit \- partition a ZIP archive into independent archives
 [ \-tipqs ] [ \-n bytes ] [ \-r bytes ] [ \-b directory ] archive
 .SH DESCRIPTION
 Assign whole entries to numbered ZIP files. Each part has its own directory.
-A part takes the place of an older file of its name, unless that is the archive itself or may not be
-written to. If the name is a link, the file that it leads to stays.
+The name of a part is the start of the archive's name, up to a dot, and a number, with eight characters in all.
+If a digit is cut off there, the character before the number becomes an underscore, or a dash if it was one:
+the first part of reports2.zip is report_1.zip.
+.PP
+A part takes the place of an older file of its name. If the name is a link, the file that it leads to stays.
+When one of the names leads to the archive itself, to something that is no file, or to a file that may not be written
+to, zipsplit ends with status 15 before it writes the first part. Info-ZIP's zipsplit writes over the archive.
+.PP
 The entries stay in their order, unless putting the larger ones first saves a part.
 The operation fails with status 6 if a single member cannot fit with its headers.
 .SH OPTIONS
