@@ -65,7 +65,7 @@ the one that these cases were run from.
 | [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | same | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 471 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
 | [Zstandard](https://github.com/meta/zstd/releases) | 1.5.7 | same | zstd 1.5.7+dfsg-1+deb13u1 | 185 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
 | [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | same | zip 3.0-15+deb13u1 | 89 | `zip zipnote zipsplit` |
-| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 198 | `funzip unzip zip zipinfo` |
+| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 199 | `funzip unzip zip zipinfo` |
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 137 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 97 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
@@ -106,7 +106,7 @@ the one that these cases were run from.
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 5 | `adjtimex` |
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 106 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
-| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,013 | `curl` |
+| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,028 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 228 | `wget` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-server 1:10.0p1-7+deb13u4 | 38 | `sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 213 | `ip ss` |
@@ -286,7 +286,7 @@ written by hand.
 | `sysctl` | procps 4.0.4 | 24 | `roundtrip quiet config help` |
 | `syslogd` | GNU Inetutils 2.6 | 7 | `inet` |
 | `top` | procps 4.0.4 | 48 | `help geometry once keys` |
-| `unzip` | none | 111 | `password-ask password-ask-none password-ask-empty` |
+| `unzip` | none | 112 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
 | `vi` | none | 61 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 4 | `noact foreground` |
