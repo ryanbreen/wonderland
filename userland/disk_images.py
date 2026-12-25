@@ -63,6 +63,18 @@ class DiskImages(unittest.TestCase):
                          (2048, 43007, (1 << 60) | 4))
         self.assertIn(b'attrs="LegacyBIOSBootable GUID:60"', self.command("sfdisk", "-d"))
 
+    def test_grown_gpt(self):
+        self.command("sfdisk", "-q", data=b"label: gpt\n,10M,L\n")
+        with self.disk.open("r+b") as f:
+            f.truncate(80 << 20)
+        self.command("sfdisk", "-qa", data=b",60M\n")
+        last = (80 << 11) - 1
+        self.assertEqual(self.read(512 * last, 8), b"EFI PART")
+        for sector, other in [(1, last), (last, 1)]:
+            head = self.read(512 * sector, 92)
+            self.assertEqual(struct.unpack_from("<QQQQ", head, 24), (sector, other, 2048, last - 33))
+        self.assertIn(b"size=      122880", self.command("sfdisk", "-d"))
+
     def test_fat(self):
         for name, bits, spc in [("mkfs-fat", 32, 1), ("mkfs-vfat", 16, 4), ("mkdosfs", 12, 32)]:
             self.command(name, "-F", str(bits), "-s", str(spc), "-n", "STORE")

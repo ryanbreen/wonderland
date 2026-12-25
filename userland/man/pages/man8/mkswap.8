@@ -29,8 +29,11 @@ the kernel may refuse.
 .SH OPTIONS
 .TP
 .BR \-c ", " \-\-check
-Read every page of a block device first, and stop if one cannot be read.
-The header does not record bad pages. For a regular file this only warns.
+Read every page of a block device first, print how many cannot be read, and
+record them in the header, so that the kernel does not use them. There is room
+for 637 with pages of 4096 bytes. With more, and with fewer than 10 good pages,
+no area is made. For a regular file this only warns. It cannot be used with
+.BR \-q .
 .TP
 .BR \-f ", " \-\-force
 Allow a size larger than the device, and clear the boot sectors of a

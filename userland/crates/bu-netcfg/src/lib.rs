@@ -152,7 +152,6 @@ pub fn entry(
     let argv: Vec<_> = args.iter().map(|a| a.as_encoded_bytes()).collect();
     let mut out = bu_sys::stdout();
     let short: &[&[u8]] = match cmd {
-        "ip" => &[b"-V", b"-Version"],
         "netstat" | "route" => &[b"-V"],
         _ => &[],
     };

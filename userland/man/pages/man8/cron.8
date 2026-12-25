@@ -20,7 +20,9 @@ or /bin/sh. The environment holds HOME, LOGNAME, PATH, SHELL, and the assignment
 come before the line. PATH is /usr/bin:/bin at first.
 .PP
 What a command prints is mailed to the address in MAILTO, or to the account when
-MAILTO is not set. An empty MAILTO sends nothing. MAILFROM sets the sender, and
+MAILTO is not set. An empty MAILTO sends nothing, and neither does an address that
+.BR crontab (1)
+refuses, which the log names. MAILFROM sets the sender, and
 CONTENT_TYPE and CONTENT_TRANSFER_ENCODING describe the text. The mail goes through
 /usr/sbin/sendmail. Without that program, the output is dropped and the log says so.
 .PP

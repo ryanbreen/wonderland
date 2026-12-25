@@ -156,7 +156,8 @@ Keep file bytes intact, or treat an initial @ as ordinary text.
 .TP
 .B \-\-data-urlencode DATA
 Escape the value in name=value or the entire argument for a bare value.
-A space becomes a plus sign. Use name@file to read the value from a file.
+A space becomes a plus sign. Use name@file to read the value from a file. When the
+file is empty, name= is sent, where the original curl leaves the name out.
 .TP
 .B \-F, \-\-form NAME=CONTENT, \-\-form\-string NAME=VALUE
 Send a multipart form with POST. CONTENT is the value itself, @FILE to attach
@@ -1597,8 +1598,8 @@ does what the original always does, which takes the length for a place in the lo
 out a part of it. Either way, the file at the server keeps what it has.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
-length as the local file succeeds without appending, and so does a complete response of exactly
-OFFSET bytes. With a dash, a local file
+length as the local file succeeds without appending, unless its page breaks off, and so does a
+complete response of exactly OFFSET bytes. With a dash, a local file
 whose length changes before the data arrives ends the transfer with status 23.
 Servers of IMAP, POP3, SMTP, TFTP, DICT, and Gopher send all of the source again. The
 command leaves OFFSET bytes of that out, and ends with status 36 when there are not so

@@ -297,7 +297,8 @@ impl Loops<'_> {
                         .is_some_and(|n| shown[n].is(&ours))
             };
             if agreed {
-                return Ok(Held { device: path, _open: open });
+                let protected = attach && ours.flag("ro", loopdev::READ_ONLY);
+                return Ok(Held { device: path, protected, _open: open });
             }
         }
         Err(reason)
@@ -326,6 +327,8 @@ fn common(shown: &[Device], mounted: &Mounted<'_>) -> io::Result<Option<usize>> 
 /// A device that shows a file, open so that it stays until it is mounted.
 pub struct Held {
     pub device: PathBuf,
+    /// It was attached here, and read-only, if only because the file takes no writes.
+    pub protected: bool,
     _open: File,
 }
 

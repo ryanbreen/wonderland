@@ -14,6 +14,8 @@ use std::io;
 pub(crate) mod number {
     pub const IOCTL: usize = 16;
     pub const SOCKET: usize = 41;
+    #[cfg(target_os = "linux")]
+    pub const CLONE: usize = 56;
     pub const EXECVE: usize = 59;
     pub const WAIT4: usize = 61;
     pub const PTRACE: usize = 101;
@@ -55,6 +57,8 @@ pub(crate) mod number {
     pub const MQ_GETSETATTR: usize = 185;
     pub const SOCKET: usize = 198;
     pub const SWAPON: usize = 224;
+    #[cfg(target_os = "linux")]
+    pub const CLONE: usize = 220;
     pub const EXECVE: usize = 221;
     pub const SWAPOFF: usize = 225;
     pub const WAIT4: usize = 260;
@@ -67,8 +71,16 @@ pub(crate) mod number {
 
 /// The calls added since both architectures share one table.
 pub(crate) mod shared {
+    pub const OPEN_TREE: usize = 428;
+    pub const MOVE_MOUNT: usize = 429;
+    pub const FSOPEN: usize = 430;
+    pub const FSCONFIG: usize = 431;
+    pub const FSMOUNT: usize = 432;
+    pub const FSPICK: usize = 433;
     pub const PIDFD_OPEN: usize = 434;
+    pub const OPENAT2: usize = 437;
     pub const PIDFD_GETFD: usize = 438;
+    pub const MOUNT_SETATTR: usize = 442;
     pub const LANDLOCK_CREATE_RULESET: usize = 444;
     pub const LANDLOCK_ADD_RULE: usize = 445;
     pub const LANDLOCK_RESTRICT_SELF: usize = 446;

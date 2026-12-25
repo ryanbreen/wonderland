@@ -45,7 +45,7 @@ raw, mptcp, sctp, dccp, unix, unix_stream, unix_dgram, unix_seqpacket, packet,
 packet_raw, packet_dgram, netlink, vsock, vsock_stream, and vsock_dgram.
 .TP
 .BI "\-F, \-\-filter=" FILE
-Read an expression from FILE. A socket must also pass the one on the command
+Read an expression from FILE, or from the input for \-. A socket must also pass the one on the command
 line. A second FILE is an error with status 255.
 .TP
 .BR \-n ", " \-\-numeric
@@ -191,7 +191,8 @@ exits with status 1. The original closes the wrong one.
 .PP
 The kernel lists raw sockets in every state, whatever the states asked for, and so do ss and the original.
 .PP
-The Netid of a raw socket is raw. The original shows ??? where the kernel lists it over sock_diag(7).
+Where the kernel lists raw sockets over sock_diag(7), their Netid is icmp6, tcp, udp, dccp, or sctp by their
+protocol, and ??? for any other, as with the original. Elsewhere it is raw.
 .PP
 exclude syn\-recv, exclude bucket, and state big leave out every connection in the
 state SYN\-RECV, so \-K spares it. The original lists it all the same.

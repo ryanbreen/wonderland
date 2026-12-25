@@ -46,6 +46,7 @@ pub mod icmp6;
 pub mod klog;
 pub mod libcrypt;
 pub mod loopdev;
+pub mod mounting;
 pub mod namespace;
 pub mod netcfg;
 pub mod nis;
@@ -104,6 +105,7 @@ pub use trust::system_trusts;
 #[cfg_attr(target_os = "freebsd", path = "xattr/freebsd.rs")]
 #[cfg_attr(target_os = "breenix", path = "xattr/breenix.rs")]
 pub mod xattr;
+pub mod watch;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;

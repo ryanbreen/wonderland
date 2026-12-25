@@ -28,7 +28,7 @@ The options \-4, \-6, \-b, \-k, \-p, \-u, \-y, +cmd, +domain, +ndots, +search, +
 Use only IPv4, or only IPv6, also for the servers that +trace and +nssearch find.
 .TP
 .B \-b ADDRESS[#PORT]
-Send UDP queries from this address of this host, and only to addresses of its family.
+Send queries from this address of this host, and only to addresses of its family.
 .TP
 .B \-c CLASS
 Ask for this class: IN, CH, HS, or ANY.
@@ -47,7 +47,7 @@ Sign the queries, and check the replies, with the key in FILE (RFC 8945).
 Accepted, and does nothing.
 .TP
 .B \-p PORT
-Ask at this port instead of 53.
+Ask at this port instead of the usual one: 53, 853 for TLS, 443 for HTTPS, or 80 for HTTP.
 .TP
 .B \-q NAME
 Ask for NAME, even if it looks like a type, a class, or an option.
@@ -136,10 +136,11 @@ Use TCP. A zone transfer always does.
 Show a truncated UDP reply instead of asking again over TCP.
 .TP
 .B +timeout=SECONDS
-Wait this long for a reply, 5 seconds by default.
+Wait this long for a reply, 5 seconds by default, or as long as /etc/resolv.conf says.
 .TP
 .B +tries=NUMBER, +retry=NUMBER
 Send a UDP query this many times in all, 3 by default, or this many times after the first.
+Without one, the option attempts of /etc/resolv.conf says how many times in all.
 .TP
 .B +fail (on)
 Take a server's failure as the answer. With +nofail, try the next server.
@@ -152,6 +153,38 @@ Show what can be read of a broken reply. With +nobesteffort, show its bytes.
 .TP
 .B +keepopen
 Accepted. Each TCP query still has a connection of its own.
+.TP
+.B +proxy[=FROM[#PORT]\-TO[#PORT]], +proxy\-plain[=FROM[#PORT]\-TO[#PORT]]
+Start with a header of the PROXY protocol, version 2, as a load balancer does, to test a server that is
+behind one. It says that the query came from the address FROM to the address TO, or, without a
+value, that the proxy asks for itself. The port of FROM is 0 by default. That of TO is the one of
+FROM, or 53 when neither has one. Over TLS, +proxy sends the header encrypted, and +proxy\-plain
+sends it ahead of the encryption. Elsewhere they are the same.
+.SS Encryption
+.TP
+.B +tls
+Ask over TLS (RFC 7858). Anyone on the way could still pose as the server, unless one of the next options is there.
+.TP
+.B +tls\-ca[=FILE]
+Go on only if an authority in FILE, in PEM format, or one that the system trusts, vouches for the
+server under the name or the address of @SERVER. When none does, dig says so and asks nothing. This and the next options use TLS by
+themselves, and they work with +https too.
+.TP
+.B +tls\-hostname=NAME
+Expect this name, or this address, in the server's certificate. Without +tls\-ca=FILE, the system's
+authorities have to vouch for it.
+.TP
+.B +tls\-certfile=FILE, +tls\-keyfile=FILE
+Show the server this certificate, with the ones that lead to its authority after it, and prove it with this
+key, both in PEM format. Each needs the other, and the server is checked as with +tls\-ca. The terminal is asked for the password of a key that has
+one.
+.TP
+.B +https[=PATH], +https\-get[=PATH]
+Ask over HTTP/2 and TLS (RFC 8484), with POST or with GET, at this path of the server. It is /dns\-query by default.
+.TP
+.B +http\-plain[=PATH], +http\-plain\-get[=PATH]
+The same without TLS, for tests, and for a server behind a proxy that has the certificate. A later +https, +tls, +tls\-ca, or
+other option about certificates brings TLS back.
 .SS The name
 .TP
 .B +search, +defname
@@ -169,10 +202,16 @@ A name with this many dots stands alone. The default is 1, or the number that
 Show the replies on the way too.
 .TP
 .B +nssearch
-Show the SOA record that each name server of the zone has.
+Show the SOA record that each name server of the zone has. Each server is asked
+once. The exit status is 9 when none of them answers.
 .TP
 .B +trace
 Follow the delegations from the root down, up to 32 of them, and show each reply.
+.TP
+.B +dns64prefix
+Show the prefixes that the network of the server puts in front of an IPv4 address to make an IPv6 one, and nothing
+when it has none. They come from the IPv6 addresses of ipv4only.arpa (RFC 7050). This is a query of its own, ahead of
+those that follow, so no NAME is needed.
 .SS The parts to show
 .TP
 .B +all
@@ -204,6 +243,13 @@ Show the SOA record of a zone transfer only once.
 .TP
 .B +showbadcookie, +showbadvers
 Show the replies that make dig ask again.
+.TP
+.B +yaml
+Show each message in YAML, with the times, the addresses, and the protocol, for another program to read. No
+remarks come between the messages. An entry of the type DIG_ERROR says why there is no message, or that the
+signature of the next one is not that of the key. With +short, the data of the answers follows each message on lines of its own, as in
+the original, and all of it together is not YAML. The options for the parts to show choose the sections, and those for the records,
+except +split, have no effect.
 .SS The records
 .TP
 .B +class, +ttlid (on)
@@ -227,16 +273,20 @@ Write comments after keys. +multiline does so by itself.
 .B +split[=NUMBER] (on)
 Break hex and base64 text into pieces of this length, a multiple of 4.
 .TP
-.B +idn
+.B +idnin (on)
+Ask for international names in their xn\-\- form. After +noidnin, a name goes to the server in its own letters.
+.TP
+.B +idnout
 Show international names in their own letters, and not in the xn\-\- form. This is the default on a terminal.
-It has no effect outside a UTF\-8 locale. +noidn turns off both this and the xn\-\- form of the names to ask for,
-so a name goes to the server in its own letters.
+.TP
+.B +idn
++idnin and +idnout in one. They have no effect outside a UTF\-8 locale.
 .TP
 .B +unknownformat
 Write the data of every record in hex (RFC 3597).
 .SH INTERNATIONAL NAMES
 International names are for a UTF\-8 locale, and not when IDN_DISABLE is in the environment, whatever its
-value, unless +idn asks for them. A name with other letters than those of ASCII is then asked for in its
+value, unless +idn, +idnin, or +idnout asks for them. A name with other letters than those of ASCII is then asked for in its
 xn\-\- form (UTS 46), and one that has no such form as it is.
 In a reply, a label whose xn\-\- form is wrong stays as it is. The original leaves it empty.
 .SH EXIT STATUS
@@ -249,9 +299,10 @@ The last query of several gives the status.
 Options to start with, read before the command line.
 .TP
 .B /etc/resolv.conf
-The servers, the search list, and the option ndots. A link-local server has its interface
+The servers, the search list, and the options ndots, timeout, and attempts. A link-local server has its interface
 after it, as in fe80::1%eth0, and dig shows it with the number of the interface, as in fe80::1%2.
-A line with an interface that this host does not have is passed over. The original stops there.
+As in the original, dig stops when a line names a server that is no address, an interface that
+this host does not have, or a number that is not one.
 .SH EXAMPLES
 .TP
 .B dig +short example.com MX
@@ -262,20 +313,31 @@ How the name is found from the root.
 .TP
 .B dig @192.0.2.1 example.com AXFR
 All of a zone, from a server that allows it.
+.TP
+.B dig @192.0.2.1 +tls\-ca +tls\-hostname=dns.example.com example.com
+Ask over TLS, and make sure of the server.
+.TP
+.B dig @dns.example.com +https +yaml example.com
+Ask over HTTPS, and show the reply for a program.
 .SH LIMITS
-There is no DNS over TLS or HTTPS, no PROXY header, no YAML, and no search for DNS64 prefixes: +tls, +tls\-ca, +tls\-certfile,
-+tls\-hostname, +tls\-keyfile, +https, +https\-get, +http\-plain, +http\-plain\-get, +proxy,
-+proxy\-plain, +yaml, and +dns64prefix are refused, and their +no forms are accepted.
-\-b does not work over TCP, so with it a truncated reply ends dig with an error, or is
-shown as it came with +ignore.
+As in the original, the exit status is 0 also when the server's certificate is refused, or when a file for TLS cannot be used.
+With +yaml, dig says so in place of the message, where the original says nothing. It also says there when a reply cannot be
+read, or has not the signature that the key asks for, and the original leaves out both.
+.PP
+In five places the original goes on without what was asked for, and dig here does not. It takes any certificate that a known
+authority signed when the server has an IPv6 address, where dig here wants that address in the certificate. After +notls\-ca, or the
+same for another of these options, it asks without encryption while it shows TLS, where dig here stays with TLS and stops only the
+check, or leaves out only that file or name. After +http\-plain, which can be in ~/.digrc, it asks without encryption in spite of
+a later +https or +tls\-ca, where dig here takes the last word, and its +nohttp\-plain takes back +https too, where dig here keeps it. It checks a server only for the first lookup of a command, and takes a later one's
++tls\-ca and +tls\-hostname without another look, where dig here checks for each. And when TLS cannot start, it can end with status 0 and no word, or wait forever,
+where dig here says why, and tries again.
 .PP
 A key file holds one key statement and no other. \-k does not read the older pairs of
 key files, or SIG(0) keys.
 .PP
-AMTRELAY, ATMA, DOA, EID, NIMLOC, NSAP, SINK, and WKS records are shown in the form for
-unknown types.
-.PP
-+trace and +nssearch ask one server after another, in the order of the reply.
++trace and +nssearch ask one server after another, in the order of the reply. The original asks a
+zone's servers all at once, and the last of them to finish decides what it says: it can report that
+none could be reached after one that answered.
 .PP
 When output is lost, for example on a full disk, the exit status is 10. The original's is not changed.
 For both, a reader that closes the pipe early is no error.

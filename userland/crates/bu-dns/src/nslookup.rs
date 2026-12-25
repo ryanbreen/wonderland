@@ -4,7 +4,6 @@ use crate::{
     talk::{self, place, say},
     text::{self, Layout, Style},
     wire::{self, Message, Record, AXFR, IXFR, NS, PTR, SOA},
-    Resolver,
 };
 use std::{
     ffi::OsString,
@@ -92,17 +91,25 @@ fn meaning(word: &str) -> Option<&'static str> {
         .or_else(|| short.iter().find(cut).map(|(name, _)| *name))
 }
 impl Nslookup {
-    fn new() -> Self {
+    fn new() -> Result<Self> {
         let rules = Rules {
             comments: true,
             resolver: true,
             ..Rules::new(53, 3)
         };
-        let config = Resolver::load(rules.port);
+        let config = match ask::configured(rules.port) {
+            Ok(config) => config,
+            Err(why) => return stop(1, why),
+        };
         let wait = config.timeout.map_or(Wait::Usual, Wait::Seconds);
-        Self {
+        let tries = config.attempts.unwrap_or(rules.tries);
+        Ok(Self {
             servers: ask::resolver(&config, rules.port, Family::ANY),
-            rules: Rules { wait, ..rules },
+            rules: Rules {
+                wait,
+                tries,
+                ..rules
+            },
             ty: None,
             class: "IN".into(),
             search: config.search,
@@ -111,7 +118,7 @@ impl Nslookup {
             debug: false,
             answered: false,
             failed: false,
-        }
+        })
     }
     fn set(&mut self, option: &[u8]) {
         let option = String::from_utf8_lossy(option);
@@ -180,8 +187,8 @@ impl Nslookup {
             Some("search" | "nosearch" | "defname" | "nodefname") => self.use_search = on,
             Some("debug" | "nodebug") => self.debug = on,
             Some("fail" | "nofail") => self.rules.fail = on,
-            Some("d2") => say("*** Option d2 is not available\n"),
-            Some("nod2" | "sil") => {}
+            Some("d2" | "nod2") => self.rules.steps = on,
+            Some("sil") => {}
             _ => refuse(),
         }
     }
@@ -210,10 +217,11 @@ impl Nslookup {
             .map(|s| String::from_utf8_lossy(s))
             .collect();
         say(&format!(
-            "\nSet options:\n  {}\t\t\t{}\t\tnod2\n  {}\t\t{}\n  timeout = {timeout}\t\tretry = {}\tport = {}\t\
+            "\nSet options:\n  {}\t\t\t{}\t\t{}\n  {}\t\t{}\n  timeout = {timeout}\t\tretry = {}\tport = {}\t\
              ndots = {}\n  querytype = {ty:<8}\tclass = {}\n  srchlist = {}\n",
             flag(r.tcp, "vc"),
             flag(self.debug, "debug"),
+            flag(r.steps, "d2"),
             flag(self.use_search, "search"),
             flag(r.recurse, "recurse"),
             r.tries,
@@ -248,7 +256,7 @@ impl Nslookup {
         };
         let first = ty.unwrap_or(1);
         let mut passed = Vec::new();
-        let rules = self.rules.clone();
+        let mut rules = self.rules.clone();
         let found = rules.search(&self.servers, &names, first, |reply, name| {
             if self.debug {
                 passed.push(
@@ -279,12 +287,15 @@ impl Nslookup {
             self.introduction(&reply)
         };
         let mut any = self.answer(&reply, &names[at], head);
+        // After a truncated reply, the next question goes over TCP at once.
+        rules.tcp |= reply.rest.is_some();
         if ty.is_none() && reply.message.rcode() == 0 {
             // The second question is about what an alias stands for.
             let target = ask::follow(&reply.message, &names[at].wire);
             let target = target.as_ref().unwrap_or(&names[at].wire);
+            // The first reply counts, also one without an address: as in the
+            // original, silence after it is no failure.
             let Some(reply) = rules.ask(&self.servers, target, &names[at].text, 28) else {
-                self.failed = true;
                 return Ok(());
             };
             let name = Name {
@@ -292,7 +303,7 @@ impl Nslookup {
                 text: String::new(),
             };
             any |= self.answer(&reply, &name, String::new());
-            self.missing(any, given, &reply);
+            self.missing(any, names[at].own().as_bytes(), &reply);
             return Ok(());
         }
         if !quiet {
@@ -425,12 +436,22 @@ fn field(r: &Record) -> String {
         NS => "nameserver",
         wire::CNAME => "canonical name",
         PTR => "name",
-        13 => "hinfo",
+        11 => "protocol",
         15 => "mail exchanger",
         16 => "text",
+        19 => "x25 address",
+        20 => "isdn address",
+        23 => "nsap_ptr",
+        24 => "signature",
+        30 => "next",
         28 => return format!("\thas AAAA address {}\n", data(r)),
         33 => "service",
-        35 => "naptr",
+        38 => "v6 address",
+        // The other types of the first years stand under their own names.
+        3 | 4 | 7..=9 | 13 | 14 | 17 | 18 | 21 | 22 | 25..=27 | 29 | 35..=37 | 39 => {
+            &wire::type_name(r.ty).to_lowercase()
+        }
+        10 | 31 | 32 | 34 | 40 => &format!("rtype_{}", r.ty),
         SOA => return authority(&r.data),
         ty => &format!("rdata_{ty}"),
     };
@@ -473,8 +494,7 @@ fn debug(m: &Message) -> String {
     out + "------------\n"
 }
 fn run(words: &[Vec<u8>], version: &str) -> Result<u8> {
-    let mut n = Nslookup::new();
-    let mut names: Vec<&[u8]> = Vec::new();
+    // Neither text needs the servers.
     for word in words {
         match &word[..] {
             b"--help" => {
@@ -485,6 +505,13 @@ fn run(words: &[Vec<u8>], version: &str) -> Result<u8> {
                 say(&format!("{}\n", bu_diag::version_line("nslookup", version)));
                 return Ok(0);
             }
+            _ => {}
+        }
+    }
+    let mut n = Nslookup::new()?;
+    let mut names: Vec<&[u8]> = Vec::new();
+    for word in words {
+        match &word[..] {
             [b'-', option @ ..] if !option.is_empty() => n.set(option),
             name => names.push(name),
         }

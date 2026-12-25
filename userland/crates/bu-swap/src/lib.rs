@@ -29,6 +29,14 @@ pub const LABEL_MAX: usize = LABEL_BYTES - 1;
 /// The fewest pages an area may have.
 pub const MIN_PAGES: u64 = 10;
 
+/// Where the numbers of the unreadable pages start.
+const BAD_AT: u64 = HEADER + 512;
+
+/// How many unreadable pages the header of an area with this page size holds.
+pub fn bad_max(page_size: u64) -> usize {
+    ((page_size - BAD_AT - MAGIC.len() as u64) / 4) as usize
+}
+
 /// A header's fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
@@ -42,11 +50,21 @@ impl Header {
     /// The bytes from the header's start to the end of a page of
     /// `page_size` bytes: the header, zero fill, and the signature.
     pub fn page(&self, page_size: u64) -> Vec<u8> {
+        self.page_without(page_size, &[])
+    }
+
+    /// The same for an area whose pages `bad`, at most `bad_max`, are not to be
+    /// used.
+    pub fn page_without(&self, page_size: u64, bad: &[u32]) -> Vec<u8> {
         let mut page = vec![0; (page_size - HEADER) as usize];
         let word = |n: u32| if self.big_endian { n.to_be_bytes() } else { n.to_le_bytes() };
         page[..4].copy_from_slice(&word(1));
         page[4..8].copy_from_slice(&word(self.last_page));
-        page[8..12].copy_from_slice(&word(0));
+        page[8..12].copy_from_slice(&word(bad.len() as u32));
+        let list = &mut page[(BAD_AT - HEADER) as usize..];
+        for (at, &n) in list.chunks_exact_mut(4).zip(bad) {
+            at.copy_from_slice(&word(n));
+        }
         page[12..28].copy_from_slice(&self.uuid);
         page[28..44].copy_from_slice(&self.label);
         let end = page.len();

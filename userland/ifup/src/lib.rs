@@ -3,6 +3,7 @@
 mod config;
 #[rustfmt::skip]
 mod methods;
+mod pattern;
 mod run;
 use bu_netcfg::{entry, glob, refuse, Args, Net, Result};
 use bu_opt::{Arg, Spec};
@@ -41,13 +42,14 @@ const OPTIONS: &[Spec] = &[
     Spec::new("no-scripts", None, Arg::Flag),
     Spec::new("no-loopback", None, Arg::Flag),
     Spec::new("ignore-errors", None, Arg::Flag),
+    Spec::new("read-environment", None, Arg::Flag),
 ];
 const CHANGE: &[Spec] = &[
     Spec::new("no-act", Some('n'), Arg::Flag),
     Spec::new("force", Some('f'), Arg::Flag),
 ];
 const QUERY: &[Spec] = &[
-    Spec::new("list", None, Arg::Flag),
+    Spec::new("list", Some('l'), Arg::Flag),
     Spec::new("state", None, Arg::Flag),
 ];
 fn options(task: Task) -> Vec<Spec> {
@@ -87,6 +89,8 @@ fn help(task: Task) -> String {
       --no-loopback      do not define lo when the file does not
   -f, --force            also when the interface is {state}
       --ignore-errors    go on after a command that fails
+      --read-environment take settings from CONFIGURE_INTERFACES,
+                           EXCLUDE_INTERFACES, and VERBOSE
   -h, --help             show this help
   -V, --version          show the version"
     )
@@ -97,7 +101,7 @@ const QUERY_HELP: &str = "Usage: ifquery [OPTION]... IFACE[=LOGICAL]...
 Show what /etc/network/interfaces says about network interfaces, or which of
 them are configured.
 
-      --list             the names of the \"auto\" interfaces, or of each IFACE
+  -l, --list             the names of the \"auto\" interfaces, or of each IFACE
                            that the file has
       --state            what is configured, each as IFACE=LOGICAL
   -a, --all              the same as no IFACE, for --list and --state
@@ -112,6 +116,7 @@ them are configured.
       --no-scripts       no effect here
       --no-loopback      do not define lo when the file does not
       --ignore-errors    no effect here
+      --read-environment take settings from EXCLUDE_INTERFACES and VERBOSE
   -h, --help             show this help
   -V, --version          show the version";
 pub fn dispatch(task: Task, version: &str, args: impl Iterator<Item = OsString>) -> ExitCode {
@@ -148,8 +153,8 @@ fn run(
         .iter()
         .map(|a| OsStr::from_bytes(a).to_owned())
         .collect();
-    let parsed =
-        bu_opt::getopt_native(&options(task), &words).map_err(|text| wrong(text.as_bytes(), true))?;
+    let parsed = bu_opt::getopt_native(&options(task), &words)
+        .map_err(|text| wrong(text.as_bytes(), true))?;
     let mut file = net.root.join("etc/network/interfaces");
     let mut runner = Runner {
         dir: net.root.join("run/network"),
@@ -158,6 +163,7 @@ fn run(
         cmd,
         up,
         dry: false,
+        blind: false,
         verbose: false,
         force: false,
         ignore: false,
@@ -197,6 +203,15 @@ fn run(
             }
             "state" => state = true,
             "ignore-errors" => runner.ignore = true,
+            "read-environment" => {
+                let value = |name: &str| std::env::var_os(name).unwrap_or_default();
+                runner.blind = task != Query && value("CONFIGURE_INTERFACES") == "no";
+                runner.verbose |= value("VERBOSE") == "yes";
+                let excluded = value("EXCLUDE_INTERFACES");
+                let words = excluded.as_bytes().split(u8::is_ascii_whitespace);
+                let words = words.filter(|word| !word.is_empty());
+                runner.excluded.extend(words.map(<[u8]>::to_vec));
+            }
             _ => {
                 let bytes = value.as_bytes();
                 let at = bytes.iter().position(|b| *b == b'=').ok_or_else(|| {

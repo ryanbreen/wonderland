@@ -118,6 +118,8 @@
       ],
       "fixture": "failures",
       "source": "gnu"
-    }
+    },
+    {"id": "standard-names", "argv": ["--stdin", "--lsbsysinit", "one", "two"], "fixture": "base", "source": "gnu"},
+    {"id": "explained", "argv": ["--debug", "--test", "--regex=y$", "one", "two"], "fixture": "one-job", "source": "gnu"}
   ]
 }

@@ -1,0 +1,9 @@
+route add 127.9.0.0/16 encap mpls 100/200 ttl 9 via 127.5.0.2 dev test0
+route add 127.10.0.0/16 encap ip id 7 dst 127.5.0.9 src 127.5.0.1 tos 4 ttl 5 key csum seq dev test0
+route add 127.11.0.0/16 encap ip6 id 8 dst ::9 src ::1 tc 4 hoplimit 5 geneve_opts 258:3:00010203 dev test0
+route add 127.12.0.0/16 nexthop encap mpls 100 via 127.5.0.2 weight 2 nexthop via 127.5.0.3 encap mpls 300 dev test0
+nexthop add id 5 encap mpls 77 via 127.5.0.2 dev test0
+route show
+nexthop show
+route add 127.13.0.0/16 encap mpls 5 ttl 256 via 127.5.0.2
+route add 127.13.0.0/16 encap nope 5 via 127.5.0.2

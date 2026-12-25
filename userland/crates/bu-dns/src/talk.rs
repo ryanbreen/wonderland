@@ -1,8 +1,9 @@
 //! What the commands that ask name servers share: the replies over UDP and
 //! TCP, the words for what goes wrong, and where a transfer ends.
-use crate::wire::{Message, Record, SOA};
+use crate::text::opcode_name;
+use crate::wire::{class_name, name_text, type_name, Message, Record, SOA};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     io::{self, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
     process::ExitCode,
@@ -12,6 +13,8 @@ use std::{
 thread_local! {
     /// Why some output was lost. Nothing is written after that.
     static LOST: RefCell<Option<io::Error>> = const { RefCell::new(None) };
+    /// Whether another program reads the output, which has no room for remarks.
+    static STRICT: Cell<bool> = const { Cell::new(false) };
 }
 /// Show text at once.
 pub fn say(text: &str) {
@@ -20,6 +23,16 @@ pub fn say(text: &str) {
             *lost = bu_diag::stdout(|out| out.write_all(text.as_bytes())).err();
         }
     })
+}
+/// Leave out what `note` has to say, or not.
+pub fn strict(on: bool) {
+    STRICT.set(on)
+}
+/// Show a remark on what goes on, for a person.
+pub fn note(text: &str) {
+    if !STRICT.get() {
+        say(text)
+    }
 }
 /// The exit status of a command that said all it had to: `status`, or
 /// `failure` when that did not arrive. A closed pipe is no reason to complain.
@@ -44,6 +57,7 @@ pub fn reason(e: &io::Error) -> String {
         // What these commands call EINVAL, which a link-local address without
         // its interface brings.
         InvalidInput => "invalid file".into(),
+        Other if e.get_ref().is_some() => e.to_string(),
         _ => bu_inet::reason(e).to_lowercase(),
     }
 }
@@ -78,23 +92,93 @@ pub fn trouble(to: SocketAddr, e: &io::Error) -> String {
     format!(";; communications error to {}: {}\n", place(to), reason(e))
 }
 /// A message on TCP follows its length.
-pub struct Stream(pub TcpStream);
-impl Stream {
+pub struct Stream<S = TcpStream>(pub S);
+impl<S: Read + Write> Stream<S> {
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
         let whole = [&(message.len() as u16).to_be_bytes()[..], message].concat();
-        self.0.write_all(&whole)
+        self.0.write_all(&whole)?;
+        self.0.flush()
     }
     pub fn message(&mut self) -> io::Result<Vec<u8>> {
         let mut len = [0; 2];
         self.0.read_exact(&mut len)?;
         let mut bytes = vec![0; u16::from_be_bytes(len).into()];
         self.0.read_exact(&mut bytes)?;
-        Ok(bytes)
+        match bytes.is_empty() {
+            true => Err(io::Error::other("out of range")),
+            false => Ok(bytes),
+        }
+    }
+}
+/// What a reply has to repeat: the name, the type, and the class that were
+/// asked for, or nothing after a query without a question.
+#[derive(Clone, Copy)]
+pub struct Asked<'a>(pub Option<(&'a [u8], u16, u16)>);
+impl Asked<'_> {
+    /// Whether a reply is about what was asked. One about something else comes
+    /// from somebody who guesses, or from a server that mixes up its clients.
+    pub fn answered(self, m: &Message) -> bool {
+        let same = |q: &&crate::wire::Question| {
+            self.0.is_some_and(|(name, ty, class)| {
+                q.name.eq_ignore_ascii_case(name) && (q.ty, q.class) == (ty, class)
+            })
+        };
+        if let Some(q) = m.questions.iter().find(|q| !same(q)) {
+            let (ty, class) = (type_name(q.ty), class_name(q.class));
+            let name = name_text(&q.name);
+            let name = crate::wire::undotted(&name);
+            note(&format!(
+                ";; ;; Question section mismatch: got {name}/{ty}/{class}\n"
+            ));
+            return false;
+        }
+        if m.questions.is_empty() && self.0.is_some() && m.broken.is_none() {
+            note(";; missing question section\n");
+        }
+        true
+    }
+}
+/// Whether a reply is to a query of this kind.
+pub fn same_opcode(m: &Message, code: u16) -> bool {
+    let same = m.opcode() == code;
+    if !same {
+        note(&format!(
+            ";; Warning: Opcode mismatch: expected {}, got {}\n",
+            opcode_name(code),
+            opcode_name(m.opcode())
+        ));
+    }
+    same
+}
+/// Whether a message on a stream replies to the query with this number. There,
+/// nobody else can have sent another one, so the server is at fault.
+pub fn replies(id: u16, bytes: &[u8]) -> bool {
+    let got = Message::read(bytes);
+    if got.id != id && bytes.len() >= 2 {
+        note(&format!(
+            ";; ERROR: ID mismatch: expected ID {id}, got {}\n",
+            got.id
+        ));
+        return false;
+    }
+    marked(&got);
+    true
+}
+/// Tell about a reply that does not say that it is one.
+fn marked(m: &Message) {
+    if m.flags & 0x8000 == 0 {
+        note(";; Warning: query response not set\n");
     }
 }
 /// The reply to a query over UDP. Replies to anything else do not count, and
-/// without a time limit the wait has no end.
-pub fn receive(socket: &UdpSocket, id: u16, limit: Option<Duration>) -> io::Result<Vec<u8>> {
+/// neither does one that `fits` turns down. Without a time limit the wait has no
+/// end.
+pub fn receive(
+    socket: &UdpSocket,
+    id: u16,
+    limit: Option<Duration>,
+    fits: impl Fn(&Message) -> bool,
+) -> io::Result<Vec<u8>> {
     let end = limit.map(|limit| Instant::now() + limit);
     let mut packet = vec![0; 65535];
     loop {
@@ -105,14 +189,21 @@ pub fn receive(socket: &UdpSocket, id: u16, limit: Option<Duration>) -> io::Resu
         socket.set_read_timeout(left)?;
         let n = socket.recv(&mut packet)?;
         let got = Message::read(&packet[..n]);
-        if n < 12 || got.flags & 0x8000 == 0 {
+        if n < 12 {
+            note(";; Warning: short (< header size) message received\n");
             continue;
         }
         if got.id != id {
-            say(&format!(
+            note(&format!(
                 ";; Warning: ID mismatch: expected ID {id}, got {}\n",
                 got.id
             ));
+        }
+        marked(&got);
+        if got.id != id {
+            continue;
+        }
+        if !fits(&got) {
             continue;
         }
         packet.truncate(n);

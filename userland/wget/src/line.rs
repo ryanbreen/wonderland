@@ -460,17 +460,6 @@ pub(super) fn connect(
     socket::set_remote(socket.as_fd(), to, limit)?;
     Ok(socket.into())
 }
-/// The usual text for a lookup that failed. The text of each system's resolver
-/// differs.
-fn unresolved(error: &io::Error) -> &'static str {
-    let text = error.to_string();
-    if text.contains("ry again") || text.contains("emporary") {
-        "Temporary failure in name resolution"
-    } else {
-        "Name or service not known"
-    }
-}
-
 impl Options {
     /// A limit of zero stands for none.
     pub fn limits(&self) -> (Option<Duration>, Option<Duration>) {
@@ -493,11 +482,12 @@ impl Options {
                 }
                 let limit = self.name_timeout.filter(|time| !time.is_zero());
                 let found = match limit.filter(|_| named) {
-                    None => bu_inet::endpoints(host, port),
+                    None => bu_inet::endpoints_of(host, port, self.family),
                     Some(limit) => {
                         let (send, receive) = mpsc::channel();
-                        let host = host.to_vec();
-                        thread::spawn(move || send.send(bu_inet::endpoints(&host, port)));
+                        let (host, family) = (host.to_vec(), self.family);
+                        let look = move || bu_inet::endpoints_of(&host, port, family);
+                        thread::spawn(move || send.send(look()));
                         let late = |_| Err(io::ErrorKind::TimedOut.into());
                         receive.recv_timeout(limit).unwrap_or_else(late)
                     }
@@ -517,7 +507,7 @@ impl Options {
                 let found = match found {
                     Ok(found) => pick(self.family, found),
                     Err(e) if passed(&e) => return Err(failed("timed out")),
-                    Err(e) => return Err(failed(unresolved(&e))),
+                    Err(e) => return Err(failed(bu_inet::lookup_reason(&e))),
                 };
                 if found.is_empty() {
                     return Err(failed("No IPv4/IPv6 addresses for host"));
@@ -551,7 +541,7 @@ impl Options {
         let (Some(name), None) = (&self.bind, self.net.own.get()) else {
             return Ok(self.net.own.get().map_or(&[], Vec::as_slice));
         };
-        let found = bu_inet::endpoints(name.as_bytes(), 0).unwrap_or_default();
+        let found = bu_inet::endpoints_of(name.as_bytes(), 0, self.family).unwrap_or_default();
         let found = pick(self.family, found);
         if name.is_empty() || found.is_empty() {
             let name = bu_quote::locale(name);

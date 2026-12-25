@@ -12,3 +12,4 @@ unicast 127.5.0.0/24 dev test0 proto kernel scope link src 127.5.0.1
 unicast 127.7.0.0/16 dev test1 proto kernel scope link src 127.7.0.1 
 unicast 127.9.0.0/16 via 127.5.0.4 dev test0 proto boot scope global metric 7 
 unicast 127.11.0.0/16 dev test0 proto boot scope link metric 1 
+broadcast 127.13.0.0/16 dev test0 proto boot scope link 

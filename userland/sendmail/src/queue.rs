@@ -34,9 +34,11 @@ const ROOM: usize = 16 << 10;
 pub struct Had {
     /// The addresses that it was sent to after the aliases.
     pub ours: Vec<Vec<u8>>,
-    /// The recipients that a mail server of this host took. It has gone through the
-    /// aliases for them, so each stands for all that its alias leads to.
+    /// The recipients that a mail server of this host took while it was not known whom
+    /// their aliases led to. Each stands for all that its alias leads to now.
     pub server: Vec<Vec<u8>>,
+    /// Whom the aliases of the others that it took led to then.
+    pub led: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,8 +67,9 @@ fn wrong(text: &str) -> io::Error {
 
 impl Envelope {
     /// The size that it can grow to when it is tried, and leads to `found`. Those take
-    /// the place of the recipients that led there, unless a mail server gets the message.
-    pub fn room(&self, found: &Found) -> usize {
+    /// the place of the recipients that led there. If a mail server gets the message, some
+    /// recipients can stay, and `led` is the size of a note about all whom the others lead to.
+    pub fn room(&self, found: &Found, led: usize) -> usize {
         let line = |to: &Recipient| {
             let failed = to.failed.as_ref();
             to.address.len() + 2 + failed.map_or(0, |r| r.to_string().len() + 2)
@@ -75,7 +78,7 @@ impl Envelope {
         let new: usize = found.iter().map(|(to, _)| line(to)).sum();
         // The new reason comes in place of the old one too.
         let rest = self.encode().len() - old - self.reason.len();
-        rest + old.max(new) + ROOM
+        rest + new.max(old + led) + ROOM
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -103,6 +106,9 @@ impl Envelope {
         }
         for address in &self.had.server {
             line(b'B', address);
+        }
+        for address in &self.had.led {
+            line(b'C', address);
         }
         if let Some(notify) = &self.notify {
             line(b'N', notify.as_bytes());
@@ -161,6 +167,7 @@ impl Envelope {
                 }
                 b'A' => envelope.had.ours.push(value.to_vec()),
                 b'B' => envelope.had.server.push(value.to_vec()),
+                b'C' => envelope.had.led.push(value.to_vec()),
                 b'N' => envelope.notify = Some(string(value)),
                 b'H' => envelope.headers = Some(value == b"1"),
                 b'V' => envelope.key = value.to_vec(),
@@ -277,11 +284,11 @@ impl Queue {
 
     /// Take the room for a new envelope before a message is delivered. When the disk is
     /// full or cannot be written, nobody can note who has the message, and each run of
-    /// the queue would send it again. The largest envelope that can follow has all of
-    /// `found`, in place of the aliases that led there.
-    pub fn reserve(&self, envelope: &Envelope, found: &Found) -> io::Result<File> {
+    /// the queue would send it again. `room` is the size of the largest envelope that can
+    /// follow.
+    pub fn reserve(&self, envelope: &Envelope, room: usize) -> io::Result<File> {
         let mut file = self.begin(&envelope.id)?;
-        let room = vec![b'\n'; envelope.room(found)];
+        let room = vec![b'\n'; room];
         file.write_all(&room)
             .and_then(|()| file.sync_all())
             .inspect_err(|_| self.forget(&envelope.id))?;
@@ -407,6 +414,7 @@ mod tests {
             had: Had {
                 ours: vec![b"three@c".to_vec()],
                 server: vec![b"four".to_vec()],
+                led: vec![b"five@c".to_vec()],
             },
             notify: Some("NEVER".into()),
             headers: Some(true),
@@ -433,7 +441,7 @@ mod tests {
         // A list of an alias can be longer than all that was there before.
         let member = |i| (to(&format!("member{i}@far.example"), true), Ok(Place::Away));
         let found: Vec<_> = (0..5000).map(member).collect();
-        let file = queue.reserve(&envelope, &found).unwrap();
+        let file = queue.reserve(&envelope, envelope.room(&found, 0)).unwrap();
         assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 3);
         read.recipients = found.into_iter().map(|(r, _)| r).collect();
         read.reason = "Deferred".into();
@@ -470,10 +478,10 @@ mod tests {
             errors: b'm',
             reason: String::new(),
         };
-        let first = envelope.room(&found);
+        let first = envelope.room(&found, 0);
         assert!((5 << 20..LIMIT as usize).contains(&first), "{first}");
         envelope.recipients = found.iter().map(|(to, _)| to.clone()).collect();
         envelope.reason = "Deferred: Connection refused".into();
-        assert!((envelope.encode().len()..=first).contains(&envelope.room(&found)));
+        assert!((envelope.encode().len()..=first).contains(&envelope.room(&found, 0)));
     }
 }

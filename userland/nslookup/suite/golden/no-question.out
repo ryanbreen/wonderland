@@ -1,0 +1,46 @@
+;; missing question section
+Server:		{loopback}
+Address:	{loopback}#29461
+
+------------
+    QUESTIONS:
+    ANSWERS:
+    ->  mute.test
+	internet address = 192.0.2.7
+	ttl = 60
+    ->  mute.test
+	text = "between"
+	ttl = 60
+    ->  mute.test
+	internet address = 192.0.2.8
+	ttl = 60
+    AUTHORITY RECORDS:
+    ADDITIONAL RECORDS:
+------------
+Name:	mute.test
+Address: 192.0.2.7
+mute.test	text = "between"
+Name:	mute.test
+Address: 192.0.2.8
+;; missing question section
+------------
+    QUESTIONS:
+    ANSWERS:
+    ->  mute.test
+	internet address = 192.0.2.7
+	ttl = 60
+    ->  mute.test
+	text = "between"
+	ttl = 60
+    ->  mute.test
+	internet address = 192.0.2.8
+	ttl = 60
+    AUTHORITY RECORDS:
+    ADDITIONAL RECORDS:
+------------
+Name:	mute.test
+Address: 192.0.2.7
+mute.test	text = "between"
+Name:	mute.test
+Address: 192.0.2.8
+

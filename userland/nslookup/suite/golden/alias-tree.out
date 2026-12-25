@@ -1,0 +1,5 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+raw.test	dname = a.
+

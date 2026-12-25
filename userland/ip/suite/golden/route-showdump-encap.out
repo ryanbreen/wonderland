@@ -1,0 +1,115 @@
+198.51.100.0/24 dev if99 dead 
+198.51.100.0/24 dev if99 pervasive 
+198.51.100.0/24 dev if99 onlink 
+198.51.100.0/24 dev if99 offload 
+198.51.100.0/24 dev if99 linkdown 
+198.51.100.0/24 dev if99 unresolved 
+198.51.100.0/24 dev if99 trap 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 notify 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 rt_offload 
+198.51.100.0/24 dev if99 rt_trap 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 rt_offload_failed 
+198.51.100.0/24 dev if99 
+198.51.100.0/24 dev if99 
+100 as to 200/300 via inet 192.0.2.2 dev if99 proto static ttl-propogate disabled
+101 dev if99 proto static 
+102 via link 02:00:00:00:00:01 dev if99 proto static ttl-propogate enabled
+198.51.100.0/24  encap seg6 mode inline segs 2 [ 2001:db8::a ::b ] dev if99 
+198.51.100.0/24  encap seg6 mode inline segs 2 [ 2001:db8::a ::b ] hmac 5 dev if99 
+198.51.100.0/24  encap seg6 mode encap segs 2 [ 2001:db8::a ::b ] dev if99 
+198.51.100.0/24  encap seg6 mode encap segs 2 [ 2001:db8::a ::b ] hmac 5 dev if99 
+198.51.100.0/24  encap seg6 mode l2encap segs 2 [ 2001:db8::a ::b ] dev if99 
+198.51.100.0/24  encap seg6 mode l2encap segs 2 [ 2001:db8::a ::b ] hmac 5 dev if99 
+198.51.100.0/24  encap seg6 mode encap.red segs 2 [ 2001:db8::a ::b ] dev if99 
+198.51.100.0/24  encap seg6 mode encap.red segs 2 [ 2001:db8::a ::b ] hmac 5 dev if99 
+198.51.100.0/24  encap seg6 mode l2encap.red segs 2 [ 2001:db8::a ::b ] dev if99 
+198.51.100.0/24  encap seg6 mode l2encap.red segs 2 [ 2001:db8::a ::b ] hmac 5 dev if99 
+198.51.100.0/24  encap seg6 mode <unknown> segs 2 [ 2001:db8::a ::b ] dev if99 
+198.51.100.0/24  encap seg6 mode <unknown> segs 2 [ 2001:db8::a ::b ] hmac 5 dev if99 
+198.51.100.0/24  encap seg6 mode <unknown> segs 2 [ 2001:db8::a ::b ] dev if99 
+198.51.100.0/24  encap seg6 mode <unknown> segs 2 [ 2001:db8::a ::b ] hmac 5 dev if99 
+198.51.100.0/24  encap seg6local action <unknown> dev if99 
+198.51.100.0/24  encap seg6local action End dev if99 
+198.51.100.0/24  encap seg6local action End.X dev if99 
+198.51.100.0/24  encap seg6local action End.T dev if99 
+198.51.100.0/24  encap seg6local action End.DX2 dev if99 
+198.51.100.0/24  encap seg6local action End.DX6 dev if99 
+198.51.100.0/24  encap seg6local action End.DX4 dev if99 
+198.51.100.0/24  encap seg6local action End.DT6 dev if99 
+198.51.100.0/24  encap seg6local action End.DT4 dev if99 
+198.51.100.0/24  encap seg6local action End.B6 dev if99 
+198.51.100.0/24  encap seg6local action End.B6.Encaps dev if99 
+198.51.100.0/24  encap seg6local action End.BM dev if99 
+198.51.100.0/24  encap seg6local action End.S dev if99 
+198.51.100.0/24  encap seg6local action End.AS dev if99 
+198.51.100.0/24  encap seg6local action End.AM dev if99 
+198.51.100.0/24  encap seg6local action End.BPF dev if99 
+198.51.100.0/24  encap seg6local action End.DT46 dev if99 
+198.51.100.0/24  encap seg6local action <invalid> dev if99 
+198.51.100.0/24  encap seg6local action End segs 1 [ ::1 ] hmac 3 table main vrftable 100 nh4 1.2.3.4 nh6 ::7 iif if97 oif if98 flavors psp,usp,usd,next-csid lblen 32 nflen 16 dev if99 
+198.51.100.0/24  encap seg6local action End flavors psp dev if99 
+198.51.100.0/24  encap seg6local action End.BPF endpoint prog dev if99 
+198.51.100.0/24  encap seg6local action End table 7 dev if99 
+198.51.100.0/24  encap ioam6 dev if99 
+198.51.100.0/24  encap ioam6 freq 1/2 mode encap tundst ::9 trace prealloc type 0x800000 ns 1 size 12 dev if99 
+198.51.100.0/24  encap ioam6 freq 1/1 mode auto tunsrc ::8 tundst ::9 trace prealloc type 0xc00000 ns 5 size 24 dev if99 
+198.51.100.0/24  encap ioam6 dev if99 
+198.51.100.0/24  encap ioam6 dev if99 
+198.51.100.0/24  encap xfrm if_id 5 dev if99 
+198.51.100.0/24  encap xfrm if_id 5 link_dev if98 dev if99 
+198.51.100.0/24  encap xfrm dev if99 
+198.51.100.0/24  encap xfrm if_id 500 link_dev if99 dev if99 
+198.51.100.0/24  encap rpl segs 2 [ 2001:db8::b 2001:db8::a ] dev if99 
+198.51.100.0/24  encap rpl segs 1 [ 2001:db8::a ] dev if99 
+198.51.100.0/24  encap ila  1:203:405:607 dev if99 
+198.51.100.0/24  encap ila  1:203:405:607  csum-mode adj-transport  ident-type iid  hook-type output dev if99 
+198.51.100.0/24  encap ila  csum-mode neutral-map  ident-type luid  hook-type input dev if99 
+198.51.100.0/24  encap ila  csum-mode no-action  ident-type virt-v4  hook-type unknown dev if99 
+198.51.100.0/24  encap ila  csum-mode neutral-map-auto  ident-type virt-uni-v6 dev if99 
+198.51.100.0/24  encap ila  csum-mode unknown  ident-type virt-multi-v6 dev if99 
+198.51.100.0/24  encap ila  ident-type nonlocal-addr dev if99 
+198.51.100.0/24  encap ila  ident-type unknown dev if99 
+198.51.100.0/24  encap ila  ident-type unknown dev if99 
+198.51.100.0/24  encap ila  ident-type unknown dev if99 
+198.51.100.0/24  encap ila  ident-type unknown dev if99 
+198.51.100.0/24  encap bpf in in_prog dev if99 
+198.51.100.0/24  encap bpf out o xmit x  12 dev if99 
+198.51.100.0/24  encap ip id 9 
+	geneve_opts 258:3:0001020304050607 dev if99 
+198.51.100.0/24  encap ip id 9 
+	vxlan_opts 5 dev if99 
+198.51.100.0/24  encap ip id 9 
+	erspan_opts 1:77:0:0 dev if99 
+198.51.100.0/24  encap ip id 9 
+	erspan_opts 2:0:1:9 dev if99 
+198.51.100.0/24  encap ip6 id 9 
+	geneve_opts 258:3:0001020304050607 dev if99 
+198.51.100.0/24  encap ip6 id 9 
+	vxlan_opts 5 dev if99 
+198.51.100.0/24  encap ip6 id 9 
+	erspan_opts 1:77:0:0 dev if99 
+198.51.100.0/24  encap ip6 id 9 
+	erspan_opts 2:0:1:9 dev if99 
+198.51.100.0/24  encap ip6 
+	geneve_opts 1:2:61626364,3:4:65666768 dev if99 
+198.51.100.0/24  encap unknown dev if99 
+198.51.100.0/24  encap unknown dev if99 
+198.51.100.0/24 dev if99 

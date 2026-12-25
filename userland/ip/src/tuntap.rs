@@ -1,7 +1,9 @@
 //! ip tuntap: ip-tuntap(8), the devices whose packets a program handles.
 use crate::args::*;
+use crate::kinds::put;
+use crate::out::{Fields, Row};
 use crate::{netns, Ip, Json, Paint};
-use bu_netcfg::kernel::strerror;
+use bu_netcfg::kernel::{strerror, Attrs};
 use bu_netcfg::{fields, lines, optional, refuse, Net, Result};
 use bu_sys::accounts;
 use bu_sys::tuntap::*;
@@ -168,6 +170,57 @@ impl Ip<'_> {
     }
 }
 
+/// IFLA_TUN_* of if_link.h: how a TUN or TAP device was made.
+pub fn shown(row: &mut Row, a: &Attrs) -> Fields {
+    let mut json = vec![];
+    if let Some(n) = a.u8(3) {
+        let kind = match n {
+            1 => "tun",
+            2 => "tap",
+            _ => "unknown",
+        };
+        put(row, &mut json, "type", &format!("type {kind}"), kind)
+    }
+    let is = |attr| a.u8(attr).map(|n| n != 0);
+    let state = |on| if on { "on" } else { "off" };
+    for (word, attr) in [("pi", 4), ("vnet_hdr", 5)] {
+        if let Some(on) = is(attr) {
+            put(row, &mut json, word, &format!("{word} {}", state(on)), on)
+        }
+    }
+    if let Some(on) = is(7) {
+        json.push(("multi_queue", on.into()));
+        if on {
+            row.text("multi_queue ");
+            for (word, attr) in [("numqueues", 8), ("numdisabled", 9)] {
+                if let Some(n) = a.u32(attr) {
+                    put(row, &mut json, word, &format!("{word} {n}"), n)
+                }
+            }
+        }
+    }
+    if let Some(on) = is(6) {
+        put(
+            row,
+            &mut json,
+            "persist",
+            &format!("persist {}", state(on)),
+            on,
+        )
+    }
+    if let Some(id) = a.u32(1) {
+        put(row, &mut json, "user", &format!("user {id}"), id)
+    }
+    if let Some(id) = a.u32(2) {
+        let name = accounts::group_by_id(id).map_or(id.to_string().into(), |g| g.name);
+        row.text("group ");
+        row.text(&name);
+        row.text(" ");
+        json.push(("group", name.into()))
+    }
+    json
+}
+
 /// A device's index, name, flags, user, and group.
 type Tunnel = (i64, OsString, u16, Option<u32>, Option<u32>);
 /// The TUN and TAP devices among the links of a sysfs, by index.
@@ -226,4 +279,36 @@ fn attached(net: &Net) -> Vec<(Vec<u8>, u32, Vec<u8>)> {
     list.sort();
     list.dedup();
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_shows_its_queues_only_with_several() {
+        let shown_as = |list: &[(u16, &[u8])]| {
+            let attrs = Attrs(list.to_vec());
+            let mut row = Row::default();
+            shown(&mut row, &attrs);
+            String::from_utf8(row.text).unwrap()
+        };
+        let tun: [(u16, &[u8]); 5] = [(3, &[1]), (4, &[1]), (5, &[0]), (6, &[1]), (7, &[0])];
+        assert_eq!(shown_as(&tun), "type tun pi on vnet_hdr off persist on ");
+        let one = 1u32.to_ne_bytes();
+        let tap: [(u16, &[u8]); 8] = [
+            (3, &[2]),
+            (4, &[0]),
+            (5, &[1]),
+            (6, &[0]),
+            (7, &[1]),
+            (8, &one),
+            (9, &one),
+            (1, &one),
+        ];
+        assert_eq!(
+            shown_as(&tap),
+            "type tap pi off vnet_hdr on multi_queue numqueues 1 numdisabled 1 persist off user 1 "
+        );
+    }
 }
