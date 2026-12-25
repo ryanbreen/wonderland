@@ -54,6 +54,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Argument required", "E471: Argument required", false),
+    (super::files::IGNORED, "E479: No match", false),
     ("No range allowed", "E481: No range allowed", false),
     ("Not enough room", "E36: Not enough room", false),
     (
@@ -408,11 +409,13 @@ impl Editor {
         self.buffer.settle();
         let (state, made) = (self.buffer.state(), self.buffer.made());
         if back {
-            self.go_to_state(state.saturating_sub(count))
+            let to = self.buffer.nearest(state.saturating_sub(count), true);
+            self.go_to_state(to)
         } else if state == made {
             Err(NEWEST)
         } else {
-            self.go_to_state(state.saturating_add(count).min(made))
+            let to = state.saturating_add(count).min(made);
+            self.go_to_state(self.buffer.nearest(to, false))
         }
     }
     /// Go to a state of the text by its number, and say what that did.

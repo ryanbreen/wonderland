@@ -2,7 +2,7 @@
 //! cmdline-completion.
 use super::{
     commands::{self, after_address},
-    maps, more, names, settings, Editor,
+    maps, more, settings, Editor,
 };
 use std::{
     collections::BTreeSet, ffi::OsStr, fs, os::unix::ffi::OsStrExt, os::unix::fs::PermissionsExt,
@@ -170,6 +170,7 @@ impl Editor {
         };
         let folder = folder_of(word);
         let start = &word[folder.len()..];
+        let rules = self.file_rules();
         let Ok(mut pattern) = self.pattern_of(word) else {
             return whole(Vec::new());
         };
@@ -177,7 +178,7 @@ impl Editor {
             // More can come after the word.
             pattern.wild.push(pattern.text.len());
             pattern.text.push(b'*');
-            return whole(pattern.files());
+            return whole(pattern.files(&rules));
         }
         if last(start, |b| b"%#".contains(&b)).is_some() {
             return whole(vec![pattern.text]);
@@ -187,9 +188,9 @@ impl Editor {
             return whole(Vec::new());
         };
         let start = &pattern.text[place.text.len().min(pattern.text.len())..];
-        let found = super::names_in(&place.text, start);
+        let found = rules.names_in(&place.text, start);
         let (last, mut names): (Vec<_>, Vec<_>) =
-            found.into_iter().partition(|name| names::is_last(name));
+            found.into_iter().partition(|name| rules.is_last(name));
         names.extend(last);
         Files {
             folder: place.text,
@@ -256,7 +257,7 @@ impl Editor {
         let mut found = Vec::new();
         for folder in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
             let folder = folder.as_os_str().as_bytes();
-            for name in super::names_in(folder, &word) {
+            for name in super::names_in(folder, &word, false) {
                 let path = [folder, b"/", &name].concat();
                 let ending = Ending {
                     text: for_shell(&name),

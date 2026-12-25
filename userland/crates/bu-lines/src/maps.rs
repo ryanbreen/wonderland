@@ -62,6 +62,12 @@ pub enum WindowCommand {
     /// Go to the first window that shows a file. Fails if there is none.
     Find(usize),
     Tab(TabCommand),
+    /// Print the lines that were typed, from one number to another.
+    History {
+        searches: bool,
+        first: isize,
+        last: isize,
+    },
 }
 
 /// What a command wants of the tab pages, which have numbers from 1.
@@ -229,7 +235,7 @@ pub const SPECIAL: &[(&str, &[u8; 2])] = &[
 ];
 
 /// The keys that a name between < and > stands for.
-fn named(name: &str) -> Option<Vec<u8>> {
+pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
     let lower = name.to_ascii_lowercase();
     let byte = match lower.as_str() {
         "cr" | "enter" | "return" => 13,
@@ -387,12 +393,12 @@ pub(crate) fn command(name: &[u8], bang: bool) -> Option<MapCommand> {
     let is = |name: &[u8], full: &[u8], least: usize| name.len() >= least && full.starts_with(name);
     let kinds: [(&[u8], &'static [u8], [usize; 3]); 7] = [
         (b"", b"nvo", [3, 2, 3]),
-        (b"n", b"n", [2, 2, 3]),
-        (b"v", b"v", [2, 2, 3]),
-        (b"x", b"v", [2, 2, 3]),
-        (b"o", b"o", [2, 2, 3]),
-        (b"i", b"i", [2, 2, 3]),
-        (b"c", b"c", [2, 2, 3]),
+        (b"n", b"n", [1, 1, 2]),
+        (b"v", b"v", [1, 1, 1]),
+        (b"x", b"v", [1, 1, 1]),
+        (b"o", b"o", [1, 2, 1]),
+        (b"i", b"i", [1, 2, 1]),
+        (b"c", b"c", [1, 2, 1]),
     ];
     for (prefix, modes, [map, noremap, unmap]) in kinds {
         let Some(rest) = name.strip_prefix(prefix) else {

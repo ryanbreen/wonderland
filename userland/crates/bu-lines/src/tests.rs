@@ -398,6 +398,7 @@ fn every_state_of_the_text_can_be_reached_from_every_other() {
         ex: true,
         ..Options::default()
     });
+    e.buffer.levels = Some(isize::MAX);
     e.buffer.load(b"one\ntwo\n", false);
     let mut states = vec![e.buffer.bytes()];
     let mut parents = vec![0];
@@ -948,5 +949,51 @@ fn every_name_is_one_word_of_a_command() {
         assert!(!b"+>!".contains(&escaped[0]), "{name}");
         let read = e.filename(commands::trimmed(&escaped));
         assert_eq!(read, Ok(name.as_bytes().to_vec()));
+    }
+}
+
+#[test]
+fn undo_keeps_as_many_changes_as_undolevels_says() {
+    // Each digit is a change that adds it to the line, u and r undo and redo, a number in
+    // brackets goes to that state, and - goes back in time. All measured in Vim.
+    const RUNS: &[(&str, &str, &str)] = &[
+        ("2", "1234uuuu", ".1"),
+        ("2", "1234[0]", ".1"),
+        ("2", "1234[2]", ".12"),
+        ("0", "12u", ".1"),
+        ("0", "12uu", ".12"),
+        ("0", "12ur", ".1"),
+        ("-1", "12uu", ".12"),
+        // The other branch from the start goes first, and as a whole.
+        ("3", "123uu4uuuu", "."),
+        ("3", "123uu45--", ".123"),
+        ("2", "1u2u3---", "."),
+    ];
+    for (levels, keys, text) in RUNS {
+        let mut e = Editor::new(Options {
+            ex: true,
+            ..Options::default()
+        });
+        e.ask = true;
+        e.load(b"doc", b".\n", Default::default());
+        let mut run = |command: &str| {
+            let _ = e.command(command.as_bytes(), &mut io::empty(), &mut io::sink());
+        };
+        run(&format!("set undolevels={levels}"));
+        let mut rest = keys.chars();
+        while let Some(key) = rest.next() {
+            match key {
+                'u' => run("undo"),
+                'r' => run("redo"),
+                '-' => run("earlier 1"),
+                '[' => run(&format!(
+                    "undo {}",
+                    rest.by_ref().take_while(|&c| c != ']').collect::<String>()
+                )),
+                _ => run(&format!("s/$/{key}/")),
+            }
+        }
+        let now = String::from_utf8(e.buffer.bytes()).unwrap();
+        assert_eq!(now.trim_end(), *text, "undolevels={levels} {keys}");
     }
 }

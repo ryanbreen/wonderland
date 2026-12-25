@@ -4,8 +4,7 @@ use super::{
     commands::words,
     diagnostic, file,
     format::{strip_crlf, Format},
-    names,
-    names::Pattern,
+    names::{Pattern, Rules},
     seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
 };
 use std::{
@@ -43,6 +42,8 @@ impl Reading {
         }
     }
 }
+
+pub(crate) const IGNORED: &str = "No file that wildignore leaves";
 
 /// Whether the user can write a file. Nothing is written to find out.
 fn can_write(name: &[u8]) -> bool {
@@ -655,12 +656,15 @@ impl Editor {
         if pattern.wild.is_empty() {
             return Ok(pattern.text);
         }
-        let mut files = pattern.files();
-        self.checkpoint()?;
+        let rules = self.file_rules();
+        let Some(mut files) = self.files_of(&pattern, &rules)? else {
+            return Ok(pattern.text);
+        };
         // Measured: one of a usual kind wins over any number of the others.
-        let usual = files.iter().filter(|name| !names::is_last(name)).count();
+        let usual = files.iter().filter(|name| !rules.is_last(name)).count();
         match (files.len(), usual) {
-            (0, _) => Ok(pattern.text),
+            // Vim says nothing then, and stays in its file.
+            (0, _) => Err(IGNORED),
             (1, _) | (_, 1) => Ok(files.swap_remove(0)),
             _ => Err("Too many file names"),
         }
@@ -668,6 +672,9 @@ impl Editor {
     /// The files that a list of names stands for.
     pub(crate) fn filenames(&self, args: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut all = Vec::new();
+        // Measured: a list of files does not mind wildignorecase.
+        let mut rules = self.file_rules();
+        rules.any_case = false;
         for arg in words(args) {
             if self.options.ex && arg == b"##" {
                 all.extend_from_slice(self.listed_names(b'#', &mut &arg[1..])?.unwrap_or(&[]));
@@ -676,17 +683,28 @@ impl Editor {
             let pattern = self.pattern_of(arg)?;
             match pattern.wild.is_empty() {
                 true => all.push(pattern.text),
-                false => {
-                    let files = pattern.files();
-                    self.checkpoint()?;
-                    match files.is_empty() {
-                        true => all.push(pattern.text),
-                        false => all.extend(files),
-                    }
-                }
+                false => match self.files_of(&pattern, &rules)? {
+                    None => all.push(pattern.text),
+                    Some(files) => all.extend(files),
+                },
             }
         }
-        Ok(all)
+        match all.is_empty() && !args.trim_ascii().is_empty() {
+            true => Err(IGNORED),
+            false => Ok(all),
+        }
+    }
+    /// The files that a pattern stands for without those of wildignore, or None if it has
+    /// none at all.
+    fn files_of(&self, pattern: &Pattern, rules: &Rules) -> Result<Option<Vec<Vec<u8>>>> {
+        let files = pattern.files(rules);
+        self.checkpoint()?;
+        let all = Rules {
+            any_case: rules.any_case,
+            ..Default::default()
+        };
+        let none = files.is_empty() && pattern.files(&all).is_empty();
+        Ok((!none).then_some(files))
     }
     pub(crate) fn pattern_of(&self, arg: &[u8]) -> Result<Pattern> {
         let mut pattern = Pattern::default();

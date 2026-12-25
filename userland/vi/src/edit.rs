@@ -1538,6 +1538,7 @@ impl Visual {
     ) -> Result<()> {
         self.locate();
         self.editor.table = false;
+        (self.editor.hushed, self.editor.redrawn) = (false, false);
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
         let line = line.trim_ascii_start();
@@ -1649,7 +1650,11 @@ impl Visual {
         });
         // The name of a mode that :normal started takes its place.
         let selects = !selecting && self.anchor.is_some();
-        if self.message == echo && (moved || read || selects) && same {
+        if self.editor.hushed && result.is_ok() {
+            self.message = echo.clone();
+        }
+        let shows = moved || read || selects || self.editor.redrawn;
+        if self.message == echo && shows && same {
             self.unsay();
         }
         result

@@ -423,6 +423,16 @@ Save the edits for \-r, recover them, start a shell, run commands from a file, e
 highlighting, undo, and redo. All that a command line did is one change, except that the answers
 to a :s that asks make one for each line.
 .TP
+.B :sil COMMAND, :sil! COMMAND
+Run a command and show nothing that it says or prints. An error still shows, except with !, and then the
+rest of a script goes on.
+.TP
+.B :his, :his /, :his a, :his : \-5,
+List the command lines, the searches, both, or only some of them, by their numbers or from the newest back.
+.TP
+.B :redr, :redr!
+Draw the screen now, or draw all of it again.
+.TP
 .B :undol, :undo N, :ear, :lat, g\-, g+
 Changes that were undone stay as a branch when another change follows. :undol lists the ends of all branches. :undo N
 goes to the text after change N on any of them, and :undo 0 to the text before all changes. g\- and g+ go through the
@@ -484,15 +494,28 @@ the same for the line with the names of the pages.
 complete (cpt) names where words come from: . is this text, w the other windows, b, u, and U the other buffers that are
 loaded, not loaded, and not listed, and i the files that this one includes with #include. completeopt (cot) takes menu,
 menuone, longest, noinsert, noselect, and preview, which shows nothing. pumheight (ph) and pumwidth (pw) are the
-greatest height and the least width of the list. wildmenu (wmnu) is for the command line.
+greatest height and the least width of the list.
+.TP
+.B Completing on the command line
+wildmenu (wmnu) shows the names in a row. wildmode (wim) has a part for each Tab with commas between them, and the last one
+goes on: full takes one name after the other, longest what all names start with, and list shows them all, as in
+longest:full,full or list:longest. noselect shows the row and takes no name yet. wildchar (wc) is the key instead of Tab, and
+wildcharm (wcm) the one that also works in a mapping. wildignore (wig) has patterns of names to leave out, such as *.o,*/tmp/*,
+here and where a pattern stands for files. With wildignorecase (wic) the case of names does not count. A file with an end of
+suffixes (su) comes last.
 .TP
 .B Text
 beautify (bf), digraph (dg), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
 (sect), textwidth (tw), and wrapmargin (wm)
 .TP
+.B Undoing
+undolevels (ul) is how many changes can be undone. With 0 a second u takes the first one back, and with \-1 nothing can be
+undone and no text is kept for it. undoreload (ur) is the number of lines up to which :e of the same file can be undone, or
+\-1 for any number.
+.TP
 .B Files and commands
 autoprint (ap), autowrite (aw), belloff (bo), directory (dir), errorbells (eb), exrc, fileformat (ff), fileformats
-(ffs), keywordprg (kp), mesg, path (pa), prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
+(ffs), history (hi), which is how many command lines and searches are kept, keywordprg (kp), mesg, path (pa), prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
 term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 .PP
 A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
@@ -509,7 +532,7 @@ Settings for all users, which come first.
 Your settings, one command on a line. The first that there is of these is read: the commands in the
 variable VIMINIT, the first two files, the third one, where the variable XDG_CONFIG_HOME can name another
 folder than ~/.config, the commands in the variable EXINIT, and ~/.exrc. Without any of them, vi has the
-settings of Debian's: incsearch, showcmd, wildmenu, scrolloff=5, nrformats=bin,hex, and Q for gq.
+settings of Debian's: incsearch, showcmd, wildmenu, scrolloff=5, history=200, nrformats=bin,hex, and Q for gq.
 .TP
 .B .exrc
 With the option exrc, the one of the current directory runs too.
@@ -547,6 +570,9 @@ Ctrl-Page Down do nothing while text is inserted.
 On the command line, Ctrl-G, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
 tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list
 of names that is longer than the screen shows its end.
+.IP \(bu 2
+wildmode has no lastused, and wildignore no {A,B}: write a pattern for each. Where wildignore leaves no file, :e says so,
+and Vim says nothing. :his lists no expressions, answers, or commands of a debugger.
 .IP \(bu 2
 Completion does not take words from tags, a dictionary, a thesaurus, definitions, commands, spelling, or a
 function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are

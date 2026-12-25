@@ -466,7 +466,8 @@ impl Editor {
             }
         }
         let again = number == self.number && self.here().is_some();
-        let before = again.then(|| self.buffer.past());
+        let most = self.signed("undoreload");
+        let before = again.then(|| self.buffer.past(most));
         self.make_room(number, name, keep);
         self.went = None;
         let (data, format) = match &reading {
@@ -608,13 +609,13 @@ impl Editor {
         self.recovery = next.recovery;
         self.place = next.place;
         self.left = next.left;
-        self.set_local(next.local);
         // Vim asks about the files that are left until the last one was open.
         self.all_seen |= self.arguments.len() > 1 && self.arguments.last() == Some(&self.name);
         if let Some(mut text) = next.text {
             text.succeed(&mut self.buffer);
             self.buffer = text;
         }
+        self.set_local(next.local);
     }
     /// Name the places in the text by their rows, because the text goes away.
     fn loosen(&mut self) -> Left {

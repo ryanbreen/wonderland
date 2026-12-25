@@ -3,7 +3,7 @@
 use super::{
     address::number,
     format::{formats, Format},
-    Editor, Result, WRITE,
+    maps, Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
@@ -46,6 +46,7 @@ const OPTIONS: &[Entry] = &[
     ("fileformats", "ffs", Text(b"unix,dos")),
     ("gdefault", "gd", Flag(false)),
     ("hidden", "hid", Flag(false)),
+    ("history", "hi", Number(50)),
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
@@ -96,6 +97,13 @@ const OPTIONS: &[Entry] = &[
     ("softtabstop", "sts", Number(0)),
     ("splitbelow", "sb", Flag(false)),
     ("splitright", "spr", Flag(false)),
+    (
+        "suffixes",
+        "su",
+        Text(
+            b".bak,~,.swp,.o,.info,.aux,.log,.dvi,.bbl,.blg,.brf,.cb,.ind,.idx,.ilg,.inx,.out,.toc",
+        ),
+    ),
     ("swapfile", "swf", Flag(true)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
@@ -105,8 +113,15 @@ const OPTIONS: &[Entry] = &[
     ("textwidth", "tw", Number(0)),
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
+    ("undolevels", "ul", Number(1000)),
+    ("undoreload", "ur", Number(10_000)),
     ("warn", "", Flag(true)),
+    ("wildchar", "wc", Number(9)),
+    ("wildcharm", "wcm", Number(0)),
+    ("wildignore", "wig", Text(b"")),
+    ("wildignorecase", "wic", Flag(false)),
     ("wildmenu", "wmnu", Flag(false)),
+    ("wildmode", "wim", Text(b"full")),
     ("window", "", Number(0)),
     ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
@@ -159,6 +174,46 @@ pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
     found.into_iter().map(|(name, _)| *name).collect()
 }
 
+/// Numbers that can be below 0. The others are never read as such, so these are kept as they
+/// are in two's complement.
+const SIGNED: &[&str] = &["undolevels", "undoreload"];
+
+/// Options whose value is a key.
+const KEYS: &[&str] = &["wildchar", "wildcharm"];
+
+/// The number of a key for these: that of its byte, or its two bytes in `maps::SPECIAL`
+/// after a 1.
+fn key_of(name: &[u8]) -> Option<usize> {
+    let keys = match name {
+        [b'^', b] => return Some(usize::from(b & 0x1f)),
+        [b'<', name @ .., b'>'] => maps::named(std::str::from_utf8(name).ok()?)?,
+        _ => name.to_vec(),
+    };
+    match keys[..] {
+        [0x80, a, b] => Some(usize::from_be_bytes([0, 0, 0, 0, 0, 1, a, b])),
+        [b] => Some(b.into()),
+        _ => None,
+    }
+}
+/// Whether an option like wildchar names a key, which is here as mappings have it.
+pub fn is_key(option: usize, key: &[u8]) -> bool {
+    match option.to_be_bytes()[5..] {
+        [1, a, b] => key == [0x80, a, b],
+        [0, 0, 0] => false,
+        [.., b] => key == [b],
+        _ => false,
+    }
+}
+fn shown_key(key: usize) -> Vec<u8> {
+    match key.to_be_bytes()[5..] {
+        [1, a, b] => maps::shown(&[0x80, a, b]),
+        [0, 0, 9] => b"<Tab>".to_vec(),
+        [.., b @ 0..32] => vec![b'^', b | 0x40],
+        [.., b] => vec![b],
+        _ => Vec::new(),
+    }
+}
+
 /// What paste turns off while it is on, so that typed text stays as it is.
 const PASTED: &[&str] = &[
     "autoindent",
@@ -205,6 +260,7 @@ const LOCAL: &[&str] = &[
     "swapfile",
     "tabstop",
     "textwidth",
+    "undolevels",
     "wrap",
     "wrapmargin",
 ];
@@ -371,7 +427,7 @@ impl Editor {
                 }
                 Some((_, _, Number(default))) => {
                     let value = local.numbers.get(name).copied().unwrap_or(default);
-                    self.settings.numbers.insert(name, value);
+                    self.store_number(name, value);
                 }
                 Some((_, _, Text(default))) => {
                     let value = local.strings.get(name).map_or(default, Vec::as_slice);
@@ -489,6 +545,18 @@ impl Editor {
         blanks
     }
 
+    /// A number that can be below 0.
+    pub(crate) fn signed(&self, name: &str) -> isize {
+        self.stored_number(name) as isize
+    }
+
+    fn store_number(&mut self, key: &'static str, n: usize) {
+        self.settings.numbers.insert(key, n);
+        if key == "undolevels" {
+            self.buffer.levels = Some(n as isize);
+        }
+    }
+
     fn stored_number(&self, name: &str) -> usize {
         let Some((key, _, Number(default))) = lookup(name.as_bytes()) else {
             return 0;
@@ -567,7 +635,15 @@ impl Editor {
                 if changed_only && n == self.default_number(key, default) {
                     return Ok(());
                 }
-                writeln!(out, "  {key}={n}")
+                match n {
+                    _ if SIGNED.contains(&key) => writeln!(out, "  {key}={}", n as isize),
+                    1.. if KEYS.contains(&key) => {
+                        write!(out, "  {key}=").map_err(|_| WRITE)?;
+                        out.write_all(&shown_key(n)).map_err(|_| WRITE)?;
+                        writeln!(out)
+                    }
+                    _ => writeln!(out, "  {key}={n}"),
+                }
             }
             Text(default) => {
                 let value = self.value(key);
@@ -685,7 +761,21 @@ impl Editor {
             _ => return Err(INVALID),
         };
         *s = tail;
+        if KEYS.contains(&key) && change == b'=' && !s.first().is_some_and(u8::is_ascii_digit) {
+            let end = s.iter().take_while(|b| !blank(b)).count();
+            let (name, tail) = s.split_at(end);
+            *s = tail;
+            self.store_number(key, key_of(name).ok_or(INVALID)?);
+            return Ok(());
+        }
         if let Number(_) = kind {
+            let below = SIGNED.contains(&key) && s.first() == Some(&b'-');
+            if below {
+                *s = &s[1..];
+            }
+            if !below && matches!(**s, [b'-', b'0'..=b'9', ..]) {
+                return Err("Expected positive number");
+            }
             let n = number(s)
                 .map_err(|_| "Expected a number")?
                 .ok_or("Expected a number")?;
@@ -693,6 +783,18 @@ impl Editor {
                 return Err("Expected a number");
             }
             let old = self.stored_number(key);
+            if SIGNED.contains(&key) {
+                let (old, n) = (old as isize, n.min(isize::MAX as usize) as isize);
+                let n = if below { -n } else { n };
+                let n = match change {
+                    b'+' => old.saturating_add(n),
+                    b'-' => old.saturating_sub(n),
+                    b'^' => old.saturating_mul(n),
+                    _ => n,
+                };
+                self.store_number(key, n as usize);
+                return Ok(());
+            }
             let n = match change {
                 b'+' => old.saturating_add(n),
                 b'-' => old.saturating_sub(n),
@@ -721,14 +823,14 @@ impl Editor {
         if matches!(key, "shiftwidth" | "tabstop" | "softtabstop") && n > u16::MAX as usize {
             return Err("Column size too large");
         }
-        if key == "numberwidth" && n > 20 {
+        if key == "numberwidth" && n > 20 || key == "history" && n > 10_000 {
             return Err(INVALID);
         }
         if key == "window" {
             let limit = self.window_limit();
             self.options.window = Some(if n == 0 { limit } else { n.min(limit) });
         } else {
-            self.settings.numbers.insert(key, n);
+            self.store_number(key, n);
         }
         Ok(())
     }
@@ -736,6 +838,7 @@ impl Editor {
     fn set_default(&mut self, (key, _, kind): Entry) -> Result<()> {
         match kind {
             Flag(on) => self.set_flag(key, on),
+            Number(n) if key == "undolevels" => self.store_number(key, n),
             Number(_) => {
                 self.settings.numbers.remove(key);
             }
@@ -763,7 +866,10 @@ const LISTS: &[&str] = &[
     "listchars",
     "nrformats",
     "path",
+    "suffixes",
     "tags",
+    "wildignore",
+    "wildmode",
 ];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
@@ -828,6 +934,14 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "display" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"lastline", b"truncate"].contains(&part)),
+        // The order of the last use of each file is not here, nor are names in braces.
+        "wildmode" => {
+            let known = [&b""[..], b"full", b"longest", b"list", b"noselect"];
+            let mut parts = value.split(|&b| b == b',');
+            parts.clone().count() <= 4
+                && parts.all(|part| part.split(|&b| b == b':').all(|word| known.contains(&word)))
+        }
+        "wildignore" => !value.contains(&b'{'),
         "showbreak" => value
             .units()
             .all(|unit| unit.scalar().is_some_and(|c| bu_locale::wcwidth(c) == 1)),

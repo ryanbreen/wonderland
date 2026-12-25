@@ -544,7 +544,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 if !revision.0 && changed && !vi.said && vi.editor.readonly() {
                     vi.say("W10: Warning: Changing a readonly file");
                 }
-                if parts.screen.is_none() {
+                if parts.screen.is_none() && std::mem::take(&mut vi.editor.hushed) {
+                    parts.tty.raw()?;
+                    parts.resume()?;
+                } else if parts.screen.is_none() {
                     // POSIX vi: leave child output visible until acknowledged.
                     if left != b"!\n" {
                         io::stdout().write_all(&left)?;

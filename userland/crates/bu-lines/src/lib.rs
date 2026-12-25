@@ -50,8 +50,9 @@ pub use maps::{
 };
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
-pub use settings::{lengths, ListChars, Local};
-pub use sources::{in_name, names_in, Reader};
+pub use settings::{is_key, lengths, ListChars, Local};
+use sources::names_in;
+pub use sources::{in_name, Reader};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashSet, VecDeque},
@@ -193,6 +194,10 @@ pub struct Editor {
     asked_more: usize,
     /// Whether the last command printed a table, which comes under its command.
     pub table: bool,
+    /// Whether the last command ran one that says nothing.
+    pub hushed: bool,
+    /// Whether it asked for the screen to be drawn.
+    pub redrawn: bool,
     arguments: Vec<Vec<u8>>,
     /// Which of them the window has.
     pub index: usize,

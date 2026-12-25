@@ -44,6 +44,8 @@ pub(super) struct History {
     /// The way on from the text, as a branch has it.
     redo: Vec<Change>,
     branches: Vec<Branch>,
+    /// The oldest state that there is a way back to: 0, or the last change that is forgotten.
+    base: usize,
     /// How many changes were ever made.
     pub made: usize,
     /// The time of the change that was undone or done again last, if no other was made.
@@ -99,15 +101,57 @@ pub(crate) fn now() -> u64 {
 impl History {
     /// The number of the state that the text is in.
     fn state(&self) -> usize {
-        self.undo.last().map_or(0, |change| change.number)
+        self.undo.last().map_or(self.base, |change| change.number)
     }
-    /// Add a change that was made to the text.
-    fn add(&mut self, mut change: Change) {
+    /// Add a change that was made to the text, and forget old ones where there are too many.
+    /// Vim's reference manual, undolevels. Measured: it keeps one more than the option says,
+    /// or none if that is below 0.
+    fn add(&mut self, mut change: Change, levels: isize) {
         self.set_aside();
         self.made += 1;
         (change.number, change.time) = (self.made, now());
         self.moved = None;
+        let Ok(levels) = usize::try_from(levels) else {
+            self.undo.clear();
+            self.branches.clear();
+            self.base = change.number;
+            return;
+        };
+        self.forget(levels);
         self.undo.push(change);
+    }
+    /// Forget the oldest changes until there are not more than some.
+    fn forget(&mut self, most: usize) {
+        let branches = self.branches.iter().map(|branch| branch.changes.len());
+        let mut count = self.undo.len() + branches.sum::<usize>();
+        while count > most {
+            if self.undo.is_empty() {
+                // Measured: where all is undone, none of what was there stays.
+                self.branches.clear();
+                break;
+            }
+            // Another branch from the oldest state goes with all that starts from it, and
+            // otherwise the first change does.
+            let others = self.branches.iter().enumerate();
+            let others = others.filter(|(_, branch)| branch.from == self.base);
+            let first = |branch: &Branch| branch.changes.last().map_or(0, |change| change.number);
+            match others.min_by_key(|(_, branch)| first(branch)) {
+                Some((at, _)) => {
+                    let mut gone = vec![self.branches.swap_remove(at)];
+                    while let Some(branch) = gone.pop() {
+                        count -= branch.changes.len();
+                        for change in branch.changes {
+                            let from = |other: &mut Branch| other.from == change.number;
+                            gone.extend(self.branches.extract_if(.., from));
+                        }
+                    }
+                }
+                None => {
+                    self.base = self.undo.remove(0).number;
+                    count -= 1;
+                }
+            }
+        }
     }
     /// Make a branch of the changes that can be done again.
     fn set_aside(&mut self) {
@@ -119,7 +163,7 @@ impl History {
     /// The ways that there are: where each starts, and its changes from there on.
     fn ways(&self) -> impl Iterator<Item = (usize, impl DoubleEndedIterator<Item = &Change>)> {
         let line = [
-            (0, &self.undo[..], &[][..]),
+            (self.base, &self.undo[..], &[][..]),
             (self.state(), &[], &self.redo[..]),
         ];
         let branches = self
@@ -134,7 +178,7 @@ impl History {
     }
     /// The state before each change, by the number of the change.
     fn parents(&self) -> Vec<usize> {
-        let mut parents = vec![0; self.made + 1];
+        let mut parents = vec![self.base; self.made + 1];
         for (from, changes) in self.ways() {
             let mut from = from;
             for change in changes {
@@ -190,7 +234,7 @@ impl History {
             (self.write + 1).saturating_sub(count)
         };
         if to == 0 {
-            return Some(0);
+            return Some(self.base);
         }
         if to > self.writes {
             return Some(self.made);
@@ -207,7 +251,7 @@ impl History {
         let parents = self.parents();
         let mut inner = vec![false; parents.len()];
         let mut depths = vec![0; parents.len()];
-        for (number, &parent) in parents.iter().enumerate().skip(1) {
+        for (number, &parent) in parents.iter().enumerate().skip(self.base + 1) {
             inner[parent] = true;
             depths[number] = depths[parent] + 1;
         }
@@ -230,19 +274,21 @@ impl History {
 impl Buffer {
     pub(super) fn close(&mut self) {
         let change = std::mem::take(&mut self.pending);
-        self.history.add(change);
+        self.history.add(change, self.levels.unwrap_or(1000));
     }
-    /// What undo needs to go back to this text after the file is read again, if the text is
-    /// not too long. Vim's reference manual, undoreload: 10000 lines.
-    pub(crate) fn past(&mut self) -> Option<Past> {
+    /// What undo needs to go back to this text after the file is read again, if the text has
+    /// not too many lines. Below 0 there is no limit. Vim's reference manual, undoreload.
+    pub(crate) fn past(&mut self, most: isize) -> Option<Past> {
         self.finish();
-        (self.len() <= 10_000).then(|| Past {
-            text: self.lines.clone(),
-            dot: self.dot,
-            version: self.version,
-            partial: self.partial,
-            history: std::mem::take(&mut self.history),
-        })
+        usize::try_from(most)
+            .map_or(true, |most| self.len() <= most)
+            .then(|| Past {
+                text: self.lines.clone(),
+                dot: self.dot,
+                version: self.version,
+                partial: self.partial,
+                history: std::mem::take(&mut self.history),
+            })
     }
     /// Make reading this text one change of the text before.
     pub(crate) fn follow(&mut self, past: Past) {
@@ -350,6 +396,24 @@ impl Buffer {
     pub(crate) fn state(&self) -> usize {
         self.history.state()
     }
+    /// Whether a change is still there.
+    pub(crate) fn has_change(&self, number: usize) -> bool {
+        number > self.history.base && self.nearest(number, true) == number
+    }
+    /// The state itself if there is a way to it, or the next one back or on that has one.
+    pub(crate) fn nearest(&self, state: usize, back: bool) -> usize {
+        let changes = || self.history.ways().flat_map(|(_, changes)| changes);
+        let numbers = changes().map(|change| change.number);
+        let base = self.history.base;
+        match back {
+            true => numbers.filter(|&n| n <= state).max().unwrap_or(base),
+            false => numbers.filter(|&n| n >= state).min().unwrap_or(state),
+        }
+    }
+    /// The option undolevels as 0: an undo takes back the undo before it.
+    pub(crate) fn turns(&self) -> bool {
+        self.levels == Some(0) && !self.history.redo.is_empty()
+    }
     /// What a message names where nothing is undone: whether that comes after the text, and
     /// the number and the time of a change.
     pub(crate) fn beside(&self) -> (bool, usize, u64) {
@@ -379,13 +443,19 @@ impl Buffer {
     /// Undo some changes, or redo them, as far as there are any on the way.
     pub(crate) fn travel(&mut self, steps: isize) -> Result<Travel> {
         let mut done = None;
+        if self.levels == Some(0) && steps > 0 {
+            return Err(NEWEST);
+        }
         for _ in 0..steps.unsigned_abs() {
-            if !self.walk(steps < 0, &mut done) {
+            let back = steps < 0 && !self.turns();
+            if !self.walk(back, &mut done) {
                 break;
             }
         }
-        self.arrive(done)
-            .ok_or(if steps < 0 { OLDEST } else { NEWEST })
+        let none = if steps < 0 { OLDEST } else { NEWEST };
+        let mut done = self.arrive(done).ok_or(none)?;
+        done.back = steps < 0;
+        Ok(done)
     }
     /// Go to a state that there is, over the one where its branch starts.
     pub(crate) fn go_to_state(&mut self, state: usize) -> Option<Travel> {
@@ -395,12 +465,13 @@ impl Buffer {
                 .binary_search_by(|change| state.cmp(&change.number))
                 .is_ok()
         };
+        let base = self.history.base;
         let mut way = vec![];
-        let mut next = state;
+        let mut next = state.max(base);
         let mut first = loop {
             let line = &self.history.undo;
             let past = line.binary_search_by_key(&next, |change| change.number);
-            if next == 0 || past.is_ok() || find(&self.history.redo, next) {
+            if next == base || past.is_ok() || find(&self.history.redo, next) {
                 break next;
             }
             let mut branches = self.history.branches.iter();
@@ -508,6 +579,9 @@ impl Buffer {
     }
     pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
         self.settle();
+        if self.turns() {
+            return self.forward();
+        }
         let change = self.history.undo.pop().ok_or(OLDEST)?;
         let inverse = self.reverse(change);
         let reached = |row: usize| {
@@ -528,6 +602,13 @@ impl Buffer {
     }
     pub fn redo(&mut self) -> Result<(usize, Option<usize>)> {
         self.settle();
+        // Measured: only another undo takes the undo back then.
+        if self.levels == Some(0) {
+            return Err(NEWEST);
+        }
+        self.forward()
+    }
+    fn forward(&mut self) -> Result<(usize, Option<usize>)> {
         let change = self.history.redo.pop().ok_or(NEWEST)?;
         let inverse = self.reverse(change);
         let place = Self::first_changed(&inverse);

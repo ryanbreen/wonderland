@@ -441,6 +441,17 @@ impl Visual {
             }
             WindowCommand::Resize { across, size } => self.resize(across, size),
             WindowCommand::Key { key, count } => self.do_window_key(key, count, out)?,
+            WindowCommand::History {
+                searches,
+                first,
+                last,
+            } => {
+                self.prompt.forget(self.editor.num("history"));
+                let cols = self.editor.cols.unwrap_or(80);
+                let text = self.prompt.show_history(searches, first, last, cols);
+                self.editor.table = true;
+                out.write_all(&text).map_err(|_| bu_lines::WRITE)?;
+            }
             WindowCommand::Go(number) => {
                 let ids = self.layout().ids();
                 let Some(&id) = number.checked_sub(1).and_then(|at| ids.get(at)) else {

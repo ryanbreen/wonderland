@@ -45,6 +45,8 @@ pub struct Buffer {
     /// The lines that lists of places name, each with the one that took its place when it
     /// went away.
     heirs: HashMap<u64, Option<u64>>,
+    /// The option undolevels, if it was set.
+    pub(crate) levels: Option<isize>,
     pub(crate) clock: u64,
     version: u64,
     saved: u64,
@@ -125,6 +127,7 @@ impl Buffer {
     pub(crate) fn load(&mut self, data: &[u8], partial: bool) {
         *self = Self {
             clock: self.clock,
+            levels: self.levels,
             registers: std::mem::take(&mut self.registers),
             ..Self::default()
         };

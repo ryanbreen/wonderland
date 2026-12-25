@@ -87,6 +87,10 @@ pub(crate) enum More {
     Set(Scope),
     Let,
     Messages,
+    /// Run a command without what it says, or with ! without its errors too.
+    Silent,
+    Redraw,
+    History,
     Directory,
     Digraphs,
     Nothing,
@@ -156,6 +160,11 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("wnext", 2, More::WriteNext),
     ("let", 3, More::Let),
     ("messages", 3, More::Messages),
+    ("silent", 3, More::Silent),
+    ("redraw", 4, More::Redraw),
+    ("redrawstatus", 7, More::Nothing),
+    ("redrawtabline", 7, More::Nothing),
+    ("history", 3, More::History),
     ("pwd", 2, More::Directory),
     ("digraphs", 3, More::Digraphs),
     ("nohlsearch", 3, More::Nothing),
@@ -442,6 +451,55 @@ fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> 
     }
 }
 
+/// What goes to the terminal of a command that says nothing: only that a program needs it.
+struct Hushed<'a>(&'a mut dyn Write);
+
+impl Write for Hushed<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// Which histories the first argument of :history names: that of command lines, and that of
+/// searches. Vim's reference manual, :history.
+fn history_kinds(args: &mut &[u8]) -> Option<(bool, bool)> {
+    let end = args.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    let (name, rest) = args.split_at(end);
+    let is = |whole: &[u8]| !name.is_empty() && whole.starts_with(name);
+    let kinds = match args.first() {
+        Some(b':') => (true, false),
+        Some(b'/' | b'?') => (false, true),
+        Some(b) if !b.is_ascii_alphabetic() => return Some((true, false)),
+        None => return Some((true, false)),
+        _ if is(b"cmd") => (true, false),
+        _ if is(b"search") => (false, true),
+        _ if is(b"all") => (true, true),
+        _ => return None,
+    };
+    *args = if end == 0 { &args[1..] } else { rest };
+    *args = args.trim_ascii_start();
+    Some(kinds)
+}
+
+/// The first and the last entry that :history shows. A number below 0 counts from the end.
+fn history_range(args: &[u8]) -> Option<(isize, isize)> {
+    let mut ends = args.splitn(2, |&b| b == b',').map(|end| {
+        let end = std::str::from_utf8(end).ok()?.trim_ascii();
+        match end {
+            "" => Some(None),
+            _ => end.parse().ok().map(Some),
+        }
+    });
+    let first = ends.next()??;
+    match ends.next() {
+        None => Some((first.unwrap_or(1), first.unwrap_or(-1))),
+        Some(last) => Some((first.unwrap_or(1), last?.unwrap_or(-1))),
+    }
+}
+
 const NOT_FOUND: &str = "Cannot find the file in path";
 const NO_MORE: &str = "No more such files in path";
 pub(crate) const NO_RANGE: &str = "No range allowed";
@@ -495,6 +553,9 @@ impl More {
             | More::Last
             | More::Let
             | More::Messages
+            | More::Silent
+            | More::Redraw
+            | More::History
             | More::Directory
             | More::Digraphs
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
@@ -533,6 +594,7 @@ impl More {
                 | More::Marks
                 | More::Buffers
                 | More::Messages
+                | More::History
                 | More::Directory
                 | More::Digraphs
                 | More::Changes
@@ -547,6 +609,7 @@ impl More {
             More::Normal
                 | More::Refused(SCRIPT)
                 | More::Hide
+                | More::Silent
                 | More::Each(_)
                 | More::EachWindow
                 | More::Placed(_)
@@ -1082,6 +1145,36 @@ impl Editor {
                         .map_err(|_| WRITE)?;
                 }
             }
+            More::Silent => {
+                let earlier = std::mem::take(&mut self.note);
+                let result = self.execute(args, input, &mut Hushed(out));
+                self.note = earlier;
+                self.quiet = true;
+                self.hushed = result.is_ok() || bang;
+                return match bang && !self.waits() {
+                    true => Ok(()),
+                    false => result,
+                };
+            }
+            More::Redraw => self.redrawn = true,
+            More::History => {
+                let given = args;
+                let kinds = history_kinds(&mut args);
+                let range = kinds.and_then(|_| history_range(args));
+                let (Some((lines, terms)), Some((first, last))) = (kinds, range) else {
+                    return Err(self.blame(given, "Trailing characters"));
+                };
+                for (searches, shows) in [(false, lines), (true, terms)] {
+                    if shows {
+                        let command = WindowCommand::History {
+                            searches,
+                            first,
+                            last,
+                        };
+                        self.window_command(command, out)?;
+                    }
+                }
+            }
             More::Directory => {
                 let here = std::env::current_dir().map_err(|_| "Unknown")?;
                 out.write_all(&seen(here.as_os_str().as_bytes()))
@@ -1448,7 +1541,7 @@ impl Editor {
             let Some(to) = count.filter(|_| s.is_empty()) else {
                 return Err(self.blame(s, "Trailing characters"));
             };
-            if to > self.buffer.made() {
+            if to > 0 && !self.buffer.has_change(to) {
                 return Err(self.blame(args, "Undo number not found"));
             }
             return self.go_to_change(to);

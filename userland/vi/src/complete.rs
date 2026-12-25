@@ -452,7 +452,7 @@ impl Visual {
         let found = match what {
             What::Words | What::Local => self.known_words(&typed, start, what, backward),
             What::Lines => self.lines_like(&typed, backward),
-            What::Files => files(&typed),
+            What::Files => files(&self.editor, &typed),
         };
         if let Some(c) = &mut self.insertion.completion {
             c.backward = backward;
@@ -1175,13 +1175,13 @@ fn common(matches: &[Match]) -> Vec<u8> {
 }
 
 /// The names of the files that start with some text.
-fn files(typed: &[u8]) -> Vec<Match> {
+fn files(editor: &bu_lines::Editor, typed: &[u8]) -> Vec<Match> {
     let at = typed
         .iter()
         .rposition(|&b| b == b'/')
         .map_or(0, |at| at + 1);
     let (folder, start) = typed.split_at(at);
-    let names = bu_lines::names_in(folder, start);
+    let names = editor.files_in(folder, start);
     let whole = |name: Vec<u8>| Match {
         text: [folder, &name].concat(),
         file: None,

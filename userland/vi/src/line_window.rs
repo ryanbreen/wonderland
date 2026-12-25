@@ -41,6 +41,7 @@ impl Visual {
         let (own, others) = (self.parked(), self.windows.others.clone());
         let layout = self.layout().clone();
         self.split(false, bu_lines::Side::Last, Some(ROWS))?;
+        self.prompt.forget(self.editor.num("history"));
         let mut text = self.prompt.history(kind).join(&b'\n');
         if !text.is_empty() {
             text.push(b'\n');

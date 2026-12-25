@@ -278,7 +278,7 @@ pub(crate) fn one_row(text: &[u8], from: usize, width: usize) -> Vec<u8> {
 }
 
 /// Text of a message or a command line, whose tabs show as control characters do.
-fn with_carets(text: &[u8]) -> Cow<'_, [u8]> {
+pub(crate) fn with_carets(text: &[u8]) -> Cow<'_, [u8]> {
     match text.contains(&b'\t') {
         true => text
             .split(|&b| b == b'\t')
@@ -662,12 +662,20 @@ impl Visual {
                 let mut screen: Vec<_> = covered.iter().map(|t| clip(t, cols)).collect();
                 screen.resize(rows, Vec::new());
                 let cursor = self.last_row(&mut screen[rows - 1], &ruler, (rows, cols));
-                if let Some(names) = names {
-                    // It gets a row of its own.
-                    screen.insert(rows - 1, names);
+                let mut cursor = cursor.unwrap_or((rows, 1));
+                let listed = self.prompt.listing.is_some();
+                if names.is_some() || listed && self.prompt.raised {
                     screen.remove(0);
+                    match names {
+                        // It gets a row of its own, and the line stays where that puts it.
+                        Some(names) => screen.insert(rows - 2, names),
+                        None => {
+                            screen.push(Vec::new());
+                            cursor.0 -= 1;
+                        }
+                    }
+                    self.prompt.raised = true;
                 }
-                let cursor = cursor.unwrap_or((rows, 1));
                 return (screen, cursor.0, cursor.1);
             }
         }

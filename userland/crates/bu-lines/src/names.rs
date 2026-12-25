@@ -4,11 +4,63 @@ use super::{replace::Made, Editor, Result};
 use bu_bytes::ByteSlice;
 use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, path::Path};
 
-/// The kinds of files that a pattern takes only if it matches no others.
-const LAST: [&[u8]; 18] = [
-    b".bak", b"~", b".swp", b".o", b".info", b".aux", b".log", b".dvi", b".bbl", b".blg", b".brf",
-    b".cb", b".ind", b".idx", b".ilg", b".inx", b".out", b".toc",
-];
+/// Which files a pattern or a word can stand for: the options wildignore, wildignorecase, and
+/// suffixes.
+#[derive(Default)]
+pub(crate) struct Rules {
+    pub ignored: Vec<Vec<u8>>,
+    pub any_case: bool,
+    pub last: Vec<Vec<u8>>,
+}
+
+impl Rules {
+    /// Whether a file is of a kind that a pattern takes only if it matches no others.
+    pub fn is_last(&self, name: &[u8]) -> bool {
+        self.last.iter().any(|end| name.ends_with(end))
+    }
+    /// Whether wildignore has nothing against a path. Vim's reference manual,
+    /// autocmd-patterns: without a slash a pattern is for the last part of the path, and with
+    /// one for the path as it is given and for the full one.
+    pub fn keeps(&self, path: &[u8]) -> bool {
+        if self.ignored.is_empty() {
+            return true;
+        }
+        let full = absolute(path);
+        let full = full.strip_suffix(b"/").unwrap_or(&full);
+        !self.ignored.iter().any(|pattern| {
+            let every: Vec<_> = (0..pattern.len()).collect();
+            let fits = |name: &[u8]| matches(pattern, &every, name);
+            match pattern.contains(&b'/') {
+                true => fits(path) || fits(full),
+                false => fits(&path[last_part(path)..]),
+            }
+        })
+    }
+    /// The names in a folder that start with some text, in order.
+    pub fn names_in(&self, folder: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
+        let mut names = super::names_in(folder, start, self.any_case);
+        if !self.ignored.is_empty() {
+            names.retain(|name| self.keeps(&[folder, name].concat()));
+        }
+        names
+    }
+}
+
+fn lower(text: &[u8]) -> Vec<u8> {
+    let mut all = Vec::with_capacity(text.len());
+    for unit in text.units() {
+        match unit.scalar() {
+            Some(c) => all.extend(c.to_lowercase().to_string().into_bytes()),
+            None => all.push(0xff),
+        }
+    }
+    all
+}
+
+/// Whether a text starts with another one, or would in small letters.
+pub(crate) fn starts(text: &[u8], start: &[u8], any_case: bool) -> bool {
+    text.starts_with(start) || any_case && lower(text).starts_with(&lower(start))
+}
 
 /// A name in which some bytes are a pattern: *, ?, and [.
 #[derive(Default)]
@@ -20,7 +72,7 @@ pub(crate) struct Pattern {
 
 impl Pattern {
     /// The files whose names match, those of the usual kinds first, or none.
-    pub fn files(&self) -> Vec<Vec<u8>> {
+    pub fn files(&self, rules: &Rules) -> Vec<Vec<u8>> {
         let mut parts = Vec::new();
         let mut start = 0;
         for part in self.text.split_inclusive(|&b| b == b'/') {
@@ -30,23 +82,26 @@ impl Pattern {
             start += part.len();
         }
         let mut found = Vec::new();
-        walk(Vec::new(), &parts, 0, &mut found);
+        walk(Vec::new(), &parts, 0, rules.any_case, &mut found);
+        found.retain(|path| rules.keeps(path));
         found.sort();
         found.dedup();
-        let (last, mut files): (Vec<_>, Vec<_>) = found.into_iter().partition(|name| is_last(name));
+        let (last, mut files): (Vec<_>, Vec<_>) =
+            found.into_iter().partition(|name| rules.is_last(name));
         files.extend(last);
         files
     }
 }
 
-/// Whether a file is of a kind that a pattern takes last.
-pub(crate) fn is_last(name: &[u8]) -> bool {
-    LAST.iter().any(|end| name.ends_with(end))
-}
-
 type Part<'a> = (&'a [u8], Vec<usize>);
 
-fn walk(before: Vec<u8>, parts: &[Part<'_>], depth: usize, found: &mut Vec<Vec<u8>>) {
+fn walk(
+    before: Vec<u8>,
+    parts: &[Part<'_>],
+    depth: usize,
+    any_case: bool,
+    found: &mut Vec<Vec<u8>>,
+) {
     if crate::interrupted() {
         return;
     }
@@ -57,12 +112,12 @@ fn walk(before: Vec<u8>, parts: &[Part<'_>], depth: usize, found: &mut Vec<Vec<u
         return;
     };
     if wild.is_empty() {
-        return walk([&before[..], part].concat(), rest, depth, found);
+        return walk([&before[..], part].concat(), rest, depth, any_case, found);
     }
     let pattern = part.strip_suffix(b"/").unwrap_or(part);
     let deep = pattern == b"**" && wild.len() == 2;
     if deep && !rest.is_empty() {
-        walk(before.clone(), rest, depth, found);
+        walk(before.clone(), rest, depth, any_case, found);
     }
     let folder = if before.is_empty() { b"." } else { &before[..] };
     let Ok(entries) = fs::read_dir(OsStr::from_bytes(folder)) else {
@@ -75,7 +130,9 @@ fn walk(before: Vec<u8>, parts: &[Part<'_>], depth: usize, found: &mut Vec<Vec<u
     for name in names {
         let name = name.as_bytes();
         // A name that starts with a dot has to be asked for.
-        if name.starts_with(b".") != pattern.starts_with(b".") || !matches(pattern, wild, name) {
+        let fits = matches(pattern, wild, name)
+            || any_case && matches(&lower(pattern), wild, &lower(name));
+        if name.starts_with(b".") != pattern.starts_with(b".") || !fits {
             continue;
         }
         let mut path = [&before[..], name].concat();
@@ -86,14 +143,14 @@ fn walk(before: Vec<u8>, parts: &[Part<'_>], depth: usize, found: &mut Vec<Vec<u
         if !deep {
             match rest {
                 [] => found.push(path),
-                _ if is_folder => walk(path, rest, depth, found),
+                _ if is_folder => walk(path, rest, depth, any_case, found),
                 _ => {}
             }
             continue;
         }
         // Vim's reference manual, starstar: 30 folders deep.
         if is_folder && depth < 30 {
-            walk(path.clone(), parts, depth + 1, found);
+            walk(path.clone(), parts, depth + 1, any_case, found);
         }
         if rest.is_empty() {
             found.push(path);
@@ -169,6 +226,22 @@ fn in_class(pattern: &[u8], text: &[u8]) -> Option<(usize, bool)> {
 }
 
 impl Editor {
+    /// Which files names on a command line can stand for.
+    pub(crate) fn file_rules(&self) -> Rules {
+        let parts = |name| {
+            let parts = self.value(name).split(|&b| b == b',');
+            parts.filter(|part| !part.is_empty()).map(<[u8]>::to_vec)
+        };
+        Rules {
+            ignored: parts("wildignore").collect(),
+            any_case: self.flag("wildignorecase"),
+            last: parts("suffixes").collect(),
+        }
+    }
+    /// The files in a folder whose names start with some text, in order.
+    pub fn files_in(&self, folder: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
+        self.file_rules().names_in(folder, start)
+    }
     /// The names of the argument list, if ## stands there.
     pub(crate) fn listed_names(&self, sign: u8, rest: &mut &[u8]) -> Result<Option<&[Vec<u8>]>> {
         let Some(after) = rest.strip_prefix(b"#").filter(|_| sign == b'#') else {
