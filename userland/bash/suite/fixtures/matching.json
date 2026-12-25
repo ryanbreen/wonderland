@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "inrc", "kind": "file", "text": "set blink-matching-paren on\n", "mode": "0644"}
+  ]
+}

@@ -1547,7 +1547,19 @@ impl<'a> Parser<'a> {
 
     /// Read input that is a single word.
     pub fn whole_word(&mut self) -> Option<Word> {
+        self.only_word(false)
+    }
+
+    /// The same for a word whose braces can make several.
+    pub fn whole_words(&mut self) -> Option<Word> {
+        self.only_word(self.dialect.braces)
+    }
+
+    fn only_word(&mut self, braces: bool) -> Option<Word> {
         let mut parts = self.word(Mode::Word).ok()?;
+        if braces {
+            parts = braces::parse(parts);
+        }
         mark_tildes(&mut parts, false);
         self.at(0).is_none().then_some(Word(parts))
     }

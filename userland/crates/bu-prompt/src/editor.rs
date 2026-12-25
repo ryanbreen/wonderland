@@ -19,6 +19,37 @@ use std::{
 /// How long an incremental search waits for the rest of a sequence, in
 /// thousandths of a second.
 const SEARCH_WAIT: i64 = 100;
+/// How long the cursor shows a matching parenthesis.
+const MATCHING_WAIT: i64 = 500;
+
+/// The place of the parenthesis, bracket, or brace that the last character
+/// closes. What is between two quotes does not count.
+fn opening(line: &[u8]) -> Option<usize> {
+    let (&close, before) = line.split_last()?;
+    let open = match close {
+        b')' => b'(',
+        b']' => b'[',
+        b'}' => b'{',
+        _ => return None,
+    };
+    let mut quote = None;
+    let mut depth = 1;
+    for (place, &byte) in before.iter().enumerate().rev() {
+        if quote.is_some() {
+            quote = quote.filter(|&own| own != byte);
+        } else if matches!(byte, b'"' | b'\'') {
+            quote = Some(byte);
+        } else if byte == close {
+            depth += 1;
+        } else if byte == open {
+            depth -= 1;
+            if depth == 0 {
+                return Some(place);
+            }
+        }
+    }
+    None
+}
 
 /// What the editor asks of its caller while a command runs.
 pub trait Host {
@@ -30,6 +61,11 @@ pub trait Host {
         kind: Kind,
         settings: &Settings,
     ) -> Option<Matches>;
+    /// Whether only the caller itself can find the words for a place, because
+    /// it runs commands for that. Then it gets `Step::Match`.
+    fn makes(&mut self, _line: &[u8], _point: usize) -> bool {
+        false
+    }
     /// The text of a match as the shell reads it back, inside a quote that
     /// can be open. `_starts` is whether it is the start of a word.
     fn quote(&mut self, text: &[u8], _quote: Option<u8>, _starts: bool) -> Vec<u8> {
@@ -38,6 +74,20 @@ pub trait Host {
     /// The character that shows what kind of file this is.
     fn kind_of(&mut self, _path: &[u8]) -> Option<u8> {
         None
+    }
+    /// The keys of `LS_COLORS` that fit a file, the closest one first, or
+    /// none if there is no such file. `_follows` is whether a link counts as
+    /// what it names.
+    fn kinds(&mut self, _path: &[u8], _follows: bool) -> Vec<&'static str> {
+        Vec::new()
+    }
+    /// The file that a command is.
+    fn program(&mut self, _name: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+    /// The value of `LS_COLORS`.
+    fn colors(&self) -> Vec<u8> {
+        Vec::new()
     }
     /// The home directory of a user, or of the one that types for no name.
     fn home(&mut self, _user: &[u8]) -> Option<Vec<u8>> {
@@ -101,6 +151,10 @@ pub enum Step {
     Print(Vec<u8>),
     /// Read the init file again.
     Init,
+    /// Find the words that can stand at the cursor, and `give` them to the
+    /// editor. `key` is the last one of the sequence, and `how` is the
+    /// character that bash(1) has for the kind of completion.
+    Match { key: u8, how: u8 },
 }
 
 /// One change of the line, for undo.
@@ -132,6 +186,8 @@ pub enum Pending {
     Vi(crate::vi::Wait),
     /// A list that needs an answer.
     Pager(Pager),
+    /// The caller finds the matches for a command, which then goes on.
+    Matches(Function),
 }
 
 /// Text that the terminal has marked until the next key.
@@ -163,6 +219,9 @@ pub struct Editor {
     /// The place in the history of the line that shows. The new line comes
     /// after the last one.
     pub place: usize,
+    /// The command there went while its line showed, and the place is that
+    /// of the one after it.
+    pub(crate) is_loose: bool,
     /// The new line and the changes of the lines that are not the current
     /// one.
     pub(crate) draft: Vec<u8>,
@@ -194,6 +253,9 @@ pub struct Editor {
     /// Whether the last recorded macro runs.
     replays: bool,
     expired: bool,
+    /// Where the cursor shows for a moment: at the parenthesis that the last
+    /// key closed.
+    matching: Option<usize>,
     pub(crate) kills: Vec<Vec<u8>>,
     /// Which of the kills the last yank put.
     pub(crate) kill: usize,
@@ -218,6 +280,10 @@ pub struct Editor {
     /// Whether the last completion changed the line and left more than one
     /// match.
     pub(crate) completed: bool,
+    /// What the caller found, which has no names if there is nothing.
+    pub(crate) given: Option<Matches>,
+    /// The last key of the sequence that runs a command.
+    pub(crate) key: u8,
     /// A change that waits until a list below the line is written.
     pub(crate) later: Option<(Range<usize>, Vec<u8>)>,
     pub(crate) vi: Vi,
@@ -362,6 +428,7 @@ impl Editor {
             self.mode = Mode::Insert;
         }
         self.place = history.len();
+        self.is_loose = false;
         self.seen = history.stamp();
         self.draft.clear();
         self.undone.clear();
@@ -379,12 +446,56 @@ impl Editor {
         self.last = None;
         self.after_kill = false;
         self.menu = None;
+        self.given = None;
         self.vi.start();
         if let Some(next) = self.next.take() {
             if next < history.len() {
                 self.switch(next, history);
             }
         }
+    }
+
+    /// Put the line aside, because a command that runs while the user edits it
+    /// asks for another one.
+    pub fn put_aside(&mut self) -> Self {
+        let mut line = std::mem::take(self);
+        self.share(&mut line);
+        self.mode = line.mode;
+        line
+    }
+
+    /// Go on with a line that was put aside.
+    pub fn go_back(&mut self, mut line: Self) {
+        line.share(self);
+        // The command can have chosen the other set of keys.
+        if line.is_vi() != self.is_vi() {
+            line.mode = self.mode;
+        }
+        *self = line;
+    }
+
+    /// Exchange what does not belong to one line: the settings, the keys, the
+    /// text that was killed, and the input.
+    fn share(&mut self, other: &mut Self) {
+        use std::mem::swap;
+        swap(&mut self.settings, &mut other.settings);
+        swap(&mut self.emacs, &mut other.emacs);
+        swap(&mut self.insert, &mut other.insert);
+        swap(&mut self.command, &mut other.command);
+        swap(&mut self.target, &mut other.target);
+        swap(&mut self.specials, &mut other.specials);
+        swap(&mut self.ready, &mut other.ready);
+        swap(&mut self.located, &mut other.located);
+        swap(&mut self.bytewise, &mut other.bytewise);
+        swap(&mut self.kills, &mut other.kills);
+        swap(&mut self.kill, &mut other.kill);
+        swap(&mut self.searched, &mut other.searched);
+        swap(&mut self.plain, &mut other.plain);
+        swap(&mut self.queue, &mut other.queue);
+        swap(&mut self.macros, &mut other.macros);
+        swap(&mut self.recording, &mut other.recording);
+        swap(&mut self.recorded, &mut other.recorded);
+        swap(&mut self.replays, &mut other.replays);
     }
 
     pub(crate) fn load(&mut self, text: Vec<u8>, changes: Vec<Change>) {
@@ -411,26 +522,21 @@ impl Editor {
         if old == now {
             return;
         }
-        let gone = now.oldest.checked_sub(old.oldest);
-        let gone = gone.filter(|_| now.others == old.others);
-        let moved = |place: usize| {
-            if place >= old.len {
-                Some(now.len)
-            } else {
-                place.checked_sub(gone?)
-            }
-        };
-        self.place = moved(self.place).unwrap_or(now.len);
+        let (place, stays) = history.follow(old, self.place);
+        self.place = place;
+        self.is_loose |= !stays;
         let undone = std::mem::take(&mut self.undone).into_iter();
-        let undone = undone.filter_map(|(place, changes)| Some((moved(place)?, changes)));
+        let undone = undone.filter_map(|(place, changes)| {
+            let (place, stays) = history.follow(old, place);
+            stays.then_some((place, changes))
+        });
         self.undone = undone.collect();
-        // The line that shows has its own.
-        self.undone.remove(&self.place);
         self.argument = None;
     }
 
     /// Take a byte that the user typed.
     pub fn push(&mut self, byte: u8) {
+        self.matching = None;
         if self.held.is_empty() && !(byte == ESCAPE && self.is_inside()) {
             self.queue.push_back(byte);
             return;
@@ -509,6 +615,7 @@ impl Editor {
 
     /// Put a byte in the line that has no command here.
     pub fn put_byte(&mut self, byte: u8) {
+        self.region = Region::default();
         self.insert_text(&[byte]);
     }
 
@@ -526,6 +633,9 @@ impl Editor {
         if !self.held.is_empty() {
             return Some(SEARCH_WAIT);
         }
+        if self.matching.is_some() {
+            return Some(MATCHING_WAIT);
+        }
         if let Pending::Incremental(search) = &self.pending {
             return (!search.keys.is_empty()).then_some(SEARCH_WAIT);
         }
@@ -538,6 +648,9 @@ impl Editor {
 
     /// The rest of a sequence did not come in time.
     pub fn expire(&mut self) {
+        if self.matching.take().is_some() {
+            return;
+        }
         self.expired = self.held.is_empty();
         self.queue.extend(self.held.drain(..));
     }
@@ -651,7 +764,12 @@ impl Editor {
             self.replace(range, &text);
         }
         loop {
-            let done = if std::mem::take(&mut self.expired) && self.queue.is_empty() {
+            let done = if let (Pending::Matches(how), true) = (&self.pending, self.given.is_some())
+            {
+                let how = *how;
+                self.pending = Pending::Nothing;
+                self.complete_given(how, host)
+            } else if std::mem::take(&mut self.expired) && self.queue.is_empty() {
                 self.key_timeout(history, host)
             } else if let Some(byte) = self.next_byte() {
                 self.byte(byte, history, host)
@@ -702,6 +820,8 @@ impl Editor {
             Pending::Count => self.count_key(byte, history, host),
             Pending::Paste(text) => self.paste(text, byte),
             Pending::Pager(pager) => self.pager_key(pager, byte),
+            // The caller has not answered, so there is nothing.
+            Pending::Matches(_) => self.key(byte, history, host),
             Pending::Quoted => match self.gather(byte) {
                 None => {
                     self.pending = Pending::Quoted;
@@ -826,6 +946,7 @@ impl Editor {
         self.region = Region::default();
         self.kills_now = false;
         self.now = Some(function);
+        self.key = keys.last().copied().unwrap_or(0);
         if function == Function::BracketedPasteBegin {
             self.vi.operator = None;
         }
@@ -856,6 +977,26 @@ impl Editor {
         if function == Function::YankPop && matches!(done, Alert) {
             // There was no yank that the next one could go on with.
             self.last = None;
+        }
+        done
+    }
+
+    /// Take the matches that the caller found.
+    pub fn give(&mut self, found: Option<Matches>) {
+        self.given = Some(found.unwrap_or_default());
+    }
+
+    /// Go on with a completion after that.
+    fn complete_given(&mut self, how: Function, host: &mut dyn Host) -> Done {
+        let done = self.complete(how, Kind::Any, host);
+        let Some(function) = self.now else {
+            return done;
+        };
+        if function == Function::ViComplete {
+            self.end_vi_completion(how);
+        }
+        if matches!(self.pending, Pending::Nothing) {
+            self.finish(function);
         }
         done
     }
@@ -1137,7 +1278,14 @@ impl Editor {
         };
         match self.gather(byte) {
             None => Fine,
-            Some(text) => self.type_text(&text),
+            Some(text) => {
+                let alone = self.times() == 1;
+                let done = self.type_text(&text);
+                if alone && self.settings.is(Switch::BlinkMatchingParen) {
+                    self.matching = opening(&self.line[..self.point]);
+                }
+                done
+            }
         }
     }
 
@@ -1177,7 +1325,10 @@ impl Editor {
                 let count = format!("(arg: {}) ", self.times());
                 (count.into(), self.line.clone(), self.point, region)
             }
-            _ => (self.full_prompt(), self.line.clone(), self.point, region),
+            _ => {
+                let point = self.matching.unwrap_or(self.point);
+                (self.full_prompt(), self.line.clone(), point, region)
+            }
         }
     }
 

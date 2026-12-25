@@ -4,6 +4,7 @@
 //! box.
 #![forbid(unsafe_code)]
 use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, NOT_FOUND, TROUBLE};
+use bu_sys::signal::SIGINT;
 use input::Input;
 use options::Parsed;
 use script::Script;
@@ -19,6 +20,7 @@ mod bash;
 mod braces;
 mod builtins;
 mod complete;
+mod compspec;
 mod condition;
 mod declare;
 mod directory;
@@ -26,6 +28,7 @@ mod edit;
 mod exec;
 mod expand;
 mod fc;
+mod help;
 mod history;
 mod input;
 mod interactive;
@@ -37,11 +40,13 @@ mod options;
 mod parser;
 mod pattern;
 mod printer;
+mod programmed;
 mod prompt;
 mod quote;
 mod redirect;
 mod script;
 mod shell;
+mod stack;
 mod startup;
 mod toggles;
 mod traps;
@@ -292,7 +297,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.save_history();
     }
     if shell.interactive {
-        shell.hang_up();
+        shell.leave_jobs();
     }
     shell.release_terminal();
     shell.status
@@ -319,6 +324,10 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         let result = shell.run(&mut input, label);
         if matches!(result, Err(Unwind::Restart)) && label != "-c" {
             continue;
+        }
+        // After Ctrl-C in a built-in, the rest of a paste does not run either.
+        if matches!(result, Err(Unwind::Interrupt)) && shell.status == 128 + SIGINT {
+            shell.typing.ahead.clear();
         }
         // A script goes on with its next line after a job that stopped.
         if matches!(result, Err(Unwind::Interrupt)) && (input.is_stdin() || !shell.interactive) {

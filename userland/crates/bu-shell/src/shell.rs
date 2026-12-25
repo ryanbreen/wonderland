@@ -2,6 +2,7 @@
 pub use crate::variables::{Value, Variable};
 use crate::{
     ast::{Bytes, Command},
+    compspec::Specs,
     edit::Editing,
     history::Past,
     input::Host,
@@ -27,7 +28,7 @@ use bu_sys::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ffi::{CString, OsStr, OsString},
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
@@ -259,6 +260,8 @@ pub struct Shell {
     /// The history of bash, and its editor of lines.
     pub past: Past,
     pub typing: Typing,
+    /// What `complete` knows.
+    pub specs: Specs,
     pub mail: Mail,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
@@ -270,6 +273,12 @@ pub struct Shell {
     pub saved: Vec<Saved>,
     /// The files that commands come from, the innermost last.
     pub scripts: Vec<Script>,
+    /// Whether the name of a job as a command sends it to the background.
+    pub behind: bool,
+    /// Where `popd` goes back to, the next one first.
+    pub directories: Vec<Bytes>,
+    /// The built-ins that `enable -n` took away.
+    pub disabled: BTreeSet<Bytes>,
     /// Where in `saved` a command's own redirections start, while its
     /// assignments are traced to the standard error from before them.
     pub trace_scope: Option<usize>,
@@ -382,6 +391,7 @@ impl Shell {
             editing: Editing::default(),
             past: Past::default(),
             typing: Typing::default(),
+            specs: Specs::default(),
             mail: Mail::default(),
             substituted: None,
             hashed: BTreeMap::new(),
@@ -390,6 +400,9 @@ impl Shell {
             times: Default::default(),
             saved: Vec::new(),
             scripts: Vec::new(),
+            behind: false,
+            directories: Vec::new(),
+            disabled: BTreeSet::new(),
             trace_scope: None,
             keeps_redirects: false,
             loops: 0,
@@ -764,6 +777,12 @@ impl Shell {
     pub fn error_text(&self, text: &[u8]) {
         // A failure of standard error itself cannot be reported there.
         let _ = write_all(2, text);
+    }
+
+    /// Whether the command that runs is one that the user typed, and not one
+    /// of a file or of a subshell.
+    pub fn is_typed(&self) -> bool {
+        self.interactive && !self.starting && self.scripts.is_empty() && self.subshells == 0
     }
 
     /// Tell the user at a prompt that the shell ends.

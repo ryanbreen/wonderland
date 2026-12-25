@@ -144,6 +144,7 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
     }
     if index == Opt::Monitor as usize {
         parsed.monitor = Some(on);
+        shell.jobs.quiet = shell.bash && !on && !shell.starting;
     }
     if index == Opt::Posix as usize {
         set_posix(shell, on);

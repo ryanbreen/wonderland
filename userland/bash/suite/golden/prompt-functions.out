@@ -1,0 +1,143 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 13 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ c x --y=al
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 10 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c beta
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 8 9 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c x al
+7|alpha  alto
+8|$ c x al
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 3 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c x al
+7|alpha  alto
+8|$ cat w; echo
+9|2 c x al c\ x\ al 6 63 9 c al x
+10|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 11 12 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c x al
+7|alpha  alto
+8|$ cat w; echo
+9|2 c x al c\ x\ al 6 63 9 c al x
+10|$ g() { complete -W 'one two' "$1"; return 124; }; complete -D -F g
+11|$ late two
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 14 3 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c x al
+7|alpha  alto
+8|$ cat w; echo
+9|2 c x al c\ x\ al 6 63 9 c al x
+10|$ g() { complete -W 'one two' "$1"; return 124; }; complete -D -F g
+11|$ complete -p late; complete -p nope
+12|complete -W 'one two' late
+13|bash: complete: nope: no completion specification
+14|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 15 8 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c x al
+7|alpha  alto
+8|$ cat w; echo
+9|2 c x al c\ x\ al 6 63 9 c al x
+10|$ g() { complete -W 'one two' "$1"; return 124; }; complete -D -F g
+11|$ complete -p late; complete -p nope
+12|complete -W 'one two' late
+13|bash: complete: nope: no completion specification
+14|$ h() { sleep 0; COMPREPLY=(go); }; complete -F h k
+15|$ k go
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 21 3 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c x al
+7|alpha  alto
+8|$ cat w; echo
+9|2 c x al c\ x\ al 6 63 9 c al x
+10|$ g() { complete -W 'one two' "$1"; return 124; }; complete -D -F g
+11|$ complete -p late; complete -p nope
+12|complete -W 'one two' late
+13|bash: complete: nope: no completion specification
+14|$ h() { sleep 0; COMPREPLY=(go); }; complete -F h k
+15|$ (echo go; cat)
+16|go
+17|^C
+18|$ read -p '? ' v; echo "[$v]"
+19|? ab
+20|[ab]
+21|$
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 23 1 visible true
+1|$ f() { printf '%q ' "$COMP_CWORD" "${COMP_WORDS[@]}" "$COMP_LINE" $COMP_POINT $
+2|COMP_TYPE $COMP_KEY "$@" > w; COMPREPLY=($(compgen -W 'alpha alto beta' -- "$2")
+3|); }; complete -F f c
+4|$ cat w; echo
+5|4 c x --y = al c\ x\ --y=al 10 9 9 c al =
+6|$ c x al
+7|alpha  alto
+8|$ cat w; echo
+9|2 c x al c\ x\ al 6 63 9 c al x
+10|$ g() { complete -W 'one two' "$1"; return 124; }; complete -D -F g
+11|$ complete -p late; complete -p nope
+12|complete -W 'one two' late
+13|bash: complete: nope: no completion specification
+14|$ h() { sleep 0; COMPREPLY=(go); }; complete -F h k
+15|$ (echo go; cat)
+16|go
+17|^C
+18|$ read -p '? ' v; echo "[$v]"
+19|? ab
+20|[ab]
+21|$ exit 0
+22|exit

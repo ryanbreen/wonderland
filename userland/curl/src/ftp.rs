@@ -3,7 +3,9 @@
 //! reference's: log in, PWD, one CWD for each directory of the path, then EPSV
 //! (or PASV), TYPE, and the transfer.
 use super::{
+    body::PIECE,
     connect::{self, Cable, Connection, Found, Place, Stream},
+    flow::{self, Flow},
     message, meter,
     options::{ports, Options},
     origin::{self, Origin},
@@ -1033,9 +1035,14 @@ fn session(this: &mut Try, url: &Url, c: &mut Control, again: bool) -> Result<()
 fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control) -> Result<()> {
     let failed = |c: &Control| message(25, format!("Failed FTP upload: {}", c.code));
     let opts = this.opts;
-    let all = match this.body {
-        Some(body) => body.bytes.whole()?,
-        None => Default::default(),
+    let body = this.body.map(|body| body.bytes.clone()).unwrap_or_default();
+    let asks = opts.get("continue-at") == Some(b"-");
+    // The rest of a text can depend on all of it.
+    let flows = !(ascii && asks) && body.flow().is_some();
+    let all = if flows {
+        Default::default()
+    } else {
+        body.whole()?
     };
     if opts.has("remote-time") {
         // As the original does it, though nothing here depends on the answer.
@@ -1047,11 +1054,11 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
     c.quote(opts, Some(b'+'))?;
     let mut lines = Vec::new();
     if ascii {
-        bu_ftp::ascii(&all[..], &mut lines, true).map_err(transport)?;
+        lines = flow::lines(&all, &mut 0);
     }
     let (mut data, mut offset) = (data, offset);
     let mut rest = None;
-    if opts.get("continue-at") == Some(b"-") {
+    if asks {
         // The rest goes behind what the server has.
         let reply = c.send(b"SIZE", Some(file))?;
         offset = length(&reply).unwrap_or(0);
@@ -1067,7 +1074,7 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         }
         let whole = match &rest {
             Some(rest) => rest.is_empty(),
-            None => offset >= all.len() as u64 && offset > 0,
+            None => !flows && offset >= all.len() as u64 && offset > 0,
         };
         if whole {
             trace::info("File already completely uploaded");
@@ -1086,11 +1093,17 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         bytes = rest;
     } else if ascii {
         if offset > 0 {
-            lines.clear();
-            bu_ftp::ascii(bytes, &mut lines, true).map_err(transport)?;
+            lines = flow::lines(bytes, &mut 0);
         }
         bytes = &lines;
     }
+    let flow = body.flow().filter(|_| flows).map(|flow| flow.after(offset));
+    let flow = flow.map(|flow| if ascii { flow.text() } else { flow });
+    let begun = flow.as_ref().map_or(Ok(()), Flow::begin);
+    begun.map_err(|error| match error.0 {
+        26 => (31, "Failed to read data"),
+        _ => error,
+    })?;
     let verb: &[u8] = if opts.has("append") || offset > 0 {
         b"APPE"
     } else {
@@ -1100,17 +1113,32 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         return Err(failed(c));
     }
     let mut data = c.start(c.open(data)?, this.info)?;
-    meter::upload(Some(bytes.len() as u64));
+    meter::upload(Some(bytes.len() as u64).filter(|_| flow.is_none()));
     let mut paced = bu_http::Paced::new(&mut data, opts.size("limit-rate"), this.deadline);
-    for piece in bytes.chunks(1 << 16) {
+    let (mut room, mut count) = (Vec::new(), 0);
+    loop {
+        let piece = match &flow {
+            None => &bytes[count..bytes.len().min(count + PIECE)],
+            Some(flow) => {
+                room.resize(PIECE, 0);
+                if let Some(line) = &c.data {
+                    line.attend(flow).map_err(sending)?;
+                }
+                let got = flow.read(count as u64, &mut room).map_err(sending)?;
+                &room[..got]
+            }
+        };
+        if piece.is_empty() {
+            break;
+        }
         paced.write_all(piece).map_err(sending)?;
         trace::sent(piece);
         meter::sent(piece.len());
+        count += piece.len();
         this.info.uploaded += piece.len() as u64;
         this.info.asked = this.info.uploaded;
     }
     c.finish(data);
-    let count = bytes.len();
     trace::info(&format!("upload completely sent off: {count} bytes"));
     c.remember();
     if c.reply()?[0] != b'2' {
@@ -1153,9 +1181,7 @@ fn behind(
         return Ok(None);
     }
     if text.get(from..size) == Some(&last) {
-        let mut rest = Vec::new();
-        bu_ftp::ascii(&text[size..], &mut rest, true).map_err(transport)?;
-        return Ok(Some(rest));
+        return Ok(Some(flow::lines(&text[size..], &mut 0)));
     }
     let same = sent.get(from..size) == Some(&last);
     Ok(same.then(|| sent[size..].to_vec()))
