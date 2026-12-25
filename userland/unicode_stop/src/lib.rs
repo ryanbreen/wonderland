@@ -27,6 +27,7 @@ fn printed(result: io::Result<()>) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     // Any other operand is ignored, as the reference ignores it.
     match args.as_slice() {

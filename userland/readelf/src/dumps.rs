@@ -87,7 +87,7 @@ fn display(v: &View, index: usize, w: &mut dyn Write) -> Result<bool> {
     let s = &v.e.sections[index];
     let skip = |w: &mut dyn Write, why: &str| {
         w.flush()?;
-        eprintln!("readelf: Info: Unable to display section {index} - it has {why}");
+        bu_sys::eprintln!("readelf: Info: Unable to display section {index} - it has {why}");
         Ok(())
     };
     match s.kind {
@@ -210,7 +210,7 @@ fn ctf(v: &View, index: usize, w: &mut dyn Write) -> Result<bool> {
             None => v.e.sections.iter().position(|s| s.name == name),
         };
         if found.is_none() {
-            eprintln!(
+            bu_sys::eprintln!(
                 "readelf: Error: No {what} section named {}",
                 name.escape_ascii()
             );
@@ -235,7 +235,7 @@ fn ctf(v: &View, index: usize, w: &mut dyn Write) -> Result<bool> {
     )?;
     if let Err(text) = result {
         w.flush()?;
-        eprintln!("readelf: Error: {text}");
+        bu_sys::eprintln!("readelf: Error: {text}");
     }
     Ok(true)
 }

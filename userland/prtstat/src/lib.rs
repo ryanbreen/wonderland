@@ -98,33 +98,34 @@ fn report(w: &mut impl Write, s: &Stat, raw: bool) -> io::Result<()> {
     )
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut raw = false;
     let mut ids = vec![];
     for a in argv.skip(1) {
         match a.as_encoded_bytes() {
             b"--version" | b"-V" => {
-                println!(
+                bu_sys::println!(
                     "{}",
                     bu_diag::version_line("prtstat", env!("CARGO_PKG_VERSION"))
                 );
                 return ExitCode::SUCCESS;
             }
             b"--help" | b"-h" => {
-                println!("Usage: prtstat [-r|--raw] PID...\nShow process statistics, or print individual fields with -r.");
+                bu_sys::println!("Usage: prtstat [-r|--raw] PID...\nShow process statistics, or print individual fields with -r.");
                 return ExitCode::SUCCESS;
             }
             b"-r" | b"--raw" => raw = true,
             _ => match a.to_str().and_then(|v| v.parse::<u32>().ok()) {
                 Some(id) => ids.push(id),
                 None => {
-                    eprintln!("prtstat: expected a process ID");
+                    bu_sys::eprintln!("prtstat: expected a process ID");
                     return ExitCode::FAILURE;
                 }
             },
         }
     }
     if ids.is_empty() {
-        eprintln!("You must provide at least one PID.\nUsage: prtstat [-r] PID...");
+        bu_sys::eprintln!("You must provide at least one PID.\nUsage: prtstat [-r] PID...");
         return ExitCode::FAILURE;
     }
     // Only a test build (feature `fixture-root`) reads a recorded tree.
@@ -135,15 +136,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for id in ids {
         match p.stat(id) {
             Ok(s) => {
-                if report(&mut io::stdout().lock(), &s, raw).is_err() {
+                if report(&mut bu_sys::stdout(), &s, raw).is_err() {
                     return ExitCode::FAILURE;
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                eprintln!("Process with pid {id} does not exist.")
+                bu_sys::eprintln!("Process with pid {id} does not exist.")
             }
             Err(e) => {
-                eprintln!("prtstat: {id}: {}", bu_diag::file_error(&e));
+                bu_sys::eprintln!("prtstat: {id}: {}", bu_diag::file_error(&e));
                 return ExitCode::FAILURE;
             }
         }

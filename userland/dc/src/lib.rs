@@ -30,7 +30,7 @@ fn simple(value: &Value) -> i64 {
         return -1;
     };
     integer(n).unwrap_or_else(|| {
-        eprintln!("dc: value overflows simple integer; punting...");
+        bu_sys::eprintln!("dc: value overflows simple integer; punting...");
         -1
     })
 }
@@ -142,7 +142,7 @@ fn open_error(path: &std::ffi::OsStr) {
 fn modexp(mut x: N, exponent: &N, m: &N, scale: usize) -> Result<N> {
     for (n, name) in [(&x, "base"), (exponent, "exponent"), (m, "modulus")] {
         if n.scale() != 0 {
-            eprintln!("Runtime warning: non-zero scale in {name}");
+            bu_sys::eprintln!("Runtime warning: non-zero scale in {name}");
         }
     }
     // The reference refuses a negative exponent without a word.
@@ -198,11 +198,11 @@ impl Machine {
             '*' => a.mul(b, self.scale),
             '^' => {
                 if b.scale() != 0 {
-                    eprintln!("Runtime warning: non-zero scale in exponent");
+                    bu_sys::eprintln!("Runtime warning: non-zero scale in exponent");
                 }
                 match exponent(b) {
                     None => {
-                        eprintln!("Runtime error: exponent too large in raise");
+                        bu_sys::eprintln!("Runtime error: exponent too large in raise");
                         num(1)
                     }
                     Some(exponent) if exponent < 0 && a.is_zero() => N::default(),
@@ -331,7 +331,7 @@ impl Machine {
                 }
                 let name = if "sSlL:;<>=".contains(c) {
                     let Some(name) = it.next() else {
-                        eprintln!("dc: unexpected EOS");
+                        bu_sys::eprintln!("dc: unexpected EOS");
                         continue;
                     };
                     Some(name)
@@ -348,7 +348,7 @@ impl Machine {
                     _ => 0,
                 };
                 if self.stack.len() < needed {
-                    eprintln!("dc: stack empty");
+                    bu_sys::eprintln!("dc: stack empty");
                     continue;
                 }
                 let parameter = if "Riko:;Q".contains(c) {
@@ -384,7 +384,7 @@ impl Machine {
                         }
                         match number(&token, self.input) {
                             Ok(n) => self.push(n),
-                            Err(e) => eprintln!("dc: {}", arithmetic(e)),
+                            Err(e) => bu_sys::eprintln!("dc: {}", arithmetic(e)),
                         }
                     }
                     '[' => {
@@ -462,7 +462,7 @@ impl Machine {
                     '+' | '-' | '*' | '/' | '%' | '~' | '^' | '|' | 'v' => {
                         if let Err(e) = self.calculate(c, needed) {
                             if !e.is_empty() {
-                                eprintln!("dc: {e}");
+                                bu_sys::eprintln!("dc: {e}");
                             }
                         }
                     }
@@ -472,11 +472,13 @@ impl Machine {
                             'i' if (2..=16).contains(&n) => self.input = n as u32,
                             'o' if (2..=i32::MAX.into()).contains(&n) => self.output = n as u32,
                             'k' if (0..=i32::MAX.into()).contains(&n) => self.scale = n as usize,
-                            'i' => eprintln!(
+                            'i' => bu_sys::eprintln!(
                                 "dc: input base must be a number between 2 and 16 (inclusive)"
                             ),
-                            'o' => eprintln!("dc: output base must be a number greater than 1"),
-                            _ => eprintln!("dc: scale must be a nonnegative number"),
+                            'o' => {
+                                bu_sys::eprintln!("dc: output base must be a number greater than 1")
+                            }
+                            _ => bu_sys::eprintln!("dc: scale must be a nonnegative number"),
                         }
                     }
                     'I' => self.push(num(self.input)),
@@ -524,7 +526,7 @@ impl Machine {
                             self.reg(name).value.clone()
                         } else {
                             let Some(r) = self.regs.get_mut(&name).and_then(Vec::pop) else {
-                                eprintln!("dc: stack register {} is empty", letter(name));
+                                bu_sys::eprintln!("dc: stack register {} is empty", letter(name));
                                 continue;
                             };
                             if self.regs[&name].is_empty() {
@@ -539,7 +541,7 @@ impl Machine {
                         let index = parameter.unwrap();
                         let value = if c == ':' { Some(self.pop()?) } else { None };
                         if !(0..=i32::MAX.into()).contains(&index) {
-                            eprintln!("dc: array index must be a nonnegative integer");
+                            bu_sys::eprintln!("dc: array index must be a nonnegative integer");
                             continue;
                         }
                         if let Some(v) = value {
@@ -561,7 +563,7 @@ impl Machine {
                     '<' | '>' | '=' => {
                         let name = name.unwrap();
                         let [.., Value::Number(y), Value::Number(x)] = &self.stack[..] else {
-                            eprintln!("dc: non-numeric value");
+                            bu_sys::eprintln!("dc: non-numeric value");
                             continue;
                         };
                         let matched = match c {
@@ -610,7 +612,7 @@ impl Machine {
                     'q' | 'Q' => {
                         let n = if c == 'q' { 2 } else { parameter.unwrap() };
                         if n < 1 {
-                            eprintln!("dc: Q command requires a number >= 1");
+                            bu_sys::eprintln!("dc: Q command requires a number >= 1");
                             continue;
                         }
                         let target = depth.checked_sub(n as usize);
@@ -623,7 +625,9 @@ impl Machine {
                             if base > 0 {
                                 return Ok(false);
                             }
-                            eprintln!("dc: Q command argument exceeded string execution depth");
+                            bu_sys::eprintln!(
+                                "dc: Q command argument exceeded string execution depth"
+                            );
                             if depth == 0 {
                                 continue;
                             }
@@ -638,7 +642,7 @@ impl Machine {
                         break;
                     }
                     _ => {
-                        eprint!("dc: ");
+                        bu_sys::eprint!("dc: ");
                         output(format!("{} unimplemented\n", letter(c)).as_bytes())?
                     }
                 }

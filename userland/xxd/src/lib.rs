@@ -714,6 +714,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let d = Diagnostics("xxd");
     let mut args = argv.skip(1).collect::<Vec<_>>();
     let mut value = false;
@@ -753,7 +754,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => (),
         }
     }
-    match bu_sys::default_sigpipe().and_then(|()| execute(p)) {
+    match execute(p) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => match e
             .get_ref()

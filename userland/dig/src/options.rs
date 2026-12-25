@@ -568,7 +568,7 @@ impl<'a> Parser<'a> {
         };
         let lookup = self.current();
         if lookup.type_given {
-            eprintln!(";; Warning, extra type option");
+            bu_sys::eprintln!(";; Warning, extra type option");
         }
         lookup.type_given = true;
         lookup.set_type(ty, serial);
@@ -580,7 +580,7 @@ impl<'a> Parser<'a> {
         };
         let lookup = self.current();
         if lookup.class_given {
-            eprintln!(";; Warning, extra class option");
+            bu_sys::eprintln!(";; Warning, extra class option");
         }
         lookup.class_given = true;
         lookup.class = class;
@@ -633,20 +633,20 @@ impl<'a> Parser<'a> {
                 'c' => {
                     self.open = false;
                     if !self.take_class(&value) {
-                        eprintln!(";; Warning, ignoring invalid class {value}");
+                        bu_sys::eprintln!(";; Warning, ignoring invalid class {value}");
                     }
                 }
                 'f' => self.session.batch = Some(bytes),
                 'k' => match tsig::file(&bytes) {
                     Ok(key) => self.session.key = Some(Some(key)),
-                    Err(why) => eprintln!("Couldn't read key from {value}: {why}"),
+                    Err(why) => bu_sys::eprintln!("Couldn't read key from {value}: {why}"),
                 },
                 'p' => self.session.port = number(&value, "port number", 65535, 1)? as u16,
                 'q' => _ = self.begin(&bytes),
                 't' => {
                     self.open = false;
                     if !self.take_type(&value)? {
-                        eprintln!(";; Warning, ignoring invalid type {value}");
+                        bu_sys::eprintln!(";; Warning, ignoring invalid type {value}");
                     }
                 }
                 'x' => {
@@ -703,7 +703,7 @@ impl<'a> Parser<'a> {
             "all" => self.session.command = on,
             "search" => self.session.search = on,
             "defname" => {
-                eprintln!(";; +[no]defname option is deprecated; use +[no]search");
+                bu_sys::eprintln!(";; +[no]defname option is deprecated; use +[no]search");
                 self.session.search = on
             }
             "domain" if on => {
@@ -726,7 +726,7 @@ impl<'a> Parser<'a> {
                         let n = number(n, "split", 65535, 10)? as usize;
                         if n % 4 != 0 {
                             let up = n.next_multiple_of(4);
-                            eprintln!(
+                            bu_sys::eprintln!(
                                 ";; Warning, split must be a multiple of 4; adjusting to {up}"
                             );
                         }

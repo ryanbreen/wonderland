@@ -362,7 +362,7 @@ fn read_archive(
             b't' => CUT,
             b'x' if !opts.verify => {
                 // The reference finds the end once in the member, and once after it.
-                eprintln!("tar: Unexpected EOF in archive");
+                bu_sys::eprintln!("tar: Unexpected EOF in archive");
                 CUT
             }
             _ => "Unexpected EOF in archive",
@@ -385,12 +385,11 @@ pub fn run_with_args(
     {
         // The reader went away. The reference ends by SIGPIPE without a
         // message, so end the same way unless SIGPIPE was inherited ignored;
-        // then fail quietly. SIGPIPE stays ignored while the archive is read,
+        // then say so below. SIGPIPE stays ignored while the archive is read,
         // because the decompression worker writes into a pipe whose reader
         // may stop early on a damaged archive.
         bu_sys::restore_sigpipe();
         let _ = bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGPIPE);
-        return ExitCode::FAILURE;
     }
     if let Some(text) = result.as_ref().err().and_then(reason) {
         let _ = writeln!(io::stderr(), "{prog}: {}", bu_quote::marks(&text));

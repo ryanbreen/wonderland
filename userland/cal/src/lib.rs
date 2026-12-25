@@ -284,6 +284,7 @@ fn display(parsed: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let d = Diagnostics("cal");
     let args = argv.skip(1).collect::<Vec<_>>();
     let p = match bu_opt::getopt_long(OPT, &args) {
@@ -298,7 +299,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     if let Some(arg) = p.operands.iter().find(|s| s.to_str().is_none()) {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         let reason = if p.operands.len() == 1 {
             "failed to parse timestamp or unknown month name"
         } else {
@@ -309,8 +310,5 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             .and_then(|()| writeln!(err));
         return ExitCode::FAILURE;
     }
-    d.finish(
-        bu_sys::default_sigpipe().and_then(|()| bu_diag::stdout(|out| display(p, out))),
-        0,
-    )
+    d.finish(bu_diag::stdout(|out| display(p, out)), 0)
 }

@@ -35,7 +35,7 @@ impl Palette {
                 .map(|s| format!("mt={s}"));
             if let Some(mt) = &old {
                 if colors.is_empty() {
-                    eprintln!(
+                    bu_sys::eprintln!(
                         "grep: warning: GREP_COLOR='{}' is deprecated; use GREP_COLORS='{mt}'",
                         &mt[3..]
                     );

@@ -48,6 +48,6 @@ Search manual page names and summaries for each KEYWORD, a regular expression.
 };
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     bu_man::search::main(&COMMAND, true, argv)
 }

@@ -26,7 +26,8 @@ From here on, print only the values, as at first.
 .B \-\-report
 Show the read-only flag, the read-ahead, the sector, the block, the first sector of a
 partition, and the size of the devices given, or of all in /proc/partitions. It has to come
-first, and all that follows is devices. A value that the kernel does not tell is a dash.
+first, and all that follows is devices. A value that the kernel does not tell is a dash. For
+the first sector that is so without sysfs, as on Breenix, where the original would show a 0.
 .TP
 .B \-h, \-\-help
 Show a summary.

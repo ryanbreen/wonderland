@@ -61,6 +61,7 @@ fn usage(reason: &OsStr) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let parsed = match bu_opt::getopt_native(FLAGS, &args) {
         Ok(p) => p,
@@ -71,11 +72,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         let value = opt.value.map(OsStr::as_bytes);
         match opt.name {
             "help" | "usage" => {
-                print!("{HELP}");
+                bu_sys::print!("{HELP}");
                 return ExitCode::SUCCESS;
             }
             "version" => {
-                println!(
+                bu_sys::println!(
                     "{}",
                     bu_diag::version_line("telnetd", env!("CARGO_PKG_VERSION"))
                 );
@@ -85,7 +86,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             "authmode" => match value {
                 Some(b"none" | b"off") => {}
                 Some(b"user" | b"valid" | b"other") => {
-                    eprintln!("telnetd: Telnet authentication unavailable");
+                    bu_sys::eprintln!("telnetd: Telnet authentication unavailable");
                     return ExitCode::FAILURE;
                 }
                 _ => return usage(OsStr::new("invalid authentication mode")),
@@ -112,6 +113,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn serve(config: Settings) -> io::Result<()> {
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     let mut stream = TcpStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     let peer = stream.peer_addr()?.ip().to_string();
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;

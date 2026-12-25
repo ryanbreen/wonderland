@@ -73,6 +73,7 @@ fn table(keycode: impl Fn(u32) -> Option<u32>) -> String {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     // Operands are ignored, as the reference ignores them.
     let run = || {

@@ -60,6 +60,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     history(false, env!("CARGO_PKG_VERSION"), argv)
 }
 pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     db::cli::command_with_hint(
         if bad { "lastb" } else { "last" },
@@ -255,7 +256,7 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Resul
     let layout = db::Layout::for_file(&mut file)?;
     let mut remaining = file.metadata()?.len();
     let mut block = [0; db::Layout::BLOCK];
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let mut ends = HashMap::<Vec<u8>, i64>::new();
     let mut boundary = None;
     let mut boot = None;

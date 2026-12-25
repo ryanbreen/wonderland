@@ -24,7 +24,7 @@ pub const SPECS: [Spec; 5] = [
 /// Write a warning after what standard output already holds.
 pub fn warn(tool: &str, w: &mut dyn Write, text: impl std::fmt::Display) -> Result {
     w.flush()?;
-    eprintln!("{tool}: Warning: {text}");
+    bu_sys::eprintln!("{tool}: Warning: {text}");
     Ok(())
 }
 

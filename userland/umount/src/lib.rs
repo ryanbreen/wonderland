@@ -48,9 +48,7 @@ const HELP: &str = "Usage: umount [OPTIONS] TARGET... | -a [-t TYPES] [-O OPTION
 ";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("umount");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -63,7 +61,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => {}
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -173,7 +171,7 @@ impl System for Kernel {
 }
 
 fn say(pieces: &[&[u8]]) -> io::Result<()> {
-    io::stderr().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
+    bu_sys::messages().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
 }
 
 /// The lowest one of the mounts that are stacked on one directory.

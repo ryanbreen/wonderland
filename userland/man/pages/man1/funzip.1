@@ -55,6 +55,9 @@ The input is no ZIP archive or gzip file, or it is cut. The password is wrong, o
 .TP
 .B 4
 The data are damaged.
+.PP
+When the caller ignores SIGPIPE and the reader of standard output goes away, funzip ends with
+an error, because the reader did not get the whole member. The original ends with status 0.
 .SH SEE ALSO
 .BR gzip (1),
 .BR unzip (1),

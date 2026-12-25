@@ -381,17 +381,14 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
     Ok(status)
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("pmap: {}", bu_diag::file_error(&e));
-        return std::process::ExitCode::FAILURE;
-    }
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args
         .iter()
         .map(|a| a.as_encoded_bytes())
         .collect::<Vec<_>>();
-    let mut err = io::stderr().lock();
-    match run(&Proc::new("/"), &args, &mut io::stdout().lock(), &mut err) {
+    let mut err = bu_sys::messages().lock();
+    match run(&Proc::new("/"), &args, &mut bu_sys::stdout(), &mut err) {
         Ok(s) => s.into(),
         Err(e) => {
             let _ = writeln!(err, "pmap: {}", bu_diag::file_error(&e));

@@ -144,9 +144,9 @@ impl Pause {
         let line = if self.stderr { "" } else { "\n" };
         let text = format!("{bell}{line}\nOpening disk {number}\nHit ENTER to write to default path of\n  (current directory)\nor enter a new directory path (. for cur dir) and hit ENTER\n\nPath (or hit ENTER to continue): ");
         if self.stderr {
-            io::stderr().write_all(text.as_bytes())?;
+            bu_sys::messages().write_all(text.as_bytes())?;
         } else {
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             out.write_all(text.as_bytes())?;
             out.flush()?;
         }

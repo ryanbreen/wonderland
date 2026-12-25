@@ -52,11 +52,11 @@ pub fn run(o: &Options, t: &Training) -> Result<u8, Refusal> {
         })?;
     }
     if left == 0 && o.display >= 1 {
-        eprintln!("zstd: reached the memory limit; training on the first {most} bytes");
+        bu_sys::eprintln!("zstd: reached the memory limit; training on the first {most} bytes");
     }
     let say = |text: &str| {
         if o.display >= 2 {
-            eprintln!("{text}");
+            bu_sys::eprintln!("{text}");
         }
     };
     if samples.len() < 5 {

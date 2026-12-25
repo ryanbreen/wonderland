@@ -44,6 +44,6 @@ Show the summary of each manual page whose name is KEYWORD.
 };
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     bu_man::search::main(&COMMAND, false, argv)
 }

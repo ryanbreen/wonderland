@@ -106,9 +106,7 @@ With no operands, list mounted filesystems.
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("mount");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -131,7 +129,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let Some(plan) = Plan::new(&p) else {
         return diag.usage("bad usage", 1);
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match plan.run(&mut out).and_then(|code| {
         out.flush()?;
         Ok(code)

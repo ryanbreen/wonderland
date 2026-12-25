@@ -8,7 +8,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -27,7 +27,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: setpgid [-f] PROGRAM [ARG]...\nBecome a process group leader before executing PROGRAM.\nWith -f or --foreground, also give the group control of the controlling terminal when present.\n-f,--foreground\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: setpgid [-f] PROGRAM [ARG]...\nBecome a process group leader before executing PROGRAM.\nWith -f or --foreground, also give the group control of the controlling terminal when present.\n-f,--foreground\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {

@@ -10,7 +10,8 @@ fn main() -> ExitCode {
     {
         Some("operand") => diag.operand("a b", "missing"),
         Some("usage") => diag.usage("invalid option -- 'x'", TROUBLE),
-        Some("broken") => diag.finish(Err(io::ErrorKind::BrokenPipe.into()), 0),
+        // EPIPE, as a failed write gives it.
+        Some("broken") => diag.finish(Err(io::Error::from_raw_os_error(32)), 0),
         _ => unreachable!(),
     }
 }

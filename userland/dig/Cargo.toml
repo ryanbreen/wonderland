@@ -10,6 +10,7 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-dns = { path = "../crates/bu-dns" }
 bu-hash = { path = "../crates/bu-hash" }
 bu-inet = { path = "../crates/bu-inet" }
+bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]

@@ -8,6 +8,7 @@ use std::{
 };
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     command(
         "kbd_mode",
         env!("CARGO_PKG_VERSION"),
@@ -70,7 +71,7 @@ fn run(args: Args) -> io::Result<()> {
             .iter()
             .find(|m| m.1 == current)
             .map_or("in an unknown mode", |m| m.2);
-        return writeln!(io::stdout(), "The keyboard is {state}");
+        return writeln!(bu_sys::stdout(), "The keyboard is {state}");
     };
     if target == current {
         return Ok(());

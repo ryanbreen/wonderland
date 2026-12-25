@@ -275,7 +275,7 @@ impl Buffer {
         if path.as_os_str() == "-" {
             use std::os::fd::AsFd;
             if bu_sys::isatty(io::stdin().as_fd()) {
-                eprintln!("Reading data from keyboard; type ^D or ^D^D to finish.");
+                bu_sys::eprintln!("Reading data from keyboard; type ^D or ^D^D to finish.");
 
             }
             io::stdin().read_to_end(&mut b.data)?;

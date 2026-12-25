@@ -102,7 +102,7 @@ pub(super) fn refuse(program: &str, reason: &[&[u8]]) -> io::Error {
     text.extend(reason.concat());
     let more = format!("\nTry '{program} --help' for more information.\n");
     text.extend_from_slice(more.as_bytes());
-    fail(io::stderr(), &[&text], 10)
+    fail(bu_sys::messages(), &[&text], 10)
 }
 
 /// The words of UNZIP, or else of the other variable. Quotes hold a word
@@ -329,13 +329,13 @@ impl Options {
             return Err(refuse("unzip", &[text.as_bytes()]));
         }
         if seen.keep && seen.replace {
-            eprintln!("caution:  both -n and -o specified; ignoring -o");
+            bu_sys::eprintln!("caution:  both -n and -o specified; ignoring -o");
         }
         if self.mode != Mode::Extract && self.dir.is_some() {
             let text = "caution:  not extracting; -d ignored";
             match self.mode {
                 Mode::Test => bu_diag::stdout(|out| writeln!(out, "{text}"))?,
-                _ => eprintln!("{text}"),
+                _ => bu_sys::eprintln!("{text}"),
             }
         }
         self.existing = match (seen.keep, seen.replace) {

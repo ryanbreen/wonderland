@@ -408,7 +408,7 @@ fn run(args: &[OsString], proc: &Proc, out: &mut dyn Write) -> Result<(), Failur
     }
     let given = Options::parse(&parsed)?;
     if !parsed.operands.is_empty() {
-        eprintln!("{again}");
+        bu_sys::eprintln!("{again}");
         return Err(None);
     }
     if asked("list-columns") {
@@ -434,7 +434,7 @@ fn run(args: &[OsString], proc: &Proc, out: &mut dyn Write) -> Result<(), Failur
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::Stdout);
     let result = run(&args, &Proc::new("/"), &mut out);
@@ -442,7 +442,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             if let Some(message) = message {
-                eprintln!("{NAME}: {message}");
+                bu_sys::eprintln!("{NAME}: {message}");
             }
             ExitCode::FAILURE
         }

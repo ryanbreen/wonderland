@@ -221,7 +221,7 @@ impl Options {
         for _ in 0..=db.links.len() {
             if let Some(target) = db.links.get(name) {
                 if self.verbose {
-                    eprintln!("zic: warning: link to another link")
+                    bu_sys::eprintln!("zic: warning: link to another link")
                 }
                 name = target;
             } else {
@@ -270,7 +270,7 @@ impl Options {
                     .chain(zone.changes.iter().map(|p| &p.1))
                     .any(|k| !(3..=6).contains(&k.name.len()))
             {
-                eprintln!("zic: warning: abbreviation length outside 3 to 6 characters")
+                bu_sys::eprintln!("zic: warning: abbreviation length outside 3 to 6 characters")
             }
             outputs.push((name, zone.encode(self.fat).map_err(invalid)?))
         }
@@ -319,6 +319,7 @@ enum Content<'a> {
     Link(&'a Path),
 }
 pub fn zic(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let mut args = argv.skip(1);
     let mut opts = Options {
         root: "/usr/share/zoneinfo".into(),
@@ -326,7 +327,7 @@ pub fn zic(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
     };
     while let Some(arg) = args.next() {
         if arg == "--help" {
-            println!("Usage: zic [-Dv] [-b slim|fat] [-d DIR] [-l ZONE] [-L FILE] [-p ZONE]\n           [-m MODE] [-u OWNER[:GROUP]] [-r RANGE] [-R @TIME] [-t FILE] [FILE...]\nCompile time zone descriptions to TZif. Use - for standard input.");
+            bu_sys::println!("Usage: zic [-Dv] [-b slim|fat] [-d DIR] [-l ZONE] [-L FILE] [-p ZONE]\n           [-m MODE] [-u OWNER[:GROUP]] [-r RANGE] [-R @TIME] [-t FILE] [FILE...]\nCompile time zone descriptions to TZif. Use - for standard input.");
             return ExitCode::SUCCESS;
         }
         if arg == "--version" {

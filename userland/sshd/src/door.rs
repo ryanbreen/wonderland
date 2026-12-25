@@ -82,7 +82,7 @@ impl Door {
             });
             match bound {
                 Ok(listener) => listeners.push(listener),
-                Err(e) => eprintln!(
+                Err(e) => bu_sys::eprintln!(
                     "sshd: Bind to port {} on {} failed: {}.",
                     address.port(),
                     address.ip(),
@@ -152,7 +152,7 @@ impl Door {
             let (mut client, peer) = match self.listeners[at].accept() {
                 Ok((client, SocketAddr::V4(peer))) => (client, peer),
                 Err(e) if e.kind() != io::ErrorKind::WouldBlock => {
-                    eprintln!("sshd: accept: {}", bu_diag::file_error(&e));
+                    bu_sys::eprintln!("sshd: accept: {}", bu_diag::file_error(&e));
                     // Too many open files do not go away at once.
                     sleep(Duration::from_millis(100));
                     continue;
@@ -163,7 +163,7 @@ impl Door {
                 if client.set_nonblocking(true).is_ok() {
                     let _ = client.write_all(FULL);
                 }
-                eprintln!(
+                bu_sys::eprintln!(
                     "sshd: drop connection #{} from {peer}: {limit}",
                     self.waiting.len()
                 );

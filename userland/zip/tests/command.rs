@@ -694,3 +694,21 @@ fn synchronizing_compares_names_in_one_form() {
     }
     mode(&dir, "p/shut", 0o755);
 }
+
+#[test]
+fn a_reader_that_leaves_loses_no_files() {
+    let dir = Scratch::new("reader");
+    dir.write("f", b"kept");
+    for (args, status) in [(&["-qm", "-", "f"][..], 14), (&["--bogus"], 16)] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        // The test process ignores SIGPIPE, and zip gets that from it.
+        let mut cmd = dir.command(args);
+        let out = bu_sys::preserve_sigpipe(&mut cmd)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{args:?}: {out:?}");
+    }
+    assert_eq!(dir.read("f"), b"kept");
+}

@@ -522,7 +522,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     // A reader that closes early, such as head, ends ps with status 0 and no
     // message, as with the reference.
     if let Err(e) = bu_sys::ignore_sigpipe() {
-        eprintln!("ps: {e}");
+        bu_sys::eprintln!("ps: {e}");
         return std::process::ExitCode::FAILURE;
     }
     let args: Vec<_> = argv.skip(1).collect();
@@ -562,7 +562,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,
         Err(e) => {
             if e.kind() == io::ErrorKind::InvalidInput && e.raw_os_error().is_none() {
-                eprintln!("error: {e}\n{}", help::USAGE);
+                bu_sys::eprintln!("error: {e}\n{}", help::USAGE);
                 return std::process::ExitCode::FAILURE;
             }
             bu_diag::Diagnostics("ps").error(e, bu_diag::FAILURE)

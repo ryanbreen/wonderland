@@ -3,7 +3,7 @@
 use bu_run::*;
 use std::process::ExitCode;
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     const HELP:&str="[-cfw] COMMAND [ARG]...\nStart a session. -c claims stdin as controlling terminal, -f always forks, -w waits for the command.";
     let p = options(

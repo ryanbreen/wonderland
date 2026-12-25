@@ -25,9 +25,7 @@ const OPTIONS: &[Spec] = &[
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = bu_diag::Diagnostics("uuidparse");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -181,7 +179,7 @@ fn run(p: Parsed) -> io::Result<u8> {
             width[2] = 10
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     for row in headings.then_some(&header).into_iter().chain(&rows) {
         for (i, &c) in columns.iter().enumerate() {
             if raw {

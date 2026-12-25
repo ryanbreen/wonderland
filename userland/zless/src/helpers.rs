@@ -206,7 +206,7 @@ impl Browser<'_> {
                 io::Error::new(e.kind(), format!("{program}: {}", bu_diag::file_error(&e)))
             })?;
             let stream = child.stdin.take().expect("the pipe was requested");
-            let result = input.copy(stream);
+            let result = bu_sys::unbroken(|| input.copy(stream))?;
             child.wait()?;
             result
         };

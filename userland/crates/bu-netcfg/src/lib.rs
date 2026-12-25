@@ -147,10 +147,10 @@ pub fn entry(
 ) -> std::process::ExitCode {
     // A reader that has gone, as in `ip link | head -1`, ends the command
     // without a message.
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = args.skip(1).collect();
     let argv: Vec<_> = args.iter().map(|a| a.as_encoded_bytes()).collect();
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let short: &[&[u8]] = match cmd {
         "ip" => &[b"-V", b"-Version"],
         "netstat" | "route" => &[b"-V"],
@@ -172,7 +172,7 @@ pub fn entry(
             let _ = io::stderr().lock().write_all(&r.text);
             return std::process::ExitCode::from(r.status);
         }
-        eprintln!("{cmd}: {}", bu_diag::file_error(&e));
+        bu_sys::eprintln!("{cmd}: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::from(if cmd == "ip" && e.raw_os_error().is_some() {
             2
         } else {
