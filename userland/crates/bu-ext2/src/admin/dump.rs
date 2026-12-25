@@ -21,8 +21,8 @@ Valid extended options are:
 /// The superblock that was asked for, and the size of its blocks.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Choice {
-    superblock: Option<usize>,
-    size: Option<usize>,
+    pub superblock: Option<usize>,
+    pub size: Option<usize>,
 }
 impl Choice {
     pub(super) fn parse(p: &Parsed<'_>) -> Result<Self> {

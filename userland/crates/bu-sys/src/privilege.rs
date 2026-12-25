@@ -325,7 +325,11 @@ pub fn exec_alone(
     let start = move || {
         let mut key = [0u32; 6];
         let mut bytes = [0u8; 24];
-        crate::random_bytes(&mut bytes)?;
+        // A root directory of the program's own can lack /dev/urandom.
+        let seed = [bytes.as_mut_ptr() as usize, bytes.len(), 0, 0, 0, 0];
+        // SAFETY: getrandom(2) writes to the live buffer of that length. A read
+        // of up to 256 bytes is complete.
+        unsafe { call(number::GETRANDOM, seed) }?;
         for (word, bytes) in key.iter_mut().zip(bytes.chunks_exact(4)) {
             *word = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         }

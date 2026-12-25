@@ -7,7 +7,7 @@ use super::{
 };
 use bu_cipher::{ct_eq, dh, ec, hash, mlkem, random, x25519};
 
-pub(crate) const EXCHANGES: [&str; 8] = [
+pub const EXCHANGES: [&str; 8] = [
     "mlkem768x25519-sha256",
     "curve25519-sha256",
     "curve25519-sha256@libssh.org",
@@ -114,7 +114,6 @@ impl Secret {
     }
 }
 /// What a server answers, and the secret.
-#[cfg(any(test, feature = "fixture"))]
 pub(crate) fn answer(name: &str, half: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
     if !name.starts_with("mlkem") {
         let own = Secret::new(name)?;

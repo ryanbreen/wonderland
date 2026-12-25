@@ -1,13 +1,13 @@
 //! Offline classic ext2 operations. Keep image writes separate from inspection.
 use super::*;
 use std::fs::OpenOptions;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+mod alias;
 mod debug;
 mod image;
 mod resize;
-mod undo;
 
-fn flag(p: &Parsed<'_>, name: &str) -> bool {
+pub(super) fn flag(p: &Parsed<'_>, name: &str) -> bool {
     p.options.iter().any(|o| o.name == name)
 }
 pub(super) fn run(
@@ -16,12 +16,13 @@ pub(super) fn run(
     args: &[OsString],
     out: &mut impl Write,
 ) -> Result<()> {
-    if name == "resize2fs" {
-        return resize::run(args, out);
+    match name {
+        "resize2fs" => return resize::run(args, out),
+        "e2image" => return image::run(args, out),
+        _ => {}
     }
     let (usage,flags,values)=match name {
         "debugfs"=>("[-cnw] [-b BYTES] [-R REQUEST | -f SCRIPT] [-z LOG] IMAGE\nInspect inodes and directories, or edit image metadata with -w.","Vwcn","bRfz"),
-        "e2image"=>("[-r [-a] [-cnp]] IMAGE DEST\nSave compact metadata, a sparse raw image (-r), or allocated blocks (-ra).","rafcnp","B"),
         "e2undo"=>("[-fnv] [-o OFFSET] [-z LOG] UNDO IMAGE\nCheck and replay a saved set of blocks. Use -n to check only.","fnv","oz"),
         _=>return Err(bad())
     };
@@ -30,9 +31,6 @@ pub(super) fn run(
         .is_some_and(|a| a == "--help" || name == "e2undo" && a == "-h")
     {
         return writeln!(out, "Usage: {name} {usage}");
-    }
-    if !matches!(name, "e2undo" | "debugfs") {
-        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
     }
     let short = |keys: &'static str, arg: Arg| {
         keys.char_indices()
@@ -65,33 +63,21 @@ pub(super) fn run(
     } else {
         File::open(path)
     };
-    let mut f = match opened {
-        Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::ResourceBusy || name == "debugfs" => {
-            return Err(open_failure(name, (path, None), e, out))
-        }
-        Err(e) => return Err(e),
-    };
-    let disk = if name == "debugfs" {
-        debug::open(&mut f, &p, path, out)?
-    } else {
-        Disk::load(&mut f)?
-    };
+    let mut f = opened.map_err(|e| open_failure(name, (path, None), e, out))?;
+    let disk = debug::open(&mut f, &p, path, out)?;
     if value(&p, "b")
-        .or_else(|| value(&p, "B"))
         .map(number)
         .transpose()?
         .is_some_and(|n| n != disk.size)
     {
         return Err(bad());
     }
-    match name {
-        "debugfs" if p.operands.len() == 1 => match debug::run(disk, &mut f, &p, out)? {
-            0 => Ok(()),
-            status => Err(reported(Vec::new(), status)),
-        },
-        "e2image" if p.operands.len() == 2 => image::run(&disk, &mut f, &p, out),
-        _ => Err(Error::other("wrong number of operands")),
+    if p.operands.len() != 1 {
+        return Err(Error::other("wrong number of operands"));
+    }
+    match debug::run(disk, &mut f, &p, out)? {
+        0 => Ok(()),
+        status => Err(reported(Vec::new(), status)),
     }
 }
 
@@ -109,10 +95,8 @@ fn destination(sources: &[&File], path: &OsStr, mode: u32) -> Result<File> {
         }
         other => other?,
     };
-    let b = dest.metadata()?;
-    for src in sources {
-        let a = src.metadata()?;
-        if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
+    for source in sources {
+        if alias::is_shared(source, &dest)? {
             return Err(Error::other("input and output are the same file"));
         }
     }

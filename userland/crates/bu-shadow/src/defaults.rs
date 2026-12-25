@@ -16,7 +16,11 @@ const SETTINGS: [(&str, Option<&str>, &str); 10] = [
     ("CREATE_MAIL_SPOOL", None, "no"),
     ("LOG_INIT", None, "yes"),
 ];
-pub const FILE: &str = "default/useradd";
+const FILE: &str = "default/useradd";
+/// The file as it was before the last change.
+const BACKUP: &str = "default/useradd-";
+/// What a change writes.
+pub const FILES: [&str; 2] = [FILE, BACKUP];
 
 /// Whether the options after -D change a default. Others do not go with it.
 pub fn changes(a: &Args) -> Result<bool> {
@@ -104,6 +108,7 @@ pub fn change(root: &Path, a: &Args) -> Result<()> {
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).map_err(ioerr)?;
     }
     let file = read(root, FILE, 0o644)?;
+    let kept = file.clone();
     let old = file.unwrap_or_else(|| b"# useradd defaults file\n".to_vec());
     let mut out = Vec::new();
     let mut done = Vec::new();
@@ -125,6 +130,9 @@ pub fn change(root: &Path, a: &Args) -> Result<()> {
     }
     for (key, value) in values.iter().filter(|(key, _)| !done.contains(key)) {
         out.extend([key.as_bytes(), b"=", value, b"\n"].concat());
+    }
+    if let Some(kept) = kept {
+        ac::replace(root, BACKUP, &kept, 0o644, &mut || Ok(()))?;
     }
     Ok(ac::replace(root, FILE, &out, 0o644, &mut || Ok(()))?)
 }

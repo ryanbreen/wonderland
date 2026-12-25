@@ -106,7 +106,7 @@
       "path": "ciphers",
       "kind": "file",
       "mode": "0644",
-      "text": "Ciphers aes128-ctr,aes256-ctr\n"
+      "text": "Ciphers aes128-cbc,3des-cbc\n"
     },
     {
       "path": "attribute",

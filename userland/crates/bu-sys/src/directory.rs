@@ -287,6 +287,32 @@ impl Entry<'_> {
             )
         })
     }
+
+    /// Give the entry, which may be a link, the user and the group that `choose` has
+    /// for what it finds. `u32::MAX` leaves one as it is. What is looked at is what
+    /// changes, whatever has the name by then.
+    pub fn give(&self, choose: impl FnOnce(u32, u32) -> (u32, u32)) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        const AT_EMPTY_PATH: u64 = 0x1000;
+        let file = self.pin_nofollow()?;
+        let m = file.metadata()?;
+        let (uid, gid) = choose(m.uid(), m.gid());
+        if (uid, gid) == (u32::MAX, u32::MAX) {
+            return Ok(());
+        }
+        // SAFETY: with AT_EMPTY_PATH the kernel acts on the open descriptor, and only
+        // reads the terminated empty name. Std's fchown refuses O_PATH.
+        done(unsafe {
+            raw::syscall5(
+                nr::FCHOWNAT,
+                file.as_raw_fd() as u64,
+                c"".as_ptr() as u64,
+                uid.into(),
+                gid.into(),
+                AT_EMPTY_PATH,
+            )
+        })
+    }
 }
 
 fn result(value: u64) -> io::Result<u64> {

@@ -30,7 +30,9 @@ use bu_login::{
     su,
 };
 use bu_sudoers::{
-    Defaults, Descriptor, Digest, Error, Kind, Listing, Person, Policy, Tag, Task, Wish,
+    root::{canonical, outside},
+    Defaults, Descriptor, Digest, Error, Kind, Listing, Person, Policy, Roots, Site, Tag, Task,
+    Wish,
 };
 use bu_sys::{
     handlers::caught,
@@ -247,6 +249,8 @@ fn group(word: &OsStr) -> Result<Group, u8> {
 /// A command's file as found, and the same file with the symbolic links in
 /// its directory resolved.
 struct Found {
+    /// The root directory in which the paths start.
+    root: PathBuf,
     /// The path as named or as found in the search path, which -l prints.
     shown: PathBuf,
     /// The resolved path: the rules judge it, and it is what runs.
@@ -255,29 +259,47 @@ struct Found {
     /// directory.
     here: bool,
 }
+impl Found {
+    fn site(&self) -> Site<'_> {
+        Site {
+            root: &self.root,
+            real: &self.real,
+            typed: &self.shown,
+        }
+    }
+}
 /// A command that does not run because of its name: there is no such file, or
-/// one in the current directory where that does not count.
+/// one in the current directory where that does not count. Or there is nothing
+/// below its root directory, for this reason, which can be an unknown account.
 enum Absent {
     Missing(OsString),
     Here(OsString),
+    Root(Option<Vec<u8>>, Vec<u8>),
 }
 
-/// The file a command names.
-fn resolve(word: &OsStr, search: &OsStr) -> Option<Found> {
+/// The file a command names below a root directory. A relative name has a
+/// meaning only below the one that sudo itself has.
+fn resolve(word: &OsStr, search: &OsStr, base: &Path) -> Option<Found> {
     let program = |path: PathBuf| {
-        let meta = fs::metadata(&path).ok()?;
+        let file = if base == root() {
+            path.clone()
+        } else {
+            outside(base, &canonical(base, &path).ok()?)
+        };
+        let meta = fs::metadata(file).ok()?;
         if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
             return None;
         }
-        let dir = fs::canonicalize(path.parent()?).ok()?;
+        let dir = canonical(base, path.parent()?).ok()?;
         let real = dir.join(path.file_name()?);
         Some(Found {
+            root: base.to_owned(),
             shown: path,
             real,
             here: false,
         })
     };
-    let here = std::env::current_dir().ok();
+    let here = std::env::current_dir().ok().filter(|_| base == root());
     if word.as_bytes().contains(&b'/') {
         return match here {
             Some(here) => program(here.join(word)).map(|found| Found {
@@ -313,27 +335,111 @@ fn resolve(word: &OsStr, search: &OsStr) -> Option<Found> {
     })
 }
 /// The same, where `ignore_dot` can leave the current directory out.
-fn find(word: &OsStr, defaults: &Defaults) -> Result<Found, Absent> {
-    match resolve(word, &env::search_path(defaults)) {
+fn find(word: &OsStr, defaults: &Defaults, base: &Path) -> Result<Found, Absent> {
+    match resolve(word, &env::search_path(defaults), base) {
         None => Err(Absent::Missing(word.to_owned())),
         Some(found) if found.here && defaults.ignore_dot => Err(Absent::Here(word.to_owned())),
         Some(found) => Ok(found),
     }
 }
 
-/// What a call runs: the file, its arguments, its own name for it, and the shell
-/// of -i or -s.
-struct Program {
-    path: PathBuf,
-    /// The path as typed, or as the search path gave it.
-    typed: PathBuf,
+/// What a call names to run: the file, its arguments, its own name for it, and
+/// the shell of -i or -s.
+#[derive(Clone)]
+struct Words {
+    file: OsString,
     args: Vec<OsString>,
     arg0: OsString,
     shell: OsString,
 }
-impl Program {
-    fn task(&self) -> Task<'_> {
-        Task::Run(&self.path, &self.typed, &self.args)
+
+/// A path of the policy or of an option, with a home directory in place of `~` or
+/// `~NAME`. Without one there is no such path, and the error has the name of an
+/// unknown account, if that is why.
+fn expand<'a>(
+    db: &Database,
+    target: &Account,
+    path: &'a [u8],
+) -> Result<OsString, Option<&'a [u8]>> {
+    let path = match path.strip_prefix(b"~") {
+        None => path.to_vec(),
+        Some(rest) => {
+            let end = rest.iter().position(|&b| b == b'/').unwrap_or(rest.len());
+            let (name, rest) = rest.split_at(end);
+            let home = if name.is_empty() {
+                target.home.clone()
+            } else {
+                let account = std::str::from_utf8(name).ok();
+                let account = account.and_then(|name| db.account(name));
+                account.map(|account| account.home).ok_or(Some(name))?
+            };
+            [home.as_bytes(), rest].concat()
+        }
+    };
+    if !path.starts_with(b"/") {
+        return Err(None);
+    }
+    Ok(OsString::from_vec(path))
+}
+
+/// The files that a call can mean. A rule or a setting can give the command
+/// another root directory, and the name can be that of another file there.
+struct Choice {
+    words: Words,
+    /// The root directory from the settings, for a rule without CHROOT, and the
+    /// file there.
+    usual: Option<Vec<u8>>,
+    own: Result<Found, Absent>,
+    /// The same for each value of CHROOT in the caller's rules.
+    rules: Vec<(Vec<u8>, Result<Found, Absent>)>,
+    /// Which of `rules` the rule for this command has.
+    picked: Option<usize>,
+    /// Whether the policy does not say which root directory it is.
+    doubt: bool,
+}
+impl Choice {
+    /// What the policy says about the root directory.
+    fn value(&self) -> Option<&[u8]> {
+        match self.picked {
+            Some(at) => Some(&self.rules[at].0),
+            None => self.usual.as_deref(),
+        }
+    }
+    /// The root directory that a record names.
+    fn root<'a>(&'a self, asked: Option<&'a OsStr>) -> Option<&'a [u8]> {
+        match self.value() {
+            Some(b"*") => asked.map(OsStr::as_bytes),
+            value => value,
+        }
+    }
+    fn found(&self) -> &Result<Found, Absent> {
+        match self.picked {
+            Some(at) => &self.rules[at].1,
+            None => &self.own,
+        }
+    }
+    /// The files for the rules. An exclusion without CHROOT also holds for a path
+    /// that is a file only below another root directory.
+    fn roots(&self) -> Roots<'_> {
+        fn site(found: &Result<Found, Absent>) -> Option<Site<'_>> {
+            found.as_ref().ok().map(Found::site)
+        }
+        let rules = self.rules.iter();
+        let rules: Vec<_> = rules.map(|(own, found)| (&own[..], site(found))).collect();
+        let word = Path::new(&self.words.file);
+        let absent = rules.iter().find_map(|(_, site)| *site).unwrap_or(Site {
+            root: root(),
+            real: word,
+            typed: word,
+        });
+        Roots {
+            own: site(&self.own).unwrap_or(Site {
+                root: root(),
+                ..absent
+            }),
+            chosen: self.picked.and_then(|at| rules[at].1),
+            rules,
+        }
     }
 }
 
@@ -342,6 +448,8 @@ struct Permit {
     setenv: bool,
     noexec: bool,
     follow: bool,
+    /// The root directory of the rule, as `runchroot` has it.
+    root: Option<Vec<u8>>,
     /// Where the command runs, as `runcwd` has it.
     directory: Option<Vec<u8>>,
     /// The seconds that the command may take, where 0 has no end.
@@ -436,6 +544,10 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         let why = bu_diag::file_error(&e);
         return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
     }
+    call.policy.find_netgroups(root()).map_err(|errors| {
+        report(&errors, &call.policy.files);
+        call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
+    })?;
     let general = call.policy.defaults(None);
     let quiet = general.ignore_unknown_defaults;
     let mistakes = &mut call.policy.mistakes;
@@ -688,6 +800,8 @@ impl Call<'_> {
         }
         let mut out = Vec::new();
         if request.command.is_empty() {
+            let usual = self.defaults.runchroot.clone();
+            self.check_root(usual.as_deref(), b"list")?;
             if self.policy.entries(&subject.person).next().is_none() {
                 if other.is_none() && self.caller.account.uid != 0 {
                     return Err(self.may_not_run());
@@ -712,15 +826,20 @@ impl Call<'_> {
             ));
         } else {
             self.check_shell(&target.account)?;
-            let word = &request.command[0];
-            let found = find(word, &self.defaults).map_err(|absent| self.missing(&absent))?;
             let args = &request.command[1..];
+            let choice = self.choice(db, &subject, &target, group.as_ref())?;
             let wish = self.wish(&subject, &target, group.as_ref(), usual);
-            let task = Task::Run(&found.real, &found.shown, args);
-            let grant = self.policy.decide(&wish, task);
-            let Some(grant) = grant.map_err(|e| self.unanswered(e))? else {
+            let roots = choice.roots();
+            let grant = self.policy.decide(&wish, Task::RunIn(&roots, args));
+            let grant = grant.map_err(|e| self.unanswered(e))?;
+            let found = choice.found().as_ref();
+            let found = found.map_err(|absent| self.missing(absent))?;
+            let Some(grant) = grant else {
                 return Ok(1);
             };
+            self.check_root(choice.value(), b"list")?;
+            let settings = self.settings(&target.person, Some(Task::RunIn(&roots, args)))?;
+            self.check_single(&choice, grant.chroot().or(settings.runchroot.as_deref()))?;
             if request.long {
                 out.extend(list::rule(&grant, &self.defaults.runas_default));
                 out.extend(b"    Matched: ");
@@ -746,6 +865,7 @@ impl Call<'_> {
         if !known && self.caller.account.uid != 0 {
             return Err(self.may_not_run());
         }
+        self.check_root(self.defaults.runchroot.as_deref(), b"validate")?;
         // Only a password, given now or on record, is worth remembering.
         let keep = shown && !self.request.no_update && !self.request.fresh;
         if let Some(stamp) = self.stamp.as_ref().filter(|_| keep) {
@@ -833,6 +953,10 @@ impl Call<'_> {
     }
     fn missing(&self, absent: &Absent) -> u8 {
         match absent {
+            Absent::Root(unknown, why) => {
+                unknown.iter().for_each(|line| say(&[line]));
+                self.refuse("root-directory", &[why])
+            }
             Absent::Missing(word) => {
                 self.refuse("not-found", &[word.as_bytes(), b": command not found"])
             }
@@ -851,23 +975,136 @@ impl Call<'_> {
             }
         }
     }
-    /// What to run, or the word that names nothing to run.
-    fn program(&self, target: &Known) -> Result<Program, Absent> {
-        let request = self.request;
+    /// The root directory that a value of CHROOT or of `runchroot` stands for.
+    fn base(
+        &self,
+        db: &Database,
+        target: &Account,
+        value: Option<&[u8]>,
+    ) -> Result<PathBuf, Absent> {
+        let asked = self.request.chroot.as_deref().map(OsStr::as_bytes);
+        let value = match value {
+            Some(b"*") => asked,
+            value => value,
+        };
+        let Some(value) = value else {
+            return Ok(root().into());
+        };
+        let path = expand(db, target, value).map_err(|unknown| {
+            let unknown = unknown.map(|name| [b"unknown user ", name].concat());
+            let invalid = [b"invalid chroot directory: ", value].concat();
+            Absent::Root(unknown, invalid)
+        })?;
+        // One name is resolved once, so what is judged is what the command gets.
+        let found = fs::canonicalize(&path).and_then(|path| {
+            let folder = fs::metadata(&path)?.is_dir();
+            folder
+                .then_some(path)
+                .ok_or_else(|| io::ErrorKind::NotADirectory.into())
+        });
+        found.map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            let line = [
+                b"unable to change root to ",
+                path.as_bytes(),
+                b": ",
+                why.as_bytes(),
+            ];
+            Absent::Root(None, line.concat())
+        })
+    }
+    /// The files that the call can mean, and which of them the policy means. A
+    /// call that no rule allows, or one whose rules give no answer, has none.
+    fn choice(
+        &self,
+        db: &Database,
+        caller: &Known,
+        target: &Known,
+        group: Option<&Group>,
+    ) -> Result<Choice, u8> {
         let settings = self
             .policy
             .defaults(Some((&self.caller.person, &target.person)));
+        let words = self.words(target);
+        let find = |value: Option<&[u8]>| {
+            let base = self.base(db, &target.account, value)?;
+            find(&words.file, &settings, &base)
+        };
+        let rules = self.policy.chroots(&caller.person).into_iter();
+        let rules = rules.map(|value| (value.to_vec(), find(Some(value)))).collect();
+        let mut choice = Choice {
+            own: find(settings.runchroot.as_deref()),
+            usual: settings.runchroot.clone(),
+            rules,
+            picked: None,
+            doubt: false,
+            words: words.clone(),
+        };
+        // A setting for one command can give it another root directory, and then it
+        // has to be a setting for the command there too.
+        for _ in 0..2 {
+            let roots = choice.roots();
+            let task = Task::RunIn(&roots, &choice.words.args);
+            let special = self.settings(&target.person, Some(task))?;
+            let wish = self.wish(caller, target, group, self.usual(db, Some(task))?);
+            let Ok(Some(grant)) = self.policy.decide(&wish, task) else {
+                return Ok(choice);
+            };
+            if let Some(value) = grant.chroot() {
+                choice.picked = choice.rules.iter().position(|(own, _)| own == value);
+                return Ok(choice);
+            }
+            choice.doubt = special.unrooted;
+            if special.runchroot == choice.usual {
+                return Ok(choice);
+            }
+            choice.own = find(special.runchroot.as_deref());
+            choice.usual = special.runchroot;
+        }
+        choice.doubt = true;
+        Ok(choice)
+    }
+    /// Refuse a -R that the policy does not leave to the caller.
+    fn check_root(&self, value: Option<&[u8]>, command: &[u8]) -> Result<(), u8> {
+        let Some(asked) = self.request.chroot.as_ref().filter(|_| value != Some(b"*")) else {
+            return Ok(());
+        };
+        Err(self.refuse_as(
+            "root-directory",
+            Matter::Other,
+            &[
+                b"user not allowed to change root directory to ",
+                asked.as_bytes(),
+            ]
+            .concat(),
+            &[b"you are not permitted to use the -R option with ", command],
+        ))
+    }
+    /// Refuse a command whose file was found for another root directory than the
+    /// policy gives it, or for one of several.
+    fn check_single(&self, choice: &Choice, value: Option<&[u8]>) -> Result<(), u8> {
+        if !choice.doubt && value == choice.value() {
+            return Ok(());
+        }
+        Err(self.refuse_as(
+            "root-directory",
+            Matter::Other,
+            b"no single root directory",
+            &[b"the policy gives no single root directory for this command"],
+        ))
+    }
+    /// What the call names to run.
+    fn words(&self, target: &Known) -> Words {
+        let request = self.request;
         let Some(kind) = request.shell else {
             // The command sees its name as it was typed.
-            let arg0 = request.command[0].clone();
-            let found = find(&arg0, &settings)?;
-            return Ok(Program {
-                path: found.real,
-                typed: found.shown,
+            let file = request.command[0].clone();
+            return Words {
+                arg0: file.clone(),
+                file,
                 args: request.command[1..].to_vec(),
-                arg0,
                 shell: OsString::new(),
-            });
+            };
         };
         let shell = match kind {
             Shell::Login => OsString::from(&target.account.shell),
@@ -879,67 +1116,66 @@ impl Call<'_> {
         if !request.command.is_empty() {
             args = vec!["-c".into(), request::escaped(&request.command)];
         }
-        let found = find(&shell, &settings)?;
-        Ok(Program {
-            path: found.real,
-            typed: found.shown,
+        Words {
+            file: shell.clone(),
             args,
             arg0: match kind {
                 Shell::Login => launch::arg0(&shell, true),
                 Shell::Caller => shell.clone(),
             },
             shell,
-        })
+        }
     }
 
     fn start(&mut self, db: &Database, umask: u32) -> Result<u8, u8> {
         let request = self.request;
         let (mut target, mut group) = self.target(db, None)?;
-        let mut program = self.program(&target);
-        if let Ok(found) = &program {
-            // The settings for the command can name another target, and -i runs
-            // the shell of that one.
-            let uid = target.account.uid;
-            (target, group) = self.target(db, Some(found.task()))?;
-            if target.account.uid != uid {
-                program = self.program(&target);
-            }
+        let mut choice = self.choice(db, &self.caller, &target, group.as_ref())?;
+        // The settings for the command can name another target, and -i runs the
+        // shell of that one.
+        let uid = target.account.uid;
+        let named = Task::RunIn(&choice.roots(), &choice.words.args);
+        (target, group) = self.target(db, Some(named))?;
+        if target.account.uid != uid {
+            choice = self.choice(db, &self.caller, &target, group.as_ref())?;
         }
-        let task = program.as_ref().ok().map(Program::task);
-        if request.bare && !self.settings(&target.person, task)?.shell_noargs {
+        let roots = choice.roots();
+        let task = Task::RunIn(&roots, &choice.words.args);
+        if request.bare && !self.settings(&target.person, Some(task))?.shell_noargs {
             return Err(bare());
         }
         self.record(&target, group.as_ref(), request.command.clone());
-        self.settle(db, &target, task)?;
-        let program = match program {
-            Ok(program) => program,
+        self.settle(db, &target, Some(task))?;
+        let found = match choice.found() {
+            Ok(found) => found,
             Err(absent) => {
                 // Without `path_info` only those who may run it learn that it is
                 // not there.
-                if let (Absent::Missing(word), false) = (&absent, self.defaults.path_info) {
-                    let args = request.command.get(1..).unwrap_or_default();
-                    let word = Path::new(word);
-                    let task = Task::Run(word, word, args);
+                if matches!(absent, Absent::Missing(_)) && !self.defaults.path_info {
                     self.permit(db, &target, group.as_ref(), task)?;
                 }
-                return Err(self.missing(&absent));
+                return Err(self.missing(absent));
             }
         };
-        let command = [&[program.path.clone().into()], &program.args[..]].concat();
+        let path = found.real.clone();
+        let command = [&[path.clone().into()], &choice.words.args[..]].concat();
         self.record(&target, group.as_ref(), command);
-        let permit = self.permit(db, &target, group.as_ref(), program.task())?;
+        let base = choice.root(request.chroot.as_deref());
+        if let Some(event) = &mut self.event {
+            event.root = base.map(<[u8]>::to_vec);
+        }
+        let permit = self.permit(db, &target, group.as_ref(), task)?;
         self.check_shell(&target.account)?;
-        let directory = self.directory(db, &target.account, &permit, &program.path)?;
+        self.check_root(choice.value(), path.as_os_str().as_bytes())?;
+        let value = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
+        self.check_single(&choice, value.map(Vec::as_slice))?;
+        let directory = self.directory(db, &target.account, &permit, &path)?;
         if let (Some(event), Some(directory)) = (&mut self.event, &directory) {
             event.dir = directory.as_bytes().to_vec();
         }
-        let Program {
-            path,
-            args,
-            arg0,
-            shell,
-            ..
-        } = program;
+        let Words {
+            args, arg0, shell, ..
+        } = choice.words.clone();
         let scene = env::Scene {
             request,
             defaults: &self.defaults,
@@ -988,12 +1224,15 @@ impl Call<'_> {
             self.untape(tape.as_deref());
             self.tell(Matter::Ended(end), None);
         };
-        let (file, _open) = self.open(path, &permit.digests).map_err(over)?;
+        let (file, _open) = self
+            .open(&found.root, path, &permit.digests)
+            .map_err(over)?;
         let start = Start {
             name: name(),
             account: &target.account,
             umask,
             limits: &self.limits(),
+            root: base.map(|_| found.root.as_os_str()),
             enter_home: request.shell == Some(Shell::Login) && directory.is_none(),
             directory: directory.as_deref(),
             timeout: self.timeout(&permit),
@@ -1087,36 +1326,19 @@ impl Call<'_> {
         let Some(directory) = directory else {
             return Ok(None);
         };
-        let invalid = || fail(&[b"invalid working directory: ", directory]);
-        let path = match directory.strip_prefix(b"~") {
-            None => directory.to_vec(),
-            Some(rest) => {
-                let end = rest.iter().position(|&b| b == b'/').unwrap_or(rest.len());
-                let (name, rest) = rest.split_at(end);
-                let home = if name.is_empty() {
-                    target.home.clone()
-                } else {
-                    let account = std::str::from_utf8(name)
-                        .ok()
-                        .and_then(|name| db.account(name));
-                    let home = account.map(|account| account.home);
-                    home.ok_or_else(|| {
-                        say(&[b"unknown user ", name]);
-                        invalid()
-                    })?
-                };
-                [home.as_bytes(), rest].concat()
+        let path = expand(db, target, directory).map_err(|unknown| {
+            if let Some(name) = unknown {
+                say(&[b"unknown user ", name]);
             }
-        };
-        if !path.starts_with(b"/") {
-            return Err(invalid());
-        }
-        Ok(Some(OsString::from_vec(path)))
+            fail(&[b"invalid working directory: ", directory])
+        })?;
+        Ok(Some(path))
     }
     /// The file to run. One with a digest is checked once more and then runs
     /// from the open file, so nobody can put another one in its place.
     fn open(
         &self,
+        base: &Path,
         path: PathBuf,
         digests: &[Rc<Vec<Digest>>],
     ) -> Result<(OsString, Option<File>), u8> {
@@ -1130,7 +1352,8 @@ impl Call<'_> {
         }
         let name = path.as_os_str().as_bytes();
         let failed = |e: io::Error| fail(&[name, b": ", bu_diag::file_error(&e).as_bytes()]);
-        let mut file = File::open(&path).map_err(failed)?;
+        let file = canonical(base, &path).map(|path| outside(base, &path));
+        let mut file = file.and_then(File::open).map_err(failed)?;
         if digests.iter().any(|own| !Digest::any(own, &mut file)) {
             return Err(fail(&[name, b": the file has changed"]));
         }
@@ -1155,6 +1378,7 @@ impl Call<'_> {
         self.target = target.account.name.clone();
         self.command = command.join(OsStr::new(" ")).into_encoded_bytes();
         self.event = Some(logfile::Event {
+            root: None,
             dir: here.into_os_string().into_encoded_bytes(),
             target: target.person.name.clone(),
             group: group.map(|(name, _)| name.clone()),
@@ -1227,6 +1451,7 @@ impl Call<'_> {
                 setenv: grant.setenv(&self.defaults),
                 noexec: grant.noexec(&self.defaults),
                 follow: grant.follow(&self.defaults),
+                root: grant.chroot().map(<[u8]>::to_vec),
                 directory: grant.directory(&self.defaults).map(<[u8]>::to_vec),
                 timeout: grant.timeout(&self.defaults),
                 logs: grant.logs(&self.defaults),
@@ -1504,8 +1729,8 @@ fn a_named_path_is_shown_as_written_and_judged_resolved() {
     fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink("usr/bin", base.join("bin")).unwrap();
     let named = base.join("bin/tool");
-    let found = resolve(named.as_os_str(), OsStr::new("")).unwrap();
-    let searched = resolve(OsStr::new("tool"), base.join("bin").as_os_str()).unwrap();
+    let found = resolve(named.as_os_str(), OsStr::new(""), root()).unwrap();
+    let searched = resolve(OsStr::new("tool"), base.join("bin").as_os_str(), root()).unwrap();
     let canonical = fs::canonicalize(&tool).unwrap();
     fs::remove_dir_all(&base).unwrap();
     assert_eq!((found.shown, &found.real), (named, &canonical));

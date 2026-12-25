@@ -23,6 +23,7 @@ fn person(who: &Who, not: bool) -> Vec<u8> {
         Who::Id(id) => text.extend(format!("#{id}").bytes()),
         Who::Group(name) => text.extend(written(&[b"%", &name[..]].concat())),
         Who::GroupId(id) => text.extend(format!("%#{id}").bytes()),
+        Who::Netgroup(name) => text.extend(written(&[b"+", &name[..]].concat())),
         Who::Alias(_) => {}
     }
     text
@@ -94,10 +95,11 @@ fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
     out.push(text);
 }
 /// The names and the values of the options.
-fn options(own: &Options) -> [(&'static str, &'static str, Option<Vec<u8>>); 4] {
+fn options(own: &Options) -> [(&'static str, &'static str, Option<Vec<u8>>); 5] {
     let time = |time: Option<i64>| time.map(|time| date(time).into_bytes());
     let timeout = own.timeout.filter(|seconds| *seconds > 0);
     [
+        ("CHROOT", "Chroot", own.chroot.clone()),
         ("CWD", "Cwd", own.cwd.clone()),
         (
             "TIMEOUT",

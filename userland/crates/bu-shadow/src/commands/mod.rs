@@ -196,7 +196,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "adduser" => files = adduser::prepare(&mut db, a, label)?,
             _ => return Err("unknown account operation".into()),
         }
-        if old == db && homes.is_none() {
+        // Another program's lock stops passwd also when the entry is as asked.
+        let locks = tool == "passwd" && passwords::updates(a);
+        if old == db && homes.is_none() && !locks {
             return Ok(());
         }
         guarded(&root, &old, |_| {
@@ -229,7 +231,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         }
     }
     if tool == "passwd" && !a.has("status") {
-        if passwords::asks(a) {
+        if passwords::asks(a) && a.has("stdin") {
+            // Like the original, this says only what goes wrong.
+        } else if passwords::asks(a) {
             bu_sys::eprintln!("passwd: password updated successfully");
         } else if !a.has("quiet") {
             bu_sys::println!("passwd: password changed.");
@@ -322,7 +326,14 @@ fn publish_at(root: &Path, old: &Db, db: &Db, hook: ac::journal::Hook) -> Result
 pub(super) fn replace(root: &Path, writes: &[Change], hook: ac::journal::Hook) -> Result<()> {
     ac::journal::begin(root, writes, hook)?;
     ac::replace_set(root, writes, &mut || hook("publish").map_err(ioerr))?;
-    Ok(ac::journal::commit(root, hook)?)
+    ac::journal::commit(root, hook)?;
+    for why in ac::journal::keep_originals(root) {
+        // login(1) and su(1) change a password too.
+        let tool = std::env::args_os().next().unwrap_or_default();
+        let tool = Path::new(&tool).file_name().unwrap_or_default();
+        edit::warning(&tool.to_string_lossy(), &[b"warning: ", why.as_bytes()]);
+    }
+    Ok(())
 }
 
 fn guarded(root: &Path, old: &Db, op: impl FnOnce(&Path) -> Result<()>) -> Result<()> {

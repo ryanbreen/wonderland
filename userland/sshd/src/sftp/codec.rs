@@ -2,8 +2,10 @@
 use std::io::{self, Read, Write};
 
 const VERSION: u32 = 3;
-const MAX_BODY: usize = 256 * 1024;
+pub(super) const MAX_BODY: usize = 256 * 1024;
 pub(super) const MAX_READ: usize = MAX_BODY - 9;
+/// What a client is told to read and write at most at once, with room for the other fields.
+pub(super) const MAX_DATA: usize = MAX_BODY - 1024;
 
 const SIZE: u32 = 1;
 const UID_GID: u32 = 2;
@@ -44,7 +46,69 @@ pub(super) enum Request<'a> {
     Rename(&'a [u8], &'a [u8]),
     Readlink(&'a [u8]),
     Symlink(&'a [u8], &'a [u8]),
+    More(Extension<'a>),
     Unsupported,
+}
+
+/// What version 3 does not have, under the names that clients know. The fields and the answers
+/// are those that they send and understand.
+pub(super) enum Extension<'a> {
+    /// A rename that replaces what is there, as rename(2) does.
+    Replace(&'a [u8], &'a [u8]),
+    Space(&'a [u8]),
+    SpaceOf(&'a [u8]),
+    Hardlink(&'a [u8], &'a [u8]),
+    Sync(&'a [u8]),
+    /// SETSTAT for a symbolic link itself.
+    Setlink(&'a [u8], Attrs),
+    Limits,
+    /// REALPATH for a path that can begin with ~ or ~USER.
+    Expand(&'a [u8]),
+    /// From a handle, an offset, and a length, to a handle and an offset.
+    Copy(&'a [u8], u64, u64, &'a [u8], u64),
+    Home(&'a [u8]),
+    /// The names of users and of groups, whose numbers stand one after the other.
+    Names(&'a [u8], &'a [u8]),
+}
+/// Their names and versions.
+const EXTENSIONS: [(&str, &str); 11] = [
+    ("posix-rename@openssh.com", "1"),
+    ("statvfs@openssh.com", "2"),
+    ("fstatvfs@openssh.com", "2"),
+    ("hardlink@openssh.com", "1"),
+    ("fsync@openssh.com", "1"),
+    ("lsetstat@openssh.com", "1"),
+    ("limits@openssh.com", "1"),
+    ("expand-path@openssh.com", "1"),
+    ("copy-data", "1"),
+    ("home-directory", "1"),
+    ("users-groups-by-id@openssh.com", "1"),
+];
+/// An extension by its name. None for one that is not known, and Some(None) for fields that are
+/// not its own.
+fn extension<'a>(name: &[u8], fields: &mut &'a [u8]) -> Option<Option<Extension<'a>>> {
+    let at = EXTENSIONS
+        .iter()
+        .position(|(own, _)| own.as_bytes() == name)?;
+    let mut read = || {
+        Some(match at {
+            0 => Extension::Replace(fields.path()?, fields.path()?),
+            1 => Extension::Space(fields.path()?),
+            2 => Extension::SpaceOf(fields.handle()?),
+            3 => Extension::Hardlink(fields.path()?, fields.path()?),
+            4 => Extension::Sync(fields.handle()?),
+            5 => Extension::Setlink(fields.path()?, fields.attrs()?),
+            6 => Extension::Limits,
+            7 => Extension::Expand(fields.path()?),
+            8 => {
+                let from = (fields.handle()?, fields.u64()?, fields.u64()?);
+                Extension::Copy(from.0, from.1, from.2, fields.handle()?, fields.u64()?)
+            }
+            9 => Extension::Home(fields.path()?),
+            _ => Extension::Names(fields.string()?, fields.string()?),
+        })
+    };
+    Some(read())
 }
 
 #[derive(Clone, Copy)]
@@ -70,6 +134,11 @@ pub(super) enum Reply {
     Data(Vec<u8>),
     Name(Vec<Name>),
     Attrs(Attrs),
+    /// The numbers, or the names, that answer an extension.
+    Numbers(Vec<u64>),
+    Names([Vec<Vec<u8>>; 2]),
+    /// The words for an extension's failure.
+    Missing(&'static str),
 }
 
 pub(super) fn read_frame(stream: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
@@ -119,6 +188,10 @@ pub(super) fn negotiate(stream: &mut (impl Read + Write), frame: &[u8]) -> io::R
     offer().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "expected SFTP v3 INIT"))?;
     let mut version = vec![0, 0, 0, 0, 2];
     put_u32(&mut version, VERSION);
+    for (name, value) in EXTENSIONS {
+        put_string(&mut version, name.as_bytes());
+        put_string(&mut version, value.as_bytes());
+    }
     write_frame(stream, version)
 }
 
@@ -145,7 +218,7 @@ pub(super) fn decode(kind: u8, mut fields: &[u8]) -> Option<Request<'_>> {
             if flags & !0x3f != 0
                 || flags & (READ | WRITE) == 0
                 || (!writing && flags & (APPEND | CREATE | TRUNCATE) != 0)
-                || (!creating && flags & (TRUNCATE | EXCLUSIVE) != 0)
+                || (!creating && flags & EXCLUSIVE != 0)
             {
                 return None;
             }
@@ -168,8 +241,12 @@ pub(super) fn decode(kind: u8, mut fields: &[u8]) -> Option<Request<'_>> {
         19 => Request::Readlink(fields.path()?),
         20 => Request::Symlink(fields.path()?, fields.path()?),
         200 => {
-            fields.string()?;
-            return Some(Request::Unsupported); // Remaining fields depend on the extension.
+            let name = fields.string()?;
+            match extension(name, &mut fields) {
+                Some(request) => Request::More(request?),
+                // The rest is for those who know the extension.
+                None => return Some(Request::Unsupported),
+            }
         }
         // VERSION and the response packet types are invalid as client requests.
         2 | 101..=105 | 201 => return None,
@@ -284,28 +361,44 @@ impl Attrs {
 impl Reply {
     pub(super) fn send(&self, stream: &mut impl Write, id: u32) -> io::Result<()> {
         let kind = match self {
-            Self::Status(_) => 101,
+            Self::Status(_) | Self::Missing(_) => 101,
             Self::Handle(_) => 102,
             Self::Data(_) => 103,
             Self::Name(_) => 104,
             Self::Attrs(_) => 105,
+            Self::Numbers(_) | Self::Names(_) => 201,
         };
         let mut body = vec![0, 0, 0, 0, kind];
         put_u32(&mut body, id);
         match self {
             Self::Status(status) => {
                 let message: &[u8] = match status {
-                    Status::Ok => b"",
+                    Status::Ok => b"Success",
                     Status::Eof => b"End of file",
                     Status::NoSuchFile => b"No such file",
                     Status::PermissionDenied => b"Permission denied",
                     Status::Failure => b"Failure",
-                    Status::BadMessage => b"Malformed SFTP request",
+                    Status::BadMessage => b"Bad message",
                     Status::Unsupported => b"Operation unsupported",
                 };
                 put_u32(&mut body, *status as u32);
                 put_string(&mut body, message);
                 put_string(&mut body, b"");
+            }
+            Self::Missing(why) => {
+                put_u32(&mut body, Status::NoSuchFile as u32);
+                put_string(&mut body, why.as_bytes());
+                put_string(&mut body, b"");
+            }
+            Self::Numbers(numbers) => {
+                body.extend(numbers.iter().flat_map(|number| number.to_be_bytes()));
+            }
+            Self::Names(lists) => {
+                for list in lists {
+                    let mut names = Vec::new();
+                    list.iter().for_each(|name| put_string(&mut names, name));
+                    put_string(&mut body, &names);
+                }
             }
             Self::Handle(handle) => put_string(&mut body, &handle.to_be_bytes()),
             Self::Data(data) => put_string(&mut body, data),

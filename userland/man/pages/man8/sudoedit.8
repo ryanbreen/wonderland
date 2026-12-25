@@ -28,7 +28,7 @@ A FILE that is a symbolic link needs the FOLLOW tag or the sudoedit_follow setti
 .IP \(bu 2
 A file in a directory that you can write, or that belongs to you, is refused, unless the setting sudoedit_checkdir is off. The mode of your own directory does not matter, because you can change it. A link on the way in such a directory is refused too. Both also hold for each step that a link leads to, and with FOLLOW, where the original follows such a link. They do not hold for root.
 .IP \(bu 2
-A file that someone else changed while you edited it is not overwritten, and your copy stays. sudoedit looks for that just before it writes into the file, so only a change in the moment between the two can be lost. The original overwrites it. For the same reason a second change to a FILE that you named twice is refused.
+A file that someone else changed while you edited it is not overwritten, and your copy stays. sudoedit looks for that just before it writes into the file, so only a change in the moment between the two can be lost. When another program renames a file over the name during the write, or puts another directory in the place of one above it, sudoedit sees that afterwards, says so, and keeps your copy, because your changes went into the file that lost the name. The original overwrites the one, and says nothing of the other. For the same reason a second change to a FILE that you named twice is refused.
 .PP
 If something cannot be written back, sudoedit names the copy that has your changes. If something else than the terminal's keys sends sudoedit the signal HUP, INT, QUIT, or TERM, it passes the signal to the editor, writes nothing back, and names the changed copies. Signals that the editor sends do not count. On macOS nothing tells a key from another process, so INT and QUIT do not count there when sudoedit has a terminal.
 .PP
@@ -74,7 +74,7 @@ Show the version.
 .B \-\-
 End the options.
 .PP
-sudoedit refuses \-A (askpass), because no such program can be named here, and \-D (chdir) and \-R (chroot), because no policy can allow them here. \-r (role) and \-t (type) are for SELinux, and are not options here.
+sudoedit refuses \-A (askpass), because no such program can be named here, and \-D (chdir) and \-R (chroot), because it edits files only in its own root directory and names them from where the caller is. \-r (role) and \-t (type) are for SELinux, and are not options here.
 .SH EXIT STATUS
 The status of the editor, or 1 if sudoedit refuses, if it can open none of the files, or if it cannot write one back. If the editor ends by a signal, sudoedit ends by the same one.
 .SH EXAMPLES

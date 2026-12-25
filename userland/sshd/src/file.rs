@@ -9,7 +9,7 @@ use bu_sys::accounts;
 use std::{
     ffi::OsStr,
     fs, io,
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, SocketAddr},
     os::unix::ffi::OsStrExt,
     path::Path,
     rc::Rc,
@@ -36,13 +36,17 @@ pub struct Connection {
 /// and Match Group hold for each of their names.
 pub fn group_names(ids: &[u32]) -> Vec<Vec<u8>> {
     let groups = accounts::groups().into_iter();
-    groups.filter(|group| ids.contains(&group.gid)).map(|group| group.name).collect()
+    groups
+        .filter(|group| ids.contains(&group.gid))
+        .map(|group| group.name)
+        .collect()
 }
 /// The groups of a user that -C names, and none for one without an account.
 pub fn groups_of(user: &[u8]) -> Vec<Vec<u8>> {
     accounts::user(user).map_or_else(Vec::new, |user| group_names(&user.group_ids()))
 }
 
+#[derive(PartialEq)]
 enum Test {
     All,
     InvalidUser,
@@ -132,8 +136,6 @@ pub struct Config {
     /// What to say about the lines that need a client's name, each with its
     /// place in `lines`, or without one for a Match line.
     names: Vec<(Option<usize>, Vec<u8>)>,
-    /// Whether a line has IPv6 addresses only.
-    six: bool,
     /// Whether a Match line asks for the local port.
     pub port_asked: bool,
 }
@@ -288,12 +290,6 @@ impl Config {
         blocks: &Blocks,
     ) {
         let lacking = |why: &str| place.says(&format!("Unsupported option {typed}: {why}"));
-        if keyword.name == "listenaddress" && values.is_empty() {
-            let line = lacking("this server listens on IPv4 addresses only");
-            self.said.push(line);
-            self.six = true;
-            return;
-        }
         let verdict = keyword.verdict(&values);
         let able = matches!(verdict, Verdict::Done | Verdict::Partly(_));
         let (warning, stop) = match verdict {
@@ -491,9 +487,11 @@ impl Config {
                 return self.stop(line.clone());
             }
         }
-        let listens = |line: &Line| line.keyword.name == "listenaddress";
-        if self.six && !self.lines.iter().any(listens) {
-            return self.stop(b"No IPv4 address to listen on.".to_vec());
+        let (found, wrong) = self.listens();
+        if let Some(host) = wrong.filter(|_| found.is_empty() || self.family().is_some()) {
+            let why = "Address family for hostname not supported";
+            let line = format!("bad addr or host: {} ({why})", shown(host));
+            return self.stop(line.into_bytes());
         }
         Ok(())
     }
@@ -506,7 +504,7 @@ impl Config {
         let name = line.keyword.name;
         let adds = match name {
             "port" | "listenaddress" | "hostkey" => return true,
-            "allowusers" | "denyusers" | "allowgroups" | "denygroups" => true,
+            "allowusers" | "denyusers" | "allowgroups" | "denygroups" | "acceptenv" => true,
             // After any line but yes and no, the original has penalties.
             "persourcepenalties" => !matches!(&line.values[..], [word] if word == b"yes"),
             _ => false,
@@ -515,18 +513,14 @@ impl Config {
             other.keyword.name == name
                 && match name {
                     "subsystem" => other.values[0] == line.values[0],
-                    // A line without a time leaves it to the next one.
-                    "rekeylimit" => {
-                        other.values[1] != b"none"
-                            || [&b"0"[..], b"none"].contains(&&line.values[1][..])
-                    }
                     _ => true,
                 }
         };
         // Whether the block of the other line holds whenever this one's does.
+        let own: Vec<&Test> = line.blocks.iter().flat_map(|block| &block.0).collect();
         let within = |other: &Line| {
-            let mut blocks = other.blocks.iter();
-            blocks.all(|b| b.everyone() || line.blocks.iter().any(|own| Rc::ptr_eq(own, b)))
+            let mut tests = other.blocks.iter().flat_map(|block| &block.0);
+            tests.all(|test| *test == Test::All || own.contains(&test))
         };
         let outside = |line: &Line| line.blocks.is_empty() || !line.keyword.matched;
         let mut others = self.lines.iter().enumerate();
@@ -570,24 +564,54 @@ impl Config {
             _ => every.first().copied(),
         }
     }
-    /// The addresses to listen on, each with its port or without one.
-    pub fn addresses(&self) -> Vec<(Ipv4Addr, Option<u16>)> {
-        let lines = self.every("listenaddress", None);
-        let texts = lines.into_iter().flatten();
-        let read = |value: &Vec<u8>| {
-            let text = std::str::from_utf8(value).ok()?;
-            let (address, port) = match text.split_once(':') {
-                Some((address, port)) => (address, port.parse().ok()),
-                None => (text, None),
-            };
-            Some((address.parse().ok()?, port))
+    /// The family of AddressFamily, as whether it is IPv6. None for both.
+    pub fn family(&self) -> Option<bool> {
+        let word = self.values("addressfamily", None)?;
+        (word[0] != b"any").then(|| word[0] == b"inet6")
+    }
+    pub fn has_family(&self, address: &SocketAddr) -> bool {
+        self.family().is_none_or(|six| six == address.is_ipv6())
+    }
+    /// The addresses to listen on, each with its port, or with 0 without one, and the host of a
+    /// line that has none of the family.
+    fn listens(&self) -> (Vec<SocketAddr>, Option<&[u8]>) {
+        let (mut found, mut wrong) = (Vec::new(), None);
+        for line in self.every("listenaddress", None) {
+            let read = |text: &Vec<u8>| std::str::from_utf8(text).ok()?.parse::<SocketAddr>().ok();
+            let before = found.len();
+            found.extend(
+                line[1..]
+                    .iter()
+                    .filter_map(read)
+                    .filter(|a| self.has_family(a)),
+            );
+            if found.len() == before {
+                wrong = wrong.or(Some(&line[0][..]));
+            }
+        }
+        (found, wrong)
+    }
+    pub fn addresses(&self) -> Vec<SocketAddr> {
+        self.listens().0
+    }
+    /// The bytes and the seconds of RekeyLimit, where 0 is no limit. A line without a time leaves
+    /// that to the next one.
+    pub fn renewal(&self, to: Option<&Connection>) -> (u64, u32) {
+        let lines = self.every("rekeylimit", to);
+        let text = |at: usize| {
+            lines
+                .iter()
+                .filter_map(move |v| std::str::from_utf8(&v[at]).ok())
         };
-        texts.filter_map(read).collect()
+        (
+            text(0).next().and_then(|n| n.parse().ok()).unwrap_or(0),
+            text(1).find_map(|n| n.parse().ok()).unwrap_or(0),
+        )
     }
 }
 
 /// What the server asks of the configuration while it runs.
-#[cfg(any(target_os = "breenix", test))]
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
 impl Config {
     /// The value of a keyword that has one word.
     pub fn word(&self, name: &str, to: Option<&Connection>) -> &[u8] {

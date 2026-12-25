@@ -1,6 +1,6 @@
 //! The list of the blocks that the device has damaged, which the first inode
 //! keeps so that no file gets them.
-use super::super::files::has_extents;
+use super::super::files::{has_extents, Run, Use};
 use super::super::*;
 use super::mend::Part;
 use super::volume::Volume;
@@ -29,13 +29,27 @@ impl Volume<'_> {
     pub fn look_for_damaged(&mut self, damaged: &mut Damaged) -> Result<()> {
         let inode = self.inode(1)?;
         let sound = word(&inode, 0) == 0 && word(&inode, 26) == 0 && !has_extents(&inode);
-        if damaged.more && !(sound && self.disk.map(self.f, 1, &inode).is_ok()) {
-            // What is on it would go back to the free blocks.
-            self.say("The list of damaged blocks cannot be read, so nothing is added to it.")?;
-            self.tally.errors = true;
-            return Err(Error::other(Halt::Refused));
-        }
-        let old = if sound {
+        let old = if damaged.more {
+            // It is read once, so that nothing can be missing from what is kept.
+            let runs = self.disk.map(self.f, 1, &inode).ok();
+            let Some(runs) = runs.filter(|_| sound) else {
+                // What is on it would go back to the free blocks.
+                self.say("The list of damaged blocks cannot be read, so nothing is added to it.")?;
+                self.tally.errors = true;
+                return Err(Error::other(Halt::Refused));
+            };
+            let part = |run: Run| Part {
+                first: match run.place {
+                    Use::Data(first) => Some(first),
+                    _ => None,
+                },
+                block: run.block,
+                count: run.count,
+                unwritten: run.unwritten,
+                leads: None,
+            };
+            runs.into_iter().map(part).collect()
+        } else if sound {
             self.lead(1, &inode).unwrap_or_default()
         } else {
             Vec::new()

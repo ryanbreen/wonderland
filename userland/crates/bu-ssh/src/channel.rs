@@ -7,19 +7,20 @@ use super::{
 };
 use std::io::{Read, Write};
 
-pub(crate) const GLOBAL: u8 = 80;
-pub(crate) const GLOBAL_NO: u8 = 82;
-pub(crate) const OPEN: u8 = 90;
-pub(crate) const OPENED: u8 = 91;
-pub(crate) const OPEN_NO: u8 = 92;
-pub(crate) const WINDOW: u8 = 93;
-pub(crate) const DATA: u8 = 94;
-pub(crate) const MORE_DATA: u8 = 95;
-pub(crate) const EOF: u8 = 96;
-pub(crate) const CLOSE: u8 = 97;
-pub(crate) const ASK: u8 = 98;
-pub(crate) const YES: u8 = 99;
-pub(crate) const NO: u8 = 100;
+pub const GLOBAL: u8 = 80;
+pub const GLOBAL_YES: u8 = 81;
+pub const GLOBAL_NO: u8 = 82;
+pub const OPEN: u8 = 90;
+pub const OPENED: u8 = 91;
+pub const OPEN_NO: u8 = 92;
+pub const WINDOW: u8 = 93;
+pub const DATA: u8 = 94;
+pub const MORE_DATA: u8 = 95;
+pub const EOF: u8 = 96;
+pub const CLOSE: u8 = 97;
+pub const ASK: u8 = 98;
+pub const YES: u8 = 99;
+pub const NO: u8 = 100;
 
 /// What the other side can send before this one has read any of it, and what one
 /// message can have.

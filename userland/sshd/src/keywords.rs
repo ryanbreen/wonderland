@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{
     ffi::OsString,
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, SocketAddr},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
@@ -135,7 +135,7 @@ const FORWARD: &[Shown] = &[
 const OPTION: Shown = ("unsupported option \"{v}\".", "missing argument.");
 const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
-const FORWARDING: &str = "this server forwards nothing";
+const TUNNELS: &str = "this server makes no tunnels";
 const PASSWORDS: &str = "logins use public keys only";
 const CERTIFICATES: &str = "this server has no certificates";
 const KERBEROS: &str = "this server has no Kerberos";
@@ -143,12 +143,15 @@ const HOSTBASED: &str = "this server has no host-based logins";
 const X11: &str = "this server has no X11 forwarding";
 const LOG: &str = "the log goes to standard error, with one level of detail";
 
-/// The algorithms of the server's SSH transport, in its order.
-const CIPHERS: &str = "chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-ctr";
-const MACS: &str = "hmac-sha2-256";
-const EXCHANGES: &str = "mlkem768x25519-sha256,curve25519-sha256";
-const HOST_KEYS: &str = "ssh-ed25519";
-const LOGIN_KEYS: &str = "ssh-ed25519,rsa-sha2-256,rsa-sha2-512";
+/// The algorithms of the server that it offers without a line, in the original's order.
+const CIPHERS: &str = "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,\
+    aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr";
+const MACS: &str = "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,\
+    hmac-sha2-256,hmac-sha2-512";
+const EXCHANGES: &str = "mlkem768x25519-sha256,curve25519-sha256,curve25519-sha256@libssh.org,\
+    ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521";
+const KEYS: &str = "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
+    rsa-sha2-512,rsa-sha2-256";
 
 const fn global(name: &'static str, form: Form, usual: &'static str, able: Able) -> Keyword {
     Keyword {
@@ -177,8 +180,8 @@ pub const TABLE: &[Keyword] = &[
             &[("any", "any"), ("inet", "inet"), ("inet6", "inet6")],
             OPTION,
         ),
-        "inet",
-        Judge(family),
+        "any",
+        Every,
     ),
     global("listenaddress", Own(listen_address), "", Every),
     global(
@@ -199,11 +202,11 @@ pub const TABLE: &[Keyword] = &[
     global("logingracetime", Time, "120", Every),
     matched("x11displayoffset", Number(0), "", Only(&[], X11)),
     matched("maxauthtries", Number(0), "6", Every),
-    matched("maxsessions", Number(0), "1", Judge(sessions)),
+    matched("maxsessions", Number(0), "10", Every),
     matched("clientaliveinterval", Time, "0", Every),
     matched("clientalivecountmax", Number(0), "3", Every),
     matched("requiredrsasize", Number(0), "1024", Every),
-    matched("streamlocalbindmask", Own(mask), "", Only(&[], FORWARDING)),
+    matched("streamlocalbindmask", Own(mask), "0177", Every),
     matched("unusedconnectiontimeout", TimeOrNone, "none", Every),
     matched(
         "permitrootlogin",
@@ -299,8 +302,8 @@ pub const TABLE: &[Keyword] = &[
     global(
         "compression",
         Choice(&[("yes", "yes"), ("delayed", "yes"), ("no", "no")], OPTION),
-        "no",
-        Only(&["no"], "this server does not compress"),
+        "yes",
+        Every,
     ),
     matched(
         "gatewayports",
@@ -313,7 +316,7 @@ pub const TABLE: &[Keyword] = &[
             OPTION,
         ),
         "no",
-        Only(&["no"], FORWARDING),
+        Every,
     ),
     global(
         "usedns",
@@ -321,26 +324,16 @@ pub const TABLE: &[Keyword] = &[
         "no",
         Only(&["no"], "this server knows clients by address only"),
     ),
-    matched(
-        "allowtcpforwarding",
-        Choice(FORWARD, OPTION),
-        "no",
-        Only(&["no"], FORWARDING),
-    ),
-    matched(
-        "allowagentforwarding",
-        FLAG,
-        "no",
-        Only(&["no"], FORWARDING),
-    ),
-    matched("disableforwarding", FLAG, "yes", Only(&["yes"], FORWARDING)),
+    matched("allowtcpforwarding", Choice(FORWARD, OPTION), "yes", Every),
+    matched("allowagentforwarding", FLAG, "yes", Every),
+    matched("disableforwarding", FLAG, "no", Every),
     matched(
         "allowstreamlocalforwarding",
         Choice(FORWARD, OPTION),
-        "no",
-        Only(&["no"], FORWARDING),
+        "yes",
+        Every,
     ),
-    matched("streamlocalbindunlink", FLAG, "", Only(&[], FORWARDING)),
+    matched("streamlocalbindunlink", FLAG, "no", Every),
     global(
         "fingerprinthash",
         Choice(
@@ -373,7 +366,7 @@ pub const TABLE: &[Keyword] = &[
         "modulifile",
         File,
         "",
-        Only(&[], "this server has no Diffie-Hellman group exchange"),
+        Only(&[], "this server has the groups of RFC 7919 for that"),
     ),
     global("xauthlocation", File, "", Only(&[], X11)),
     global(
@@ -383,12 +376,7 @@ pub const TABLE: &[Keyword] = &[
         Judge(ciphers),
     ),
     global("macs", Algorithms(&Family::MAC), MACS, Judge(macs)),
-    matched(
-        "banner",
-        File,
-        "none",
-        Only(&["none"], "this server sends no text before the login"),
-    ),
+    matched("banner", File, "none", Every),
     matched("forcecommand", Rest, "none", Judge(force)),
     matched(
         "chrootdirectory",
@@ -472,14 +460,14 @@ pub const TABLE: &[Keyword] = &[
     global(
         "hostkeyalgorithms",
         Algorithms(&Family::KEY),
-        HOST_KEYS,
+        KEYS,
         Judge(host_keys),
     ),
     matched(
         "pubkeyacceptedalgorithms",
         Algorithms(&Family::KEY),
-        LOGIN_KEYS,
-        Judge(login_keys),
+        KEYS,
+        Every,
     ),
     global(
         "sshdsessionpath",
@@ -508,12 +496,7 @@ pub const TABLE: &[Keyword] = &[
     matched("denyusers", Own(users), "", Every),
     matched("allowgroups", Own(groups), "", Every),
     matched("denygroups", Own(groups), "", Every),
-    matched(
-        "acceptenv",
-        Own(accept_env),
-        "",
-        Only(&[], "this server does not keep the client's variables"),
-    ),
+    matched("acceptenv", Own(accept_env), "", Every),
     matched("setenv", Own(set_env), "", Every),
     matched(
         "authenticationmethods",
@@ -522,7 +505,7 @@ pub const TABLE: &[Keyword] = &[
         Judge(can_authenticate),
     ),
     matched("logverbose", Own(any_words), "", Only(&[], LOG)),
-    matched("channeltimeout", Own(channel_timeout), "none", Judge(idle)),
+    matched("channeltimeout", Own(channel_timeout), "none", Every),
     matched(
         "subsystem",
         Own(subsystem),
@@ -544,7 +527,7 @@ pub const TABLE: &[Keyword] = &[
             ("bad {k} argument {v}", "{k} missing argument."),
         ),
         "no",
-        Only(&["no"], FORWARDING),
+        Only(&["no"], TUNNELS),
     ),
     matched(
         "ipqos",
@@ -552,19 +535,9 @@ pub const TABLE: &[Keyword] = &[
         "none none",
         Only(&["none"], "the system's class of service is used"),
     ),
-    matched("rekeylimit", Own(rekey), "0 0", Judge(renews)),
-    matched(
-        "permitopen",
-        Own(destinations),
-        "none",
-        Only(&["none"], FORWARDING),
-    ),
-    matched(
-        "permitlisten",
-        Own(listeners),
-        "none",
-        Only(&["none"], FORWARDING),
-    ),
+    matched("rekeylimit", Own(rekey), "0 0", Every),
+    matched("permitopen", Own(destinations), "any", Every),
+    matched("permitlisten", Own(listeners), "any", Every),
     global(
         "permituserenvironment",
         Word("{k} missing argument."),
@@ -642,7 +615,7 @@ pub fn find(typed: &[u8]) -> Found {
     }
 }
 /// A keyword of the table, by its name there.
-#[cfg(any(target_os = "breenix", test))]
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
 pub fn named(name: &str) -> &'static Keyword {
     match find(name.as_bytes()) {
         Found::Keyword(keyword) => keyword,
@@ -737,21 +710,25 @@ impl Keyword {
     /// What the server does with these values. Of names that a client can
     /// choose from, those that the server has are left.
     pub fn done(&self, mut values: Values) -> Values {
-        if matches!(self.form, Algorithms(_)) && !self.usual.is_empty() {
-            let ours = self.usual.split(',');
-            let left: Vec<&str> = ours
-                .filter(|name| patterns::list(&values[0], name.as_bytes()))
-                .collect();
-            let none = left.is_empty();
-            values[0] = if none {
-                "none".into()
-            } else {
-                left.join(",").into()
-            };
+        if let Algorithms(Family { ours: [_, ..], .. }) = self.form {
+            values[0] = self.ours(&values[0]);
         } else if self.name == "authenticationmethods" && values.iter().any(one_key) {
             values.retain(one_key);
         }
         values
+    }
+
+    /// The names of a list that the server has, or `none`.
+    fn ours(&self, list: &[u8]) -> Vec<u8> {
+        let Algorithms(family) = &self.form else {
+            return list.to_vec();
+        };
+        let has = |name: &&[u8]| family.ours.iter().any(|own| own.as_bytes() == *name);
+        let left: Vec<&[u8]> = list.split(|b| *b == b',').filter(has).collect();
+        match left.is_empty() {
+            true => b"none".to_vec(),
+            false => left.join(&b','),
+        }
     }
 
     pub fn verdict(&self, values: &[Vec<u8>]) -> Verdict {
@@ -806,6 +783,8 @@ pub struct Family {
     known: &'static [&'static str],
     /// Those that `+`, `-`, and `^` start from: the original's defaults.
     usual: &'static [&'static str],
+    /// Those that this server has.
+    ours: &'static [&'static str],
     /// Whether a list may have wildcards.
     wild: bool,
     what: &'static str,
@@ -838,6 +817,14 @@ impl Family {
             "chacha20-poly1305@openssh.com",
         ],
         usual: &[
+            "chacha20-poly1305@openssh.com",
+            "aes128-gcm@openssh.com",
+            "aes256-gcm@openssh.com",
+            "aes128-ctr",
+            "aes192-ctr",
+            "aes256-ctr",
+        ],
+        ours: &[
             "chacha20-poly1305@openssh.com",
             "aes128-gcm@openssh.com",
             "aes256-gcm@openssh.com",
@@ -880,6 +867,12 @@ impl Family {
             "hmac-sha2-512",
             "hmac-sha1",
         ],
+        ours: &[
+            "hmac-sha2-256-etm@openssh.com",
+            "hmac-sha2-512-etm@openssh.com",
+            "hmac-sha2-256",
+            "hmac-sha2-512",
+        ],
         wild: false,
         what: "SSH2 mac spec",
         missing: "{k} missing argument.",
@@ -911,6 +904,16 @@ impl Family {
             "ecdh-sha2-nistp256",
             "ecdh-sha2-nistp384",
             "ecdh-sha2-nistp521",
+        ],
+        ours: &[
+            "mlkem768x25519-sha256",
+            "curve25519-sha256",
+            "curve25519-sha256@libssh.org",
+            "ecdh-sha2-nistp256",
+            "ecdh-sha2-nistp384",
+            "ecdh-sha2-nistp521",
+            "diffie-hellman-group-exchange-sha256",
+            "diffie-hellman-group14-sha256",
         ],
         wild: false,
         what: "SSH2 KexAlgorithms",
@@ -953,6 +956,14 @@ impl Family {
             "ecdsa-sha2-nistp521",
             "sk-ssh-ed25519@openssh.com",
             "sk-ecdsa-sha2-nistp256@openssh.com",
+            "rsa-sha2-512",
+            "rsa-sha2-256",
+        ],
+        ours: &[
+            "ssh-ed25519",
+            "ecdsa-sha2-nistp256",
+            "ecdsa-sha2-nistp384",
+            "ecdsa-sha2-nistp521",
             "rsa-sha2-512",
             "rsa-sha2-256",
         ],
@@ -1020,41 +1031,26 @@ impl Family {
     }
 }
 
-/// Stop at a list that leaves out an algorithm of the server's, which it
-/// offers to every client.
-fn leaves_out(values: &[Vec<u8>], ours: &str) -> Verdict {
-    let missing: Vec<&str> = ours
-        .split(',')
-        .filter(|name| !patterns::list(&values[0], name.as_bytes()))
-        .collect();
-    if missing.is_empty() {
-        return Verdict::Done;
+/// Stop at a list with none of the names that the server has: no client could connect.
+fn some(values: &[Vec<u8>], family: &Family) -> Verdict {
+    let names = values[0].split(|b| *b == b',');
+    let ours = |name: &[u8]| family.ours.iter().any(|own| own.as_bytes() == name);
+    match names.into_iter().any(ours) {
+        true => Verdict::Done,
+        false => Verdict::Stop(format!("this server has only {}", family.ours.join(", "))),
     }
-    Verdict::Stop(format!(
-        "leaves out {}, which this server cannot stop offering",
-        missing.join(" and ")
-    ))
 }
 fn ciphers(values: &[Vec<u8>]) -> Verdict {
-    leaves_out(values, CIPHERS)
+    some(values, &Family::CIPHER)
 }
 fn macs(values: &[Vec<u8>]) -> Verdict {
-    leaves_out(values, MACS)
+    some(values, &Family::MAC)
 }
 fn exchanges(values: &[Vec<u8>]) -> Verdict {
-    leaves_out(values, EXCHANGES)
+    some(values, &Family::EXCHANGE)
 }
 fn host_keys(values: &[Vec<u8>]) -> Verdict {
-    leaves_out(values, HOST_KEYS)
-}
-/// The transport tells the server a key, not the signature that goes with it.
-fn login_keys(values: &[Vec<u8>]) -> Verdict {
-    let has = |name: &str| patterns::list(&values[0], name.as_bytes());
-    if has("rsa-sha2-256") == has("rsa-sha2-512") {
-        Verdict::Done
-    } else {
-        Verdict::Stop("this server takes rsa-sha2-256 and rsa-sha2-512, or neither".into())
-    }
+    some(values, &Family::KEY)
 }
 
 pub fn port_number(value: &[u8]) -> Option<u16> {
@@ -1078,16 +1074,7 @@ fn port(words: &Words) -> Result<Values, Fault> {
     }
 }
 
-fn family(values: &[Vec<u8>]) -> Verdict {
-    match &values[0][..] {
-        b"inet" => Verdict::Done,
-        b"any" => Verdict::Lacking("this server listens on IPv4 addresses only"),
-        _ => Verdict::Stop("this server listens on IPv4 addresses only".into()),
-    }
-}
-
-/// The IPv4 addresses of a line, each with its port or without one. A line
-/// with IPv6 addresses only has none.
+/// The host of a line, and then its addresses, each with its port, or with 0 without one.
 fn listen_address(words: &Words) -> Result<Values, Fault> {
     match words.all {
         [first, ..] if first.is_empty() => return fatal("missing address"),
@@ -1125,34 +1112,23 @@ fn listen_address(words: &Words) -> Result<Values, Fault> {
     let Ok(name) = std::str::from_utf8(host) else {
         return unknown("Name or service not known");
     };
-    let addresses: Vec<IpAddr> = match name.parse() {
-        Ok(address) => vec![address],
+    let own = port_number(port).unwrap_or(0);
+    let addresses: Vec<SocketAddr> = match name.parse::<IpAddr>() {
+        Ok(address) => vec![(address, own).into()],
         Err(_) if name.is_empty() => return unknown("Name or service not known"),
-        Err(_) => match bu_inet::endpoints(host, 0) {
-            Ok(found) => found.iter().map(|address| address.ip()).collect(),
+        Err(_) => match bu_inet::endpoints(host, own) {
+            Ok(found) => found,
             Err(_) => return unknown("Name or service not known"),
         },
     };
-    let mut found: Vec<Ipv4Addr> = Vec::new();
+    let mut found = vec![host.to_vec()];
     for address in addresses {
-        match address {
-            IpAddr::V4(address) if !found.contains(&address) => found.push(address),
-            _ => {}
+        let shown = address.to_string().into_bytes();
+        if !found[1..].contains(&shown) {
+            found.push(shown);
         }
     }
-    let shown = found.iter().map(|address| match port {
-        b"" => address.to_string().into_bytes(),
-        port => [address.to_string().as_bytes(), b":", port].concat(),
-    });
-    Ok(shown.collect())
-}
-
-fn sessions(values: &[Vec<u8>]) -> Verdict {
-    match &values[0][..] {
-        b"0" => Verdict::Stop("this server always gives a login its session".into()),
-        b"1" => Verdict::Done,
-        _ => Verdict::Lacking("a connection has one session at a time"),
-    }
+    Ok(found)
 }
 
 fn mask(words: &Words) -> Result<Values, Fault> {
@@ -1225,17 +1201,19 @@ fn subsystem(words: &Words) -> Result<Values, Fault> {
     values.insert(1, rest);
     Ok(values)
 }
-/// The SFTP server is built in, and does what the usual ones do.
+/// Whether a command is the SFTP server that is built in, which stands for the usual ones too.
+pub fn own_sftp(command: &[u8]) -> bool {
+    let words = crate::config::words(command).unwrap_or_default();
+    let name = words
+        .first()
+        .and_then(|word| word.rsplit(|b| *b == b'/').next());
+    name.is_some_and(|name| name == INTERNAL_SFTP || name == b"sftp-server")
+}
+/// Any other command goes to a shell.
 fn sftp(values: &[Vec<u8>]) -> Verdict {
-    if !values[0].eq_ignore_ascii_case(b"sftp") {
-        return Verdict::Lacking("sftp is the only subsystem of this server");
-    }
-    // Quotes can hold the command together, and a shell takes it apart.
-    let command = crate::config::words(&values[2..].join(&b' ')).unwrap_or_default();
-    let usual = |name: &[u8]| name == INTERNAL_SFTP || name.ends_with(b"sftp-server");
-    match command.split_first() {
-        Some((name, options)) if usual(name) => sftp_options(options),
-        _ => Verdict::Stop("this server has its own SFTP server, and runs no other".into()),
+    match own_sftp(&values[1]) {
+        true => sftp_options(&crate::config::words(&values[1]).unwrap_or_default()[1..]),
+        false => Verdict::Done,
     }
 }
 
@@ -1417,24 +1395,11 @@ fn channel_timeout(words: &Words) -> Result<Values, Fault> {
     }
     Ok(words.all.to_vec())
 }
-fn timeout(pair: &[u8]) -> Option<(&[u8], u32)> {
+/// The kind of a channel, or a pattern for several, and the seconds.
+pub fn timeout(pair: &[u8]) -> Option<(&[u8], u32)> {
     let at = pair.iter().position(|b| *b == b'=').filter(|at| *at > 0)?;
     Some((&pair[..at], seconds(&pair[at + 1..])?))
 }
-/// Of the channels that can have a limit, the server has sessions.
-fn idle(values: &[Vec<u8>]) -> Verdict {
-    let ours = |(kind, time): (&[u8], u32)| {
-        // session:shell and the like are kinds of a session.
-        let kind = kind.split(|b| *b == b':').next().unwrap_or(kind);
-        time > 0 && (kind == b"global" || patterns::matches(kind, b"session"))
-    };
-    if values.iter().filter_map(|pair| timeout(pair)).any(ours) {
-        Verdict::Stop("this server cannot end a session for being idle".into())
-    } else {
-        Verdict::Done
-    }
-}
-
 fn startups(words: &Words) -> Result<Values, Fault> {
     match Startups::parse(words.first()) {
         _ if words.first().is_empty() => fatal(format!("{} missing argument.", words.typed)),
@@ -1572,14 +1537,6 @@ fn rekey(words: &Words) -> Result<Values, Fault> {
     }
     Ok(vec![amount.to_string().into_bytes(), time.into_bytes()])
 }
-fn renews(values: &[Vec<u8>]) -> Verdict {
-    if values.iter().all(|value| value == b"0" || value == b"none") {
-        Verdict::Done
-    } else {
-        Verdict::Stop("only the client can renew the keys of a connection".into())
-    }
-}
-
 /// The places that a forwarding may go to: HOST:PORT, or a word alone.
 fn places(words: &Words, port_alone: bool) -> Result<Values, Fault> {
     let bad_port = || fatal(format!("{} bad port number", words.typed));
@@ -1602,7 +1559,13 @@ fn destinations(words: &Words) -> Result<Values, Fault> {
     places(words, false)
 }
 fn listeners(words: &Words) -> Result<Values, Fault> {
-    places(words, true)
+    let mut found = places(words, true)?;
+    for place in &mut found {
+        if port_number(place).is_some() {
+            place.splice(..0, *b"*:");
+        }
+    }
+    Ok(found)
 }
 
 /// Options for keys on a security key, which this server does not accept.

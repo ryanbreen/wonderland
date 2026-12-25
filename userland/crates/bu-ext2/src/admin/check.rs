@@ -10,6 +10,7 @@ mod folders;
 mod groups;
 mod inodes;
 mod journal;
+mod lost;
 mod maps;
 mod mend;
 mod names;
@@ -31,6 +32,7 @@ pub(super) use copies::{load, Source};
 pub(super) use edit::Editor;
 pub(super) use inodes::kind as kind_of;
 pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
+use lost::places;
 pub(super) use resize::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
 use std::io::ErrorKind;
 use volume::{End, Volume};
@@ -350,6 +352,8 @@ pub struct Request<'a> {
     pub convert: bool,
     /// Tell the device which blocks are free when all is well.
     pub discard: bool,
+    /// Gets what blocks hold before they are written.
+    pub log: Option<&'a mut Undo>,
 }
 impl Request<'_> {
     pub fn new(mode: Mode, time: usize) -> Self {
@@ -364,6 +368,7 @@ impl Request<'_> {
             pack: false,
             convert: false,
             discard: false,
+            log: None,
         }
     }
 }
@@ -429,12 +434,20 @@ pub fn check(
     })
 }
 
+/// What is known of the places that a descriptor leads to.
+enum Word {
+    Right,
+    Wrong(&'static str),
+    Nothing,
+}
 impl<'a> Volume<'a> {
     /// The whole check. The answer says whether the volume was clean and nothing
     /// asked for more.
     fn whole(&mut self, force: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
         self.device()?;
+        let lent = self.lend()?;
         let mut force = self.journal()? || force;
+        self.take_back(lent);
         if self.replay && !force {
             return Ok(true);
         }
@@ -630,12 +643,35 @@ impl<'a> Volume<'a> {
     /// was wrong is right now, if anything was.
     fn descriptors(&mut self) -> Result<Option<bool>> {
         let mut answer = None;
+        let mut found = None;
         let mut settled = None;
         let mut settle = |fixed| settled = Some(fixed && settled.unwrap_or(true));
         for g in 0..self.count() {
             let group = self.group(g);
-            if group.expected != Some(group.sum) {
-                if let Some(how) = self.misled(g)? {
+            let placed = self.is_placed(&group, g);
+            let word = if placed && group.expected != Some(group.sum) {
+                self.misled(g)?
+            } else {
+                Word::Right
+            };
+            let unknown = matches!(word, Word::Nothing) && group.expected.is_some();
+            if !placed || unknown || matches!(word, Word::Wrong(_)) {
+                let found = match &mut found {
+                    Some(found) => found,
+                    None => found.insert(self.lost()?),
+                };
+                let other = found.get(&g).map(|&(places, _)| places);
+                if let Some(places) = other.filter(|&at| at != places(&group)) {
+                    let text = format!(
+                        "Group descriptor {g} is damaged.  Its bitmaps and inodes were found without it."
+                    );
+                    if self.ask(Problem::new(text).line().stop())? {
+                        self.describe(g, |d| d.anew(places));
+                        settle(true);
+                        continue;
+                    }
+                }
+                if let Word::Wrong(how) = word {
                     let text = format!("Group descriptor {g} is damaged, and {how}.");
                     self.give_up(Problem::new(text).line().relocate())?;
                 }
@@ -699,12 +735,12 @@ impl<'a> Volume<'a> {
         }
         Ok(settled)
     }
-    /// What shows that the descriptor of a group, which has no checksum or a wrong
-    /// one, leads to the wrong places. Its copies tell, or else the checksums of
+    /// Whether the descriptor of a group, which has no checksum or a wrong one,
+    /// leads to the right places. Its copies tell, or else the checksums of
     /// the inodes that lie there.
-    fn misled(&mut self, g: usize) -> Result<Option<&'static str>> {
+    fn misled(&mut self, g: usize) -> Result<Word> {
         if self.looks() {
-            return Ok(None);
+            return Ok(Word::Right);
         }
         let each = self.disk.size / self.disk.desc;
         let (i, leader) = (g / each, g - g % each);
@@ -714,7 +750,6 @@ impl<'a> Volume<'a> {
         } else {
             1..self.count()
         };
-        let places = |group: &Group| (group.block_map, group.inode_map, group.table);
         let group = self.group(g);
         let mut other = false;
         for at in groups {
@@ -738,15 +773,15 @@ impl<'a> Volume<'a> {
                 }
             };
             if sound && places(&copy) == places(&group) {
-                return Ok(None);
+                return Ok(Word::Right);
             }
             other |= sound;
         }
         if other {
-            return Ok(Some("names other bitmaps or inodes than its copy"));
+            return Ok(Word::Wrong("names other bitmaps or inodes than its copy"));
         }
         if !self.disk.has_sums() || !self.disk.places(g, group.table, self.disk.table) {
-            return Ok(None);
+            return Ok(Word::Nothing);
         }
         let table = self.run(group.table, self.disk.table)?;
         let inodes = table.chunks_exact(self.disk.inode_bytes());
@@ -757,11 +792,15 @@ impl<'a> Volume<'a> {
                 continue;
             }
             if inode_sum(self.disk.seed, g * self.disk.ipg + i + 1, inode) == stored_sum(inode) {
-                return Ok(None);
+                return Ok(Word::Right);
             }
             used += 1;
         }
-        Ok((used > 0).then_some("no inode lies where it says"))
+        Ok(if used > 0 {
+            Word::Wrong("no inode lies where it says")
+        } else {
+            Word::Nothing
+        })
     }
     /// A time that is still to come was set by a clock that was wrong.
     fn times(&mut self) -> Result<()> {
@@ -1084,10 +1123,48 @@ pub(super) mod tests {
         let before = all(&mut f);
         assert!(repair(&mut f).is_err());
         assert!(all(&mut f) == before);
+        // The same with an older copy of the root, which does not name the file yet.
+        let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
+        // The root is inode 2, and the file is inode 12.
+        let root = table + (node - table) / 11;
+        let root = long(&read(&mut f, root + 40, 4).unwrap(), 0);
+        let mut older = read(&mut f, root * 1024, 1024).unwrap();
+        put(&mut older, 24 + 4, 1024 - 24);
+        older[44..].fill(0);
+        put_words(&mut f, places[1], 0, &[magic, 1, 1, root as u32, 2]);
+        write(&mut f, places[2] * 1024, &older).unwrap();
+        put_words(&mut f, places[1], 20, &[3000, 8 | 2]);
+        put_words(&mut f, places[3], 0, &[0x6c6c_6c6c; 256]);
+        put_words(&mut f, places[4], 0, &[magic, 2, 1, 0]);
+        put_words(&mut f, places[5], 0, &[magic, 5, 2, 21, 7]);
+        put_words(&mut f, places[6], 0, &[magic, 2, 2, 0]);
+        let before = all(&mut f);
+        assert!(repair(&mut f).is_err());
+        assert!(all(&mut f) == before);
         // Once the file was deleted, the copy goes to its place.
         write(&mut f, node + 20, &(TIME as u32).to_le_bytes()).unwrap();
         let _ = repair(&mut f);
         assert_eq!(read(&mut f, 3000 * 1024, 1024).unwrap(), [b'l'; 1024]);
+    }
+
+    #[test]
+    fn a_time_of_deletion_can_be_below_the_number_of_inodes() {
+        let (mut f, node, _) = volume("times");
+        let mut deleted = vec![0; 128];
+        put(&mut deleted, 0, 0o100644);
+        put32(&mut deleted, 20, 100);
+        write(&mut f, node + 128, &deleted).unwrap();
+        // The number is one of the chain of orphans while the times of the volume are
+        // larger than the number of its inodes, which is 128. After that it is a time.
+        let good = read(&mut f, 0, 4 << 20).unwrap();
+        for (times, repaired) in [(TIME, true), (120, false)] {
+            write(&mut f, 0, &good).unwrap();
+            for at in [0x2c, 0x30, 0x108] {
+                write(&mut f, 1024 + at, &(times as u32).to_le_bytes()).unwrap();
+            }
+            assert_eq!(repair(&mut f).unwrap().repaired, repaired);
+        }
+        assert!(read(&mut f, node + 128, 128).unwrap() == deleted);
     }
 
     #[test]
@@ -1176,7 +1253,15 @@ pub(super) mod tests {
         put(&mut link, 0, 0o120777);
         put32(&mut link, 4, 6);
         link[40..46].copy_from_slice(b"target");
-        for (inode, at, value) in [(&empty, 0, 0o120644), (&link, 4, 9), (&link, 0, 0o100777)] {
+        // Text in ISO-2022-JP begins with an escape. No block has that number.
+        let mut other = link.clone();
+        other[40..46].copy_from_slice(b"\x1b$B4A;");
+        for (inode, at, value) in [
+            (&empty, 0, 0o120644),
+            (&link, 4, 9),
+            (&link, 0, 0o100777),
+            (&other, 4, 9),
+        ] {
             write(&mut f, node, inode).unwrap();
             repair(&mut f).unwrap();
             write(&mut f, node + at, &(value as u16).to_le_bytes()).unwrap();
