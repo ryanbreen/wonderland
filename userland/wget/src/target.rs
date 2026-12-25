@@ -527,6 +527,7 @@ impl Target {
                 // page again, as the time of a wrong one could hide a change.
                 let original = self.original(opt);
                 self.modified = match self.originals(opt).len() {
+                    _ if web::converted(opt, self) => None,
                     0 | 1 => Some(original.as_ref().unwrap_or(file).metadata()?.modified()?),
                     _ => None,
                 }

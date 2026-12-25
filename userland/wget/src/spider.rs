@@ -378,10 +378,14 @@ pub(super) fn wants(opt: &Options, url: &Url) -> bool {
         name => fits(opt, &url::decode(name)),
     }
 }
-/// Whether the name says that the URL has links.
+/// Whether the name says that the URL has links. The suffix can also be that of XHTML,
+/// or another with one letter before html, as in .shtml.
 fn leads(url: &Url) -> bool {
     let name = last(url).to_ascii_lowercase();
-    name.is_empty() || name.ends_with(b".html") || name.ends_with(b".htm")
+    let suffix = name.rsplitn(2, |b| *b == b'.').next();
+    name.is_empty()
+        || name.contains(&b'.')
+            && matches!(suffix, Some(b"htm" | b"html" | [_, b'h', b't', b'm', b'l']))
 }
 /// A path without its escapes, for the comparison with a rule. %2F is not the slash
 /// that parts directories, so it stays.

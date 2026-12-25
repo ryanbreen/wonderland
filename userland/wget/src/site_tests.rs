@@ -660,6 +660,25 @@ fn a_converted_mirror_stays_current() {
 }
 
 #[test]
+fn a_converted_mirror_without_originals_reads_its_pages_again() {
+    // The local links of the pages lead to names that the server does not have.
+    let site = Site::new(|line, fields| match line {
+        _ if fields.contains("If-Modified-Since: ") => status("304 Not Modified", ""),
+        "GET /" => html("<a href=/about>a</a><a href=/d/no>n</a>"),
+        "GET /about" => html("<a href=/>home</a>"),
+        "GET /d/no" => html("no link"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qmk", &url]), 0);
+    let first = site.lines();
+    assert_eq!(wget(&["-qmk", &url]), 0);
+    // Only the file without a link is asked for if it is newer.
+    assert_eq!(site.lines(), [&first[..], &first].concat());
+    assert_eq!(site.read("about"), "<a href=\"index.html\">home</a>");
+}
+
+#[test]
 fn links_of_a_kept_page_are_followed() {
     let site = Site::pages(&[("/", ""), ("/one", "1")]);
     std::fs::create_dir(site.dir()).unwrap();
@@ -1546,6 +1565,8 @@ fn names_for_accept_and_directories() {
         (&["-A.png"][..], "/x.png?v=1", true),
         (&["-A.png"], "/x?v=1.png", false),
         (&["-A.png"], "/x.html", true),
+        (&["-A.png"], "/x.shtml", true),
+        (&["-A.png"], "/shtml", false),
         (&["-A.png", "-l1"], "/x.html", false),
         (&["-R*.p?g"], "/x.png", false),
         (&["-I", "/a/b"], "/a/b/c/x", true),

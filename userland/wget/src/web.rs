@@ -359,6 +359,21 @@ fn copied(opt: &Options, name: &OsStr) -> Option<Kind> {
     let added = named(name).filter(|_| opt.adjust);
     added.or_else(|| named(OsStr::from_bytes(path)))
 }
+/// Whether a file here can be a page that -k changed without a copy of what came. Its
+/// links lead to files, so those to follow are only on the server.
+pub(super) fn converted(opt: &Options, target: &Target) -> bool {
+    if !opt.converts() || opt.backup || !opt.walks() {
+        return false;
+    }
+    // A name such as `about` says nothing, and the start of the file does.
+    let found = || {
+        let mut links = Kind::Html.links(opt, Letters::local(opt))?;
+        io::copy(&mut target.read().ok()?.take(1 << 16), &mut links).ok()?;
+        links.finish();
+        Some(!links.found.is_empty())
+    };
+    copied(opt, &target.name).is_some() || found().unwrap_or(false)
+}
 /// The type of a reply, without its parameters.
 pub(super) fn media(reply: &Response) -> Option<&[u8]> {
     Some(split(reply.header(b"Content-Type")?, b';').0.trim_ascii())

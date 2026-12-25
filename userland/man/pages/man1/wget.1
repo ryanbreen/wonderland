@@ -542,6 +542,13 @@ address that a form is sent to, which no download follows, and a link inside the
 page itself. The base of the page becomes empty.
 .B \-\-convert\-file\-only
 changes only the name of the file in a link, and leaves the way to it alone.
+A later run with
+.B \-N
+or
+.B \-m
+gets each page again and changes its links anew, unless
+.B \-K
+kept what came. GNU wget ends at a page that the server has no newer one of.
 .TP
 .B \-K, \-\-backup\-converted
 With
@@ -967,7 +974,9 @@ An address
 that has not answered when the next one starts gets the words "no answer yet." A
 Digest answer has its fields in another order. A
 .B \-k
-run does not touch a page that an earlier run converted and that is still
+run with
+.B \-K
+does not touch a page that an earlier run converted and that is still
 current. The first base of a page counts, as in browsers, and not the last one, and a
 URL in quotes in a refresh has no quotes. A link in the text of a script does not
 count, and a converted link has %XX for each byte that a URL cannot have, and keeps
