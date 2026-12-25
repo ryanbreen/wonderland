@@ -316,14 +316,6 @@ impl Response {
         mut display: impl FnMut(&[u8], &[u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
         let old = matches!(form, Form::One | Form::Switch);
-        // wget refuses what could steer a terminal, as CVE-2004-1488 did.
-        let steady = |row: &[u8]| {
-            let steers = |b: &u8| b.is_ascii_control() && !b"\t\r".contains(b);
-            match form == Form::One && row.iter().any(steers) {
-                true => Err(bad()),
-                false => Ok(()),
-            }
-        };
         let mut budget = 65536;
         loop {
             let (first, end) = ended(input, &mut budget)?;
@@ -344,12 +336,10 @@ impl Response {
             if status < 100 || switched && form != Form::Switch {
                 return Err(Malformed::Start.into());
             }
-            steady(&first)?;
             display(&first, end)?;
             let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
             loop {
                 let (row, end) = ended(input, &mut budget)?;
-                steady(&row)?;
                 if row.is_empty() {
                     display(&row, end)?;
                     break;

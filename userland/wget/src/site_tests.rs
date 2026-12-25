@@ -261,7 +261,8 @@ fn ftp_login_refusal_has_its_own_status() {
     // The replies to USER, PASS, SYST, PWD, TYPE, and CWD.
     for (replies, code) in [
         (&["331 word", "530 no"][..], 6),
-        (&["530 no"], 6),
+        // This server can let the next connection in.
+        (&["530 no"], 4),
         (&["331 word", "332 account"], 6),
         (
             &[
@@ -481,6 +482,98 @@ fn another_try_ends_where_the_first_one_said() {
     }
 }
 
+#[test]
+fn a_server_that_sends_parts_gets_a_request_for_each() {
+    for (tries, code, whole) in [("-t3", 0, "abcdefgh"), ("-t2", 4, "abcdef")] {
+        let site = Site::new(|_, fields| {
+            let from = fields.split_once("bytes=").unwrap().1[..1].parse().unwrap();
+            let part: &str = &"abcdefgh"[from..from + 2];
+            let to = from + 1;
+            format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/8\r\n\r\n{part}"
+            )
+        });
+        std::fs::create_dir(site.dir()).unwrap();
+        std::fs::write(site.dir().join("file"), "ab").unwrap();
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qc", tries, &dir, &url]), code);
+        assert_eq!(site.read("file"), whole);
+    }
+}
+
+#[test]
+fn parts_of_two_versions_make_no_file() {
+    let part = |from: usize, fields: &str| {
+        let body = &"abcdefgh"[from..from + 4];
+        let to = from + 3;
+        format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/8\r\n\
+             Content-Length: 4\r\n{fields}\r\n{body}"
+        )
+    };
+    let own = |fields: &str| fields.contains("Range: bytes=4-");
+    let whole = "HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: 8\r\n\r\nabcd";
+    for (second, code) in [("ETag: \"1\"\r\n", 0), ("ETag: \"2\"\r\n", 4), ("", 0)] {
+        // The connection breaks after the first part of the whole file.
+        let site = Site::new(move |_, fields| match own(fields) {
+            true => part(4, second),
+            false => whole.into(),
+        });
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qt3", "--waitretry=0", &dir, &url]), code);
+        assert_eq!(site.read("file").len(), if code == 0 { 8 } else { 4 });
+        // The server sends nothing but parts.
+        let site = Site::new(move |_, fields| match own(fields) {
+            true => part(4, second),
+            false => part(1, "ETag: \"1\"\r\n")
+                .replace("1-4/8", "1-3/8")
+                .replace(": 4", ": 3"),
+        });
+        std::fs::create_dir(site.dir()).unwrap();
+        std::fs::write(site.dir().join("file"), "a").unwrap();
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qct3", &dir, &url]), code);
+        assert_eq!(site.read("file").len(), if code == 0 { 8 } else { 4 });
+    }
+}
+
+#[test]
+fn a_link_that_two_parts_share_is_followed() {
+    const PAGE: &str = "<a href=\"/one\">1</a><a href=\"/two\">2</a>";
+    // The first reply breaks off, and the next one is a part that ends in a link.
+    let site = Site::new(|line, fields| {
+        let from = fields.split_once("Range: bytes=").map(|(_, rest)| {
+            let digits = rest.split('-').next().unwrap();
+            digits.parse::<usize>().unwrap()
+        });
+        let size = PAGE.len();
+        let kind = "Content-Type: text/html\r\nConnection: close";
+        match (line, from) {
+            ("GET /", None) => {
+                let start = &PAGE[..5];
+                format!("HTTP/1.1 200 OK\r\n{kind}\r\nContent-Length: {size}\r\n\r\n{start}")
+            }
+            ("GET /", Some(from)) => {
+                let end = size.min(if from < 12 { 12 } else { size });
+                let (body, to) = (&PAGE[from..end], end - 1);
+                format!(
+                    "HTTP/1.1 206 Partial Content\r\n{kind}\r\n\
+                     Content-Range: bytes {from}-{to}/{size}\r\n\r\n{body}"
+                )
+            }
+            ("GET /one" | "GET /two", _) => html("found"),
+            _ => status("404 Not Found", ""),
+        }
+    });
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qr", "--waitretry=0", &url]), 0);
+    assert_eq!(site.read("index.html"), PAGE);
+    assert_eq!(site.read("one") + &site.read("two"), "foundfound");
+}
+
 /// A pipe keeps the part that it got, so another try has to send it the rest of
 /// the same file. The reference does not look for a change.
 #[test]
@@ -636,6 +729,29 @@ fn a_converted_mirror_stays_current() {
         assert_eq!(site.read("index.html"), converted);
         assert_eq!(site.read("index.html.orig"), PAGE);
     }
+}
+
+#[test]
+fn a_converted_mirror_without_originals_reads_its_pages_again() {
+    // The local links of the pages lead to names that the server does not have.
+    let site = Site::new(|line, fields| match line {
+        _ if fields.contains("If-Modified-Since: ") => status("304 Not Modified", ""),
+        "GET /" => html("<a href=/about>a</a><a href=/late>l</a><a href=/d/no>n</a>"),
+        "GET /about" => html("<a href=/>home</a>"),
+        "GET /late" => html(&(" ".repeat(70_000) + "<link rel=stylesheet href=/look>")),
+        "GET /look" => html("a { background: url(/) }").replace("text/html", "text/css"),
+        "GET /d/no" => html("no link"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qmk", &url]), 0);
+    let first = site.lines();
+    assert_eq!(wget(&["-qmk", &url]), 0);
+    // Only the file without a link is asked for if it is newer.
+    assert_eq!(site.lines(), [&first[..], &first].concat());
+    assert_eq!(site.read("about"), "<a href=\"index.html\">home</a>");
+    assert!(site.read("late").ends_with("href=\"look\">"));
+    assert_eq!(site.read("look"), "a { background: url(index.html) }");
 }
 
 #[test]
@@ -1289,6 +1405,39 @@ fn a_replaced_file_serves_no_url_that_led_to_it() {
 }
 
 #[test]
+fn a_page_that_comes_again_keeps_the_links_to_it() {
+    // One name of the page moves, and the other brings it once more.
+    let site = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/p/>1</a><a href=/p>2</a><a href=/p/index.html>3</a>"),
+        "GET /p" => status("301 Moved", "Location: /p/\r\n"),
+        "GET /p/" | "GET /p/index.html" => html("p"),
+        // The home page of a site that has no rules.
+        "GET /robots.txt" => status("302 Found", "Location: /\r\n"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qrk", "--trust-server-names", &url]), 0);
+    let links = [1, 2, 3].map(|n| format!("<a href=\"p/index.html\">{n}</a>"));
+    assert_eq!(site.read("index.html"), links.concat());
+}
+
+#[test]
+fn rules_that_are_a_page_have_no_links_of_others() {
+    let site = Site::new(|line, _| match line {
+        "GET /d/" => html("<a href=one>1</a><a href=/robots.txt>r</a>"),
+        "GET /robots.txt" => html("<a href=/two>2</a>"),
+        "GET /d/one" | "GET /two" => html("text"),
+        _ => status("404 Not Found", ""),
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    let all = format!("{}/all", site.origin);
+    let url = format!("http://{}/d/", site.origin);
+    assert_eq!(wget(&["-qr", "-O", &all, &url]), 0);
+    let asked = ["GET /d/", "GET /robots.txt", "GET /d/one", "GET /two"];
+    assert_eq!(site.lines(), asked);
+}
+
+#[test]
 fn a_link_leads_to_no_other_page_of_the_same_name() {
     let site = Site::new(|line, _| match line {
         "GET /" => html("<a href=/x/a.html>1</a><a href=/y/a.html>2</a><a href=/d/>3</a>"),
@@ -1492,6 +1641,8 @@ fn names_for_accept_and_directories() {
         (&["-A.png"][..], "/x.png?v=1", true),
         (&["-A.png"], "/x?v=1.png", false),
         (&["-A.png"], "/x.html", true),
+        (&["-A.png"], "/x.shtml", true),
+        (&["-A.png"], "/shtml", false),
         (&["-A.png", "-l1"], "/x.html", false),
         (&["-R*.p?g"], "/x.png", false),
         (&["-I", "/a/b"], "/a/b/c/x", true),
@@ -1503,6 +1654,10 @@ fn names_for_accept_and_directories() {
         (&[], "http://b.test/", false),
         (&["-H"], "http://b.test/", true),
         (&["-H"], "ftp://b.test/", false),
+        // --follow-ftp goes to any server of FTP that no other option rules out.
+        (&["--follow-ftp"], "ftp://b.test/", true),
+        (&["--follow-ftp", "-Da.test"], "ftp://b.test/", false),
+        (&["--follow-ftp", "-A.png"], "ftp://b.test/x.jpg", false),
         (&["-HDa.test"], "http://b.a.test/", true),
         (&["-HDa.test"], "http://ba.test/", false),
         (&["-H", "--exclude-domains=b.test"], "http://b.test/", false),

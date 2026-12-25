@@ -376,6 +376,7 @@ impl State {
         opt: &Options,
         (kind, uri, media): (&str, &str, &str),
         beside: Option<&str>,
+        peer: Option<IpAddr>,
         block: &mut dyn Read,
         (size, digest): (u64, Option<String>),
     ) -> Result<String> {
@@ -386,11 +387,12 @@ impl State {
              WARC-Record-ID: {id}\r\n\
              WARC-Warcinfo-ID: {}\r\n{}\
              WARC-Target-URI: <{uri}>\r\n\
-             WARC-Date: {}\r\n{}\
+             WARC-Date: {}\r\n{}{}\
              Content-Type: {media}\r\n",
             self.id,
             beside.unwrap_or_default(),
             time(DATE),
+            address(peer),
             block_digest(digest)
         );
         self.put(opt, head.as_bytes(), block, size)?;
@@ -499,7 +501,7 @@ impl State {
         let put = |own: &mut Self, kind, name, beside, block: &[u8]| {
             let facts = (block.len() as u64, digest(opt, &[block]));
             let kind = (kind, &*format!("{PLACE}{name}"), "text/plain");
-            own.thing(opt, kind, beside, &mut &block[..], facts)
+            own.thing(opt, kind, beside, None, &mut &block[..], facts)
         };
         self.room(opt)?;
         let ids = self.ids.join("\n") + "\n";
@@ -581,13 +583,13 @@ impl Archive {
         self.keep(result);
     }
     /// Record a file that came over FTP.
-    pub fn resource(&self, opt: &Options, uri: &str, mut data: Spool) {
+    pub fn resource(&self, opt: &Options, uri: &str, peer: Option<IpAddr>, mut data: Spool) {
         let facts = (data.size, text(data.digest.take()));
         let kind = ("resource", uri, "application/octet-stream");
         let result = data.read().and_then(|file| {
             let mut state = self.0.borrow_mut();
             state.room(opt)?;
-            state.thing(opt, kind, None, file, facts)
+            state.thing(opt, kind, None, peer, file, facts)
         });
         self.keep(result);
     }
