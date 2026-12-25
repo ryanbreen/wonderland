@@ -28,6 +28,7 @@ use bu_sys::{
     screen::poll_input,
     shell::{self as sys, Limit},
     signal::SIGINT,
+    NamedPipe,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -63,6 +64,21 @@ pub enum Unwind {
     /// The user interrupted a command of an interactive shell, or a command
     /// stopped. The shell goes back to its prompt, or to the next line.
     Interrupt,
+}
+
+/// What the shell keeps of a process substitution while its command runs.
+pub enum Substitution {
+    /// The descriptor that its name stands for.
+    Open(i32),
+    /// Its name, where the system names no descriptors.
+    Named(NamedPipe),
+}
+
+impl Substitution {
+    /// Whether this process has to remove a name after the command.
+    pub fn stays(&self) -> bool {
+        matches!(self, Self::Named(pipe) if pipe.is_own())
+    }
 }
 
 /// What the locale says of one category, and the values of the variables that
@@ -283,7 +299,7 @@ pub struct Shell {
     pub compounds: Vec<Vec<Item>>,
     /// The ends of the pipes to process substitutions, which the command with
     /// the words closes.
-    pub ends: Vec<i32>,
+    pub ends: Vec<Substitution>,
     pub coprocesses: Vec<crate::bash::Coprocess>,
     /// How many commands this shell read, for the prompt.
     pub entries: usize,
@@ -1208,8 +1224,10 @@ impl Shell {
 
     /// Close the ends of pipes to process substitutions that came since.
     pub fn close_ends(&mut self, since: usize) {
-        for fd in self.ends.drain(since..) {
-            sys::close(fd);
+        for end in self.ends.drain(since..) {
+            if let Substitution::Open(fd) = end {
+                sys::close(fd);
+            }
         }
     }
 }

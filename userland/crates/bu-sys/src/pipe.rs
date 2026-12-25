@@ -1,9 +1,14 @@
 //! A pipe reader passed to the next child as a file operand.
 use std::{
     ffi::{OsStr, OsString},
+    fs::{self, DirBuilder, File},
     io,
-    os::fd::{AsRawFd, OwnedFd},
-    path::Path,
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    },
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 /// The operand name and the descriptor the next child must inherit.
@@ -77,52 +82,95 @@ pub fn inherit_pipe(reader: io::PipeReader) -> io::Result<PipeOperand> {
     }
 }
 
+/// A named pipe for the commands that write or read it, where the host has no
+/// names for descriptors. The process that made it removes it in the end.
+pub struct NamedPipe {
+    path: PathBuf,
+    owner: u32,
+}
+
+impl NamedPipe {
+    pub fn new() -> io::Result<Self> {
+        let path = private_directory()?.join("pipe");
+        // mkfifo(2), through make_node.
+        if let Err(error) = crate::make_node(&path, crate::S_IFIFO | 0o600, 0) {
+            remove(&path);
+            return Err(error);
+        }
+        let owner = std::process::id();
+        Ok(Self { path, owner })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whether this process made it, and not one that this is a copy of.
+    pub fn is_own(&self) -> bool {
+        self.owner == std::process::id()
+    }
+}
+
+impl Drop for NamedPipe {
+    fn drop(&mut self) {
+        if !self.is_own() {
+            return;
+        }
+        // If no command opened its end, the process at the other end still
+        // waits in open(2). With both ends open here it goes on, and it finds
+        // nobody when they close. The name goes first, so none comes later.
+        let mut both = File::options();
+        both.read(true).write(true);
+        both.custom_flags(crate::OpenFlags::NONBLOCK as i32);
+        let both = both.open(&self.path);
+        remove(&self.path);
+        drop(both);
+    }
+}
+
+fn private_directory() -> io::Result<PathBuf> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let base = std::env::temp_dir();
+    let mut attempts = 0;
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = base.join(format!("bu-pipe-{}-{n}", std::process::id()));
+        // mkdir(2) fails on an existing name, including a symbolic link.
+        match DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {
+                // chmod(2) sets the mode the umask may have reduced.
+                fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+                return Ok(dir);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempts < 64 => {
+                attempts += 1
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn remove(fifo: &Path) {
+    let _ = fs::remove_file(fifo);
+    if let Some(dir) = fifo.parent() {
+        let _ = fs::remove_dir(dir);
+    }
+}
+
 #[cfg(target_os = "freebsd")]
 mod fifo {
-    use super::PipeOperand;
+    use super::{private_directory, remove, PipeOperand};
     use std::{
-        fs::{self, DirBuilder, File},
+        fs::File,
         io,
-        os::{
-            fd::AsRawFd,
-            unix::fs::{DirBuilderExt, PermissionsExt},
-        },
-        path::{Path, PathBuf},
+        os::fd::AsRawFd,
+        path::Path,
         sync::{
-            atomic::{AtomicBool, AtomicU32, Ordering},
+            atomic::{AtomicBool, Ordering},
             Arc,
         },
         thread,
     };
-
-    fn private_directory() -> io::Result<PathBuf> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let base = std::env::temp_dir();
-        let mut attempts = 0;
-        loop {
-            let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let dir = base.join(format!("bu-pipe-{}-{n}", std::process::id()));
-            // mkdir(2) fails on an existing name, including a symbolic link.
-            match DirBuilder::new().mode(0o700).create(&dir) {
-                Ok(()) => {
-                    // chmod(2) sets the mode the umask may have reduced.
-                    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-                    return Ok(dir);
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempts < 64 => {
-                    attempts += 1
-                }
-                Err(e) => return Err(e),
-            }
-        }
-    }
-
-    fn remove(fifo: &Path) {
-        let _ = fs::remove_file(fifo);
-        if let Some(dir) = fifo.parent() {
-            let _ = fs::remove_dir(dir);
-        }
-    }
 
     /// Release the writer thread from open when the child is gone without
     /// opening the operand. A blocking read-only open pairs with the

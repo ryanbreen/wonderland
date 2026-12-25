@@ -114,14 +114,14 @@ fn signal_text(status: ExitStatus) -> String {
         Some(Signal::TERM) => "Terminated",
         Some(Signal::USR1) => "User defined signal 1",
         Some(Signal::USR2) => "User defined signal 2",
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Some(Signal::STKFLT) => "Stack fault",
         Some(Signal::XCPU) => "CPU time limit exceeded",
         Some(Signal::XFSZ) => "File size limit exceeded",
         Some(Signal::VTALRM) => "Virtual timer expired",
         Some(Signal::PROF) => "Profiling timer expired",
         Some(Signal::IO) => "I/O possible",
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Some(Signal::PWR) => "Power failure",
         Some(Signal::SYS) => "Bad system call",
         Some(signal) => signal.name(),

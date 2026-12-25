@@ -314,6 +314,9 @@ translation, which is as it is here.
 .TP
 .BR <(COMMANDS) ", " >(COMMANDS)
 The name of a file that reads from the commands or writes to them.
+Where /dev/fd does not name open files, it is a named pipe in
+.BR TMPDIR ,
+which only one command can open.
 .TP
 .BR ~+ ", " ~\-
 .B PWD

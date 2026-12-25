@@ -14,7 +14,7 @@ use crate::{
     quote,
     scope::Given,
     script::Script,
-    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Unwind, Variable},
+    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Substitution, Unwind, Variable},
     toggles::Toggle,
     traps::{Session, DEBUG, ERR},
     variables::{split_reference, Item as Member, Place, BAD_SUBSCRIPT, NEEDS_SUBSCRIPT},
@@ -649,7 +649,7 @@ impl Shell {
     /// Whether the shell has something to do after its last command, so that
     /// the command cannot take its place.
     fn stays(&self) -> bool {
-        self.control || self.traps.any()
+        self.control || self.traps.any() || self.ends.iter().any(Substitution::stays)
     }
 
     #[inline(never)]
@@ -2121,6 +2121,8 @@ impl Shell {
                     return Ok(());
                 }
                 shell.exchange_given(command);
+                // The redirections have opened the names.
+                shell.ends.retain(|end| !end.stays());
             }
             let handler = shell.functions.get(&b"command_not_found_handle"[..]);
             let handler = handler.filter(|_| shell.bash && matches!(found, Found::Nothing));
