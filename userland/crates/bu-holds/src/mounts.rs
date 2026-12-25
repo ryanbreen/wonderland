@@ -1,9 +1,14 @@
 //! The mounts that a process sees, to tell what file system a file is on without a look at
 //! the file.
-use bu_holds::{File, Place};
+use super::{File, Id, Place};
 use bu_mount::Mount;
 use bu_proc::Proc;
-use std::{collections::HashSet, fs, os::unix::ffi::OsStrExt, path::Path};
+use std::{
+    collections::HashSet,
+    fs, io,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
 
 /// Types whose files a server or another process answers for. One that does not leaves every
 /// question about its files waiting.
@@ -17,7 +22,7 @@ pub fn remote(mount: &Mount) -> bool {
 }
 
 #[derive(Default)]
-pub struct Mounts(Vec<Mount>);
+pub struct Mounts(pub Vec<Mount>);
 impl Mounts {
     /// What a process sees, or this one. Without proc_pid_mountinfo(5) there are only names.
     pub fn read(p: &Proc, pid: Option<u32>) -> Self {
@@ -31,12 +36,6 @@ impl Mounts {
         let rows = |file: &Path, numbers| bu_mount::parse(&fs::read(file).ok()?, numbers).ok();
         let names = || rows(&p.procfs().join("mounts"), false).filter(|_| pid.is_none());
         Self(rows(&file, true).or_else(names).unwrap_or_default())
-    }
-    /// Every mount point, with the number of its device.
-    pub fn list(&self) -> impl Iterator<Item = (&[u8], u64)> {
-        let packed = crate::output::packed;
-        let rows = self.0.iter();
-        rows.filter_map(move |m| Some((m.target.as_bytes(), packed(m.device?))))
     }
     /// The devices of the file systems of some types.
     pub fn devices(&self, types: &[&str]) -> HashSet<(u64, u64)> {
@@ -67,6 +66,50 @@ impl Mounts {
         }
         Some(mount)
     }
+    /// The device number that the files on a mount have, which on btrfs is not that of the
+    /// mount. None if the mount point leads to another file system now, such as one that was
+    /// mounted over it.
+    pub fn files_on(&self, mount: &Mount) -> Option<(u64, u64)> {
+        if remote(mount) {
+            return mount.device;
+        }
+        let Some(id) = mount.id else {
+            // Without numbers there is only the order in which they were mounted.
+            let at = self.0.iter().position(|m| std::ptr::eq(m, mount))?;
+            let hidden = |m: &Mount| Path::new(&mount.target).starts_with(&m.target);
+            let meta = || fs::metadata(&mount.target).ok();
+            return (!self.0[at + 1..].iter().any(hidden))
+                .then(meta)?
+                .map(|m| Id::of(&m).device);
+        };
+        let (held, file) = held(Path::new(&mount.target)).ok()?;
+        (held == Some(id)).then(|| Id::of(&file).device)
+    }
+    /// Whether the kernel has a file system of NFS or FUSE that is not in this table, such as
+    /// one that was detached while in use. /proc/fs/nfsfs/volumes has the device number in its
+    /// fourth column, and the name of a connection of FUSE is the device number of the kernel,
+    /// where the minor number has 20 bits.
+    pub fn strays(&self, p: &Proc) -> bool {
+        let known = |n: u64| {
+            let device = Some((n >> 20, n & 0xf_ffff));
+            self.0.iter().any(|m| m.device == device)
+        };
+        let volumes = p.read("fs/nfsfs/volumes").unwrap_or_default();
+        let volumes = String::from_utf8_lossy(&volumes);
+        let mut nfs = volumes.lines().filter_map(|line| {
+            let device = line.split_whitespace().nth(3)?;
+            device.strip_prefix("0:")?.parse().ok()
+        });
+        let live = p.procfs() == Path::new("/proc");
+        let list = live.then(|| fs::read_dir("/sys/fs/fuse/connections").ok());
+        let mut fuse = list.flatten().into_iter().flatten();
+        nfs.any(|minor| !known(minor))
+            || fuse.any(|entry| {
+                let name = entry.ok().map(|entry| entry.file_name());
+                let minor = name.and_then(|name| name.to_str()?.parse().ok());
+                minor.is_some_and(|minor| !known(minor))
+            })
+    }
     fn at(&self, place: &Place) -> Option<&Mount> {
         match place {
             Place { mount: Some(_), .. } => self.0.iter().find(|m| m.id == place.mount),
@@ -94,15 +137,57 @@ impl Mounts {
     }
 }
 
+/// The mount namespace of a process, or of "self", if this one may look into it.
+pub fn space(p: &Proc, id: &str) -> Option<PathBuf> {
+    p.read_link(format!("{id}/ns/mnt")).ok()
+}
+/// The number of the mount that a path leads to, and the attributes of the same file.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn held(path: &Path) -> io::Result<(Option<u64>, fs::Metadata)> {
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    let mut open = fs::OpenOptions::new();
+    let open = open.read(true);
+    let file = open
+        .custom_flags(bu_sys::OpenFlags::PATH as i32)
+        .open(path)?;
+    let info = fs::read(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
+    Ok((super::mount(&info), file.metadata()?))
+}
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+fn held(_path: &Path) -> io::Result<(Option<u64>, fs::Metadata)> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// The tables of a process and of this one. The process can have mounts of its own, and one
 /// with another root can hold files from outside of it.
 pub struct Both<'a> {
     pub theirs: Mounts,
     pub own: &'a Mounts,
+    /// Whether these are the mounts of macOS or FreeBSD, which hide none that is in use.
+    pub native: bool,
 }
-impl Both<'_> {
+impl<'a> Both<'a> {
+    /// The tables for the files of a process or a thread. Most see what this one does. One
+    /// that this process may not look into has no table of its own here, unless `whole`.
+    /// `own_space` is the mount namespace of this one.
+    pub fn of(p: &Proc, id: u32, own: &'a Mounts, own_space: Option<&Path>, whole: bool) -> Self {
+        let theirs = match space(p, &id.to_string()) {
+            Some(theirs) if own_space == Some(&theirs) => None,
+            None if !whole => None,
+            _ => Some(Mounts::read(p, Some(id))),
+        };
+        Self {
+            theirs: theirs.unwrap_or_default(),
+            own,
+            native: p.native(),
+        }
+    }
     fn tables(&self) -> [&Mounts; 2] {
         [&self.theirs, self.own]
+    }
+    /// Whether the process has mounts of its own.
+    pub fn apart(&self) -> bool {
+        !self.theirs.0.is_empty()
     }
     /// The mount that has a file, if `wanted` picks it.
     pub fn find(&self, place: &Place, wanted: &dyn Fn(&Mount) -> bool) -> Option<&Mount> {
@@ -174,5 +259,33 @@ mod tests {
         // Each is above the other.
         let circle = table("1 2 0:1 / / rw - x x rw\n2 1 0:2 / /b rw - x x rw\n");
         assert!(circle.over(Path::new("/b")).is_none());
+    }
+
+    /// A mount point that is covered leads to another file system.
+    #[test]
+    fn the_files_on_a_covered_mount() {
+        let table = "/dev/a / ext4 rw 0 0\n/dev/b / btrfs rw 0 0\n";
+        let mounts = Mounts(bu_mount::parse(table.as_bytes(), false).unwrap());
+        let there = fs::metadata("/").map(|m| Id::of(&m).device).ok();
+        assert_eq!(mounts.files_on(&mounts.0[0]), None);
+        assert_eq!(mounts.files_on(&mounts.0[1]), there);
+        // Whoever serves the files can call them another's.
+        let far = "1 0 0:7 / / rw - fuse.x /dev/a rw\n";
+        let far = Mounts(bu_mount::parse(far.as_bytes(), true).unwrap());
+        assert_eq!(far.files_on(&far.0[0]), Some((0, 7)));
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_by_its_number() {
+        let mut mounts = Mounts::read(&Proc::new("/"), None);
+        let proc = mounts.on(Path::new("/proc")).unwrap().clone();
+        let there = fs::metadata("/proc").map(|m| Id::of(&m).device).ok();
+        assert_eq!(mounts.files_on(&proc), there);
+        mounts.0.clear();
+        let other = Mount {
+            id: proc.id.map(|id| id + 1_000_000),
+            ..proc
+        };
+        assert_eq!(mounts.files_on(&other), None);
     }
 }

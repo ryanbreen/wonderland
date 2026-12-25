@@ -14,4 +14,7 @@ fn ends_as_the_command_did() {
     // Past the time, a status says so.
     assert_eq!(end(&["-f", "-s", "KILL", ".1", "sleep", "9"]), (None, Some(137)));
     assert_eq!(end(&["-p", ".1", "sleep", "9"]), (None, Some(143)));
+    // The command ends by KILL then, but not from here.
+    let own = "trap 'kill -KILL $$' TERM; while :; do sleep .02; done";
+    assert_eq!(end(&[".2", "sh", "-c", own]), (None, Some(137)));
 }

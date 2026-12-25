@@ -6,13 +6,13 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-mount = { path = "../bu-mount" }
+bu-netcfg = { path = "../bu-netcfg" }
 bu-proc = { path = "../bu-proc" }
+bu-sys = { path = "../bu-sys" }
 
 [dev-dependencies]
 bu-diag = { path = "../bu-diag" }
-bu-mount = { path = "../bu-mount" }
-# fuser's command module names errno values from bu-sys.
-bu-sys = { path = "../bu-sys" }
 
 [lints]
 workspace = true

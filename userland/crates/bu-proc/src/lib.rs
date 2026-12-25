@@ -351,15 +351,27 @@ impl Proc {
         fs::read(self.path(name.as_ref())).map_err(gone)
     }
     /// The same for a file that the kernel gives whole in one read, as it does the `stat`,
-    /// `statm`, `status`, and `cmdline` of a task, or as much of it as there is room for.
-    /// They have no size to ask for first.
+    /// `statm`, and `status` of a task, or as much of it as there is room for. They have no
+    /// size to ask for first.
     pub fn record(&self, name: impl AsRef<Path>) -> Result<Vec<u8>> {
+        self.start(name.as_ref(), u64::MAX)
+    }
+    /// The start of a file that a process can make as long as it likes: its `cmdline` and its
+    /// `environ` are what it says is there, prctl(2) with PR_SET_MM. Debian's ps and pgrep
+    /// stop at the same length.
+    pub fn text(&self, name: impl AsRef<Path>) -> Result<Vec<u8>> {
+        const MOST: usize = (128 << 10) - 1;
+        let mut text = self.start(name.as_ref(), MOST as u64)?;
+        text.truncate(MOST);
+        Ok(text)
+    }
+    fn start(&self, name: &Path, most: u64) -> Result<Vec<u8>> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
-            return native::read(name.as_ref());
+            return native::read(name);
         }
         let read = || {
-            let mut file = fs::File::open(self.path(name.as_ref()))?;
+            let mut file = fs::File::open(self.path(name))?;
             let mut buffer = [0; 4096];
             let n = loop {
                 match file.read(&mut buffer) {
@@ -369,7 +381,7 @@ impl Proc {
             };
             let mut out = buffer[..n].to_vec();
             if n == buffer.len() {
-                file.read_to_end(&mut out)?;
+                file.take(most - n as u64).read_to_end(&mut out)?;
             }
             Ok(out)
         };
@@ -441,7 +453,7 @@ impl Proc {
         Status::parse(self.record(format!("{pid}/status"))?)
     }
     pub fn cmdline(&self, pid: u32) -> Result<Vec<Vec<u8>>> {
-        let data = self.record(format!("{pid}/cmdline"))?;
+        let data = self.text(format!("{pid}/cmdline"))?;
         if data.is_empty() {
             return Ok(Vec::new());
         }

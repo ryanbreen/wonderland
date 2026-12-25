@@ -41,7 +41,7 @@ struct Row {
     ruser: Vec<u8>,
     group: Vec<u8>,
     rgroup: Vec<u8>,
-    args: Vec<u8>,
+    args: Rc<Vec<u8>>,
     cpu: i64,
     elapsed: i64,
     rss: i64,
@@ -165,7 +165,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             .get(b"VmRSS".as_slice())
             .and_then(details::decimal)
             .and_then(|kb| i64::try_from(kb).ok());
-        let cmdline = proc.cmdline(pid).unwrap_or_default().join(&b' ');
+        let cmdline = Rc::new(proc.cmdline(pid).unwrap_or_default().join(&b' '));
         let mut tids = if opt.threads {
             match proc.tasks(pid) {
                 Ok(v) => v,
@@ -263,10 +263,11 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             let long = wants_long.then(|| local(start, long)).unwrap_or_default();
             let mut args = cmdline.clone();
             if args.is_empty() {
-                args = [b"[".as_slice(), &stat.comm, b"]"].concat();
+                let mut name = [b"[".as_slice(), &stat.comm, b"]"].concat();
                 if stat.state == b'Z' {
-                    args.extend(b" <defunct>")
+                    name.extend(b" <defunct>")
                 }
+                args = Rc::new(name);
             }
             rows.push(Row {
                 tid,
@@ -388,7 +389,10 @@ fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) ->
         let last = i + 1 == opt.columns.len();
         let filled = !last || col.aix;
         match opt.delimiter {
-            Some(delimiter) if i > 0 => buf.push(delimiter),
+            Some(delimiter) if i > 0 => {
+                buf.push(delimiter);
+                used += 1;
+            }
             Some(_) => (),
             None => {
                 buf.extend(gap.bytes());

@@ -87,7 +87,7 @@ impl Details {
         let mut d = Self::default();
         // proc_pid_environ(5), proc_pid_exe(5).
         if opt.environment || opt.needs(&["environ"]) {
-            if let Ok(mut data) = proc.read(format!("{pid}/environ")) {
+            if let Ok(mut data) = proc.text(format!("{pid}/environ")) {
                 if data.last() == Some(&0) {
                     data.pop();
                 }

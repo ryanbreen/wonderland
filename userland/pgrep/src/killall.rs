@@ -156,16 +156,17 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
         }
         let pid = row.pid as i32;
         if let Err(e) = kill(pid, sig) {
+            // One that cannot be written does not keep the signal from the others.
             let mut err = bu_sys::messages().lock();
-            err.write_all(&printable(&row.comm, false))?;
-            writeln!(err, "({pid}): {}", bu_diag::file_error(&e))?;
+            let _ = err.write_all(&printable(&row.comm, false));
+            let _ = writeln!(err, "({pid}): {}", bu_diag::file_error(&e));
             continue;
         }
         if has("verbose") {
             let mut err = bu_sys::messages().lock();
-            err.write_all(b"Killed ")?;
-            err.write_all(&printable(&row.comm, false))?;
-            writeln!(err, "({pid}) with signal {sig}")?;
+            let _ = err.write_all(b"Killed ");
+            let _ = err.write_all(&printable(&row.comm, false));
+            let _ = writeln!(err, "({pid}) with signal {sig}");
         }
         for i in matched {
             hit[i] = true

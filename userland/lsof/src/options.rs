@@ -375,7 +375,7 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                     }
                     return Ok(Request::Mounts);
                 }
-                (_, b'O') => o.files.spared.limit = None,
+                (_, b'O') => o.files.spared.patience.limit = None,
                 (_, b'S') => {
                     let value = optional(&mut rest, &mut words, digits, digits);
                     let value = value.unwrap_or_default();
@@ -386,14 +386,14 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                         rest = after;
                     }
                     let mut time = match time {
-                        [] => crate::spared::LIMIT,
+                        [] => bu_holds::patience::LIMIT,
                         _ => number(time).unwrap_or(u64::MAX),
                     };
                     if time < 2 {
                         writeln!(err, "lsof: WARNING: -S time ({time}) changed to 2")?;
                         time = 2;
                     }
-                    o.files.spared.limit = Some(std::time::Duration::from_secs(time));
+                    o.files.spared.patience.limit = Some(std::time::Duration::from_secs(time));
                 }
                 (false, b'N') => o.nfs = true,
                 (false, b'Q') => o.quiet = true,
@@ -481,7 +481,12 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                     "process ID",
                 )?,
                 (false, b'u') => {
-                    for item in required(&mut rest, &mut words, "user")?.split(|&b| b == b',') {
+                    let list = required(&mut rest, &mut words, "user")?;
+                    if list.iter().all(|b| b",^".contains(b)) {
+                        // It would select as if there were no list.
+                        return refuse("no user specified");
+                    }
+                    for item in list.split(|&b| b == b',') {
                         let raw = item.strip_prefix(b"^").unwrap_or(item);
                         if raw.is_empty() {
                             continue;
@@ -566,8 +571,13 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
     if cross.is_some() && directories.is_empty() {
         return refuse("-x must accompany +d or +D");
     }
+    if o.files.spared.careful {
+        // -b waits for nothing but the few questions that it cannot do without.
+        let limit = &mut o.files.spared.patience.limit;
+        *limit = limit.map(|limit| limit.min(std::time::Duration::from_secs(2)));
+    }
     if words.len() > 0 || !directories.is_empty() {
-        o.files.spared.mounts = crate::table::Mounts::read(p, None);
+        o.files.spared.mounts = bu_holds::mounts::Mounts::read(p, None);
     }
     let (mounts, links) = cross.unwrap_or_default();
     for (name, all) in directories {

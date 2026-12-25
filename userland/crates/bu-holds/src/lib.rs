@@ -2,7 +2,9 @@
 //! display and the object's device/inode for selection, even after unlink.
 #![forbid(unsafe_code)]
 use bu_proc::{Open, Proc};
+pub mod mounts;
 pub mod net;
+pub mod patience;
 use std::{
     collections::{BTreeMap, HashSet},
     ffi::OsString,
@@ -50,6 +52,8 @@ impl Id {
 /// Where a file is, as far as proc(5) says so without a look at the file itself.
 pub struct Place<'a> {
     pub path: &'a Path,
+    /// Where to ask for its attributes. Two files can have one name, in two processes.
+    pub at: &'a Path,
     /// The number of the mount, which descriptors alone have.
     pub mount: Option<u64>,
     /// The device of the file system, which mapped files have.
@@ -59,9 +63,9 @@ pub struct Place<'a> {
 pub trait Care {
     /// Whether to leave a file alone, because its file system may not answer.
     fn spare(&self, place: &Place) -> bool;
-    /// stat(2) of `at`, where a file that is not spared can be asked about.
-    fn stat(&self, _place: &Place, at: &Path) -> Option<Metadata> {
-        std::fs::metadata(at).ok()
+    /// stat(2) of a file that is not spared.
+    fn stat(&self, place: &Place) -> Option<Metadata> {
+        std::fs::metadata(place.at).ok()
     }
 }
 /// Ask about every file.
@@ -157,6 +161,7 @@ impl File {
     pub fn place(&self) -> Place<'_> {
         Place {
             path: &self.path,
+            at: &self.path,
             mount: mount(&self.info),
             device: self.id.map(|id| id.device),
         }
@@ -241,10 +246,11 @@ fn open_files(p: &Proc, pid: u32, care: &dyn Care) -> std::io::Result<BTreeMap<u
     p.open_files_asking(pid, &|path, info, at| {
         let place = Place {
             path,
+            at,
             mount: info.and_then(mount),
             device: None,
         };
-        (!care.spare(&place)).then(|| care.stat(&place, at))?
+        (!care.spare(&place)).then(|| care.stat(&place))?
     })
 }
 fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
@@ -276,17 +282,18 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
             }
             Err(_) => (),
             Ok(path) => {
-                let place = Place {
-                    path: &path,
-                    mount: None,
-                    device: None,
-                };
                 let at = match p.native() {
                     true => path.clone(),
                     false => dir.join(name),
                 };
+                let place = Place {
+                    path: &path,
+                    at: &at,
+                    mount: None,
+                    device: None,
+                };
                 let ask = !care.spare(&place) && (!p.native() || path.is_absolute());
-                let meta = ask.then(|| care.stat(&place, &at)).flatten();
+                let meta = ask.then(|| care.stat(&place)).flatten();
                 let meta = meta.filter(|file| p.is_same(&link, file));
                 // A question without an answer changes what is spared.
                 let spared = care.spare(&place);
@@ -327,6 +334,7 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
         ));
         let spared = care.spare(&Place {
             path: &path,
+            at: &path,
             mount: None,
             device: Some(id.device),
         });
@@ -365,6 +373,7 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
             file.info = info;
         }
         file.spared = care.spare(&Place {
+            at: &dir.join(format!("fd/{n}")),
             device: None,
             ..file.place()
         });

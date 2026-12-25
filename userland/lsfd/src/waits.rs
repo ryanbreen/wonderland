@@ -116,13 +116,25 @@ fn next(from: &mut UnixStream) -> io::Result<Vec<u32>> {
 /// thread may run.
 pub fn each(proc: &Proc, mut calls: &[Call], mut found: impl FnMut(usize, u32)) -> io::Result<()> {
     const SIGKILL: i32 = 9;
+    const EMFILE: i32 = 24;
     let mut spared = SPARED;
     while !calls.is_empty() && spared > 0 {
-        let batch = calls.len().min(BATCH);
-        // Opened here and not by the reader: Yama lets a process see the memory of its
-        // descendants alone, and those of this one are none of the reader's.
-        let memories: Vec<_> = calls[..batch].iter().map(|call| File::open(&call.memory).ok()).collect();
         let (mut from, to) = UnixStream::pair()?;
+        // Opened here and not by the reader: Yama lets a process see the memory of its
+        // descendants alone, and those of this one are none of the reader's. With few
+        // descriptors to spare, the batch is as small as they need.
+        let mut memories = Vec::new();
+        for call in &calls[..calls.len().min(BATCH)] {
+            match File::open(&call.memory) {
+                Err(e) if e.raw_os_error() == Some(EMFILE) && !memories.is_empty() => break,
+                memory => memories.push(memory.ok()),
+            }
+        }
+        // The reader lists its descriptors, which takes one more.
+        if memories.len() < calls.len().min(BATCH) && memories.len() > 1 {
+            memories.pop();
+        }
+        let batch = memories.len();
         from.set_read_timeout(Some(PATIENCE))?;
         let reader = match shell::fork()? {
             Fork::Parent(pid) => pid,

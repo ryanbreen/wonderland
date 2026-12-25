@@ -121,12 +121,9 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
     loop {
         if let Some(result) = child.try_wait()? {
             restore();
-            // Past the time, the status says so, except that KILL reaches the whole
-            // group of the original, itself included.
-            if let Some(n) = result.signal() {
-                if !expired || n == SIGKILL && !foreground {
-                    end_by(n);
-                }
+            // Past the time, the status says so.
+            if let Some(n) = result.signal().filter(|_| !expired) {
+                end_by(n);
             }
             let code = status(result);
             return Ok(if expired && !preserve && code != 128 + SIGKILL {
@@ -164,13 +161,17 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
                 .concat(),
             );
         }
-        // An unreaped child pins its ID through delivery.
-        if let Err(e) = kill(target, send) {
-            if e.raw_os_error() != Some(bu_sys::errno::ESRCH) {
-                return Err(e);
-            } // ESRCH, kill(2)
+        // An unreaped child pins its ID through delivery. A command that runs as another user,
+        // as sudo does, may refuse the signal. It still runs then, so the wait goes on.
+        let _ = kill(target, send);
+        if send == SIGKILL && !foreground {
+            // KILL reaches the whole group of the original, itself included, so that ends with
+            // it, whether or not the command does.
+            restore();
+            end_by(SIGKILL);
+            return Ok(128 + SIGKILL);
         }
-        if !foreground && !matches!(send, SIGSTOP | SIGKILL) {
+        if !foreground && send != SIGSTOP {
             let _ = kill(target, SIGCONT);
         }
         if deadline || !grace.is_zero() {

@@ -7,9 +7,9 @@ mod network;
 mod options;
 mod output;
 mod spared;
-mod table;
 use bu_holds::{
     files_with,
+    mounts::{space, Both, Mounts},
     net::{Protocol, Socket, Sockets},
     uid, user, Care, File, Id, Place,
 };
@@ -23,10 +23,9 @@ use std::{
     fs::Metadata,
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use table::{Both, Mounts};
 
 const USAGE: &str = "\
 Usage: lsof [OPTION]... [FILE]...
@@ -113,22 +112,15 @@ impl Care for Careful<'_> {
         self.spared.by(place.path).is_some()
             || self.mounts.find(place, &silent).is_some()
             || self.spared.careful && self.mounts.foreign(place)
-            || self.spared.lost(place)
+            || self.spared.patience.lost(place)
     }
-    fn stat(&self, place: &Place, at: &Path) -> Option<Metadata> {
-        let mount = self.mounts.find(place, &table::remote);
-        // A working directory comes without the number of its mount. On one that was
-        // detached it has a name that leads nowhere, or by chance to another file.
-        let nowhere = || std::fs::symlink_metadata(place.path).is_err();
-        let unsure = place.mount.is_none() && (self.spared.careful || nowhere());
-        if mount.is_none() && !unsure && !self.mounts.foreign(place) {
-            return std::fs::metadata(at).ok();
-        }
-        self.spared.ask(std::fs::metadata, at, mount, place).ok()
+    fn stat(&self, place: &Place) -> Option<Metadata> {
+        self.spared.patience.file(place, self.mounts)
     }
 }
 struct Lister<'a> {
     p: &'a Proc,
+    space: Option<PathBuf>,
     sockets: Sockets,
     nfs: HashSet<(u64, u64)>,
     queues: HashSet<(u64, u64)>,
@@ -178,17 +170,7 @@ impl Lister<'_> {
     fn files(&self, o: &Options, id: u32) -> Vec<File> {
         let spared = &o.files.spared;
         let needed = spared.any() || o.ends.is_some();
-        // Most processes see what this one does.
-        let own = |id: &str| self.p.read_link(format!("{id}/ns/mnt")).ok();
-        let theirs = match own(&id.to_string()) {
-            Some(space) if own("self").as_ref() == Some(&space) => None,
-            None if !needed => None,
-            _ => Some(Mounts::read(self.p, Some(id))),
-        };
-        let mounts = Both {
-            theirs: theirs.unwrap_or_default(),
-            own: &spared.mounts,
-        };
+        let mounts = Both::of(self.p, id, &spared.mounts, self.space.as_deref(), needed);
         let silent = |mount: &Mount| spared.silent(mount);
         let care = Careful {
             spared,
@@ -217,6 +199,7 @@ impl Lister<'_> {
     /// The files of a process, or of one of its threads, that belong in the listing.
     fn items(&mut self, o: &mut Options, id: u32, files: Vec<File>, reach: Reach) -> Vec<Item> {
         let mut items = Vec::new();
+        let cwd = self.p.process(id).join("cwd");
         for mut file in files {
             // A mapped pathname can now refer to a replacement file.
             if file.fd == "mem" && !file.spared {
@@ -239,12 +222,7 @@ impl Lister<'_> {
                     .collect(),
                 _ => Vec::new(),
             };
-            let bound = match socket {
-                Some(Socket::Unix { path, .. }) => Some(&path[..]),
-                Some(_) => Some(&b""[..]),
-                None => None,
-            };
-            let hits = o.files.hits(&file, bound);
+            let hits = o.files.hits(&file, &self.sockets, &cwd);
             let device = file.id.map(|id| id.device).or(file.system);
             let fewer = |most| file.kind != "sock" && file.links.is_some_and(|n| n < most);
             let lists = [
@@ -326,15 +304,20 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
     if !o.terse || o.unix || o.files.given() || o.ends.is_some() {
         let _ = sockets.load_unix(p);
         sockets.load_others(p, !o.skip_internet);
+        if o.files.given() {
+            sockets.load_files(p);
+        }
     }
     let mounts = Mounts::read(p, None);
     let mut lister = Lister {
         p,
+        space: space(p, "self"),
         sockets,
         nfs: mounts.devices(&["nfs", "nfs4"]),
         queues: mounts.devices(&["mqueue"]),
         found: std::mem::take(found),
     };
+    o.files.spared.patience.strays = mounts.strays(p);
     o.files.spared.mounts = mounts;
     let (some_process, some_file) = (o.some_process(), o.some_file());
     let everything = !some_process && !some_file;
@@ -490,9 +473,11 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             return Ok(0);
         }
         Request::Mounts => {
-            for (target, device) in Mounts::read(p, None).list() {
-                out.write_all(&output::printable(target, true))?;
-                writeln!(out, " 0x{device:x}")?;
+            for mount in Mounts::read(p, None).0 {
+                if let Some(device) = mount.device {
+                    out.write_all(&output::printable(mount.target.as_bytes(), true))?;
+                    writeln!(out, " 0x{:x}", output::packed(device))?;
+                }
             }
             return Ok(0);
         }
@@ -512,7 +497,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
     let mut found = Found::default();
     let mut any = list(p, &mut o, out, &mut found)?;
     let warnings = o.warnings && !o.terse;
-    o.files.spared.warn(warnings, err)?;
+    o.files.spared.patience.warn("lsof", warnings, err)?;
     if let Some(repeat) = o.repeat.take() {
         let mut done = 1;
         while any || !repeat.until_none {
@@ -523,7 +508,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             }
             std::thread::sleep(Duration::from_secs(repeat.seconds));
             any = list(p, &mut o, out, &mut found)?;
-            o.files.spared.warn(warnings, err)?;
+            o.files.spared.patience.warn("lsof", warnings, err)?;
             done += 1;
         }
     }

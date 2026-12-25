@@ -363,3 +363,66 @@ fn sockets_by_family_and_by_path() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!((used.0, used.1), (0, b"    27".to_vec()));
 }
+/// An answer that comes after the process has reopened the file to read.
+#[test]
+fn a_process_that_stops_writing_during_the_question() {
+    let f = Fixture::new("reopened");
+    let file = f.1.join("tree/sub/file");
+    let info = f.0.process(27).join("fdinfo/3");
+    struct Slow(std::path::PathBuf);
+    impl io::Read for Slow {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let text = std::fs::read_to_string(&self.0)?;
+            std::fs::write(&self.0, text.replace("0100002", "0100000"))?;
+            buffer[..2].copy_from_slice(b"y\n");
+            Ok(2)
+        }
+    }
+    for (args, sent) in [(&b"-kiw"[..], 0), (b"-ki", 1)] {
+        let text = std::fs::read_to_string(&info).unwrap();
+        std::fs::write(&info, text.replace("0100000", "0100002")).unwrap();
+        let mut signals = 0;
+        let status = command::run(
+            &f.0,
+            &[args, file.as_os_str().as_bytes()],
+            &mut io::BufReader::new(Slow(info.clone())),
+            &mut vec![],
+            &mut vec![],
+            |_, _| {
+                signals += 1;
+                Ok(())
+            },
+        );
+        assert_eq!((status.unwrap(), signals), (1 - sent, sent as i32));
+    }
+}
+#[test]
+fn a_file_with_the_name_of_a_port() {
+    let f = socket_fixture::sockets("named");
+    assert_eq!(check(&f.0, &[b"80/tcp"]).0, 0);
+    for args in [
+        &[b"-kn".as_slice(), b"file", b"80/tcp"][..],
+        &[b"-k", b"--namespace=file", b"80/tcp"],
+    ] {
+        let message = b"Specified filename 80/tcp does not exist.\n".to_vec();
+        assert_eq!(check(&f.0, args), (1, vec![], message));
+    }
+}
+/// The table of mounts tells who uses a server, without a question to it.
+#[test]
+fn a_server_that_may_not_answer() {
+    let f = Fixture::new("server");
+    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
+    let target = f.1.join("tree");
+    let table = format!(
+        "1 0 0:1 / / rw - ext4 a rw\n4 1 0:99 / {} rw - nfs4 s:/ rw\n",
+        target.display()
+    );
+    std::fs::write(f.0.procfs().join("self/mountinfo"), table).unwrap();
+    // The file has another device number in truth, so a match came from the table.
+    let (status, sent) = {
+        let run = answered(&f.0, &[b"-km", target.as_os_str().as_bytes()], "");
+        (run.0, run.2)
+    };
+    assert_eq!((status, sent), (0, vec![(27, 9)]));
+}

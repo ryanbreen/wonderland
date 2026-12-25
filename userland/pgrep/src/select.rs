@@ -369,7 +369,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         let env_match = if filter.env.is_empty() {
             true
         } else {
-            let Ok(data) = proc.read(format!("{pid}/environ")) else {
+            let Ok(data) = proc.text(format!("{pid}/environ")) else {
                 continue;
             };
             data.split(|&b| b == 0).any(|entry| {

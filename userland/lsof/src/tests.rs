@@ -635,7 +635,7 @@ fn an_ipv4_peer_of_an_ipv6_socket() {
 
 #[test]
 fn pseudoterminals_of_two_instances() {
-    use super::table::{Both, Mounts};
+    use bu_holds::mounts::{Both, Mounts};
     let f = Fixture::new("instances");
     let table = |pid: Option<u32>, text: &str| {
         let dir = pid.map_or(f.0.procfs().join("self"), |pid| f.0.process(pid));
@@ -651,6 +651,7 @@ fn pseudoterminals_of_two_instances() {
     let both = Both {
         theirs: table(Some(27), theirs),
         own: &own,
+        native: false,
     };
     let mut file = bu_holds::files(&f.0, 27).pop().unwrap();
     let mut device = |rdev, path: &str, mount: u32, system: u64| {
@@ -692,37 +693,37 @@ fn sizes_and_flags_of_a_file() {
     assert!(row(b"-s").contains(" 10.0K "));
 }
 
-/// The times and the messages of the limit, with a file system that takes too long.
+/// Two servers can have sockets of one name in two directories.
 #[test]
-fn a_file_system_that_does_not_answer() {
-    use std::{path::Path, time::Duration};
-    let mount = bu_mount::Mount {
-        target: "/far".into(),
-        ..Default::default()
-    };
-    let place = bu_holds::Place {
-        path: Path::new("/far/file"),
-        mount: Some(7),
-        device: None,
-    };
-    let mut spared = super::spared::Spared::default();
-    spared.limit = Some(Duration::from_millis(1));
-    let slow = |path| {
-        std::thread::sleep(Duration::from_secs(60));
-        std::fs::metadata::<std::path::PathBuf>(path)
-    };
-    assert!(!spared.silent(&mount) && !spared.lost(&place));
-    assert!(spared.ask(slow, place.path, Some(&mount), &place).is_err());
-    assert!(spared.silent(&mount) && spared.any() && !spared.lost(&place));
-    assert!(spared.ask(slow, place.path, None, &place).is_err());
-    assert!(spared.lost(&place));
-    let mut err = Vec::new();
-    for _ in 0..2 {
-        spared.warn(true, &mut err).unwrap();
+fn a_socket_with_a_relative_name() {
+    let f = socket_fixture::sockets("relative");
+    let row = "0: 2 0 10000 1 1 98 service.sock\n";
+    std::fs::write(f.0.procfs().join("net/unix"), row).unwrap();
+    let [own, other] = ["tree", "tree/sub"].map(|name| f.1.join(name));
+    std::os::unix::fs::symlink(&own, f.0.process(27).join("cwd")).unwrap();
+    for (dir, found) in [(own, &b"27\n"[..]), (other, b"")] {
+        let name = dir.join("service.sock");
+        std::fs::write(&name, b"").unwrap();
+        let out = check(&f.0, &[b"-t", name.as_os_str().as_bytes()]).1;
+        assert_eq!(out, found, "{}", name.display());
     }
-    let text = "lsof: WARNING: no answer from the file system of /far";
-    let want = format!("{text}\n{text}/file\n");
-    assert_eq!(String::from_utf8(err).unwrap(), want);
+}
+
+/// A list without an item would list the files of everyone.
+#[test]
+fn a_list_without_an_item() {
+    let f = Fixture::new("empty-lists");
+    for (option, list) in [
+        ("-u", ","),
+        ("-u", "^"),
+        ("-p", ","),
+        ("-g", ","),
+        ("-d", ","),
+    ] {
+        let (status, out, err) = check(&f.0, &[b"-t", option.as_bytes(), list.as_bytes()]);
+        assert_eq!((status, out), (1, vec![]));
+        assert!(err.ends_with(b" specified"), "{option} {list}");
+    }
 }
 
 /// The text of a link of proc(5) is not the way to its file, but those after it are

@@ -8,8 +8,13 @@ Start the command and send TERM when TIME expires. Use seconds by default
 or add s, m, h, or d. TIME can have a fraction, an exponent, or a hexadecimal
 value, or be inf. Zero disables the timer. Expiry normally returns 124.
 When a signal ends the command within the time, timeout ends by the same
-signal. When it sends KILL to the group of the command, it ends by KILL too,
+signal. When it sends KILL to the group of the command, it ends by KILL too, at once,
 which a shell shows as 137.
+.PP
+A command that runs as another user, as with
+.BR sudo (8),
+may refuse the signal. Then it still runs, nothing is said, and timeout waits until it
+ends. It does not wait after KILL without \-f, so such a command can outlive it.
 .SH OPTIONS
 .TP
 .B \-s SIGNAL, \-k GRACE

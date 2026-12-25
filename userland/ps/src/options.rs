@@ -87,6 +87,16 @@ fn is_break(b: &u8) -> bool {
     *b == b',' || b.is_ascii_whitespace()
 }
 
+/// Refuse a list with a place that has no item.
+fn check_list(list: &[u8]) -> io::Result<()> {
+    let end = |b: Option<&u8>| b.is_some_and(is_break);
+    let twice = list.windows(2).any(|s| s.iter().all(is_break));
+    if end(list.first()) || end(list.last()) || twice {
+        return Err(usage("improper list"));
+    }
+    Ok(())
+}
+
 fn parts(list: &[u8]) -> impl Iterator<Item = &[u8]> {
     list.split(is_break).filter(|v| !v.is_empty())
 }
@@ -238,12 +248,14 @@ impl Options {
         })
     }
     fn quick_list(&mut self, option: &str, list: &[u8]) -> io::Result<()> {
-        if list.trim_ascii().is_empty() {
+        if list.is_empty() {
             return Err(usage(&missing(option)));
         }
         if !self.quick.is_empty() {
             return Err(plain("q/-q/--quick-pid can only be used once."));
         }
+        // A list without an ID would select as if there were no list.
+        check_list(list)?;
         for item in parts(list) {
             self.quick.push(process(item)?);
         }
@@ -307,14 +319,10 @@ impl Options {
     }
 
     fn filter(&mut self, kind: u8, option: &str, list: &[u8]) -> io::Result<()> {
-        if list.trim_ascii().is_empty() {
+        if list.is_empty() {
             return Err(usage(&missing(option)));
         }
-        let end = |b: Option<&u8>| b.is_some_and(is_break);
-        let twice = list.windows(2).any(|s| s.iter().all(is_break));
-        if end(list.first()) || end(list.last()) || twice {
-            return Err(usage("improper list"));
-        }
+        check_list(list)?;
         for item in parts(list) {
             let mut v = item.to_vec();
             if matches!(kind, b'p' | b'P' | b's' | b'g') {

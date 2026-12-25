@@ -432,6 +432,7 @@
     {"id": "numbers-last", "argv": ["99999999", "-f"], "source": "gnu"},
     {"id": "id-range", "argv": ["-p", "0"], "source": "gnu"},
     {"id": "terminal-unknown", "argv": ["-t", "nosuch"], "source": "gnu"},
-    {"id": "quick-forest", "argv": ["-q", "1", "--forest"], "source": "gnu"}
+    {"id": "quick-forest", "argv": ["-q", "1", "--forest"], "source": "gnu"},
+    {"id": "quick-no-item", "argv": ["-q", ","], "source": "gnu"}
   ]
 }

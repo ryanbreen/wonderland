@@ -1,12 +1,16 @@
 //! proc_pid_net(5) and proc_pid_fd(5). The tables are system-wide.
 //! A readable descriptor links a row to a process. The UID can be shared.
 //! On macOS and FreeBSD the descriptors carry their own addresses.
-use super::{number, split, File};
+use super::{number, split, File, Id};
+use bu_netcfg::kernel::{word, Attrs, Request, DUMP};
 use bu_proc::Proc;
 use std::{
     collections::HashMap,
+    ffi::OsStr,
     fs, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    os::unix::ffi::OsStrExt,
+    path::Path,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,7 +74,45 @@ impl From<bu_proc::Internet> for Socket {
 }
 
 #[derive(Default)]
-pub struct Sockets(HashMap<u64, Socket>);
+pub struct Sockets {
+    rows: HashMap<u64, Socket>,
+    /// The file that each UNIX domain socket is bound to, where the kernel tells.
+    files: HashMap<u64, Id>,
+}
+/// unix_diag_req of sock_diag(7), which Linux alone answers: the device and the inode of the
+/// file that each socket is bound to. The inode has only its low 32 bits.
+fn bound_files() -> bu_netcfg::Result<HashMap<u64, Id>> {
+    const BY_FAMILY: u16 = 20;
+    const AF_UNIX: u8 = 1;
+    const SHOW_FILE: u32 = 2;
+    const FILE: u16 = 1;
+    let mut header = vec![AF_UNIX, 0, 0, 0];
+    // Every state and inode, without a cookie to compare.
+    for n in [u32::MAX, 0, SHOW_FILE, u32::MAX, u32::MAX] {
+        header.extend(n.to_ne_bytes());
+    }
+    let request = Request::new(BY_FAMILY, DUMP, &header);
+    let answer = bu_netcfg::Net::open()?.ask(bu_sys::netcfg::Netlink::SockDiag, request)?;
+    let mut files = HashMap::new();
+    for message in answer.check()? {
+        let body = &message.body;
+        let Some(attributes) = body.get(16..) else {
+            continue;
+        };
+        let attributes = Attrs::parse(attributes)?;
+        let file = attributes.get(FILE).and_then(|file| {
+            let device = word(file, 4)?;
+            // The kernel's own form of a device number: 12 bits and 20 bits.
+            let device = ((device >> 20).into(), (device & 0xf_ffff).into());
+            let inode = word(file, 0)?.into();
+            Some(Id { device, inode })
+        });
+        if let (Some(socket), Some(file)) = (word(body, 4), file) {
+            files.insert(socket.into(), file);
+        }
+    }
+    Ok(files)
+}
 
 // proc_pid_net(5), as tools/bcapture/socket-tables.txt records it,
 // prints IPv4 octets as a little-endian word and ports in host order.
@@ -177,12 +219,12 @@ impl Sockets {
             return Ok(());
         }
         let data = p.read(format!("net/{}", proto.name()))?;
-        self.0.extend(
+        self.rows.extend(
             data.split(|&b| b == b'\n')
                 .filter_map(|line| inet(line, proto)),
         );
         // Half-open and orphaned connections have no descriptor.
-        self.0.remove(&0);
+        self.rows.remove(&0);
         Ok(())
     }
     /// The IPv6 sockets of one protocol. A kernel without IPv6 has no table of them.
@@ -208,13 +250,55 @@ impl Sockets {
     }
     fn load(&mut self, p: &Proc, table: &str, row: impl Fn(&[u8]) -> Option<(u64, Socket)>) {
         let data = p.read(format!("net/{table}")).unwrap_or_default();
-        self.0.extend(data.split(|&b| b == b'\n').filter_map(row));
-        self.0.remove(&0);
+        self.rows
+            .extend(data.split(|&b| b == b'\n').filter_map(row));
+        self.rows.remove(&0);
     }
     pub fn load_unix(&mut self, p: &Proc) -> io::Result<()> {
         let data = p.read("net/unix")?;
-        self.0.extend(data.split(|&b| b == b'\n').filter_map(unix));
+        self.rows
+            .extend(data.split(|&b| b == b'\n').filter_map(unix));
         Ok(())
+    }
+    /// Ask the kernel which file each UNIX domain socket is bound to.
+    pub fn load_files(&mut self, p: &Proc) {
+        if p.procfs() == Path::new("/proc") {
+            self.files = bound_files().unwrap_or_default();
+        }
+    }
+    /// What the file that a UNIX domain socket is bound to can be: the one that the kernel
+    /// tells, and the one that `stat` finds by the name, unix(7). The name alone can be that
+    /// of another socket now, and a relative one counts from where the process is. So where
+    /// the kernel does not tell, a name that several sockets were bound to leads to no file.
+    pub fn bound(
+        &self,
+        file: &File,
+        cwd: &Path,
+        stat: impl Fn(&Path) -> Option<fs::Metadata>,
+    ) -> [Option<Id>; 2] {
+        let Some(Socket::Unix { path, .. }) = self.lookup(file) else {
+            return [None; 2];
+        };
+        if path.is_empty() || path.starts_with(b"@") {
+            return [None; 2];
+        }
+        let known = file.inode.and_then(|inode| self.files.get(&inode)).copied();
+        if known.is_none() && self.owners(path) > 1 {
+            return [None; 2];
+        }
+        let named = stat(&cwd.join(OsStr::from_bytes(path))).map(|m| Id::of(&m));
+        // A file has another device number here than for the kernel on btrfs and the like.
+        let same = |id: &Id| known.is_none_or(|known| id.inode as u32 as u64 == known.inode);
+        [known, named.filter(same)]
+    }
+    /// How many sockets were bound to a name. Those that a listener accepted share its name.
+    fn owners(&self, name: &[u8]) -> usize {
+        const CONNECTED: u8 = 3;
+        let own = |socket: &&Socket| {
+            matches!(socket, Socket::Unix { path, listening, state, .. }
+                if path == name && (*listening || *state != CONNECTED))
+        };
+        self.rows.values().filter(own).count()
     }
 
     pub fn lookup<'a>(&'a self, file: &'a File) -> Option<&'a Socket> {
@@ -234,7 +318,7 @@ impl Sockets {
         if ino == 0 || file.inode != Some(ino) {
             return None;
         }
-        self.0.get(&ino)
+        self.rows.get(&ino)
     }
 }
 
@@ -322,5 +406,42 @@ impl Names {
             .iter()
             .find(|(p, n, _)| *p == proto && *n == port)
             .map(|(_, _, name)| name.as_slice())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server removed its socket and another one bound the name since.
+    #[test]
+    fn a_name_that_two_sockets_were_bound_to() {
+        let at = std::env::current_exe().unwrap();
+        let meta = fs::metadata(&at).unwrap();
+        let mut sockets = Sockets::default();
+        for (inode, flags, state) in [(8, 10000, 1), (9, 10000, 1), (10, 0, 3)] {
+            let row = format!("0: 2 0 {flags} 1 {state} {inode} {}", at.display());
+            sockets.rows.extend(unix(row.as_bytes()));
+        }
+        let bound = |sockets: &Sockets, inode: u64| {
+            let mut file = File::new("3u".into(), format!("socket:[{inode}]").into(), None, b'f');
+            file.inode = Some(inode);
+            let ids = sockets.bound(&file, Path::new("/"), |path| fs::metadata(path).ok());
+            ids.contains(&Some(Id::of(&meta)))
+        };
+        // Nothing tells which of them has the name now.
+        assert!(!bound(&sockets, 8) && !bound(&sockets, 9));
+        let mut file = Id::of(&meta);
+        file.inode &= u64::from(u32::MAX);
+        let old = Id {
+            inode: file.inode ^ 1,
+            ..file
+        };
+        sockets.files = HashMap::from([(8, old), (9, file), (10, file)]);
+        assert!(!bound(&sockets, 8) && bound(&sockets, 9) && bound(&sockets, 10));
+        // With one listener the name is enough, also for what that has accepted.
+        sockets.files.clear();
+        sockets.rows.remove(&8);
+        assert!(bound(&sockets, 9) && bound(&sockets, 10));
     }
 }

@@ -47,7 +47,7 @@ selection.
 Breenix refuses --ns, --nslist and -m (--mrelease). Queued
 values (-q) and delivery reports (-e) require pkill.
 A process name is at most 15 bytes long, and the rest of a longer one is cut off.
-Use -f to match a longer name in the command line.
+Use -f to match a longer name in the command line, of which the first 128 KiB are read.
 .SH EXAMPLE
 .EX
 pgrep -ax screen

@@ -301,6 +301,7 @@ Numbers in other bases, a negative user ID, and a PID with other text after it a
 .SH LIMITS
 There is no display by memory node. The keys 2 and 3 say so. An answer cannot be typed over in place with
 Insert, and the settings file always has the name toprc, whatever name top has.
+The arguments and the environment of a process are read up to 128 KiB each.
 .SH HOSTS
 On macOS and FreeBSD top reads the system without proc(5). Shared memory, code, data, swapped memory, the last processor, flags,
 I/O, control groups, namespaces, autogroups, and login users are not there and show a hyphen or \-1. Unless top runs as

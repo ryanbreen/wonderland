@@ -715,7 +715,7 @@ impl Column {
             "comm" | "ucmd" | "ucomm" | "args" | "cmd" | "command" => {
                 let line = matches!(self.key.as_str(), "args" | "cmd" | "command");
                 let named = !line || opt.comm;
-                let value = if named { &r.stat.comm } else { &r.args };
+                let value = if named { &r.stat.comm } else { &*r.args };
                 let command = |value: &[u8]| display(prefix, value, line);
                 if opt.environment {
                     if let Some(env) = r.details.text.get("environ").filter(|v| !v.is_empty()) {

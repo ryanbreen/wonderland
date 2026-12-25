@@ -197,6 +197,8 @@ or a locale that is not installed, they are in English.
 .BR locale (1)
 says where the files of a locale are.
 .SH LIMITS
+The arguments and the environment of a process are read up to 128 KiB each, as in the
+original.
 The variable LIBPROC_HIDE_KERNEL is not read: \-\-ppid 2 \-p 2 \-\-deselect leaves out
 the threads of the kernel. The macros of the AIX personality, such as THREAD, are not
 known. The headings and columns of a personality are here, but not what its system

@@ -245,7 +245,7 @@ impl Process {
     // proc_pid_environ(5) and proc_pid_cmdline(5) use NUL boundaries.
     pub fn environ(&self, p: &Proc) -> &[Vec<u8>] {
         self.env.get_or_init(|| {
-            p.read(format!("{}/environ", self.pid))
+            p.text(format!("{}/environ", self.pid))
                 .unwrap_or_default()
                 .split(|&b| b == 0)
                 .filter(|s| !s.is_empty())

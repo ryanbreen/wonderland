@@ -4,7 +4,12 @@ use crate::{
     options::refuse,
     spared::{unavailable, Spared},
 };
-use bu_holds::{escaped, File, Id};
+use bu_holds::{
+    escaped,
+    mounts::Mounts,
+    net::{Socket, Sockets},
+    File, Id,
+};
 use bu_proc::Proc;
 use std::{
     collections::{HashMap, HashSet},
@@ -81,14 +86,6 @@ fn resolved(path: &Path) -> PathBuf {
     }
     PathBuf::from(OsString::from_vec(done))
 }
-/// The table of mounted file systems.
-pub fn mounts(p: &Proc) -> io::Result<Vec<bu_sys::Mount>> {
-    // The live macOS system has no proc(5) table; a fixture root does.
-    if p.native() {
-        return bu_sys::mounts();
-    }
-    bu_sys::Mount::parse(&fs::read(p.procfs().join("mounts"))?)
-}
 impl Names {
     /// stat(2), which -b keeps from every name that is given.
     fn stat(&self, path: &Path) -> io::Result<fs::Metadata> {
@@ -134,21 +131,24 @@ impl Names {
         let block = meta.file_type().is_block_device();
         let mut devices = Vec::new();
         if kind != Some(false) && (block || meta.is_dir() || kind == Some(true)) {
-            for mount in mounts(p)? {
-                let here = if block {
-                    Path::new(&mount.source).is_absolute()
-                        && self.stat(Path::new(&mount.source)).is_ok_and(|m| {
-                            m.file_type().is_block_device() && m.rdev() == meta.rdev()
-                        })
-                } else {
-                    self.stat(Path::new(&mount.target))
-                        .is_ok_and(|m| Id::of(&m) == id)
-                };
-                if here {
-                    let meta = self.stat(Path::new(&mount.target));
-                    devices.extend(meta.map(|m| Id::of(&m).device));
+            let own = Id::device_of(&meta);
+            let mounts = Mounts::read(p, None);
+            for mount in &mounts.0 {
+                if !block {
+                    let there = self.stat(Path::new(&mount.target));
+                    devices.extend(there.is_ok_and(|m| Id::of(&m) == id).then_some(id.device));
+                } else if mount.device == Some(own) {
+                    devices.push(own);
+                } else if Path::new(&mount.source).is_absolute()
+                    && self
+                        .stat(Path::new(&mount.source))
+                        .is_ok_and(|m| m.file_type().is_block_device() && m.rdev() == meta.rdev())
+                {
+                    devices.extend(mounts.files_on(mount));
                 }
             }
+            devices.sort_unstable();
+            devices.dedup();
         }
         if devices.is_empty() && kind == Some(true) {
             return refuse(format!("not a file system: {}", shown(path)));
@@ -248,24 +248,24 @@ impl Names {
         }
         Ok(())
     }
-    /// The names that an open file answers to. A UNIX domain socket answers to its path.
-    pub fn hits(&self, file: &File, socket: Option<&[u8]>) -> Vec<usize> {
+    /// The names that an open file answers to. A UNIX domain socket answers to those of the
+    /// file that it is bound to. `cwd` leads to the directory of its process.
+    pub fn hits(&self, file: &File, sockets: &Sockets, cwd: &Path) -> Vec<usize> {
         let mut hits = Vec::new();
-        let bound = socket
-            .filter(|path| path.starts_with(b"/") && self.given())
-            .and_then(|path| self.stat(Path::new(OsStr::from_bytes(path))).ok())
-            .map(|meta| Id::of(&meta));
-        let own = file.id.filter(|_| socket.is_none());
-        for id in own.into_iter().chain(bound) {
+        if !self.given() {
+            return hits;
+        }
+        let ids = match sockets.lookup(file) {
+            None => [file.id, None],
+            Some(Socket::Unix { .. }) => sockets.bound(file, cwd, |path| self.stat(path).ok()),
+            Some(_) => return hits,
+        };
+        let second = ids[1].filter(|_| ids[0] != ids[1]);
+        for id in ids[0].into_iter().chain(second) {
             hits.extend(self.objects.get(&id).into_iter().flatten());
         }
-        if let Some(id) = own {
+        if let (None, Some(id)) = (sockets.lookup(file), file.id) {
             hits.extend(self.devices.get(&id.device).into_iter().flatten());
-        }
-        // A socket that was bound to a relative path tells nothing of its directory.
-        if let Some(name) = socket.filter(|name| !name.is_empty() && !name.starts_with(b"/")) {
-            let same = |target: &Target| target.path.as_os_str().as_bytes() == name;
-            hits.extend((0..self.targets.len()).filter(|&i| same(&self.targets[i])));
         }
         hits
     }

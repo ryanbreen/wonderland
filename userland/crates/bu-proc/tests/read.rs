@@ -29,6 +29,11 @@ fn snapshot() -> std::io::Result<()> {
     assert_eq!(r.user(25)?, b"a\xff");
     assert_eq!(r.status(12)?.get(b"State"), Some(&b"Blocked"[..]));
     assert_eq!(r.cmdline(12)?, [b"a\xff".to_vec(), vec![], vec![b'z']]);
+    // A process can say that its arguments have no end.
+    fs::write(p.join("12/cmdline"), vec![b'z'; 200_000])?;
+    assert_eq!(r.cmdline(12)?, [vec![b'z'; 131_071]]);
+    fs::write(p.join("12/environ"), vec![0; 200_000])?;
+    assert_eq!(r.text("12/environ")?.len(), 131_071);
     assert_eq!(r.tasks(12)?, [13]);
     assert_eq!(r.fd(12)?[&4].to_str(), Some("socket:[42]"));
     fs::write(

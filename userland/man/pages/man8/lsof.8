@@ -12,7 +12,9 @@ at the first FILE.
 .PP
 A FILE matches the object even through another name, and its NAME is then the one
 that was given, with symbolic links followed. The directory where a file
-system is mounted, or its device, stands for all of the files on it.
+system is mounted, or its device, stands for all of the files on it. A UNIX domain
+socket matches by the file that it is bound to, and not by a name that another socket has
+had, or has in another directory. The original goes by the name alone.
 .SH WHAT TO LIST
 .TP
 .B \-a
@@ -20,7 +22,8 @@ Require every given selection to match instead of any one of them.
 .TP
 .B \-p LIST, \-u LIST, \-g [LIST]
 Select process IDs, accounts by name or number, or process groups. \-g also
-adds the PGID column.
+adds the PGID column. A list without an item is an error. For \-u, \-g, and \-d the
+original lists every process then.
 .TP
 .B \-c NAME, \-c /PATTERN/[bix]
 Select commands that start with NAME, or that match an extended regular
@@ -149,9 +152,15 @@ nothing has open do not count, as in other versions.
 .SH LIMITS
 Host names come from hosts(5) alone, without a query to a name server.
 A file system that was detached, as umount \-l does, is in no table of mounts. Where
-one holds the working directory, the root, or the program of a process, \-b waits up to
-2 seconds for each of them. A FUSE server that took a question and never answers keeps
-lsof itself from ending after its listing.
+one holds the working directory, the root, or the program of a process, lsof waits up to
+2 seconds for each of them, and with \-O without end. A FUSE server that took a question and
+never answers keeps lsof itself from ending after its listing. And where nothing is mounted on
+/sys/fs/fuse/connections, as in many a container, lsof cannot tell that a detached
+file system of FUSE is there. If a name on it is that of another file too, such as / for its
+top directory, lsof waits for it without end.
+.PP
+Where the kernel does not tell the file that a UNIX domain socket is bound to, as on Breenix,
+a name that several servers were bound to finds none of them.
 .PP
 The letters c, f, and n of \-f and +f, for addresses and counts in the kernel that
 it does not tell, are refused. So are +M, as the port mapper is never asked, and a file
