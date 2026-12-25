@@ -955,6 +955,6 @@
     {"id": "gone-file", "argv": ["e", "-name", "1", "-delete", "-printf", "%Y\n"], "source": "gnu", "fixture": "gone"},
     {"id": "gone-xtype", "argv": ["e", "-name", "1", "-delete", "-xtype", "l", "-print"], "source": "gnu", "fixture": "gone"},
     {"id": "range-below", "argv": ["names/a", "names/B", "names/d", "-name", "[a-c]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
-    {"id": "execdir-changes-next", "argv": ["e/1", "e/2", "-name", "1", "-execdir", "sh", "-c", "echo more > 2", "_", "{}", "+", "-o", "-printf", "%p %s\n"], "source": "manual", "fixture": "gone"}
+    {"id": "execdir-changes-next", "argv": ["e/1", "e/2", "-name", "1", "-execdir", "find", "1", "-fprintf", "2", "more", "-samefile", "{}", "+", "-o", "-printf", "%p %s\n"], "source": "manual", "fixture": "gone"}
   ]
 }
