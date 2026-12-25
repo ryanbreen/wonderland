@@ -76,6 +76,21 @@ Follow a directory link named as an operand without following links found
 below it.
 .SH ENVIRONMENT
 .TP
+.B COLUMNS, TABSIZE
+The width of a line where no \-w says it and standard output is no terminal, and the
+space between tab stops without \-T. They are read as \-w and \-T are: in decimal, in
+octal after 0, or in hexadecimal after 0x. A width of 0, or one that is too large for
+the system, is no limit, and a tab size of 0 uses spaces alone. A value that is no
+number is ignored with a warning if the listing has a use for it.
+.TP
+.B LS_COLORS
+The colors by kind and name, as
+.BR dircolors (1)
+writes them. The key
+.B ca
+gives a file with capabilities a color. A kind that ls does not know, or a value that
+it cannot read, is a warning, and there are no colors.
+.TP
 .BR LC_ALL ", " LC_COLLATE ", " LANG
 The first one that is not empty names the locale whose order names
 have, also with \-X. In that of a language, such as en_US.UTF\-8, they come as a, B, c. In

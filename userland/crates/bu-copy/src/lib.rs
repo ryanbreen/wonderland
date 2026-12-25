@@ -977,7 +977,12 @@ impl Engine {
             return Ok(Outcome::Done { backup });
         }
         // Publication can succeed even if removing the source later fails.
-        let out = fs::symlink_metadata(dst)?;
+        let out = match self.options.exchange {
+            // A path that ends with a slash does not lead to a file that took the place
+            // of a directory.
+            true => m.clone(),
+            false => fs::symlink_metadata(dst)?,
+        };
         if let Some(key) = operand {
             let is_stream =
                 if out.is_symlink() && !m.is_symlink() && self.options.operation == Operation::Copy

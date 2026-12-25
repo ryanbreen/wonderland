@@ -26,7 +26,10 @@ impl When {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     MissingEquals,
-    UnknownKey,
+    /// Two characters that name no kind of file.
+    UnknownKey(Vec<u8>),
+    /// A key that is not of two characters.
+    BadKey,
     BadEscape,
 }
 
@@ -58,21 +61,14 @@ fn field(input: &mut Input<'_>, key: bool) -> Result<Vec<u8>, Error> {
                     b'0'..=b'7' | b'x' | b'X' => {
                         let octal = code.is_ascii_digit();
                         let radix = if octal { 8 } else { 16 };
-                        let mut n = if octal { u32::from(code - b'0') } else { 0 };
-                        let mut any = octal;
+                        let mut n = if octal { code - b'0' } else { 0 };
+                        // Any number of digits, of which the last ones count.
                         while let Some(d) = input.peek().and_then(|&&c| (c as char).to_digit(radix))
                         {
-                            n = n * radix + d;
-                            if n > 255 {
-                                return Err(Error::BadEscape);
-                            }
-                            any = true;
+                            n = n.wrapping_mul(radix as u8).wrapping_add(d as u8);
                             input.next();
                         }
-                        if !any {
-                            return Err(Error::BadEscape);
-                        }
-                        n as u8
+                        n
                     }
                     other => other,
                 });
@@ -122,18 +118,20 @@ impl Colors {
                 continue;
             }
             let key = field(&mut input, true)?;
-            let value = field(&mut input, false)?;
             if let Some(suffix) = key.strip_prefix(b"*") {
-                suffixes.push((suffix.to_vec(), value));
+                suffixes.push((suffix.to_vec(), field(&mut input, false)?));
             } else if codes.contains_key(&key)
                 || matches!(
                     key.as_slice(),
                     b"no" | b"fi" | b"ec" | b"or" | b"mi" | b"mh" | b"ca" | b"do" | b"cl"
                 )
             {
-                codes.insert(key, value);
+                codes.insert(key, field(&mut input, false)?);
             } else {
-                return Err(Error::UnknownKey);
+                return Err(match key.len() {
+                    2 => Error::UnknownKey(key),
+                    _ => Error::BadKey,
+                });
             }
         }
         Ok(Self { codes, suffixes })

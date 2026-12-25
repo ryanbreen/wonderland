@@ -15,10 +15,12 @@ every name with -e or allow missing directories with -m. The last one of the
 three counts.
 .TP
 .B \-n, \-z
-Omit the final newline or terminate results with NUL.
+Omit what ends the result of a single operand, or end results with NUL and not with
+a newline. With several operands \-n is ignored with a warning.
 .TP
 .B \-q, \-s, \-v
-Silence diagnostics with -q or -s. Request them with -v.
+Silence diagnostics with -q or -s, which is the default. Request them with -v. The
+last one of the three counts.
 .SH EXAMPLE
 .EX
 readlink -f current

@@ -187,7 +187,10 @@ impl Install {
     }
     fn mkdir(&self, path: &Path, verbose: bool) -> io::Result<()> {
         if path.as_os_str().is_empty() {
-            return Ok(());
+            return match self.directory {
+                true => Err(io::ErrorKind::NotFound.into()),
+                false => Ok(()),
+            };
         }
         let old = path.is_dir();
         let mut missing = Vec::new();
@@ -543,7 +546,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             let text = "the strip option may not be used when installing a directory";
             return d.error(text, 1);
         }
-        if target.is_some() || literal {
+        if target.is_some() {
             return d.error(
                 "target directory not allowed when installing a directory",
                 1,
