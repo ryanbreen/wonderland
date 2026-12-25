@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {"path": "d", "kind": "directory", "mode": "0755"},
+    {"path": "f1", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "f2", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "a b", "kind": "file", "text": "", "mode": "0644"},
+    {"path": ".hid", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "d/x", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "x.gz", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "l", "kind": "symlink", "target": "d"}
+  ]
+}

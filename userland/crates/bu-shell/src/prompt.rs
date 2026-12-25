@@ -86,12 +86,16 @@ impl Shell {
 
     /// The working directory, with a tilde for the user's own.
     pub fn shown_directory(&self) -> Bytes {
-        let pwd = self.value(b"PWD").unwrap_or_default();
+        self.with_tilde(&self.value(b"PWD").unwrap_or_default())
+    }
+
+    /// A path, with a tilde for the home directory of the user.
+    pub fn with_tilde(&self, path: &[u8]) -> Bytes {
         let home = self.value(b"HOME").filter(|home| home.len() > 1);
-        let rest = home.as_ref().and_then(|home| pwd.strip_prefix(&home[..]));
+        let rest = home.as_ref().and_then(|home| path.strip_prefix(&home[..]));
         match rest.filter(|rest| rest.is_empty() || rest.starts_with(b"/")) {
             Some(rest) => [b"~", rest].concat(),
-            None => pwd,
+            None => path.to_vec(),
         }
     }
 

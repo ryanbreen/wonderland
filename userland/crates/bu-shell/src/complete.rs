@@ -5,15 +5,16 @@ use crate::{
     ast::{Bytes, Name, Op, Part},
     builtins,
     directory::{absolute, canonical},
-    exec::{candidates, is_executable},
+    exec::{candidates, is_executable, Found},
     expand::Text,
     input::Input,
     parser::{keywords, Parser},
+    programmed::Around,
     shell::{Opt, Shell},
     toggles::Toggle,
 };
 use bu_prompt::{
-    complete::{Kind, Matches},
+    complete::{common, Kind, Matches},
     editor::{Expansion, Host},
     expansion,
     history::History,
@@ -22,7 +23,10 @@ use bu_prompt::{
 use std::{
     ffi::OsStr,
     fs,
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
 };
 
 /// The characters that end a word for the completion, unless
@@ -40,18 +44,18 @@ pub struct Words<'a> {
 
 /// A word that ends at the cursor, and what can stand there.
 #[derive(Debug, Default, PartialEq)]
-struct Place {
-    start: usize,
+pub struct Place {
+    pub start: usize,
     /// The quote that is open at the cursor, and its place.
-    quote: Option<(u8, usize)>,
+    pub quote: Option<(u8, usize)>,
     /// Where the part after the last slash starts.
-    tail: usize,
+    pub tail: usize,
     /// Whether the word can be the name of a command.
     command: bool,
 }
 
 impl Place {
-    fn find(line: &[u8], breaks: &[u8]) -> Self {
+    pub fn find(line: &[u8], breaks: &[u8]) -> Self {
         let mut own = Self::default();
         // The quotes that `$(` in double quotes puts aside.
         let mut outer = Vec::new();
@@ -122,7 +126,7 @@ impl Place {
     }
 }
 
-fn is_assignment(word: &[u8]) -> bool {
+pub fn is_assignment(word: &[u8]) -> bool {
     let equals = word.iter().position(|&b| b == b'=');
     equals.is_some_and(|at| {
         let name = &word[..at];
@@ -131,7 +135,7 @@ fn is_assignment(word: &[u8]) -> bool {
 }
 
 /// A word without its quotes, of which `open` is one that has no end.
-fn unquoted(word: &[u8]) -> Bytes {
+pub fn unquoted(word: &[u8]) -> Bytes {
     let mut out = Vec::new();
     let mut quote = None;
     let mut bytes = word.iter().copied().peekable();
@@ -151,7 +155,7 @@ fn unquoted(word: &[u8]) -> Bytes {
     out
 }
 
-fn is_directory(path: &[u8]) -> bool {
+pub fn is_directory(path: &[u8]) -> bool {
     fs::metadata(OsStr::from_bytes(path)).is_ok_and(|file| file.is_dir())
 }
 
@@ -220,15 +224,35 @@ impl Shell {
         self.expand_path(&word).ok()
     }
 
+    /// The same for text without quotes. One that would run a command stays.
+    pub fn quiet_text(&mut self, text: &[u8]) -> Bytes {
+        let mut input = Input::fragment(text.to_vec(), self.line);
+        let word = Parser::new(&mut input, self).here_text().ok();
+        let word = word.filter(|word| self.is_quiet(&word.0));
+        let value = word.and_then(|word| self.expand_text(&word).ok());
+        value.unwrap_or_else(|| text.to_vec())
+    }
+
     /// Every name that can start a command, once, and in order.
-    fn command_names(&self, typed: &[u8], settings: &Settings) -> Vec<Bytes> {
+    pub fn command_names(&self, typed: &[u8], settings: &Settings) -> Vec<Bytes> {
         let mut all: Vec<Bytes> = keywords().map(|name| name.as_bytes().to_vec()).collect();
-        all.extend(builtins::names().map(|name| name.as_bytes().to_vec()));
+        let builtins = builtins::names().map(|name| name.as_bytes().to_vec());
+        all.extend(builtins.filter(|name| !self.disabled.contains(name)));
         all.extend(self.aliases.keys().cloned());
         all.extend(self.functions.keys().cloned());
         all.retain(|name| starts(name, typed, settings));
         let path = self.value(b"PATH").unwrap_or_default();
+        // One directory often has several names, as `/bin` and `/usr/bin`.
+        let mut seen = Vec::new();
         for directory in candidates(b"", &path) {
+            let file = fs::metadata(OsStr::from_bytes(&directory));
+            let Ok(own) = file.map(|file| (file.dev(), file.ino())) else {
+                continue;
+            };
+            if seen.contains(&own) {
+                continue;
+            }
+            seen.push(own);
             for name in names_in(&directory) {
                 if starts(&name, typed, settings)
                     && is_executable(&[&directory[..], &name].concat())
@@ -242,7 +266,7 @@ impl Shell {
         all
     }
 
-    fn host_names(&self) -> Vec<Bytes> {
+    pub fn host_names(&self) -> Vec<Bytes> {
         let file = self.value(b"HOSTFILE").filter(|name| !name.is_empty());
         let file = file.unwrap_or_else(|| HOSTS.to_vec());
         let text = fs::read(OsStr::from_bytes(&file)).unwrap_or_default();
@@ -250,8 +274,10 @@ impl Shell {
         let lines = lines.map(|line| line.split(|&b| b == b'#').next().unwrap_or(line));
         let words = lines.flat_map(|line| {
             let words = line.split(|&b| b == b' ' || b == b'\t');
-            // The address comes first.
-            words.filter(|word| !word.is_empty()).skip(1)
+            // The address comes first. One of the sixth version is a name too.
+            let address = line.first().is_some_and(u8::is_ascii_digit);
+            let words = words.filter(|word| !word.is_empty());
+            words.skip(usize::from(address))
         });
         let mut all: Vec<_> = words.map(<[u8]>::to_vec).collect();
         all.sort_unstable();
@@ -259,8 +285,23 @@ impl Shell {
         all
     }
 
+    /// The files in a directory whose names start with a text.
+    pub fn file_names(&self, directory: &[u8], typed: &[u8], settings: &Settings) -> Vec<Bytes> {
+        let hidden = settings.is(Switch::MatchHiddenFiles);
+        let mut names: Vec<_> = names_in(directory)
+            .chain([b".".to_vec(), b"..".to_vec()])
+            .filter(|name| {
+                let dots = matches!(&name[..], b"." | b"..");
+                let shown = typed.starts_with(b".") || !name.starts_with(b".") || hidden && !dots;
+                shown && starts(name, typed, settings)
+            })
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
     /// Take the names out that `FIGNORE` does not want.
-    fn drop_ignored(&self, names: &mut Vec<Bytes>) {
+    pub fn drop_ignored(&self, names: &mut Vec<Bytes>) {
         let ignored = self.value(b"FIGNORE").unwrap_or_default();
         let ends: Vec<_> = ignored
             .split(|&b| b == b':')
@@ -300,15 +341,31 @@ impl Shell {
 }
 
 /// How a word of a line can be completed.
-struct Word<'a> {
+pub struct Word<'a> {
     line: &'a [u8],
     place: Place,
     /// The part after the last slash, without its quotes.
-    typed: Bytes,
+    pub typed: Bytes,
     settings: &'a Settings,
 }
 
-impl Word<'_> {
+impl<'a> Word<'a> {
+    pub fn new(line: &'a [u8], place: Place, settings: &'a Settings) -> Self {
+        let typed = match place.quote {
+            // A quote from before the last slash is still open there.
+            Some((quote, at)) if at < place.tail => {
+                unquoted(&[&[quote][..], &line[place.tail..]].concat())
+            }
+            _ => unquoted(&line[place.tail..]),
+        };
+        Self {
+            line,
+            place,
+            typed,
+            settings,
+        }
+    }
+
     fn raw(&self) -> &[u8] {
         &self.line[self.place.start..]
     }
@@ -325,7 +382,7 @@ impl Word<'_> {
 
     /// Matches that replace the last part of the word, or all of a word that
     /// has no slash.
-    fn matches(&self, names: Vec<Bytes>, suffix: &[u8]) -> Matches {
+    pub fn matches(&self, names: Vec<Bytes>, suffix: &[u8]) -> Matches {
         let Place {
             start, quote, tail, ..
         } = self.place;
@@ -337,6 +394,18 @@ impl Word<'_> {
             opens: quote.is_some_and(|(_, at)| at >= tail),
             names,
             suffix: suffix.to_vec(),
+            ..Matches::default()
+        }
+    }
+
+    /// Matches that replace all of the word.
+    pub fn whole(&self, names: Vec<Bytes>) -> Matches {
+        Matches {
+            start: self.place.start,
+            quote: self.place.quote.map(|(quote, _)| quote),
+            opens: true,
+            names,
+            suffix: b" ".to_vec(),
             ..Matches::default()
         }
     }
@@ -412,6 +481,7 @@ impl Word<'_> {
             let names = shell.command_names(&self.typed, self.settings);
             return Some(Matches {
                 ready: true,
+                commands: true,
                 ..self.matches(names, b" ")
             });
         }
@@ -427,7 +497,7 @@ impl Word<'_> {
 
     /// The part of the word before the names of files, and the directory
     /// that it names.
-    fn directory(&self, shell: &mut Shell) -> (Bytes, Bytes) {
+    pub fn directory(&self, shell: &mut Shell) -> (Bytes, Bytes) {
         let Place {
             start, quote, tail, ..
         } = self.place;
@@ -470,18 +540,8 @@ impl Word<'_> {
 
     fn files(&self, shell: &mut Shell) -> Option<Matches> {
         let (head, directory) = self.directory(shell);
-        let typed = &self.typed;
-        let hidden = self.settings.is(Switch::MatchHiddenFiles);
-        let mut names: Vec<_> = names_in(&directory)
-            .chain([b".".to_vec(), b"..".to_vec()])
-            .filter(|name| {
-                let dots = matches!(&name[..], b"." | b"..");
-                let shown = typed.starts_with(b".") || !name.starts_with(b".") || hidden && !dots;
-                shown && starts(name, typed, self.settings)
-            })
-            .collect();
+        let mut names = shell.file_names(&directory, &self.typed, self.settings);
         shell.drop_ignored(&mut names);
-        names.sort_unstable();
         let mut found = self.matches(names, b" ");
         found.head = head;
         found.directory = directory;
@@ -491,12 +551,14 @@ impl Word<'_> {
     }
 
     /// Give a directory its slash.
-    fn finish(&self, found: &mut Matches) {
+    pub fn finish(&self, found: &mut Matches) {
         let [name] = &found.names[..] else {
             return;
         };
         let path = [&found.directory[..], name].concat();
-        found.suffix = if !is_directory(&path) {
+        found.suffix = if name.ends_with(b"/") {
+            Vec::new()
+        } else if !is_directory(&path) {
             b" ".to_vec()
         } else {
             let file = fs::symlink_metadata(OsStr::from_bytes(&path));
@@ -592,72 +654,23 @@ impl Host for Words<'_> {
         kind: Kind,
         settings: &Settings,
     ) -> Option<Matches> {
-        let shell = &mut *self.shell;
-        let breaks = shell.value(b"COMP_WORDBREAKS");
-        let line = &line[..point];
-        let mut place = Place::find(line, breaks.as_deref().unwrap_or(BREAKS));
-        // A backslash is there to avoid the aliases, and names no command.
-        place.command &= self.command && !line[place.start..].starts_with(b"\\");
-        let typed = match place.quote {
-            // A quote from before the last slash is still open there.
-            Some((quote, at)) if at < place.tail => {
-                unquoted(&[&[quote][..], &line[place.tail..]].concat())
-            }
-            _ => unquoted(&line[place.tail..]),
-        };
-        let word = Word {
-            line,
-            place,
-            typed,
-            settings,
-        };
-        let some = |found: Option<Matches>| found.filter(|found| !found.names.is_empty());
-        match kind {
-            Kind::Commands => return word.commands(shell),
-            Kind::Files => return word.files(shell),
-            Kind::Users => return word.users(),
-            Kind::Hosts => return word.hosts(shell),
-            Kind::Variables => return word.variables(shell),
-            Kind::Glob => return word.pattern(shell, b"*"),
-            Kind::Any => {}
-        }
-        let open = word.place.quote.map(|(_, at)| at + 1);
-        let start = open.unwrap_or(word.place.start).max(word.place.start);
-        if word.is_simple() && line[start..].starts_with(b"$") && !line[..start].ends_with(b"\\") {
-            return word.variables(shell);
-        }
-        if word.is_simple() && word.raw().starts_with(b"~") {
-            if let Some(found) = some(word.users()) {
-                return Some(found);
-            }
-        }
-        let after_at = word.follows_at() || word.typed.contains(&b'@');
-        if after_at && word.is_simple() && open.is_none() && shell.toggles.is(Toggle::HostComplete)
-        {
-            if let Some(found) = some(word.hosts(shell)) {
-                return Some(found);
-            }
-        }
-        let magic = word.place.quote.is_none() && word.raw().iter().any(|b| b"*?[".contains(b));
-        let found = if word.place.command {
-            let empty = line.iter().all(|b| matches!(b, b' ' | b'\t'));
-            if empty && shell.toggles.is(Toggle::NoEmptyCommands) {
-                return None;
-            }
-            word.commands(shell)
-        } else {
-            word.files(shell)
-        };
-        match some(found) {
-            // More than one name for a pattern could only lose the pattern.
-            None if magic => word
-                .pattern(shell, b"")
-                .filter(|found| found.names.len() == 1),
-            found => found,
-        }
+        let mut found = self.find(line, point, kind, settings)?;
+        self.unquote_events(line, point, &mut found);
+        Some(found)
+    }
+
+    fn makes(&mut self, line: &[u8], point: usize) -> bool {
+        self.command && self.shell.is_programmed(line, point)
     }
 
     fn quote(&mut self, text: &[u8], quote: Option<u8>, starts: bool) -> Bytes {
+        if quote == Some(b'"') && self.command && self.shell.option(Opt::HistExpand) {
+            // An event expands in double quotes, also after a backslash.
+            let event = self.shell.event_rules().event;
+            let parts = text.split(|&b| b == event);
+            let parts: Vec<_> = parts.map(|part| quoted(part, quote, false, b"")).collect();
+            return parts.join(&[b"\"\\", &[event][..], b"\""].concat()[..]);
+        }
         let breaks = self.shell.value(b"COMP_WORDBREAKS").unwrap_or_default();
         quoted(text, quote, starts, &breaks)
     }
@@ -685,13 +698,63 @@ impl Host for Words<'_> {
         }
     }
 
-    fn home(&mut self, user: &[u8]) -> Option<Bytes> {
-        match user {
-            b"" => self.shell.home(),
-            b"+" => self.shell.value(b"PWD"),
-            b"-" => self.shell.value(b"OLDPWD"),
-            _ => bu_sys::shell::home_directory(user),
+    fn kinds(&mut self, path: &[u8], follows: bool) -> Vec<&'static str> {
+        use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+        let path = OsStr::from_bytes(path);
+        let Ok(mut file) = fs::symlink_metadata(path) else {
+            return Vec::new();
+        };
+        if file.file_type().is_symlink() {
+            match fs::metadata(path) {
+                Err(_) if follows => return vec!["or"],
+                Err(_) => return vec!["or", "ln"],
+                Ok(target) if follows => file = target,
+                Ok(_) => return vec!["ln"],
+            }
         }
+        let kind = file.file_type();
+        let mode = file.permissions().mode();
+        let has = |bits: u32| mode & bits == bits;
+        let kinds: &[(bool, &str)] = if kind.is_dir() {
+            &[
+                (has(0o1002), "tw"),
+                (has(0o2), "ow"),
+                (has(0o1000), "st"),
+                (true, "di"),
+            ]
+        } else if kind.is_file() {
+            &[
+                (has(0o4000), "su"),
+                (has(0o2000), "sg"),
+                (mode & 0o111 != 0, "ex"),
+                (true, "fi"),
+            ]
+        } else {
+            &[
+                (kind.is_fifo(), "pi"),
+                (kind.is_socket(), "so"),
+                (kind.is_block_device(), "bd"),
+                (kind.is_char_device(), "cd"),
+            ]
+        };
+        let fits = kinds.iter().filter(|(fits, _)| *fits);
+        fits.map(|(_, kind)| *kind).collect()
+    }
+
+    fn program(&mut self, name: &[u8]) -> Option<Bytes> {
+        let path = self.shell.value(b"PATH").unwrap_or_default();
+        match self.shell.search_path(name, &path) {
+            Found::Path(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn colors(&self) -> Bytes {
+        self.shell.value(b"LS_COLORS").unwrap_or_default()
+    }
+
+    fn home(&mut self, user: &[u8]) -> Option<Bytes> {
+        self.shell.tilde(user)
     }
 
     fn expand(
@@ -744,7 +807,115 @@ impl Host for Words<'_> {
     }
 }
 
+/// The place after `${...}`, which can have others in it.
+pub fn after_braces(line: &[u8], start: usize) -> usize {
+    let mut at = start + 2;
+    while let Some(&b) = line.get(at) {
+        at = match b {
+            b'}' => return at + 1,
+            b'$' if line.get(at + 1) == Some(&b'{') => after_braces(line, at),
+            _ => expansion::after_quoted(line, at),
+        };
+    }
+    line.len()
+}
+
 impl Words<'_> {
+    /// What can stand at a place in the line.
+    fn find(
+        &mut self,
+        line: &[u8],
+        point: usize,
+        kind: Kind,
+        settings: &Settings,
+    ) -> Option<Matches> {
+        let shell = &mut *self.shell;
+        let breaks = shell.value(b"COMP_WORDBREAKS");
+        let line = &line[..point];
+        let mut place = Place::find(line, breaks.as_deref().unwrap_or(BREAKS));
+        // A backslash is there to avoid the aliases, and names no command.
+        place.command |= shell.bash && Around::starts_command(line, place.start);
+        place.command &= self.command && !line[place.start..].starts_with(b"\\");
+        let word = Word::new(line, place, settings);
+        let some = |found: Option<Matches>| found.filter(|found| !found.names.is_empty());
+        match kind {
+            Kind::Commands => return word.commands(shell),
+            Kind::Files => return word.files(shell),
+            Kind::Users => return word.users(),
+            Kind::Hosts => return word.hosts(shell),
+            Kind::Variables => return word.variables(shell),
+            Kind::Glob => return word.pattern(shell, b"*"),
+            Kind::Any => {}
+        }
+        let open = word.place.quote.map(|(_, at)| at + 1);
+        let start = open.unwrap_or(word.place.start).max(word.place.start);
+        if word.is_simple() && line[start..].starts_with(b"$") && !line[..start].ends_with(b"\\") {
+            return word.variables(shell);
+        }
+        if word.is_simple() && word.raw().starts_with(b"~") {
+            if let Some(found) = some(word.users()) {
+                return Some(found);
+            }
+        }
+        let after_at = word.follows_at() || word.typed.contains(&b'@');
+        if after_at && word.is_simple() && open.is_none() && shell.toggles.is(Toggle::HostComplete)
+        {
+            if let Some(found) = some(word.hosts(shell)) {
+                return Some(found);
+            }
+        }
+        let magic = word.place.quote.is_none() && word.raw().iter().any(|b| b"*?[".contains(b));
+        let found = if word.place.command {
+            let empty = line.iter().all(|b| matches!(b, b' ' | b'\t'));
+            if empty && shell.toggles.is(Toggle::NoEmptyCommands) {
+                return None;
+            }
+            word.commands(shell)
+        } else {
+            word.files(shell)
+        };
+        match some(found) {
+            None if magic => {
+                let mut found = word.pattern(shell, b"")?;
+                shell.drop_ignored(&mut found.names);
+                if word.place.command {
+                    let usable = |name: &Bytes| is_directory(name) || is_executable(name);
+                    found.names.retain(usable);
+                }
+                found.pattern = true;
+                if let [name] = &found.names[..] {
+                    let suffix = if is_directory(name) { b"/" } else { b" " };
+                    found.suffix = suffix.to_vec();
+                }
+                Some(found)
+            }
+            found => found,
+        }
+    }
+
+    /// Give a word with `!` backslashes in place of its double quote, where
+    /// that character would start an expansion of the history.
+    pub fn unquote_events(&self, line: &[u8], point: usize, found: &mut Matches) {
+        let event = self.shell.event_rules().event;
+        let expands = self.command && self.shell.option(Opt::HistExpand);
+        let closed = line[point..].starts_with(b"\"");
+        if !expands || found.ready || closed || found.quote != Some(b'"') {
+            return;
+        }
+        let old = &line[found.start..point];
+        let whole = old.starts_with(b"\"") && !old.iter().any(|b| b"$`".contains(b));
+        let start = common(&found.names, false);
+        if whole && [&found.head[..], &start].concat().contains(&event) {
+            found.head = self.escaped(&unquoted(&found.head), true);
+            (found.quote, found.opens) = (None, false);
+        }
+    }
+
+    fn escaped(&self, text: &[u8], starts: bool) -> Bytes {
+        let breaks = self.shell.value(b"COMP_WORDBREAKS").unwrap_or_default();
+        quoted(text, None, starts, &breaks)
+    }
+
     /// Replace variables, commands, and arithmetic in a line. What a quote
     /// protects, and the quotes, stay. No character of a value has a meaning
     /// for the shell that it did not have as a value.
@@ -761,10 +932,7 @@ impl Words<'_> {
                     at + 1
                 }
                 b'\'' if double => at + 1,
-                b'$' if next == Some(&b'{') => {
-                    let end = line[at..].iter().position(|&b| b == b'}');
-                    end.map_or(line.len(), |end| at + end + 1)
-                }
+                b'$' if next == Some(&b'{') => after_braces(line, at),
                 b'$' if next.is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_') => {
                     let name = line[at + 1..].iter();
                     let name = name.take_while(|b| b.is_ascii_alphanumeric() || **b == b'_');

@@ -83,7 +83,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         asks: body.asks,
     });
     let body = own.as_ref().or(this.body);
-    let bytes = request::hashed(opts, body)?;
+    let bytes = request::hashed(body, door.hashes())?;
     let tunneled = line.place.path.tunneled && !line.place.path.proxies.is_empty();
     let tag = request::tag(opts);
     let pass = match signs {

@@ -1,0 +1,4 @@
+{prog}: line 2: disown: %1: no such job
+{prog}: line 2: disown: -z: invalid option
+disown: usage: disown [-h] [-ar] [jobspec ... | pid ...]
+{prog}: line 3: disown: abc: no such job

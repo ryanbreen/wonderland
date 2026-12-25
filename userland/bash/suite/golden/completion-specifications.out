@@ -1,0 +1,101 @@
+s 0
+s 0
+s 1
+s 0
+s 0
+complete -o bashdefault -o default -o dirnames -o filenames -o noquote -o nosort -o nospace -o plusdirs -a -b -c -d -e -f -g -j -k -s -u -v -A arrayvar -A binding -A disabled -A enabled -A function -A helptopic -A hostname -A running -A setopt -A shopt -A signal -A stopped -G '*.c' -W 'a b' -P 'p' -S 's' -X '!*.x' -C 'c' -F f n1
+complete -o bashdefault -o default -o dirnames -o filenames -o noquote -o nosort -o nospace -o plusdirs -a -b -c -d -e -f -g -j -k -s -u -v -A arrayvar -A binding -A disabled -A enabled -A function -A helptopic -A hostname -A running -A setopt -A shopt -A signal -A stopped -G '*.c' -W 'a b' -P 'p' -S 's' -X '!*.x' -C 'c' -F f n1
+complete -a -d -f -u n2
+complete -W 'it'\''s "q" $x' -P 'a b' -S '' n3
+s 0
+complete -W 'a
+b	c' n4
+s 0
+complete n5
+s 2
+s 2
+s 2
+s 2
+s 2
+s 0
+complete -F  n7
+complete -F dd -D
+complete -W 'x y' -E
+complete -a -I
+complete -F dd -D
+s 0
+s 1
+s 1
+s 1
+b	c' n4
+complete -F  n7
+complete -W 'a
+complete -W 'x y' -E
+complete -a -I
+complete n5
+s 0
+s 0
+complete -F f 'a b'
+complete -F f 'x'\''y'
+complete -F f --
+complete -F f -z
+s 0
+complete -F f 'a b'
+complete -F f 'x'\''y'
+complete -F f --
+complete -f ''
+complete -f -z
+s 0
+complete -F f 'a b'
+complete -F f 'x'\''y'
+complete -F f --
+complete -f ''
+complete -f -z
+complete -F f 'a b'
+complete -F f 'x'\''y'
+complete -F f --
+complete -f ''
+complete -f -z
+s 1
+s 1
+s 2
+s 0
+s 2
+complete -F f -D
+complete -F f -D
+complete -o nospace zz
+complete -G 'a b' zz
+complete -X '' zz
+complete -C 'a b c' zz
+complete -W '1' zz
+complete -W '1' zz
+complete -W 'a' a1
+complete -W 'a' a2
+complete -W 'a' a3
+complete -W 'a' b1
+complete -W 'a' c1
+s 1
+s 1
+s 2
+s 1
+compopt +o bashdefault +o default +o dirnames +o filenames +o noquote +o nosort +o nospace +o plusdirs xx
+s 0
+s 0
+complete -o default -o nospace -W 'a b' xx
+compopt +o bashdefault -o default +o dirnames +o filenames +o noquote +o nosort -o nospace +o plusdirs xx
+s 0
+complete -o default -W 'a b' xx
+compopt +o bashdefault +o default +o dirnames +o filenames +o noquote +o nosort +o nospace +o plusdirs yy
+s 2
+s 2
+s 1
+s 0
+complete -o nosort -W 'x' -D
+compopt +o bashdefault +o default +o dirnames +o filenames +o noquote -o nosort +o nospace +o plusdirs -D
+s 1
+compopt +o bashdefault -o default +o dirnames +o filenames +o noquote +o nosort +o nospace +o plusdirs xx
+compopt +o bashdefault +o default +o dirnames +o filenames +o noquote +o nosort +o nospace +o plusdirs yy
+s 1
+s 1
+complete -o default -o nosort -W 'a b' xx
+complete -o nosort -W 'a b' yy

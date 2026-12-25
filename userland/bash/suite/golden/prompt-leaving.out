@@ -1,0 +1,61 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 7 3 visible true
+1|$ shopt -s checkjobs
+2|$ { sleep 100 < /dev/null &> /dev/null & } 2>/dev/null
+3|$ exit
+4|exit
+5|There are running jobs.
+6|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+7|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 12 3 visible true
+1|$ shopt -s checkjobs
+2|$ { sleep 100 < /dev/null &> /dev/null & } 2>/dev/null
+3|$ exit
+4|exit
+5|There are running jobs.
+6|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+7|$ :
+8|$ exit
+9|exit
+10|There are running jobs.
+11|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+12|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 14 3 visible true
+1|$ shopt -s checkjobs
+2|$ { sleep 100 < /dev/null &> /dev/null & } 2>/dev/null
+3|$ exit
+4|exit
+5|There are running jobs.
+6|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+7|$ :
+8|$ exit
+9|exit
+10|There are running jobs.
+11|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+12|$ jobs
+13|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+14|$
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 16 1 visible true
+1|$ shopt -s checkjobs
+2|$ { sleep 100 < /dev/null &> /dev/null & } 2>/dev/null
+3|$ exit
+4|exit
+5|There are running jobs.
+6|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+7|$ :
+8|$ exit
+9|exit
+10|There are running jobs.
+11|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+12|$ jobs
+13|[1]+  Running                 sleep 100 < /dev/null &> /dev/null &
+14|$ exit
+15|exit
