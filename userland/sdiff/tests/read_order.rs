@@ -122,3 +122,34 @@ fn another_program_gets_a_copy_of_what_a_pipe_gave() {
     fs::remove_dir_all(dir).unwrap();
     assert_eq!((status.code(), &out[..], left), (Some(1), &b"new\n"[..], 0));
 }
+
+/// Two binary files have no lines to merge. The original empties the output file all the
+/// same, and what was in it is lost.
+#[test]
+fn an_output_keeps_its_text_when_there_is_nothing_to_merge() {
+    let dir = scratch("binary");
+    fs::write(dir.join("a"), b"one\0\n").unwrap();
+    fs::write(dir.join("b"), b"two\0\n").unwrap();
+    fs::write(dir.join("merged"), b"text\n").unwrap();
+    let outputs = [
+        ["merged", "a"],
+        ["new", "a"],
+        ["merged", "--diff-program=diff"],
+    ];
+    let runs = outputs.map(|[output, first]| {
+        let run = Command::new(env!("CARGO_BIN_EXE_sdiff"))
+            .current_dir(&dir)
+            .args(["-o", output, first])
+            .args(["a", "b"].iter().filter(|name| **name != first))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        (run.status.code(), String::from_utf8(run.stdout).unwrap())
+    });
+    let texts = ["merged", "new"].map(|name| fs::read(dir.join(name)).unwrap());
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(texts, [&b"text\n"[..], b""]);
+    for run in runs {
+        assert_eq!(run, (Some(1), "Binary files a and b differ\n".into()));
+    }
+}

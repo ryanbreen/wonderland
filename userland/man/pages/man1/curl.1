@@ -264,7 +264,9 @@ The suffixes k, m, and g stand for powers of 1024.
 .B \-z, \-\-time-cond DATE|FILE
 Fetch only what changed after the date, or after the file did. With a dash in
 front, fetch only what did not. With an equals sign in front, ask the server with a
-Last\-Modified field. A plus sign means nothing. Dates are in GMT, as in "1 Jan 2026 12:00:00".
+Last\-Modified field. A plus sign means nothing. Dates are as in "20260101",
+"1 Jan 2026 12:00:00", or "Thu, 1 Jan 2026 12:00 \-0500". A time zone is a number of hours and
+minutes, a letter of the military ones, or a name such as EST. Without one, a date is in GMT.
 Otherwise write nothing, and leave the output file alone, but
 .B \-i
 and
@@ -783,6 +785,12 @@ where doing it twice does no harm.
 %{tls_earlydata} of \-w is the number of bytes that the server took, or below 0 the
 number that it refused.
 .SH FTP
+Transfers from one server with the same login and the same options about both share a session, and each goes
+from the first directory of that session to its own. A command of
+.B \-Q
+can change what the next transfer finds there. Another address for
+.B \-\-haproxy\-clientip
+starts a session of its own, where the original goes on in the one of the first address.
 .TP
 .B \-l, \-\-list\-only
 List only the names in a directory.
@@ -1151,7 +1159,13 @@ to the second URL, and so on.
 .TP
 .B \-o, \-\-output FILE
 Write to FILE. A dash selects standard output. A file:// URL that names the
-output file itself ends with status 23, and the file stays as it is.
+output file itself ends with status 23, and the file stays as it is. FILE can be one that the request still
+sends with
+.B \-T
+or
+.BR \-F :
+the server gets all that it held, which stays in memory from the first byte of the reply on. The original empties
+the file, and the upload ends with status 26.
 .TP
 .B \-O, \-\-remote\-name, \-\-remote\-name\-all
 Use the final path component of the original URL. The second does so for each
@@ -1383,7 +1397,7 @@ goes unseen. A gzip body can have several members, as gzip(1) writes them, where
 original stops after the first one with status 23. Decompressed gzip and deflate data go out in
 parts of 128 KiB, so a stream of events shows late, even with \-N.
 .PP
-Up to five connections of HTTP/1.1, and as many of the later versions, stay open for later requests. One that
+Up to five connections of HTTP/1.1, as many of the later versions, and as many of FTP stay open for later requests. One that
 holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have
 a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server
 push. A reply with status 300 or higher ends a body that is still on
@@ -1395,10 +1409,11 @@ is what went out, where the original adds what it still held.
 .PP
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where
-the original curl reports success.
+the original curl reports success. So it does for a header over HTTP/1.1 that has no end, which gives
+status 56 here.
 .PP
-An HTTP/3 connection has the same limits, and it starts anew each time: no TLS session is taken up
-again, and nothing goes out before the handshake is over. When the server ends the connection, the
+An HTTP/3 connection has the same limits, and like that of the original, it starts anew each time: no TLS
+session is taken up again, and nothing goes out before the handshake is over. When the server ends the connection, the
 status is 56, or 7 before the first request, and when it ends only the stream of a reply, 95, or 18
 in the middle of the body. The messages are those of the original, and
 .B \-v
@@ -1419,7 +1434,8 @@ did act on the first. An HTTP/2 request goes out again, up to five times, only w
 server says that it did not take it. One that the server took goes on when the server leaves, whatever
 its reason is. No option turns this off. A run of curl with one
 URL and no redirect starts with a new connection, so it sends the request once
-over HTTP/1.1.
+over HTTP/1.1. An FTP session that ends without an answer to the first command of a transfer, or with the
+reply 421, gives way to a new one in the same way, where the original fails with status 56 or 28.
 .PP
 A login to a mail server cannot use GSSAPI. SCRAM is not there either, as
 in Debian's build of the original. The command refuses an address with a control

@@ -490,3 +490,34 @@ fn a_test_command_reads_every_new_volume() {
         .windows(1000)
         .any(|w| w == &large()[..1000]));
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_archive_that_cannot_be_written_ends_with_status_14() {
+    let dir = Scratch::new("full");
+    dir.write("a", b"text\n");
+    let reason = |cause: &str| {
+        format!("zip I/O error: {cause}\nzip error: Output file write failure (write error on zip file)\n")
+    };
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let out = dir
+        .command(&["-q", "-", "a"])
+        .stdout(full)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(14));
+    assert_eq!(text(&out.stderr), reason("No space left on device"));
+    // Without standard output, there is no archive either.
+    let mut shell = Command::new("/bin/sh");
+    let program = env!("CARGO_BIN_EXE_zip");
+    let out = shell
+        .args(["-c", "exec \"$0\" -q - a >&-", program])
+        .current_dir(&dir.0)
+        .output();
+    let out = out.unwrap();
+    assert_eq!(out.status.code(), Some(14));
+    assert_eq!(text(&out.stderr), reason("Bad file descriptor"));
+}

@@ -23,7 +23,7 @@ pub(crate) mod jobs;
 pub(crate) mod usage;
 #[cfg(not(target_os = "linux"))]
 pub use abi::device;
-pub use directory::{directory_names, visit_directory, Entry};
+pub use directory::{directory_names, visit_directory, Directory, Entry};
 pub use filesystem::{fstatfs, statfs};
 #[cfg(not(target_os = "linux"))]
 pub use filesystem::{mount_target, mounts};
@@ -74,7 +74,7 @@ pub(crate) mod config_probes;
 mod signal_probes;
 use crate::configuration;
 pub mod identity;
-pub use identity::{group_name, owner_name};
+pub use identity::{find_group, find_owner, group_name, owner_name};
 mod names;
 pub use names::{
     interface_addresses, network_interfaces, networks, resolve_host, set_hostname, system_fields,

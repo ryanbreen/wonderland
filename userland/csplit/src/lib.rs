@@ -5,13 +5,16 @@ use bu_regex::{Options, Regex};
 use bu_sys::ScratchFile;
 use std::{
     collections::VecDeque,
-    fs::File,
+    fs::{File, Metadata},
     io::{BufRead, BufWriter},
 };
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     process::ExitCode,
 };
 
@@ -41,6 +44,14 @@ struct Pattern<'a> {
     repeats: Option<usize>,
 }
 
+/// The number that `bytes` stand for. Blanks and a plus sign can come before it.
+fn number<T: std::str::FromStr>(bytes: &[u8]) -> Option<T> {
+    std::str::from_utf8(bytes.trim_ascii_start())
+        .ok()?
+        .parse()
+        .ok()
+}
+
 /// The patterns, or what is wrong with the first faulty one. `warn` gets what
 /// is only doubtful.
 fn patterns<'a>(
@@ -55,18 +66,15 @@ fn patterns<'a>(
         let error = || format!("{}: invalid pattern", bu_quote::locale(word));
         let cut = if let [mark @ (b'/' | b'%'), rest @ ..] = bytes {
             let end = rest.iter().rposition(|c| c == mark).ok_or_else(|| {
-                let name = bu_diag::input_name(word);
-                format!("{name}: closing delimiter '{}' missing", *mark as char)
+                let word = word.to_string_lossy();
+                format!("{word}: closing delimiter '{}' missing", *mark as char)
             })?;
             let offset = match &rest[end + 1..] {
                 [] => 0,
-                s => std::str::from_utf8(s)
-                    .ok()
-                    .and_then(|s| s.parse().ok())
-                    .ok_or_else(|| {
-                        let word = bu_quote::locale(word);
-                        format!("{word}: integer expected after delimiter")
-                    })?,
+                s => number(s).ok_or_else(|| {
+                    let word = bu_quote::locale(word);
+                    format!("{word}: integer expected after delimiter")
+                })?,
             };
             let re = Regex::new_bytes(
                 &rest[..end],
@@ -77,18 +85,17 @@ fn patterns<'a>(
             )
             .map_err(|e| {
                 format!(
-                    "{}: invalid regular expression: {e}",
-                    bu_quote::locale(word)
+                    "{}: invalid regular expression: {}",
+                    bu_quote::locale(word),
+                    e.regcomp(&rest[..end])
                 )
             })?;
             Cut::Match(Box::new(re), offset)
         } else {
-            let n = word
-                .to_str()
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(error)?;
+            let n = number(bytes).ok_or_else(error)?;
             if n == 0 {
-                return Err("0: line number must be greater than zero".into());
+                let word = word.to_string_lossy();
+                return Err(format!("{word}: line number must be greater than zero"));
             }
             let line = bu_quote::locale(word);
             if n < last {
@@ -113,9 +120,8 @@ fn patterns<'a>(
             repeats = if inner == b"*" {
                 None
             } else {
-                let number = std::str::from_utf8(inner).ok().and_then(|s| s.parse().ok());
                 // The quotation marks leave out the brace, as the reference's do.
-                Some(number.ok_or_else(|| {
+                Some(number(inner).ok_or_else(|| {
                     let start =
                         bu_quote::locale(OsStr::from_bytes(&count.as_bytes()[..count.len() - 1]));
                     format!("{start}}}: integer required between '{{' and '}}'")
@@ -139,7 +145,7 @@ struct Suffix {
 }
 
 impl Suffix {
-    fn parse(mut bytes: &[u8]) -> Option<Self> {
+    fn parse(mut bytes: &[u8]) -> Result<Self, String> {
         let mut before = Vec::new();
         let mut after = Vec::new();
         let mut conversion = None;
@@ -147,18 +153,39 @@ impl Suffix {
             bytes = rest;
             if byte == b'%' && !rest.starts_with(b"%") {
                 if conversion.is_some() {
-                    return None;
+                    return Err("too many % conversion specifications in suffix".into());
                 }
-                let n = rest
-                    .iter()
-                    .take_while(|&&b| matches!(b, b'#' | b'0'..=b'9' | b'.' | b'-'))
-                    .count();
-                let (&kind, tail) = rest[n..].split_first()?;
-                if !b"diuoxX".contains(&kind) {
-                    return None;
+                let is_flag = |b: &&u8| matches!(b, b'#' | b'0' | b'-' | b'\'');
+                let flags = rest.iter().take_while(is_flag).count();
+                let digits = rest[flags..].iter();
+                let n = flags
+                    + digits
+                        .take_while(|b| matches!(b, b'0'..=b'9' | b'.'))
+                        .count();
+                let Some((&kind, tail)) = rest[n..].split_first() else {
+                    return Err("missing conversion specifier in suffix".into());
+                };
+                let sharp = match kind {
+                    b'd' | b'i' | b'u' => b'#',
+                    b'o' | b'x' | b'X' => b'\'',
+                    _ => {
+                        let kind = if matches!(kind, b' '..=b'~') {
+                            (kind as char).to_string()
+                        } else {
+                            format!("\\{kind:03o}")
+                        };
+                        return Err(format!("invalid conversion specifier in suffix: {kind}"));
+                    }
+                };
+                // These bytes are all ASCII. No locale here groups digits, so ' does nothing.
+                let spec = String::from_utf8_lossy(&rest[..=n]);
+                if rest[..flags].contains(&sharp) {
+                    return Err(format!(
+                        "invalid flags in conversion specification: %{spec}"
+                    ));
                 }
-                let spec = format!("%{}{}", std::str::from_utf8(&rest[..n]).ok()?, kind as char);
-                bu_fmt::number(&spec, "0")?;
+                let spec = format!("%{}", spec.replace('\'', ""));
+                bu_fmt::number(&spec, "0").ok_or("invalid suffix format")?;
                 conversion = Some(spec);
                 bytes = tail;
             } else {
@@ -172,11 +199,30 @@ impl Suffix {
                 }
             }
         }
-        Some(Self {
+        Ok(Self {
             before,
-            conversion: conversion?,
+            conversion: conversion.ok_or("missing % conversion specification in suffix")?,
             after,
         })
+    }
+}
+
+/// The number of digits in a name, or what is wrong with the one asked for.
+fn width(word: &OsStr) -> Result<usize, String> {
+    // Longer names than this are too long for every file system.
+    const LONGEST: usize = 4096;
+    let bytes = word.as_bytes().trim_ascii_start();
+    let digits = bytes.strip_prefix(b"-").unwrap_or(bytes);
+    let digits = digits.strip_prefix(b"+").unwrap_or(digits);
+    let word = bu_quote::locale(word);
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(format!("invalid number: {word}"));
+    }
+    match number::<i32>(bytes) {
+        Some(n) if n >= 0 => Ok(LONGEST.min(n as usize)),
+        _ => Err(format!(
+            "invalid number: {word}: Value too large for defined data type"
+        )),
     }
 }
 
@@ -191,6 +237,8 @@ struct Outputs<'a> {
     /// Those to remove after an error or a signal.
     pieces: Vec<ScratchFile>,
     keep: bool,
+    /// The input, if it is a file, which no piece may replace.
+    input: Option<Metadata>,
 }
 impl Outputs<'_> {
     fn path(&self, i: usize) -> OsString {
@@ -221,6 +269,7 @@ impl Outputs<'_> {
             written: 0,
             keep: self.keep,
             pieces: &mut self.pieces,
+            input: self.input.as_ref(),
         };
         // With -z a file is made for the first byte, so a number that stays
         // unused touches nothing that is there.
@@ -251,10 +300,21 @@ struct Piece<'a> {
     written: u64,
     keep: bool,
     pieces: &'a mut Vec<ScratchFile>,
+    input: Option<&'a Metadata>,
 }
 impl Piece<'_> {
     fn open(&mut self) -> io::Result<&mut BufWriter<File>> {
         let named = |e| bu_diag::labeled(bu_diag::input_name(&self.path), e);
+        let there = std::fs::metadata(&self.path);
+        let same = |m: &Metadata| {
+            there.is_ok_and(|there| (there.dev(), there.ino()) == (m.dev(), m.ino()))
+        };
+        if self.input.is_some_and(same) {
+            let name = bu_quote::diagnostic(&self.path);
+            return Err(io::Error::other(format!(
+                "{name} would overwrite input; aborting"
+            )));
+        }
         let file = if self.keep {
             File::create(&self.path).map_err(named)?
         } else {
@@ -420,12 +480,14 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
 
-    let [file, words @ ..] = parsed.operands.as_slice() else {
-        return diag.usage("missing operand", 1);
+    let (file, words) = match parsed.operands.as_slice() {
+        [] => return diag.usage("missing operand", 1),
+        [file] => {
+            let file = bu_quote::locale(file);
+            return diag.usage(format_args!("missing operand after {file}"), 1);
+        }
+        [file, words @ ..] => (file, words),
     };
-    if words.is_empty() {
-        return diag.usage("missing pattern operand", 1);
-    }
     let mut files = Outputs {
         prefix: OsStr::new("xx"),
         suffix: None,
@@ -436,26 +498,22 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         created: 0,
         pieces: Vec::new(),
         keep: false,
+        input: None,
     };
     for o in parsed.options {
         match o.name {
             "prefix" => files.prefix = o.value.unwrap(),
             "suffix-format" => {
-                let Some(fmt) = Suffix::parse(o.value.unwrap().as_bytes()) else {
-                    return diag.error("invalid suffix format", 1);
-                };
-                files.suffix = Some(fmt);
+                files.suffix = match Suffix::parse(o.value.unwrap().as_bytes()) {
+                    Ok(suffix) => Some(suffix),
+                    Err(e) => return diag.error(e, 1),
+                }
             }
             "digits" => {
-                let Some(n) = o
-                    .value
-                    .and_then(OsStr::to_str)
-                    .and_then(|s| s.parse().ok())
-                    .filter(|n: &usize| *n <= 255)
-                else {
-                    return diag.error("invalid number of digits", 1);
-                };
-                files.digits = n;
+                files.digits = match width(o.value.unwrap()) {
+                    Ok(n) => n,
+                    Err(e) => return diag.error(e, 1),
+                }
             }
             "quiet" | "silent" => files.quiet = true,
             "keep-files" => files.keep = true,
@@ -483,6 +541,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             );
         }
     };
+    let opened = if *file == "-" {
+        let input = io::stdin().as_fd().try_clone_to_owned();
+        input.and_then(|input| File::from(input).metadata())
+    } else {
+        std::fs::metadata(file)
+    };
+    files.input = opened.ok().filter(Metadata::is_file);
     let mut input = Input {
         reader: bu_diag::Labeled::new("read error", reader),
         pending: VecDeque::new(),

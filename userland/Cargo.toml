@@ -71,6 +71,9 @@ opt-level = 3
 [profile.release.package.join]
 opt-level = 3
 
+[profile.release.package.ls]
+opt-level = 3
+
 [profile.release.package.od]
 opt-level = 3
 
@@ -86,6 +89,9 @@ opt-level = 3
 [profile.release.package.unexpand]
 opt-level = 3
 
+[profile.release.package.uniq]
+opt-level = 3
+
 [profile.release.package.wc]
 opt-level = 3
 
@@ -93,6 +99,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.bu-collate]
+opt-level = 3
+
+[profile.release.package.bu-diff]
 opt-level = 3
 
 [profile.release.package.bu-hash]

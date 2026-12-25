@@ -25,3 +25,6 @@ merge-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 merge-last-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sdiff	diffutils 1:3.10-4
 merge-ignored-space	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sdiff	diffutils 1:3.10-4
 bad-option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sdiff	diffutils 1:3.10-4
+all-space-over-space-change	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sdiff	diffutils 1:3.10-4
+merge-binary-in-folder	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sdiff	diffutils 1:3.10-4
+merge-binary-onto-folder	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sdiff	diffutils 1:3.10-4

@@ -1,30 +1,35 @@
 //! The three entry points differ only in their initial format and quoting.
 #![forbid(unsafe_code)]
 mod options;
+mod order;
 mod render;
 use bu_collate::Collation;
 use bu_diag::Diagnostics;
 use bu_nls::Numbers;
+use bu_sys::Directory;
 use bu_time::{TimeStyle, Times, Timestamp, Zone};
 use bu_walk::Follow;
 use options::*;
 use std::{
+    borrow::Cow,
     collections::HashSet,
     env,
     ffi::{OsStr, OsString},
-    fs::{self, FileType, Metadata},
+    fs::{self, File, Metadata},
     io::{self, Write},
-    os::unix::fs::{FileTypeExt, MetadataExt},
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::ExitCode,
     time::SystemTime,
 };
 
-struct Entry {
-    path: PathBuf,
-    name: OsString,
-    /// None when the file cannot be looked at. Its row then holds ?.
-    meta: Option<Metadata>,
+struct Entry<'n> {
+    /// As it is shown: an operand, or a name in the directory that is listed.
+    name: &'n OsStr,
+    /// None when the file cannot be looked at, and then its row holds ?, or
+    /// when nothing in the listing needs a look.
+    look: Option<Look>,
     /// The mode, or the kind alone as its directory gives it.
     mode: u32,
     grouped_dir: bool,
@@ -33,8 +38,51 @@ struct Entry {
     acl: bool,
 }
 
+/// What a listing shows of a file. The whole of what the system tells takes
+/// three times the memory.
+struct Look {
+    inode: u64,
+    links: u64,
+    size: u64,
+    /// The bytes of its blocks.
+    space: u128,
+    owner: u32,
+    group: u32,
+    device: u64,
+    time: Option<Timestamp>,
+}
+
+impl Look {
+    fn new(m: &Metadata, time: Time) -> Self {
+        Self {
+            inode: m.ino(),
+            links: m.nlink(),
+            size: m.len(),
+            space: u128::from(m.blocks()) * 512,
+            owner: m.uid(),
+            group: m.gid(),
+            device: m.rdev(),
+            time: timestamp(m, time),
+        }
+    }
+}
+
+fn timestamp(m: &Metadata, time: Time) -> Option<Timestamp> {
+    let (s, n) = match time {
+        Time::Modified => (m.mtime(), m.mtime_nsec()),
+        Time::Access => (m.atime(), m.atime_nsec()),
+        Time::Change => (m.ctime(), m.ctime_nsec()),
+        Time::Birth => {
+            let birth = m.created().ok().and_then(instant);
+            return birth.or_else(|| timestamp(m, Time::Modified));
+        }
+    };
+    Timestamp::new(s, n.try_into().ok()?).ok()
+}
+
 struct Link {
     target: Option<PathBuf>,
+    /// None where the file is missing, or nothing asks what it is.
     meta: Option<Metadata>,
 }
 
@@ -42,20 +90,8 @@ const KIND: u32 = 0o170000;
 const DIRECTORY: u32 = 0o040000;
 const REGULAR: u32 = 0o100000;
 const SYMLINK: u32 = 0o120000;
-
-/// The kind bits of a mode, for a file that only its directory describes.
-fn mode_of(kind: FileType) -> u32 {
-    let kinds = [
-        (kind.is_dir(), DIRECTORY),
-        (kind.is_symlink(), SYMLINK),
-        (kind.is_file(), REGULAR),
-        (kind.is_fifo(), 0o010000),
-        (kind.is_socket(), 0o140000),
-        (kind.is_char_device(), 0o020000),
-        (kind.is_block_device(), 0o060000),
-    ];
-    kinds.into_iter().find(|k| k.0).map_or(0, |k| k.1)
-}
+const CHARACTERS: u32 = 0o020000;
+const BLOCKS: u32 = 0o060000;
 
 fn groups_as_directory(path: &Path, mode: u32) -> bool {
     mode & KIND == DIRECTORY || (mode & KIND == SYMLINK && path.is_dir())
@@ -72,43 +108,80 @@ fn group_directory_link_without_following_it_for_recursion() {
     assert!(!meta.is_dir());
 }
 
-impl Listing<'_> {
+impl Options {
     /// Whether the listing shows or sorts by something that only a look at a
-    /// file of this kind tells.
-    fn needs_look(&self, mode: u32) -> bool {
-        let o = self.o;
-        let (link, file, dir) = match mode & KIND {
+    /// file of this kind tells. The kind is 0 if it is not known.
+    fn needs_look(&self, kind: u32) -> bool {
+        let (link, file, dir) = match kind {
+            0 => (true, true, true),
             SYMLINK => (true, false, false),
             REGULAR => (false, true, false),
             DIRECTORY => (false, false, true),
             _ => (false, false, false),
         };
-        let followed = o.follow == Some(Follow::Logical);
-        o.format == Format::Long
-            || o.show_blocks
-            || o.inode
-            || o.context
-            || matches!(o.sort, Order::Time | Order::Size)
-            || o.color && (link || file || dir)
-            || o.mark == Indicator::Classify && file
-            || link && (o.group_dirs || followed && (o.recurse || o.mark != Indicator::None))
+        // The kind of what a link leads to matters as that of a file does.
+        let followed = self.follow == Some(Follow::Logical);
+        self.format == Format::Long
+            || self.show_blocks
+            || self.inode
+            || self.context
+            || matches!(self.sort, Order::Time | Order::Size)
+            || self.color && (link || file || dir)
+            || self.mark == Indicator::Classify && file
+            || link && (self.group_dirs || self.hyperlink)
+            || (kind == 0 || link && followed) && (self.recurse || self.mark != Indicator::None)
     }
-    /// `kind` is what the directory says about one of its names. An operand
-    /// that cannot be looked at is an error. A name in a directory is listed.
-    fn read_entry(
+}
+
+#[test]
+fn names_alone_need_no_kinds() {
+    // ls in a directory without search permission, on a file system without
+    // kinds. That of Debian 13 has an error for each file, or none.
+    for (option, expected) in [
+        ("-1", false),
+        ("all", false),
+        ("-X", false),
+        ("dereference", false),
+        ("-p", true),
+        ("-F", true),
+        ("file-type", true),
+        ("recursive", true),
+        ("group-directories-first", true),
+        ("-S", true),
+        ("size", true),
+        ("-l", true),
+    ] {
+        let value = bu_opt::OptionValue {
+            name: option,
+            value: None,
+        };
+        let options = Options::parse("ls", &[value]).unwrap_or_else(|_| panic!());
+        assert_eq!(options.needs_look(0), expected, "{option}");
+    }
+}
+
+impl Listing<'_> {
+    /// `kind` is what the directory says about one of its names, or 0 if it
+    /// says nothing. An operand that cannot be looked at is an error. A name
+    /// in a directory is listed.
+    fn read_entry<'n>(
         &mut self,
-        path: PathBuf,
-        name: OsString,
-        kind: Option<FileType>,
-    ) -> io::Result<Entry> {
+        path: &Path,
+        name: &'n OsStr,
+        kind: Option<u32>,
+    ) -> io::Result<Entry<'n>> {
         let o = self.o;
         let operand = kind.is_none();
         let followed =
             o.follow == Some(Follow::Logical) || operand && o.follow == Some(Follow::Arguments);
-        let meta = if followed {
-            fs::metadata(&path)
+        // To look at each file takes longer than to read the directory.
+        let known = kind.filter(|&kind| !o.needs_look(kind));
+        let meta = if known.is_some() {
+            None
+        } else if followed {
+            Some(fs::metadata(path))
         } else {
-            fs::symlink_metadata(&path).map(|m| {
+            Some(fs::symlink_metadata(path).map(|m| {
                 if operand
                     && m.is_symlink()
                     && (o.follow == Some(Follow::Physical)
@@ -116,50 +189,46 @@ impl Listing<'_> {
                             && o.format != Format::Long
                             && o.mark != Indicator::Classify))
                 {
-                    fs::metadata(&path)
+                    fs::metadata(path)
                         .ok()
                         .filter(Metadata::is_dir)
                         .unwrap_or(m)
                 } else {
                     m
                 }
-            })
+            }))
         };
-        let (meta, mode) = match (meta, kind) {
-            (Ok(m), _) => {
-                let mode = m.mode();
-                (Some(m), mode)
-            }
-            (Err(e), None) => return Err(e),
-            (Err(e), Some(kind)) => {
-                let mode = mode_of(kind);
-                if self.needs_look(mode) {
-                    // A name in the directory . is shown without it.
-                    let shown = if path.parent() == Some(Path::new(".")) {
-                        Path::new(&name)
-                    } else {
-                        &path
-                    };
-                    self.fail("access", shown, &e, 1);
-                }
-                (None, mode)
+        let (look, mode) = match (meta, kind) {
+            (None, _) => (None, known.unwrap_or(0)),
+            (Some(Ok(m)), _) => (Some(Look::new(&m, o.time)), m.mode()),
+            (Some(Err(e)), None) => return Err(e),
+            (Some(Err(e)), Some(kind)) => {
+                // A name in the directory . is shown without it.
+                let shown = if path.parent() == Some(Path::new(".")) {
+                    Path::new(name)
+                } else {
+                    path
+                };
+                self.fail("access", shown, &e, 1);
+                (None, kind)
             }
         };
-        // The directory iterator owns a link in /proc/self/fd. Resolve its
-        // display data while it is open and diagnose readlink in scan order,
-        // before sorting. Plain -l needs the link text alone.
+        // Resolve what a link shows while its directory is open, which matters
+        // in /proc/self/fd, and diagnose readlink before sorting. Plain -l
+        // needs the link text alone, and so does -p.
         let long = o.format == Format::Long;
-        let need_type = self.check_links || (long && (o.color || o.mark != Indicator::None));
+        let is_marked = matches!(o.mark, Indicator::Type | Indicator::Classify);
+        let need_type = self.check_links || long && is_marked || o.group_dirs;
         let link = (mode & KIND == SYMLINK && (long || need_type)).then(|| {
-            let target = if long && meta.is_some() {
-                fs::read_link(&path)
-                    .inspect_err(|e| self.fail("read symbolic link", &path, e, 1))
+            let target = if long && look.is_some() {
+                fs::read_link(path)
+                    .inspect_err(|e| self.fail("read symbolic link", path, e, 1))
                     .ok()
             } else {
                 None
             };
             let meta = if need_type {
-                fs::metadata(&path).ok()
+                fs::metadata(path).ok()
             } else {
                 None
             };
@@ -168,17 +237,17 @@ impl Listing<'_> {
         let grouped_dir = o.group_dirs
             && match &link {
                 Some(link) if need_type => link.meta.as_ref().is_some_and(Metadata::is_dir),
-                _ => groups_as_directory(&path, mode),
+                _ => groups_as_directory(path, mode),
             };
         // A link that is shown itself has no list.
-        let holds = |default| matches!(bu_sys::acl::get(&path, default, true), Ok(Some(_)));
+        let holds = |default| bu_sys::acl::is_present(path, default);
         let acl = long
-            && meta.as_ref().is_some_and(|m| !m.is_symlink())
+            && look.is_some()
+            && mode & KIND != SYMLINK
             && (holds(false) || mode & KIND == DIRECTORY && holds(true));
         Ok(Entry {
-            path,
             name,
-            meta,
+            look,
             mode,
             grouped_dir,
             link,
@@ -187,22 +256,17 @@ impl Listing<'_> {
     }
 }
 
-impl Entry {
-    fn timestamp(&self, time: Time) -> Option<Timestamp> {
-        let m = self.meta.as_ref()?;
-        let (s, n) = match time {
-            Time::Modified => (m.mtime(), m.mtime_nsec()),
-            Time::Access => (m.atime(), m.atime_nsec()),
-            Time::Change => (m.ctime(), m.ctime_nsec()),
-            Time::Birth => {
-                return m
-                    .created()
-                    .ok()
-                    .and_then(instant)
-                    .or_else(|| self.timestamp(Time::Modified))
-            }
-        };
-        Timestamp::new(s, n.try_into().ok()?).ok()
+impl Entry<'_> {
+    #[cfg(test)]
+    fn named(name: &OsStr) -> Entry<'_> {
+        Entry {
+            name,
+            look: None,
+            mode: REGULAR,
+            grouped_dir: false,
+            link: None,
+            acl: false,
+        }
     }
 }
 fn instant(t: SystemTime) -> Option<Timestamp> {
@@ -210,45 +274,34 @@ fn instant(t: SystemTime) -> Option<Timestamp> {
     Timestamp::new(d.as_secs().try_into().ok()?, d.subsec_nanos()).ok()
 }
 
-/// The end of a name from its last period, or nothing.
-fn extension(name: &OsStr) -> &[u8] {
-    let name = name.as_encoded_bytes();
-    let at = name.iter().rposition(|&b| b == b'.').unwrap_or(name.len());
-    &name[at..]
+/// The names in a directory that a listing shows, and their kinds.
+#[derive(Default)]
+struct Names {
+    bytes: Vec<u8>,
+    /// Where each name ends.
+    ends: Vec<(usize, u32)>,
 }
 
-impl Options {
-    fn sort_entries(&self, collation: &Collation, entries: &mut [Entry]) {
-        if self.sort == Order::None {
-            return;
-        }
-        entries.sort_by(|a, b| {
-            let group = b.grouped_dir.cmp(&a.grouped_dir);
-            let key = match self.sort {
-                Order::Time => {
-                    // An unknown time is the epoch, and an unknown size is 0.
-                    let time = |e: &Entry| e.timestamp(self.time).or(Timestamp::new(0, 0).ok());
-                    time(b).cmp(&time(a))
-                }
-                Order::Size => {
-                    let size = |e: &Entry| e.meta.as_ref().map_or(0, Metadata::len);
-                    size(b).cmp(&size(a))
-                }
-                Order::Version => bu_collate::version(
-                    a.name.as_encoded_bytes().iter().copied(),
-                    b.name.as_encoded_bytes().iter().copied(),
-                ),
-                Order::Extension => collation.compare(extension(&a.name), extension(&b.name)),
-                Order::Width => render::width(a.name.as_encoded_bytes())
-                    .cmp(&render::width(b.name.as_encoded_bytes())),
-                _ => std::cmp::Ordering::Equal,
-            }
-            .then_with(|| {
-                // Names that a locale has as equal stay as they came.
-                collation.compare(a.name.as_encoded_bytes(), b.name.as_encoded_bytes())
-            });
-            group.then(if self.reverse { key.reverse() } else { key })
+impl Names {
+    fn push(&mut self, name: &OsStr, kind: u32) {
+        self.bytes.extend_from_slice(name.as_bytes());
+        self.ends.push((self.bytes.len(), kind));
+    }
+    fn iter(&self) -> impl Iterator<Item = (&OsStr, u32)> {
+        let mut start = 0;
+        self.ends.iter().map(move |&(end, kind)| {
+            let name = &self.bytes[start..end];
+            start = end;
+            (OsStr::from_bytes(name), kind)
         })
+    }
+}
+
+/// The path of a name in a directory, or of an operand.
+fn path_of<'n>(dir: Option<&Path>, name: &'n OsStr) -> Cow<'n, Path> {
+    match dir {
+        Some(dir) => dir.join(name).into(),
+        None => Path::new(name).into(),
     }
 }
 
@@ -264,16 +317,19 @@ struct Listing<'a> {
     numbers: Numbers,
     collation: Collation,
     colors: bu_color::Stream<'a>,
+    all_colors: &'a bu_color::Colors,
     status: u8,
     position: usize,
     names: Vec<usize>,
     directories: Vec<usize>,
     host: OsString,
-    /// Whether the color of a link depends on what it leads to.
+    /// Whether the color of a link, or of what it leads to, depends on that.
     check_links: bool,
     link_target: bool,
     /// Whether a link that leads nowhere has a color of its own.
     orphan_color: bool,
+    /// The same for the file that is not there.
+    missing_color: bool,
 }
 
 impl Listing<'_> {
@@ -288,119 +344,136 @@ impl Listing<'_> {
             status,
         );
     }
-    fn entries(&mut self, dir: &Path, operand: bool) -> Option<Vec<Entry>> {
-        let iter = match fs::read_dir(dir) {
-            Ok(i) => i,
-            Err(e) => {
-                self.fail("open directory", dir, &e, if operand { 2 } else { 1 });
-                return None;
-            }
-        };
-        let mut entries = Vec::new();
-        let dots = [".", ".."]
-            .into_iter()
-            .filter(|_| self.o.all)
-            .map(|s| Ok((s.into(), None)));
-        let names = iter.map(|r| r.map(|d| (d.file_name(), d.file_type().ok())));
-        for item in dots.chain(names) {
-            let (name, kind) = match item {
-                Ok(n) => n,
-                Err(e) => {
-                    self.fail("read directory", dir, &e, 1);
-                    continue;
+    fn open(&mut self, dir: &Path, operand: bool) -> Option<File> {
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(bu_sys::OpenFlags::DIRECTORY as i32)
+            .open(dir)
+            .inspect_err(|e| {
+                self.fail("open directory", dir, e, if operand { 2 } else { 1 });
+            })
+            .ok()
+    }
+    /// Read the names of a directory. It stays open with them, because one of
+    /// the files in /proc/self/fd is this one.
+    fn names(&mut self, dir: &Path, open: File) -> (Names, Option<Directory>) {
+        let mut names = Names::default();
+        let mut open = Directory::new(open);
+        let read = match &mut open {
+            Err(_) => Ok(()),
+            Ok(open) => open.visit(|name, kind, _| {
+                let is_dot = name == "." || name == "..";
+                if (self.o.all || !is_dot) && self.o.visible(name) {
+                    names.push(name, kind);
                 }
-            };
-            if !self.o.visible(&name) {
-                continue;
-            }
-            let path = dir.join(&name);
-            let kind = kind.or_else(|| fs::symlink_metadata(dir).ok().map(|m| m.file_type()));
-            match self.read_entry(path.clone(), name, kind) {
+                Ok(true)
+            }),
+        };
+        let open = open
+            .and_then(|open| read.map(|()| open))
+            .inspect_err(|e| self.fail("read directory", dir, e, 1));
+        (names, open.ok())
+    }
+    fn entries<'n>(&mut self, dir: &Path, names: &'n Names) -> Vec<Entry<'n>> {
+        let mut entries = Vec::with_capacity(names.ends.len());
+        // One buffer has the path of each file in turn.
+        let mut path = dir.join("").into_os_string().into_vec();
+        let start = path.len();
+        for (name, kind) in names.iter() {
+            path.truncate(start);
+            path.extend_from_slice(name.as_bytes());
+            let path = Path::new(OsStr::from_bytes(&path));
+            match self.read_entry(path, name, Some(kind)) {
                 Ok(e) => entries.push(e),
-                Err(e) => self.fail("access", &path, &e, 1),
+                Err(e) => self.fail("access", path, &e, 1),
             }
         }
-        self.o.sort_entries(&self.collation, &mut entries);
-        Some(entries)
+        self.o.sort_entries(&self.collation, entries)
     }
-    fn list(&mut self, paths: Vec<PathBuf>, out: &mut impl Write) -> io::Result<()> {
+    fn list(&mut self, paths: &[PathBuf], out: &mut impl Write) -> io::Result<()> {
         let headers = self.o.recurse || paths.len() > 1;
         let (mut files, mut dirs) = (vec![], vec![]);
         for p in paths {
-            match self.read_entry(p.clone(), p.as_os_str().to_owned(), None) {
+            match self.read_entry(p, p.as_os_str(), None) {
                 Ok(e) if !self.o.directory && e.mode & KIND == DIRECTORY => dirs.push(e),
                 Ok(e) => files.push(e),
-                Err(e) => self.fail("access", &p, &e, 2),
+                Err(e) => self.fail("access", p, &e, 2),
             }
         }
         let mut separate = !files.is_empty();
-        self.o.sort_entries(&self.collation, &mut files);
-        self.render(&files, false, out)?;
-        self.o.sort_entries(&self.collation, &mut dirs);
+        let files = self.o.sort_entries(&self.collation, files);
+        let dirs = self.o.sort_entries(&self.collation, dirs);
+        self.render(&files, &dirs, None, out)?;
         // Retire an identity only after its last child. Aliases in other branches
         // remain visible, while -RL cannot descend through an ancestor twice.
         enum Step {
-            Visit(Box<Entry>, bool),
-            Leave(Option<(u64, u64)>),
+            Visit(PathBuf, bool),
+            Leave((u64, u64)),
         }
-        let visit = |operand| move |dir| Step::Visit(Box::new(dir), operand);
-        let mut stack: Vec<_> = dirs.into_iter().rev().map(visit(true)).collect();
+        let operands = dirs.iter().rev();
+        let mut stack: Vec<_> = operands
+            .map(|dir| Step::Visit(dir.name.into(), true))
+            .collect();
         let mut active = HashSet::new();
         while let Some(step) = stack.pop() {
             let (dir, operand) = match step {
-                Step::Visit(d, operand) => (d, operand),
+                Step::Visit(dir, operand) => (dir, operand),
                 Step::Leave(id) => {
                     active.remove(&id);
                     continue;
                 }
             };
-            let id = dir.meta.as_ref().map(|m| (m.dev(), m.ino()));
-            if id.is_some() && !active.insert(id) {
-                self.status = 2;
-                self.diag.error(
-                    format_args!(
-                        "{}: not listing already-listed directory",
-                        bu_quote::diagnostic(&dir.path)
-                    ),
-                    2,
-                );
-                continue;
-            }
-            stack.push(Step::Leave(id));
-            let Some(entries) = self.entries(&dir.path, operand) else {
+            let Some(open) = self.open(&dir, operand) else {
                 continue;
             };
+            if self.o.recurse {
+                let id = open.metadata().map(|m| (m.dev(), m.ino()));
+                if let Ok(id) = id {
+                    if !active.insert(id) {
+                        self.status = 2;
+                        self.diag.error(
+                            format_args!(
+                                "{}: not listing already-listed directory",
+                                bu_quote::diagnostic(&dir)
+                            ),
+                            2,
+                        );
+                        continue;
+                    }
+                    stack.push(Step::Leave(id));
+                }
+            }
+            let (names, _open) = self.names(&dir, open);
+            let entries = self.entries(&dir, &names);
             if headers {
                 if separate {
                     self.position += 1;
-                    out.write_all(self.end())?
+                    out.write_all(b"\n")?
                 }
                 // A recursive heading retains the operand prefix, including "./".
-                let name = dir.path.as_os_str().as_encoded_bytes();
-                let name = self.o.quote.quote_heading(name);
+                let name = dir.as_os_str().as_encoded_bytes();
+                let name = render::masked(self.o, self.o.quote.quote_heading(name).into());
                 if self.o.dired {
                     out.write_all(b"  ")?;
                     self.position += 2;
                     self.directories
                         .extend([self.position, self.position + name.len()]);
                 }
-                match self.link_start(&dir.path) {
+                match self.link_start(&dir) {
                     None => out.write_all(&name)?,
                     Some(start) => out.write_all(&[&start, &name[..], b"\x1b]8;;\x07"].concat())?,
                 }
-                out.write_all(b":")?;
+                out.write_all(b":\n")?;
                 self.position += name.len() + 2;
-                out.write_all(self.end())?;
             }
             separate = true;
-            self.render(&entries, true, out)?;
+            self.render(&entries, &[], Some(&dir), out)?;
             if self.o.recurse {
+                let inner = entries.iter().rev();
                 stack.extend(
-                    entries
-                        .into_iter()
-                        .rev()
+                    inner
                         .filter(|e| e.mode & KIND == DIRECTORY && e.name != "." && e.name != "..")
-                        .map(visit(false)),
+                        .map(|e| Step::Visit(dir.join(e.name), false)),
                 );
             }
         }
@@ -498,7 +571,8 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         o.color = false;
     }
     let colors = colors.unwrap_or_else(|_| bu_color::Colors::parse("").unwrap());
-    let orphan_color = colors.get("or").is_some_and(|code| !code.is_empty());
+    let has_color = |key| o.color && colors.is_set(key);
+    let (orphan_color, missing_color) = (has_color("or"), has_color("mi"));
     let Some(now) = instant(SystemTime::now()) else {
         return diag.error("time out of range", 2);
     };
@@ -525,6 +599,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         },
         times,
         colors: colors.stream(o.color),
+        all_colors: &colors,
         status: 0,
         position: 0,
         names: vec![],
@@ -536,11 +611,12 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         } else {
             OsString::new()
         },
-        check_links: o.color && (colors.link_target() || orphan_color),
+        check_links: o.color && colors.link_target() || orphan_color || missing_color,
         link_target: colors.link_target(),
         orphan_color,
+        missing_color,
     };
-    let result = bu_diag::stdout(|out| listing.list(paths, out));
+    let result = bu_diag::stdout(|out| listing.list(&paths, out));
     if let Err(e) = &result {
         if bu_diag::is_write_error(e) {
             return listing.diag.error(e, bu_diag::TROUBLE);

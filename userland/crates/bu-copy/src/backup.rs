@@ -63,7 +63,12 @@ impl Backup {
                     .filter(|p| !p.as_os_str().is_empty())
                     .unwrap_or(Path::new("."));
                 let mut highest = String::new();
-                for entry in fs::read_dir(dir)? {
+                // A folder that is not there yet has no backups.
+                let entries = match fs::read_dir(dir) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                    entries => Some(entries?),
+                };
+                for entry in entries.into_iter().flatten() {
                     let entry = entry?.file_name();
                     if let Some(number) = entry
                         .as_bytes()
@@ -83,32 +88,45 @@ impl Backup {
                 }
                 match self {
                     Self::Existing(s) if highest.is_empty() => s.clone(),
-                    _ => {
-                        let mut digits = highest.into_bytes();
-                        let mut carry = true;
-                        for digit in digits.iter_mut().rev() {
-                            if *digit != b'9' {
-                                *digit += 1;
-                                carry = false;
-                                break;
-                            }
-                            *digit = b'0';
+                    _ => loop {
+                        highest = next(highest);
+                        let suffix = OsString::from(format!(".~{highest}~"));
+                        // On a file system that takes no account of case, the backup of
+                        // another spelling can have the name.
+                        if with(path, name, &suffix).symlink_metadata().is_err() {
+                            break suffix;
                         }
-                        if carry {
-                            digits.insert(0, b'1')
-                        }
-                        format!(".~{}~", String::from_utf8(digits).expect("decimal digits")).into()
-                    }
+                    },
                 }
             }
         };
         if suffix.is_empty() || suffix.as_bytes().contains(&b'/') {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut backup = name.to_owned();
-        backup.push(suffix);
-        Ok(Some(path.with_file_name(backup)))
+        Ok(Some(with(path, name, &suffix)))
     }
+}
+fn with(path: &Path, name: &OsStr, suffix: &OsStr) -> PathBuf {
+    let mut backup = name.to_owned();
+    backup.push(suffix);
+    path.with_file_name(backup)
+}
+/// The number after one of any length.
+fn next(number: String) -> String {
+    let mut digits = number.into_bytes();
+    let mut carry = true;
+    for digit in digits.iter_mut().rev() {
+        if *digit != b'9' {
+            *digit += 1;
+            carry = false;
+            break;
+        }
+        *digit = b'0';
+    }
+    if carry {
+        digits.insert(0, b'1')
+    }
+    String::from_utf8(digits).expect("decimal digits")
 }
 
 #[test]

@@ -97,16 +97,30 @@ fn lookup<T: Default, U>(
     read: impl Fn(&mut T, &mut [u8], &mut *mut T) -> i32,
     copy: impl FnOnce(&T) -> U,
 ) -> Option<U> {
+    find(read, copy).ok().flatten()
+}
+
+/// `lookup`, which tells an account that is not there from a database that
+/// cannot be read. getpwnam(3) names ENOENT and ESRCH for the first one too.
+fn find<T: Default, U>(
+    read: impl Fn(&mut T, &mut [u8], &mut *mut T) -> i32,
+    copy: impl FnOnce(&T) -> U,
+) -> io::Result<Option<U>> {
     let mut buf = vec![0; 1024];
     loop {
         let mut entry = T::default();
         let mut found = ptr::null_mut();
         let code = read(&mut entry, &mut buf, &mut found);
         if code != abi::ERANGE {
-            return (code == 0 && !found.is_null()).then(|| copy(&entry));
+            if code == 0 {
+                return Ok((!found.is_null()).then(|| copy(&entry)));
+            }
+            let error = io::Error::from_raw_os_error(code);
+            let is_absent = code == abi::ESRCH || error.kind() == io::ErrorKind::NotFound;
+            return if is_absent { Ok(None) } else { Err(error) };
         }
         let size = buf.len();
-        buf.try_reserve_exact(size).ok()?;
+        buf.try_reserve_exact(size)?;
         buf.resize(size * 2, 0);
     }
 }
@@ -126,13 +140,13 @@ unsafe fn field(value: *const c_char) -> OsString {
 }
 
 pub fn user_by_uid(uid: u32) -> Option<Account> {
-    user(None, uid)
+    find_user(None, uid).ok().flatten()
 }
 pub fn user_by_name(name: &[u8]) -> Option<Account> {
-    user(Some(CString::new(name).ok()?), 0)
+    find_user(Some(CString::new(name).ok()?), 0).ok().flatten()
 }
-fn user(name: Option<CString>, uid: u32) -> Option<Account> {
-    lookup(
+fn find_user(name: Option<CString>, uid: u32) -> io::Result<Option<Account>> {
+    find(
         // SAFETY: the call reads the terminated name and writes only to the
         // entry, the result slot, and buf.len() bytes of buf, which are
         // exclusive borrows. Std has no account lookup.
@@ -169,10 +183,18 @@ unsafe fn account(entry: &Passwd) -> Account {
 }
 
 pub fn owner_name(uid: u32) -> Option<OsString> {
-    Some(user_by_uid(uid)?.name)
+    find_owner(uid).ok().flatten()
 }
 pub fn group_name(gid: u32) -> Option<OsString> {
-    lookup(
+    find_group(gid).ok().flatten()
+}
+/// The name of a user, or None if no account has the number.
+pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
+    Ok(find_user(None, uid)?.map(|account| account.name))
+}
+/// The name of a group, or None if none has the number.
+pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
+    find(
         // SAFETY: the call writes only to the entry, the result slot, and
         // buf.len() bytes of buf, which are exclusive borrows. Std has no
         // account lookup.

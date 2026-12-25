@@ -35,7 +35,9 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
+use bu_bytes::Charset;
 use bu_collate::{bytes, find, Collation};
+use bu_locale::Class;
 use bu_nls::Letters;
 use std::{
     cmp::Ordering,
@@ -172,15 +174,27 @@ impl Row {
                 self.fields.push((start, self.raw.len()));
             }
             None => {
+                let charset = Charset::of_locale();
                 self.plain = true;
-                for (at, &b) in self.raw.iter().enumerate() {
-                    if matches!(b, b' ' | b'\t' | b'\n') {
+                let mut at = 0;
+                while let Some(&b) = self.raw.get(at) {
+                    let mut next = at + 1;
+                    let is_blank = if b.is_ascii() || charset == Charset::Bytes {
+                        matches!(b, b' ' | b'\t' | b'\n')
+                    } else {
+                        let unit = charset.units(&self.raw[at..]).next();
+                        next = at + unit.map_or(1, |unit| unit.width());
+                        let scalar = unit.and_then(|unit| unit.scalar());
+                        scalar.is_some_and(|c| Class::Blank.matches(c))
+                    };
+                    if is_blank {
                         if at != start {
                             self.fields.push((start, at));
                         }
                         self.plain &= at != start && b == b' ';
-                        start = at + 1;
+                        start = next;
                     }
+                    at = next;
                 }
                 if self.raw.len() != start {
                     self.fields.push((start, self.raw.len()));

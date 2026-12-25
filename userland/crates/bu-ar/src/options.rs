@@ -1,6 +1,6 @@
 //! GNU Binary Utilities, "Controlling ar on the Command Line".
-use super::{Error, Result};
-use std::ffi::OsString;
+use super::Result;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
@@ -14,11 +14,12 @@ const HELP: &str = "Usage: ar [-]OP[FLAGS] [OPTIONS] [POSITION] [COUNT] ARCHIVE 
   D  reproducible (default)     U  store file metadata
   f  shorten names              P  use full paths
   N  select occurrence COUNT    o  restore extraction times
-  O  list data offsets          u  replace newer files only (rU)
+  O  list data offsets          u  replace newer files only
   S  omit index                 T, --thin  reference external files
   l, --record-libdeps LIST      record linker arguments
   --output DIR                  extract into DIR
   V, --version                  show version
+  @FILE                         read more arguments from FILE
   --help                        show usage
 Plugins and alternate BFD targets are unavailable.";
 
@@ -44,23 +45,83 @@ pub(super) struct Options {
     pub index: Option<bool>,
 }
 
+/// The one long option that a word names, in full or by its beginning.
+fn long_name(word: &[u8]) -> &'static [u8] {
+    const NAMES: [&[u8]; 7] = [
+        b"help",
+        b"output",
+        b"plugin",
+        b"record-libdeps",
+        b"target",
+        b"thin",
+        b"version",
+    ];
+    let mut names = NAMES.into_iter().filter(|name| name.starts_with(word));
+    match (names.next(), names.next()) {
+        (Some(name), next) if next.is_none() || name == word => name,
+        _ => b"",
+    }
+}
+
+/// Put the words of a file in the place of @FILE. Quotes and backslashes keep blanks in a
+/// word, and a name that does not open stands for itself.
+fn expand(args: impl Iterator<Item = OsString>) -> Result<Vec<OsString>> {
+    let mut out = Vec::new();
+    let mut left: Vec<_> = args.collect();
+    left.reverse();
+    let mut files = 0;
+    while let Some(word) = left.pop() {
+        let file = word.as_bytes().strip_prefix(b"@").map(OsStr::from_bytes);
+        let Some(text) = file.and_then(|file| std::fs::read(file).ok()) else {
+            out.push(word);
+            continue;
+        };
+        files += 1;
+        if files > 2000 {
+            return Err("too many @-files encountered".into());
+        }
+        let mut words = Vec::new();
+        let mut word: Option<Vec<u8>> = None;
+        let mut quote = None;
+        let mut bytes = text.into_iter();
+        while let Some(b) = bytes.next() {
+            match b {
+                b'\\' => word.get_or_insert_default().extend(bytes.next()),
+                _ if quote == Some(b) => quote = None,
+                b'\'' | b'"' if quote.is_none() => {
+                    quote = Some(b);
+                    word.get_or_insert_default();
+                }
+                b' ' | b'\t'..=b'\r' if quote.is_none() => words.extend(word.take()),
+                _ => word.get_or_insert_default().push(b),
+            }
+        }
+        words.extend(word);
+        left.extend(words.into_iter().rev().map(OsString::from_vec));
+    }
+    Ok(out)
+}
+
 impl Options {
-    pub fn parse(release: &str, mut args: impl Iterator<Item = OsString>) -> Result<Option<Self>> {
+    pub fn parse(release: &str, args: impl Iterator<Item = OsString>) -> Result<Option<Self>> {
         let mut opt = Self::default();
         let mut position = None;
         let mut count = false;
         let mut key = false;
         let mut version = false;
         let mut deterministic = false;
-        let first = loop {
-            let word = args.next().ok_or("missing archive name")?;
+        let mut words = Vec::new();
+        let mut args = expand(args)?.into_iter();
+        // Options can stand anywhere, up to a double dash.
+        while let Some(word) = args.next() {
             let bytes = word.as_bytes();
             if bytes == b"--" {
-                break args.next().ok_or("missing archive name")?;
+                words.extend(args.by_ref());
+                break;
             }
             if let Some(long) = bytes.strip_prefix(b"--") {
                 let mut parts = long.splitn(2, |b| *b == b'=');
-                let name = parts.next().unwrap();
+                let name = long_name(parts.next().unwrap());
                 let value = parts.next();
                 let mut operand = || {
                     value
@@ -79,7 +140,15 @@ impl Options {
                         return Ok(None);
                     }
                     b"version" if value.is_none() => version = true,
-                    _ => return Err(Error::at(bytes, "unknown option")),
+                    b"" => {
+                        let word = String::from_utf8_lossy(bytes).into_owned();
+                        return Err(format!("unrecognized option '{word}'").as_str().into());
+                    }
+                    _ => {
+                        let name = String::from_utf8_lossy(name);
+                        let text = format!("option '--{name}' doesn't allow an argument");
+                        return Err(text.as_str().into());
+                    }
                 }
             } else if !key && bytes == b"-X32_64" {
                 continue;
@@ -90,7 +159,7 @@ impl Options {
                     match flag {
                         b'd' | b'm' | b'p' | b'q' | b'r' | b't' | b'x' => {
                             if opt.op != 0 {
-                                return Err("conflicting operations".into());
+                                return Err("two different operation options specified".into());
                             }
                             opt.op = flag;
                         }
@@ -125,17 +194,31 @@ impl Options {
                         b'u' => opt.update = true,
                         b'v' => opt.verbose = true,
                         b'V' => version = true,
-                        _ => return Err(Error::at(&[flag], "unknown option")),
+                        b'h' => {
+                            super::line(HELP.as_bytes())?;
+                            return Ok(None);
+                        }
+                        b'M' => {
+                            return Err("M, a script on standard input, is not available".into())
+                        }
+                        _ => {
+                            let flag = String::from_utf8_lossy(&flags[i..]);
+                            let flag = flag.chars().next().unwrap_or_default();
+                            return Err(format!("invalid option -- '{flag}'").as_str().into());
+                        }
                     }
                 }
             } else {
-                break word;
+                words.push(word);
             }
             if version {
                 super::line(bu_bytes::version_line("ar", release).as_bytes())?;
                 return Ok(None);
             }
-        };
+        }
+        if words.is_empty() {
+            return Err("missing archive name".into());
+        }
         if opt.op == 0 {
             if opt.index != Some(true) {
                 return Err("missing operation".into());
@@ -143,31 +226,33 @@ impl Options {
             opt.op = b's';
         }
         if opt.update {
-            if opt.op != b'r' || deterministic {
-                return Err("u requires r without D".into());
+            if opt.op != b'r' {
+                return Err("`u' is only meaningful with the `r' option.".into());
             }
-            if !opt.actual {
+            // The dates still count: a member that D stored has the epoch's.
+            if deterministic {
+                super::warning(b"`u' is not meaningful with the `D' option.")?;
+            } else if !opt.actual {
                 super::warning(b"`u' modifier ignored since `D' is the default (see `U')")?;
-                opt.update = false;
             }
         }
         if opt.op == b'q' && opt.index == Some(true) {
             opt.op = b'r';
         }
-        let mut words = std::iter::once(first).chain(args);
+        let mut words = words.into_iter();
         if let Some(after) = position {
             opt.position = Some((after, words.next().ok_or("missing position")?));
         }
         if count {
             if !matches!(opt.op, b'd' | b'x') {
-                return Err("N requires d or x".into());
+                return Err("`N' is only meaningful with the `x' and `d' options.".into());
             }
             let n = words.next().ok_or("missing count")?;
             opt.instance = Some(
                 n.to_str()
                     .and_then(|s| s.parse().ok())
                     .filter(|n| *n > 0)
-                    .ok_or("invalid count")?,
+                    .ok_or("Value for `N' must be positive.")?,
             );
         }
         opt.archive = words.next().ok_or("missing archive name")?.into();
