@@ -3,7 +3,7 @@
 //! A header names the size of the records' blocks and that of the volume's, and a copy
 //! of the superblock follows. Then come blocks of keys, each before the data that it
 //! is about.
-use super::layout::superblock_sum;
+use super::layout::{superblock_sum, METADATA_SUMS};
 use super::repair::flag;
 use super::*;
 use std::collections::BTreeSet;
@@ -27,6 +27,22 @@ fn wide(b: &[u8], i: usize) -> usize {
 fn invert(sb: &mut [u8]) {
     sb[56] ^= 255;
     sb[57] ^= 255;
+}
+
+/// A superblock with a mark that has the next check look at everything. What is no
+/// superblock, or a damaged one, does not get to look like a good one.
+fn marked(mut sb: Vec<u8>) -> Vec<u8> {
+    if word(&sb, 56) != 0xef53 {
+        return sb;
+    }
+    let sums = long(&sb, 100) & METADATA_SUMS != 0 && superblock_sum(&sb) == long(&sb, 1020);
+    let state = word(&sb, 58) & !1 | 2;
+    put(&mut sb, 58, state);
+    if sums {
+        let sum = superblock_sum(&sb);
+        put32(&mut sb, 1020, sum);
+    }
+    sb
 }
 
 fn place(tool: &str, log: &OsStr, disk: &OsStr) -> OsString {
@@ -69,6 +85,9 @@ pub struct Undo {
     keys: Vec<u8>,
     at: usize,
     count: usize,
+    /// How many of them the file has for certain. A disk can get full before all of
+    /// them are written, and what they are about is not written over then.
+    sure: usize,
     /// The next free block.
     next: usize,
 }
@@ -94,6 +113,7 @@ impl Undo {
             keys: Vec::new(),
             at: 2,
             count: 0,
+            sure: 0,
             next: 2,
         })
     }
@@ -107,7 +127,6 @@ impl Undo {
     ) -> Result<()> {
         self.size = size;
         let held = bu_probe::size(f)? as usize / size;
-        let before = self.count;
         for run in runs {
             let (mut at, end) = (run.start, run.end.min(held));
             while at < end {
@@ -119,9 +138,10 @@ impl Undo {
                 at += len.max(1);
             }
         }
-        if self.count > before {
+        if self.count > self.sure {
             self.write_keys()?;
             self.to.sync_data()?;
+            self.sure = self.count;
             self.head(f, false)?;
         }
         Ok(())
@@ -137,13 +157,13 @@ impl Undo {
             self.at = self.next;
             self.next += 1;
         }
+        write(&mut self.to, self.next * self.size, data)?;
         let mut key = [0; 16];
         put32(&mut key, 0, at);
         put32(&mut key, 4, at >> 32);
         put32(&mut key, 8, crc(data));
         put32(&mut key, 12, data.len());
         self.keys.extend(key);
-        write(&mut self.to, self.next * self.size, data)?;
         let len = data.len() / self.size;
         self.next += len;
         self.count += 1;
@@ -165,7 +185,7 @@ impl Undo {
         let mut head = vec![0; size];
         head[..8].copy_from_slice(MAGIC);
         for (at, value) in [
-            (8, self.count),
+            (8, self.sure),
             (16, 1),
             (24, 2),
             (32, size),
@@ -217,11 +237,19 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
     let limit = (bu_probe::size(&image)? as usize)
         .checked_sub(offset)
         .ok_or_else(bad)?;
-    if limit < 2048 || crc(&expected) != long(&head, 40) || word(&expected, 56) != 0xef53 {
+    if limit < 2048 {
         return Err(bad());
     }
-    if !flag(p, "f") && read(&mut image, offset + 1024, 1024)? != expected {
-        return Err(Error::other("filesystem does not match the undo log"));
+    // It can be damaged, as it was before a repair that is to come back.
+    let now = read(&mut image, offset + 1024, 1024)?;
+    if !flag(p, "f") {
+        if crc(&expected) != long(&head, 40) {
+            return Err(bad());
+        }
+        // One that was cut short left its mark.
+        if now != expected && now != marked(expected) {
+            return Err(Error::other("filesystem does not match the undo log"));
+        }
     }
     // All of it is read before anything is written.
     let mut records = BTreeMap::new();
@@ -276,27 +304,64 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
     if let Some(again) = &mut again {
         let runs = records.iter();
         let runs = runs.map(|(&block, &(_, len))| block..block + len / unit);
-        again.keep(&mut image, unit, runs)?;
+        // The superblock gets a mark, whether the log is about it or not.
+        let first = 1024 / unit;
+        again.keep(&mut image, unit, runs.chain([first..first + 1]))?;
     }
-    for (block, (from, len)) in records {
-        for at in (0..len).step_by(CHUNK) {
-            let data = read(&mut log, from * size + at, CHUNK.min(len - at))?;
-            write(&mut image, offset + block * unit + at, &data)?
-        }
-    }
-    if !whole {
-        // The tool was cut short, and the next check looks at all.
-        let mut sb = read(&mut image, offset + 1024, 1024)?;
-        let state = word(&sb, 58) & !1 | 2;
-        put(&mut sb, 58, state);
-        if long(&sb, 100) & layout::METADATA_SUMS != 0 {
-            let sum = superblock_sum(&sb);
-            put32(&mut sb, 1020, sum);
-        }
-        write(&mut image, offset + 1024, &sb)?;
-    }
-    image.sync_all()?;
+    let from = Kept {
+        log,
+        size,
+        unit,
+        records,
+        whole,
+    };
+    from.restore(&mut image, offset, now)?;
     again.map_or(Ok(()), |again| again.finish(&mut image))
+}
+
+/// What a log brings back, once all of it was read.
+struct Kept {
+    log: File,
+    /// The size of its blocks, and of those that it counts.
+    size: usize,
+    unit: usize,
+    /// Where blocks go, with their place in the log and their length in bytes.
+    records: BTreeMap<usize, (usize, usize)>,
+    whole: bool,
+}
+impl Kept {
+    /// Write it to a volume, whose superblock has a mark until all the rest is there, so
+    /// that a check looks at everything if this is cut short.
+    fn restore(mut self, image: &mut File, offset: usize, now: Vec<u8>) -> Result<()> {
+        write(image, offset + 1024, &marked(now.clone()))?;
+        image.sync_all()?;
+        let unit = self.unit;
+        let (mut place, mut last) = (1024, now);
+        for (block, (from, len)) in self.records {
+            for at in (0..len).step_by(CHUNK) {
+                let data = read(&mut self.log, from * self.size + at, CHUNK.min(len - at))?;
+                let start = block * unit + at;
+                if !(start..start + data.len()).contains(&1024) {
+                    write(image, offset + start, &data)?;
+                    continue;
+                }
+                // The block with the superblock waits.
+                let own = (1024 - start) / unit * unit;
+                write(image, offset + start, &data[..own])?;
+                write(image, offset + start + own + unit, &data[own + unit..])?;
+                (place, last) = (start + own, data[own..own + unit].to_vec());
+            }
+        }
+        image.sync_all()?;
+        if !self.whole {
+            // The tool was cut short, and the next check looks at all.
+            let sb = 1024 - place..2048 - place;
+            let changed = marked(last[sb.clone()].to_vec());
+            last[sb].copy_from_slice(&changed);
+        }
+        write(image, offset + place, &last)?;
+        image.sync_all()
+    }
 }
 
 #[test]
@@ -351,13 +416,95 @@ fn an_undo_file_brings_back_what_was_there() {
     assert!(undo("-z", &log).unwrap() == before);
     assert!(undo("", &again).unwrap() == after);
     // One that was cut short does not match, and what it brings back is checked again.
-    fs::remove_file(&log).unwrap();
+    for name in [&log, &again] {
+        fs::remove_file(name).unwrap();
+    }
     write(&mut f, 0, &before).unwrap();
     repair(&mut f, false);
     assert!(undo("", &log).is_err());
-    let mut found = undo("-f", &log).unwrap();
+    let mut found = undo("-f -z", &log).unwrap();
     assert_eq!(word(&found, 1024 + 58) & 3, 2);
     found[1024..2048].copy_from_slice(&before[1024..2048]);
     assert!(found == before);
+    assert!(undo("", &again).unwrap() == after);
+    fs::remove_dir_all(top).unwrap();
+}
+
+/// A log of a volume with a superblock and other blocks that were written over.
+#[cfg(test)]
+fn written_over(name: &str) -> (File, Vec<u8>, PathBuf) {
+    let (mut f, _, _) = super::check::tests::volume(name);
+    let before = read(&mut f, 0, 4 << 20).unwrap();
+    let log = env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
+    let mut undo = Undo::new(log.as_os_str()).unwrap();
+    undo.keep(&mut f, 1024, [1..2, 3000..3002]).unwrap();
+    write(&mut f, 1024 + 120, b"new").unwrap();
+    write(&mut f, 3000 << 10, &[b'n'; 2048]).unwrap();
+    // The disk with the log is full now, so that nothing else is written over.
+    let to = std::mem::replace(&mut undo.to, File::open(&log).unwrap());
+    assert!(undo.keep(&mut f, 1024, [3500..3501, 3600..3601]).is_err());
+    undo.to = to;
+    undo.finish(&mut f).unwrap();
+    (f, before, log)
+}
+#[test]
+fn a_log_on_a_full_disk_keeps_what_it_has() {
+    let (mut f, before, log) = written_over("full");
+    let disk = log.with_extension("disk");
+    fs::write(&disk, read(&mut f, 0, 4 << 20).unwrap()).unwrap();
+    let args = [log.clone().into(), disk.clone().into()];
+    let done = repair::run("e2undo", "", &args, &mut io::sink());
+    let after = fs::read(&disk).unwrap();
+    for name in [log, disk] {
+        fs::remove_file(name).unwrap();
+    }
+    done.unwrap();
+    assert!(after == before);
+}
+#[test]
+fn a_volume_that_is_half_restored_is_checked() {
+    let (mut f, before, log) = written_over("half");
+    let now = read(&mut f, 1024, 1024).unwrap();
+    assert_eq!(word(&now, 58) & 3, 1);
+    let kept = |last: usize| Kept {
+        log: File::open(&log).unwrap(),
+        size: 1024,
+        unit: 1024,
+        // The log has two blocks for the header, and one with keys.
+        records: [(1, (3, 1024)), (3000, (4, 1024)), (3001, (last, 1024))].into(),
+        whole: true,
+    };
+    // Reading stops after the end of the log.
+    assert!(kept(99).restore(&mut f, 0, now.clone()).is_err());
+    let half = read(&mut f, 1024, 1024).unwrap();
+    assert_eq!(word(&half, 58) & 3, 2);
+    assert_eq!(half[120..], now[120..]);
+    assert!(read(&mut f, 3000 << 10, 1024).unwrap() == before[3000 << 10..3001 << 10]);
+    kept(5).restore(&mut f, 0, half).unwrap();
+    fs::remove_file(log).unwrap();
+    assert!(read(&mut f, 0, 4 << 20).unwrap() == before);
+}
+#[test]
+fn a_damaged_superblock_comes_back() {
+    let (mut f, _, _) = super::check::tests::volume("magic");
+    let top = env::temp_dir().join(format!("bu-ext2-magic-{}", std::process::id()));
+    fs::create_dir(&top).unwrap();
+    let [log, again, disk] = ["log", "again", "disk"].map(|name| top.join(name));
+    let good = read(&mut f, 0, 4 << 20).unwrap();
+    // A repair of a volume whose superblock was destroyed.
+    write(&mut f, 1024, &[7; 1024]).unwrap();
+    let bad = read(&mut f, 0, 4 << 20).unwrap();
+    let mut undo = Undo::new(log.as_os_str()).unwrap();
+    undo.keep(&mut f, 1024, [1..2; 1]).unwrap();
+    write(&mut f, 0, &good).unwrap();
+    undo.finish(&mut f).unwrap();
+    fs::write(&disk, &good).unwrap();
+    let undo = |args: &[&Path]| {
+        let args: Vec<OsString> = args.iter().map(Into::into).collect();
+        repair::run("e2undo", "", &args, &mut io::sink()).unwrap();
+        fs::read(&disk).unwrap()
+    };
+    assert!(undo(&[Path::new("-z"), &again, &log, &disk]) == bad);
+    assert!(undo(&[&again, &disk]) == good);
     fs::remove_dir_all(top).unwrap();
 }

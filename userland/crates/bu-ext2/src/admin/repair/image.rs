@@ -149,7 +149,10 @@ impl Chosen<'_> {
     }
     fn inode(&mut self, n: usize, inode: &[u8]) -> Result<()> {
         let kind = mode(inode) >> 12;
-        if word(inode, 26) == 0 || mode(inode) == 0 {
+        // The list of bad blocks has neither a mode nor a link, and what it leads to
+        // cannot be read.
+        let bad = n == 1;
+        if !bad && (word(inode, 26) == 0 || mode(inode) == 0) {
             return Ok(());
         }
         let attributes = attribute_block(inode);
@@ -168,7 +171,7 @@ impl Chosen<'_> {
         let sb = &self.disk.sb;
         let first = if long(sb, 76) == 0 { 11 } else { long(sb, 84) };
         let own = n < first || [0x280, 620].iter().any(|&at| long(sb, at) == n);
-        let data = self.data || (kind != 8 || own) && n != 7;
+        let data = !bad && (self.data || (kind != 8 || own) && n != 7);
         if has_extents(inode) {
             return self.extents(&inode[40..100], 5, data);
         }
@@ -300,8 +303,14 @@ fn chosen(
     let mut runs = std::mem::take(&mut chosen.runs);
     runs.sort_unstable_by_key(|run| run.start);
     let mut pieces: Vec<Piece> = Vec::new();
+    let mut missing = 0;
     for run in runs {
-        let (at, end) = (run.start * size, run.end * size);
+        let last = run.end.min(disk.held.max(run.start));
+        missing += run.end - last;
+        if last == run.start {
+            continue;
+        }
+        let (at, end) = (run.start * size, last * size);
         match pieces.last_mut() {
             Some(last) if at <= last.at + last.len => last.len = last.len.max(end - last.at),
             _ => pieces.push(Piece {
@@ -311,7 +320,13 @@ fn chosen(
             }),
         }
     }
-    Ok((pieces, chosen.source.failed))
+    if missing > 0 {
+        writeln!(
+            bu_sys::messages(),
+            "e2image: {missing} blocks lie past the end of the source"
+        )?;
+    }
+    Ok((pieces, chosen.source.failed || missing > 0))
 }
 
 /// The packed form: a header, the superblock, the descriptors, the tables of inodes,
@@ -360,6 +375,12 @@ fn pack(d: &Disk, f: &mut File, path: &OsStr, dest: &OsStr) -> Result<()> {
         parts.push((tables + g * d.table * d.size, group.table, d.table * d.size));
         parts.push((blocks + g * bytes[0], group.block_map, bytes[0]));
         parts.push((inodes + g * bytes[1], group.inode_map, bytes[1]));
+    }
+    // Read it all once, so that a disk that fails costs no older image.
+    for &(_, block, len) in &parts {
+        for first in (0..len).step_by(CHUNK) {
+            read(f, block * d.size + first, CHUNK.min(len - first))?;
+        }
     }
     let mut to = destination(&[f], dest, 0o600)?;
     to.set_len(0)?;
@@ -464,11 +485,11 @@ fn target(source: &File, path: &OsStr, size: usize, change: bool) -> Result<(Fil
         }
         other => other?,
     };
-    let (a, b) = (source.metadata()?, to.metadata()?);
-    let device = !b.is_file();
-    if (a.dev(), a.ino()) == (b.dev(), b.ino()) || device && a.rdev() == b.rdev() {
+    if alias::is_shared(source, &to)? {
         return Err(Error::other("input and output are the same file"));
     }
+    let meta = to.metadata()?;
+    let device = !meta.is_file();
     if device {
         if (bu_probe::size(&to)? as usize) < size {
             return Err(Error::other("the device is smaller than the volume"));
@@ -476,7 +497,7 @@ fn target(source: &File, path: &OsStr, size: usize, change: bool) -> Result<(Fil
     } else if change {
         to.set_len(0)?;
         to.set_len(size as u64)?;
-    } else if (b.len() as usize) < size {
+    } else if (meta.len() as usize) < size {
         to.set_len(size as u64)?;
     }
     Ok((to, device))
@@ -600,11 +621,19 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         Ok::<(), Error>(())
     };
     // An image in the QCOW2 format is made a raw one again.
+    let used = device || compare && std::fs::metadata(dest).is_ok();
     let (size, len, pieces, mut failed) = if raw && qcow::is_one(&mut f)? {
         if choice.superblock.is_some() || choice.size.is_some() {
             return Err(refused("e2image: a QCOW2 image takes no -b or -B\n"));
         }
         let image = qcow::read_map(&mut f)?;
+        if used && !image.complete {
+            // What DEST has there would pass for the zeros of a file.
+            return Err(refused(
+                "e2image: this QCOW2 image can lack blocks of zeros: make a new raw image of \
+                 it, and copy that with -ra\n",
+            ));
+        }
         (image.cluster, image.size, image.pieces, false)
     } else {
         let disk = choice
@@ -639,7 +668,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
     let mut copy = Copy {
         size,
         to,
-        fresh: !device && !compare,
+        fresh: !device && !compare && !packed,
         compare,
         dry,
         out,

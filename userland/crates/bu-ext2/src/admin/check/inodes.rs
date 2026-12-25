@@ -63,8 +63,13 @@ struct Walk {
     excess: Option<bool>,
     /// Leave out what is damaged without a word, and note what is there instead.
     quiet: bool,
-    /// Whatever else is taken for damaged, this block is a list of pointers.
-    trusted: Option<usize>,
+    /// Every list that may be garbled is taken for damaged.
+    strict: bool,
+    /// How many blocks there are then, once that is asked.
+    sound: Option<usize>,
+    /// Lists that were found to be garbled, by how many steps they are above the data.
+    /// Many places can lead to the same one.
+    garbled: BTreeSet<(usize, usize)>,
     parts: Vec<Part>,
 }
 impl Walk {
@@ -1257,7 +1262,7 @@ impl Volume<'_> {
     fn is_garbled(&self, list: &[u8]) -> bool {
         let pointers: Vec<_> = list.chunks_exact(4).map(|b| long(b, 0)).collect();
         let good = |&pointer: &usize| pointer != 0 && self.exists(pointer, 1);
-        let (right, wrong): (Vec<usize>, Vec<usize>) = pointers
+        let (right, mut wrong): (Vec<usize>, Vec<usize>) = pointers
             .iter()
             .filter(|&&pointer| pointer != 0)
             .partition(|pointer| good(pointer));
@@ -1265,7 +1270,9 @@ impl Volume<'_> {
             return wrong.len() > 8;
         }
         // The same number again and again fills what was lost.
-        let wrong = BTreeSet::from_iter(wrong).len();
+        wrong.sort_unstable();
+        wrong.dedup();
+        let wrong = wrong.len();
         let near = pointers.windows(2).any(|pair| {
             pair.iter().all(good) && pair[0] != pair[1] && pair[0].abs_diff(pair[1]) < self.disk.per
         });
@@ -1273,11 +1280,39 @@ impl Volume<'_> {
         let chance = 4 * (right.len() + wrong) * self.disk.blocks >> 32;
         wrong > 8 && !near && right.len() <= chance
     }
-    /// Whether a block that may be garbled is a list of pointers all the same: what it
-    /// leads to was in use, and with that the inode has as many blocks as it says.
-    fn adds_up(&mut self, n: usize, block: usize, list: &[u8], walk: &Walk) -> Result<bool> {
-        if let Some(trusted) = walk.trusted {
-            return Ok(trusted == block);
+    /// Whether a list that may be garbled is one of pointers all the same: what it
+    /// leads to was in use, and with that the inode has as many blocks as it says. An
+    /// inode can have a million such lists, so that all the others are counted once.
+    fn adds_up(
+        &mut self,
+        n: usize,
+        (list, depth): (&[u8], usize),
+        walk: &mut Walk,
+    ) -> Result<bool> {
+        if walk.strict {
+            return Ok(false);
+        }
+        let strict = || Walk {
+            quiet: true,
+            strict: true,
+            ..Walk::default()
+        };
+        let inode = self.inode(n)?;
+        let others = match walk.sound {
+            Some(count) => count,
+            None => {
+                let mut all = strict();
+                self.pointer_blocks(n, &inode, &mut all)?;
+                *walk.sound.insert(all.count)
+            }
+        };
+        let mut own = strict();
+        for pointer in list.chunks_exact(4).map(|b| long(b, 0)) {
+            self.follow(n, pointer, depth - 1, 0, &mut own)?;
+        }
+        let attributes = usize::from(attribute_block(&inode) != 0);
+        if others + 1 + own.count + attributes != self.held(&inode) {
+            return Ok(false);
         }
         let mut some = false;
         for pointer in list.chunks_exact(4).map(|b| long(b, 0)) {
@@ -1292,18 +1327,7 @@ impl Volume<'_> {
                 }
             }
         }
-        if !some {
-            return Ok(false);
-        }
-        let inode = self.inode(n)?;
-        let mut probe = Walk {
-            quiet: true,
-            trusted: Some(block),
-            ..Walk::default()
-        };
-        self.pointer_blocks(n, &inode, &mut probe)?;
-        let own = usize::from(attribute_block(&inode) != 0);
-        Ok(probe.count + own == self.held(&inode))
+        Ok(some)
     }
     fn follow(
         &mut self,
@@ -1320,8 +1344,14 @@ impl Volume<'_> {
         let mut good = self.exists(block, 1) && walk.count < self.disk.blocks;
         let mut list = Vec::new();
         if good && depth > 0 {
-            list = self.block(block)?;
-            good = !self.is_garbled(&list) || self.adds_up(n, block, &list, walk)?;
+            good = !walk.garbled.contains(&(block, depth));
+            if good {
+                list = self.block(block)?;
+                good = !self.is_garbled(&list) || self.adds_up(n, (&list, depth), walk)?;
+            }
+            if !good {
+                walk.garbled.insert((block, depth));
+            }
         }
         if !good {
             if walk.quiet {

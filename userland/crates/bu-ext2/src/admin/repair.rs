@@ -2,6 +2,7 @@
 use super::*;
 use std::fs::OpenOptions;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+mod alias;
 mod debug;
 mod image;
 mod resize;
@@ -94,10 +95,8 @@ fn destination(sources: &[&File], path: &OsStr, mode: u32) -> Result<File> {
         }
         other => other?,
     };
-    let b = dest.metadata()?;
-    for src in sources {
-        let a = src.metadata()?;
-        if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
+    for source in sources {
+        if alias::is_shared(source, &dest)? {
             return Err(Error::other("input and output are the same file"));
         }
     }

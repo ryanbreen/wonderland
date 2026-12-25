@@ -6,7 +6,10 @@ e2undo \- replay saved filesystem blocks in an image or on a device
 .SH DESCRIPTION
 Bring back the blocks that debugfs, e2fsck, mke2fs, resize2fs, or tune2fs wrote over,
 from the log that they made with \-z. Verify its checksums, record boundaries,
-and target superblock before writing. Replay in ascending target order.
+and target superblock before writing. Then replay in ascending target order, but
+write the superblock last. Until then the volume has a mark that has the next e2fsck
+check everything, so that a replay that is cut short leaves nothing that passes for
+clean. Run it again to finish it.
 A log whose tool was cut short is told, and leaves a mark that has the next
 e2fsck check everything. It may need \-f, because the superblock can be from
 any point of that run.
@@ -24,10 +27,11 @@ Print the size and location of each replayed region.
 Locate the filesystem at this byte offset in IMAGE.
 .TP
 .B \-f
-Allow a superblock mismatch. A wrong target can lose data.
+Allow a superblock mismatch, also when the copy in the log is damaged. A wrong target
+can lose data.
 .TP
 .B \-z LOG
-Record replaced blocks in a new log for reversing this replay. An empty word stands
+Record replaced blocks, and the superblock, in a new log for reversing this replay. An empty word stands
 for e2undo\-IMAGE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
 /var/lib/e2fsprogs. Requires a filesystem starting at byte zero.
 .TP

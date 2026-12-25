@@ -7,7 +7,7 @@ use super::copies::{is_sound, needs};
 use super::volume::Volume;
 use super::{inode_sum, stored_sum, Word};
 use crate::bit;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The bitmap of blocks, that of inodes, and the table of inodes.
 pub(super) type Places = [usize; 3];
@@ -17,6 +17,18 @@ const NEAR: usize = 4;
 
 pub(super) fn places(group: &Group) -> Places {
     [group.block_map, group.inode_map, group.table]
+}
+
+/// The groups with sound descriptors, once in their order, and once with those together
+/// that have the same place among the groups that keep theirs in one of them.
+type Sound = BTreeSet<(Option<usize>, usize)>;
+/// How many groups that follow each other keep theirs together.
+fn flex(disk: &Disk) -> usize {
+    if disk.incompat() & FLEX != 0 {
+        1 << usize::from(disk.sb[0x174]).min(31)
+    } else {
+        1
+    }
 }
 
 impl Volume<'_> {
@@ -58,11 +70,13 @@ impl Volume<'_> {
         let (disk, len) = (&self.disk, self.disk.desc);
         let mut used = needs(disk);
         let (mut left, mut free) = (Vec::new(), 0);
+        let (flex, mut sound) = (flex(disk), Sound::new());
         for (g, d) in self.table.chunks_exact(len).enumerate() {
             if !is_sound(disk, g, d) {
                 left.push(g);
                 continue;
             }
+            sound.extend([(None, g), (Some(g % flex), g)]);
             let group = disk.described(g, d);
             free += group.free_inodes;
             for (at, count) in places(&group).into_iter().zip([1, 1, disk.table]) {
@@ -85,7 +99,7 @@ impl Volume<'_> {
                 let empty = free + (total - found.len()) * self.disk.ipg <= all;
                 let mut tried = Vec::new();
                 let mut fits = None;
-                for at in self.candidates(g) {
+                for at in self.candidates(g, &sound) {
                     let blocks = at.into_iter().zip([1, 1, self.disk.table]);
                     let mut clear = !tried.contains(&at)
                         && blocks.clone().all(|(at, n)| self.disk.places(g, at, n));
@@ -122,14 +136,9 @@ impl Volume<'_> {
     }
     /// Where a group can have its bitmaps and its inodes: where its descriptor says,
     /// where they are as in the groups beside it, and where a new volume has them.
-    fn candidates(&self, g: usize) -> Vec<Places> {
+    fn candidates(&self, g: usize, sound: &Sound) -> Vec<Places> {
         let disk = &self.disk;
-        // So many groups that follow each other keep theirs together.
-        let flex = if disk.incompat() & FLEX != 0 {
-            1 << usize::from(disk.sb[0x174]).min(31)
-        } else {
-            1
-        };
+        let flex = flex(disk);
         let mut all = vec![places(&self.group(g))];
         let lead = |g: usize| g - g % flex;
         // The first block after what a group holds of the superblock and the
@@ -139,15 +148,16 @@ impl Volume<'_> {
             let start = disk.start(g) + copies.superblock.iter().len();
             start + copies.descriptors.map_or(0, |(_, count)| count) + copies.reserved
         };
-        for step in [1, flex] {
-            let below = (1..=g / step).map(|k| g - k * step);
-            let above = (g + step..disk.count).step_by(step);
-            let sound = |&h: &usize| {
-                let bytes = &self.table[h * disk.desc..][..disk.desc];
-                (step > 1 || lead(h) == lead(g) || flex == 1) && is_sound(disk, h, bytes)
-            };
-            let near = below.filter(sound).take(NEAR);
-            for h in near.chain(above.filter(sound).take(NEAR)) {
+        // Those beside it, of the same groups together, and those with the same place
+        // among the others.
+        let beside = match flex {
+            1 => 0..disk.count,
+            _ => lead(g)..lead(g) + flex,
+        };
+        for (place, all_of) in [(None, beside), (Some(g % flex), 0..disk.count)] {
+            let below = sound.range((place, all_of.start)..(place, g)).rev();
+            let above = sound.range((place, g + 1)..(place, all_of.end.max(g + 1)));
+            for &(_, h) in below.take(NEAR).chain(above.take(NEAR)) {
                 let there = places(&self.group(h));
                 let moved = |i: usize| {
                     let (from, to) = if lead(h) == lead(g) {

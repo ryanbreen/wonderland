@@ -13,6 +13,9 @@ const COMPRESSED: u64 = 1 << 62;
 /// In version 3: the cluster is zeros, whatever it leads to.
 const ZEROS: u64 = 1;
 const PLACE: u64 = 0x00ff_ffff_ffff_fe00;
+/// The extension of the header that says, in our images, that a cluster without data
+/// was left out, and not one of zeros. Others pass over one that they do not know.
+const COMPLETE: u32 = 0x576f_6e64;
 const DAMAGED: Fault = Fault("The QCOW2 image is damaged", 1);
 
 fn big(b: &[u8], at: usize) -> usize {
@@ -30,6 +33,8 @@ pub(super) struct Image {
     pub cluster: usize,
     pub size: usize,
     pub pieces: Vec<Piece>,
+    /// Clusters of zeros are among the pieces.
+    pub complete: bool,
 }
 pub(super) fn is_one(f: &mut File) -> Result<bool> {
     let mut start = [0; 4];
@@ -60,6 +65,7 @@ pub(super) fn read_map(f: &mut File) -> Result<Image> {
     }
     let cluster = 1 << bits;
     let per = cluster / 8;
+    let complete = version == 2 && small(&read(f, 72, 4)?, 0) == COMPLETE as usize;
     let held = bu_probe::size(f)? as usize;
     let count = size.div_ceil(cluster * per);
     let (listed, at) = (small(&header, 36), big(&header, 40));
@@ -125,10 +131,11 @@ pub(super) fn read_map(f: &mut File) -> Result<Image> {
         cluster,
         size,
         pieces,
+        complete,
     })
 }
 
-/// Writes an image, whose data comes in order.
+/// Writes an image to an empty file. The data comes in order.
 pub(super) struct Writer {
     to: File,
     cluster: usize,
@@ -176,7 +183,16 @@ impl Writer {
             let count = (data.len() / cluster).min(per - j);
             let (part, rest) = data.split_at(count * cluster);
             let place = self.take(count);
-            write(&mut self.to, place, part)?;
+            // Zeros have their clusters, and are holes in the file.
+            let blank = |one: &[u8]| one.iter().all(|&b| b == 0);
+            let clusters: Vec<_> = part.chunks(cluster).collect();
+            let mut to = place;
+            for run in clusters.chunk_by(|a, b| blank(a) == blank(b)) {
+                if !blank(run[0]) {
+                    write(&mut self.to, to, &run.concat())?;
+                }
+                to += run.len() * cluster;
+            }
             if let Some((_, table)) = &mut self.second {
                 for (k, entry) in table[j..j + count].iter_mut().enumerate() {
                     *entry = (place + k * cluster) as u64 | COPIED;
@@ -221,9 +237,37 @@ impl Writer {
         header.extend((table as u64).to_be_bytes());
         header.extend((tables as u32).to_be_bytes());
         header.extend([0; 12]);
+        header.extend(COMPLETE.to_be_bytes());
+        header.extend([0; 4]);
         write(&mut self.to, 0, &header)?;
         self.to.sync_all()
     }
+}
+
+#[test]
+fn the_list_of_bad_blocks_is_metadata() {
+    let (mut f, _, _) = crate::admin::check::tests::volume("listed");
+    let mut whole = read(&mut f, 0, 4 << 20).unwrap();
+    // Thirteen of them, the last by way of a list.
+    let node = long(&whole, 2048 + 8) << 10;
+    for i in 0..12 {
+        put32(&mut whole, node + 40 + i * 4, 3500 + i);
+    }
+    put32(&mut whole, node + 40 + 48, 3600);
+    put32(&mut whole, 3600 << 10, 3512);
+    whole[3500 << 10..3513 << 10].fill(b'b');
+    let names = ["listed", "listed-raw"];
+    let names = names
+        .map(|name| std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id())));
+    std::fs::write(&names[0], &whole).unwrap();
+    let args: Vec<_> = names.iter().map(|name| name.clone().into()).collect();
+    run(&[&["-r".into()], &args[..]].concat(), &mut Vec::new()).unwrap();
+    let raw = std::fs::read(&names[1]).unwrap();
+    for name in names {
+        std::fs::remove_file(name).unwrap();
+    }
+    assert!(raw[3600 << 10..3601 << 10] == whole[3600 << 10..3601 << 10]);
+    assert!(raw[3500 << 10..3513 << 10].iter().all(|&b| b == 0));
 }
 
 #[test]
@@ -261,6 +305,16 @@ fn an_image_leads_back_to_the_volume() {
     assert_eq!(same(), most - 2);
     make("-Qa", "disk", "packed");
     assert!(make("-r", "packed", "again").0 == whole);
+    // Zeros in a file are written over what is there, and nothing else goes there.
+    let mut zeros = whole.clone();
+    zeros[3000 << 10..3001 << 10].fill(0);
+    std::fs::write(top.join("disk"), &zeros).unwrap();
+    make("-Qa", "disk", "packed");
+    std::fs::write(top.join("used"), vec![0xff; 4 << 20]).unwrap();
+    let (used, _) = make("-rc", "packed", "used");
+    assert!(used[3000 << 10..3002 << 10] == zeros[3000 << 10..3002 << 10]);
+    assert!(used[4000 << 10..4001 << 10].iter().all(|&b| b == 0xff));
+    std::fs::write(top.join("disk"), &whole).unwrap();
     // Another program's clusters can be larger than what is read at once, or than
     // the volume.
     let cluster = 2 << 20;
@@ -278,9 +332,21 @@ fn an_image_leads_back_to_the_volume() {
     large[3 * cluster..].copy_from_slice(&whole);
     std::fs::write(top.join("large"), &large).unwrap();
     assert!(make("-r", "large", "cut").0 == whole[..size as usize]);
+    // Such an image does not say what the clusters are that it lacks.
+    let args = ["-rc", "large", "used"].map(|arg| top.join(arg).into_os_string());
+    let args = [&["-rc".into()], &args[1..]].concat();
+    assert!(run(&args, &mut Vec::new()).is_err());
+    assert!(std::fs::read(top.join("used")).unwrap() == used);
     // The packed form has no gaps, and what reads it finds the volume in it.
     make("", "disk", "short");
     let mut short = File::open(top.join("short")).unwrap();
+    // One that cannot be made anew stays: here the disk ends within the inodes.
+    let older = std::fs::read(top.join("short")).unwrap();
+    let table = long(&whole, 2048 + 8) + long(&whole, 1024 + 40) * 128 / 1024;
+    std::fs::write(top.join("disk"), &whole[..(table << 10) - 100]).unwrap();
+    let args = ["disk", "short"].map(|name| top.join(name).into_os_string());
+    assert!(run(&args, &mut Vec::new()).is_err());
+    assert!(std::fs::read(top.join("short")).unwrap() == older);
     std::fs::remove_dir_all(&top).unwrap();
     let packed = Disk::saved(&mut short, How::default()).unwrap();
     let disk = Disk::open(&mut f, How::default()).unwrap();
