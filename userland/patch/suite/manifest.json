@@ -668,6 +668,9 @@
     {"id": "git-empty-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-empty", "tree": ["empty"]},
     {"id": "git-copy-whole-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-copied", "tree": ["new", "old"]},
     {"id": "line-ends", "argv": ["-l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-ends", "tree": ["f"]},
-    {"id": "git-two-diffs", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-two-diffs", "tree": ["a", "b", "d/g", "h", "z"]}
+    {"id": "git-two-diffs", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-two-diffs", "tree": ["a", "b", "d/g", "h", "z"]},
+    {"id": "git-create-blank", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-create-blank", "tree": ["f"]},
+    {"id": "new-file-old-side", "argv": ["-p0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "new-file-old-side", "tree": ["a"]},
+    {"id": "svn-properties", "argv": ["-p0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "svn-properties", "tree": ["src"]}
   ]
 }

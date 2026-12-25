@@ -622,7 +622,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let clears = !ed && (unified || context) && whole[1] && !offsets.is_empty();
         if !ed && !bare && offsets.is_empty() {
             cut_here()?;
-            return Err(garbage(&s));
+            // What Subversion says of a file's properties has the names and no hunk. The
+            // next patch has it as text above it.
+            continue;
         }
         // A heading of Git's alone says nothing.
         if bare && git.known == first_row {
@@ -790,9 +792,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         } else {
             let mut candidates = vec![];
             let mut unusable = vec![];
-            for (n, (head, missing)) in heads.iter().zip(absent).enumerate() {
-                let Some((name, _)) = head.as_ref().filter(|_| !(missing || undone && n == 0))
-                else {
+            for (n, head) in heads.iter().enumerate() {
+                let Some((name, _)) = head.as_ref().filter(|_| !(undone && n == 0)) else {
                     continue;
                 };
                 if name == Path::new("/dev/null") {
@@ -802,6 +803,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     Ok(path) => candidates.push(path),
                     Err(reason) => unusable.push(reason),
                 }
+            }
+            if opt.reverse {
+                // As the patch has them.
+                candidates.reverse();
             }
             if candidates.iter().any(|path| later.touches(path)) {
                 later.flush()?;
@@ -839,10 +844,22 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
             // A patch that adds lines to nothing makes the file.
             let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
-            found =
-                best.is_some() || creating || dest_null || adds || clears && !candidates.is_empty();
+            // Git's header can say what to do with a file and not tell its name.
+            let named = !candidates.is_empty();
+            found = best.is_some() || named && (creating || dest_null || adds || clears);
             creating |= adds && best.is_none();
-            let best = best.or_else(|| candidates.iter().min_by_key(|f| rank(f)));
+            // A new file goes where the fewest directories have to be made for it.
+            let unmade = |f: &Path| {
+                let above = f.ancestors().skip(1);
+                above.take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists()).count()
+            };
+            let best = best.or_else(|| {
+                if creating {
+                    candidates.iter().min_by_key(|f| (unmade(f), rank(f)))
+                } else {
+                    candidates.last()
+                }
+            });
             best.cloned().unwrap_or_default()
         };
         if !found {
