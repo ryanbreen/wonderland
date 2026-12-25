@@ -5,9 +5,21 @@
   "cases": [
     {
       "id": "local",
-      "argv": ["-H", "-r", "-h", {"hex":"3132372e302e302e31"}, "-p", "29415", "object"],
+      "argv": [
+        "-H",
+        "-r",
+        "-h",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "-p",
+        "29415",
+        "object"
+      ],
       "source": "gnu",
-      "env": {"LOOPBACK_PEER":"1"}
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     },
     {
       "id": "lookup",
@@ -40,6 +52,104 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "words",
+      "argv": [
+        "-h",
+        {
+          "hex": "3132372e302e302e313a3239343536"
+        },
+        "Foo",
+        "BAR.."
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "long",
+      "argv": [
+        "--port=29456",
+        "--no-recursion",
+        "--host",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "EXAMPLE.COM"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "notice",
+      "argv": [
+        "-H",
+        "-h",
+        {
+          "hex": "3132372e302e302e313a3239343536"
+        },
+        "object"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "verbose",
+      "argv": [
+        "--verbose",
+        "-h",
+        {
+          "hex": "3132372e302e302e313a3239343536"
+        },
+        "object"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "letters",
+      "argv": [
+        "-h",
+        {
+          "hex": "3132372e302e302e313a3239343536"
+        },
+        {
+          "hex": "4dc39c4e4348454e2e6465"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
+      "id": "no-server",
+      "argv": [
+        "example.invalid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-service",
+      "argv": [
+        "-h",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "-p",
+        "no-such-service",
+        "object"
+      ],
+      "source": "gnu"
     }
   ]
 }
