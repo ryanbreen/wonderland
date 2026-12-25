@@ -15,6 +15,8 @@ without writing. A disk without a table starts with a new, empty DOS one.
 Ctrl\-C and Ctrl\-D end a question, and the command that asked it changes nothing.
 At the prompt for a command they leave the editor, which asks first if there are
 changes that were not written: an answer that starts with n goes back to them.
+When the editor is on a terminal and nobody reads its output any more, it ends with an
+error, writes nothing, and leaves the terminal as it was. The original leaves it changed.
 .PP
 After a write to a device, the kernel reads the new table. If a partition of the
 disk is in use, fdisk warns at the start, and the kernel keeps the old table

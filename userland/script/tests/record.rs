@@ -3,6 +3,7 @@
 use std::{
     fs,
     io::Write,
+    os::unix::process::ExitStatusExt,
     process::{Command, Stdio},
 };
 
@@ -154,4 +155,23 @@ fn input_only_timing_identifies_the_stream() {
         .lines()
         .any(|s| s.starts_with("I ") && s.ends_with(" 2")));
     assert!(times.ends_with("H 0.000000 EXIT_CODE 0\n"));
+}
+
+#[test]
+fn a_reader_that_leaves_gets_a_whole_log() {
+    let dir = std::env::temp_dir().join(format!("reader-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_script"))
+        .current_dir(&dir)
+        .env("SHELL", "/bin/sh")
+        .args(["-q", "-c", "echo abc; exec sleep 60", "log"])
+        .stdout(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(bu_sys::signal::SIGPIPE));
+    let log = fs::read_to_string(dir.join("log")).unwrap();
+    assert!(log.contains("abc\r\n\nScript done on "), "{log}");
+    fs::remove_dir_all(&dir).unwrap();
 }
