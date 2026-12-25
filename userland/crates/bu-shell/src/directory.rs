@@ -58,14 +58,19 @@ pub fn canonical(full: &[u8]) -> io::Result<Bytes> {
 }
 
 pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let (letters, operands) = match letters(shell, args, b"LPe", "[-L|-P [-e]] [dir]") {
+    let synopsis = if shell.bash {
+        "[-L|[-P [-e]] [-@]] [dir]"
+    } else {
+        "[-L|-P [-e]] [dir]"
+    };
+    let (letters, operands) = match letters(shell, args, b"LPe", synopsis) {
         Ok(found) => found,
         Err(status) => return Ok(status),
     };
     let last = letters.iter().rfind(|b| b"LP".contains(b));
     let follow = last.map_or(shell.option(Opt::Physical), |letter| *letter == b'P');
     let fail = |shell: &Shell, reason: &str| {
-        shell.error(&[b"cd: ", reason.as_bytes()].concat());
+        shell.error_about(&args[0], reason);
         Ok(1)
     };
     if operands.len() > 1 {
@@ -89,7 +94,9 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     let first = target.split(|&b| b == b'/').next().unwrap_or_default();
     let mut tries = Vec::new();
-    if !matches!(first, b"" | b"." | b"..") {
+    // An empty name is the working directory in bash.
+    let here = shell.bash && target.is_empty();
+    if here || !matches!(first, b"" | b"." | b"..") {
         let list = shell.value(b"CDPATH").unwrap_or_default();
         for entry in list.split(|&b| b == b':').filter(|_| !list.is_empty()) {
             if entry.is_empty() {
@@ -101,7 +108,14 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     let found = tries.into_iter().find(|(full, _)| path(full).is_dir());
-    let (directory, named) = found.unwrap_or_else(|| (target.clone(), false));
+    let (directory, named) = found.unwrap_or_else(|| {
+        let own = if here && !follow {
+            b".".to_vec()
+        } else {
+            target.clone()
+        };
+        (own, false)
+    });
     let old = shell.value(b"PWD");
     // A script can unset PWD. OLDPWD still names the directory it was in.
     let before = old.is_none().then(|| physical().ok()).flatten();
@@ -114,22 +128,29 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             moved = other.or(moved);
         }
     }
+    let mut corrected = None;
+    if moved.is_err() && args[0] == b"cd" && shell.is_typed() && shell.toggles.is(Toggle::CdSpell) {
+        corrected = shell.corrected_path(&target);
+        if let Some(near) = &corrected {
+            moved = change(near, old.as_deref(), follow).or(moved);
+        }
+    }
     let new = match moved {
         Ok(new) => new,
         Err(error) => {
-            let subject = [b"cd: ", &target[..]].concat();
+            let subject = [&args[0][..], b": ", &target].concat();
             shell.error_about(&subject, &file_error(&error));
             return Ok(1);
         }
     };
-    let text = [&new[..], b"\n"].concat();
+    let text = [corrected.as_ref().unwrap_or(&new), &b"\n"[..]].concat();
     let old = old.or(before);
     let kept = match old {
         Some(old) => export(shell, b"OLDPWD", old)?,
         None => true,
     };
     let set = export(shell, b"PWD", new)? && kept;
-    if announce || named {
+    if announce || named || corrected.is_some() {
         write_out(shell, b"cd", &text)?;
     }
     Ok((!set).into())

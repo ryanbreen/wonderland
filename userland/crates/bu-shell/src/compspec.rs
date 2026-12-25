@@ -3,10 +3,11 @@
 //! `compgen`, and `compopt`.
 use crate::{
     ast::Bytes,
-    builtins::{names as builtin_names, usage, write_out},
+    builtins::{table, usage, write_out},
     complete::{is_directory, unquoted, Place, Word},
     exec::is_executable,
     expand::Text,
+    help::TOPICS,
     input::Input,
     parser::{keywords, Parser},
     pattern::Pattern,
@@ -276,86 +277,6 @@ impl Made {
     }
 }
 
-/// The subjects of `help`: the built-ins, and parts of the language.
-const TOPICS: [&str; 76] = [
-    "%",
-    "(( ... ))",
-    ".",
-    ":",
-    "[",
-    "[[ ... ]]",
-    "alias",
-    "bg",
-    "bind",
-    "break",
-    "builtin",
-    "caller",
-    "case",
-    "cd",
-    "command",
-    "compgen",
-    "complete",
-    "compopt",
-    "continue",
-    "coproc",
-    "declare",
-    "dirs",
-    "disown",
-    "echo",
-    "enable",
-    "eval",
-    "exec",
-    "exit",
-    "export",
-    "false",
-    "fc",
-    "fg",
-    "for",
-    "for ((",
-    "function",
-    "getopts",
-    "hash",
-    "help",
-    "history",
-    "if",
-    "jobs",
-    "kill",
-    "let",
-    "local",
-    "logout",
-    "mapfile",
-    "popd",
-    "printf",
-    "pushd",
-    "pwd",
-    "read",
-    "readarray",
-    "readonly",
-    "return",
-    "select",
-    "set",
-    "shift",
-    "shopt",
-    "source",
-    "suspend",
-    "test",
-    "time",
-    "times",
-    "trap",
-    "true",
-    "type",
-    "typeset",
-    "ulimit",
-    "umask",
-    "unalias",
-    "unset",
-    "until",
-    "variables",
-    "wait",
-    "while",
-    "{ ... }",
-];
-
 /// The variables that a function or command reads.
 const LINE: [&str; 6] = [
     "COMP_LINE",
@@ -555,21 +476,19 @@ impl Shell {
                 names.sort_unstable();
                 names
             }
-            Builtin | Enabled => {
-                let mut names = words(&mut builtin_names());
-                names.sort_unstable();
-                names.dedup();
+            Builtin => words(&mut table().into_keys()),
+            Enabled | Disabled => {
+                let mut names = words(&mut table().into_keys());
+                names.retain(|name| self.disabled.contains(name) == (action == Disabled));
                 names
             }
-            // No built-in can be turned off.
-            Disabled => Vec::new(),
             Export => wants(&|variable| variable.export),
             Function => with_start(self.functions.keys().cloned(), &word),
             Group => {
                 let groups = bu_sys::accounts::database::groups().into_iter();
                 with_start(groups.map(|group| group.name), &word)
             }
-            HelpTopic => words(&mut TOPICS.into_iter()),
+            HelpTopic => words(&mut TOPICS.iter().map(|topic| topic.name)),
             HostName => {
                 // The word can start with the sign that the host follows.
                 let sign = &word[..usize::from(word.starts_with(b"@"))];

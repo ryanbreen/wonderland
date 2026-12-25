@@ -19,6 +19,37 @@ use std::{
 /// How long an incremental search waits for the rest of a sequence, in
 /// thousandths of a second.
 const SEARCH_WAIT: i64 = 100;
+/// How long the cursor shows a matching parenthesis.
+const MATCHING_WAIT: i64 = 500;
+
+/// The place of the parenthesis, bracket, or brace that the last character
+/// closes. What is between two quotes does not count.
+fn opening(line: &[u8]) -> Option<usize> {
+    let (&close, before) = line.split_last()?;
+    let open = match close {
+        b')' => b'(',
+        b']' => b'[',
+        b'}' => b'{',
+        _ => return None,
+    };
+    let mut quote = None;
+    let mut depth = 1;
+    for (place, &byte) in before.iter().enumerate().rev() {
+        if quote.is_some() {
+            quote = quote.filter(|&own| own != byte);
+        } else if matches!(byte, b'"' | b'\'') {
+            quote = Some(byte);
+        } else if byte == close {
+            depth += 1;
+        } else if byte == open {
+            depth -= 1;
+            if depth == 0 {
+                return Some(place);
+            }
+        }
+    }
+    None
+}
 
 /// What the editor asks of its caller while a command runs.
 pub trait Host {
@@ -43,6 +74,20 @@ pub trait Host {
     /// The character that shows what kind of file this is.
     fn kind_of(&mut self, _path: &[u8]) -> Option<u8> {
         None
+    }
+    /// The keys of `LS_COLORS` that fit a file, the closest one first, or
+    /// none if there is no such file. `_follows` is whether a link counts as
+    /// what it names.
+    fn kinds(&mut self, _path: &[u8], _follows: bool) -> Vec<&'static str> {
+        Vec::new()
+    }
+    /// The file that a command is.
+    fn program(&mut self, _name: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+    /// The value of `LS_COLORS`.
+    fn colors(&self) -> Vec<u8> {
+        Vec::new()
     }
     /// The home directory of a user, or of the one that types for no name.
     fn home(&mut self, _user: &[u8]) -> Option<Vec<u8>> {
@@ -208,6 +253,9 @@ pub struct Editor {
     /// Whether the last recorded macro runs.
     replays: bool,
     expired: bool,
+    /// Where the cursor shows for a moment: at the parenthesis that the last
+    /// key closed.
+    matching: Option<usize>,
     pub(crate) kills: Vec<Vec<u8>>,
     /// Which of the kills the last yank put.
     pub(crate) kill: usize,
@@ -445,6 +493,7 @@ impl Editor {
 
     /// Take a byte that the user typed.
     pub fn push(&mut self, byte: u8) {
+        self.matching = None;
         if self.held.is_empty() && !(byte == ESCAPE && self.is_inside()) {
             self.queue.push_back(byte);
             return;
@@ -541,6 +590,9 @@ impl Editor {
         if !self.held.is_empty() {
             return Some(SEARCH_WAIT);
         }
+        if self.matching.is_some() {
+            return Some(MATCHING_WAIT);
+        }
         if let Pending::Incremental(search) = &self.pending {
             return (!search.keys.is_empty()).then_some(SEARCH_WAIT);
         }
@@ -553,6 +605,9 @@ impl Editor {
 
     /// The rest of a sequence did not come in time.
     pub fn expire(&mut self) {
+        if self.matching.take().is_some() {
+            return;
+        }
         self.expired = self.held.is_empty();
         self.queue.extend(self.held.drain(..));
     }
@@ -1180,7 +1235,14 @@ impl Editor {
         };
         match self.gather(byte) {
             None => Fine,
-            Some(text) => self.type_text(&text),
+            Some(text) => {
+                let alone = self.times() == 1;
+                let done = self.type_text(&text);
+                if alone && self.settings.is(Switch::BlinkMatchingParen) {
+                    self.matching = opening(&self.line[..self.point]);
+                }
+                done
+            }
         }
     }
 
@@ -1220,7 +1282,10 @@ impl Editor {
                 let count = format!("(arg: {}) ", self.times());
                 (count.into(), self.line.clone(), self.point, region)
             }
-            _ => (self.full_prompt(), self.line.clone(), self.point, region),
+            _ => {
+                let point = self.matching.unwrap_or(self.point);
+                (self.full_prompt(), self.line.clone(), point, region)
+            }
         }
     }
 

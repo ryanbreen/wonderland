@@ -5,7 +5,7 @@ use crate::{
     ast::{Bytes, Name, Op, Part},
     builtins,
     directory::{absolute, canonical},
-    exec::{candidates, is_executable},
+    exec::{candidates, is_executable, Found},
     expand::Text,
     input::Input,
     parser::{keywords, Parser},
@@ -236,7 +236,8 @@ impl Shell {
     /// Every name that can start a command, once, and in order.
     pub fn command_names(&self, typed: &[u8], settings: &Settings) -> Vec<Bytes> {
         let mut all: Vec<Bytes> = keywords().map(|name| name.as_bytes().to_vec()).collect();
-        all.extend(builtins::names().map(|name| name.as_bytes().to_vec()));
+        let builtins = builtins::names().map(|name| name.as_bytes().to_vec());
+        all.extend(builtins.filter(|name| !self.disabled.contains(name)));
         all.extend(self.aliases.keys().cloned());
         all.extend(self.functions.keys().cloned());
         all.retain(|name| starts(name, typed, settings));
@@ -481,6 +482,7 @@ impl<'a> Word<'a> {
             let names = shell.command_names(&self.typed, self.settings);
             return Some(Matches {
                 ready: true,
+                commands: true,
                 ..self.matches(names, b" ")
             });
         }
@@ -696,13 +698,63 @@ impl Host for Words<'_> {
         }
     }
 
-    fn home(&mut self, user: &[u8]) -> Option<Bytes> {
-        match user {
-            b"" => self.shell.home(),
-            b"+" => self.shell.value(b"PWD"),
-            b"-" => self.shell.value(b"OLDPWD"),
-            _ => bu_sys::shell::home_directory(user),
+    fn kinds(&mut self, path: &[u8], follows: bool) -> Vec<&'static str> {
+        use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+        let path = OsStr::from_bytes(path);
+        let Ok(mut file) = fs::symlink_metadata(path) else {
+            return Vec::new();
+        };
+        if file.file_type().is_symlink() {
+            match fs::metadata(path) {
+                Err(_) if follows => return vec!["or"],
+                Err(_) => return vec!["or", "ln"],
+                Ok(target) if follows => file = target,
+                Ok(_) => return vec!["ln"],
+            }
         }
+        let kind = file.file_type();
+        let mode = file.permissions().mode();
+        let has = |bits: u32| mode & bits == bits;
+        let kinds: &[(bool, &str)] = if kind.is_dir() {
+            &[
+                (has(0o1002), "tw"),
+                (has(0o2), "ow"),
+                (has(0o1000), "st"),
+                (true, "di"),
+            ]
+        } else if kind.is_file() {
+            &[
+                (has(0o4000), "su"),
+                (has(0o2000), "sg"),
+                (mode & 0o111 != 0, "ex"),
+                (true, "fi"),
+            ]
+        } else {
+            &[
+                (kind.is_fifo(), "pi"),
+                (kind.is_socket(), "so"),
+                (kind.is_block_device(), "bd"),
+                (kind.is_char_device(), "cd"),
+            ]
+        };
+        let fits = kinds.iter().filter(|(fits, _)| *fits);
+        fits.map(|(_, kind)| *kind).collect()
+    }
+
+    fn program(&mut self, name: &[u8]) -> Option<Bytes> {
+        let path = self.shell.value(b"PATH").unwrap_or_default();
+        match self.shell.search_path(name, &path) {
+            Found::Path(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn colors(&self) -> Bytes {
+        self.shell.value(b"LS_COLORS").unwrap_or_default()
+    }
+
+    fn home(&mut self, user: &[u8]) -> Option<Bytes> {
+        self.shell.tilde(user)
     }
 
     fn expand(

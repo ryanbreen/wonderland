@@ -3,7 +3,7 @@ use crate::{
     ast::Bytes,
     bash, compspec, declare, directory, exec,
     exec::{Found, Lookup},
-    fc, history,
+    fc, help, history,
     input::{Host, Input},
     interactive::{self, Asked, Typed},
     jobs, options,
@@ -12,6 +12,7 @@ use crate::{
     prompt, quote,
     script::Script,
     shell::{read_part, write_all, Call, End, Flow, Opt, Shell, Unwind},
+    stack,
     toggles::{self, Toggle},
     traps, umask,
     variables::Item,
@@ -26,6 +27,7 @@ use bu_sys::{
     terminal_attributes,
 };
 use std::{
+    collections::BTreeMap,
     ffi::{OsStr, OsString},
     fs::File,
     io,
@@ -131,7 +133,7 @@ static BUILTINS: [Builtin; 40] = [
 ];
 
 /// The built-ins that only bash has, or that are others there.
-static BASH: [Builtin; 26] = [
+static BASH: [Builtin; 33] = [
     regular("[", bash::test),
     regular("bind", interactive::bind),
     regular("builtin", bash::builtin),
@@ -141,17 +143,24 @@ static BASH: [Builtin; 26] = [
     regular("compopt", compspec::compopt),
     regular("declare", declare::declare),
     special("export", declare::export),
+    regular("dirs", stack::dirs),
+    regular("disown", jobs::disown),
+    regular("enable", bash::enable),
     regular("fc", history::fc),
     regular("hash", bash::hash),
+    regular("help", help::help),
     regular("history", history::history),
     regular("let", bash::let_),
     regular("local", declare::declare),
     regular("logout", history::logout),
     regular("mapfile", bash::mapfile),
+    regular("popd", stack::popd),
     regular("printf", bash_printf),
+    regular("pushd", stack::pushd),
     regular("readarray", bash::mapfile),
     special("readonly", declare::readonly),
     regular("shopt", toggles::shopt),
+    regular("suspend", jobs::suspend),
     regular("test", bash::test),
     regular("type", bash::type_),
     regular("typeset", declare::declare),
@@ -165,6 +174,12 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     BUILTINS.iter().chain(&BASH).map(|own| own.name)
 }
 
+/// The same in order, each once, with whether POSIX calls it special.
+pub fn table() -> BTreeMap<&'static str, bool> {
+    let all = BUILTINS.iter().chain(&BASH);
+    all.map(|own| (own.name, own.special)).collect()
+}
+
 /// A built-in that every shell of this crate has.
 pub fn find(name: &[u8]) -> Option<&'static Builtin> {
     BUILTINS.iter().find(|b| b.name.as_bytes() == name)
@@ -172,6 +187,14 @@ pub fn find(name: &[u8]) -> Option<&'static Builtin> {
 
 /// A built-in of this shell.
 pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
+    if !shell.disabled.is_empty() && shell.disabled.contains(name) {
+        return None;
+    }
+    all_known(name, shell)
+}
+
+/// The same, also when `enable -n` took it away.
+pub fn all_known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
     let own = BASH
         .iter()
         .find(|b| shell.bash && b.name.as_bytes() == name);

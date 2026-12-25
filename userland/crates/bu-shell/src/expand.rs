@@ -428,13 +428,11 @@ impl Shell {
                 }
             }
             Part::Tilde(user) => {
-                let home = match &user[..] {
-                    b"" => self.home(),
-                    b"+" if self.bash => self.value(b"PWD"),
-                    b"-" if self.bash => self.value(b"OLDPWD"),
-                    _ => bu_sys::shell::home_directory(user),
-                };
-                match home {
+                // In bash the prefix ends at a colon too.
+                let end = user.iter().position(|&b| b == b':');
+                let end = end.filter(|_| self.bash).unwrap_or(user.len());
+                let (user, rest) = user.split_at(end);
+                match self.tilde(user) {
                     Some(home) => {
                         out.text.extend(&home, QUOTED);
                         if home.is_empty() {
@@ -446,6 +444,7 @@ impl Shell {
                         out.text.extend(user, flags);
                     }
                 }
+                out.text.extend(rest, flags);
             }
             Part::Double(parts) => {
                 let before = (out.fields.len(), out.text.bytes.len());

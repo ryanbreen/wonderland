@@ -9,6 +9,7 @@ pub mod history;
 pub mod init;
 pub mod keymap;
 pub mod keys;
+mod paint;
 pub mod screen;
 mod search;
 pub mod settings;

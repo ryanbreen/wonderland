@@ -4,6 +4,7 @@ use crate::{
     functions::Function::{self, *},
     history::History,
     keys,
+    paint::{Paint, Shown},
     settings::{Settings, Switch},
 };
 
@@ -39,6 +40,8 @@ pub struct Matches {
     pub names: Vec<Vec<u8>>,
     /// They are files, of which a list shows the kind and the last part.
     pub files: bool,
+    /// They are commands, which can be files in the directories of `PATH`.
+    pub commands: bool,
     /// They need no quotes.
     pub ready: bool,
     /// What follows the only match, which is a blank for most of them.
@@ -95,15 +98,8 @@ pub fn common(names: &[Vec<u8>], any_case: bool) -> Vec<u8> {
 
 /// Names in columns, sorted down each one or across the rows. The mark after
 /// a name, which its flag says that it has, does not make the columns wider.
-fn columns(names: &[(Vec<u8>, bool)], width: usize, most: i64, across: bool) -> Vec<Vec<u8>> {
-    let size = |name: &[u8]| -> usize {
-        let characters = bu_locale::units(name);
-        characters
-            .map(|(c, _)| bu_locale::wcwidth(c).max(0) as usize)
-            .sum()
-    };
-    let own = |(name, marked): &(Vec<u8>, bool)| size(name) - usize::from(*marked);
-    let each = names.iter().map(own).max().unwrap_or(0) + 2;
+fn columns(names: &[Shown], width: usize, most: i64, across: bool) -> Vec<Vec<u8>> {
+    let each = names.iter().map(|name| name.width).max().unwrap_or(0) + 2;
     let mut count = (width / each).max(1);
     // A name can reach the edge without the blanks after it.
     if count > 1 && count * each >= width {
@@ -124,15 +120,24 @@ fn columns(names: &[(Vec<u8>, bool)], width: usize, most: i64, across: bool) -> 
             (row..names.len()).step_by(rows).collect()
         };
         for (i, &place) in places.iter().enumerate() {
-            let name = &names[place].0;
-            text.extend(name);
+            let name = &names[place];
+            text.extend(&name.text);
             if i + 1 < places.len() {
-                text.extend(std::iter::repeat_n(b' ', each - size(name)));
+                let own = name.width + usize::from(name.marked);
+                text.extend(std::iter::repeat_n(b' ', each - own));
             }
         }
         out.push(text);
     }
     out
+}
+
+/// How many columns a text takes.
+fn width_of(text: &[u8]) -> usize {
+    let characters = bu_locale::units(text);
+    characters
+        .map(|(c, _)| bu_locale::wcwidth(c).max(0) as usize)
+        .sum()
 }
 
 impl Editor {
@@ -352,25 +357,51 @@ impl Editor {
     pub(crate) fn list(&mut self, matches: &Matches, host: &mut dyn Host) -> Done {
         let marks = self.settings.is(Switch::VisibleStats);
         let start = common(&matches.names, false).len();
+        let paint = Paint::new(
+            &host.colors(),
+            self.settings.is(Switch::ColoredCompletionPrefix),
+            self.settings.is(Switch::ColoredStats),
+        );
         let shown = matches.names.iter().map(|name| {
             let mut text = name.clone();
+            let mut shared = start;
             // The name of a user has its slash already.
-            let mut marked = text.starts_with(b"~") && text.ends_with(b"/");
+            let slashed = !matches.files && text.starts_with(b"~") && text.ends_with(b"/");
+            let mut mark = None;
             if matches.files {
                 let end = text.len().saturating_sub(1);
                 let slash = text[..end].iter().rposition(|&b| b == b'/');
-                text.drain(..slash.map_or(0, |i| i + 1));
+                let slash = slash.map_or(0, |i| i + 1);
+                text.drain(..slash);
+                shared = shared.saturating_sub(slash);
                 let kind = host.kind_of(&[&matches.directory[..], name].concat());
                 let kind = kind.filter(|kind| marks || *kind == b'/');
-                let kind = kind.filter(|_| !name.ends_with(b"/"));
-                marked = kind.is_some();
-                text.extend(kind);
-            } else if let Ok(most @ 1..) = usize::try_from(self.settings.prefix_length) {
-                if start > most {
-                    text.splice(..start, *b"...");
+                mark = kind.filter(|_| !name.ends_with(b"/"));
+            }
+            if let Ok(most @ 1..) = usize::try_from(self.settings.prefix_length) {
+                if shared > most {
+                    text.splice(..shared, *b"...");
+                    shared = 0;
                 }
             }
-            (keys::visible(&text), marked)
+            let plain = keys::visible(&text);
+            let width = width_of(&plain) - usize::from(slashed);
+            let mut text = match &paint {
+                Some(paint) => {
+                    let kinds = paint.asks().map(|follows| {
+                        let path = self.path_of(name, matches, host);
+                        host.kinds(&path, follows)
+                    });
+                    paint.name(&text, shared, &kinds.unwrap_or_default(), name)
+                }
+                None => plain,
+            };
+            text.extend(mark);
+            Shown {
+                text,
+                width,
+                marked: mark.is_some() || slashed,
+            }
         });
         let shown: Vec<_> = shown.collect();
         let across = self.settings.is(Switch::PrintCompletionsHorizontally);
@@ -384,6 +415,21 @@ impl Editor {
             return Ask(Step::Print(question.into()));
         }
         self.page(Pager { rows, at: 0, asks })
+    }
+
+    /// The file whose color a name in a list has.
+    fn path_of(&self, name: &[u8], matches: &Matches, host: &mut dyn Host) -> Vec<u8> {
+        if matches.files {
+            return [&matches.directory[..], name].concat();
+        }
+        if let Some(rest) = name.strip_prefix(b"~") {
+            let user = rest.strip_suffix(b"/").unwrap_or(rest);
+            return host.home(user).unwrap_or_default();
+        }
+        if matches.commands && host.kinds(name, false).is_empty() {
+            return host.program(name).unwrap_or_default();
+        }
+        name.to_vec()
     }
 
     /// Write as much of a list as the screen has room for.

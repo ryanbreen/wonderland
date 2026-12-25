@@ -10,9 +10,12 @@ use crate::{
 #[derive(Clone, Copy, PartialEq)]
 pub enum Toggle {
     AsciiRanges,
+    AutoCd,
     CdableVars,
+    CdSpell,
     /// The shell always checks the files that it remembers.
     CheckHash,
+    CheckJobs,
     CheckWinSize,
     CmdHist,
     Comments,
@@ -29,6 +32,7 @@ pub enum Toggle {
     HistReedit,
     HistVerify,
     HostComplete,
+    HupOnExit,
     InheritErrExit,
     LastPipe,
     LitHist,
@@ -65,12 +69,12 @@ enum Kind {
 use Kind::{Fixed, Prompt, Told, Works};
 
 const TOGGLES: [(&str, bool, Kind); 57] = [
-    ("autocd", false, Prompt),
+    ("autocd", false, Works(Toggle::AutoCd)),
     ("assoc_expand_once", false, Fixed),
     ("cdable_vars", false, Works(Toggle::CdableVars)),
-    ("cdspell", false, Prompt),
+    ("cdspell", false, Works(Toggle::CdSpell)),
     ("checkhash", false, Works(Toggle::CheckHash)),
-    ("checkjobs", false, Prompt),
+    ("checkjobs", false, Works(Toggle::CheckJobs)),
     ("checkwinsize", true, Works(Toggle::CheckWinSize)),
     ("cmdhist", true, Works(Toggle::CmdHist)),
     ("compat31", false, Fixed),
@@ -99,7 +103,7 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("histreedit", false, Works(Toggle::HistReedit)),
     ("histverify", false, Works(Toggle::HistVerify)),
     ("hostcomplete", true, Works(Toggle::HostComplete)),
-    ("huponexit", false, Prompt),
+    ("huponexit", false, Works(Toggle::HupOnExit)),
     ("inherit_errexit", false, Works(Toggle::InheritErrExit)),
     ("interactive_comments", true, Works(Toggle::Comments)),
     ("lastpipe", false, Works(Toggle::LastPipe)),

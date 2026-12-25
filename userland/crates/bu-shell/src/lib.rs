@@ -28,6 +28,7 @@ mod edit;
 mod exec;
 mod expand;
 mod fc;
+mod help;
 mod history;
 mod input;
 mod interactive;
@@ -45,6 +46,7 @@ mod quote;
 mod redirect;
 mod script;
 mod shell;
+mod stack;
 mod startup;
 mod toggles;
 mod traps;
@@ -295,7 +297,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.save_history();
     }
     if shell.interactive {
-        shell.hang_up();
+        shell.leave_jobs();
     }
     shell.release_terminal();
     shell.status

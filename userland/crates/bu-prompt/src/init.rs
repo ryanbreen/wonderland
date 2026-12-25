@@ -318,10 +318,6 @@ pub fn set(
             }
             None => refused(),
         },
-        Change::Missing => {
-            let message = b": cannot turn on this variable, which is not supported";
-            Err([name, &message[..]].concat())
-        }
         Change::Unknown => Err([name, b": unknown variable name"].concat()),
         Change::Refused => refused(),
     }
