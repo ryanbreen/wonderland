@@ -119,7 +119,10 @@ pub(super) fn imap(link: &mut Link, id: &str) -> io::Result<()> {
                 }
             }
             "AUTHENTICATE" => {
-                let name = word(&mut rest);
+                let mut name = word(&mut rest);
+                if name == "GSSAPI" && has(id, "false") {
+                    name += "-FALSE";
+                }
                 let first = Some(rest.as_bytes()).filter(|text| !text.is_empty());
                 if !link.login(&name, first, "+ ")? {
                     done = "NO who?";

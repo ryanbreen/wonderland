@@ -15,7 +15,7 @@ use bu_http::{
 };
 use bu_mac::{digest, hex, hmac};
 use bu_ntlm::Challenge;
-use std::cell::RefCell;
+use std::{cell::RefCell, time::Instant};
 
 const DENIED: Error = (67, "Login denied");
 /// The mechanisms that the reference knows, the best first. EXTERNAL counts
@@ -50,6 +50,8 @@ pub(crate) enum Turn {
 pub(crate) trait Channel {
     fn begin(&mut self, mechanism: &str, first: Option<&[u8]>) -> Result<Turn>;
     fn answer(&mut self, text: &[u8]) -> Result<Turn>;
+    /// When the login has to be done.
+    fn limit(&self) -> Option<Instant>;
 }
 
 /// Who the user is, and how to prove it.
@@ -148,7 +150,7 @@ impl Login {
         };
         let mut entry = Entry::new(opts, "service-name", service);
         // The first thing that the server says after the token proves who it is.
-        (entry.until, entry.mutual) = (this.deadline, false);
+        entry.mutual = false;
         let mut login = Self {
             user,
             password,
@@ -302,7 +304,9 @@ impl Login {
         // An empty first text is "=" (RFC 4954 section 4), and so is an empty
         // user of EXTERNAL.
         if let Some(entry) = self.entry.as_ref().filter(|_| name == "GSSAPI") {
-            return self.ticket(&mut entry.borrow_mut(), early, channel);
+            return self
+                .ticket(&mut entry.borrow_mut(), early, channel)
+                .map(|()| true);
         }
         let coded = |text: &[u8]| match text {
             b"" => b"=".to_vec(),
@@ -372,7 +376,8 @@ impl Login {
         entry: &mut Entry,
         early: Option<usize>,
         channel: &mut impl Channel,
-    ) -> Result<bool> {
+    ) -> Result<()> {
+        entry.until = channel.limit();
         let mut token = || {
             let token = entry.token(self.host.as_bytes(), b"")?;
             let token = token.ok_or((94, "An authentication function returned an error"))?;
@@ -403,10 +408,12 @@ impl Login {
         let answer = layers.and_then(|text| self.layers(entry, &text));
         let Some(answer) = answer else {
             channel.answer(b"*")?;
-            return Ok(false);
+            // The next mechanism would have no user, and a server that cannot show who it is
+            // would choose it.
+            return Err(talk::failed(67, "Authentication cancelled".into()));
         };
         match channel.answer(&base64(&answer))? {
-            Turn::Done => Ok(true),
+            Turn::Done => Ok(()),
             _ => Err(DENIED),
         }
     }

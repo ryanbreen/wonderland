@@ -297,6 +297,10 @@ impl Talk {
     pub(crate) fn begin(&self, this: &Try) {
         self.connection.settle(this.opts, this.deadline);
     }
+    /// When the time is up, which until `begin` is that for connecting.
+    pub(crate) fn limit(&self) -> Option<Instant> {
+        self.connection.deadline.get()
+    }
     /// Whether the connection can serve another transfer, as far as this side
     /// can tell. A server that has something to say ends it.
     fn fit(&mut self) -> bool {

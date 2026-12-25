@@ -696,7 +696,9 @@ transfer with status 94, so give kinit(1) a name with FILE there.
 curl only reads the cache. The tickets that it asks for serve one run, where the original stores them.
 The search for a ticket keeps to
 .BR \-m ,
-also where the original waits longer for a name server that does not answer.
+and for mail and a directory to
+.B \-\-connect\-timeout
+too, also where the original waits longer for a name server or a KDC that does not answer.
 .PP
 The configuration is /etc/krb5.conf, or what
 .B KRB5_CONFIG
@@ -1164,7 +1166,8 @@ and counts only for
 .B \-u
 with nothing in front of the colon, as the ticket says who the user is. The transfer ends with status 94 when there is no
 ticket for the server, whatever else that offers. A server whose first word after the ticket does not prove who it is
-gets no more than a cancel, and the transfer ends with status 67. GSSAPI only signs the login: the
+gets no more than a cancel, and the transfer ends with status 67. The original goes on with the next mechanism
+that the server offers, without a user, so it can end up in another account. GSSAPI only signs the login: the
 mail itself is as open as it was, unless there is TLS.
 .TP
 .B \-\-login\-options AUTH=NAME

@@ -239,13 +239,13 @@ fn known() -> kerberos::Realm {
         others: Vec::new(),
     }
 }
-/// Give out tickets until the case is over.
-pub(super) fn realm(socket: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
+/// Give out tickets until the case is over, or hear the questions and say nothing.
+pub(super) fn realm(socket: &UdpSocket, over: &AtomicBool, silent: bool) -> io::Result<()> {
     let realm = known();
     socket.set_read_timeout(Some(Duration::from_millis(100)))?;
     let mut question = vec![0; 1 << 16];
     while !over.load(Relaxed) {
-        if let Ok((size, client)) = socket.recv_from(&mut question) {
+        if let (Ok((size, client)), false) = (socket.recv_from(&mut question), silent) {
             socket.send_to(&realm.answer(&question[..size]), client)?;
         }
     }
