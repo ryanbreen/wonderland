@@ -127,9 +127,11 @@ not there already, the exit status is 255, or 2 for routes and rules.
 Show such a file. if3 stands for device 3.
 .SH LINKS
 .TP
-.B link show \fR[[dev] IFACE | group GROUP] [up] [master DEVICE | nomaster] [vrf VRF] [type KIND]
+.B link show \fR[[dev] IFACE | group GROUP] [up] [master DEVICE | nomaster] [vrf VRF] [type KIND] [novf]
 List links. With \-d, each comes with the settings of its kind. KIND_slave, such
-as bond_slave, selects the ports of that kind.
+as bond_slave, selects the ports of that kind. A device that is split into
+virtual functions (SR\-IOV) has a row for each of them, and \-s adds what they
+counted. novf leaves these out.
 .TP
 .B link set \fR[dev] IFACE [SETTING]...
 SETTING is up, down, name NAME, alias TEXT, address LLADDR,
@@ -144,13 +146,22 @@ netns moves it to. The first letters are enough for address, addrgenmode, alias,
 broadcast, dynamic, master, nomaster, numrxqueues, numtxqueues, txqueuelen, and
 type.
 .TP
+.B link set \fR[dev] IFACE \fBvf N \fRFUNCTION...
+Change virtual function N of a device, before a virtual machine or a container
+gets it. FUNCTION is one or more of mac LLADDR, vlan ID [qos N] [proto PROTO],
+rate N, max_tx_rate N, min_tx_rate N, state auto, enable, or disable,
+node_guid GUID, port_guid GUID, and spoofchk, query_rss, or trust with on or off.
+vlan 0 takes the VLAN away, PROTO is 802.1Q or 802.1ad, the rates are in Mbit/s,
+and 0 sets no limit. rate is the older form of max_tx_rate. Another vf N in the
+same command changes another function.
+.TP
 .B link set \fR[dev] IFACE [SETTING]... \fBtype KIND \fR[ARGUMENT]...
 Change the settings of a kind of link. KIND is the kind that the link has, or,
 for one that is a port of a bridge or bond, bridge_slave or bond_slave.
 .TP
 .B link add \fR[link DEVICE] [name] NAME [SETTING]... [index N] [numtxqueues N] [numrxqueues N] \fBtype KIND \fR[ARGUMENT]...
-Add a virtual link. bond, bridge, dummy, ifb, ipvlan, ipvtap, macvlan, macvtap,
-nlmon, veth, vlan, and vxlan are kinds of link, and KINDS OF LINK has their
+Add a virtual link. bond, bridge, dummy, geneve, ifb, ipvlan, ipvtap, macvlan,
+macvtap, nlmon, veth, vlan, vrf, and vxlan are kinds of link, and KINDS OF LINK has their
 arguments.
 .TP
 .B link delete \fR{[dev] IFACE | group GROUP} [type KIND [ARGUMENT]...]
@@ -206,6 +217,15 @@ ad_actor_system is a hardware address.
 .B bond_slave
 queue_id and prio are numbers.
 .TP
+.B geneve
+id is the number of the network, or external leaves it to each packet. remote is
+the address of the other end, and dstport its port. ttl is a number, auto, or
+inherit. tos is a number, a name, or inherit. df is set, unset, or inherit.
+flowlabel is a number. innerprotoinherit carries packets without an Ethernet
+header. udpcsum, udp6zerocsumtx, and udp6zerocsumrx turn a part on, and off with
+no before the word. link set needs id and remote again, and changes ttl, tos, df,
+and flowlabel.
+.TP
 .B ipvlan\fR, \fBipvtap
 mode is l2, l3, or l3s. bridge, private, and vepa say how the links of one
 device reach each other.
@@ -224,6 +244,10 @@ id is the number of the VLAN, and protocol is 802.1Q or 802.1ad. The switches ar
 reorder_hdr, gvrp, mvrp, loose_binding, and bridge_binding. ingress\-qos\-map and
 egress\-qos\-map take FROM:TO pairs.
 .TP
+.B vrf
+table is the routing table for the links whose master this one is. VRF DEVICES
+has more.
+.TP
 .B vxlan
 id is the number of the network, or external leaves it to each packet. remote,
 group, and local are addresses, dev is the device under the link, and dstport N
@@ -235,7 +259,7 @@ l2miss, l3miss, udpcsum, udp6zerocsumtx, udp6zerocsumrx, remcsumtx, remcsumrx,
 localbypass, and vnifilter turn a part on, and off with no before the word.
 .SH ROUTES
 .TP
-.B route show \fR[[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS]
+.B route show \fR[[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS] [vrf VRF]
 List routes. nhid N says that a route uses the next hop with this number.
  root PREFIX selects the routes within PREFIX, match the ones that
 hold it, and exact only its own, which is the default. TABLE is a name, a
@@ -245,12 +269,14 @@ FAMILY is inet or inet6. A PREFIX selects only routes of its own IP version, eve
 ::/0. For via, that is the version of the gateway when the route has one, and
 otherwise that of the route. \-6 limits the destinations to IPv6, and the IPv6
 routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone.
+vrf selects the table of a VRF, without the local and broadcast routes that the
+kernel keeps there. A later type or table takes its place.
 .TP
-.B route get \fR[to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [fibmatch] [connected]
+.B route get \fR[to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE | vrf VRF] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [fibmatch] [connected]
 Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
 and connected asks again from the source address found.
 .TP
-.B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [nexthop HOP]... [nhid N]
+.B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE | vrf VRF] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [nexthop HOP]... [nhid N]
 PREFIX may be default. TYPE is unicast, local, broadcast, multicast, anycast,
 blackhole, unreachable, prohibit, or throw. METRIC is mtu, advmss, window, rtt,
 rttvar, reordering, cwnd, ssthresh, rto_min, initcwnd, initrwnd, quickack,
@@ -306,7 +332,7 @@ hop in the bucket.
 Show one bucket.
 .SH NEIGHBOURS
 .TP
-.B neigh show \fR[[to] PREFIX] [dev IFACE] [nud STATE] [master DEVICE | nomaster] [proxy] [unused] [protocol PROTO]
+.B neigh show \fR[[to] PREFIX] [dev IFACE] [nud STATE] [master DEVICE | vrf VRF | nomaster] [proxy] [unused] [protocol PROTO]
 STATE is permanent, noarp, reachable, stale, delay, probe, incomplete, failed,
 none, or all.
 .TP
@@ -449,6 +475,8 @@ one.
 .B tuntap del \fR[dev] NAME \fBmode \fRtun|tap [multi_queue]
 Delete such a device. The mode and multi_queue must be the ones it was made with.
 .SH VRF DEVICES
+A VRF is a link of its own, with a routing table. The links whose master it is
+use that table, and so do the sockets that are bound to it.
 .TP
 .B vrf show \fR[NAME]
 List the VRF devices, each with its routing table.
@@ -456,6 +484,20 @@ List the VRF devices, each with its routing table.
 .B vrf identify \fR[PID]
 Print the VRF that a process was started in, or nothing. Without a PID, the
 process is ip itself.
+.TP
+.B vrf pids NAME
+Print the processes that were started in a VRF.
+.TP
+.B vrf exec NAME COMMAND \fR[ARGUMENT]...
+Run a command in a VRF: each internet socket that it makes, or that a process it
+starts makes, is bound to the VRF's device. The command takes the place of ip,
+so the exit status is the command's. The name default stands for no VRF. This
+puts the command in the control group vrf/NAME of the version 2 hierarchy, below
+the group that ip is in, and mounts that hierarchy on /run/cgroup2 when it is
+not mounted. It needs root.
+.PP
+netns exec leaves the VRF first, because the other namespace doesn't have the
+link.
 .SH SETTINGS OF PROTOCOLS
 .TP
 .B netconf show \fR[dev IFACE]
@@ -526,16 +568,15 @@ A batch that runs with \-n in a namespace that has files in /etc/netns cannot
 add or attach a name, because no other process would see it.
 .PP
 These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp,
-macsec, mptcp, sr, tunnel, and xfrm; monitor all\-nsid and netns monitor; vrf exec and vrf pids; \-M, \-D, and
-the family mpls; the vrf words of neighbours and routes; vf and xdp; encap for a
-new route or next hop, though one that is there is shown; ttl\-propagate; and
-extern_valid. Each is refused with an error. Rows of route and nexthop name an
+macsec, mptcp, sr, tunnel, and xfrm; monitor all\-nsid and netns monitor; \-M, \-D, and
+the family mpls; xdp; encap for a new route or next hop, though one that is there
+is shown; ttl\-propagate; and extern_valid. Each is refused with an error. Rows of route and nexthop name an
 encapsulation other than mpls, ip, and ip6 without its settings.
 .PP
-ip makes no tunnels: amt, bareudp, erspan, geneve, gre, gretap, gtp, ip6erspan,
+Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan,
 ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel
 is asked. can, dsa, hsr, ipoib, macsec, netdevsim, netkit, pfcp, rmnet, team,
-virt_wifi, vrf, vxcan, wwan, and xfrm links take no arguments here, and one is
+virt_wifi, vxcan, wwan, and xfrm links take no arguments here, and one is
 refused by name. \-d shows only the name of these kinds, and not their settings.
 .SH DIFFERENCES
 Where the original program does something else, ip is stricter or says more:
@@ -546,6 +587,14 @@ rest and says nothing.
 A setting after the name in link delete is an error, and the original ignores it.
 .IP \(bu 2
 protodown_reason 31 is listed like the others. The original leaves it out.
+.IP \(bu 2
+Every vf N of a link set counts. The original sends each in a list of its own,
+and the kernel heeds only the last. A vf is an error in link add, where the
+original ignores it, and a mac of the wrong length is refused.
+.IP \(bu 2
+route get with connected asks the second time from the address that the first
+answer prefers, as the original's manual page says. The original asks the same
+question twice.
 .IP \(bu 2
 With \-j, links that a filter leaves out are not in the list. The original has
 an empty object, {}, for some of them.

@@ -4,7 +4,7 @@ use crate::args::*;
 use crate::kinds;
 use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
-use crate::{help, Ip};
+use crate::{help, vf, Ip};
 use bu_netcfg::kernel::{
     strerror, word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE,
 };
@@ -221,7 +221,7 @@ fn name_attribute(name: &[u8]) -> u16 {
     }
 }
 
-const NOT_VRF: &str = "Not a valid VRF name\n";
+pub const NOT_VRF: &str = "Not a valid VRF name\n";
 
 impl Ip<'_> {
     pub fn link(&mut self, mut words: Words) -> Result<()> {
@@ -250,15 +250,11 @@ impl Ip<'_> {
 
     /// Ask for links, without their counters unless -statistics needs them.
     fn link_request(&self, flags: u16, index: u32) -> Request {
-        const VF: u32 = 1;
         const SKIP_STATS: u32 = 8;
         let mut r = Request::new(GET, flags, &header(0, index, 0, 0));
-        let mask = if self.opt.stats == 0 {
-            VF | SKIP_STATS
-        } else {
-            VF
-        };
-        r.u32(MASK, mask);
+        let functions = u32::from(!self.plain);
+        let stats = if self.opt.stats == 0 { SKIP_STATS } else { 0 };
+        r.u32(MASK, functions | stats);
         r
     }
     /// The link with this name or alternative name, or the one that a name
@@ -394,7 +390,9 @@ impl Ip<'_> {
             if key == b"help" {
                 return Err(help::of(help::Object::Link));
             }
-            if key != b"novf" && !filter.take(self, key, &mut words)? {
+            if key == b"novf" {
+                self.plain = true
+            } else if !filter.take(self, key, &mut words)? {
                 filter.device(key, &mut words)?
             }
         }
@@ -426,6 +424,7 @@ impl Ip<'_> {
             row.text(alias)
         }
         self.link_stats(&mut row, l)?;
+        self.functions(&mut row, l)?;
         self.link_alternatives(&mut row, l)?;
         Ok(row)
     }
@@ -460,6 +459,9 @@ impl Ip<'_> {
         if let Some(alias) = l.attrs.text(ALIAS).filter(|_| self.opt.details) {
             row.text("\n    alias ");
             row.text(alias)
+        }
+        if self.opt.details {
+            self.functions(&mut row, &l)?
         }
         self.link_alternatives(&mut row, &l)?;
         self.out.emit(self.w, row)
@@ -922,7 +924,7 @@ impl Ip<'_> {
     fn link_set(&mut self, mut words: Words) -> Result<()> {
         let mut c = Changes::default();
         c.read(self, &mut words, false)?;
-        if c.dev.is_none() && c.group.is_none() {
+        if c.dev.is_none() && (c.group.is_none() || !c.functions.is_empty()) {
             return Err(needs_device());
         }
         if !self.net.netlink() {
@@ -948,6 +950,8 @@ impl Ip<'_> {
             }
         }
         let mut r = c.request(0, index)?;
+        let link = found.as_ref().map(Link::parse).transpose()?;
+        vf::Change::request(&c.functions, link.as_ref(), &mut r)?;
         if let Some(n) = c.index {
             r.u32(NEW_INDEX, n);
         }
@@ -1014,7 +1018,7 @@ pub fn both_ways(rx: &[(&'static str, u64)], tx: &[(&'static str, u64)]) -> Json
     Json::Object(vec![("rx", object(rx)), ("tx", object(tx))])
 }
 /// A counter, with -human-readable in the largest unit it fills.
-fn scaled(n: u64, human: bool, iec: bool) -> String {
+pub fn scaled(n: u64, human: bool, iec: bool) -> String {
     let base = if iec { 1024.0 } else { 1000.0 };
     if !human || (n as f64) < base {
         return n.to_string();
@@ -1086,6 +1090,8 @@ pub struct Changes<'a> {
     peer: Option<Box<Changes<'a>>>,
     /// The index of the link under this one.
     parent: Option<u32>,
+    /// What changes for virtual functions.
+    functions: Vec<vf::Change>,
     /// The other attributes, in the order given.
     attrs: Vec<(u16, Vec<u8>)>,
     generation: Option<u8>,
@@ -1239,9 +1245,13 @@ impl<'a> Changes<'a> {
                     self.kind_settings(ip, words, new)?;
                     break;
                 }
-                // Settings of virtual functions and programs that Breenix's
-                // drivers do not have.
-                b"vf" | b"xdp" | b"xdpgeneric" | b"xdpdrv" | b"xdpoffload" => {
+                b"vf" if new => {
+                    let text = b"vf can be used only for a device that exists.";
+                    return Err(say(&[text], 255));
+                }
+                b"vf" => self.functions.push(vf::Change::read(words)?),
+                // Programs that the network drivers of Breenix cannot run.
+                b"xdp" | b"xdpgeneric" | b"xdpdrv" | b"xdpoffload" => {
                     return Err(say(&[b"ip: link set \"", key, b"\" is not supported"], 1))
                 }
                 _ => {
@@ -1310,6 +1320,7 @@ impl<'a> Changes<'a> {
             && self.broadcast.is_none()
             && self.kind.is_none()
             && self.generation.is_none()
+            && self.functions.is_empty()
             && self.mask & !UP == 0
             && self.attrs.iter().all(|a| a.0 == MTU)
     }

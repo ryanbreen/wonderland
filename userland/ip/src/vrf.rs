@@ -1,13 +1,31 @@
 //! ip vrf: ip-vrf(8). A VRF is a link with a routing table, for the devices
-//! that it is the master of. A process belongs to one by its control group.
+//! that it is the master of. A process belongs to one by its control group,
+//! vrf/NAME: a program that the kernel runs for the group, cgroups(7) and
+//! bpf(2), puts each socket on the link.
 use crate::args::*;
 use crate::link::{Filter, Link};
-use crate::{link, Ip};
-use bu_netcfg::{lines, refuse, Result};
+use crate::{link, netns, Ip};
+use bu_diag::file_error;
+use bu_netcfg::netns::under;
+use bu_netcfg::{lines, refuse, Net, Result};
+use bu_sys::cgroup;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::fd::AsFd;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 
 const HELP: &str = "Usage: ip vrf [show [NAME]]
        ip vrf identify [PID]
+       ip vrf pids NAME
+       ip vrf exec NAME COMMAND [ARGUMENT]...
 ";
+/// The directory of the groups of each control group, and what precedes the
+/// name of a VRF in the path of its group.
+const GROUPS: &str = "vrf";
+const MARK: &[u8] = b"/vrf/";
 /// The attribute of a VRF link that holds its table.
 const TABLE: u16 = 1;
 
@@ -27,8 +45,14 @@ impl Ip<'_> {
                 return Err(refuse(HELP, 255));
             }
             self.vrf_identify(process)
-        } else if is("exec") || is("pids") {
-            Err(say(&[b"ip: vrf \"", command, b"\" is not supported"], 1))
+        } else if is("exec") {
+            let result = self.vrf_exec(words);
+            if self.opt.batched {
+                return netns::line(result);
+            }
+            result
+        } else if is("pids") {
+            self.vrf_processes(words)
         } else if is("help") {
             Err(refuse(HELP, 255))
         } else {
@@ -39,11 +63,10 @@ impl Ip<'_> {
     fn vrf_show(&mut self, name: Option<&[u8]>) -> Result<()> {
         if let Some(name) = name {
             let invalid = || say(&[b"Invalid VRF"], 255);
-            let found = self.find(name)?.ok_or_else(invalid)?;
-            let table = table(&Link::parse(&found)?)?.ok_or_else(invalid)?;
+            let (_, table) = self.vrf_link(name)?.ok_or_else(invalid)?;
             let mut row = self.out.row();
-            row.text(&link::pad(name, 17));
-            row.text(format!("{table:>5}"));
+            row.text(name);
+            row.text(format!(" {table}"));
             row.put("name", name);
             row.put("table", table);
             self.out.emit(self.w, row)?;
@@ -82,23 +105,207 @@ impl Ip<'_> {
                 pid.ok_or_else(|| wrong(word, "Invalid pid\n"))?.to_string()
             }
         };
-        let path = self.net.root.join("proc").join(process).join("cgroup");
-        let text = std::fs::read(path).map_err(|e| {
-            let why = bu_netcfg::kernel::strerror(e.raw_os_error().unwrap_or(0));
-            let text: [&[u8]; 2] = [b"Failed to lookup vrf association: ", why.as_bytes()];
-            say(&text, 1)
-        })?;
-        for line in lines(&text) {
-            // `ip vrf exec` keeps each VRF's processes in a group vrf/NAME.
-            const MARK: &[u8] = b"/vrf/";
-            if let Some(at) = line.windows(MARK.len()).position(|w| w == MARK) {
-                let name = &line[at + MARK.len()..];
+        for line in lines(&groups_of(self.net, &process)?) {
+            if let Some(name) = vrf_in(line) {
                 self.w.write_all(name)?;
                 return self.w.write_all(b"\n");
             }
         }
         Ok(())
     }
+
+    /// The link and the table of a VRF.
+    fn vrf_link(&mut self, name: &[u8]) -> Result<Option<(u32, u32)>> {
+        let Some(found) = self.find(name)? else {
+            return Ok(None);
+        };
+        let l = Link::parse(&found)?;
+        Ok(table(&l)?.map(|table| (l.index, table)))
+    }
+    /// The table of the VRF that the next word names.
+    pub fn vrf_table(&mut self, words: &mut Words) -> Result<u32> {
+        let name = words.value()?;
+        let found = self.vrf_link(name)?;
+        Ok(found.ok_or_else(|| wrong(name, "Invalid VRF\n"))?.1)
+    }
+    /// Print the processes of a VRF, of each group that has its name.
+    fn vrf_processes(&mut self, mut words: Words) -> Result<()> {
+        let (Some(name), None) = (words.next(), words.next()) else {
+            return Err(say(&[b"Invalid arguments"], 1));
+        };
+        if self.vrf_link(name)?.is_none() {
+            return Err(say(&[b"Invalid VRF name"], 1));
+        }
+        netns::real(self.net)?;
+        let mut own = Path::new(GROUPS).join(OsStr::from_bytes(name));
+        if let Some(directory) = own_directory(self.net)? {
+            own = Path::new(&directory).join(own)
+        }
+        let mut left = vec![top(self.net)?];
+        while let Some(group) = left.pop() {
+            // A group may go away meanwhile.
+            for entry in fs::read_dir(&group).into_iter().flatten().flatten() {
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    left.push(entry.path())
+                }
+            }
+            if !group.ends_with(&own) {
+                continue;
+            }
+            let list = fs::read(group.join("cgroup.procs")).unwrap_or_default();
+            for process in lines(&list) {
+                let process = String::from_utf8_lossy(process);
+                let status = fs::read(format!("/proc/{process}/status")).unwrap_or_default();
+                let command = lines(&status).find_map(|line| line.strip_prefix(b"Name:\t"));
+                if let Some(command) = command {
+                    let row = [format!("{process:>5}  ").as_bytes(), command, b"\n"].concat();
+                    self.w.write_all(&row)?
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Become a command whose sockets belong to a VRF, or to none.
+    fn vrf_exec(&mut self, mut words: Words) -> Result<()> {
+        let name = words.next();
+        let name = name.ok_or_else(|| say(&[b"No VRF name specified"], 1))?;
+        let command: Vec<&OsStr> = words.0.iter().map(|word| OsStr::from_bytes(word)).collect();
+        if command.is_empty() {
+            return Err(say(&[b"No command specified"], 1));
+        }
+        let device = match name {
+            b"default" => None,
+            _ => {
+                let found = self.vrf_link(name)?;
+                let (index, _) = found.ok_or_else(|| say(&[b"Invalid VRF name"], 255))?;
+                Some((name, index))
+            }
+        };
+        netns::real(self.net)?;
+        self.w.flush()?;
+        let back = join(self.net, device)?;
+        if self.opt.batched {
+            let result = netns::start(&command);
+            back.enter()?;
+            return netns::success(result?);
+        }
+        let e = bu_sys::shell::Environment::current().exec(&command);
+        Err(netns::exec_error(command[0], &e))
+    }
+}
+
+/// The control groups of a process, a line for each hierarchy.
+fn groups_of(net: &Net, process: &str) -> Result<Vec<u8>> {
+    let path = net.root.join("proc").join(process).join("cgroup");
+    fs::read(path).map_err(|e| {
+        let why = bu_netcfg::kernel::strerror(e.raw_os_error().unwrap_or(0));
+        let text: [&[u8]; 2] = [b"Failed to lookup vrf association: ", why.as_bytes()];
+        say(&text, 1)
+    })
+}
+fn vrf_in(line: &[u8]) -> Option<&[u8]> {
+    let at = line.windows(MARK.len()).position(|w| w == MARK)?;
+    Some(&line[at + MARK.len()..])
+}
+fn failed(what: &str, path: &Path, e: &io::Error) -> io::Error {
+    let why = file_error(e);
+    let path = path.as_os_str().as_bytes();
+    say(&[what.as_bytes(), b" ", path, b": ", why.as_bytes()], 1)
+}
+/// Where the groups of cgroup2 are, mounted on /run/cgroup2 when they are
+/// nowhere, as in a namespace that `ip netns exec` made mounts for.
+fn top(net: &Net) -> Result<PathBuf> {
+    let mounts = fs::read(under(net, Path::new("/proc/mounts")))?;
+    for line in lines(&mounts) {
+        let mut fields = line.split(|&b| b == b' ').skip(1);
+        if let (Some(place), Some(b"cgroup2")) = (fields.next(), fields.next()) {
+            return Ok(OsStr::from_bytes(place).into());
+        }
+    }
+    let place = Path::new("/run/cgroup2");
+    make(place)?;
+    netns::mount("none".as_ref(), place.as_ref(), "cgroup2", 0)
+        .map_err(|e| failed("Cannot mount cgroup2 on", place, &e))?;
+    Ok(place.into())
+}
+fn make(directory: &Path) -> Result<()> {
+    let mut builder = DirBuilder::new();
+    let made = builder.recursive(true).mode(0o755).create(directory);
+    made.map_err(|e| failed("Cannot make", directory, &e))
+}
+/// A control group.
+pub struct Group(PathBuf);
+impl Group {
+    /// Move this process there.
+    pub fn enter(&self) -> Result<()> {
+        let file = self.0.join("cgroup.procs");
+        let open = OpenOptions::new().append(true).open(&file);
+        open.and_then(|mut f| f.write_all(std::process::id().to_string().as_bytes()))
+            .map_err(|e| failed("Cannot join", &file, &e))
+    }
+}
+/// The part of a path before the groups of VRFs.
+fn before(path: &[u8]) -> &[u8] {
+    let ends = |at: usize| matches!(path.get(at + MARK.len() - 1), None | Some(b'/'));
+    let at = (0..path.len()).find(|&at| path[at..].starts_with(b"/vrf") && ends(at));
+    &path[..at.unwrap_or(path.len())]
+}
+/// The directory for the groups of this network namespace, if it has a name: a
+/// VRF of the same name is another link there.
+fn own_directory(net: &Net) -> Result<Option<OsString>> {
+    let name = netns::name_of(net, b"self")?;
+    Ok(name.map(|name| OsString::from_vec([&name[..], b"-ns"].concat())))
+}
+/// Move this process to the group of a VRF, by its name and link, or to the
+/// one for no VRF. This returns the group that it was in.
+fn join(net: &Net, vrf: Option<(&[u8], u32)>) -> Result<Group> {
+    let groups = groups_of(net, "self")?;
+    let path = lines(&groups).find_map(|line| line.strip_prefix(b"0::/"));
+    let path = path.unwrap_or_default();
+    if path.starts_with(b"..") {
+        let text = "The control group of this process is outside of its cgroup namespace";
+        return Err(say(&[text.as_bytes()], 1));
+    }
+    let path = [b"/", path].concat();
+    let top = top(net)?;
+    let within = |path: &[u8]| match path {
+        [b'/', path @ ..] => top.join(OsStr::from_bytes(path)),
+        path => top.join(OsStr::from_bytes(path)),
+    };
+    let mut group = within(before(&path));
+    if let Some(directory) = own_directory(net)?.filter(|own| !group.ends_with(own)) {
+        group.push(directory)
+    }
+    group.push(GROUPS);
+    if let Some((name, _)) = vrf {
+        group.push(OsStr::from_bytes(name))
+    }
+    make(&group)?;
+    if let Some((_, index)) = vrf {
+        let directory = File::open(&group).map_err(|e| failed("Cannot open", &group, &e))?;
+        let refused = |what: &str, e: io::Error| {
+            let why = bu_netcfg::kernel::strerror(e.raw_os_error().unwrap_or(0));
+            say(
+                &[format!("Failed to {what} BPF prog: '{why}'").as_bytes()],
+                255,
+            )
+        };
+        let program = cgroup::device_program(index).map_err(|e| refused("load", e))?;
+        cgroup::attach(directory.as_fd(), program.as_fd()).map_err(|e| refused("attach", e))?
+    }
+    Group(group).enter()?;
+    Ok(Group(within(&path)))
+}
+/// Leave the VRF that this process is in, whose link another network namespace
+/// lacks. This returns the group that it was in.
+pub fn leave(net: &Net) -> Result<Option<Group>> {
+    // A system without /proc has no groups either.
+    let groups = groups_of(net, "self").unwrap_or_default();
+    let inside = lines(&groups).any(|line| vrf_in(line).is_some());
+    if net.fixture() || !inside {
+        return Ok(None);
+    }
+    join(net, None).map(Some)
 }
 fn table(l: &Link) -> Result<Option<u32>> {
     let info = l.attrs.nest(link::INFO)?;

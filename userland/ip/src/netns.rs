@@ -7,7 +7,7 @@
 //! this command's own namespaces as they are runs in a thread of its own.
 use crate::args::*;
 use crate::out::Json;
-use crate::Ip;
+use crate::{vrf, Ip};
 use bu_diag::file_error;
 use bu_netcfg::kernel::{Attrs, Message, Request, DUMP};
 use bu_netcfg::netns::{self, DIRECTORY};
@@ -53,7 +53,7 @@ const HELP: &str = "Usage: ip netns [list]
        ip netns list-id [target-nsid NUMBER] [nsid NUMBER]
 ";
 
-fn mount(source: &OsStr, target: &OsStr, kind: &str, flags: u64) -> io::Result<()> {
+pub fn mount(source: &OsStr, target: &OsStr, kind: &str, flags: u64) -> io::Result<()> {
     disk::attach(source, target, kind.as_ref(), flags, "".as_ref())
 }
 /// A fixture stands in for the kernel, which must not change then, and no
@@ -140,24 +140,50 @@ fn apart<T: Send>(run: impl FnOnce() -> Result<T> + Send) -> Result<T> {
             .unwrap_or_else(|_| Err(io::Error::other("a thread failed")))
     })
 }
-fn exec_error(word: &OsStr, e: &io::Error) -> io::Error {
+pub fn exec_error(word: &OsStr, e: &io::Error) -> io::Error {
     let why = file_error(e);
     let what = [b"exec of \"", word.as_bytes(), b"\" failed: "].concat();
     say(&[&what, why.as_bytes()], 1)
 }
+/// Run a command, and come back.
+pub fn start(command: &[&OsStr]) -> Result<ExitStatus> {
+    Command::new(command[0])
+        .args(&command[1..])
+        .status()
+        .map_err(|e| exec_error(command[0], &e))
+}
+/// What a command does to the batch that it is a line of: one that fails is one
+/// failed line, whatever its status.
+pub fn line(result: Result<()>) -> Result<()> {
+    result.map_err(
+        |e| match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
+            Some(r) => refuse(&r.text[..], 1),
+            None => e,
+        },
+    )
+}
+pub fn success(status: ExitStatus) -> Result<()> {
+    match status.success() {
+        true => Ok(()),
+        false => Err(refuse("", 1)),
+    }
+}
 /// Run a command in a namespace, and come back.
 fn run(net: &Net, name: &[u8], command: &[&OsStr]) -> Result<ExitStatus> {
-    apart(|| {
+    let back = vrf::leave(net)?;
+    let result = apart(|| {
         enter(net, name)?;
         dress(name)?;
-        Command::new(command[0])
-            .args(&command[1..])
-            .status()
-            .map_err(|e| exec_error(command[0], &e))
-    })
+        start(command)
+    });
+    if let Some(group) = back {
+        group.enter()?
+    }
+    result
 }
 /// Become a command in a namespace. This returns only on failure.
 fn become_command(net: &Net, name: &[u8], command: &[&OsStr]) -> Result<()> {
+    vrf::leave(net)?;
     enter(net, name)?;
     dress(name)?;
     let e = bu_sys::shell::Environment::current().exec(command);
@@ -183,6 +209,13 @@ fn names(net: &Net) -> Result<Option<Vec<Vec<u8>>>> {
 /// What identifies the namespace that a file stands for.
 fn identity(path: impl AsRef<Path>) -> io::Result<(u64, u64)> {
     fs::metadata(path).map(|m| (m.dev(), m.ino()))
+}
+/// The name of the namespace that a process is in.
+pub fn name_of(net: &Net, process: &[u8]) -> Result<Option<Vec<u8>>> {
+    let wanted = identity(under(net, &network(process))).map_err(|e| unopened(&e))?;
+    let names = names(net)?.unwrap_or_default();
+    let same = |name: &Vec<u8>| identity(under(net, &file(name))).is_ok_and(|i| i == wanted);
+    Ok(names.into_iter().find(same))
 }
 /// A process ID, as a name in proc(5).
 fn process(word: &[u8]) -> bool {
@@ -537,12 +570,7 @@ impl Ip<'_> {
             let what = b"Specified string '";
             return Err(say(&[what, word, b"' is not a pid"], 1));
         }
-        let process = network(given.unwrap_or(b"self"));
-        let wanted = identity(under(self.net, &process)).map_err(|e| unopened(&e))?;
-        let names = names(self.net)?.unwrap_or_default();
-        let found = names
-            .into_iter()
-            .find(|name| identity(under(self.net, &file(name))).is_ok_and(|i| i == wanted));
+        let found = name_of(self.net, given.unwrap_or(b"self"))?;
         self.w.write_all(&found.unwrap_or_default())?;
         writeln!(self.w)
     }
@@ -580,16 +608,7 @@ impl Ip<'_> {
             if !self.opt.batched {
                 return become_command(self.net, name, &command);
             }
-            // One that fails is one failed line of the batch, whatever its
-            // status.
-            return match run(self.net, name, &command) {
-                Ok(status) if status.success() => Ok(()),
-                Ok(_) => Err(refuse("", 1)),
-                Err(e) => match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
-                    Some(r) => Err(refuse(&r.text[..], 1)),
-                    None => Err(e),
-                },
-            };
+            return line(run(self.net, name, &command).and_then(success));
         }
         for name in names(self.net)?.unwrap_or_default() {
             real(self.net)?;

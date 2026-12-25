@@ -36,6 +36,8 @@ const NEXT_HOP: u16 = 30;
 
 const UNSPECIFIED: u8 = 0;
 const UNICAST: u8 = 1;
+const LOCAL: u8 = 2;
+const BROADCAST: u8 = 3;
 const BLACKHOLE: u8 = 6;
 pub const MAIN: u32 = 254;
 const BOOT: u8 = 3;
@@ -60,11 +62,12 @@ const FLAGS: [(u32, &str); 8] = [
     (32, "unresolved"),
 ];
 /// Where a cached answer leads, by its flag.
-const CACHED: [(u32, &str); 4] = [
+const CACHED: [(u32, &str); 5] = [
     (0x8000_0000, "local"),
     (0x1000_0000, "brd"),
     (0x2000_0000, "mc"),
     (0x0100_0000, "redirect"),
+    (0x1_0000, "notify"),
 ];
 const TYPES: [&str; 11] = [
     "none",
@@ -240,6 +243,8 @@ struct Wanted {
     from_within: Option<Prefix>,
     protocol: Option<u8>,
     kind: Option<u8>,
+    /// All but the routes that the kernel adds for the addresses of a VRF.
+    own: bool,
     scope: Option<u8>,
     tos: Option<u8>,
     metric: Option<u32>,
@@ -298,6 +303,7 @@ impl Wanted {
             && around(&self.from_within, r.family, r.from_len, from)
             && self.protocol.is_none_or(|p| p == r.protocol)
             && self.kind.is_none_or(|k| k == r.kind)
+            && !(self.own && matches!(r.kind, LOCAL | BROADCAST))
             && self.scope.is_none_or(|s| s == r.scope)
             && self.tos.is_none_or(|t| t == r.tos)
             && self
@@ -402,6 +408,11 @@ impl Ip<'_> {
                         _ => Some(self.table(word)?).filter(|&t| t != 0),
                     }
                 }
+                // The later of this word and `table` or `type` holds.
+                b"vrf" => {
+                    wanted.table = Some(self.vrf_table(words)?);
+                    (wanted.kind, wanted.own) = (None, true)
+                }
                 b"cache" | b"cached" | b"cloned" => wanted.cached = true,
                 b"proto" | b"protocol" => {
                     let word = words.value()?;
@@ -422,7 +433,8 @@ impl Ip<'_> {
                     let word = words.value()?;
                     let kind = kind_number(word).or_else(|| u8::try_from(number(word)?).ok());
                     let why = "node type value is invalid\n";
-                    wanted.kind = Some(kind.ok_or_else(|| wrong(word, why))?)
+                    wanted.kind = Some(kind.ok_or_else(|| wrong(word, why))?);
+                    wanted.own = false
                 }
                 b"tos" | b"dsfield" => {
                     let word = words.value()?;
@@ -788,6 +800,7 @@ impl Ip<'_> {
                 b"from" => from = Some(Prefix::parse(words.value()?, family)?),
                 b"iif" => input = Some(self.index(words.value()?)?),
                 b"oif" | b"dev" => output = Some(self.index(words.value()?)?),
+                b"vrf" => output = Some(self.vrf(&mut words, "Invalid VRF\n")?),
                 b"mark" => mark = Some(words.number("invalid \"mark\"\n")?),
                 b"uid" => uid = Some(words.number("invalid UID\n")?),
                 b"tos" | b"dsfield" => {
@@ -1166,6 +1179,7 @@ impl<'a> Change<'a> {
                 b"from" => self.from = Some(Prefix::parse(words.value()?, family)?),
                 b"dev" | b"oif" => self.dev = Some(words.value()?),
                 b"table" => self.table = Some(ip.table(words.value()?)?),
+                b"vrf" => self.table = Some(ip.vrf_table(words)?),
                 b"nhid" => self.next_hop = Some(words.number("\"id\" value is invalid\n")?),
                 b"proto" | b"protocol" => {
                     let word = words.value()?;

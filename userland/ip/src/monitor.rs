@@ -77,7 +77,10 @@ impl Ip<'_> {
                 label = true
             } else if key == b"dev" {
                 device = Some(self.master(&mut words)?)
-            } else if let Some(object) = OBJECTS.iter().find(|o| is(o.0) && (o.0 != STATS || key == STATS.as_bytes())) {
+            } else if let Some(object) = OBJECTS
+                .iter()
+                .find(|o| is(o.0) && (o.0 != STATS || key == STATS.as_bytes()))
+            {
                 groups.extend(object.1)
             } else if is("label") {
                 label = true

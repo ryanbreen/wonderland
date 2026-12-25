@@ -29,6 +29,7 @@ mod stats;
 mod tcpmetrics;
 mod token;
 mod tuntap;
+mod vf;
 mod vrf;
 
 use args::*;
@@ -59,7 +60,7 @@ Show, change, or watch the network's links, addresses, routes, and rules.
   tcp_metrics show|delete|flush
   token     list|get|set|del
   addrlabel list|add|del|flush
-  vrf       show|identify
+  vrf       show|identify|pids|exec
   monitor   [OBJECT]...
 
   -4, -6, -0         use IPv4, IPv6, or link addresses only
@@ -206,6 +207,8 @@ struct Ip<'a> {
     links: BTreeMap<u32, (Vec<u8>, u32)>,
     /// The named network namespaces that have a number, once one is needed.
     namespaces: Option<Vec<(u32, Vec<u8>)>>,
+    /// Leave the virtual functions of links out of what the kernel is asked.
+    plain: bool,
     /// The batch that this command is a line of.
     lines: Option<&'a mut Batch>,
 }
@@ -258,6 +261,7 @@ fn command(
         opt,
         links: BTreeMap::new(),
         namespaces: None,
+        plain: false,
         lines,
     };
     if is("help") {
