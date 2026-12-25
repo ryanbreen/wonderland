@@ -7,7 +7,7 @@ use bu_sys::{
     identity::parse::id,
 };
 use bu_walk::{Event, Follow};
-pub use mode::{mode, Made};
+pub use mode::{mode, unmade, Made};
 use std::{
     ffi::{OsStr, OsString},
     os::unix::ffi::OsStrExt,
@@ -521,7 +521,16 @@ pub fn run_with_args(
                     Ok(Event::Enter) if !chmod => return,
                     Ok(Event::Leave) if recursive && chmod => return,
                     Ok(Event::Protected) => {
-                        Err("it is dangerous to operate recursively on '/'".into())
+                        status = 1;
+                        let same = match path.as_os_str() == "/" {
+                            true => "",
+                            false => " (same as '/')",
+                        };
+                        let shown = bu_quote::diagnostic(path);
+                        let text = "it is dangerous to operate recursively on";
+                        d.error(format_args!("{text} {shown}{same}"), 1);
+                        d.error("use --no-preserve-root to override this failsafe", 1);
+                        return;
                     }
                     // A link back to a folder on the way is changed, and not entered again.
                     Ok(Event::Boundary) => {

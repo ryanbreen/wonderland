@@ -417,10 +417,16 @@ impl Listing<'_> {
             }
         }
         self.report(out)?;
-        let mut separate = !files.is_empty();
+        // The line after the files comes even if no directory can be opened.
+        let mut separate = false;
+        let is_split = headers && !files.is_empty() && !dirs.is_empty();
         let files = self.o.sort_entries(&self.collation, files);
         let dirs = self.o.sort_entries(&self.collation, dirs);
         self.render(&files, &dirs, None, out)?;
+        if is_split {
+            self.position += 1;
+            out.write_all(b"\n")?;
+        }
         // Retire an identity only after its last child. Aliases in other branches
         // remain visible, while -RL cannot descend through an ancestor twice.
         enum Step {

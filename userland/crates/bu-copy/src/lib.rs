@@ -1006,12 +1006,15 @@ impl Engine {
         if links && (symbolic || !out.is_symlink() || m.is_symlink()) {
             self.links.insert(id(m), (dst.to_owned(), id(&out)));
         }
-        if let Some(report) = self.options.report {
+        // A move to another file system tells of a file once, and not of its other names.
+        let crossing = remove_source || self.stage.is_some();
+        let is_named = crossing && first.is_some();
+        if let Some(report) = self.options.report.filter(|_| !is_named) {
             report(
                 src,
                 &self.name(dst),
                 backup.as_deref(),
-                if remove_source || self.stage.is_some() {
+                if crossing {
                     Action::CrossDevice
                 } else if self.options.exchange {
                     Action::Exchange
@@ -1030,9 +1033,9 @@ impl Engine {
                 let zeros = self.holes(m);
                 report(src, dst, None, Action::Method { zeros });
             }
-            if remove_source {
-                report(src, src, None, Action::Removed);
-            }
+        }
+        if let Some(report) = self.options.report.filter(|_| remove_source) {
+            report(src, src, None, Action::Removed);
         }
         Ok(Outcome::Done { backup })
     }

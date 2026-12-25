@@ -114,10 +114,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 Err(e)
                     if parents && e.kind() == std::io::ErrorKind::AlreadyExists && p.is_dir() => {}
                 Err(e) => {
-                    let e = if parents && p != path && e.kind() == io::ErrorKind::AlreadyExists {
-                        io::Error::from_raw_os_error(20)
-                    } else {
-                        e
+                    let (p, e) = match parents {
+                        true => unmade(p, p == path, e),
+                        false => (p, e),
                     };
                     status = diag.error(
                         format!(
@@ -134,7 +133,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use chown::Made;
+use chown::{unmade, Made};
 use std::{fs, io, os::unix::fs::*, path::Path};
 
 /// Directory creation can discard special bits, and leaves out what a default access

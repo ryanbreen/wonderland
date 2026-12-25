@@ -1,3 +1,5 @@
+use std::{io, path::Path};
+
 /// The mode that `text` makes of `current`.
 pub fn mode(text: &str, current: u32, directory: bool, mask: u32) -> Option<u32> {
     change(text, current, directory, mask).map(|(mode, _)| mode)
@@ -88,6 +90,22 @@ fn change(text: &str, mut current: u32, directory: bool, mask: u32) -> Option<(u
         }
     }
     Some((current, named))
+}
+
+/// What to name, and why, when `path` on the way to a directory could not be made. LAST is
+/// whether it is the end of the way.
+pub fn unmade(path: &Path, last: bool, e: io::Error) -> (&Path, io::Error) {
+    let above = path.parent().filter(|above| !above.as_os_str().is_empty());
+    match (e.kind(), above) {
+        (io::ErrorKind::AlreadyExists, _) if !last && path.exists() => {
+            (path, io::ErrorKind::NotADirectory.into())
+        }
+        // The directory above is there, but cannot be entered.
+        (io::ErrorKind::PermissionDenied, Some(above)) if above.join(".").metadata().is_err() => {
+            (above, e)
+        }
+        _ => (path, e),
+    }
 }
 
 /// What `text` asks of a directory that a command makes.
