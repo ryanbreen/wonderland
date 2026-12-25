@@ -13,6 +13,7 @@ fn reason(e: &io::Error) -> String {
 impl Zip {
     /// -A and -J: work on a stub in front of the archive.
     pub(super) fn unstub(mut self) -> Result<u8> {
+        self.report.step(&[b"Reading archive"])?;
         let source = match Source::open(path(&self.name)) {
             Ok(source) => source,
             Err((_, e)) if e.kind() == io::ErrorKind::NotFound => return Err(self.absent()),
@@ -31,6 +32,7 @@ impl Zip {
         } else if shift == 0 {
             return Ok(0);
         }
+        self.counted()?;
         self.write(false)
     }
     fn offsets(&mut self, shift: u64) -> Result<()> {
@@ -57,6 +59,7 @@ impl Zip {
         } else {
             &b"Fix archive (-F) - assume mostly intact archive\n"[..]
         }])?;
+        self.report.step(&[b"Reading archive"])?;
         let source = match Source::open(path(&self.name)) {
             Ok(source) => source,
             // The volumes in front are lost. -FF can still read this one.
@@ -107,6 +110,7 @@ impl Zip {
                     .warn(&[b"Local Entry CRC does not match CD: ", name])?;
             }
         }
+        self.counted()?;
         self.write(false)
     }
 

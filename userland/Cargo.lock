@@ -4278,8 +4278,10 @@ dependencies = [
 name = "last"
 version = "0.1.1"
 dependencies = [
+ "bu-dns",
  "bu-opt",
  "bu-sys",
+ "bu-time",
  "bu-utmp",
 ]
 
@@ -4447,6 +4449,8 @@ name = "logger"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-inet",
+ "bu-intarg",
  "bu-opt",
  "bu-sys",
  "bu-syslog",
@@ -5469,6 +5473,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-utmp",
+ "who",
 ]
 
 [[package]]
@@ -6024,6 +6029,7 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-sys",
+ "bu-syslog",
  "bu-time",
  "libbreenix",
 ]
@@ -6569,6 +6575,8 @@ name = "syslogd"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
+ "bu-inet",
  "bu-opt",
  "bu-sys",
  "bu-syslog",
@@ -7364,6 +7372,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-utmp",
+ "hostname",
 ]
 
 [[package]]

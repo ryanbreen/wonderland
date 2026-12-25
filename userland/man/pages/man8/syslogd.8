@@ -1,15 +1,131 @@
 .TH SYSLOGD 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-syslogd \- route system log datagrams
+syslogd \- write the messages of the system log where they belong
 .SH SYNOPSIS
-.B syslogd [\-nSr] [\-f FILE] [\-p PATH] [\-b ADDRESS] [\-B PORT]
+.B syslogd [OPTION]...
 .SH DESCRIPTION
-Read local datagrams on the system socket (/run/log on Breenix), or on PATH with \-p. The image does not start this service automatically. \-n runs in the foreground. \-r enables UDP reception on port 514. \-b and \-B choose the bind address and port.
+Take the messages that programs send to the log's socket, that the kernel writes, and, with \-r, that other hosts send. The rules say which message goes to which file, pipe, user, or host. A line has the time, the name of the host, and the message.
 .PP
-\-f selects a file instead of /etc/syslog.conf. Each line contains a selector and destination. A trailing backslash continues a rule on the next line. Separate facilities by commas, and successive selectors by semicolons. A level includes more urgent messages. Use = for an exact level, ! for exclusion, and none to disable a facility.
+The program goes to the background once it listens, and its exit status tells whether that worked. It writes a line when it starts, when it reads its rules again, and when a signal ends it. Nothing starts it automatically on Breenix.
 .PP
-A line of ! and a program's name starts a block: the rules below it are for the messages that start with that name. The name ends at a blank or a comma, and what follows it is not read. !* ends the block, and #! means the same as !. A line that is not a rule is named on standard error with its number and skipped, and the other rules hold.
+A name that a message needs, or an address that a rule names, is looked up apart from the rest, so a slow name server delays only the messages of that host.
+.SH OPTIONS
+.TP
+.B \-n, \-\-no\-detach
+Stay in the foreground.
+.TP
+.B \-d, \-\-debug
+Show the rules, and each message with the places that it goes to, on standard output. Stay in the foreground.
+.TP
+.B \-f, \-\-rcfile=FILE
+Read the rules from FILE, not from /etc/syslog.conf. It is an error if FILE is not there.
+.TP
+.B \-D, \-\-rcdir=DIRECTORY
+Read more rules from each file in DIRECTORY, in the order of their names, not from those in /etc/syslog.d. What cannot be read is told in the log, and the other rules hold.
+.TP
+.B \-p, \-\-socket=FILE
+Listen on this socket, not on the system's, which is /run/log on Breenix, /dev/log on Linux, and /var/run/syslog on macOS.
+.TP
+.B \-a SOCKET
+Listen on this socket too. The option can come more than once.
+.TP
+.B \-\-no\-unixaf
+Listen on no socket of the file system.
+.TP
+.B \-\-no\-klog
+Leave the kernel's messages out.
+.TP
+.B \-r, \-\-inet
+Take messages from other hosts over UDP. The network has no proof of who sent a message, so anybody who can reach the port can write to the log.
+.TP
+.B \-b, \-\-bind=ADDRESS
+Listen on this address or host name only.
+.TP
+.B \-B, \-\-bind\-port=PORT
+Listen on this port, a number or the name of a service, not on 514.
+.TP
+.B \-4, \-\-ipv4
+Listen with IPv4. This is the default.
+.TP
+.B \-6, \-\-ipv6
+Listen with IPv6.
+.TP
+.B \-\-ipany
+Listen with both.
+.TP
+.B \-h, \-\-hop
+Send the messages of other hosts on to the hosts that the rules name. Without this they stay here. A message that is sent on does not name the host it came from first.
+.TP
+.B \-\-no\-forward
+Send no message to another host.
+.TP
+.B \-l HOSTS
+Write only the first part of the names of these hosts.
+.TP
+.B \-s DOMAINS
+Leave these domains out of the names of hosts. HOSTS and DOMAINS are lists with colons between the names, and both options can come more than once.
+.TP
+.B \-T, \-\-local\-time
+Write the time at which a message arrived, not the time that it carries.
+.TP
+.B \-m, \-\-mark=MINUTES
+Write a line
+.B \-\- MARK \-\-
+every so many minutes where the rules send the facility mark and nothing else was written for half of that time. The default is 20, and 0 turns it off.
+.TP
+.B \-S, \-\-sync
+Bring each line to the disk before the next one.
+.TP
+.B \-P, \-\-pidfile=FILE
+Write the process ID to FILE, not to /run/syslog.pid. macOS has no default. The file goes when the program ends.
+.TP
+.B \-\-input \-
+Route the lines of standard input through the first socket, and end. With \-r each line goes through the UDP port, to 127.0.0.1 if no address is given, and counts as a message from that host; \-B 0 takes a free port. This is our own option, to try rules out.
+.TP
+.B \-?, \-\-help, \-\-usage
+Show the options.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH RULES
+A line has a selector and a destination with blanks between them. A backslash at the end goes on with the next line, and # starts a comment.
 .PP
-Use an absolute file path, | followed by a named pipe path, @ followed by a forwarding destination, a list of login names, or * for all sessions. A host is looked up apart from the other destinations, so one without an address holds up nothing: up to 1024 messages wait for it, and it is looked up again every 30 seconds. A host with an address is looked up again too, when a message comes 30 seconds or more after the last time, so that messages follow it to a new address. Until there is an answer, and if there is none, they go to the old one. An IPv4 address is preferred. The port is always 514, and nothing needs \-r. \-S synchronizes file writes. A leading dash disables synchronization for that file. Log entries include the time and local name or UDP source. A lone dash previews selected message bodies on standard output without adding local fields. HUP reloads the rules when the next message comes, and looks each host up again. Messages that wait for a host that is still named keep waiting.
+A selector is a list of facilities with commas, a dot, and a level, which stands for itself and all that are more urgent. = before the level takes only that one, ! excludes it and the more urgent ones, != excludes only that one, * takes all, and none takes nothing. Semicolons separate selectors, and a later one changes what an earlier one said. The facility mark is for marks.
 .PP
-\-\-input \- routes standard input lines through the selected local socket and exits at end of input. With \-r each line goes instead through the UDP socket it binds (to 127.0.0.1 when the bind address is unspecified) and is routed as a record from that host, which an @ destination does not forward again; \-B 0 picks a free port.
+A line of ! and the name of a program starts a block: the rules below it are for the messages that start with that name. The name ends at a blank or a comma, and what follows it is not read. !* ends the block, and #! means the same as !. A line that is not a rule is named in the log and on standard error with its number and skipped, and the other rules hold.
+.PP
+Without /etc/syslog.conf and with nothing in the directory, everything goes to /var/log/messages.
+.SS Destinations
+.TP
+.B /FILE
+Add the lines to a file. It is made, with the mode 0640, when the rules are read. With a dash in front, \-S does not hold for it. If it is a terminal, control characters appear as for users. A file and a pipe get them as they came, so look at a log with less(1) or cat \-v.
+.TP
+.B |PIPE
+Write the lines to a named pipe, which has to be there. A line for which there is no reader or no room is lost.
+.TP
+.B @HOST
+Send the messages to port 514 of a host. Up to 1024 messages wait for a host that has no address yet, and it is looked up again every 30 seconds. A host with an address is looked up again too, when a message comes 30 seconds or more after the last time, so that messages follow it to a new address. Until there is an answer, and if there is none, they go to the old one. An IPv4 address is preferred.
+.TP
+.B USER,USER...
+Write the lines to the terminals of these users. * is for everybody who is logged in. Control characters appear as ^X or M\-^X, so that a message cannot act on a terminal.
+.TP
+.B \-
+Write only the text of the messages to standard output. This is our own, for \-\-input.
+.SS Repeated messages
+When a destination gets the same message again and again, only the first is written at once. The copies are counted for 30 seconds, and then for 60 seconds at a time, or until another message comes. Then the line is
+.BR "last message repeated N times" ,
+or the message itself if there was only one copy. For another host, a message with another priority is no copy, because the priority is sent too.
+.SH THE KERNEL
+On Linux the program reads /proc/kmsg if it may, and writes each line after the word vmunix. Each line is given to one reader only, so do not run klogd(8) at the same time, or use \-\-no\-klog. On other systems klogd(8) brings the kernel's messages.
+.SH OTHER HOSTS
+A message from the network is written with the name of its host, or with the address if there is none. Names are remembered for ten minutes. While a name is looked up, up to 1024 messages wait, for all hosts together; the ones beyond that have the address.
+.SH SIGNALS
+HUP reads the rules again. If a file cannot be read, the old ones hold. TERM, INT, and QUIT end the program after it wrote what it holds back.
+.SH EXIT STATUS
+0 when a signal ended the program, and 64 for an error in the options, the rules' files, or the sockets.
+.SH DIFFERENCES
+GNU Inetutils differs in these points. It sends to other hosts only with \-r. It goes on without a socket or an address that it cannot use, and removes a plain file that is in the socket's place. It counts copies for another host whatever their priority, so an error can go unseen among them, and it writes control characters to a terminal that a /FILE rule names. Ours ends with an error and removes only a socket that nobody listens on. It goes on without the FILE of \-f. Without rules, its errors go to the console and its emergencies to everybody. It makes files that all may read. It takes any 16 characters in the form of a time for one; ours wants the name of a month and digits. It turns \-d on and off with the signal USR1, which ends ours, and shows other lines for it.
+.SH FILES
+/etc/syslog.conf, /etc/syslog.d, /run/syslog.pid
+.SH SEE ALSO
+klogd(8), logger(1), logrotate(8)

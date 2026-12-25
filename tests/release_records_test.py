@@ -165,7 +165,7 @@ class RecordsTest(unittest.TestCase):
         self.assertIn("-f", OPTIONS["readlink"].daily)
         for command, rejected in {
             "groups": "-u", "arch": "-m", "uudecode": "-m", "uuencode": "-o",
-            "gunzip": "-z", "gzip": "-H", "rev": "-0", "unzip": "-x", "install": "-s",
+            "gunzip": "-z", "gzip": "-H", "rev": "-0", "unzip": "-S", "install": "-s",
         }.items():
             self.assertNotIn(rejected, OPTIONS[command].full)
 

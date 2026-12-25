@@ -93,8 +93,31 @@ Use FILE for archive data.
 Take an archive name with a colon as a local file.
 .TP
 .B \-H FORMAT, \-\-format=FORMAT
-Choose bin (default output), odc, newc, or crc. Input normally detects
-the format. The crc format checks an unsigned sum of file bytes.
+Choose a format. In copy-in, cpio finds the format of the archive by itself,
+and this option names the one to expect. Capital letters mean the same.
+.RS
+.TP
+.B bin
+The old binary format, which copy-out writes unless told otherwise.
+.TP
+.B odc
+The old portable format of POSIX.1.
+.TP
+.B newc
+The portable format of System V release 4, which a Linux initramfs has.
+.TP
+.B crc
+The same with a sum of each file's bytes, which copy-in checks.
+.TP
+.B tar
+The tar format of Unix version 7. It holds only files, directories, and links.
+.TP
+.B ustar
+The tar format of POSIX.1. It has the names of owners.
+.TP
+.BR hpbin ", " hpodc
+bin and odc as HP-UX writes them, which differ in how device files are stored.
+.RE
 .TP
 .B \-I FILE
 Read the archive from FILE.
@@ -121,8 +144,9 @@ Accept a prompt for the next volume. Wonderland never asks for one.
 Show numbers for owners in a verbose listing.
 .TP
 .B \-\-no\-absolute\-filenames
-On copy-out, store names without a leading slash. On copy-in, keep names
-relative to the destination, which Wonderland does by default.
+Take the leading slashes away from names, and everything through the last
+parent component, in copy-out and copy-in. Without this option, copy-in still
+removes the slashes, and leaves out a name with a parent component.
 .TP
 .B \-\-absolute\-filenames
 Create files under the exact names in the archive, even outside the
@@ -192,9 +216,29 @@ Print a summary of the options.
 .B \-\-version
 Print the version.
 .SH LIMITS
-The tar, ustar, hpodc, and hpbin formats are not supported, nor are
-archives on another machine or archives split over several volumes, so
-\-\-rsh\-command has no effect.
+Archives on another machine and archives split over several volumes are not
+supported, so \-\-rsh\-command has no effect.
+.PP
+The tar formats have no room for a name of more than 100 bytes, or in ustar one of
+more than about 255 that has no slash in the right place, for the target of a symbolic
+link of 100 bytes or more, or for an owner above 2097151. The tar format
+has none for devices and pipes. Copy-out names each file that it leaves out for such
+a reason, and still ends with status 0, like GNU cpio. For a file of 8 GiB or
+more, whose size GNU cpio stores wrong, the status is 2. A name with too long a path
+to link to gets the data once more, where GNU cpio cuts the path.
+.PP
+Copy-in reads the archives of tar(1), with long names, the pax format, and sparse files.
+GNU cpio cuts long names, and takes the headers that hold them for files. A hard link
+whose file is missing is reported, and the status is 2 where GNU cpio has 0.
+In a later volume of a tar backup, the rest of a file from the volume before is reported
+and left out, with status 2, and a volume label makes no file. GNU cpio replaces a file
+that has the name with that rest, or empties it.
+.PP
+In the tar formats, \-\-no\-absolute\-filenames also shortens the names that hard links lead
+to, so that they are those of members. GNU cpio leaves them whole.
+.PP
+An owner above 65535 does not fit the bin format, nor one above 262143 the odc
+format. Copy-out leaves such a file out with status 2. GNU cpio stores another owner.
 .PP
 Unless \-\-absolute\-filenames is given, copy-in writes only below the
 destination: it removes leading slashes, rejects parent components, and

@@ -1,0 +1,3 @@
+{prog}: Malformed extended header: missing equal sign
+{prog}: Malformed extended header: invalid mtime=noon
+{prog}: Exiting with failure status due to previous errors

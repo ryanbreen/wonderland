@@ -8,10 +8,10 @@ The interface follows
 [PKWARE APPNOTE 6.3.10](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT).
 `force-zip64` lists no archive: with `-fz` we give the central record both sizes in its
 ZIP64 field, and the reference only one.
-Rows that list an archive in `tree` compare it byte for byte.
- They use `-X` and files
+Rows that list an archive in `tree` compare it byte for byte. They use `-X` and files
 too small to compress, so that no time zone, owner, or encoder shows. `deflate`,
 `stream`, and `fast` record our own bytes after the reference's unzip has read them.
+They store a file and not standard input, which gets the time of the run.
 
 zip writes its diagnostics in forms of its own, which the goldens keep: a warning is
 a tab and `zip warning: `, and an error is an empty line and `zip error: `, both on
@@ -38,7 +38,12 @@ standard output.
 - `-m` and `-y` with a link to the archive, which the new archive replaces. We leave
   the link out of the inputs, as we do the archive;
 - an archive with the name of its own temporary file, which we refuse with status 15;
-- a volume that cannot be placed. We put back what the others replaced.
+- a volume that cannot be placed. We put back what the others replaced;
+- a directory that cannot be listed, a file that `-q` leaves out, and a socket. We name
+  each on standard error, go on, and end with status 18. The reference says nothing about
+  the first with `-q`, and ends with 0;
+- `-FS` with such a directory. We keep its entries, and the reference deletes them;
+- standard output that cannot be written while the archive goes to a file.
 
 Encrypted data starts with random bytes, so no row lists an encrypted archive in
 `tree`. `sealed`, `sealed-tree`, and `sealed-empty` compare what zip prints with `-P`.

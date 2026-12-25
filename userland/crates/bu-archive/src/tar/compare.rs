@@ -20,7 +20,7 @@ impl Comparison {
     fn difference(&mut self, name: &[u8], reason: &str) -> Result<()> {
         self.differs = true;
         let mut out = Stdout::text(true);
-        out.write_all(&bu_quote::shown(name, out.is_terminal()))?;
+        out.write_all(&reporting::tar_name(name))?;
         writeln!(out, ": {reason}")
     }
 
@@ -72,10 +72,16 @@ impl Comparison {
                 self.differs = true;
                 let mut err = io::stderr().lock();
                 err.write_all(b"tar: ")?;
-                err.write_all(&reporting::named(name))?;
+                err.write_all(&reporting::tar_name(name))?;
                 return writeln!(err, ": Warning: Cannot {action}: No such file or directory");
             }
         };
+        if e.letter == Some(b'M') {
+            return self.difference(name, "Continued from another volume; not compared");
+        }
+        if let Some(letter) = e.letter.filter(|&letter| letter != b'7') {
+            self.failure = Some(extract::policy::unknown(name, letter, "diffed"));
+        }
         if let Some(target) = target {
             let target = o.source_metadata(&target);
             if !target.is_ok_and(|t| (t.dev(), t.ino()) == (m.dev(), m.ino())) {

@@ -1,9 +1,9 @@
 //! One run of patch(1): settle the options, then change one file at a time.
-use crate::headers::{epoch, git, header, hunks, named, relative, sections, Git, Move, Unusable};
-use crate::later::{same_entry, Change, Keeper, Later, What};
-use crate::write::{same_file, writable, write_output, Look};
-use crate::{invalid, GARBAGE};
-use bu_diff::{apply_defined, Outcome, PatchError, PatchOptions, Style};
+use crate::headers::{Git, Kind, Move, Unusable, epoch, git, header, hunks, named, sections};
+use crate::later::{Change, Keeper, Later, What, same_entry};
+use crate::write::{Look, contents, same_file, text_of, writable, write_output};
+use crate::{GARBAGE, invalid};
+use bu_diff::{Outcome, PatchError, PatchOptions, Style, apply_defined};
 use bu_opt::Parsed;
 use bu_time::{Timestamp, Zone};
 use std::{
@@ -39,11 +39,7 @@ pub(crate) fn os_reason(what: &str, name: &OsStr, e: &io::Error) -> io::Error {
     invalid(format!("Can't {what} {} : {reason}", name.display()))
 }
 fn plural(n: usize) -> &'static str {
-    if n == 1 {
-        ""
-    } else {
-        "s"
-    }
+    if n == 1 { "" } else { "s" }
 }
 
 /// What to do with a file that the caller may not write.
@@ -92,14 +88,19 @@ impl Session<'_> {
         }
         Ok(())
     }
-    /// Whether `target` has to stay as it is, being read-only or no regular file.
-    fn refuses(&self, target: &Path, regular: bool, read_only: ReadOnly) -> io::Result<bool> {
+    /// Say that `target` stays as it is, being no file of the kind that the patch is for.
+    fn unlike(&self, target: &Path, kind: Kind) -> io::Result<bool> {
+        let kind: &[u8] = match kind {
+            Kind::File => b" is not a regular file",
+            Kind::Link => b" is not a symbolic link",
+        };
         let shown = self.quoted(target);
-        if !regular {
-            let reason = b" is not a regular file -- refusing to patch";
-            self.say(&[b"File ", &shown, reason])?;
-            return Ok(true);
-        }
+        self.say(&[b"File ", &shown, kind, b" -- refusing to patch"])?;
+        Ok(true)
+    }
+    /// Whether `target` has to stay as it is, being read-only.
+    fn refuses(&self, target: &Path, read_only: ReadOnly) -> io::Result<bool> {
+        let shown = self.quoted(target);
         let open = fs::OpenOptions::new().write(true).open(target);
         if read_only == ReadOnly::Ignore
             || !open.is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
@@ -203,12 +204,6 @@ fn strip_returns(delta: &[u8]) -> Vec<u8> {
         }
     }
     bytes
-}
-/// Whether a file could be made at `path`: what is there above it is a directory.
-fn has_room(path: &Path) -> bool {
-    let mut above = path.ancestors().skip(1);
-    let there = above.find(|dir| dir.as_os_str().is_empty() || dir.symlink_metadata().is_ok());
-    there.is_none_or(|dir| dir.as_os_str().is_empty() || dir.is_dir())
 }
 
 /// Counts the lines of the input up to one place after another.
@@ -344,7 +339,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     write!(err, "\\{c:03o}")?;
                 }
             }
-            writeln!(err,"' for '{option}'\nValid arguments are:\n  - 'none', 'off'\n  - 'simple', 'never'\n  - 'existing', 'nil'\n  - 'numbered', 't'")?;
+            writeln!(
+                err,
+                "' for '{option}'\nValid arguments are:\n  - 'none', 'off'\n  - 'simple', 'never'\n  - 'existing', 'nil'\n  - 'numbered', 't'"
+            )?;
             return Ok(2);
         }
     };
@@ -442,6 +440,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         keeper.files.take(name);
     }
     later.keeper = Some(keeper);
+    later.dry = dry;
     // A line that ends the input early does not count, except for the one about a missing
     // newline.
     let last = data.split_inclusive(|&c| c == b'\n').next_back();
@@ -657,7 +656,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mut moved = None;
         let mut target = if let (Some(moves), Some([old, new])) = (moves, &names) {
             let mut link = false;
-            let mut take = |name: &Path| match relative(name, strip, true) {
+            let mut take = |name: &Path| match later.relative(name, strip) {
                 Ok(path) => Ok(Some(path)),
                 Err(Unusable::Link(path)) => {
                     link = true;
@@ -682,11 +681,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             let again = |old: &PathBuf| {
                 !old.exists() && later.touches(old) || moves == Move::Rename && later.edits(old)
             };
-            if new.as_ref().is_some_and(|new| later.needed(new)) || old.as_ref().is_some_and(again)
-            {
+            if new.as_ref().is_some_and(|new| later.makes(new)) || old.as_ref().is_some_and(again) {
                 later.flush()?;
             }
-            let there = |path: &PathBuf| path.symlink_metadata().is_ok() && !made(later, path);
+            let there = |path: &PathBuf| {
+                path.symlink_metadata().is_ok() && !made(later, path) && !later.frees(path)
+            };
             match (old, new) {
                 (Some(old), Some(new)) if there(&old) || there(&new) => {
                     if there(&old) && old != new {
@@ -729,7 +729,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 if name == Path::new("/dev/null") {
                     continue;
                 }
-                match relative(name, strip, true) {
+                match later.relative(name, strip) {
                     Ok(path) => candidates.push(path),
                     Err(reason) => unusable.push(reason),
                 }
@@ -739,7 +739,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             }
             if candidates.is_empty() {
                 let named = heads.iter().flatten();
-                refused_files.extend(named.filter_map(|h| relative(&h.0, strip, true).ok()));
+                refused_files.extend(named.filter_map(|h| later.relative(&h.0, strip).ok()));
                 // Through a link, the patch could reach a file outside.
                 let link = unusable.iter().find_map(|u| match u {
                     Unusable::Link(path) => Some(path),
@@ -764,7 +764,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     s.say(&[reason, &s.quoted(path)])?;
                 }
             }
-            let there = |f: &&PathBuf| (f.exists() || !follow && f.is_symlink()) && !made(later, f);
+            let there = |f: &&PathBuf| {
+                (f.exists() || !follow && f.is_symlink()) && !made(later, f) && !later.frees(f)
+            };
             let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
             // A patch that adds lines to nothing makes the file.
             let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
@@ -796,7 +798,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 while chosen.is_none() {
                     let name = s.answer("File to patch: ")?;
                     let path = PathBuf::from(OsStr::from_bytes(&name));
-                    if !name.is_empty() && path.exists() && !made(later, &path) {
+                    let there = path.exists() && !made(later, &path) && !later.frees(&path);
+                    if !name.is_empty() && there {
                         chosen = Some(path);
                         break;
                     }
@@ -829,20 +832,48 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             status = 1;
             continue;
         }
+        let kind = if git.kinds.contains(&Some(Kind::Link)) {
+            Kind::Link
+        } else {
+            Kind::File
+        };
+        if let [Some(new), Some(old)] = git.kinds {
+            if old != new {
+                let of = |kind| match kind {
+                    Kind::File => b"0100000",
+                    Kind::Link => b"0120000",
+                };
+                let (from, to) = if opt.reverse { (new, old) } else { (old, new) };
+                let reason = b": can't change file type from ";
+                s.say(&[b"File ", &shown, reason, of(from), b" to ", of(to), b"."])?;
+                ignore(&s)?;
+                refused_files.push(target);
+                status = 1;
+                continue;
+            }
+        }
         // Without this, making the file could fail after others have changed.
-        if !has_room(&target) {
+        if !later.has_room(&target) {
             s.say(&[b"Invalid file name ", &shown, b" -- skipping patch"])?;
             ignore(&s)?;
             status = 1;
             continue;
         }
         let input = from.as_ref().unwrap_or(&target);
+        // What waits takes away the file that has the name now, or a directory above it.
+        let free = later.frees(&target);
+        let hidden = target.parent().is_some_and(|dir| later.frees(dir));
         let files = &mut later.keeper.as_mut().expect("made above").files;
-        files.clear(&target)?;
-        for path in [input, &target] {
-            files.take(path);
+        if !free {
+            files.clear(&target)?;
+            files.take(&target);
         }
-        let meta = if follow {
+        if from.is_some() {
+            files.take(input);
+        }
+        let meta = if free && from.is_none() {
+            Err(io::ErrorKind::NotFound.into())
+        } else if follow {
             fs::metadata(input)
         } else {
             fs::symlink_metadata(input)
@@ -851,23 +882,40 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mut source = vec![];
         let mut exists = false;
         let mut lost = false;
-        if meta.as_ref().is_ok_and(|m| !m.is_file()) {
-            skipped = s.refuses(input, false, read_only)?;
-        } else if from.is_some() && output.is_none() && !replaceable(&target, follow) {
-            skipped = s.refuses(&target, false, read_only)?;
+        let right = |m: &fs::Metadata| match kind {
+            Kind::File => m.is_file(),
+            Kind::Link => m.is_symlink(),
+        };
+        if meta.as_ref().is_ok_and(|m| !right(m)) {
+            skipped = s.unlike(input, kind)?;
+        } else if from.is_some() && output.is_none() && !free && !replaceable(&target, follow, kind)
+        {
+            skipped = s.unlike(&target, kind)?;
+        } else if kind == Kind::Link {
+            exists = meta.is_ok();
+            if exists {
+                source = contents(input)?.0;
+            } else {
+                lost = !creating && !dest_null;
+            }
         } else {
-            match fs::read(input) {
+            match meta.and_then(|_| fs::read(input)) {
                 Ok(bytes) => {
                     exists = true;
                     source = bytes;
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => lost = !creating && !dest_null,
-                Err(e) => return Err(e),
+                Err(e) => {
+                    skipped = output.is_none() && s.refuses(input, read_only)?;
+                    if !skipped {
+                        return Err(os_reason("open file", input.as_os_str(), &e));
+                    }
+                }
             }
         }
         // With -o the file is only read.
-        if exists && output.is_none() {
-            skipped = s.refuses(input, true, read_only)?;
+        if exists && output.is_none() && kind == Kind::File {
+            skipped = s.refuses(input, read_only)?;
         }
         // A creation has an empty old range, which matches an existing
         // target too. Do not insert another copy there.
@@ -923,11 +971,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         }
         if (!ed || bare) && !skipped {
             let verb: &[u8] = if dry { b"checking" } else { b"patching" };
+            let what: &[u8] = match kind {
+                Kind::File => b" file ",
+                Kind::Link => b" symbolic link ",
+            };
             if let Some(o) = output {
                 let how = moved.unwrap_or_else(|| [b" (read from ", &shown[..], b")"].concat());
-                s.progress(&[verb, b" file ", &s.quoted(o), &how])?;
+                s.progress(&[verb, what, &s.quoted(o), &how])?;
             } else {
-                s.progress(&[verb, b" file ", &shown, &moved.unwrap_or_default()])?;
+                s.progress(&[verb, what, &shown, &moved.unwrap_or_default()])?;
             }
         }
         cut_here()?;
@@ -1103,21 +1155,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                         let what = b" -- saving rejects to file ";
                         s.say(&[text.as_bytes(), what, &s.quoted(path)])
                     };
-                    let files = &mut later.keeper.as_mut().expect("made above").files;
-                    let chosen = has("reject-file");
-                    if chosen {
-                        say(&path)?;
-                    }
-                    let place = files.hold(path.clone(), chosen, &target).map_err(|e| {
-                        if e.raw_os_error().is_none() {
-                            return e;
-                        }
-                        created(path.as_os_str())(e)
-                    })?;
-                    let (path, rejects) = files.reject(place);
-                    if !chosen {
-                        say(path)?;
-                    }
                     let plain = delta[offsets[0]].is_ascii_digit();
                     let style = match format {
                         Some(Style::Unified) => Style::Unified,
@@ -1141,7 +1178,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                             Some((path, rest))
                                 if index.is_none() && path != Path::new("/dev/null") =>
                             {
-                                let kept = relative(path, strip, true);
+                                let kept = later.relative(path, strip);
                                 let path = kept.as_ref().unwrap_or(path);
                                 content.extend(path.as_os_str().as_bytes());
                                 content.extend(*rest);
@@ -1158,7 +1195,26 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                         style,
                     );
                     content.extend(rows.map_err(|_| invalid(GARBAGE))?);
-                    rejects.extend(content);
+                    let chosen = has("reject-file");
+                    if chosen || hidden {
+                        say(&path)?;
+                    }
+                    if hidden && !chosen {
+                        later.reject(path, &target, content);
+                    } else {
+                        let files = &mut later.keeper.as_mut().expect("made above").files;
+                        let place = files.hold(path.clone(), chosen, &target).map_err(|e| {
+                            if e.raw_os_error().is_none() {
+                                return e;
+                            }
+                            created(path.as_os_str())(e)
+                        })?;
+                        let (path, rejects) = files.reject(place);
+                        if !chosen {
+                            say(path)?;
+                        }
+                        rejects.extend(content);
+                    }
                 } else {
                     s.say(&[text.as_bytes()])?;
                 }
@@ -1175,7 +1231,39 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             ])?;
             status = 1;
         }
+        let link = kind == Kind::Link;
+        // No link leads to nothing.
+        let goes = link || has("remove-empty-files") || dest_null && removes;
+        let vanishes = bytes.is_empty() && goes && !failed;
         if dry {
+            // The parts that follow find what this one would do.
+            if output.is_none() && !skipped {
+                let edits = from.is_none();
+                let renews = !edits || !exists && !failed;
+                let old = from.filter(|_| moves == Some(Move::Rename));
+                let mut push = |target, what, old| {
+                    let over = None;
+                    let change = Change {
+                        target,
+                        what,
+                        old,
+                        over,
+                    };
+                    later.push(change, edits);
+                };
+                if vanishes {
+                    for name in [Some(target), old].into_iter().flatten() {
+                        push(name, What::Remove, None);
+                    }
+                } else if renews {
+                    let look = Look {
+                        link,
+                        ..Look::default()
+                    };
+                    let bytes = vec![];
+                    push(target, What::Write { bytes, look }, old);
+                }
+            }
             continue;
         }
         if output.is_some() {
@@ -1190,23 +1278,30 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         }
         let imperfect = has("backup") || (mismatch || failed) && backs_up;
         // Whether the new name can have another file.
-        let mut over = false;
+        let mut over = None;
+        let was = exists.then_some(kind);
         let keeper = later.keeper.as_mut().expect("made above");
         if let Some(old) = &from {
             let apart = !same_entry(old, &target)?;
-            let there = target.is_file() && apart;
+            let there = if target.is_symlink() && !follow {
+                Some(Kind::Link)
+            } else {
+                target.is_file().then_some(Kind::File)
+            };
+            let there = there.filter(|_| apart && !hidden);
             // The file that is there gives way. The reference loses it, unless the whole patch
             // has another place for it.
-            over = there && backs_up;
+            over = there.filter(|_| backs_up);
             if imperfect && moves == Some(Move::Rename) {
-                keeper.keep(old, &source, true, false)?;
+                keeper.keep(old, &source, was, false)?;
             }
             if imperfect && apart {
-                let before = if there { fs::read(&target)? } else { vec![] };
-                over &= !keeper.keep(&target, &before, there, false)?;
+                let before = there.map(|kind| text_of(&target, kind)).transpose()?;
+                let kept = keeper.keep(&target, &before.unwrap_or_default(), there, false)?;
+                over = over.filter(|_| !kept);
             }
         } else if (exists || creating && !failed) && imperfect {
-            keeper.keep(&target, &source, exists, false)?;
+            keeper.keep(&target, &source, was, false)?;
         }
         // The mode comes with the direction that was applied, which may not be the one
         // asked for. One hunk is enough for it, but unlike the reference, a file that
@@ -1214,21 +1309,21 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mode =
             modes[usize::from(opt.reverse)].filter(|_| taken && !dest_null && (exists || !failed));
         let edits = from.is_none();
-        if bytes.is_empty() && (has("remove-empty-files") || dest_null && removes) && !failed {
+        if vanishes {
             // A file that would be empty under a new name goes, with the one it would replace.
-            if over {
-                let before = fs::read(&target)?;
+            if let Some(kind) = over {
+                let before = text_of(&target, kind)?;
                 let keeper = later.keeper.as_mut().expect("made above");
-                keeper.keep(&target, &before, true, true)?;
+                keeper.keep(&target, &before, over, true)?;
             }
             let old = from.filter(|_| moves == Some(Move::Rename));
-            for target in [Some(target), old].into_iter().flatten() {
+            for target in [Some(target).filter(|_| !free), old].into_iter().flatten() {
                 if fs::symlink_metadata(&target).is_ok() {
                     let change = Change {
                         target,
                         what: What::Remove,
                         old: None,
-                        over: false,
+                        over: None,
                     };
                     later.push(change, edits);
                 }
@@ -1244,7 +1339,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     let head: Option<&(PathBuf, &[u8])> = heads[n].as_ref();
                     head.and_then(|h| Some((h.1, instant(h.1, zone)?)))
                 };
-                let held = meta_time(input);
+                let held = meta_time(input, link).filter(|_| exists || !free);
                 let differs = stamp(0).zip(held).is_some_and(|((text, old), held)| {
                     // Only some headers carry fractions of a second.
                     let exact = text.contains(&b'.');
@@ -1275,12 +1370,21 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 base?.checked_add(Duration::from_nanos(t.nanoseconds().into()))
             });
             // A file that is there gives its owner and its mode.
-            let like = if exists {
+            let like = if link {
+                None
+            } else if exists {
                 Some(fs::metadata(input)?)
             } else {
-                fs::metadata(&target).ok().filter(fs::Metadata::is_file)
+                let there = fs::metadata(&target).ok().filter(|_| !free);
+                there.filter(fs::Metadata::is_file)
             };
-            let look = Look { like, time, mode };
+            let look = Look {
+                like,
+                // The time of a link stays that of its making.
+                time: time.filter(|_| !link),
+                mode,
+                link,
+            };
             let change = Change {
                 target,
                 what: What::Write { bytes, look },
@@ -1293,7 +1397,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 target,
                 what: What::Mode(bits),
                 old: None,
-                over: false,
+                over: None,
             };
             later.push(change, edits);
         }
@@ -1357,18 +1461,25 @@ fn made(later: &Later, path: &Path) -> bool {
     keeper.is_some_and(|keeper| keeper.files.made(path))
 }
 /// Whether a file that is renamed or copied can take the name: it is free, or it has a
-/// regular file.
-fn replaceable(target: &Path, follow: bool) -> bool {
+/// regular file, or a link if the new one is a link.
+fn replaceable(target: &Path, follow: bool, kind: Kind) -> bool {
     let meta = if follow {
         fs::metadata(target)
     } else {
         fs::symlink_metadata(target)
     };
-    meta.map_or(true, |m| m.is_file())
+    meta.map_or(true, |m| {
+        m.is_file() || kind == Kind::Link && m.is_symlink()
+    })
 }
 /// When the file last changed, in seconds and nanoseconds.
-fn meta_time(path: &Path) -> Option<(i64, u32)> {
+fn meta_time(path: &Path, link: bool) -> Option<(i64, u32)> {
     use std::os::unix::fs::MetadataExt;
-    let meta = fs::metadata(path).ok()?;
+    let meta = if link {
+        fs::symlink_metadata(path)
+    } else {
+        fs::metadata(path)
+    };
+    let meta = meta.ok()?;
     Some((meta.mtime(), u32::try_from(meta.mtime_nsec()).ok()?))
 }

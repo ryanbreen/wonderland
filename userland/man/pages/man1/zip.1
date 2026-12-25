@@ -24,6 +24,8 @@ Replace entries that are older than their files. Without names, look at every en
 .TP
 .B \-FS, \-\-filesync
 Make the archive match the files: replace changed entries, and delete those without a file.
+The entries of files that cannot be reached stay, as do those below a directory that cannot
+be read. A name matches in any spelling: ./a and .//a are the file a.
 .TP
 .B \-d, \-\-delete
 Delete the entries that match the names or patterns.
@@ -191,6 +193,9 @@ Write a log, add to an old one, and include the messages.
 .B \-sc, \-\-show\-command
 Show the command line, and stop.
 .TP
+.B \-sd, \-\-show\-debug
+Show each step of the work.
+.TP
 .B \-h, \-h2, \-L, \-so, \-v
 Alone, show help, more help, the license, the options, or the version.
 .SH ENVIRONMENT
@@ -222,7 +227,10 @@ The archive cannot be put in its place.
 The options are wrong.
 .TP
 .B 18
-A file could not be read. The others are in the archive, except with \-MM.
+A file or a directory could not be read, or its reading failed on the way.
+The others are in the archive, except with \-MM.
+Each one that is missing is named on standard output. A directory, and with \-q every one of them,
+is named on standard error.
 .SH LIMITS
 File contents pass through fixed\-size buffers. Memory for names and
 directory records grows with the number of members.
@@ -235,11 +243,18 @@ Use another program for secrets. Names, sizes, and times are not encrypted.
 Entries that are in the archive already stay as they are.
 AES is not supported.
 .PP
-\-sd, \-\-show\-debug is refused.
-
+The original ends with status 0 when it cannot list a directory, and with \-FS it deletes the
+entries below it. This zip ends with status 18, and keeps them. It does the same for a name
+that matches an entry whose file cannot be reached.
+.PP
+Zip stores no name with a leading ./ or a double slash, but other programs do. Here such an entry
+stands for the same file as the plain name: it is replaced in its place, keeps its name, and
+\-FS keeps it while the file is there. The original adds a second entry for the file, and
+\-FS deletes the first one.
 .PP
 All volumes go to the directory of the archive, so \-sp accepts no other directory.
 .PP
-unzip reads single files, so join volumes first: zip \-s 0 big.zip \-\-out whole.zip
+Other unzip programs may read only single files. Join the volumes for them:
+zip \-s 0 big.zip \-\-out whole.zip
 .SH SEE ALSO
 unzip(1), zipinfo(1), zipnote(1), zipsplit(1)

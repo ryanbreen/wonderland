@@ -7,6 +7,7 @@ mod edit;
 mod elf;
 mod format;
 mod options;
+mod script;
 mod show;
 
 pub use format::Member;
@@ -34,7 +35,16 @@ impl Error {
     fn file(path: &Path, e: io::Error) -> Self {
         Self::at(path.as_os_str().as_bytes(), &bu_sys::errno::reason(&e))
     }
+    /// The reference names a file that extraction cannot make, and not itself.
+    fn unmade(path: &[u8], e: io::Error) -> Self {
+        let text = [path, b": ", bu_sys::errno::reason(&e).as_bytes(), b"\n"].concat();
+        let _ = io::stderr().lock().write_all(&text);
+        Self(Vec::new(), FAILURE)
+    }
     fn context(self, path: &Path) -> Self {
+        if self.0.is_empty() {
+            return self;
+        }
         Self(
             [path.as_os_str().as_bytes(), b": ", &self.0].concat(),
             self.1,
@@ -76,6 +86,7 @@ fn publish(
     path: &Path,
     mode: Option<u32>,
     archive: Option<&fs::Metadata>,
+    refused: impl FnOnce(io::Error) -> Error,
     write: impl FnOnce(&mut File) -> Result<()>,
 ) -> Result<()> {
     static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
@@ -88,7 +99,8 @@ fn publish(
         .write(true)
         .create_new(true)
         .mode(if mode.is_some() { 0o600 } else { 0o666 })
-        .open(&temp)?;
+        .open(&temp)
+        .map_err(refused)?;
     let result = (|| {
         write(&mut file)?;
         if let Some(original) = linked {
@@ -153,13 +165,23 @@ impl Options {
     }
 
     fn execute(mut self) -> Result<()> {
+        if self.op == b'M' {
+            return self.script();
+        }
         let path = &self.archive;
         if self.op == b's' {
             indexable(path)?;
         }
         let mut file = match File::open(path) {
             Ok(file) => Some(file),
-            Err(e) if e.kind() == io::ErrorKind::NotFound && matches!(self.op, b'r' | b'q') => {
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound
+                    && matches!(self.op, b'r' | b'q' | b'd' | b'm') =>
+            {
+                let parent = path.parent().filter(|dir| !dir.as_os_str().is_empty());
+                if let Some(Err(e)) = parent.map(fs::metadata) {
+                    return Err(Error::file(path, e));
+                }
                 if !self.create && self.encoder.is_none() {
                     warning(&[&b"creating "[..], path.as_os_str().as_bytes()].concat())?;
                 }
@@ -174,10 +196,22 @@ impl Options {
                 return Err(error);
             }
         };
-        let (thin, mut members) = match &mut file {
-            Some(f) => format::read(f, path).map_err(|e| e.context(path))?,
-            None => (self.thin, Vec::new()),
+        let reading = matches!(self.op, b't' | b'p' | b'x');
+        let mut members = Vec::new();
+        let mut cut = None;
+        let thin = match &mut file {
+            Some(f) => {
+                let scanned = format::scan(f, path, &mut members);
+                let (thin, end) = scanned.map_err(|e| e.context(path))?;
+                cut = end.map(|e| e.context(path));
+                thin
+            }
+            None => self.thin,
         };
+        // What an archive has before the place where it is cut can only be read.
+        if let Some(cut) = cut.take_if(|_| !reading) {
+            return Err(cut);
+        }
         if self.thin && !thin {
             let name = path.as_os_str().as_bytes();
             let text = [
@@ -195,18 +229,34 @@ impl Options {
         if self.op == b'x' && thin {
             return Err("`x' cannot be used on thin archives.".into());
         }
-        let reading = matches!(self.op, b't' | b'p' | b'x');
         if reading {
-            self.show(&mut file, &members)?;
+            let result = self.show(&mut file, &members);
+            if let Some(cut) = cut {
+                result.map_err(|e| e.context(path))?;
+                return Err(cut);
+            }
+            result?;
         }
-        if reading && self.index != Some(true) || self.op == b'd' && self.inputs.is_empty() {
+        let still = self.op == b'd' && self.inputs.is_empty() && file.is_some();
+        if reading && self.index != Some(true) || still {
             return Ok(());
         }
         if !reading {
             self.edit(&mut members)?;
         }
         let original = file.as_ref().map(File::metadata).transpose()?;
-        let mode = original.as_ref().map(|m| m.mode());
+        self.store(path, original.as_ref(), &mut file, &members)
+    }
+
+    /// Write the archive at `path`, in the place of the `original` one.
+    fn store(
+        &self,
+        path: &Path,
+        original: Option<&fs::Metadata>,
+        file: &mut Option<File>,
+        members: &[Member],
+    ) -> Result<()> {
+        let mode = original.map(|m| m.mode());
         let resolved;
         let destination = if path.is_symlink() {
             resolved = path.canonicalize().map_err(|e| Error::file(path, e))?;
@@ -214,16 +264,16 @@ impl Options {
         } else {
             path
         };
-        publish(destination, mode, original.as_ref(), |out| {
+        publish(destination, mode, original, Error::from, |out| {
             if let Some(encode) = self.encoder {
-                out.write_all(&encode(path, &mut file, &members)?)?;
+                out.write_all(&encode(path, file, members)?)?;
                 return Ok(());
             }
             format::write::<false>(
                 out,
-                &mut file,
-                &members,
-                thin,
+                file,
+                members,
+                self.thin,
                 self.index != Some(false),
                 self.actual,
             )
@@ -313,7 +363,10 @@ pub fn run_with(
     {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            let _ = warning(&e.0);
+            // One without text has been told.
+            if !e.0.is_empty() {
+                let _ = warning(&e.0);
+            }
             e.1.into()
         }
     }

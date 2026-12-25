@@ -1,0 +1,2 @@
+{prog}: invalid value (`1.5' near `.5')
+Try '{prog} --help' or 'syslogd --usage' for more information.

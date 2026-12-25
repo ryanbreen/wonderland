@@ -1,0 +1,9 @@
+erin     pts/1        host.example.org Sun Jan 14 02:00 - 02:00  (00:00)
+reboot   ~            6.1.0-test       Sun Jan 14 01:00 - 01:00  (00:00)
+dave     pts/1        host.example.org Sat Jan 13 02:00 - 02:00  (00:00)
+reboot   ~            6.1.0-test       Sat Jan 13 01:00 - 01:00  (00:00)
+shutdown ~            6.1.0-test       Sat Jan 13 00:00 - 00:00  (00:00)
+carol    pts/3        localhost        Fri Jan 12 13:00 - 13:00  (00:00)
+         pts/2                         Fri Jan 12 12:30 - 12:30  (00:00)
+
+week begins Wed Jan 10 08:00:00 2024
