@@ -190,6 +190,25 @@ pub fn rtc_alarm(fd: BorrowedFd<'_>, request: u64, a: &mut [i32; 10]) -> Result<
     .map(|_| ())
 }
 
+/// A request that reads or writes at most the 24 bytes of `words`, or takes no argument.
+pub fn rtc_request(fd: BorrowedFd<'_>, request: u64, words: &mut [u64; 3]) -> Result<()> {
+    // SAFETY: mod.rs passes requests of at most one struct rtc_param, the exclusive array.
+    result(unsafe {
+        syscall3(
+            nr::IOCTL,
+            fd.as_raw_fd() as u64,
+            request,
+            words.as_mut_ptr() as u64,
+        )
+    })
+    .map(|_| ())
+}
+
+/// The kernel keeps no time zone.
+pub fn set_zone(_: i32) -> Result<()> {
+    Err(ErrorKind::Unsupported.into())
+}
+
 /// Read the rate the userspace realtime fast path consumes, independently of
 /// the parameters adjtimex returns. Only this one atomic is sampled.
 pub fn published_rate() -> Result<i64> {

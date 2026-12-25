@@ -1,0 +1,2 @@
+{prog}: Cannot access the Hardware Clock via any known method.
+{prog}: Use the --verbose option to see the details of our search for an access method.

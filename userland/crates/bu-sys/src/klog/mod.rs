@@ -246,6 +246,60 @@ pub fn rtc_alarm_set(fd: BorrowedFd<'_>, alarm: &RtcAlarm) -> io::Result<()> {
     backend::rtc_alarm(fd, RTC_WKALM_SET, &mut alarm.record())
 }
 
+/// RTC_UIE_ON and RTC_UIE_OFF, _IO('p', 0x03) and _IO('p', 0x04).
+const RTC_UIE_ON: u64 = 0x7003;
+const RTC_UIE_OFF: u64 = 0x7004;
+/// RTC_VL_READ, _IOR('p', 0x13, unsigned int), and RTC_VL_CLR, _IO('p', 0x14).
+const RTC_VL_READ: u64 = 0x8004_7013;
+const RTC_VL_CLR: u64 = 0x7014;
+/// RTC_PARAM_GET and RTC_PARAM_SET, _IOW('p', 0x13, struct rtc_param) and
+/// _IOW('p', 0x14, struct rtc_param). The record is 24 bytes: the parameter
+/// and its value, a u64 each, then a u32 index and padding.
+const RTC_PARAM_GET: u64 = 0x4018_7013;
+const RTC_PARAM_SET: u64 = 0x4018_7014;
+
+/// Have the clock interrupt at each new second, which makes the device readable
+/// (RTC_UIE_ON), or end that (RTC_UIE_OFF).
+pub fn rtc_ticks(fd: BorrowedFd<'_>, on: bool) -> io::Result<()> {
+    let request = if on { RTC_UIE_ON } else { RTC_UIE_OFF };
+    backend::rtc_request(fd, request, &mut [0; 3])
+}
+
+/// The bits that tell of a low voltage (RTC_VL_READ).
+pub fn rtc_voltage(fd: BorrowedFd<'_>) -> io::Result<u32> {
+    let mut words = [0; 3];
+    backend::rtc_request(fd, RTC_VL_READ, &mut words)?;
+    // The kernel writes an unsigned int, on a little-endian processor the low half.
+    Ok(words[0] as u32)
+}
+
+pub fn rtc_voltage_clear(fd: BorrowedFd<'_>) -> io::Result<()> {
+    backend::rtc_request(fd, RTC_VL_CLR, &mut [0; 3])
+}
+
+pub fn rtc_parameter(fd: BorrowedFd<'_>, parameter: u64, index: u32) -> io::Result<u64> {
+    let mut words = [parameter, 0, index.into()];
+    backend::rtc_request(fd, RTC_PARAM_GET, &mut words)?;
+    Ok(words[1])
+}
+
+pub fn rtc_parameter_set(
+    fd: BorrowedFd<'_>,
+    parameter: u64,
+    index: u32,
+    value: u64,
+) -> io::Result<()> {
+    let mut words = [parameter, value, index.into()];
+    backend::rtc_request(fd, RTC_PARAM_SET, &mut words)
+}
+
+/// Tell the kernel its time zone, in minutes west of UTC, with settimeofday(2)
+/// and no time. The first such call after a boot also moves the system clock by
+/// that much, unless it is 0. Only Linux keeps a zone.
+pub fn set_kernel_zone(minutes_west: i32) -> io::Result<()> {
+    backend::set_zone(minutes_west)
+}
+
 /// Store 0 to one byte per page of `buffer`, so its pages are resident before
 /// a reader times or measures it. Callers pass a newly allocated buffer of 0
 /// bytes; the store is volatile, so the compiler keeps it although the byte

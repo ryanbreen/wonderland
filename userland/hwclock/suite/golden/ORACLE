@@ -5,3 +5,11 @@ missing-date	sha256:1e9853b7433dc7c1864030e209458b51dfa5564dd52a3b2b1e5675c61c61
 scales	sha256:1e9853b7433dc7c1864030e209458b51dfa5564dd52a3b2b1e5675c61c61da1e hwclock	util-linux-extra 2.41.5-0+deb13u1
 drift	sha256:1e9853b7433dc7c1864030e209458b51dfa5564dd52a3b2b1e5675c61c61da1e hwclock	util-linux-extra 2.41.5-0+deb13u1
 prediction-drift	sha256:1e9853b7433dc7c1864030e209458b51dfa5564dd52a3b2b1e5675c61c61da1e hwclock	util-linux-extra 2.41.5-0+deb13u1
+getepoch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
+no-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
+param-get	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
+param-set	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
+param-index	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
+vl-read	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
+bad-delay	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
+bad-date	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hwclock	util-linux-extra 2.41.5-0+deb13u1
