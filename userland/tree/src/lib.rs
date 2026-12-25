@@ -83,9 +83,7 @@ fn identity(input: &Path) -> io::Result<fs::Metadata> {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("tree");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let (options, operands) = match options::parse(argv.skip(1).collect()) {
         Ok(Request::Help) => return diag.report_help(HELP, 0),
         Ok(Request::Version) => return diag.report_version(env!("CARGO_PKG_VERSION"), 0),

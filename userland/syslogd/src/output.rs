@@ -119,7 +119,7 @@ pub fn named(path: &Path, error: &io::Error) -> io::Error {
 
 /// Show what -d asks for. Nobody has to be there to read it.
 fn show(line: std::fmt::Arguments<'_>) {
-    let _ = writeln!(io::stdout(), "{line}");
+    let _ = writeln!(bu_sys::stdout(), "{line}");
 }
 
 /// The flags to open a device or a pipe with, which must not hold up the others.

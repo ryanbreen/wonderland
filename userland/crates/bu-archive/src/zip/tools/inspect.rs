@@ -35,7 +35,7 @@ fn comment(lines: &[&[u8]]) -> Vec<u8> {
 }
 impl Archive {
     pub(super) fn notes(&self) -> Result<()> {
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         for i in &self.items {
             out.write_all(b"@ ")?;
             line(&mut out, &i.entry.name)?;
@@ -125,7 +125,7 @@ impl Archive {
             return Err(bad("empty archive"));
         }
         let test = a.has(b't');
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         if !a.has(b'q') {
             let overhead = 22 + self.comment.len() as u64;
             let efficiency = used.div_ceil(a.limit - overhead) * 100 / count as u64;
@@ -156,7 +156,7 @@ impl Archive {
                     return Err(e);
                 };
                 let reason = bu_diag::file_error(cause);
-                eprintln!("zipsplit error: {reason}");
+                bu_sys::eprintln!("zipsplit error: {reason}");
                 let lines: &[&[u8]] = &[
                     b"zipsplit error: Could not create output file (",
                     file.as_os_str().as_bytes(),

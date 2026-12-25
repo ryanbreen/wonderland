@@ -1,0 +1,55 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 3 visible true
+1|$ { bash -c 'echo on; exec sleep 9'; echo list $(kill -l $?); }
+2|on
+3|^Z
+4|[1]+  Stopped                 bash -c 'echo on; exec sleep 9'
+5|list TSTP
+6|$ for i in 1 2; do bash -c 'echo on; exec sleep 9'; echo "$i $?"; done
+7|on
+8|^Z
+9|[2]+  Stopped                 bash -c 'echo on; exec sleep 9'
+10|$
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 11 3 visible true
+1|$ jobs %bash
+2|bash: jobs: bash: ambiguous job spec
+3|bash: jobs: %bash: no such job
+4|$ bash -c 'echo on; exec sleep 9' && echo and || echo or $(kill -l $?)
+5|on
+6|^Z
+7|[4]+  Stopped                 bash -c 'echo on; exec sleep 9'
+8|or TSTP
+9|$ echo $?
+10|0
+11|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 16 1 visible true
+1|$ jobs %bash
+2|bash: jobs: bash: ambiguous job spec
+3|bash: jobs: %bash: no such job
+4|$ bash -c 'echo on; exec sleep 9' && echo and || echo or $(kill -l $?)
+5|on
+6|^Z
+7|[4]+  Stopped                 bash -c 'echo on; exec sleep 9'
+8|or TSTP
+9|$ echo $?
+10|0
+11|$ exit
+12|exit
+13|There are stopped jobs.
+14|$ exit 0
+15|exit

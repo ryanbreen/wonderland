@@ -61,6 +61,14 @@ use crate::keys::Loaded;
 use crate::visit::{self, Beat, Program, Pulse};
 use crate::{log, peer, report, Exit};
 
+/// A line on standard output for whoever runs the server, which goes on when nobody
+/// can read it.
+macro_rules! note {
+    ($($line:tt)*) => {{
+        let _ = writeln!(std::io::stdout(), $($line)*);
+    }};
+}
+
 /// The two ends of a connection.
 #[derive(Clone, Copy)]
 struct Ends {
@@ -121,7 +129,9 @@ impl Authorizer for Gate<'_> {
         let to = self.ends.of(user);
         let peer = self.ends.peer;
         if self.config.says_yes("refuseconnection", Some(&to)) {
-            eprintln!("sshd: administratively prohibited connection for {user:?} from {peer}");
+            bu_sys::eprintln!(
+                "sshd: administratively prohibited connection for {user:?} from {peer}"
+            );
             record_refusal(*peer.ip(), user);
             process::exit(255);
         }
@@ -132,13 +142,13 @@ impl Authorizer for Gate<'_> {
                     self.user = None;
                     return true;
                 }
-                Err(why) => println!("sshd: login of {user:?} from {peer} refused: {why}"),
+                Err(why) => note!("sshd: login of {user:?} from {peer} refused: {why}"),
             }
         }
         self.user = Some(user.to_string());
         self.failures += 1;
         if self.failures >= most {
-            eprintln!("sshd: too many authentication failures for {user:?} from {peer}");
+            bu_sys::eprintln!("sshd: too many authentication failures for {user:?} from {peer}");
             record_refusal(*peer.ip(), user);
             process::exit(255);
         }
@@ -204,7 +214,7 @@ fn record_refusal(peer: Ipv4Addr, user: &str) {
     let origin = ssh_origin("ssh:notty", peer, &host);
     if let Err(error) = Store(Path::new("/")).refused(&origin, std::process::id(), user.as_bytes())
     {
-        eprintln!("sshd: btmp: {}", bu_diag::file_error(&error));
+        bu_sys::eprintln!("sshd: btmp: {}", bu_diag::file_error(&error));
     }
 }
 
@@ -245,7 +255,7 @@ impl Lease {
         if self.active > 0 {
             reason = "timeout";
         }
-        println!("sshd: lease-end reason={reason} refused={}", self.refused);
+        note!("sshd: lease-end reason={reason} refused={}", self.refused);
     }
 }
 
@@ -277,14 +287,14 @@ fn prepare(keys: &Loaded) -> Result<HostKey, Exit> {
     if let Some((named, others)) = keys.keys.split_first() {
         // Of several keys of one type, OpenSSH shows a client the first too.
         for other in others {
-            println!("sshd: host key {} is not used", other.path.display());
+            note!("sshd: host key {} is not used", other.path.display());
         }
         let key = std::str::from_utf8(&named.text)
             .map_err(|_| "invalid format")
             .and_then(HostKey::from_openssh);
         return match key {
             Ok(key) => {
-                println!(
+                note!(
                     "sshd: host key ED25519 {} (loaded)",
                     fingerprint_text(&key.public_key_blob())
                 );
@@ -306,7 +316,7 @@ fn prepare(keys: &Loaded) -> Result<HostKey, Exit> {
     let root = Path::new("/");
     let key = match host_keys::load_or_generate(root, credited_random) {
         Ok((key, generated)) => {
-            println!(
+            note!(
                 "sshd: host key ED25519 {} ({})",
                 fingerprint_text(&key.public_key_blob()),
                 if generated { "generated" } else { "loaded" }
@@ -316,9 +326,9 @@ fn prepare(keys: &Loaded) -> Result<HostKey, Exit> {
         Err(why) => return Err(report(&[format!("sshd: no host key: {why}").as_bytes()], 1)),
     };
     match machine_state::keep_host_key(root) {
-        Ok(true) => println!("sshd: host key kept in the machine state store"),
+        Ok(true) => note!("sshd: host key kept in the machine state store"),
         Ok(false) => {}
-        Err(why) => eprintln!("sshd: host key not kept in the machine state store: {why}"),
+        Err(why) => bu_sys::eprintln!("sshd: host key not kept in the machine state store: {why}"),
     }
     Ok(key)
 }
@@ -355,7 +365,7 @@ fn enter_account(account: &Account, confinement: Option<&Path>) -> Result<(), St
         CString::new(account.home.as_str()).map_err(|_| "invalid home directory".to_string())?;
     if process::chdir(home.as_bytes_with_nul()).is_err() {
         if confinement.is_none() {
-            eprintln!(
+            bu_sys::eprintln!(
                 "sshd: home directory {} is not available; starting in /",
                 account.home
             );
@@ -381,7 +391,7 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
     match entered {
         Ok(()) => crate::sftp_worker(order == b"openssh"),
         Err(why) => {
-            eprintln!("sshd: session for {user:?} refused: {why}");
+            bu_sys::eprintln!("sshd: session for {user:?} refused: {why}");
             ExitCode::FAILURE
         }
     }
@@ -431,7 +441,7 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
         active: 0,
     });
     for address in &addresses {
-        println!("sshd: starting on port {}", address.port());
+        note!("sshd: starting on port {}", address.port());
     }
     let config = settings.config;
     let Some(mut door) = Door::open(&addresses, Limits::new(&config)) else {
@@ -447,7 +457,7 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
         lease.deadline = Instant::now() + Duration::from_secs(45);
     }
     for address in door.addresses() {
-        println!("sshd: listening on {address}");
+        note!("sshd: listening on {address}");
     }
     if !settings.foreground && lease.is_none() {
         detach()?;
@@ -469,11 +479,11 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
             Ok(Event::Gone(from)) => {
-                println!("sshd: connection from {from} ended without a login");
+                note!("sshd: connection from {from} ended without a login");
                 continue;
             }
             Err(error) => {
-                eprintln!("sshd: accept: {}", bu_diag::file_error(&error));
+                bu_sys::eprintln!("sshd: accept: {}", bu_diag::file_error(&error));
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -490,12 +500,12 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
             },
             None => client,
         };
-        println!("sshd: connection from {from}");
+        note!("sshd: connection from {from}");
         // The connection holds the pipe until its login.
         let (waiting, login) = match std::io::pipe() {
             Ok(ends) => ends,
             Err(error) => {
-                eprintln!("sshd: pipe: {}", bu_diag::file_error(&error));
+                bu_sys::eprintln!("sshd: pipe: {}", bu_diag::file_error(&error));
                 continue;
             }
         };
@@ -513,7 +523,7 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
                     lease.active += 1;
                 }
             }
-            Err(error) => eprintln!("sshd: fork: {error:?}"),
+            Err(error) => bu_sys::eprintln!("sshd: fork: {error:?}"),
         }
     }
 }
@@ -527,18 +537,18 @@ fn handle_connection(
     mut login: PipeWriter,
 ) {
     let Ok(SocketAddr::V4(local)) = client.local_addr() else {
-        eprintln!("sshd: connection setup failed: no local address");
+        bu_sys::eprintln!("sshd: connection setup failed: no local address");
         return;
     };
     let ends = Ends { peer, local };
     if config.says_yes("tcpkeepalive", None) {
         let setting = bu_sys::socket::Setting::KeepAlive;
         if let Err(error) = bu_sys::socket::set(client.as_fd(), setting, 1) {
-            eprintln!("sshd: SO_KEEPALIVE: {}", bu_diag::file_error(&error));
+            bu_sys::eprintln!("sshd: SO_KEEPALIVE: {}", bu_diag::file_error(&error));
         }
     }
     if let Err(error) = client.set_nodelay(true) {
-        eprintln!(
+        bu_sys::eprintln!(
             "sshd: connection setup failed: TCP_NODELAY: {}",
             bu_diag::file_error(&error)
         );
@@ -547,7 +557,7 @@ fn handle_connection(
     // The alarm's signal ends this process.
     let action = signal::Sigaction::default_action();
     if let Err(error) = signal::sigaction(signal::SIGALRM, Some(&action), None) {
-        eprintln!("sshd: connection setup failed: SIGALRM: {error:?}");
+        bu_sys::eprintln!("sshd: connection setup failed: SIGALRM: {error:?}");
         return;
     }
     signal::alarm(config.number("logingracetime", None));
@@ -562,11 +572,11 @@ fn handle_connection(
 
     let username = match session.handshake() {
         Ok(user) => {
-            println!("sshd: authenticated user '{}'", user);
+            note!("sshd: authenticated user '{}'", user);
             user
         }
         Err(e) => {
-            eprintln!("sshd: handshake failed: {:?}", e);
+            bu_sys::eprintln!("sshd: handshake failed: {:?}", e);
             if let Some(user) = &authorizer.user {
                 record_refusal(*peer.ip(), user);
             }
@@ -582,7 +592,7 @@ fn handle_connection(
     {
         Ok(account) => account,
         Err(why) => {
-            eprintln!("sshd: session refused: {}", why);
+            bu_sys::eprintln!("sshd: session refused: {}", why);
             record_refusal(*peer.ip(), &username);
             session.close();
             return;
@@ -598,7 +608,7 @@ fn handle_connection(
         cmd: "",
     };
     if let Err(why) = accounts::log(Path::new("/"), &record) {
-        eprintln!("sshd: auth log: {}", why);
+        bu_sys::eprintln!("sshd: auth log: {}", why);
     }
 
     let visit = Visit {
@@ -618,7 +628,7 @@ fn handle_connection(
             Ok(()) => {}
             Err(SshError::Disconnected) => return,
             Err(error) => {
-                eprintln!("sshd: session channel failed: {error:?}");
+                bu_sys::eprintln!("sshd: session channel failed: {error:?}");
                 return;
             }
         }
@@ -655,7 +665,7 @@ fn run_channel(
     let confinement = match visit.confinement() {
         Ok(confinement) => confinement,
         Err(why) => {
-            eprintln!("sshd: session for '{}' refused: {why}", visit.account.name);
+            bu_sys::eprintln!("sshd: session for '{}' refused: {why}", visit.account.name);
             return Err(SshError::Disconnected);
         }
     };
@@ -715,7 +725,7 @@ fn keep(session: &mut ServerSession, pulse: &mut Pulse, heard: bool) -> Result<(
             session.io().send_packet(&packet).map_err(|_| SshError::Io)
         }
         Beat::Gone => {
-            eprintln!("sshd: timeout, client not responding");
+            bu_sys::eprintln!("sshd: timeout, client not responding");
             Err(SshError::Disconnected)
         }
     }
@@ -761,14 +771,14 @@ fn run_shell(
         match pty::openpty() {
             Ok((master, path)) => {
                 if let Err(error) = set_pty_size(master, session.pty_size()) {
-                    eprintln!("sshd: initial PTY size: {error}");
+                    bu_sys::eprintln!("sshd: initial PTY size: {error}");
                     let _ = io::close(master);
                     return Ok(1);
                 }
                 (master, master, path)
             }
             Err(e) => {
-                eprintln!("sshd: openpty() failed: {:?}", e);
+                bu_sys::eprintln!("sshd: openpty() failed: {:?}", e);
                 return Ok(1);
             }
         }
@@ -841,7 +851,7 @@ fn run_shell(
                 {
                     Ok(login) => previous = login,
                     Err(error) => {
-                        eprintln!("sshd: login records: {}", bu_diag::file_error(&error));
+                        bu_sys::eprintln!("sshd: login records: {}", bu_diag::file_error(&error));
                     }
                 }
                 // TERM is known, and is no variable of a session without a PTY.
@@ -881,7 +891,7 @@ fn run_shell(
 
             // Run the account's shell as the account, as a login shell.
             if let Err(why) = enter_account(account, start.confinement.as_deref()) {
-                eprintln!("sshd: session for '{}' refused: {}", account.name, why);
+                bu_sys::eprintln!("sshd: session for '{}' refused: {}", account.name, why);
                 process::exit(1);
             }
             if pty_requested && exec_command.is_none() {
@@ -899,12 +909,12 @@ fn run_shell(
             let mut argv: Vec<*const u8> = arguments.iter().map(|arg| arg.as_ptr()).collect();
             argv.push(core::ptr::null());
             let _ = process::execve(&shell, argv.as_ptr(), envp.as_ptr());
-            eprintln!("sshd: cannot run {}", account.shell);
+            bu_sys::eprintln!("sshd: cannot run {}", account.shell);
             process::exit(127);
         }
         Ok(process::ForkResult::Parent(child_pid)) => {
             // Parent: shuttle data between SSH channel and PTY master
-            println!(
+            note!(
                 "sshd: shell started (pid {}) for user '{}'",
                 child_pid.raw(),
                 account.name
@@ -920,20 +930,20 @@ fn run_shell(
                 input_fd,
                 pty_requested,
             );
-            println!("sshd: session ended for user '{}'", account.name);
+            note!("sshd: session ended for user '{}'", account.name);
 
             // Restore ownership while the master still keeps the slave alive.
             if pty_requested {
                 let name = core::str::from_utf8(pty::slave_path_bytes(&slave_path)).unwrap();
                 let line = name.trim_start_matches("/dev/");
                 if let Err(error) = Store(Path::new("/")).ended(&Origin::local(line.as_bytes())) {
-                    eprintln!("sshd: logout record: {}", bu_diag::file_error(&error));
+                    bu_sys::eprintln!("sshd: logout record: {}", bu_diag::file_error(&error));
                 }
                 if let Ok(slave) =
                     libbreenix::fs::open(name, libbreenix::fs::O_RDWR | pty::O_NOCTTY as u32)
                 {
                     if session::return_terminal(slave.raw() as i32).is_err() {
-                        eprintln!("sshd: cannot restore PTY ownership");
+                        bu_sys::eprintln!("sshd: cannot restore PTY ownership");
                     }
                     let _ = io::close(slave);
                 }
@@ -950,7 +960,7 @@ fn run_shell(
             }
         }
         Err(e) => {
-            eprintln!("sshd: fork() for shell failed: {:?}", e);
+            bu_sys::eprintln!("sshd: fork() for shell failed: {:?}", e);
             let _ = io::close(master_fd);
             if input_fd != master_fd {
                 let _ = io::close(input_fd);
@@ -979,7 +989,7 @@ fn run_piped_program(
     let sftp = matches!(program, PipedProgram::Sftp { .. });
     let (path, arguments) = match program {
         PipedProgram::Exec(command) => {
-            println!("sshd: exec request");
+            note!("sshd: exec request");
             let shell_name = account.shell.rsplit('/').next().unwrap_or(&account.shell);
             (
                 account.shell.as_str(),
@@ -1070,7 +1080,7 @@ fn run_piped_program(
             // The SFTP worker of a confined session confines itself.
             if !(sftp && confined.is_some()) {
                 if let Err(why) = enter_account(account, confined.as_deref()) {
-                    eprintln!("sshd: session for '{}' refused: {}", account.name, why);
+                    bu_sys::eprintln!("sshd: session for '{}' refused: {}", account.name, why);
                     process::exit(1);
                 }
             }
@@ -1089,7 +1099,7 @@ fn run_piped_program(
             let _ = io::close(input_read);
             let outputs = [read_fd, error_read];
             exec_shuttle(session, &mut start.pulse, outputs, input_write).map_err(|why| {
-                eprintln!("sshd: piped program relay failed: {}", why);
+                bu_sys::eprintln!("sshd: piped program relay failed: {}", why);
                 SshError::Io
             })?;
             wait_for_shell(session, &mut start.pulse, child_pid.raw() as i32)

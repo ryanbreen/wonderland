@@ -13,13 +13,15 @@ valid code can change the output.
 .PP
 An omitted file list or a single dash selects standard input and
 standard output. Decoding accepts concatenated gzip members, Unix
-compress streams, and single-entry deflated ZIP files. Use standard
-input or standard output for ZIP. Encrypted archives, pack, and
-SCO compress \-H are unsupported.
+compress streams, and deflated ZIP files. Use standard input or standard output
+for ZIP. Of several entries only the first is read, with a warning, and a file
+that has them, or unknown data after the first, is not replaced.
+Encrypted archives, pack, and SCO compress \-H
+are unsupported.
 .PP
 For file output, refuse an existing destination unless forced. Keep the original
-until conversion succeeds. Preserve ordinary access permissions and
-file times.
+until conversion succeeds. Preserve ordinary access permissions,
+file times, and, as far as the caller may set them, the owner and group.
 .SH OPTIONS
 .TP
 .B \-d, \-\-decompress, \-\-uncompress
@@ -44,6 +46,13 @@ Decode without writing the contents. Check stored checksums where present.
 .TP
 .B \-n, \-\-no-name
 Omit the name and time when compressing. Ignore both when decoding.
+.TP
+.B \-m, \-M
+Omit or ignore only the time, or save and restore only the time. The last of \-n, \-N, \-m, and
+\-M decides.
+.TP
+.BR \-b " N, " \-\-bits= N
+Accept a number and ignore it. It once set the size of the codes of .Z files.
 .TP
 .B \-1, \-\-fast ... \-9, \-\-best
 Select compression effort. This has no effect when decoding.
@@ -80,7 +89,7 @@ A local edit can then leave later compressed blocks unchanged.
 .B \-\-synchronous
 Sync file contents and the destination directory before deleting input.
 .TP
-.B \-h, \-\-help
+.B \-h, \-H, \-\-help
 Show a command summary.
 .TP
 .B \-L, \-\-license

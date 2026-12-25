@@ -56,9 +56,7 @@ pub fn run_with_args(
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let query = name == "fgconsole";
     let args: Vec<_> = argv.skip(1).collect();
     let options = if query { OPTIONS } else { &OPTIONS[1..] };

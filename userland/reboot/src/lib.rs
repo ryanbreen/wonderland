@@ -79,9 +79,10 @@ fn kernel_check() -> io::Result<()> {
 
 /// halt, reboot or poweroff; `version` is the command's own.
 pub fn run(name: &'static str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     if args == ["--help"] {
-        return bu_sys::finish(name, io::stdout().write_all(&usage(name)));
+        return bu_sys::finish(name, bu_sys::stdout().write_all(&usage(name)));
     }
     if args == ["--version"] {
         return bu_sys::finish(name, bu_diag::print_version(name, version));
@@ -127,7 +128,7 @@ pub fn run(name: &'static str, version: &str, argv: impl Iterator<Item = OsStrin
                 line.push_str(" no-wtmp")
             }
             bu_initctl::send(&line)?;
-            writeln!(io::stdout(), "{name}: shutdown accepted")
+            writeln!(bu_sys::stdout(), "{name}: shutdown accepted")
         })(),
     };
     bu_sys::finish(name, result)

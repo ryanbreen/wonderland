@@ -10,9 +10,11 @@ mod columns;
 pub mod command_line;
 mod commands;
 pub mod display;
+mod endings;
 mod extended;
 mod file;
 mod files;
+mod format;
 mod interrupt;
 mod maps;
 mod messages;
@@ -25,6 +27,7 @@ mod settings;
 mod sources;
 mod startup;
 mod substitute;
+mod tabs;
 #[cfg(test)]
 mod tests;
 
@@ -34,24 +37,27 @@ use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
 pub use buffers::Jump;
 pub use columns::Columns;
-pub use commands::is_substitution;
+pub use commands::{is_substitution, takes_text};
+pub use endings::Ending;
 pub use interrupt::{begin_work, end_work, interrupted};
-pub use maps::{Mapping, Side, Size, Typist, WindowCommand, SPECIAL};
+pub use maps::{Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL};
 pub use pattern::Pattern;
 pub use settings::{ListChars, Local};
 pub use sources::{in_name, names_in, Reader};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
+/// A line, and a column if one is known.
+type Spot = (usize, Option<usize>);
 pub const ADDRESS: &str = "Invalid address";
-const MODIFIED: &str = "Warning: buffer modified";
+pub const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
-const WRITE: &str = "Write error";
+pub const WRITE: &str = "Write error";
 const UNOPENED: &str = "Cannot open input file";
 const UNREADABLE: &str = "Cannot read input file";
 const FOLDER: &str = "Is a directory";
@@ -77,7 +83,7 @@ fn seen(text: &[u8]) -> Cow<'_, [u8]> {
     }
     without_controls(text).into()
 }
-fn without_controls(text: &[u8]) -> Vec<u8> {
+pub fn without_controls(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for (i, unit) in text.unit_indices() {
         match (coded(unit), text[i]) {
@@ -136,9 +142,15 @@ pub struct Editor {
     unlisted: bool,
     /// The other files that are open, by their numbers.
     others: Vec<buffers::Other>,
-    /// Those that other windows show, and the number of the window that has the cursor.
+    /// Those that other windows show, on all tab pages.
     pub elsewhere: Vec<usize>,
+    /// The number of the window that has the cursor, how many there are on its tab page, the
+    /// number of that, how many of these there are, and the one before it, or 0.
     pub window: usize,
+    pub windows: usize,
+    pub tab: usize,
+    pub tabs: usize,
+    pub last_tab: usize,
     /// The lines where the window that has the cursor left other files, for :ls.
     pub left_at: BTreeMap<usize, usize>,
     /// The file had its place in another window, so that the screen scrolls there as from
@@ -164,7 +176,8 @@ pub struct Editor {
     /// Whether the last command printed a table, which comes under its command.
     pub table: bool,
     arguments: Vec<Vec<u8>>,
-    index: usize,
+    /// Which of them the window has.
+    pub index: usize,
     settings: settings::Settings,
     recovery: recovery::Recovery,
     maps: maps::Maps,
@@ -176,6 +189,8 @@ pub struct Editor {
     pub moved: bool,
     pub loaded: bool,
     pub went: Option<(usize, Option<usize>)>,
+    /// Whether the last command was one that '' and `` go back from.
+    pub jumped: bool,
     /// Whether the startup files are read now.
     starting: bool,
     /// Vim's option compatible, which -s and -u leave on: a sourced line that starts with a
@@ -196,6 +211,8 @@ pub struct Editor {
     read_only: Option<u64>,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
+    /// The format that a command names for the file that it reads or writes.
+    forced: Option<format::Format>,
     last_pattern: Vec<u8>,
     /// The last pattern in the form that searches, with what it was made from.
     compiled: Option<(Made, Rc<Pattern>)>,
@@ -231,6 +248,8 @@ pub struct Editor {
     numbered: bool,
     ignore_case: bool,
     in_global: bool,
+    /// Lines that :g has no turn for any more, by their identities.
+    passed: HashSet<u64>,
     toggle: bool,
     warned: bool,
     depth: usize,
@@ -667,7 +686,7 @@ impl Editor {
         initial: &[Vec<u8>],
         input: &mut dyn BufRead,
     ) -> u8 {
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         let mut refused = false;
         if let Some(name) = file {
             if let Err(err) = self.open(name, &mut out) {
@@ -683,7 +702,7 @@ impl Editor {
                 // that cannot be opened does not count against the exit status.
                 self.last_error = Some(err);
                 if [UNOPENED, UNREADABLE].contains(&err) {
-                    self.load(name, b"");
+                    self.load(name, b"", format::Format::Unix);
                     self.disk = files::Disk::unreadable(name);
                 }
                 if err == UNREADABLE {
@@ -713,11 +732,28 @@ impl Editor {
                 }
             }
         }
-        for cmd in initial {
+        // Each has one command line, or several with newlines between them. The text after
+        // :append and the like is on the lines that follow, and not in the input.
+        let mut initial = initial.iter().map(|text| &text[..]);
+        let mut rest = initial.next();
+        while let Some(text) = &mut rest {
             if self.quit || interrupted() {
                 break;
             }
-            if let Err(err) = self.command(cmd, input, &mut out) {
+            let result = match command_line(text) {
+                Ok(Some(line)) => {
+                    self.command_from(&line, &mut Input::typed(input).within(text), &mut out)
+                }
+                Ok(None) => {
+                    rest = initial.next();
+                    continue;
+                }
+                Err(error) => {
+                    *text = b"";
+                    Err(error)
+                }
+            };
+            if let Err(err) = result {
                 if interrupted() {
                     break;
                 }
@@ -783,7 +819,7 @@ impl Editor {
 }
 
 fn diagnostic(name: &[u8], error: &str) -> io::Result<()> {
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     err.write_all(name)?;
     writeln!(err, ": {error}")
 }

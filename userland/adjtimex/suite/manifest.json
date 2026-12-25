@@ -2,14 +2,15 @@
   "format": 1,
   "program": "adjtimex",
   "binary": "adjtimex",
-  "provenance": "The daily options are -q -o -f -t. Debian's adjtimex 1.29 has another option for the report, -p, and rejects -q. The diagnostics that both share were captured from it. The manual cases read and change the clock of a Breenix machine, as root.",
+  "provenance": "The options and the diagnostics are those of Debian's adjtimex 1.29, whose manual page has them all. The unit tests run what needs a clock in front of a stand-in. The manual cases change the clock of a Breenix machine, as root, and print nothing, as the original does without -p.",
   "cases": [
     {"id":"missing","argv":["-t"],"source":"gnu","env":{"BTEST_ROOT":"1"}},
     {"id":"bytes","argv":[{"hex":"2dff"}],"source":"gnu","env":{"BTEST_ROOT":"1"}},
-    {"id":"query","argv":[],"source":"manual","env":{"BTEST_ROOT":"1"}},
-    {"id":"bad-number","argv":["-qf1","-t",{"hex":"31ff"}],"source":"manual","env":{"BTEST_ROOT":"1"}},
-    {"id":"rate","argv":["-q","-f","{frequency}","-t","{tick}"],"source":"manual","env":{"BTEST_ROOT":"1"}},
-    {"id":"slew","argv":["-qo","{offset}"],"source":"manual","env":{"BTEST_ROOT":"1"}},
-    {"id":"restored","argv":["-q"],"source":"manual","env":{"BTEST_ROOT":"1"}}
+    {"id":"ambiguous","argv":["-r=log"],"source":"gnu","env":{"BTEST_ROOT":"1"}},
+    {"id":"cluster","argv":["-px"],"source":"gnu","env":{"BTEST_ROOT":"1"}},
+    {"id":"conflict","argv":["-a","-s","5"],"source":"gnu","env":{"BTEST_ROOT":"1"}},
+    {"id":"rate","argv":["-f","{frequency}","-t","{tick}"],"source":"manual","env":{"BTEST_ROOT":"1"}},
+    {"id":"slew","argv":["-s","{offset}"],"source":"manual","env":{"BTEST_ROOT":"1"}},
+    {"id":"restored","argv":[],"source":"manual","env":{"BTEST_ROOT":"1"}}
   ]
 }

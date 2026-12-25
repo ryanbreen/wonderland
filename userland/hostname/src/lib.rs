@@ -155,7 +155,7 @@ fn execute(
             return Err(io::Error::other("the specified hostname is invalid"));
         }
         if verbose {
-            io::stderr()
+            bu_sys::messages()
                 .lock()
                 .write_all(&[b"Setting hostname to ", value.as_slice(), b"\n"].concat())?;
         }
@@ -164,7 +164,7 @@ fn execute(
     let fields = bu_sys::system_fields()?;
     let node = fields[1].as_bytes();
     if verbose {
-        io::stderr()
+        bu_sys::messages()
             .lock()
             .write_all(&[b"Current hostname is ", node, b"\n"].concat())?;
     }
@@ -205,6 +205,7 @@ pub fn run_with_args(
     version: &str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let diag = Diagnostics(name);
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {

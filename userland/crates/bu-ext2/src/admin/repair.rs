@@ -30,7 +30,7 @@ pub(super) fn run(
         return writeln!(out, "Usage: {name} {usage}");
     }
     if !matches!(name, "e2undo" | "debugfs") {
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
     }
     let short = |keys: &'static str, arg: Arg| {
         keys.char_indices()
@@ -44,11 +44,11 @@ pub(super) fn run(
     if name == "debugfs" {
         if flag(&p, "V") {
             return writeln!(
-                io::stderr(),
+                bu_sys::messages(),
                 "{version_line}\nUsing EXT2FS Library version 1.47.2"
             );
         }
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
     }
     if name == "e2undo" {
         return undo::replay(&p, out);

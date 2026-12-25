@@ -35,7 +35,7 @@ use bu_sudoers::{
 use bu_sys::{
     handlers::caught,
     shell::{self, Fork},
-    signal::{Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP},
+    signal::{Sigaction, SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP},
 };
 use notice::Matter;
 use request::{Mode, Refusal, Request, Shell};
@@ -103,6 +103,7 @@ pub fn edit(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let edits = *EDITS.get_or_init(|| edits);
     let args: Vec<_> = args.collect();
     let diag = bu_diag::Diagnostics(name());
@@ -116,7 +117,7 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
         Err(Refusal::Option(why)) => return fail(&[why.as_bytes()]).into(),
         Err(Refusal::Usage(why)) => {
             say(&[why.as_bytes()]);
-            eprint!("{usage}");
+            bu_sys::eprint!("{usage}");
             return ExitCode::FAILURE;
         }
     };
@@ -150,7 +151,7 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
 /// The answer to a call without a command.
 fn bare() -> u8 {
     say(&[request::BARE.as_bytes()]);
-    eprint!("{}", request::USAGE);
+    bu_sys::eprint!("{}", request::USAGE);
     1
 }
 
@@ -1358,7 +1359,8 @@ impl Call<'_> {
         };
         let fd: BorrowedFd = terminal.as_ref().map_or(stdin.as_fd(), |tty| tty.as_fd());
         let error = |e: io::Error| fail(&[bu_diag::file_error(&e).as_bytes()]);
-        let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
+        // Nor may a message that nobody reads end sudo before the guesses are told of.
+        let _stop = Held::set(&[SIGPIPE, SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let _ending = Held::set(&ENDING, Sigaction::counted()).map_err(error)?;
         // The caller may send signals to a process with the caller's real ID,
         // and a SIGKILL would hide a wrong guess from the log.

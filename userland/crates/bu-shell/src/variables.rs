@@ -267,7 +267,7 @@ pub struct Item {
 /// value.
 fn runs(parts: &[Part]) -> bool {
     parts.iter().any(|part| match part {
-        Part::Command(_) | Part::Process { .. } | Part::Raw(_) => true,
+        Part::Command(_) | Part::Unparsed { .. } | Part::Process { .. } | Part::Raw(_) => true,
         Part::Double(parts) | Part::Arith(parts) => runs(parts),
         Part::Param(param) => {
             let hides = matches!(&param.name, Name::Element(_, subscript) if runs(subscript));
@@ -759,6 +759,10 @@ impl Shell {
         if !self.can_change(name) {
             return Err(self.abort());
         }
+        if place.key.is_some() && self.is_reference(name) {
+            self.error(b"`': not a valid identifier");
+            return Err(self.abort());
+        }
         let all = self.option(Opt::AllExport);
         let (integer, letters, own) = self
             .variables
@@ -953,6 +957,11 @@ impl Shell {
             return Err(self.abort());
         }
         let all = self.option(Opt::AllExport);
+        // A reference that is to nothing yet turns into the array.
+        if self.is_reference(name) {
+            self.warn_about(name, "removing nameref attribute");
+            self.variable(name).reference = false;
+        }
         let variable = self.variable(name);
         variable.export |= all;
         match variable.own {

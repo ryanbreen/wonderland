@@ -4,6 +4,7 @@ use bu_vt as vt;
 use std::process::ExitCode;
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = vt::options(
         "deallocvt",

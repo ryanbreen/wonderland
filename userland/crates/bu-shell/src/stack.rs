@@ -185,7 +185,11 @@ pub fn dirs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.directories.clear();
         return Ok(0);
     }
-    let all = shell.directory_stack();
+    let mut all = shell.directory_stack();
+    if let (true, Err(error)) = (shell.bash, directory::logical(shell)) {
+        directory::lost("dirs", &error);
+        all[0] = b"<no current directory>".to_vec();
+    }
     let mut chosen = 0..all.len();
     if let Some((count, word)) = one {
         let Some(index) = count.index(all.len()) else {

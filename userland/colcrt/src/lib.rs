@@ -142,7 +142,7 @@ fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> 
     emit(rows.into_iter(), base, all, out)
 }
 fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
-    bu_sys::default_sigpipe()?;
+    bu_sys::quiet_sigpipe();
     let (mut all, mut hide, mut operands) = (false, false, false);
     let mut files = vec![];
     for a in argv.skip(1) {
@@ -188,7 +188,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
         }
         files.push(a)
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if files.is_empty() {
         filter(io::stdin().lock(), all, hide, &mut out)?
     }
@@ -210,14 +210,14 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
 }
 fn help() -> io::Result<()> {
     writeln!(
-        io::stdout(),
+        bu_sys::stdout(),
         "Usage: colcrt [-2] [-] [file ...]
 Show half-line text on separate rows. Use - to omit underlining and -2 to retain empty rows."
     )
 }
 fn version() -> io::Result<()> {
     writeln!(
-        io::stdout(),
+        bu_sys::stdout(),
         "{}",
         bu_diag::version_line("colcrt", env!("CARGO_PKG_VERSION"))
     )

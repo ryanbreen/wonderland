@@ -8,7 +8,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -26,7 +26,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: switch_root NEWROOT INIT [ARG]...\nFor initial boot only.\nMove the mounted proc, dev, sys, and run trees under NEWROOT, move that mount over the old root, change root, and execute INIT.\nThis implementation leaves the old root contents intact.\nA handoff can leave mounts moved even if INIT fails.\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: switch_root NEWROOT INIT [ARG]...\nFor initial boot only.\nMove the mounted proc, dev, sys, and run trees under NEWROOT, move that mount over the old root, change root, and execute INIT.\nThis implementation leaves the old root contents intact.\nA handoff can leave mounts moved even if INIT fails.\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {

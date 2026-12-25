@@ -47,7 +47,7 @@ pub fn open_disk(
         shown(out, "FAILED")?;
         out.flush()?;
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "This disk is currently in use - repartitioning is probably a bad idea.\n\
              Umount all file systems, and swapoff all swap partitions on this disk.\n\
              Use the --no-reread flag to suppress this check.\n"
@@ -101,7 +101,7 @@ pub fn write(t: &Table, f: &mut File, mode: Mode, out: &mut impl Write) -> Resul
 pub const STALE: &str = "The kernel still uses the old table. The new table will be used at the next reboot or after you run partprobe(8) or partx(8).";
 pub fn reread_failed(e: &Error) -> Result<()> {
     writeln!(
-        io::stderr(),
+        bu_sys::messages(),
         "Re-reading the partition table failed.: {}",
         bu_diag::file_error(e)
     )
@@ -138,8 +138,8 @@ pub fn changeable(name: &str, path: &OsStr, table: Option<&Table>, n: usize) -> 
         Some(t) => {
             if t.slots[n - 1].is_none() {
                 let lines = [b"warning: ".as_slice(), path.as_bytes(), b": partition "].concat();
-                io::stderr().write_all(&lines)?;
-                writeln!(io::stderr(), "{n} is not defined yet")?;
+                bu_sys::messages().write_all(&lines)?;
+                writeln!(bu_sys::messages(), "{n} is not defined yet")?;
             }
             return Ok(true);
         }
@@ -476,7 +476,7 @@ pub fn script<W: Write>(
             } else {
                 let key = key.trim();
                 out.flush()?;
-                writeln!(io::stderr(), "Unknown script header '{key}' -- ignore.")?;
+                writeln!(bu_sys::messages(), "Unknown script header '{key}' -- ignore.")?;
             }
             continue;
         }
@@ -495,7 +495,7 @@ pub fn script<W: Write>(
         let Some(t) = &mut table else {
             out.flush()?;
             writeln!(
-                io::stderr(),
+                bu_sys::messages(),
                 "Failed to add #{next} partition: Invalid argument"
             )?;
             return leave(out);
@@ -510,7 +510,7 @@ pub fn script<W: Write>(
         let changed = was.is_some();
         let Some(i) = add(t, slot, was, line)? else {
             out.flush()?;
-            writeln!(io::stderr(), "Failed to resize partition #{next}.")?;
+            writeln!(bu_sys::messages(), "Failed to resize partition #{next}.")?;
             return leave(out);
         };
         if !changed && !quiet {

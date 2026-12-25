@@ -46,6 +46,8 @@ pub(super) struct Totals {
     info: Listing,
     memory: usize,
     missing: bool,
+    /// The first release of xz that reads every file.
+    since: u32,
 }
 fn fields(s: &Listing) -> String {
     format!(
@@ -59,8 +61,9 @@ fn fields(s: &Listing) -> String {
         s.padding
     )
 }
-fn summary(m: usize, missing: bool) -> String {
-    format!("{m}\t{}\t50000002", if missing { "no" } else { "yes" })
+fn summary(m: usize, missing: bool, since: u32) -> String {
+    let since = since.max(50_000_002);
+    format!("{m}\t{}\t{since}", if missing { "no" } else { "yes" })
 }
 fn check(id: u8) -> String {
     Listing {
@@ -184,7 +187,7 @@ impl Totals {
             }
             writeln!(out)?;
         }
-        let (mut total, mut un, mut memory, mut missing) = (0, 0, 0, false);
+        let (mut total, mut un, mut memory, mut missing, mut since) = (0, 0, 0, false, 50_000_002);
         for (i, st) in s.details.iter().enumerate() {
             let n = i + 1;
             let id = check(st.check);
@@ -226,6 +229,7 @@ impl Totals {
                 }
                 writeln!(out)?;
                 memory = memory.max(b.memory);
+                since = since.max(b.since);
                 missing |= b.flags != "cu";
                 off += p;
                 un += u;
@@ -234,10 +238,11 @@ impl Totals {
         if extra {
             self.memory = self.memory.max(memory);
             self.missing |= missing;
+            self.since = self.since.max(since);
             if c.robot {
-                writeln!(out, "summary\t{}", summary(memory, missing))?
+                writeln!(out, "summary\t{}", summary(memory, missing, since))?
             } else {
-                writeln!(out,"  Memory needed:     {} MiB\n  Sizes in headers:  {}\n  Minimum XZ Utils version: 5.0.0",memory.div_ceil(MIB),if missing{"No"}else{"Yes"})?
+                writeln!(out,"  Memory needed:     {} MiB\n  Sizes in headers:  {}\n  Minimum XZ Utils version: 5.{}.0",memory.div_ceil(MIB),if missing{"No"}else{"Yes"},since/10_000%1000)?
             }
         }
         Ok(())
@@ -247,7 +252,7 @@ impl Totals {
         if c.robot && c.mode == Mode::List {
             write!(out, "totals\t{}\t{}", fields(&self.info), self.files)?;
             if c.verbose >= 2 {
-                write!(out, "\t{}", summary(self.memory, self.missing))?
+                write!(out, "\t{}", summary(self.memory, self.missing, self.since))?
             }
             writeln!(out)?;
         } else if self.files > 1 {
@@ -322,6 +327,7 @@ Memory usage limits:
                 ))
             }
         }
+        b'F' => out.0 = chain::help(),
         _ => {
             out.line(format_args!(
                 "Usage: {name} [OPTION]... [FILE]...
@@ -348,11 +354,17 @@ Read a dash or no files from standard input.
   --no-sparse          Write zero runs in full
   --no-sync            Leave it to the system when to write to the disk
   --block-size=SIZE    Bound the size of each XZ block
-  --block-list=LIST    Set successive block lengths
+  --block-list=LIST    Set successive block lengths, each as SIZE or N:SIZE
+                       with the filters of --filtersN
   --flush-timeout=MS   Flush pending LZMA2 data on idle input
+  --filters=CHAIN      Set all filters at once
+  --filters1=CHAIN to --filters9=CHAIN
+                       Set the filters that --block-list names
+  --filters-help       Show the filters, their settings, and what they take
   --lzma1, --lzma2     Set preset, dict, lc, lp, pb, mode, nice, mf, or depth
   --x86, --arm, --armthumb, --arm64, --powerpc, --ia64, --sparc, --riscv
-                       Refused, because their conversions are not specified
+                       Make machine code pack smaller, with an optional
+                       start=ADDRESS
   --delta[=dist=N]     Difference bytes N positions apart
   --memlimit-compress, --memlimit-decompress, --memlimit-mt-decompress
                        Set individual memory budgets in bytes or percent
@@ -394,6 +406,6 @@ impl std::fmt::Display for Unprinted {
 impl std::error::Error for Unprinted {}
 pub(super) fn unprinted(name: &str, error: &io::Error) {
     if error.kind() != io::ErrorKind::BrokenPipe {
-        eprintln!("{name}: {}", Unprinted::from(error));
+        bu_sys::eprintln!("{name}: {}", Unprinted::from(error));
     }
 }

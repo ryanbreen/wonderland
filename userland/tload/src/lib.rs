@@ -75,11 +75,11 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
         let s = a.as_encoded_bytes();
         match s {
             b"-h" | b"--help" => {
-                println!("Usage: tload [-s SCALE] [-d SECONDS] [TTY]\nGraph recent load with SCALE rows per unit. Refresh every five seconds by default.");
+                bu_sys::println!("Usage: tload [-s SCALE] [-d SECONDS] [TTY]\nGraph recent load with SCALE rows per unit. Refresh every five seconds by default.");
                 return Ok(());
             }
             b"-V" | b"--version" => {
-                println!(
+                bu_sys::println!(
                     "{}",
                     bu_diag::version_line("tload", env!("CARGO_PKG_VERSION"))
                 );
@@ -134,14 +134,15 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
             delay,
             scale,
         ),
-        None => graph(io::stdout().lock(), delay, scale),
+        None => graph(bu_sys::stdout(), delay, scale),
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("tload: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("tload: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

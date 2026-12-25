@@ -93,7 +93,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     } else {
         Box::new(users.range(first..=last).map(|(id, _)| *id))
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     for id in ids {
         let offset = u64::from(id) * 32;
         let mut record = [0u8; 32];

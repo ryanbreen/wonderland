@@ -35,7 +35,11 @@ pub(super) const VARIABLES: &[(&str, Query)] = &[
     ("IOV_MAX", System(60)),
     ("LOGNAME_MAX", System(71)),
     ("LONG_BIT", Limit(64)),
-    ("MB_LEN_MAX", Limit(1)),
+    // The most bytes of a character: 4 in UTF-8 (RFC 3629).
+    (
+        "MB_LEN_MAX",
+        Limit(if cfg!(target_os = "breenix") { 4 } else { 6 }),
+    ),
     ("NGROUPS_MAX", System(3)),
     ("NL_ARGMAX", Limit(9)),
     ("NL_LANGMAX", Limit(32)),

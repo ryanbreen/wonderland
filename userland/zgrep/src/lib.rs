@@ -164,7 +164,7 @@ impl Search {
                         }
                         b'l' => self.without_match = false,
                         b'L' => self.without_match = true,
-                        b'V' if self.kind.family().is_some() => {
+                        b'V' if self.kind != Kind::Zstd => {
                             info(format_args!("{}", bu_diag::version_line(name, version)))?;
                             std::process::exit(0)
                         }
@@ -217,7 +217,13 @@ impl Search {
         if !self.patterns {
             if files.is_empty() {
                 return Err(match self.kind {
-                    Kind::Gzip | Kind::Zstd => "missing pattern".into(),
+                    Kind::Gzip => "missing pattern".into(),
+                    // The status of the reference (case no-pattern). A search that
+                    // fails gives 2, to be told from one without a match.
+                    Kind::Zstd => {
+                        bu_sys::eprintln!("{name}: missing pattern");
+                        std::process::exit(1)
+                    }
                     Kind::Xz => format!("Missing pattern; try '{name} --help' for help").into(),
                     Kind::Bzip2 => {
                         // bzgrep 1.0.8 answers on standard output.
@@ -297,7 +303,7 @@ impl Search {
                 failure.error().kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
             ));
-            let result = input.and_then(|input| input.feed(&stream));
+            let result = bu_sys::unbroken(|| input.and_then(|input| input.feed(&stream)))?;
             drop(stream);
             let status = self.status(child.wait()?)?;
             return Ok(match result {
@@ -317,7 +323,7 @@ impl Search {
             // As in the references, grep still answers for an input that
             // does not open: `-c` counts 0 lines in it.
             let (opened, result) = match input {
-                Ok(input) => (true, input.feed(stream)),
+                Ok(input) => (true, bu_sys::unbroken(|| input.feed(stream))?),
                 Err(failure) => {
                     drop(stream);
                     (false, Err(failure))
@@ -342,7 +348,7 @@ impl Search {
                 _ => status,
             });
         }
-        let decode = gzip::filter(file, stream);
+        let decode = bu_sys::unbroken(|| gzip::filter(file, stream))?;
         let status = child.wait()?;
         if matches!(&decode, Err(e) if e.kind() != io::ErrorKind::BrokenPipe) {
             return Ok(2);
@@ -370,6 +376,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut search = Search {
         kind: Kind::of(name),
@@ -402,7 +409,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
                 return 2.into();
             }
             Err(e) => {
-                eprintln!("{name}: grep: {}", bu_diag::file_error(&e));
+                bu_sys::eprintln!("{name}: grep: {}", bu_diag::file_error(&e));
                 return 2.into();
             }
         }

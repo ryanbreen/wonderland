@@ -5,19 +5,20 @@ use crate::insert::Insertion;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
 use crate::pager::Pager;
+use crate::prompt::Prompt;
 use crate::rows::Measured;
 use crate::windows::{Aim, Windows};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::Editor;
-use bu_screen::{Key, Prompt};
-use std::{cell::RefCell, io, rc::Rc};
+use bu_screen::Key;
+use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub type Text = Rc<[u8]>;
 
 /// ASCII ESC, and the control characters that commands use.
 pub const ESCAPE: u8 = 27;
-const fn control(key: u8) -> u8 {
+pub(crate) const fn control(key: u8) -> u8 {
     key & 0x1f
 }
 
@@ -31,11 +32,15 @@ pub fn word(b: u8) -> bool {
 pub const MAX_COUNT: usize = 100_000;
 /// The key before the commands of the windows, Ctrl-W.
 const WINDOW: u8 = control(b'W');
+/// Ctrl-W and g after it, as a prefix.
+const WINDOW_G: u8 = WINDOW | 0x80;
 /// The most that a command which goes to a line or a column in one step takes.
 const FARTHEST: usize = 999_999_999;
 /// A key that has no meaning here.
 pub(crate) const NOT_HERE: &str = "Not a command here";
 const TOO_LARGE: &str = "Count too large";
+/// What asks for the text of :append and its relatives.
+pub(crate) const TEXT: u8 = b'.';
 /// Why a key does nothing, where Vim rings and says nothing.
 const SILENT: &[&str] = &[
     "A quoted string does not extend a selection",
@@ -46,6 +51,7 @@ const SILENT: &[&str] = &[
     "End of line",
     "No character",
     "No delimiter",
+    crate::windows::NO_PAGE,
     "No line to restore",
     "No matching delimiter",
     "No more lines",
@@ -60,6 +66,7 @@ const SILENT: &[&str] = &[
     "No such character",
     "No such percentage",
     "No such text object",
+    crate::object::NONE,
     "No word under the cursor",
     "Start of buffer",
     "Start of line",
@@ -84,7 +91,10 @@ pub(crate) struct Look {
     /// How many changes were made.
     pub(crate) made: usize,
     pub(crate) windows: usize,
+    pub(crate) page: usize,
     pub(crate) top: usize,
+    /// The name of the line at the top, which stays with it.
+    pub(crate) first: Option<u64>,
     /// How many lines are after the last one on the screen, and the rows down to it.
     pub(crate) after: usize,
     pub(crate) rows: usize,
@@ -156,6 +166,9 @@ pub struct Visual {
     pub(crate) covered: Option<Vec<Vec<u8>>>,
     pub prompt: Prompt,
     pub asking: Option<u8>,
+    /// The command line that takes text, and the lines of it so far. Each comes at a prompt
+    /// without a sign, whose name in `asking` is TEXT.
+    pub(crate) gathered: (Vec<u8>, Vec<Vec<u8>>),
     /// The other end of a selection.
     pub anchor: Option<(Pos, Shape)>,
     pub inserting: bool,
@@ -209,8 +222,9 @@ pub struct Visual {
     find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
     pub(crate) offset: Offset,
-    /// The offset as it was typed.
-    pub(crate) offset_text: Vec<u8>,
+    /// Where the cursor was when an operator was typed.
+    pub(crate) origin: Pos,
+
     /// Keys that can be the start of a mapping.
     pub(crate) waiting: Vec<Key>,
     /// Whether the keys that come now are not to be mapped.
@@ -432,7 +446,10 @@ impl Visual {
 
     /// Whether the next key is a character or a name, and not a command.
     pub(crate) fn is_taking_a_character(&self) -> bool {
-        self.prefix.is_some() || !self.partial.is_empty() || self.insertion.quoting()
+        self.prefix.is_some()
+            || !self.partial.is_empty()
+            || self.insertion.quoting()
+            || self.prompt.quoting()
     }
 
     /// Whether the last command is complete, though its selection stays.
@@ -528,6 +545,13 @@ impl Visual {
             Key::Insert => b'i',
             Key::PageUp => control(b'B'),
             Key::PageDown => control(b'F'),
+            // Ctrl-Page Down and Ctrl-Page Up
+            Key::Modified(key, 4) if *key == Key::PageDown && self.prefix.is_none() => {
+                return self.command((b'g', b't'), out);
+            }
+            Key::Modified(key, 4) if *key == Key::PageUp && self.prefix.is_none() => {
+                return self.command((b'g', b'T'), out);
+            }
             Key::Function(_) | Key::Modified(..) if self.prefix.is_none() => return Ok(()),
             Key::Function(_) | Key::Modified(..) => return Err(NO_CHARACTER),
             Key::Paste(data) => return self.paste(&data),
@@ -569,7 +593,7 @@ impl Visual {
             return self.record_macro();
         }
         let rotating = k == b'?' && matches!(self.op, Some((b'?', _)));
-        if matches!(k, b'/' | b'?') && !rotating || (k == b':' && self.op.is_none()) {
+        if matches!(k, b'/' | b'?') && !rotating || k == b':' {
             if k == b':' {
                 let count = std::mem::take(&mut self.count);
                 let range = if selecting {
@@ -582,7 +606,7 @@ impl Visual {
                         n => format!(".,.+{}", n - 1),
                     }
                 };
-                self.prompt.edit(Key::Paste(range.into_bytes()));
+                self.prompt.insert(range.as_bytes());
             }
             self.asking = Some(k);
             return Ok(());
@@ -659,6 +683,11 @@ impl Visual {
                 self.goal = None;
                 Ok(())
             }
+            (WINDOW, b'g') => {
+                self.prefix = Some(WINDOW_G);
+                Ok(())
+            }
+            (WINDOW_G, b't' | b'T' | 9) => self.command((b'g', k), out),
             (WINDOW, _) => {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 self.window_key(k, (count > 0).then_some(count), out)
@@ -724,29 +753,52 @@ impl Visual {
 
     fn answer(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
         let kind = self.asking.unwrap_or(b':');
-        let empty = self.prompt.line().is_empty();
-        if matches!(key, Key::Escape | Key::Byte(3)) || key == Key::Backspace && empty {
-            self.prompt.clear();
-            self.reset();
+        if !self.prompt.quoting() {
+            let empty = self.prompt.line().is_empty();
+            let leaves = matches!(key, Key::Escape | Key::Byte(3));
+            let erases = matches!(key, Key::Backspace | Key::Delete) && empty;
+            if kind == TEXT && leaves {
+                // What was typed since the last Enter is dropped.
+                self.prompt.finish(kind);
+                return self.end_text(out);
+            }
+            if kind == TEXT && erases {
+                return Ok(());
+            }
+            if leaves || erases {
+                self.prompt.finish(kind);
+                self.reset();
+                return Ok(());
+            }
+            let ends_word = match key {
+                Key::Byte(b) => !word(b) && b >= b' ',
+                _ => key == Key::Enter,
+            };
+            if kind == b':' && ends_word {
+                self.abbreviate_command();
+            }
+        }
+        let Some(line) = self.prompt_key(kind, key, character) else {
+            return Ok(());
+        };
+        if kind == TEXT {
+            if line == b"." {
+                return self.end_text(out);
+            }
+            self.gathered.1.push(line);
             return Ok(());
         }
-        let mut line = None;
-        let ends_word = match key {
-            Key::Byte(b) => !word(b) && b >= b' ',
-            _ => key == Key::Enter,
-        };
-        if kind == b':' && ends_word {
-            self.abbreviate_command();
-        }
-        if character.len() > 1 {
-            self.prompt.edit(Key::Paste(character.to_vec()));
-        } else {
-            line = self.prompt.edit(key);
-        }
-        let Some(line) = line else {
-            return Ok(());
-        };
         self.asking = None;
+        if kind == b':' && !self.filtering && self.op.is_some() {
+            return self.operate_to_command(&line, out);
+        }
+        if kind == b':' && !self.filtering && bu_lines::takes_text(&line) {
+            self.locate();
+            self.editor.check_lines(&line)?;
+            self.asking = Some(TEXT);
+            self.gathered = (line, Vec::new());
+            return Ok(());
+        }
         if kind == b':' {
             // Dot does not repeat a command line, but it does the operator !.
             let keys = std::mem::take(&mut self.keys);
@@ -758,11 +810,46 @@ impl Visual {
         let (op, n) = self.take_count()?;
         let start = self.pos;
         let (p, shape) = self.search_line(kind, &line, n.max(1))?;
-        self.operate_far(op, p, shape, true)?;
+        self.operate_after_search(op, p, shape)?;
         if op.is_none() {
             self.context(start);
         }
         Ok(())
+    }
+
+    /// Run a command line that is the motion of an operator: the text up to where it goes.
+    fn operate_to_command(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        let (op, _) = self.take_count()?;
+        let (force, keys) = (self.force.take(), std::mem::take(&mut self.keys));
+        let (start, file) = (self.pos, self.editor.number());
+        self.ex(line, out)?;
+        if self.failed || self.editor.question().is_some() || self.inserting {
+            return Ok(());
+        }
+        if self.editor.number() != file {
+            return Ok(());
+        }
+        let to = self.pos;
+        self.pos = self.clamp(start, false);
+        (self.force, self.keys) = (force, keys);
+        self.operate_after_search(op, to, Shape::Exclusive)
+    }
+
+    /// Run the command whose text has ended.
+    fn end_text(&mut self, out: &mut dyn io::Write) -> Result<()> {
+        self.asking = None;
+        self.keys.clear();
+        let (line, lines) = std::mem::take(&mut self.gathered);
+        let text: Vec<u8> = lines
+            .into_iter()
+            .flat_map(|l| [l, vec![b'\n']])
+            .flatten()
+            .collect();
+        let result = self.ex_with(&line, &mut &text[..], out);
+        if result.is_ok() {
+            self.unsay();
+        }
+        result
     }
 
     /// Answer a substitution that asks.
@@ -878,7 +965,7 @@ impl Visual {
             return self.apply(op, Pos::new(row, col), Shape::Lines, false);
         }
         if op.is_none() {
-            if self.anchor.is_some() {
+            if self.anchor.is_some() && !matches!(keys, (b'g', b't' | b'T' | 9)) {
                 if self.selection_command(keys, count)? {
                     return Ok(());
                 }
@@ -896,6 +983,9 @@ impl Visual {
         ) || matches!(keys, (0, b'%' | b'(' | b')' | b'{' | b'}'))
             || matches!(keys, (b'[' | b']', _) | (b'g', b'g' | b'*' | b'#' | b'o'));
         match jumps {
+            true if keys.0 == 0 && matches!(k, b'n' | b'N' | b'*' | b'#') => {
+                self.operate_after_search(op, p, shape)?;
+            }
             true => self.operate_far(op, p, shape, numbered)?,
             false => self.apply(op, p, shape, numbered)?,
         }
@@ -917,7 +1007,11 @@ impl Visual {
         match keys {
             (b'g', b'&') => self.ex(b"%s//~/&", out)?,
             (b'g', b'-' | b'+') => {
-                self.travel(if k == b'-' { -(n as isize) } else { n as isize })?;
+                if let Some(place) = self.editor.go_by_states(k == b'-', n)? {
+                    self.go(place);
+                }
+                let note = self.editor.take_note();
+                self.say(note);
                 self.keys.clear();
             }
             (0, b'v' | b'V' | 22) => {
@@ -929,9 +1023,13 @@ impl Visual {
                 self.anchor = Some((self.pos, shape));
             }
             (b'g', b'v') => self.select_again()?,
+            (b'g', b't' | b'T' | 9) => {
+                self.page_key(k, (count > 0).then_some(count), out)?;
+            }
             (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>')
             | (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w') => {
                 self.op = Some((k, count));
+                self.origin = self.pos;
             }
             (0, b'D' | b'C') => {
                 let op = Some(k.to_ascii_lowercase());
@@ -1199,6 +1297,16 @@ impl Visual {
     }
 
     pub(crate) fn ex(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        self.ex_with(line, &mut io::empty(), out)
+    }
+
+    /// Run a command line that a user typed, with the text that it takes.
+    fn ex_with(
+        &mut self,
+        line: &[u8],
+        text: &mut dyn io::BufRead,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
         self.locate();
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
@@ -1216,9 +1324,11 @@ impl Visual {
             _ => (),
         }
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
-        let start = self.pos;
+        let mut start = self.pos;
+        let place = self.editor.buffer.line_id(start.row);
         let window = self.windows.current;
         let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
+        let (top, first) = (self.top, self.editor.buffer.line_id(self.top));
         if self.expansion == 0 && !self.starting {
             // The command stays on the message line, unless something else is said.
             self.say(echo.clone());
@@ -1226,7 +1336,7 @@ impl Visual {
         let result = match name.trim_ascii() {
             b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
             b"changes" => self.list_changes(out),
-            _ => self.run_command(|editor| editor.command(line, &mut io::empty(), out)),
+            _ => self.run_command(|editor| editor.command(line, text, out)),
         };
         let result = match result {
             // A line past the end alone is the last one.
@@ -1250,15 +1360,21 @@ impl Visual {
         }
         let loaded = self.editor.loaded;
         self.arrive(old);
-        if result.is_ok() && name.trim_ascii().is_empty() {
-            // A line's number alone is a jump.
+        let searches = name.trim_ascii().is_empty() && matches!(line.first(), Some(b'/' | b'?'));
+        if result.is_ok() && !loaded && (searches || self.editor.jumped) {
+            let row = place.and_then(|id| self.editor.buffer.position(id));
+            start = match row {
+                Some(row) => Pos::new(row, start.col),
+                None => Pos::new(start.row.min(self.end()), 0),
+            };
             self.context(start);
         }
         if self.message == echo && matches!(line.first(), Some(b'/' | b'?')) {
             self.unsay();
         }
         let same = !loaded && window == self.windows.current;
-        if self.message == echo && lines != self.editor.buffer.len() && same {
+        let moved = lines != self.editor.buffer.len() && !self.pushed(top, first, lines);
+        if self.message == echo && moved && same {
             self.unsay();
         }
         result
@@ -1326,6 +1442,19 @@ impl Visual {
             self.editor.leave_jump(from.row, from.col);
             self.jumped = 0;
         }
+    }
+
+    /// Do an operator up to a match. Measured: one that changes the text takes the pattern off
+    /// the message line, but what is there about the end of the text stays.
+    fn operate_after_search(&mut self, op: Option<u8>, to: Pos, shape: Shape) -> Result<()> {
+        let said = self.message.clone();
+        self.operate_far(op, to, shape, true)?;
+        match said.first() {
+            Some(b's') if op.is_some_and(|op| op != b'y') => self.say(said),
+            _ if op.is_some_and(|op| op != b'y') && self.message == said => self.unsay(),
+            _ => {}
+        }
+        Ok(())
     }
 
     /// Do an operator whose motion is a jump, so that '' and `` go back to where it started.
@@ -1487,6 +1616,48 @@ impl Visual {
         let bytes = [&line[..number.start], text.as_slice(), &line[number.end..]].concat();
         self.editor.buffer.edit(row - 1, 1, vec![bytes.into()])?;
         self.pos.col = prev(self.line(row), end);
+        Ok(())
+    }
+
+    /// Ctrl-A and Ctrl-X in a selection add to the first number of each line's part of it.
+    /// With `grow`, each number gets the count once more than the one before it.
+    pub(crate) fn add_to_each(
+        &mut self,
+        from: Pos,
+        places: Vec<Range<usize>>,
+        n: usize,
+        subtract: bool,
+        grow: bool,
+    ) -> Result<()> {
+        let formats = self.editor.value("nrformats").to_vec();
+        let mut step = n;
+        let (mut head, mut last, mut changed) = (None, None, 0);
+        let mut lines = Vec::with_capacity(places.len());
+        for (row, place) in (from.row..).zip(places) {
+            let line = self.line(row);
+            let part = &line[place.clone()];
+            let Some(number) = Number::find(part, 0, &formats) else {
+                lines.push(Text::from(line));
+                continue;
+            };
+            let text = number.add(part, step, subtract);
+            if grow {
+                step = step.checked_add(n).ok_or(TOO_LARGE)?;
+            }
+            let start = place.start + number.start;
+            head = head.or(Some((row, start)));
+            last = Some((row, prev(&text, text.len()) + start));
+            changed += 1;
+            let rest = &line[place.start + number.end..];
+            lines.push([&line[..start], &text, rest].concat().into());
+        }
+        self.pos = self.clamp(from, false);
+        let (Some(head), Some(last)) = (head, last) else {
+            return Err("No number");
+        };
+        self.editor.buffer.edit(from.row - 1, lines.len(), lines)?;
+        self.editor.buffer.span(head, last);
+        self.report(changed, "changed");
         Ok(())
     }
 }

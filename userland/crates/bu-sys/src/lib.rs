@@ -106,7 +106,10 @@ pub mod xattr;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;
-pub use stdio::{preserve_sigpipe, restore_sigpipe, stderr, stdin, stdin_file, stdout_ready};
+pub use stdio::{
+    default_sigpipe, end_by_sigpipe, messages, outlive_reader, preserve_sigpipe, quiet_sigpipe,
+    restore_sigpipe, say, stderr, stdin, stdin_file, stdout, stdout_ready, tell, unbroken, Shown,
+};
 
 mod pipe;
 pub use pipe::{descriptor_path, inherit_pipe, PipeOperand};
@@ -150,11 +153,6 @@ fn set_disposition(number: i32, handler: Handler) -> io::Result<signal::Sigactio
     Ok(old)
 }
 
-/// Use the default SIGPIPE action so an output pipeline can stop its producer.
-pub fn default_sigpipe() -> io::Result<()> {
-    set_disposition(signal::SIGPIPE, signal::SIG_DFL).map(|_| ())
-}
-
 /// Let a filter parent handle EPIPE while its children retain normal SIGPIPE.
 pub fn ignore_sigpipe() -> io::Result<()> {
     set_disposition(signal::SIGPIPE, signal::SIG_IGN).map(|_| ())
@@ -165,10 +163,28 @@ pub fn default_sigchld() -> io::Result<()> {
     set_disposition(signal::SIGCHLD, signal::SIG_DFL).map(|_| ())
 }
 
-/// Write to fd 1 and propagate descriptor errors to the command.
+/// Write to fd 1 and propagate descriptor errors to the command, except the one that
+/// `quiet_sigpipe` passes over.
 pub struct Stdout;
 
 impl Write for Stdout {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match DataOutput.write(bytes) {
+            Err(error) if stdio::quiet_pipe(&error) => Ok(bytes.len()),
+            written => written,
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Fd 1 for an archive, or other data that is of no use when it is cut short: a reader
+/// that has gone is an error, also after `quiet_sigpipe`.
+pub struct DataOutput;
+
+impl Write for DataOutput {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         extern "C" {
             fn write(fd: i32, buffer: *const u8, count: usize) -> isize;

@@ -378,7 +378,7 @@ impl Selection {
         if self.unused.is_empty() {
             return Ok(());
         }
-        eprintln!("tar: The following options were used after non-option arguments.  These options are positional and affect only arguments that follow them.  Please, rearrange them properly.");
+        bu_sys::eprintln!("tar: The following options were used after non-option arguments.  These options are positional and affect only arguments that follow them.  Please, rearrange them properly.");
         for option in &self.unused {
             io::stderr().write_all(&[b"tar: ", &option[..], b" has no effect\n"].concat())?;
         }
@@ -529,7 +529,7 @@ impl<'a> Requests<'a> {
                 && file.pattern.flags.wild.is_none()
                 && file.name().iter().any(|c| b"*?[".contains(c))
             {
-                eprintln!("tar: Pattern matching characters used in file names\ntar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");
+                bu_sys::eprintln!("tar: Pattern matching characters used in file names\ntar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");
                 warned = true;
             }
             let name = &reporting::tar_name(trim_dir(file.name()))[..];

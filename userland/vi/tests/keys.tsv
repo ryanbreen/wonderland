@@ -165,6 +165,17 @@
 =	text 152	x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x
 =	text 153	  foo\nq
 =	text 154	foo\nfoo\nfoo\nfoo
+=	text 155	a,b
+=	text 156	ab cd-ef
+=	text 157	1. a\n1. b\nno\nx-4 009\n1. c\n
+=	text 158	one two\nthree\nfour two\nfive\nsix\n
+=	text 159	a \n\nb\n\n)c\t\n\nd\n
+=	text 160	aaa\tbbb  \nccc ddd \n\nx  \n
+=	text 161	two\none\ntwo one\nsix\n
+=	text 162	aa\n\n   \nbb\ncc\n
+=	text 163	aa\nbc\nca\ndb\nec\n
+=	text 164	x 1\ny 2\nz 3\nw 4\nv 5\n
+=	text 165	x 1\ny 2\nz 3\nw 4\nv 5\nu 6\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1116,6 +1127,30 @@ text 148	1	1		yG``x	bcdef\nq\n  xy\nabcdef\n	1	1	a
 text 148	1	1		d/xy\r``x	y\nabcdef\n	1	1	x
 text 148	1	1		jVjy1G2jddgvd	abcdef\n	1	1	q\nabcdef\n
 text 148	1	1		Vjj\e1GddgvrZ	Z\nZZZZ\nabcdef\n	1	1	abcdef\n
+text 74	1	1		ddddu:s/$/x/\ruAy\eg-g-g-g-g+g+	c\nd\n	1	1	b\n
+text 155	1	1		:s/,/\x16\t/\r	a\tb\n	1	1	
+text 155	1	1		:s/,/xy\x17\x16u00e9\x1665-/\r	aéA-b\n	1	1	
+text 156	1	1		w:s/\x12\x17/<\x12\x01>/\r	ab <cd-ef>-ef\n	1	1	
+text 20	1	1		:s/b/Q/n\rj:&&\r	=	2	1	
+text 136	1	1	tw=20	11lgwip	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	1	12	
+text 115	1	1		/two/+0\rnrX	Xwo one two one two\n	1	1	
+text 115	1	1		:a\rxx\r yy\r.\rrZ	two one two one two\nxx\n Zy\n	3	2	
+text 157	1	1		VGg\x01jjjw\x16l3\x18.x	2. a\n3. b\nno\nx7 009\n5. c\n	4	2	-
+text 158	1	1		wd:3\rj.:w!x\rx	one \nfo\nfive\nsix\n	2	2	u
+text 159	1	1		VGJx	a  b)c\td\n	1	8	 
+text 160	1	1	tw=12	gqGx	aaa\tbbb\nccc ddd \n\n  \n	4	1	x
+text 161	1	1		jl:$s/o/O/\r``x:4d\r``x:1\r``x	o\none\nwo one\n	3	1	t
+text 162	1	1		Gl:1,3le 2\rx:4ri 9\rx	  aa\n  \n  \n       bb\n\n	5	1	c
+text 163	1	1		:1/c//d/,$?a?+1m0\r:$?b?s/$/!/\rx	db\naa\nc!\nca\nec\n	3	1	b
+text 164	1	1		jmaggVjj\x01G'aiH\e	x 2\nHy 3\nz 4\nw 4\nv 5\n	2	1	
+text 164	1	1		jmaggVjj~G'aiH\e	X 1\nHY 2\nZ 3\nw 4\nv 5\n	2	1	
+text 164	1	1		jmagg\x16jjrQG'aiH\e	Q 1\nHQ 2\nQ 3\nw 4\nv 5\n	2	1	
+text 164	1	1		jmagg:1,3!cat\rG'aiH\e	x 1\nHy 2\nz 3\nw 4\nv 5\n	2	1	
+text 164	1	1		jmagg:1,3sort!\rG'aiH\e	z 3\nHy 2\nx 1\nw 4\nv 5\n	2	1	
+text 165	1	1		:g/^/.,+1!sed s,^,q,\r	qx 1\nqy 2\nqz 3\nqw 4\nqv 5\nqu 6\n	5	1	
+text 165	1	1		:g/^/normal Vj~\r	X 1\ny 2\nz 3\nw 4\nv 5\nU 6\n	6	1	
+text 164	1	1		:2c 3|new\r.\r	x 1\nnew\nv 5\n	2	1	
+text 164	1	1		/3\r:\\&d\r	=	3	3	
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

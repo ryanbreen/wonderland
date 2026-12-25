@@ -17,10 +17,13 @@ refuses L.
 Only a program that reads the three variables obeys them. Wonderland's own
 programs that buffer their standard streams do, and so do programs that use
 Breenix's C library. stdbuf has no library to load into another program, as
-the GNU stdbuf has, so it refuses such a COMMAND, or a script for such an
-interpreter, with a message and status 125. A program that COMMAND starts in
-its turn, for example with env or timeout, is not checked. To run a shell from
-elsewhere that starts Wonderland's programs, set the variables with env(1).
+the GNU stdbuf has, so another COMMAND, or a script for another interpreter, buffers
+as it always does. stdbuf runs it after a warning on standard error, because the
+programs that it starts may obey the variables, as those of a shell do. A program that
+COMMAND starts in its turn, for example with env or timeout, is not checked.
+.PP
+The GNU stdbuf too changes nothing for a program that is linked statically, or that is
+set-user-ID for another user. It gives no warning.
 .SH EXAMPLE
 .EX
 stdbuf -oL printenv

@@ -116,6 +116,8 @@ impl Editor {
 
     pub(crate) fn move_history(&mut self, count: i64, history: &mut History) -> Done {
         let point = self.point;
+        // The end of a line is a place of its own.
+        let inside = point < self.line.len();
         let end = history.len();
         // The command after one that went is one step on.
         let on = i64::from(self.is_loose && count > 0);
@@ -125,10 +127,11 @@ impl Editor {
         self.switch(place, history);
         if self.mode == Mode::Command && moved {
             self.point = 0;
-        } else if self.settings.is(Switch::HistoryPreservePoint) && moved {
+        } else if self.settings.is(Switch::HistoryPreservePoint) && moved && inside {
             self.point = point.min(self.line.len());
         }
-        if moved || count == 0 {
+        // Without a history there is nothing before the line.
+        if moved || count == 0 || count < 0 && end == 0 && self.mode != Mode::Command {
             Fine
         } else {
             Alert
@@ -262,13 +265,18 @@ impl Editor {
             return Alert;
         };
         self.plain_place = place;
+        if self.is_vi() {
+            self.switch(place, history);
+            self.point = 0;
+            return Fine;
+        }
         // The line changes, and not the place in the history.
         let text = history.text(place).unwrap_or_default().to_vec();
         let end = self.line.len();
         self.replace(0..end, &text);
         self.point = 0;
         self.mark = self.line.len();
-        let at = contains(&self.line, &wanted).filter(|&at| at > 0 && !self.is_vi());
+        let at = contains(&self.line, &wanted).filter(|&at| at > 0);
         if let Some(at) = at {
             self.point = at;
             self.mark = self.point + wanted.len();
@@ -469,12 +477,18 @@ impl Editor {
         match function {
             Some(ReverseSearchHistory | ForwardSearchHistory) => {
                 search.keys.clear();
-                search.back = function == Some(ReverseSearchHistory);
+                let back = function == Some(ReverseSearchHistory);
+                // The first step the other way finds the same line again.
+                let turned = std::mem::replace(&mut search.back, back) != back;
                 if search.text.is_empty() {
                     search.text = self.searched.clone();
+                    if search.text.is_empty() {
+                        self.pending = Pending::Incremental(search);
+                        return Fine;
+                    }
                     return self.go_on(search, false, history);
                 }
-                self.go_on(search, true, history)
+                self.go_on(search, !turned, history)
             }
             Some(BackwardDeleteChar) => {
                 search.keys.clear();

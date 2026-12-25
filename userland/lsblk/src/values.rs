@@ -259,7 +259,7 @@ impl Report<'_> {
             "MAJ" => cell(d.major.to_string()),
             "MIN" => cell(d.minor.to_string()),
             "RM" => amount(Some(d.disk_number("removable").unwrap_or(0))),
-            "RO" => amount(Some(d.number("ro").or(d.disk_number("ro")).unwrap_or(0))),
+            "RO" => amount(Some(system.read_only(d))),
             "SIZE" => amount(Some(d.bytes())),
             "TYPE" => cell(d.kind()),
             "MOUNTPOINT" | "MOUNTPOINTS" => {

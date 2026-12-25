@@ -172,11 +172,40 @@ impl Editor {
         true
     }
 
+    /// Go to where `vi-unix-word-rubout` stops: the start of a run of letters
+    /// and digits, or the end of the last one before what comes between.
+    fn before_word(&mut self) {
+        let blank = |c| matches!(c, ' ' | '\t' | '\n');
+        let mut other = false;
+        if self.char_before().is_some_and(blank) {
+            while self.char_before().is_some_and(blank) {
+                self.point -= self.before(self.point);
+            }
+            // After blanks, it looks from the last character on.
+            other = !self.char_before().is_some_and(|c| Words::Plain.has(c));
+            self.point -= self.before(self.point);
+        }
+        other |= !self.char_before().is_some_and(|c| Words::Plain.has(c));
+        while self
+            .char_before()
+            .is_some_and(|c| Words::Plain.has(c) != other)
+        {
+            self.point -= self.before(self.point);
+        }
+    }
+
+    fn char_before(&self) -> Option<char> {
+        let len = self.before(self.point);
+        (len > 0).then(|| self.char_at(self.point - len)).flatten()
+    }
+
     /// Which way a command moves, with `big` for the words between blanks.
     fn repeat_motion(&mut self, go: fn(&mut Self, bool) -> bool, big: bool) -> Done {
+        let start = self.point;
         for _ in 0..self.times().max(0) {
             if !go(self, big) {
-                return Alert;
+                // Going part of the way is enough.
+                return if self.point == start { Alert } else { Fine };
             }
         }
         Fine
@@ -264,10 +293,20 @@ impl Editor {
     pub(crate) fn operate(&mut self, operator: Operator, motion: Function, moved: bool) -> Done {
         let start = operator.start;
         let end = std::mem::replace(&mut self.point, start);
+        let search = motion == ViCharSearch;
+        // At the start of the line there is nothing before it.
+        let first = matches!(motion, BeginningOfLine | ViFirstPrint);
+        let moved = moved && !(first && start == end && operator.act != Act::Change);
+        if !moved && !first && motion != ViGotoMark && (start == end || search) {
+            self.ring();
+        }
+        // `t` and the character that is next. A change takes that one.
+        let next = moved && start == end && search;
+        if next && operator.act != Act::Change {
+            self.end_change();
+            return Alert;
+        }
         if !moved && start == end {
-            if motion != ViGotoMark {
-                self.ring();
-            }
             if operator.act == Act::Change {
                 // The change goes on with nothing deleted.
                 self.remember(Change::Begin);
@@ -282,7 +321,10 @@ impl Editor {
         if whole {
             range = 0..self.line.len();
         }
-        let included = matches!(motion, ViEndWord | ViCharSearch | ViMatch) && end > start;
+        let included = matches!(motion, ViEndWord | ViCharSearch | ViMatch)
+            && (end > start || moved && start == end);
+        // A search that found too few ends before the last one that it found.
+        let included = included && (moved || !search);
         if included {
             range.end += self.after(range.end);
         }
@@ -325,10 +367,9 @@ impl Editor {
     }
 
     fn find_character(&mut self, key: u8, text: &[u8]) -> Done {
-        let old = self.point;
         let back = key.is_ascii_uppercase();
+        // With a count that is too large, this is the last one.
         if !matches!(self.find(text, back), Fine) {
-            self.point = old;
             return Alert;
         }
         match key {
@@ -462,11 +503,13 @@ impl Editor {
 
     /// Do the last change again.
     fn redo(&mut self, history: &mut History, host: &mut dyn Host) -> Done {
-        let repeat = self.vi.repeat.clone();
+        let mut repeat = self.vi.repeat.clone();
         let Some(function) = repeat.function else {
             return Alert;
         };
-        let count = self.count.or(repeat.count);
+        let given = self.count;
+        let count = given.or(repeat.count);
+        repeat.count = count;
         self.count = count;
         self.vi.typed = repeat.clone();
         self.vi.repeating = true;
@@ -490,7 +533,17 @@ impl Editor {
                 let end = (self.point + text.len()).min(self.line.len());
                 self.delete(self.point..end);
             }
-            self.insert_text(text);
+            let inserts = matches!(
+                function,
+                ViInsertionMode
+                    | ViAppendMode
+                    | ViAppendEol
+                    | ViInsertBeg
+                    | ViOverstrike
+                    | ViReplace
+            );
+            let times = given.filter(|_| inserts).unwrap_or(1).clamp(1, 1 << 16);
+            self.insert_text(&text.repeat(times as usize));
             let place = self.point;
             self.movement();
             if matches!(function, ViChangeTo | ViSubst) {
@@ -583,13 +636,24 @@ impl Editor {
                 self.point += self.after(self.point);
                 Fine
             }
+            // From the last character there is no next word.
+            ViNextWord
+                if self.point + self.after(self.point) >= self.line.len()
+                    && self.vi.operator.is_none() =>
+            {
+                Alert
+            }
             ViNextWord => self.repeat_motion(Self::next_word, big),
             ViForwardWord | ViFword => self.repeat_motion(Self::next_word, false),
             ViForwardBigword | ViFWord => self.repeat_motion(Self::next_word, true),
             ViPrevWord => self.repeat_motion(Self::word_start, big),
             ViBackwardWord | ViBword => self.repeat_motion(Self::word_start, false),
             ViBackwardBigword | ViBWord => self.repeat_motion(Self::word_start, true),
-            ViEndWord => self.repeat_motion(Self::word_end, big),
+            ViEndWord => {
+                // At the end of the line, that is where the word ends.
+                self.repeat_motion(Self::word_end, big);
+                Fine
+            }
             ViEword => self.repeat_motion(Self::word_end, false),
             ViEndBigword | ViEWord => self.repeat_motion(Self::word_end, true),
             ViFirstPrint | ViBackToIndent => {
@@ -707,7 +771,11 @@ impl Editor {
                 if self.point == 0 {
                     return Alert;
                 }
-                self.kill_moved(|editor| editor.move_words(-1, Words::Unix))
+                let times = self.times().clamp(1, 1 << 10);
+                self.kill_moved(|editor| {
+                    (0..times).for_each(|_| editor.before_word());
+                    Fine
+                })
             }
             ViYankArg => {
                 let place = self.place.checked_sub(1);
@@ -738,7 +806,14 @@ impl Editor {
             }
 
             // The history.
-            ViFetchHistory => self.run(FetchHistory, &[key], history, host),
+            ViFetchHistory => {
+                let place = self.place;
+                let done = self.run(FetchHistory, &[key], history, host);
+                if place == self.place {
+                    return Alert;
+                }
+                done
+            }
             ViSearch => self.begin_plain(key != b'?', key),
             ViSearchAgain => {
                 let done = self.search_again(!big, history);

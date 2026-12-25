@@ -1145,7 +1145,7 @@ impl Runner<'_> {
             let mut child = cmd.spawn()?;
             // A command that stops reading decides by its status.
             if let Some(mut pipe) = child.stdin.take() {
-                let _ = pipe.write_all(&text);
+                let _ = bu_sys::unbroken(|| pipe.write_all(&text))?;
             }
             child.wait()
         });

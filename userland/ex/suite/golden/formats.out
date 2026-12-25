@@ -1,0 +1,29 @@
+one^M$
+two^M$
+end^M$
+  fileformat=unix
+  fileformats=unix,dos
+  fileformat=dos
+one$
+two$
+end$
+one$
+two more$
+a$
+b$
+x$
+y$
+z$
+end$
+  fileformat=unix
+x^M$
+y$
+z$
+x$
+y$
+z$
+  fileformat=dos
+  fileformat=mac
+p$
+q$
+  fileformat=dos

@@ -351,7 +351,7 @@ fn run(mut o: Options) -> Result<()> {
         None
     };
     let mut old = Counts::new();
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     loop {
         const LIMIT: u64 = 16 * 1024 * 1024;
         let mut data = Vec::new();
@@ -390,18 +390,19 @@ fn run(mut o: Options) -> Result<()> {
     Ok(())
 }
 fn entry(name: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let top = name == "irqtop";
     if args.iter().any(|v| v == "-V" || v == "--version") {
-        println!("{}", bu_diag::version_line(name, env!("CARGO_PKG_VERSION")));
+        bu_sys::println!("{}", bu_diag::version_line(name, env!("CARGO_PKG_VERSION")));
         return ExitCode::SUCCESS;
     }
     if args.iter().any(|v| v == "-h" || v == "--help") {
-        println!("Usage: {name} [-SJ] [-o LIST] [-s COLUMN] [-C CPUS] [-t MIN] {}\nSelect interrupt counters by IRQ, TOTAL, or NAME. -S reads soft interrupts. -J emits JSON.",if top{"[-b] [-n COUNT] [-d SECONDS] [-c WHEN] (also DELTA)"}else{"[-nP] [-i FILE]"});
+        bu_sys::println!("Usage: {name} [-SJ] [-o LIST] [-s COLUMN] [-C CPUS] [-t MIN] {}\nSelect interrupt counters by IRQ, TOTAL, or NAME. -S reads soft interrupts. -J emits JSON.",if top{"[-b] [-n COUNT] [-d SECONDS] [-c WHEN] (also DELTA)"}else{"[-nP] [-i FILE]"});
         return ExitCode::SUCCESS;
     }
     if let Err(e) = parse(top, args.into_iter()).and_then(run) {
-        eprintln!("{name}: {}", bu_diag::file_error(&e));
+        bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

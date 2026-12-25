@@ -28,7 +28,8 @@ Read blocks numbered from zero. The two endpoints are included.
 Use -t random only with -n or -w. Back up images before write tests.";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    match run(&argv.skip(1).collect::<Vec<_>>(), &mut io::stdout().lock()) {
+    bu_sys::quiet_sigpipe();
+    match run(&argv.skip(1).collect::<Vec<_>>(), &mut bu_sys::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             if !e.get_ref().is_some_and(|r| r.is::<InUse>()) {
@@ -137,7 +138,7 @@ impl Scan {
                     elapsed / 60,
                     elapsed % 60
                 );
-                write!(io::stderr(), "{line}{}", "\x08".repeat(line.len()))?;
+                write!(bu_sys::messages(), "{line}{}", "\x08".repeat(line.len()))?;
                 update = elapsed + 1;
             }
             if self.known.contains(&start) {
@@ -408,7 +409,7 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
         None => stdout,
     };
     let mut clean = 0;
-    let mut err = io::stderr();
+    let mut err = bu_sys::messages();
     if has("v") || has("s") {
         writeln!(err, "Checking blocks {first} to {last}")?;
     } else if scan.mode == Mode::Read && has("t") {

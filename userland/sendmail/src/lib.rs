@@ -197,7 +197,7 @@ impl Service {
     /// message, which somebody can have by then.
     fn say(&self, line: std::fmt::Arguments<'_>) {
         if self.verbose {
-            let _ = writeln!(io::stdout(), "{line}");
+            let _ = writeln!(bu_sys::stdout(), "{line}");
         }
     }
     fn talk(&self, to: &[Recipient], what: &str) {
@@ -723,7 +723,7 @@ impl Service {
         }
         for (recipient, reply) in &settled.never {
             let from = if reply.remote { "relay returned " } else { "" };
-            eprintln!("sendmail: {}: {from}{reply}", shown(&recipient.address));
+            bu_sys::eprintln!("sendmail: {}: {from}{reply}", shown(&recipient.address));
         }
         Ok(status)
     }
@@ -755,7 +755,7 @@ impl Service {
             if let Err(e) = done {
                 let path = self.queue.directory.join(format!("qf{id}"));
                 let text = address::named(&path, &e).to_string();
-                eprintln!("sendmail: {text}");
+                bu_sys::eprintln!("sendmail: {text}");
                 // In the background nobody sees standard error. LOG_MAIL and LOG_ERR.
                 let tag = format!("{}[{}]", self.tag, std::process::id());
                 let _ = bu_syslog::local(19, tag.as_bytes(), text.as_bytes());
@@ -802,7 +802,7 @@ impl Service {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
         };
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         if ids.is_empty() {
             writeln!(out, "{directory} is empty")?;
         } else {
@@ -860,7 +860,7 @@ impl Service {
         let mut seen = BTreeSet::new();
         for address in to {
             if let Err(e) = check(&address) {
-                println!("{e}");
+                bu_sys::println!("{e}");
                 status = 64;
                 continue;
             }
@@ -881,21 +881,24 @@ impl Service {
                 let name = shown(name);
                 match place {
                     Ok(Place::Mailbox(user)) => {
-                        println!("{name}... deliverable: mailer local, user {}", shown(&user))
+                        bu_sys::println!(
+                            "{name}... deliverable: mailer local, user {}",
+                            shown(&user)
+                        )
                     }
                     Ok(Place::Nowhere) => {
-                        println!("/dev/null... deliverable: mailer *file*, user /dev/null");
+                        bu_sys::println!("/dev/null... deliverable: mailer *file*, user /dev/null");
                     }
-                    Ok(Place::Away) => println!(
+                    Ok(Place::Away) => bu_sys::println!(
                         "{name}... deliverable: mailer relay, host {}, user {name}",
                         self.route
                     ),
                     Err(reply) if reply.code == 550 => {
-                        println!("{name}... User unknown");
+                        bu_sys::println!("{name}... User unknown");
                         status = 67;
                     }
                     Err(reply) => {
-                        println!("{name}... {reply}");
+                        bu_sys::println!("{name}... {reply}");
                         status = 69;
                     }
                 }
@@ -968,7 +971,7 @@ fn count_aliases(path: Option<&Path>) -> io::Result<u8> {
         }
     };
     let (aliases, wrong) = address::parse(&text);
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let mut status = 0;
     for (line, what) in wrong {
         let what = match what {
@@ -1026,7 +1029,7 @@ fn start(argv: Vec<OsString>) -> io::Result<u8> {
                 loop {
                     // Read what may have changed since the last time.
                     if let Err(e) = Service::new(&set).and_then(|service| service.run(run)) {
-                        eprintln!("sendmail: {}", bu_diag::file_error(&e));
+                        bu_sys::eprintln!("sendmail: {}", bu_diag::file_error(&e));
                     }
                     std::thread::sleep(run.every.unwrap_or(Duration::from_secs(60)));
                 }
@@ -1052,15 +1055,16 @@ fn detach(args: &[OsString]) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let e = match start(argv.collect()) {
+    // The mail goes its way, whether or not somebody reads what happens to it.
+    let e = match bu_sys::outlive_reader().and_then(|()| start(argv.collect())) {
         Ok(status) => return ExitCode::from(status),
         Err(e) => e,
     };
     if let Some(Said { text, status }) = e.get_ref().and_then(|e| e.downcast_ref()) {
-        println!("{text}");
+        bu_sys::println!("{text}");
         return ExitCode::from(*status);
     }
-    eprintln!("sendmail: {}", bu_diag::file_error(&e));
+    bu_sys::eprintln!("sendmail: {}", bu_diag::file_error(&e));
     ExitCode::from(match e.kind() {
         io::ErrorKind::InvalidInput => 64,
         io::ErrorKind::Other => 69,

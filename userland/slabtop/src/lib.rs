@@ -222,10 +222,10 @@ fn run(parsed: Parsed) -> io::Result<()> {
         .filter(|&p| p > 0)
         .ok_or_else(|| io::Error::other("page size unavailable"))? as u64;
     if once {
-        return snapshot(key, page, human, &mut io::stdout().lock());
+        return snapshot(key, page, human, &mut bu_sys::stdout());
     }
     let mut terminal = Terminal::open_in(InputMode::Cbreak)?;
-    let mut screen = Screen::new(io::stdout().lock(), false)?;
+    let mut screen = Screen::new(bu_sys::stdout(), false)?;
     loop {
         let (rows, cols) = terminal.window();
         let mut data = Vec::new();
@@ -266,10 +266,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("slabtop: {}", bu_diag::file_error(&e));
-        return ExitCode::FAILURE;
-    }
+    bu_sys::quiet_sigpipe();
     let diag = bu_diag::Diagnostics("slabtop");
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {

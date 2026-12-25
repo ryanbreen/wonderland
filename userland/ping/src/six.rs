@@ -808,8 +808,8 @@ fn start(name: &str, o: &Options, root: bool, out: &mut dyn Write, err: &mut dyn
 pub fn main(name: &str, version: &str, args: &[OsString]) -> ExitCode {
     let diagnostics = bu_diag::Diagnostics(name);
     let root = bu_sys::user_ids().0 == 0;
-    let mut out = io::stdout().lock();
-    let mut err = io::LineWriter::new(io::stderr().lock());
+    let mut out = bu_sys::stdout();
+    let mut err = io::LineWriter::new(bu_sys::messages().lock());
     let stop = match options::parse(args, root) {
         Ok(Parsed::Help) => {
             let result = write!(out, "Usage: {name} [options] HOST\n{}", options::HELP);

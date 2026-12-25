@@ -1,0 +1,6 @@
+pwd: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
+{prog}: line 3: cd: nosuch: No such file or directory
+shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
+pwd: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
+dirs: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
+chdir: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
