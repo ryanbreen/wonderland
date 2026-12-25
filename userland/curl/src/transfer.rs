@@ -313,7 +313,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     let address = address.as_deref().map_err(|error| *error);
     let given = address.unwrap_or(&job.url);
     let mut info = Report::new(given);
-    (info.number, info.id) = (job.number, job.id);
+    (info.number, info.id, info.since) = (job.number, job.id, job.since);
     let sample = |offset, depth, skips| {
         if let (Some(_), Ok(url)) = (opts.get("libcurl"), address) {
             let mut case = Case::new(&job.plan, url, job.upload.as_deref());
