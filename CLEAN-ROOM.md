@@ -3,12 +3,13 @@
 Wonderland was developed in the Breenix repository up to commit
 `e06739edccea6a7ce45b5af9dfafafaf80095038`, made on 2026-12-21.
 [PROVENANCE.md](PROVENANCE.md) lists the Breenix pull requests behind each command and
-crate. Work here follows the clean-room rule below, and each pull request
-attests to it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+crate. Work here follows the clean-room rule below. Most pull requests attest to it in
+a checklist (see [CONTRIBUTING.md](CONTRIBUTING.md)). Some have no checklist, and a few
+leave a box open and say why.
 
 ## The rule
 
-Nobody reads the source of any program that Wonderland stands in for, in any version
+Nobody may read the source of any program that Wonderland stands in for, in any version
 and from any project: not GNU Coreutils, tar, grep, Bash, or curl, and not any other
 package in the [tables of the README](README.md#every-command).
 
@@ -45,6 +46,21 @@ material from Mesa, envytools, LLVM, virglrenderer, libepoxy, and ANGLE, NVIDIA'
 open headers, and the rust-lang libc crate's ABI bindings", and asks that the license
 of the specific material be checked. NVIDIA's proprietary driver and firmware dumps
 are outside that allowance.
+
+## Where the rule was broken
+
+A run of the original `gawk` printed GNU's library for editing files in place, and the
+agent that saw it then wrote our version ([#94](https://github.com/ryanbreen/wonderland/pull/94)).
+A search result showed a scrap of another project's source to the agent that wrote how
+`cp`, `mv`, and `install` give a copy its attributes and permissions. Both pieces were
+taken out and written again by agents that had seen neither that source nor the old code
+([#246](https://github.com/ryanbreen/wonderland/pull/246) and
+[#252](https://github.com/ryanbreen/wonderland/pull/252)). Other excerpts reached agents in
+[#154](https://github.com/ryanbreen/wonderland/pull/154),
+[#336](https://github.com/ryanbreen/wonderland/pull/336),
+[#354](https://github.com/ryanbreen/wonderland/pull/354), and
+[#419](https://github.com/ryanbreen/wonderland/pull/419), and each of those says what was seen.
+There may be cases that we have not found.
 
 ## Black-box references
 

@@ -91,8 +91,8 @@ Apache License, Version 2.0, provides.
 ## Clean room
 
 Read [CLEAN-ROOM.md](CLEAN-ROOM.md) before you start. Nobody may read the source of any
-program that Wonderland stands in for. Each pull request attests, in the pull request
-template, that its author:
+program that Wonderland stands in for. The pull request template asks the author to
+attest that they:
 
 - did not read the source of any program that Wonderland stands in for;
 - did not read, fetch, quote, copy, or adapt implementation source from another
