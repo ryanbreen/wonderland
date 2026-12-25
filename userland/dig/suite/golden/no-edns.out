@@ -1,0 +1,10 @@
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: FORMERR, id: 7
+;; flags: qr rd; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 0
+;; WARNING: recursion requested but not available
+
+;; WARNING: EDNS query returned status FORMERR - retry with '+noedns'
+
+;; QUESTION SECTION:
+;old.test.			IN	A
+

@@ -719,6 +719,21 @@
         "LOOPBACK_PEER": "1"
       },
       "stdout_closed": true
+    },
+    {
+      "id": "no-question",
+      "argv": [
+        "-port=29461",
+        "-debug",
+        "mute.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

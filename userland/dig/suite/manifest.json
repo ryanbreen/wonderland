@@ -1838,6 +1838,202 @@
         "LOOPBACK_PEER": "1"
       },
       "stdout_closed": true
+    },
+    {
+      "id": "ways",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+short",
+        "+nocookie",
+        "+qid=7",
+        "echo.test",
+        "TXT",
+        "+tls",
+        "echo.test",
+        "TXT",
+        "+https",
+        "echo.test",
+        "TXT",
+        "+https=/own",
+        "+https-get",
+        "echo.test",
+        "TXT",
+        "+http-plain=/a/b",
+        "echo.test",
+        "TXT",
+        "+http-plain-get"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "trust",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+short",
+        "+tls",
+        "+tls-ca=ca.pem",
+        "www.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authority"
+    },
+    {
+      "id": "trust-name",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+short",
+        "+tls",
+        "+tls-ca=ca.pem",
+        "+tls-hostname=other.test",
+        "www.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authority"
+    },
+    {
+      "id": "proxy",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+short",
+        "+nocookie",
+        "+qid=7",
+        "echo.test",
+        "TXT",
+        "+proxy",
+        "echo.test",
+        "TXT",
+        "+tcp",
+        {
+          "hex": "2b70726f78793d3139322e302e322e3123372d3139322e302e322e322339"
+        },
+        "echo.test",
+        "TXT",
+        "+tls",
+        "+proxy",
+        "echo.test",
+        "TXT",
+        "+tls",
+        "+proxy-plain=2001:db8::1-2001:db8::2"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "prefixes",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+dns64prefix"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "any-stream",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+short",
+        "long.test",
+        "ANY"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-question",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "mute.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "other-question",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "+tcp",
+        "other.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-edns",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "old.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

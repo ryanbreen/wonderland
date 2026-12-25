@@ -180,8 +180,8 @@ impl Nslookup {
             Some("search" | "nosearch" | "defname" | "nodefname") => self.use_search = on,
             Some("debug" | "nodebug") => self.debug = on,
             Some("fail" | "nofail") => self.rules.fail = on,
-            Some("d2") => say("*** Option d2 is not available\n"),
-            Some("nod2" | "sil") => {}
+            Some("d2" | "nod2") => self.rules.steps = on,
+            Some("sil") => {}
             _ => refuse(),
         }
     }
@@ -210,10 +210,11 @@ impl Nslookup {
             .map(|s| String::from_utf8_lossy(s))
             .collect();
         say(&format!(
-            "\nSet options:\n  {}\t\t\t{}\t\tnod2\n  {}\t\t{}\n  timeout = {timeout}\t\tretry = {}\tport = {}\t\
+            "\nSet options:\n  {}\t\t\t{}\t\t{}\n  {}\t\t{}\n  timeout = {timeout}\t\tretry = {}\tport = {}\t\
              ndots = {}\n  querytype = {ty:<8}\tclass = {}\n  srchlist = {}\n",
             flag(r.tcp, "vc"),
             flag(self.debug, "debug"),
+            flag(r.steps, "d2"),
             flag(self.use_search, "search"),
             flag(r.recurse, "recurse"),
             r.tries,

@@ -538,11 +538,14 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
             let alg = name(r, l)?;
             let time = u64::from(r.word()?) << 32 | u64::from(r.long()?);
             let (fudge, len) = (r.word()?, r.word()?);
-            let mac = base64(r.take(len.into())?);
+            let mut mac = base64(r.take(len.into())?);
+            if len > 0 {
+                mac.push(' ');
+            }
             let (id, error, other) = (r.word()?, r.word()?, r.word()?);
             let error = rcode(error);
             format!(
-                "{alg} {time} {fudge} {len} {mac} {id} {error} {other} {}",
+                "{alg} {time} {fudge} {len} {mac}{id} {error} {other} {}",
                 base64(r.rest())
             )
         }
@@ -764,15 +767,8 @@ pub fn opcode_name(code: u16) -> String {
     name.map_or_else(|| format!("RESERVED{code}"), |n| (*n).into())
 }
 /// The lines about a message as a whole.
-pub fn header(m: &Message) -> String {
-    let mut out = String::new();
-    let _ = write!(
-        out,
-        ";; ->>HEADER<<- opcode: {}, status: {}, id: {}\n;; flags:",
-        opcode_name(m.opcode()),
-        rcode(m.rcode()),
-        m.id
-    );
+/// The names of the flags that are set, each after a space.
+pub fn flags(m: &Message) -> String {
     let names = [
         (0x8000, "qr"),
         (0x400, "aa"),
@@ -782,11 +778,17 @@ pub fn header(m: &Message) -> String {
         (0x20, "ad"),
         (0x10, "cd"),
     ];
-    for (bit, name) in names {
-        if m.flags & bit != 0 {
-            let _ = write!(out, " {name}");
-        }
-    }
+    let set = names.iter().filter(|(bit, _)| m.flags & bit != 0);
+    set.map(|(_, name)| format!(" {name}")).collect()
+}
+pub fn header(m: &Message) -> String {
+    let mut out = format!(
+        ";; ->>HEADER<<- opcode: {}, status: {}, id: {}\n;; flags:{}",
+        opcode_name(m.opcode()),
+        rcode(m.rcode()),
+        m.id,
+        flags(m)
+    );
     if m.flags & 0x40 != 0 {
         out += "; MBZ: 0x4";
     }

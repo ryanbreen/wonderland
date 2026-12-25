@@ -23,12 +23,19 @@ Each of these also has a +no form:
   +cookie[=HEX], +dnssec, +do, +edns[=VERSION], +ednsflags[=N], +ednsnegotiation,
   +ednsopt=CODE[:HEX], +expire, +keepalive, +nsid, +padding=N, +subnet=ADDRESS[/N]
                      choose what the EDNS record holds
+  +tls, +tls-ca[=FILE], +tls-hostname=NAME, +tls-certfile=FILE, +tls-keyfile=FILE
+                     ask over TLS, and check who the server is, or show who asks
+  +https[=PATH], +https-get[=PATH], +http-plain[=PATH], +http-plain-get[=PATH]
+                     ask over HTTP/2, with TLS or without it
+  +proxy[=FROM[#PORT]-TO[#PORT]], +proxy-plain[=FROM[#PORT]-TO[#PORT]]
+                     tell a server behind a proxy where the query comes from
   +tcp, +vc, +ignore, +badcookie, +fail, +besteffort
                      choose how to ask, and what to do with the reply
-  +search, +showsearch, +nssearch, +trace
-                     look through the search list, the name servers, or the delegations
+  +search, +showsearch, +nssearch, +trace, +dns64prefix
+                     look through the search list, the name servers, or the delegations,
+                     or find the prefixes that stand for IPv4 (RFC 7050)
   +all, +answer, +additional, +authority, +cmd, +comments, +question, +stats,
-  +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa
+  +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa, +yaml
                      choose the parts to show
   +class, +crypto, +expandaaaa, +idn, +multiline, +rrcomments, +split[=N], +ttlid,
   +ttlunits, +unknownformat

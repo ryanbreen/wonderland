@@ -2,7 +2,7 @@
 //! TCP, the words for what goes wrong, and where a transfer ends.
 use crate::wire::{class_name, name_text, type_name, Message, Record, SOA};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     io::{self, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
     process::ExitCode,
@@ -12,6 +12,8 @@ use std::{
 thread_local! {
     /// Why some output was lost. Nothing is written after that.
     static LOST: RefCell<Option<io::Error>> = const { RefCell::new(None) };
+    /// Whether another program reads the output, which has no room for remarks.
+    static STRICT: Cell<bool> = const { Cell::new(false) };
 }
 /// Show text at once.
 pub fn say(text: &str) {
@@ -20,6 +22,16 @@ pub fn say(text: &str) {
             *lost = bu_diag::stdout(|out| out.write_all(text.as_bytes())).err();
         }
     })
+}
+/// Leave out what `note` has to say, or not.
+pub fn strict(on: bool) {
+    STRICT.set(on)
+}
+/// Show a remark on what goes on, for a person.
+pub fn note(text: &str) {
+    if !STRICT.get() {
+        say(text)
+    }
 }
 /// The exit status of a command that said all it had to: `status`, or
 /// `failure` when that did not arrive. A closed pipe is no reason to complain.
@@ -44,6 +56,7 @@ pub fn reason(e: &io::Error) -> String {
         // What these commands call EINVAL, which a link-local address without
         // its interface brings.
         InvalidInput => "invalid file".into(),
+        Other if e.get_ref().is_some() => e.to_string(),
         _ => bu_inet::reason(e).to_lowercase(),
     }
 }
@@ -78,11 +91,12 @@ pub fn trouble(to: SocketAddr, e: &io::Error) -> String {
     format!(";; communications error to {}: {}\n", place(to), reason(e))
 }
 /// A message on TCP follows its length.
-pub struct Stream(pub TcpStream);
-impl Stream {
+pub struct Stream<S = TcpStream>(pub S);
+impl<S: Read + Write> Stream<S> {
     pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
         let whole = [&(message.len() as u16).to_be_bytes()[..], message].concat();
-        self.0.write_all(&whole)
+        self.0.write_all(&whole)?;
+        self.0.flush()
     }
     pub fn message(&mut self) -> io::Result<Vec<u8>> {
         let mut len = [0; 2];
@@ -109,13 +123,13 @@ impl Asked<'_> {
             let (ty, class) = (type_name(q.ty), class_name(q.class));
             let name = name_text(&q.name);
             let name = crate::wire::undotted(&name);
-            say(&format!(
+            note(&format!(
                 ";; ;; Question section mismatch: got {name}/{ty}/{class}\n"
             ));
             return false;
         }
         if m.questions.is_empty() && self.0.is_some() {
-            say(";; missing question section\n");
+            note(";; missing question section\n");
         }
         true
     }
@@ -143,7 +157,7 @@ pub fn receive(
             continue;
         }
         if got.id != id {
-            say(&format!(
+            note(&format!(
                 ";; Warning: ID mismatch: expected ID {id}, got {}\n",
                 got.id
             ));

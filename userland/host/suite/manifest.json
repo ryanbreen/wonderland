@@ -1007,6 +1007,37 @@
         "LOOPBACK_PEER": "1"
       },
       "stdout_closed": true
+    },
+    {
+      "id": "no-question",
+      "argv": [
+        "-p",
+        "29461",
+        "mute.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "other-question",
+      "argv": [
+        "-T",
+        "-p",
+        "29461",
+        "other.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

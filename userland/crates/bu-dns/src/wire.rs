@@ -110,6 +110,7 @@ pub const NS: u16 = 2;
 pub const CNAME: u16 = 5;
 pub const SOA: u16 = 6;
 pub const PTR: u16 = 12;
+pub const AAAA: u16 = 28;
 pub const OPT: u16 = 41;
 pub const TSIG: u16 = 250;
 pub const IXFR: u16 = 251;

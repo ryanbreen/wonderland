@@ -12,7 +12,7 @@ fn dump(data: &[u8]) -> String {
     let hex: Vec<_> = data.iter().map(|b| format!("{b:02x}")).collect();
     format!("{} (\"{}\")", hex.join(" "), visible(data))
 }
-fn visible(data: &[u8]) -> String {
+pub fn visible(data: &[u8]) -> String {
     let show = |b: &u8| {
         if matches!(b, b' '..=b'~') {
             char::from(*b)
@@ -23,7 +23,7 @@ fn visible(data: &[u8]) -> String {
     data.iter().map(show).collect()
 }
 /// What an extended error's number means (RFC 8914).
-const ERRORS: [&str; 30] = [
+pub const ERRORS: [&str; 30] = [
     "Other",
     "Unsupported DNSKEY Algorithm",
     "Unsupported DS Digest Type",
@@ -55,8 +55,41 @@ const ERRORS: [&str; 30] = [
     "Unable to conform to policy",
     "Synthesized",
 ];
+/// The numbers of a long-lived query (RFC 8764 section 3.2) without its
+/// identifier, which is in the bytes from 6 to 14.
+pub fn long_lived(code: u16, data: &[u8]) -> Option<[u32; 4]> {
+    let mut r = Reader { bytes: data, at: 0 };
+    let mut word = || r.word().ok().map(u32::from);
+    let start = [word()?, word()?, word()?];
+    let lease = data.get(14..18).filter(|_| code == 1 && data.len() == 18)?;
+    let [version, opcode, error] = start;
+    let lease = u32::from_be_bytes(lease.try_into().ok()?);
+    Some([version, opcode, error, lease])
+}
+/// What the options of an EDNS record hold, each with its number.
+pub fn options(opt: &Record) -> Vec<(u16, &[u8])> {
+    let mut found = Vec::new();
+    let mut rest = &opt.data[..];
+    while let [a, b, c, d, more @ ..] = rest {
+        let size = usize::from(u16::from_be_bytes([*c, *d]));
+        let Some((data, next)) = more.split_at_checked(size) else {
+            break;
+        };
+        found.push((u16::from_be_bytes([*a, *b]), data));
+        rest = next;
+    }
+    found
+}
 /// One option's name and value, or none when the value is not as it should be.
-fn option(code: u16, data: &[u8], sent: Option<&[u8]>) -> Option<(&'static str, String)> {
+pub fn option(code: u16, data: &[u8], sent: Option<&[u8]>) -> Option<(&'static str, String)> {
+    if let Some([version, opcode, error, lease]) = long_lived(code, data) {
+        let id = u64::from_be_bytes(data[6..14].try_into().ok()?);
+        let text = format!(
+            "Version: {version}, Opcode: {opcode}, Error: {error}, Identifier: {id}, \
+             Lifetime: {lease}"
+        );
+        return Some(("LLQ", text));
+    }
     let mut r = Reader { bytes: data, at: 0 };
     let words = |data: &[u8]| {
         let all: Vec<_> = data
@@ -166,14 +199,7 @@ fn edns(opt: &Record, sent: Option<&[u8]>, padded: bool) -> String {
         let _ = write!(out, " MBZ: {:#06x},", flags & 0x3fff);
     }
     let _ = writeln!(out, " udp: {}", opt.class);
-    let mut r = Reader {
-        bytes: &opt.data,
-        at: 0,
-    };
-    while let (Ok(code), Ok(len)) = (r.word(), r.word()) {
-        let Ok(data) = r.take(len.into()) else {
-            break;
-        };
+    for (code, data) in options(opt) {
         let (name, value) = option(code, data, sent)
             .map(|(name, value)| (name.to_owned(), value))
             .unwrap_or_else(|| match data {
@@ -204,6 +230,35 @@ fn header(m: &Message, sending: bool) -> String {
 /// What a transfer has shown so far, for `+onesoa`.
 pub struct Transfer {
     pub first: bool,
+}
+/// The sections to show, each with its number. A transfer keeps the order of
+/// the records.
+pub fn sections<'a>(
+    m: &'a Message,
+    l: &Lookup,
+    transfer: Option<&mut Transfer>,
+) -> Vec<(usize, Vec<&'a Record>)> {
+    let ordered = transfer.is_some();
+    let mut first = transfer.as_ref().is_none_or(|t| t.first);
+    let wanted = [l.answer, l.authority, l.additional];
+    let mut all = Vec::new();
+    for i in (0..3).filter(|i| wanted[*i] && !m.sections[*i].is_empty()) {
+        let mut records = match ordered {
+            true => m.sections[i].iter().collect(),
+            false => m.records(i),
+        };
+        records.retain(|r| {
+            // A transfer ends with the SOA record that it starts with.
+            let again = ordered && l.one_soa && r.ty == SOA && !first;
+            first = false;
+            !again
+        });
+        all.push((i, records));
+    }
+    if let Some(t) = transfer {
+        t.first = first;
+    }
+    all
 }
 /// The parts of a message that the options ask for.
 pub fn message(
@@ -245,33 +300,9 @@ pub fn message(
         let line = |q: &Question| format!(";{}\n", question(&q.name, q.ty, q.class, &l.style));
         out += &section(titles[0], m.questions.iter().map(line).collect());
     }
-    let mut first = transfer.as_ref().is_none_or(|t| t.first);
-    let ordered = transfer.is_some();
-    for (i, show) in [l.answer, l.authority, l.additional]
-        .into_iter()
-        .enumerate()
-    {
-        let records = &m.sections[i];
-        if !show || records.is_empty() {
-            continue;
-        }
-        let records = match ordered {
-            true => records.iter().collect(),
-            false => m.records(i),
-        };
-        let mut lines = String::new();
-        for r in records {
-            // A transfer ends with the SOA record that it starts with.
-            if !(ordered && l.one_soa && r.ty == SOA && !first) {
-                lines += &record(r, &layout);
-                lines.push('\n');
-            }
-            first = false;
-        }
-        out += &section(titles[i + 1], lines);
-    }
-    if let Some(t) = transfer {
-        t.first = first;
+    for (i, records) in sections(m, l, transfer) {
+        let line = |r: &Record| record(r, &layout) + "\n";
+        out += &section(titles[i + 1], records.into_iter().map(line).collect());
     }
     if let Some((tsig, _)) = m.tsig.as_ref().filter(|_| l.additional && l.comments) {
         let _ = writeln!(out, ";; TSIG PSEUDOSECTION:\n{}\n", record(tsig, &layout));

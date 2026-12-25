@@ -1,9 +1,12 @@
-//! A small DNS server for dig, host, and nslookup, on UDP and TCP. It answers for
+//! A small DNS server for dig, host, and nslookup, on UDP and TCP, and over TLS,
+//! HTTP/2, and behind the header of a proxy. It answers for
 //! the zone `test.` from RFC 1035's records and the later types it names.
 //! `echo.test.` answers with the query itself, so a golden records the bytes
-//! that the reference sent. The server runs until the driver ends the case
+//! that the reference sent, and with what came around it. The server runs until the driver ends the case
 //! with an empty connection.
 use crate::fixture::encode_name;
+use bu_http::h2::{self, hpack, Frame};
+use bu_tls::fixture::{self, Site};
 use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream, UdpSocket},
@@ -62,6 +65,10 @@ fn signature(ty: u16) -> Vec<u8> {
     data.extend(wire("test."));
     data.extend((0..64).map(|n: u8| n.wrapping_mul(37)));
     data
+}
+/// An IPv4 address behind the well-known prefix (RFC 6052).
+fn translated(v4: [u16; 2]) -> Vec<u8> {
+    numbers(&[0x64, 0xff9b, 0, 0, 0, 0, v4[0], v4[1]])
 }
 fn rows() -> Vec<Row> {
     let v4 = |last: u8| vec![192, 0, 2, last];
@@ -129,6 +136,9 @@ fn rows() -> Vec<Row> {
         ("zone.test.", NS, wire(&here)),
         ("zone.test.", NS, wire(&here)),
         ("zone.test.", SOA, soa()),
+        // The addresses that tell the prefixes of DNS64 (RFC 7050).
+        ("ipv4only.arpa.", AAAA, translated([0xc000, 170])),
+        ("ipv4only.arpa.", AAAA, translated([0xc000, 171])),
         ("1.2.0.192.in-addr.arpa.", PTR, wire("www.test.")),
         (
             "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.",
@@ -229,7 +239,20 @@ fn options(q: &Query, asked: &[(u16, &[u8])]) -> Vec<u8> {
     }
     out
 }
-fn answer(q: &Query, tcp: bool) -> Reply {
+/// How a query came.
+#[derive(Default)]
+struct Way {
+    tcp: bool,
+    /// What a proxy said ahead of it, outside TLS and inside.
+    proxies: Vec<Vec<u8>>,
+    /// The request that it came in, and the protocol of TLS.
+    request: String,
+}
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn answer(q: &Query, way: &Way) -> Reply {
+    let tcp = way.tcp;
     let name = String::from_utf8_lossy(&q.name).into_owned();
     let secure = q.edns.as_ref().is_some_and(|e| e.1 & 0x8000 != 0);
     let mut r = Reply {
@@ -257,8 +280,11 @@ fn answer(q: &Query, tcp: bool) -> Reply {
     }
     match name.as_str() {
         "echo.test." => {
-            let hex: String = q.bytes[2..].iter().map(|b| format!("{b:02x}")).collect();
-            r.sections[0].push(record(&name, TXT, 1, 0, &text(hex.as_bytes())));
+            let around = way.proxies.iter().map(|header| hex(header));
+            let request = Some(way.request.clone()).filter(|text| !text.is_empty());
+            let rows = around.chain(request).chain([hex(&q.bytes[2..])]);
+            let row = |row: String| record(&name, TXT, 1, 0, &text(row.as_bytes()));
+            r.sections[0].extend(rows.map(row));
             return r;
         }
         "failed.test." => r.flags = 0x82,
@@ -398,9 +424,9 @@ fn sign(out: &mut Vec<u8>, q: &[u8]) {
     );
     out[11] += 1;
 }
-fn reply(bytes: &[u8], tcp: bool) -> Option<Vec<u8>> {
+fn reply(bytes: &[u8], way: &Way) -> Option<Vec<u8>> {
     let q = Query::read(bytes)?;
-    let mut r = answer(&q, tcp);
+    let mut r = answer(&q, way);
     let mut opt = None;
     if let Some((version, flags, asked)) = &q.edns {
         let mut extended = 0;
@@ -471,7 +497,96 @@ fn transfer(bytes: &[u8]) -> Option<Vec<u8>> {
     out.extend(all.concat());
     Some(out)
 }
+/// The header of version 2 of the PROXY protocol, whose first two bytes were read.
+fn proxy(s: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut header = b"\r\n".to_vec();
+    s.take(14).read_to_end(&mut header)?;
+    let length = u64::from(word(&header, 14).ok_or(io::ErrorKind::UnexpectedEof)?);
+    s.take(length).read_to_end(&mut header)?;
+    Ok(header)
+}
+/// Answer the requests of RFC 8484 on a connection whose first two bytes were read.
+fn requests(s: &mut (impl Read + Write), way: &mut Way) -> io::Result<()> {
+    let mut rest = vec![0; h2::PREFACE.len() - 2];
+    s.read_exact(&mut rest)?;
+    let mut out = Vec::new();
+    h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+    s.write_all(&out)?;
+    let mut decoder = hpack::Decoder::default();
+    let mut body = Vec::new();
+    loop {
+        // The client leaves when it has its reply.
+        let Ok(next) = Frame::read(s) else {
+            return Ok(());
+        };
+        let mut out = Vec::new();
+        match next.kind {
+            h2::SETTINGS if next.flags & 1 == 0 => {
+                h2::frame(&mut out, h2::SETTINGS, 1, 0, &[]);
+            }
+            h2::HEADERS => {
+                let fields = decoder.decode(&h2::block(s, &next)?)?;
+                let own = |name: &str| {
+                    let field = fields.iter().find(|(n, _)| n == name.as_bytes());
+                    field.map_or("-".into(), |(_, value)| String::from_utf8_lossy(value))
+                };
+                way.request += &format!("{} {}", own(":method"), own(":scheme"));
+                let path = own(":path").into_owned();
+                let (path, query) = path.split_once("?dns=").unwrap_or((&path, ""));
+                way.request += &format!(" {path} {}", own("content-type"));
+                // The other alphabet, without its padding (RFC 4648 section 5).
+                let mut query = query.replace('-', "+").replace('_', "/");
+                query.extend(std::iter::repeat_n('=', query.len().wrapping_neg() % 4));
+                body = bu_http::auth::unbase64(query.as_bytes()).unwrap_or_default();
+            }
+            h2::DATA => body.extend(next.content()?),
+            _ => continue,
+        }
+        if matches!(next.kind, h2::HEADERS | h2::DATA) && next.flags & h2::END != 0 {
+            let reply = reply(&body, way).ok_or_else(|| io::Error::other("unreadable query"))?;
+            let mut block = Vec::new();
+            hpack::encode(&mut block, b":status", b"200");
+            hpack::encode(&mut block, b"content-type", b"application/dns-message");
+            hpack::encode(
+                &mut block,
+                b"content-length",
+                reply.len().to_string().as_bytes(),
+            );
+            h2::headers(&mut out, next.stream, &block, false);
+            h2::frame(&mut out, h2::DATA, h2::END, next.stream, &reply);
+        }
+        s.write_all(&out)?;
+    }
+}
 fn stream(mut s: TcpStream) -> io::Result<bool> {
+    let mut way = Way {
+        tcp: true,
+        ..Way::default()
+    };
+    let mut first = [0; 2];
+    s.peek(&mut first)?;
+    if first[0] == b'\r' {
+        s.read_exact(&mut first)?;
+        way.proxies.push(proxy(&mut s)?);
+        s.peek(&mut first)?;
+    }
+    // A record of TLS that holds a part of the handshake (RFC 8446 section 5.1).
+    if first[0] != 22 {
+        return messages(s, way);
+    }
+    let mut site = Site::default();
+    site.protocols = &[b"dot", b"h2"];
+    match fixture::accept(s, &site) {
+        Ok(s) => {
+            let protocol = s.protocol.clone().unwrap_or_default();
+            way.request = format!("TLS {} ", String::from_utf8_lossy(&protocol));
+            messages(s, way)
+        }
+        // The client trusts no one.
+        Err(_) => Ok(true),
+    }
+}
+fn messages(mut s: impl Read + Write, mut way: Way) -> io::Result<bool> {
     let mut any = false;
     loop {
         let mut len = [0; 2];
@@ -479,10 +594,18 @@ fn stream(mut s: TcpStream) -> io::Result<bool> {
             return Ok(any);
         }
         any = true;
+        match &len {
+            b"\r\n" => {
+                way.proxies.push(proxy(&mut s)?);
+                continue;
+            }
+            b"PR" => return requests(&mut s, &mut way).map(|()| true),
+            _ => {}
+        }
         let mut q = vec![0; usize::from(u16::from_be_bytes(len))];
         s.read_exact(&mut q)?;
         let whole = Query::read(&q).is_some_and(|q| matches!(q.ty, AXFR | IXFR));
-        let reply = if whole { transfer(&q) } else { reply(&q, true) };
+        let reply = if whole { transfer(&q) } else { reply(&q, &way) };
         let reply = reply.ok_or_else(|| io::Error::other("unreadable query"))?;
         s.write_all(&(reply.len() as u16).to_be_bytes())?;
         s.write_all(&reply)?;
@@ -496,7 +619,12 @@ fn datagrams(s: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
         let Ok((n, client)) = s.recv_from(&mut packet) else {
             continue;
         };
-        let q = &packet[..n];
+        let mut q = &packet[..n];
+        let mut way = Way::default();
+        if q.starts_with(b"\r\n") {
+            way.proxies.push(proxy(&mut &q[2..])?);
+            q = &q[way.proxies[0].len()..];
+        }
         let (name, ty) = Query::read(q).map(|q| (q.name, q.ty)).unwrap_or_default();
         // The first question is lost, or all of them.
         if name == b"silent.test."
@@ -507,7 +635,7 @@ fn datagrams(s: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
         let reply = if ty == IXFR {
             transfer(q)
         } else {
-            reply(q, false)
+            reply(q, &way)
         };
         if let Some(reply) = reply {
             s.send_to(&reply, client)?;

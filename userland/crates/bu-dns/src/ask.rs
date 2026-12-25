@@ -196,6 +196,8 @@ pub struct Rules {
     pub trying: bool,
     /// Whether the caller tells that no server answered.
     pub quiet: bool,
+    /// Whether the standard error hears about each step.
+    pub steps: bool,
 }
 pub struct Reply {
     pub message: Message,
@@ -227,6 +229,20 @@ impl Rules {
             comments: false,
             trying: false,
             quiet: false,
+            steps: false,
+        }
+    }
+    /// Tell about a step, for a person who wonders where the time goes.
+    fn step(&self, text: impl FnOnce() -> String) {
+        if self.steps {
+            bu_sys::eprintln!("{}", text());
+        }
+    }
+    fn limit(&self, tcp: bool) -> Option<Duration> {
+        match self.wait {
+            Wait::Usual => Some(Duration::from_secs(if tcp { 10 } else { 5 })),
+            Wait::Seconds(n) => Some(Duration::from_secs(n.max(1))),
+            Wait::Forever => None,
         }
     }
     fn query(&self, name: &[u8], ty: u16) -> Vec<u8> {
@@ -247,11 +263,7 @@ impl Rules {
         to: SocketAddr,
         tcp: bool,
     ) -> Result<(Vec<u8>, Option<Stream>), Failure> {
-        let limit = match self.wait {
-            Wait::Usual => Some(Duration::from_secs(if tcp { 10 } else { 5 })),
-            Wait::Seconds(n) => Some(Duration::from_secs(n.max(1))),
-            Wait::Forever => None,
-        };
+        let limit = self.limit(tcp);
         // A reply that cannot be read is told about as it is.
         let fits = |m: &Message| m.broken.is_some() || asked.answered(m);
         if !tcp {
@@ -296,8 +308,33 @@ impl Rules {
             while again {
                 tries = tries.saturating_sub(1);
                 again = tries > 0;
+                let q = self.query(name, ty);
+                self.step(|| {
+                    let by = if tcp { "TCP" } else { "UDP" };
+                    let limit = self.limit(tcp).map(|limit| limit.as_secs());
+                    let limit = limit.map_or("no limit".into(), |s| format!("{s} s"));
+                    format!(
+                        "asking {} for {} {} {} over {by}: {} bytes, {limit}, {tries} tries left",
+                        place(to),
+                        wire::name_text(name),
+                        wire::class_name(self.class),
+                        wire::type_name(ty),
+                        q.len()
+                    )
+                });
                 let start = Instant::now();
-                let (bytes, rest) = match self.exchange(&self.query(name, ty), asked, to, tcp) {
+                let result = self.exchange(&q, asked, to, tcp);
+                self.step(|| {
+                    let time = start.elapsed().as_millis();
+                    let what = match &result {
+                        Ok((bytes, _)) => format!("a reply of {} bytes", bytes.len()),
+                        Err(Failure::Setup(_)) => "no connection".into(),
+                        Err(Failure::Talk(_)) => "no reply".into(),
+                        Err(Failure::Other) => "a reply to another question".into(),
+                    };
+                    format!("{what} from {} after {time} ms", place(to))
+                });
+                let (bytes, rest) = match result {
                     Ok(got) => got,
                     Err(Failure::Setup(e)) => {
                         say(&talk::unreachable(to, tcp, text, &e));
@@ -378,6 +415,9 @@ impl Rules {
     ) -> Option<(Reply, usize)> {
         let given = &names.last()?.text;
         for (at, name) in names.iter().enumerate() {
+            if names.len() > 1 {
+                self.step(|| format!("name {} of {}: {}", at + 1, names.len(), name.text));
+            }
             let reply = self.ask(servers, &name.wire, given, ty)?;
             if reply.message.rcode() != 3 || at + 1 == names.len() {
                 return Some((reply, at));

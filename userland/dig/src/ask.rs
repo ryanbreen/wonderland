@@ -3,13 +3,15 @@ use crate::{
     options::{prefix_bytes, Lookup, Session, Stop},
     show::{self, Transfer},
     tsig::Check,
+    way::{self, Closed, Line, Papers, Way},
+    yaml::{self, Trip},
 };
 use bu_dns::{
     ask::Server,
     now,
-    talk::{self, say, Asked, End, Stream},
+    talk::{self, note, say, Asked, End, Stream},
     text,
-    wire::{self, Message, IXFR},
+    wire::{Message, IXFR},
 };
 use std::{
     hash::{BuildHasher, RandomState},
@@ -117,12 +119,27 @@ impl Query {
 pub struct Reply {
     pub message: Message,
     pub server: Server,
+    pub address: SocketAddr,
+    /// When the query left, since 1970.
+    pub asked: Duration,
     pub elapsed: Duration,
-    pub tcp: bool,
+    pub way: Way,
     pub size: usize,
     pub cookie: Option<Vec<u8>>,
     pub verified: bool,
     pub transfer: Option<[usize; 2]>,
+}
+impl Reply {
+    /// How a query went to the server, or a reply came.
+    pub fn trip(&self) -> Trip {
+        Trip {
+            way: self.way,
+            server: self.address,
+            asked: self.asked,
+            answered: Some(self.asked + self.elapsed),
+            size: self.size,
+        }
+    }
 }
 pub enum Outcome {
     Reply(Box<Reply>),
@@ -148,46 +165,91 @@ impl Session {
         socket.connect(to)?;
         Ok(socket)
     }
-    fn stream(&self, to: SocketAddr) -> io::Result<Stream> {
-        Ok(Stream(bu_inet::connect(to, Some(self.timeout))?))
+    /// A remark on the way to a server that did not end well.
+    fn trouble(&self, text: &str) {
+        match self.yaml {
+            true => note(text),
+            false => say(text),
+        }
     }
     fn exchange(
         &self,
         l: &Lookup,
         q: &Query,
         name: &[u8],
-        to: SocketAddr,
-        tcp: bool,
-    ) -> Result<(Vec<u8>, Option<Stream>), Failure> {
+        (server, to, way): (&Server, SocketAddr, Way),
+        papers: &Papers,
+    ) -> Result<(Vec<u8>, Option<Line>), Failure> {
         let asked = Asked((!l.header_only).then_some((name, l.ty, l.class)));
         // A reply that cannot be read is told about as it is.
         let fits = |m: &Message| {
             match m.broken {
                 Some(fault) if !l.best_effort || !fault.mild => return true,
-                Some(_) => say(";; Warning: Message parser reports malformed message packet.\n"),
+                Some(_) => note(";; Warning: Message parser reports malformed message packet.\n"),
                 None => {}
             }
             asked.answered(m)
         };
-        if !tcp {
+        if way == Way::Udp {
             let socket = self.datagrams(to).map_err(Failure::Setup)?;
-            self.sending(l, q);
-            socket.send(&q.bytes).map_err(Failure::Talk)?;
+            self.sending(l, q, to, way);
+            let mut packet = Vec::new();
+            if let Some(proxy) = &l.travel.proxy {
+                packet = proxy.header(way);
+            }
+            packet.extend(&q.bytes);
+            socket.send(&packet).map_err(Failure::Talk)?;
             let bytes = talk::receive(&socket, q.id(), Some(self.timeout), fits);
             return Ok((bytes.map_err(Failure::Talk)?, None));
         }
-        let mut s = self.stream(to).map_err(Failure::Setup)?;
-        self.sending(l, q);
-        s.send(&q.bytes).map_err(Failure::Talk)?;
-        let bytes = s.message().map_err(Failure::Talk)?;
+        let line = self.open(&l.travel, papers, way, server, to);
+        let mut s = line.map_err(|why| match why {
+            Closed::Error(e) => Failure::Setup(e),
+            Closed::Untrusted(why) => {
+                self.refuse(&format!(
+                    "TLS peer certificate verification for {} failed: {why}",
+                    talk::place(to)
+                ));
+                Failure::Other
+            }
+        })?;
+        self.sending(l, q, to, way);
+        let bytes = match way {
+            Way::Http | Way::Https => {
+                let bytes = way::exchange(s, &l.travel, way, server, to.port(), &q.bytes);
+                // One request has one message, with nothing after it.
+                s = Stream(Box::new(io::empty()));
+                bytes
+            }
+            _ => s.send(&q.bytes).and_then(|()| s.message()),
+        };
+        let bytes = bytes.map_err(Failure::Talk)?;
         match fits(&Message::read(&bytes)) {
             true => Ok((bytes, Some(s))),
             false => Err(Failure::Other),
         }
     }
-    fn sending(&self, l: &Lookup, q: &Query) {
+    /// Say why dig asks no one.
+    fn refuse(&self, why: &str) {
+        match self.yaml {
+            true => say(&yaml::error(why)),
+            false => say(&format!(";; {why}\n")),
+        }
+    }
+    fn sending(&self, l: &Lookup, q: &Query, to: SocketAddr, way: Way) {
         if !l.query || self.short {
             return;
+        }
+        if self.yaml {
+            let trip = Trip {
+                way,
+                server: to,
+                asked: now(),
+                answered: None,
+                size: q.bytes.len(),
+            };
+            let m = Message::read(&q.bytes);
+            return say(&yaml::message(&m, l, self, &trip, None, None, l.brief));
         }
         self.greet();
         let mut out = show::message(&Message::read(&q.bytes), l, self, true, None, None);
@@ -211,15 +273,27 @@ impl Session {
         let mut tries = l.tries;
         let none = || {
             if !lookup.quiet {
-                say(";; no servers could be reached\n");
+                self.refuse("no servers could be reached");
+            }
+        };
+        // Files matter only to those who ask over TLS.
+        let papers = match l.way().secure() {
+            true => l.travel.papers(),
+            false => Ok(Papers::default()),
+        };
+        let papers = match papers {
+            Ok(papers) => papers,
+            Err((what, why)) => {
+                self.refuse(what);
+                if !why.is_empty() {
+                    bu_sys::eprintln!("dig: {why}");
+                }
+                return Ok(Outcome::Told);
             }
         };
         for (at, server) in servers.iter().enumerate() {
-            let to = server.at(self.port);
-            let mut tcp = l.tcp || l.ty == wire::AXFR;
-            if tcp && self.source.is_some() {
-                return Err(Stop::new(1, "-b is not supported over TCP"));
-            }
+            let mut way = l.way();
+            let to = server.at(self.port.unwrap_or(way.port()));
             // The tries are for all the servers, and each gets at least one.
             let mut again = true;
             while again {
@@ -227,10 +301,13 @@ impl Session {
                 again = tries > 0;
                 let q = Query::new(&l, self, name, cookie.clone());
                 let start = Instant::now();
-                let (bytes, stream) = match self.exchange(&l, &q, name, to, tcp) {
+                let asked = now();
+                let (bytes, stream) = match self.exchange(&l, &q, name, (server, to, way), &papers)
+                {
                     Ok(got) => got,
                     Err(Failure::Setup(e)) => {
-                        say(&talk::unreachable(to, tcp, text, &e));
+                        let tcp = way != Way::Udp;
+                        self.trouble(&talk::unreachable(to, tcp, text, &e));
                         if again || at == last {
                             none();
                             if !again {
@@ -240,7 +317,7 @@ impl Session {
                         continue;
                     }
                     Err(Failure::Talk(e)) => {
-                        say(&talk::trouble(to, &e));
+                        self.trouble(&talk::trouble(to, &e));
                         continue;
                     }
                     Err(Failure::Other) => return Ok(Outcome::Told),
@@ -252,8 +329,10 @@ impl Session {
                 let mut reply = Reply {
                     message: Message::read(&bytes),
                     server: server.clone(),
+                    address: to,
+                    asked,
                     elapsed: start.elapsed(),
-                    tcp,
+                    way,
                     size: bytes.len(),
                     cookie: q.cookie.clone(),
                     verified: true,
@@ -263,7 +342,7 @@ impl Session {
                     .as_mut()
                     .map_or(Ok(()), |c| c.reply(&bytes, &reply.message))
                 {
-                    say(&format!(";; Couldn't verify signature: {why}\n"));
+                    note(&format!(";; Couldn't verify signature: {why}\n"));
                     reply.verified = false;
                 }
                 if let Some(fault) = reply.message.broken {
@@ -273,18 +352,11 @@ impl Session {
                     }
                 }
                 let m = &reply.message;
-                if m.flags & 0x200 != 0 && !l.ignore && !tcp {
-                    if self.source.is_some() {
-                        return Err(Stop::new(
-                            1,
-                            "the reply is truncated, and -b is not supported over TCP \
-                             (+ignore shows the reply as it is)",
-                        ));
-                    }
+                if m.flags & 0x200 != 0 && !l.ignore && way == Way::Udp {
                     if !self.short && l.comments {
-                        say(";; Truncated, retrying in TCP mode.\n");
+                        note(";; Truncated, retrying in TCP mode.\n");
                     }
-                    tcp = true;
+                    way = Way::Tcp;
                     (tries, again) = (tries + 1, true);
                     continue;
                 }
@@ -297,7 +369,7 @@ impl Session {
                         self.reply(&l, &reply);
                     }
                     if !self.short && l.comments {
-                        say(&format!(
+                        note(&format!(
                             ";; BADVERS, retrying with EDNS version {version}.\n"
                         ));
                     }
@@ -311,7 +383,7 @@ impl Session {
                         self.reply(&l, &reply);
                     }
                     if !self.short && l.comments {
-                        say(";; BADCOOKIE, retrying.\n");
+                        note(";; BADCOOKIE, retrying.\n");
                     }
                     cookie = own;
                     (tries, again) = (tries + 1, true);
@@ -325,7 +397,7 @@ impl Session {
                         ""
                     };
                     if !self.short && l.comments {
-                        say(&format!(";; Got SERVFAIL reply from {ip}{next}\n"));
+                        note(&format!(";; Got SERVFAIL reply from {ip}{next}\n"));
                     }
                     if at < last {
                         break;
@@ -334,8 +406,6 @@ impl Session {
                 // Over UDP, one message has the changes, or the SOA record that
                 // tells the client to ask over TCP (RFC 1995 section 2).
                 if let Some(s) = stream.filter(|_| l.transfer()) {
-                    s.0.set_read_timeout(Some(self.timeout))
-                        .map_err(|e| Stop::new(10, bu_diag::file_error(&e)))?;
                     return Ok(self.transfer(&l, reply, s, check));
                 }
                 return Ok(Outcome::Reply(reply.into()));
@@ -350,10 +420,11 @@ impl Session {
         &self,
         l: &Lookup,
         mut reply: Reply,
-        mut stream: Stream,
+        mut stream: Line,
         mut check: Option<Check>,
     ) -> Outcome {
         let start = Instant::now() - reply.elapsed;
+        let brief = l.brief || self.short;
         let mut state = End::default();
         let since = (l.ty == IXFR).then_some(l.serial);
         let mut shown = Transfer { first: true };
@@ -366,8 +437,21 @@ impl Session {
             totals[1] += reply.size;
             let whole = state.message(since, &m.sections[0]);
             let fine = m.rcode() == 0 && state.serial.is_some();
+            if self.yaml {
+                let (trip, sent) = (reply.trip(), reply.cookie.as_deref());
+                say(&yaml::message(
+                    m,
+                    l,
+                    self,
+                    &trip,
+                    sent,
+                    Some(&mut shown),
+                    brief,
+                ));
+            }
             match self.short {
                 true => say(&show::short(m, l, self, "", true)),
+                false if self.yaml => {}
                 false => {
                     self.greet();
                     say(&show::message(
@@ -381,7 +465,7 @@ impl Session {
                 }
             }
             if !fine {
-                say("; Transfer failed.\n");
+                note("; Transfer failed.\n");
                 return Outcome::Told;
             }
             if whole {
@@ -393,11 +477,17 @@ impl Session {
             let bytes = match stream.message() {
                 Ok(bytes) => bytes,
                 Err(e) => {
-                    say(&talk::trouble(reply.server.at(self.port), &e));
+                    match self.yaml {
+                        true => self.refuse(
+                            talk::trouble(reply.address, &e).trim_matches([';', ' ', '\n']),
+                        ),
+                        false => say(&talk::trouble(reply.address, &e)),
+                    }
                     return Outcome::Told;
                 }
             };
             reply.message = Message::read(&bytes);
+            reply.elapsed = start.elapsed();
             reply.size = bytes.len();
             if let Some(fault) = reply.message.broken {
                 say(&text::packet(&bytes, fault.why));
@@ -407,7 +497,7 @@ impl Session {
                 .as_mut()
                 .map_or(Ok(()), |c| c.reply(&bytes, &reply.message))
             {
-                say(&format!(";; Couldn't verify signature: {why}\n"));
+                note(&format!(";; Couldn't verify signature: {why}\n"));
                 reply.verified = false;
             }
         }

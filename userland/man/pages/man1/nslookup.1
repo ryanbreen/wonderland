@@ -67,8 +67,12 @@ Show every section of the replies, or do not. The default is not to.
 .B \-all
 Show the servers and the options.
 .TP
-.B \-nod2, \-sil
-Accepted, and do nothing.
+.B \-d2, \-nod2
+Tell on the standard error about each step: the name, the server that is asked, how, with what limit and how many tries left,
+and what came back after how long. Or do not, which is the default.
+.TP
+.B \-sil
+Accepted, and does nothing.
 .TP
 .B \-version, \-\-version
 Show the version.
@@ -112,7 +116,8 @@ The mail servers of a domain.
 .B nslookup \- 192.0.2.1
 A conversation with one server.
 .SH LIMITS
-The option d2 is refused.
+With d2, the original shows what its own functions do, by their names, and here are the steps in plain words.
+.br
 The commands finger, help, ls, root, view, and ? only say that they are missing, as in the original.
 There is no line editing and no history at the prompt.
 .PP
