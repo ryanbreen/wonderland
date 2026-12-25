@@ -14,3 +14,6 @@ shar:         shell archive text
 uu-full:      uuencoded text, file name "a", ASCII text
 xx-full:      xxencoded text, file name "a", ASCII text
 patterns:     magic text file for file(1) cmd, ASCII text
+perl-eval:    Perl script, ASCII text
+locale-ctype: glibc locale file LC_CTYPE
+locale-time:  glibc locale file LC_TIME

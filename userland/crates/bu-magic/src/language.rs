@@ -738,7 +738,8 @@ fn image(text: &[u8]) -> Option<Kind> {
 }
 
 /// The languages, the clearest first: what one line can say of several.
-const LANGUAGES: [(&str, &str, &str); 33] = [
+const LANGUAGES: [(&str, &str, &str); 34] = [
+    ("Perl script", "text/x-perl", ""),
     ("Autoconf macros", "text/x-m4", ""),
     ("GNU gettext message catalogue", "text/x-po", ""),
     ("Perl5 module source", PLAIN, ""),
@@ -777,17 +778,17 @@ const LANGUAGES: [(&str, &str, &str); 33] = [
     ("Tcl script", PLAIN, ""),
     ("BibTeX text file", PLAIN, ""),
 ];
-const AUTOCONF: usize = 0;
-const GETTEXT: usize = 1;
-const PERL: usize = 2;
-const RUBY: usize = 3;
-const HTML: usize = 5;
-const PYTHON: usize = 7;
-const C: usize = 21;
-const M4: usize = 22;
-const UUENCODED: usize = 24;
-const DECLARATIONS: usize = 26;
-const BIBTEX: usize = 32;
+const AUTOCONF: usize = 1;
+const GETTEXT: usize = 2;
+const PERL: usize = 3;
+const RUBY: usize = 4;
+const HTML: usize = 6;
+const PYTHON: usize = 8;
+const C: usize = 22;
+const M4: usize = 23;
+const UUENCODED: usize = 25;
+const DECLARATIONS: usize = 27;
+const BIBTEX: usize = 33;
 
 fn program(text: &[u8]) -> Vec<Kind> {
     let first = lines(text).next().unwrap_or_default();
@@ -1036,6 +1037,18 @@ fn language(line: &[u8], at: usize, number: usize, known: &mut [bool]) {
         if end > 0 && version.trim_ascii_start().starts_with(b";") {
             say("Perl5 module source");
         }
+    }
+    // perlrun(1): the shell gives a script to perl with this, where a system does not know
+    // the line that starts with #!.
+    let exec = line.windows(5).enumerate().filter(|(_, word)| *word == b"eval ");
+    let mut called = exec.filter_map(|(at, _)| {
+        let rest = line[at + 5..].trim_ascii_start();
+        let rest = rest.strip_prefix(b"'").or(rest.strip_prefix(b"\""))?;
+        let words = rest.strip_prefix(b"exec ")?.trim_ascii_start();
+        words.split(|&b| b == b' ').next()
+    });
+    if called.any(|name| name.rsplit(|&b| b == b'/').next().is_some_and(|n| n.starts_with(b"perl"))) {
+        say("Perl script");
     }
     if at < 1024 && begins(&["=pod", "=head1", "=head2", "=encoding"]) {
         say("Perl POD document");
