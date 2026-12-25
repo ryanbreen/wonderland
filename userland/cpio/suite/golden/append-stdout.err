@@ -1,2 +1,2 @@
 {prog}: --append is used but no archive file name is given (use -F or -O options)
-Try '{prog} --help' or '/usr/bin/cpio --usage' for more information.
+Try '{prog} --help' or '{prog} --usage' for more information.

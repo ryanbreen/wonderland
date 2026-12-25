@@ -109,13 +109,14 @@ impl Keywords {
         } else {
             b"%d/PaxHeaders/%f"
         };
-        let label = expand(self.name.as_deref().unwrap_or(default), &e.name)?;
+        let label = expand(self.name.as_deref().unwrap_or(default), &e.name, 1)?;
         write::prefix(w, &label, b'x', &p, self.time.unwrap_or(e.mtime.0))
     }
 
-    pub(super) fn start(&self, w: &mut impl Write, label: Option<&[u8]>, now: i64) -> Result<()> {
+    /// Write the archive's first global header, if it needs one, and return how many it wrote.
+    pub(super) fn start(&self, w: &mut impl Write, label: Option<&[u8]>, now: i64) -> Result<u64> {
         if label.is_none() && self.global.is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         let mut p = vec![];
         if let Some(name) = label {
@@ -125,25 +126,32 @@ impl Keywords {
         // The reference appends := values to each header it emits, including
         // a global header, and does not create a header for := alone.
         p.extend_from_slice(&self.local);
-        let name = if let Some(pattern) = &self.global_name {
-            expand(pattern, b"")?
+        write::prefix(
+            w,
+            &self.global_label(1)?,
+            b'g',
+            &p,
+            self.global_time.unwrap_or(now),
+        )?;
+        Ok(1)
+    }
+
+    /// The name of the global header with this number in the archive.
+    pub(super) fn global_label(&self, number: u64) -> Result<Vec<u8>> {
+        if let Some(pattern) = &self.global_name {
+            return expand(pattern, b"", number);
+        }
+        let base = if std::env::var_os("POSIXLY_CORRECT").is_some() {
+            format!("GlobalHead.{}.{number}", std::process::id())
         } else {
-            let base = if std::env::var_os("POSIXLY_CORRECT").is_some() {
-                format!("GlobalHead.{}.1", std::process::id())
-            } else {
-                "GlobalHead.1".to_owned()
-            };
-            std::env::temp_dir()
-                .join(base)
-                .as_os_str()
-                .as_bytes()
-                .to_vec()
+            format!("GlobalHead.{number}")
         };
-        write::prefix(w, &name, b'g', &p, self.global_time.unwrap_or(now))
+        let name = std::env::temp_dir().join(base);
+        Ok(name.as_os_str().as_bytes().to_vec())
     }
 }
 
-pub(super) fn expand(pattern: &[u8], name: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn expand(pattern: &[u8], name: &[u8], number: u64) -> Result<Vec<u8>> {
     let mut parts = name
         .strip_suffix(b"/")
         .unwrap_or(name)
@@ -160,7 +168,7 @@ pub(super) fn expand(pattern: &[u8], name: &[u8]) -> Result<Vec<u8>> {
                 Some(b'f') => out.extend_from_slice(leaf),
                 Some(b'd') => out.extend_from_slice(dir),
                 Some(b'p') => write!(out, "{}", std::process::id())?,
-                Some(b'n') => out.push(b'1'),
+                Some(b'n') => write!(out, "{number}")?,
                 Some(b'%') => out.push(b'%'),
                 _ => return Err(bad("invalid extended header name")),
             }

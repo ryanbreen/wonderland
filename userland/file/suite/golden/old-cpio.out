@@ -1,0 +1,2 @@
+linked: cpio archive; device 1, inode 2, mode 100644, uid 0, gid 0, 2 links, modified Sat Jan  1 00:00:00 2000, 2 bytes "a"
+device: cpio archive; device 1, inode 2, mode 20620, uid 0, gid 0, device 0x0501, modified Sat Jan  1 00:00:00 2000, 0 bytes "tty"

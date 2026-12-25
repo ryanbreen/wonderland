@@ -3,6 +3,7 @@
 use super::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
     os::unix::fs::MetadataExt,
     time::{SystemTime, UNIX_EPOCH},
@@ -336,15 +337,19 @@ impl Backup {
                     .get(&prior)
                     .filter(|d| key(d.id) == key(id));
                 if old.is_none() || prior != name {
-                    let (class, msg): (&str, &[u8]) =
-                        if old.is_none() && !self.previous.dirs.contains_key(&name) {
-                            ("new-directory", b": Directory is new\n")
-                        } else {
-                            ("rename-directory", b": Directory has been renamed\n")
-                        };
+                    let known = self.previous.dirs.contains_key(&name);
+                    let (class, msg) = if old.is_some() {
+                        let from = bu_quote::locale(OsStr::from_bytes(&prior));
+                        let text = format!(": Directory has been renamed from {from}\n");
+                        ("rename-directory", text)
+                    } else if known {
+                        ("rename-directory", ": Directory has been renamed\n".into())
+                    } else {
+                        ("new-directory", ": Directory is new\n".into())
+                    };
                     if o.warn(class, o.verbose) {
                         let name = &reporting::tar_name(&name)[..];
-                        io::stderr().write_all(&[b"tar: ", name, msg].concat())?;
+                        io::stderr().write_all(&[b"tar: ", name, msg.as_bytes()].concat())?;
                     }
                 }
                 if let Some(tag) = tag {
@@ -377,6 +382,7 @@ impl Backup {
                 }
                 let mut data = vec![];
                 let mut renames = vec![];
+                let mut away = vec![];
                 let mut subdirs = vec![];
                 let previous = old.and_then(|d| d.contents.as_deref());
                 let names = previous.map(dumpdir::names);
@@ -393,6 +399,18 @@ impl Backup {
                     }
                     let child = match o.source_metadata(&p.join(path(leaf))) {
                         Ok(child) => child,
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                            let text = ": File removed before we read it";
+                            writer.moved(&next, "file-removed", text)?;
+                            // A link that leads nowhere is still there. What was saved for it
+                            // stays, and the snapshot does not count it as saved.
+                            if fs::symlink_metadata(p.join(path(leaf))).is_ok() {
+                                let start = data.len();
+                                record(&mut data, b'N', leaf);
+                                away.push(start..data.len());
+                            }
+                            continue;
+                        }
                         Err(e) => {
                             writer.reject_source(&next, "stat", e)?;
                             complete = false;
@@ -461,7 +479,12 @@ impl Backup {
                 let start = self.output.len();
                 self.output.extend_from_slice(&name);
                 self.output.push(0);
-                self.output.extend_from_slice(&data);
+                let mut from = 0;
+                for part in away {
+                    self.output.extend_from_slice(&data[from..part.start]);
+                    from = part.end;
+                }
+                self.output.extend_from_slice(&data[from..]);
                 // Replay Y records in traversal order after the sorted headers.
                 // No second queue of full paths for every file is needed.
                 inventories.push((root, start..self.output.len()));
@@ -476,14 +499,15 @@ impl Backup {
         // then emit the files found by walking those directories.
         headers.sort_by(|a, b| a.1.cmp(&b.1));
         for (root, name, data) in headers {
-            writer.incremental_member(root, &name, data)?;
+            let listed = name != selection::trim_dir(root.name());
+            writer.incremental_member(root, &name, data, listed)?;
         }
         for (root, range) in inventories {
             let mut data = &self.output[range];
             let name = take(&mut data, 0)?;
             for (code, leaf) in dumpdir::records(data) {
                 if code == b'Y' {
-                    writer.incremental_member(root, &join(name, leaf), None)?;
+                    writer.incremental_member(root, &join(name, leaf), None, true)?;
                 }
             }
         }

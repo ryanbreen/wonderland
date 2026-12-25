@@ -1,7 +1,7 @@
 //! Redirection, POSIX.1-2024 XCU 2.7. Each change is recorded, so the shell
 //! can undo it after a built-in or compound command.
 use crate::{
-    ast::{Bytes, List, Redirect, Target, Word},
+    ast::{Bytes, List, Part, Redirect, Target, Word},
     builtins::set_reference,
     expand,
     shell::{Flow, Opt, Saved, Shell, Unwind},
@@ -58,11 +58,11 @@ impl Shell {
     }
 
     /// The first free number for `{name}`, and the variable that gets it.
-    fn choose_number(&mut self, name: &[u8], file: i32) -> Flow<bool> {
+    fn choose_number(&mut self, name: &[u8], file: i32, source: &[u8]) -> Flow<bool> {
         let number = match sys::duplicate(file, sys::FIRST_COPY) {
             Ok(number) => number,
             Err(error) => {
-                self.error_about(name, &file_error(&error));
+                self.error_about(source, &file_error(&error));
                 return Ok(false);
             }
         };
@@ -95,6 +95,7 @@ impl Shell {
         );
         let fd = redirect.fd.unwrap_or(if input { 0 } else { 1 });
         let both = |shell: &mut Self, done: bool| Ok(done && shell.duplicate(2, b"1"));
+        let mut source = b"here-document".to_vec();
         let opened = match &redirect.target {
             Target::Here { body, .. } => {
                 let text = match body.get() {
@@ -117,10 +118,12 @@ impl Shell {
                 }
                 let number = name.strip_suffix(b"-").unwrap_or(&name);
                 let number = number.iter().all(u8::is_ascii_digit);
-                if !number && *output && redirect.fd.is_none() && self.lenient() {
+                // The sign that moves a descriptor is not in an expansion.
+                let moves = matches!(word.0.last(), Some(Part::Lit(end)) if end.ends_with(b"-"));
+                if !number && *output && fd == 1 && self.bash && !moves {
                     // An older form of `&>`.
                     let target = Target::Both {
-                        word: Word(vec![crate::ast::Part::Quoted(name)]),
+                        word: Word(vec![Part::Quoted(name)]),
                         append: false,
                     };
                     return self.redirect_one(&Redirect {
@@ -135,7 +138,7 @@ impl Shell {
                 {
                     // `n-` moves the descriptor.
                     Some(from) => Ok(self.duplicate_as(fd, from, redirect) && {
-                        let from = std::str::from_utf8(from).ok().and_then(|n| n.parse().ok());
+                        let from = descriptor(from);
                         from.is_none_or(|from| from == fd || self.duplicate(from, b"-"))
                     }),
                     None => Ok(self.duplicate_as(fd, &name, redirect)),
@@ -149,6 +152,9 @@ impl Shell {
                 let Some(name) = self.redirect_name(word)? else {
                     return Ok(false);
                 };
+                if redirect.variable.is_some() {
+                    source.clone_from(&name);
+                }
                 loop {
                     match self.open(&redirect.target, &name) {
                         // Opening a FIFO can wait for a long time.
@@ -169,7 +175,7 @@ impl Shell {
         match opened {
             Ok(file) if redirect.variable.is_some() => {
                 let name = redirect.variable.as_deref().unwrap_or_default();
-                self.choose_number(name, file.as_raw_fd())
+                self.choose_number(name, file.as_raw_fd(), &source)
             }
             Ok(file) => {
                 let from = file.into_raw_fd();
@@ -202,12 +208,12 @@ impl Shell {
 
     /// `{name}>&number` and `{name}>&-`.
     fn duplicate_chosen(&mut self, variable: &[u8], name: &[u8]) -> Flow<bool> {
-        let number = |text: &[u8]| std::str::from_utf8(text).ok().and_then(|n| n.parse().ok());
         if name == b"-" {
             let place = self.place_of(variable)?;
             let value = place.and_then(|place| self.place_value(&place));
             let value = value.unwrap_or_default();
-            let Some(fd) = number(&value) else {
+            // Unlike the word of a redirection, a value can have a sign.
+            let Some(fd) = descriptor(value.strip_prefix(b"+").unwrap_or(&value)) else {
                 self.error_about(variable, "ambiguous redirect");
                 return Ok(false);
             };
@@ -218,15 +224,15 @@ impl Shell {
             return Ok(done);
         }
         let from = name.strip_suffix(b"-").unwrap_or(name);
-        let Some(fd) = number(from) else {
-            self.error_about(name, "ambiguous redirect");
+        let Some(fd) = descriptor(from) else {
+            self.error_about(variable, "ambiguous redirect");
             return Ok(false);
         };
         if let Err(error) = self.unusable(fd) {
             self.error_about(from, &file_error(&error));
             return Ok(false);
         }
-        let done = self.choose_number(variable, fd)?;
+        let done = self.choose_number(variable, fd, from)?;
         if done && from.len() < name.len() {
             return Ok(self.duplicate(fd, b"-"));
         }
@@ -250,6 +256,7 @@ impl Shell {
                 drop(own);
                 let _ = sys::replace(other.as_raw_fd(), stream);
                 drop(other);
+                self.levels += 1;
                 self.finish_child(|shell| shell.list(list, true));
             }
             Fork::Parent(pid) => job.join(pid),
@@ -376,8 +383,12 @@ impl Shell {
     /// Do the same for a redirection. Where its word has an expansion, bash
     /// names the word, or a descriptor that is not the usual one.
     fn duplicate_as(&mut self, fd: i32, name: &[u8], redirect: &Redirect) -> bool {
+        let from = descriptor(name);
+        // A descriptor to itself changes nothing, not even if it is closed.
+        if self.bash && from == Some(fd) {
+            return true;
+        }
         if let (true, Target::Duplicate { word, output }) = (self.lenient(), &redirect.target) {
-            let from = std::str::from_utf8(name).ok().and_then(|n| n.parse().ok());
             if let Some(error) = from.and_then(|from| self.unusable(from).err()) {
                 let written = expand::written_all(&word.0);
                 let subject = match written.strip_suffix(b"-").unwrap_or(&written) {
@@ -412,11 +423,7 @@ impl Shell {
             }
             return self.report(fd, saved);
         }
-        let number = std::str::from_utf8(name)
-            .ok()
-            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-            .and_then(|s| s.parse::<i32>().ok());
-        let Some(from) = number else {
+        let Some(from) = descriptor(name) else {
             self.error_about(name, "ambiguous redirect");
             return false;
         };
@@ -493,6 +500,13 @@ fn remote(name: &[u8]) -> Option<(Kind, &[u8], &[u8])> {
     };
     let slash = rest.iter().position(|&b| b == b'/')?;
     Some((kind, &rest[..slash], &rest[slash + 1..]))
+}
+
+/// The number of a descriptor, which has only digits.
+fn descriptor(text: &[u8]) -> Option<i32> {
+    let digits = text.iter().all(u8::is_ascii_digit);
+    let text = std::str::from_utf8(text).ok().filter(|_| digits)?;
+    text.parse().ok()
 }
 
 /// Copy an open descriptor out of the script's way.

@@ -665,6 +665,9 @@ Say what a name is.
 waits for the first of the jobs that ends, or of all, and gives its status, or 127 if
 there is none. The commands of <( ) and >( ) are no jobs, so they need their number and no
 .BR \-n .
+Without an operand,
+.B wait
+waits for them too, unless a redirection of a program or of a subshell started them.
 .B \-p
 puts the number of the process that the status is of into a variable, and leaves it unset
 if there is no such process or a signal ended the wait. An element of an array keeps its
@@ -1120,12 +1123,14 @@ shows a command substitution as it was written.
 .B "set +B"
 counts from the next line.
 .IP \(bu 2
-Function calls can nest about 2,800 deep. The original has no limit of its own.
+Function calls that nest too deeply end with a message, after about 16,000 levels on Linux.
+The original has no limit of its own, and crashes when its stack is full.
 .IP \(bu 2
 A trap for CHLD does not run for the children of its own action.
 A child of the shell that ends while the action runs has its turn after it.
 .IP \(bu 2
-A trap for QUIT or TSTP that a key sends at a prompt runs after the next Enter.
+What a trap for QUIT or TSTP writes when a key sends the signal at a prompt comes below the
+line, which is then drawn again.
 .IP \(bu 2
 Several coprocesses can run at once without a warning.
 .IP \(bu 2
@@ -1133,6 +1138,11 @@ What a function does to NAME after
 .B "local \-n NAME=NAME"
 reaches the variable outside, also where that is a reference to another one. The original
 then reads the name of the other one, and can lose a value that is assigned.
+.IP \(bu 2
+While a variable is assigned for one command,
+.B unset
+in that command leaves no value, where the original brings back the one from before. An array
+there is empty, where the original gives the command the text of its elements.
 .IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"

@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"kind": "directory", "mode": "0755", "mtime": 946684800, "path": "real"},
+    {"path": "real/f", "kind": "file", "mode": "0644", "mtime": 946684800, "text": "x\n"},
+    {"kind": "symlink", "path": "also", "target": "real"}
+  ]
+}

@@ -443,15 +443,17 @@ impl Editor {
     }
 
     fn change_case(&mut self) -> Done {
-        if self.line.is_empty() {
-            return Alert;
-        }
         self.remember(Change::Begin);
         for _ in 0..self.times().max(0) {
             let Some(c) = self.char_at(self.point) else {
                 break;
             };
             let end = self.point + self.after(self.point);
+            if end == self.line.len() && !c.is_alphabetic() {
+                // It cannot go on, and there is nothing to change.
+                self.ring();
+                continue;
+            }
             let own = self.line[self.point..end].to_vec();
             let text = crate::text::changed_case(c, &own, !Class::Upper.matches(c));
             self.delete(self.point..end);
@@ -670,7 +672,12 @@ impl Editor {
             ViCharSearch => match key {
                 b';' | b',' => {
                     let Some((own, text)) = self.vi.found.clone() else {
-                        return Alert;
+                        // Without an operator, that is no mistake.
+                        return if self.vi.operator.is_none() {
+                            Fine
+                        } else {
+                            Alert
+                        };
                     };
                     let own = if key == b';' { own } else { own ^ 0x20 };
                     self.find_character(own, &text)
@@ -817,7 +824,8 @@ impl Editor {
             ViSearch => self.begin_plain(key != b'?', key),
             ViSearchAgain => {
                 let done = self.search_again(!big, history);
-                if matches!(done, Alert) {
+                // Once more when there was something to look for.
+                if matches!(done, Alert) && !self.plain.is_empty() {
                     self.ring();
                 }
                 done

@@ -6,9 +6,11 @@ Starting and messages:
   -e, --execute=LINE           take LINE as one of a settings file
       --config=FILE            read FILE in place of ~/.wgetrc
       --no-config              read no settings file
-  -o, --output-file=FILE       write messages to FILE (-a to append)
+  -o, --output-file=FILE       write messages to FILE
+  -a, --append-output=FILE     add them to the end of FILE
   -d, --debug                  also write requests, replies, and decisions
   -q, --quiet                  silence progress and diagnostics
+  -v, --verbose                write all messages, as without -q and -nv
   -nv, --no-verbose            print one line for each file
       --progress=TYPE          show dots or a bar (dot:mega, bar:force)
       --show-progress          show the progress even with -q or -nv
@@ -30,8 +32,10 @@ Files:
       --no-if-modified-since   compare times by a request of their own
       --no-use-server-timestamps
                                leave new files with the current time
-  -nd, -x                      make no directories, or always make them
-  -nH, --cut-dirs=N            make fewer of them
+  -nd, --no-directories        make no directories
+  -x, --force-directories      make them without -r too
+  -nH, --no-host-directories   make none for the host
+      --cut-dirs=N             leave out the first N of the others
       --protocol-directories   start them with the name of the protocol
       --default-page=NAME      call the page of a directory NAME
   -E, --adjust-extension       end names of pages in .html or .css
@@ -58,7 +62,8 @@ Connections:
   -w, --wait=TIME              pause between files (--random-wait varies it)
       --limit-rate=SIZE        receive at most SIZE bytes a second
   -Q, --quota=SIZE             stop -r and -i once SIZE bytes have arrived
-  -4, --inet4-only             connect only to IPv4 addresses (-6 for IPv6)
+  -4, --inet4-only             connect only to IPv4 addresses
+  -6, --inet6-only             connect only to IPv6 addresses
       --prefer-family=KIND     try addresses of KIND first (IPv4, IPv6, or none)
       --bind-address=ADDRESS   connect from this address of the machine
       --no-dns-cache           look a name up again for each connection
@@ -145,12 +150,15 @@ Recursive downloads:
   -k, --convert-links          make saved pages link to saved files
       --convert-file-only      change only the name in a link
   -K, --backup-converted       keep converted files as FILE.orig
-  -A, -R LIST                  save only, or never, files with these suffixes
+  -A, --accept=LIST            save only files with these suffixes or patterns
+  -R, --reject=LIST            save none with these
       --accept-regex, --reject-regex=REGEX
                                take only, or never, URLs that match
       --regex-type=TYPE        posix or pcre
-  -I, -X LIST                  follow links only into, or never into, these
-                               directories
+  -I, --include-directories=LIST
+                               follow links only into these directories
+  -X, --exclude-directories=LIST
+                               follow none into these
   -D, --domains=LIST           follow links only to these domains
       --exclude-domains=LIST   follow none to these
   -H, --span-hosts             follow links to other hosts

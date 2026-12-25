@@ -782,7 +782,8 @@ fetch("cve-2021-31879-redirect-login", "a redirect leads to a second host after 
 fetch("cve-2016-4971-redirect-ftp", "a redirect leaves HTTP for FTP and offers a startup file", 29426,
       tree={**KEPT, b"note": None, b".profile": None}, status=4, source="gnu")
 fetch("cve-2004-1488-header-escape", "a shown reply header holds terminal control bytes", 29427,
-      argv=("-q", "-S"), tree={**KEPT, b"note": None}, err=b"  HTTP/1.1 200 OK\n", status=7)
+      argv=("-q", "-S"), tree=SAVED, source="gnu",
+      err=b"  HTTP/1.1 200 OK\n  X-Note: \\033[2K\\033[1A\n  Connection: close\n  Content-Length: 5\n")
 fetch("cve-2025-60876-target-bytes", "the URL holds a line break and a second header", 29428,
       argv=("-q", "-O", "saved"), path=b"/a HTTP/1.1\r\nX-Added: b", tree={**KEPT, b"saved": F(b"body\n")})
 fetch("cve-2024-38428-login-semicolon", "the login part of a URL holds a semicolon and a second host", 29429,

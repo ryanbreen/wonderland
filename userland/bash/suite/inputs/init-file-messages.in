@@ -1,0 +1,5 @@
+# An init file's mistakes are told with their lines, and bind nothing.
+printf '%s\n' '"\C-xq": "one"' 'Bogus-x: self-insert' '$nosuch' '"\C-xr" "two"' '$if' 'set nosuch on' '"\C-xs": nosuch' \
+  '"\C-xt: "three"' '$endif' > rc
+exec 2>errors; bind -f rc; echo $?; bind -s; bind -q abort
+while read -r line; do [[ $line != readline* ]] || echo "$line"; done < errors

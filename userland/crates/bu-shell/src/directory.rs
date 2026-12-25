@@ -149,11 +149,14 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         go(directory, from.as_deref(), follow)
     };
     let mut moved = change(&directory);
+    let mut told = None;
     if moved.is_err() && shell.toggles.is(Toggle::CdableVars) {
         // The operand can be a variable with the name of the directory.
         if let Some(value) = shell.value(&target).filter(|value| !value.is_empty()) {
             let other = change(&value);
-            announce |= other.is_ok();
+            if other.is_ok() {
+                told = Some(value);
+            }
             moved = other.or(moved);
         }
     }
@@ -179,14 +182,15 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     };
     shell.place = Some(new.clone());
-    let text = [corrected.as_ref().unwrap_or(&new), &b"\n"[..]].concat();
+    let told = told.or(corrected);
+    let text = [told.as_ref().unwrap_or(&new), &b"\n"[..]].concat();
     let old = old.or(before);
     let kept = match old {
         Some(old) => export(shell, b"OLDPWD", old)?,
         None => true,
     };
     let set = export(shell, b"PWD", new)? && kept;
-    if announce || named || corrected.is_some() {
+    if announce || named || told.is_some() {
         write_out(shell, b"cd", &text)?;
     }
     Ok((!set || unknown && letters.contains(&b'e') && follow).into())
