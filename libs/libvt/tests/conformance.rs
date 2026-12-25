@@ -341,3 +341,122 @@ fn base_colors_other_than_black_reach_4_5_to_1_on_the_background() {
         assert!(ratio >= 4.5, "SGR {code} {fg:?} is {ratio:.2}:1 on {:?}", libvt::BG_COLOR);
     }
 }
+
+fn row(vt: &TermEmu, y: usize) -> String {
+    (0..vt.size().0).map(|x| vt.cell(x, y).ch).collect()
+}
+
+/// `feed` puts a run of ASCII on the screen at once. It has to do what the bytes do one by one.
+#[test]
+fn random_output_is_independent_of_chunking() {
+    let pieces: [&[u8]; 26] = [
+        b"plain text ", b"a line longer than the screen is wide", b"\n", b"\r", b"\t", b"\x08", b"\x1b[31m", b"\x1b[m",
+        b"\x1b[?7l", b"\x1b[?7h", b"\x1b[2;4r", b"\x1b[r", b"\x1b[3;9H", b"\x1b[2J", b"\x1b[K", b"\x1b[2L", b"\x1bM", b"\x1bD",
+        b"\x1b7", b"\x1b8", b"\x1b[?1049h", b"\x1b[?1049l", "\u{754c}\u{e9}".as_bytes(), b"\xe7\x95", b"\xff", b"\x1b]0;t\x07",
+    ];
+    let mut seed = 0x725u32;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) as usize % n
+    };
+    for round in 0..300 {
+        let input: Vec<u8> = (0..60).flat_map(|_| pieces[next(pieces.len())]).copied().collect();
+        let mut whole = TermEmu::new_wide(12, 5);
+        let mut bytes = TermEmu::new_wide(12, 5);
+        whole.feed(&input);
+        for byte in &input { bytes.feed(&[*byte]); }
+        assert_eq!(whole.cursor(), bytes.cursor(), "round {round}");
+        assert_eq!(whole.scrollback.lines.len(), bytes.scrollback.lines.len(), "round {round}");
+        for (x, y) in (0..5).flat_map(|y| (0..12).map(move |x| (x, y))) {
+            let [a, b] = [&whole, &bytes].map(|vt| { let c = vt.cell(x, y); (c.ch, c.raw_byte, c.fg, c.bg) });
+            assert_eq!(a, b, "round {round} at {x},{y}");
+        }
+    }
+}
+
+#[test]
+fn a_wide_character_stays_in_one_row() {
+    let mut vt = TermEmu::new_wide(4, 2);
+    vt.feed("abc\u{754c}".as_bytes());
+    assert_eq!((row(&vt, 0), row(&vt, 1), vt.cursor()), ("abc ".into(), "\u{754c}   ".into(), (2, 1)));
+    let mut vt = TermEmu::new_wide(4, 2);
+    vt.feed("\x1b[?7labcd\u{754c}".as_bytes());
+    assert_eq!((row(&vt, 0), row(&vt, 1), vt.cursor()), ("ab\u{754c} ".into(), "    ".into(), (3, 0)));
+    let mut vt = TermEmu::new_wide(1, 2);
+    vt.feed("\u{754c}\u{754c}".as_bytes());
+    assert_eq!((row(&vt, 0), row(&vt, 1), vt.cursor()), ("\u{754c}".into(), "\u{754c}".into(), (0, 1)));
+}
+
+#[test]
+fn each_broken_or_wrong_byte_is_shown_once() {
+    // Long forms, a surrogate, and what is past U+10FFFF end at the second byte.
+    for (input, expected) in [
+        (b"\xc0\x80.".as_slice(), "\u{fffd}\u{fffd}. "),
+        (b"\xe0\x80.", "\u{fffd}\u{fffd}. "),
+        (b"\xed\xa0.", "\u{fffd}\u{fffd}. "),
+        (b"\xf4\x90.", "\u{fffd}\u{fffd}. "),
+        (b"\xf0\x9f\xe2\x82\xac.", "\u{fffd}\u{20ac}. "),
+        (b"\xf4\x8f\xbf\xbf.", "\u{10ffff}.  "),
+    ] {
+        let mut vt = TermEmu::new(4, 1);
+        vt.feed(input);
+        assert_eq!(row(&vt, 0), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn whole_screen_erasures_count_and_others_do_not() {
+    let mut vt = TermEmu::new(4, 2);
+    for (input, counts) in [
+        (b"\x1b[2J".as_slice(), true),
+        (b"\x1b[3J", true),
+        (b"\x1b[J", true),
+        (b"\x1b[1;2H\x1b[J", false),
+        (b"\x1b[1J", false),
+        (b"\x1b[2;4H\x1b[1J", true),
+        (b"\x1b[2K", false),
+    ] {
+        let before = vt.screen_generation();
+        vt.feed(input);
+        assert_eq!(vt.screen_generation() != before, counts, "{input:?}");
+    }
+}
+
+#[test]
+fn resizing_keeps_both_screens_and_the_tab_stops() {
+    let mut vt = TermEmu::new(12, 3);
+    vt.feed(b"main text\x1b[2;12H\x1bH\x1b7\x1b[?1049h\x1b[2;1Hother\x1b[2;3r");
+    vt.resize(6, 2);
+    assert_eq!(row(&vt, 0), "      ");
+    vt.resize(20, 4);
+    vt.feed(b"\x1b[4;1H\n");
+    assert_eq!(row(&vt, 0), "other ".to_owned() + &" ".repeat(14), "the margins are the whole screen");
+    vt.feed(b"\x1b[?1049l");
+    assert_eq!(row(&vt, 0), "main t".to_owned() + &" ".repeat(14));
+    let stops: Vec<usize> = (0..5).map(|_| { vt.feed(b"\t"); vt.cursor().0 }).collect();
+    assert_eq!(stops, [8, 11, 16, 19, 19]);
+}
+
+#[test]
+fn sizes_are_answered_only_when_asked_alone() {
+    let mut vt = TermEmu::new(8, 2);
+    vt.feed(b"\x1b[14t\x1b[14;2t\x1b[18t\x1b[21t\x1b[1c\x1b[?6n");
+    assert_eq!(vt.replies.iter().copied().collect::<Vec<_>>(), b"\x1b[4;0;0t\x1b[8;2;8t");
+}
+
+#[test]
+fn colors_that_are_no_colors_change_nothing() {
+    for (input, bold) in [
+        (b"\x1b[38;5;256;1mX".as_slice(), true),
+        (b"\x1b[38;2;1;2;256;1mX", true),
+        (b"\x1b[38;5mX", false),
+        (b"\x1b[48;2;1;1mX", false),
+        (b"\x1b[31;1;999;39mX", true),
+        (b"\x1b[38:5:1;1mX", false),
+    ] {
+        let mut vt = TermEmu::new(8, 1);
+        vt.feed(input);
+        let cell = vt.cell(0, 0);
+        assert_eq!((cell.ch, cell.fg, cell.bg, cell.bold), ('X', FG, BG, bold), "{input:?}");
+    }
+}
