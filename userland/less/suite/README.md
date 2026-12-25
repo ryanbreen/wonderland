@@ -32,15 +32,17 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 | --- | --- |
 | Changing and showing options with `-`, `--`, `_`, `__`, `-+`, and `-!` | option-letters, option-values, option-names, option-search, option-faults |
 | Options that are not there, or whose value is wrong | option-unknown, option-width, option-number, option-missing, option-notice |
+| A pattern for the start with a mistake | start-fault |
 | An option after the first file | operands |
 | Key files with mistakes, and the names of their actions | keys-fault, keys-content, keys-absent, lesskey, compiled-file, keys-actions |
 | Moving by percent, past the end, and with other names of the keys | percent, beyond, more-names |
 | `=`, `:f`, and `^G` | info |
 | Marks, in other files too | marks |
-| `:n`, `:p`, `:x`, `:d`, and `:e`, with files that do not open | list, list-absent, examine, absent-first, device, device-forced |
+| `:n`, `:p`, `:x`, `:d`, and `:e`, with files that do not open | list, list-absent, examine, examine-several, absent-first, device, device-forced |
 | The same commands after a pipe, and on the page of `h` | pipe-again, pipe-stays, help-files |
 | Shifting long lines, and where a match lands | ruler, ruler-folded |
-| Hiding matches, searches that find nothing, and searches across files | matches, matches-none, matches-files |
+| Hiding matches, searches that find nothing, and searches across files | matches, matches-none, matches-files, across-next |
+| An empty search after one with `^R`, and searches that go around the end | search-again, wrap-search |
 | A number before a search | count-search |
 | `&`, and its `!`, `^N`, and `^R` | filter, filter-switches |
 | Brackets with `{`, `}`, `]`, and `ESC-^F` | brackets |
@@ -115,7 +117,7 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 
 | Entries | Screen cases |
 | --- | --- |
-| `-t` | tag |
+| `-t` | tag, tag-places |
 | `-T` | tag-file |
 | `--` | files |
 | `-"` | quotes |

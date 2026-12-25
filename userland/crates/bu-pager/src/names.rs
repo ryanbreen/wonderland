@@ -21,6 +21,23 @@ fn target(name: &OsStr) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_owned())
 }
 
+/// Put names on the list: the first behind the file at `index`, and each other one
+/// behind the name before it. One that is on the list stays where it is. Tell where
+/// the first name is then, and how many are new.
+pub fn enlist(list: &mut Vec<OsString>, index: usize, names: &[OsString]) -> (usize, usize) {
+    let (mut at, mut new, mut first) = (index, 0, None);
+    for name in names {
+        at = find(list, name).unwrap_or_else(|| {
+            new += 1;
+            list.insert(at + 1, name.clone());
+            at + 1
+        });
+        first.get_or_insert_with(|| name.clone());
+    }
+    let first = first.and_then(|name| find(list, &name));
+    (first.unwrap_or(index), new)
+}
+
 /// Leave out the names of files that are on the list already, as less does.
 pub fn once(names: &mut Vec<OsString>) {
     let mut seen = BTreeSet::new();
@@ -159,6 +176,27 @@ pub fn quoted(name: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The same for a shell that reads a line inside quotes of another shell. Neither
+/// a line break nor a backslash before one can stand there.
+pub fn quoted_in_line(name: &[u8]) -> Vec<u8> {
+    let lines = name.split(|&c| c == b'\n').map(quoted);
+    lines.collect::<Vec<_>>().join(b"$'\\n'".as_slice())
+}
+
+/// Whether no shell does anything with a character of the name.
+pub fn is_plain(name: &[u8]) -> bool {
+    let plain = |c: &u8| c.is_ascii_alphanumeric() || !c.is_ascii() || b"._-/+:,@%".contains(c);
+    !name.is_empty() && name.iter().all(plain)
+}
+
+/// A name for a program, which must not take it for an option or, as an editor
+/// does behind a `+`, for a command.
+pub fn argument(name: &[u8]) -> Vec<u8> {
+    let option = name != b"-" && matches!(name.first(), Some(b'-' | b'+'));
+    let folder = if option { b"./".as_slice() } else { b"" };
+    [folder, name].concat()
+}
+
 /// Where the word starts that ends at the end of `text`.
 pub fn word(text: &[u8]) -> usize {
     let mut start = 0;
@@ -174,8 +212,9 @@ pub fn word(text: &[u8]) -> usize {
     start.min(text.len())
 }
 
-/// The names that begin with `word`, ready to stand in its place.
-pub fn complete(word: &[u8]) -> Vec<Vec<u8>> {
+/// The names that begin with `word`, ready to stand in its place. A command of the
+/// shell gets none with a line break, which has no form that is right everywhere.
+pub fn complete(word: &[u8], command: bool) -> Vec<Vec<u8>> {
     let mut plain = Vec::new();
     let mut bytes = word.iter();
     while let Some(&c) = bytes.next() {
@@ -192,8 +231,10 @@ pub fn complete(word: &[u8]) -> Vec<Vec<u8>> {
     }
     let names = expand(&pattern).into_iter();
     names
+        .filter(|name| !(command && name.contains(&b'\n')))
         .map(|name| {
             let folder = Path::new(OsStr::from_bytes(&name)).is_dir();
+            let name = if command { argument(&name) } else { name };
             let mut name = quoted(&name);
             if folder {
                 name.push(b'/')
@@ -225,5 +266,21 @@ mod tests {
         assert!(!is(b"a.b", b"a-b"));
         assert!(!is(b"?[!b]", b"ab"));
         assert!(is(b"[x", b"[x"));
+    }
+
+    #[test]
+    fn names_that_come_onto_a_list() {
+        let names = |line: &str| line.split(' ').map(OsString::from).collect::<Vec<_>>();
+        for (list, index, new, after, first) in [
+            ("a", 0, "a b c", "a b c", 0),
+            ("b", 0, "a b c", "b c a", 2),
+            ("l a o", 0, "a b c", "l a b c o", 1),
+            ("l a", 1, "a l b", "l b a", 2),
+            ("l o", 0, "o a o", "l o a", 1),
+        ] {
+            let mut files = names(list);
+            let (at, _) = enlist(&mut files, index, &names(new));
+            assert_eq!((files, at), (names(after), first), "{new}");
+        }
     }
 }

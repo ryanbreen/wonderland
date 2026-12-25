@@ -120,8 +120,8 @@ does the same as '.
 .BI ESC-m x
 Remove the mark.
 .TP
-.BI ":e " FILE
-Show another file. E and ^X^V do the same.
+.BI ":e " FILE...
+Show another file. The others go on the list behind it. E and ^X^V do the same.
 .TP
 .B :n, :p
 Go to the next or the previous file, or to the Nth from here.
@@ -141,7 +141,8 @@ Tell the file, the lines, the bytes, and how far along they are.
 .TP
 .BI ! COMMAND
 Run a command with the shell in SHELL. A % in it stands for the file on the screen, a # for the one before,
-and !! for the last command. ! alone starts a shell.
+and !! for the last command. ! alone starts a shell. No character of a name is special to the shell, so a % needs
+no quotes, and a name that starts with a \- or a + gets a ./ in front.
 .TP
 .BI # COMMAND
 Do so with the letters of prompts in place of % and #, as in #wc %f. ^P in front of a command does not ask
@@ -384,11 +385,12 @@ Keep N kilobytes of a pipe.
 keeps no more than that, so that earlier text is lost.
 .TP
 .BI "\-o " FILE "\fR,\fP \-\-log-file=" FILE
-Copy what comes through a pipe to FILE too, and ask before it writes over a file.
+Copy what comes through a pipe to FILE too, and ask before it writes over a file. less reads the pipe to its end
+before it leaves it, unless ^C ends that.
 .B \-O
-and
+does not ask.
 .B \-\-LOG-FILE
-do not ask.
+does, as in the original.
 .TP
 .B \-L, \-\-no-lessopen
 Do not run the command in LESSOPEN.
@@ -460,7 +462,7 @@ LESSOPEN gave, or a \-.
 .BR LESSHISTFILE ", " LESSHISTSIZE
 The file that keeps patterns and commands for the next time, and how many of them. The file is lesshst in
 XDG_STATE_HOME, .local/state, or XDG_DATA_HOME, or .lesshst in the home directory, and it keeps 100. A \- or
-/dev/null keeps nothing. Only its owner can read a new one.
+/dev/null keeps nothing. Only its owner can read a new one. A file with something else in it stays as it is.
 .TP
 .BR LESSKEYIN ", " LESSKEY ", " LESSKEY_CONTENT
 A file with keys, one that
@@ -516,6 +518,20 @@ finds other lines.
 .IP \(bu 2
 A name for :e or s goes to no shell, so $(COMMAND) and ; in it are characters like others. The original runs
 them.
+.IP \(bu 2
+In the commands of !, #, |, and v, the original runs what a ; or a $ in the name of a file starts, and an editor
+gets a name such as +x as a command. Here a name that has such a character is in a variable of the command, as in
+"$less_name_1". Inside sh \-c '...', which runs a line of its own, use %g and not % or %f. Tab leaves out
+names with a line break in these commands.
+.IP \(bu 2
+The original writes its history over any file that LESSHISTFILE names. Here a file that is no history stays, and
+no history is kept. Marks in a file with a line break in its name are not kept either.
+.IP \(bu 2
+A link with one of the control characters U+0080 to U+009F in its address is left out, because some terminals act
+on them. The original sends it.
+.IP \(bu 2
+:e tells of a second or later name that does not open when its turn comes. The original tells at once, and takes
+it off the list.
 .IP \(bu 2
 Several backspaces in a row are shown as ^H, and do not go back several characters.
 .IP \(bu 2

@@ -4,13 +4,13 @@ use super::{
     filter,
     glyph::Ruler,
     layout::{Layout, Page, Position},
-    plain::Plain,
+    plain::{Plain, Seen},
     Display, InputFile, Options, Source,
 };
 use crate::options::Amount;
 use bu_bytes::ByteSlice;
 use bu_regex::Regex;
-use std::{io, ops::Range};
+use std::{cell::Cell, io, ops::Range};
 
 /// The input interval for / and ? differs from that for n and N.
 pub struct View<'a> {
@@ -37,8 +37,38 @@ pub struct Search {
     pub across: bool,
     pub keep: bool,
     pub wrap: bool,
+    /// Whether the last search went on at the other end of the text.
+    pub wrapped: Cell<bool>,
     pub invert: bool,
+    /// ^R: the pattern is plain text.
+    as_text: bool,
     groups: Vec<usize>,
+}
+
+/// A line with what a search knows of its looks, so that they are worked out once
+/// for all the matches in it.
+pub struct Line<'a> {
+    search: &'a Search,
+    text: &'a [u8],
+    seen: Option<Seen>,
+}
+impl Line<'_> {
+    /// Where the pattern matches what the line looks like, as a part of the line.
+    pub fn range(&self, from: usize) -> io::Result<Option<Range<usize>>> {
+        let Some(seen) = &self.seen else {
+            return self.search.found(self.text, from);
+        };
+        let from = seen.starts.partition_point(|&at| at < from);
+        Ok(self.search.found(&seen.text, from)?.map(|span| {
+            let start = seen.starts[span.start];
+            let end = if span.is_empty() {
+                start
+            } else {
+                seen.ends[span.end - 1]
+            };
+            start..end
+        }))
+    }
 }
 
 /// What stands before a pattern that is typed: the switches in a fixed order,
@@ -99,7 +129,6 @@ impl Search {
         opt: &Options,
         modifiers: &[u8],
     ) -> io::Result<Self> {
-        let typed = pattern.to_vec();
         let mut flags = modifiers.to_vec();
         while let Some((&c, rest)) = pattern.split_first() {
             let Some(flag) = switch(c).filter(|_| !opt.more && !flags.contains(&LITERAL)) else {
@@ -108,6 +137,7 @@ impl Search {
             flags.push(flag);
             pattern = rest;
         }
+        let typed = pattern.to_vec();
         let icase = opt.ignore
             || opt.smart
                 && !pattern
@@ -147,9 +177,10 @@ impl Search {
             re,
             plain: Plain::new(opt),
             pattern: typed,
-            flags: modifiers.to_vec(),
+            as_text: flags.contains(&b'R'),
             backwards,
             hit: None,
+            wrapped: Cell::new(false),
             hidden: false,
             cleared: false,
             begin: flags.contains(&b'F'),
@@ -162,21 +193,28 @@ impl Search {
                 .filter(|b| b.is_ascii_digit())
                 .map(|&b| (b - b'0') as usize)
                 .collect(),
+            flags,
         })
     }
 
     /// The same search under options that changed, such as -i.
     pub fn renew(self, opt: &Options) -> io::Result<Self> {
-        let mut query = Self::new(&self.pattern, self.backwards, opt, &self.flags)?;
+        let flags = [self.flags.as_slice(), &[LITERAL]].concat();
+        let mut query = Self::new(&self.pattern, self.backwards, opt, &flags)?;
         query.hit = self.hit;
         query.hidden = self.hidden;
         query.cleared = self.cleared;
         Ok(query)
     }
 
-    /// The same pattern with the switches and the direction of a new command.
-    pub fn again(self, backwards: bool, opt: &Options, flags: &[u8]) -> io::Result<Self> {
-        Self::new(&self.pattern, backwards, opt, flags)
+    /// The same pattern with the switches and the direction of a new command. There
+    /// is none if ^R was there for just one of the two: they read it differently.
+    pub fn again(&self, backwards: bool, opt: &Options, flags: &[u8]) -> Option<Self> {
+        if self.as_text != flags.contains(&b'R') {
+            return None;
+        }
+        let flags = [flags, &[LITERAL]].concat();
+        Self::new(&self.pattern, backwards, opt, &flags).ok()
     }
 
     // Initial searches and prompted searches use the same horizontal target.
@@ -236,21 +274,17 @@ impl Search {
         }
     }
 
+    pub fn on<'a>(&'a self, text: &'a [u8]) -> Line<'a> {
+        Line {
+            search: self,
+            text,
+            seen: self.plain.of(text),
+        }
+    }
+
     /// Where the pattern matches what a line looks like, as a part of the line.
     pub fn range(&self, text: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
-        let Some(plain) = self.plain.of(text) else {
-            return self.found(text, from);
-        };
-        let from = plain.starts.partition_point(|&at| at < from);
-        Ok(self.found(&plain.text, from)?.map(|span| {
-            let start = plain.starts[span.start];
-            let end = if span.is_empty() {
-                start
-            } else {
-                plain.ends[span.end - 1]
-            };
-            start..end
-        }))
+        self.on(text).range(from)
     }
 
     fn found(&self, text: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
@@ -384,7 +418,7 @@ impl Search {
                 }
             } else if opt.files[file] != "-" {
                 let name = &opt.files[file];
-                match InputFile::open(name, opt).and_then(|input| Source::new(input, opt)) {
+                match InputFile::examine(name, opt).and_then(|input| Source::new(input, opt)) {
                     Ok(mut other) => {
                         let start = if backwards { other.len } else { 0 };
                         if let Some(pos) = self.find(&mut other, start, reverse, display, opt)? {
@@ -425,6 +459,7 @@ impl Search {
     ) -> io::Result<Option<usize>> {
         let backwards = self.backwards ^ reverse;
         let mut wrapped = false;
+        self.wrapped.set(false);
         let origin = at;
         let floor = if opt.skip_lines {
             src.line(0, opt.header_start.saturating_add(opt.header))?
@@ -450,6 +485,7 @@ impl Search {
                     break;
                 }
                 wrapped = true;
+                self.wrapped.set(true);
                 at = if backwards { src.len } else { floor };
                 continue;
             }

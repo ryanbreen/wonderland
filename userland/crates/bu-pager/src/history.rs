@@ -43,16 +43,21 @@ struct Parts {
     marks: Vec<Vec<u8>>,
 }
 impl Parts {
-    /// A file with another first line is no history.
-    fn read(path: &Path) -> Self {
+    /// Nothing if a file is there that is no history, or that cannot be read.
+    /// It must not be replaced.
+    fn read(path: &Path) -> Option<Self> {
         let mut parts = Self::default();
         let text = match fs::metadata(path) {
-            Ok(meta) if meta.is_file() => fs::read(path).unwrap_or_default(),
-            _ => return parts,
+            Ok(meta) if meta.is_file() => fs::read(path).ok()?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(parts),
+            _ => return None,
         };
+        if text.is_empty() {
+            return Some(parts);
+        }
         let mut lines = text.split(|&c| c == b'\n');
         if lines.next() != Some(FIRST) {
-            return parts;
+            return None;
         }
         let mut section = b"".as_slice();
         for line in lines {
@@ -64,7 +69,7 @@ impl Parts {
                 _ => (),
             }
         }
-        parts
+        Some(parts)
     }
 }
 
@@ -137,7 +142,8 @@ fn push(list: &mut Vec<Vec<u8>>, new: &mut Vec<Vec<u8>>, line: &[u8], single: bo
         return;
     }
     if single {
-        list.retain(|old| old != line)
+        list.retain(|old| old != line);
+        new.retain(|old| old != line);
     }
     list.push(line.to_vec());
     new.push(line.to_vec());
@@ -146,7 +152,7 @@ fn push(list: &mut Vec<Vec<u8>>, new: &mut Vec<Vec<u8>>, line: &[u8], single: bo
 impl History {
     pub fn open(opt: &Options) -> Self {
         let path = place(opt);
-        let parts = path.as_deref().map(Parts::read).unwrap_or_default();
+        let parts = path.as_deref().and_then(Parts::read).unwrap_or_default();
         Self {
             path,
             search: parts.search,
@@ -185,15 +191,14 @@ impl History {
     }
 
     fn write(&self, path: &Path, opt: &Options, marks: &[Mark]) -> io::Result<()> {
-        // A link stays a link, and nothing but a plain file is replaced.
+        // A link stays a link, and nothing but a history is replaced.
         let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-        if path.metadata().is_ok_and(|meta| !meta.is_file()) {
+        let Some(mut parts) = Parts::read(&path) else {
             return Ok(());
-        }
+        };
         let size = opt.env("LESSHISTSIZE").and_then(|s| s.into_string().ok());
         let size = size.and_then(|s| s.trim().parse().ok()).filter(|&n| n > 0);
         let most: usize = size.unwrap_or(100);
-        let mut parts = Parts::read(&path);
         parts.search.extend(self.new_search.iter().cloned());
         parts.shell.extend(self.new_shell.iter().cloned());
 
@@ -208,7 +213,9 @@ impl History {
         }
         // Without --save-marks the marks of other sessions stay.
         let marks = if opt.save_marks {
-            marks.iter().map(Mark::write).collect()
+            // A line break in a name would start a line of its own.
+            let whole = marks.iter().filter(|mark| !mark.file.contains(&b'\n'));
+            whole.map(Mark::write).collect()
         } else {
             parts.marks
         };
@@ -234,4 +241,49 @@ fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(new);
     }
     done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_history_is_replaced() {
+        let folder = std::env::temp_dir().join(format!("less-history-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let opt = Options::default();
+        let save = |name: &str, text: Option<&str>| {
+            let path = folder.join(name);
+            if let Some(text) = text {
+                fs::write(&path, text).unwrap();
+            }
+            let mut history = History {
+                path: Some(path.clone()),
+                ..History::default()
+            };
+            history.add_search(b"new", &opt);
+            history.save(&opt, &[]);
+            fs::read_to_string(path).unwrap()
+        };
+        let new = ".less-history-file:\n.search\n\"new\n";
+        assert_eq!(save("missing", None), new);
+        assert_eq!(save("empty", Some("")), new);
+        assert_eq!(save("history", Some(".less-history-file:\n")), new);
+        assert_eq!(save("letter", Some("Dear reader\n")), "Dear reader\n");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_line_is_there_once() {
+        let mut history = History::default();
+        let opt = Options {
+            no_duplicates: true,
+            ..Options::default()
+        };
+        for line in [b"alpha".as_slice(), b"beta", b"alpha"] {
+            history.add_search(line, &opt);
+        }
+        assert_eq!(history.search, [b"beta".as_slice(), b"alpha"]);
+        assert_eq!(history.new_search, history.search);
+    }
 }

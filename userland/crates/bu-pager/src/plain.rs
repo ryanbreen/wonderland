@@ -74,6 +74,16 @@ fn color(s: &[u8]) -> Option<usize> {
     }
     let body = s.strip_prefix(b"\x1b]8;")?;
     let n = body.iter().position(u8::is_ascii_control)?;
+    // Some terminals act on U+0080 to U+009F, which could end the link here.
+    let acts = |unit| {
+        matches!(
+            unit,
+            Unit::Scalar('\u{80}'..='\u{9f}') | Unit::Invalid(0x80..=0x9f)
+        )
+    };
+    if body[..n].units().any(acts) {
+        return None;
+    }
     let tail = &body[n..];
     if tail.starts_with(b"\x1b\\") {
         Some(n + 6)
@@ -174,6 +184,8 @@ mod tests {
         assert_eq!(sequences.at(b"\x1b]0;no end"), Sequence::LeftOut(2));
         assert_eq!(sequences.at(b"\x1b[1;31mx"), Sequence::Sent(7));
         assert_eq!(sequences.at(b"\x1b]8;;http://x\x07y"), Sequence::Sent(14));
+        let ends_early = "\x1b]8;;x\u{9c}\u{9b}2J\x07y";
+        assert_eq!(sequences.at(ends_early.as_bytes()), Sequence::LeftOut(13));
         let more = Sequences {
             end: b"mK".to_vec(),
             ..sequences

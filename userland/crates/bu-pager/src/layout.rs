@@ -7,7 +7,7 @@ use super::{
     input::Source,
     options::{Options, Processing},
     plain::Sequence,
-    search::{column_end, Search},
+    search::{self, column_end, Search},
 };
 use bu_bytes::{ByteSlice, Unit};
 use std::borrow::Cow;
@@ -203,6 +203,24 @@ fn lay(row: &mut Vec<u8>, from: usize, style: &[u8]) {
     row.extend_from_slice(b"\x1b[m");
 }
 
+/// Where the matches in a line lie.
+fn matches(q: &search::Line, text: &[u8], mut from: usize) -> io::Result<Vec<Range<usize>>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut last = None;
+    while let Some(r) = q.range(from)? {
+        // Past the end, a pattern that matches nothing at all matches again.
+        if last.is_some_and(|last| r.start <= last) {
+            break;
+        }
+        last = Some(r.start);
+        from = r.end.max(r.start + 1).min(text.len());
+        if !r.is_empty() {
+            found.push(r);
+        }
+    }
+    Ok(found)
+}
+
 impl Layout<'_, '_> {
     /// The columns that are left for text beside the status column and the numbers.
     pub fn columns(&self) -> usize {
@@ -261,8 +279,9 @@ impl Layout<'_, '_> {
         } else {
             0
         };
-        let mut active = match query {
-            Some(q) => q.range(text, from)?,
+        let query = query.map(|q| q.on(text));
+        let mut active = match &query {
+            Some(q) => q.range(from)?,
             None => None,
         };
         let size = if opt.status {
@@ -434,8 +453,8 @@ impl Layout<'_, '_> {
             while let Some(r) = active.as_ref().filter(|r| offset >= r.end) {
                 // The next match can start where nothing is shown.
                 let from = r.end.max(r.start + 1).min(text.len());
-                active = match query {
-                    Some(q) => q.range(text, from)?,
+                active = match &query {
+                    Some(q) => q.range(from)?,
                     None => None,
                 };
             }
@@ -506,8 +525,8 @@ impl Layout<'_, '_> {
             }
         }
         if size > 0 {
-            let found = match query {
-                Some(q) => self.matches(q, text, from)?,
+            let found = match &query {
+                Some(q) => matches(q, text, from)?,
                 None => Vec::new(),
             };
             for (i, row) in rows.iter_mut().enumerate() {
@@ -524,24 +543,6 @@ impl Layout<'_, '_> {
             }
         }
         Ok(rows)
-    }
-
-    /// Where the matches in a line lie.
-    fn matches(&self, q: &Search, text: &[u8], mut from: usize) -> io::Result<Vec<Range<usize>>> {
-        let mut found: Vec<Range<usize>> = Vec::new();
-        let mut last = None;
-        while let Some(r) = q.range(text, from)? {
-            // Past the end, a pattern that matches nothing at all matches again.
-            if last.is_some_and(|last| r.start <= last) {
-                break;
-            }
-            last = Some(r.start);
-            from = r.end.max(r.start + 1).min(text.len());
-            if !r.is_empty() {
-                found.push(r);
-            }
-        }
-        Ok(found)
     }
 
     /// What the status column says about the matches in a line that is cut, the
@@ -692,7 +693,7 @@ impl Layout<'_, '_> {
 
     /// The row that a byte is in.
     pub fn locate(&self, src: &mut Source, at: usize) -> io::Result<Position> {
-        let byte = src.prev((at + 1).min(src.len), !self.opt.logical)?;
+        let byte = src.prev(at.saturating_add(1).min(src.len), !self.opt.logical)?;
         if byte >= at {
             return Ok(Position::at(at));
         }

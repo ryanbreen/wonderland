@@ -2,6 +2,7 @@
 //! substitute a quoted positional parameter and pass the original bytes as argv.
 use super::{
     filter::Hidden,
+    names,
     options::{Options, Processing},
     secure::Feature,
 };
@@ -46,6 +47,10 @@ fn command(template: &[u8]) -> Option<(OsString, usize)> {
         }
     }
     Some((OsString::from_vec(script), used))
+}
+
+fn argument(name: &OsStr) -> OsString {
+    names::os(names::argument(name.as_bytes()))
 }
 
 /// LESSOPEN: what stands before the command says how to run it.
@@ -137,14 +142,19 @@ impl Drop for InputFile {
 impl InputFile {
     /// Open a file to page through it, which takes -f for a special file.
     pub fn examine(name: &OsStr, opt: &Options) -> io::Result<Self> {
-        let input = Self::open(name, opt)?;
-        let plain = opt.force || name == "-" || input.child.is_some();
-        if !plain && !input.file.metadata()?.is_file() {
-            return Err(io::Error::other(Irregular));
-        }
-        Ok(input)
+        Self::prepared(name, opt, opt.force)
     }
-    fn plain(name: &OsStr) -> io::Result<Self> {
+    pub fn open(name: &OsStr, opt: &Options) -> io::Result<Self> {
+        Self::prepared(name, opt, true)
+    }
+    fn plain(name: &OsStr, special: bool) -> io::Result<Self> {
+        if !special && name != "-" {
+            // Opening a pipe with a name would wait for a writer.
+            let kind = std::fs::metadata(name)?.file_type();
+            if !kind.is_file() && !kind.is_dir() {
+                return Err(io::Error::other(Irregular));
+            }
+        }
         let file = if name == "-" {
             File::from(io::stdin().as_fd().try_clone_to_owned()?)
         } else {
@@ -170,18 +180,19 @@ impl InputFile {
     ) -> Option<(OsString, OsString, OsString)> {
         let spec = opt.env("LESSCLOSE").filter(|spec| !spec.is_empty())?;
         let (script, places) = command(spec.as_bytes())?;
-        (places <= 2).then(|| (script, name.to_owned(), replacement.to_owned()))
+        (places <= 2).then(|| (script, argument(name), argument(replacement)))
     }
 
-    pub fn open(name: &OsStr, opt: &Options) -> io::Result<Self> {
+    fn prepared(name: &OsStr, opt: &Options, special: bool) -> io::Result<Self> {
         if opt.more || opt.no_open || opt.closed.has(Feature::Lessopen) {
-            return Self::plain(name);
+            return Self::plain(name, special);
         }
         let Some(opener) = Opener::read(opt).filter(|opener| opener.dash || name != "-") else {
-            return Self::plain(name);
+            return Self::plain(name, special);
         };
         let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-c").arg(&opener.script).arg("lessopen").arg(name);
+        cmd.arg("-c").arg(&opener.script).arg("lessopen");
+        cmd.arg(argument(name));
         if opener.pipe {
             let mut child = cmd.stdout(Stdio::piped()).spawn()?;
             let fd: OwnedFd = child
@@ -199,10 +210,10 @@ impl InputFile {
         let output = cmd.stdin(Stdio::inherit()).output()?.stdout;
         let replacement = output.split(|&b| b == b'\n').next().unwrap_or_default();
         if replacement.is_empty() {
-            return Self::plain(name);
+            return Self::plain(name, special);
         }
         let replacement = OsStr::from_bytes(replacement);
-        let mut input = Self::plain(replacement)
+        let mut input = Self::plain(replacement, special)
             .map_err(|e| io::Error::new(e.kind(), Replacement(replacement.to_owned(), e)))?;
         input.closer = Self::closer(name, replacement, opt);
         Ok(input)
@@ -239,8 +250,8 @@ impl InputFile {
                     .wait()?
                     .success();
                 if !(double && success) {
-                    *self =
-                        Self::plain(&name).map_err(|e| io::Error::new(e.kind(), Fallback(e)))?;
+                    *self = Self::plain(&name, true)
+                        .map_err(|e| io::Error::new(e.kind(), Fallback(e)))?;
                     return self.file.read(buf);
                 }
             }
@@ -329,6 +340,10 @@ impl Source {
         if self.eof || self.len == 0 {
             return Ok(self.eof);
         }
+        self.finished_line()
+    }
+    /// Whether the last line ends, in a text that is not empty.
+    fn finished_line(&mut self) -> io::Result<bool> {
         let base = (self.len - 1) / self.block_size * self.block_size;
         Ok(self.block(base)?.last() == Some(&b'\n'))
     }
@@ -342,9 +357,14 @@ impl Source {
     pub fn has_log(&self) -> bool {
         self.log.is_some()
     }
+    pub fn end_log(&mut self) {
+        self.log = None
+    }
 
-    /// Write a part of the text as it is.
+    /// Write a part of the text as it is. The file can have become shorter since
+    /// the end was chosen.
     pub fn copy(&mut self, mut at: usize, end: usize, out: &mut impl Write) -> io::Result<()> {
+        let end = end.min(self.len);
         while at < end {
             let base = at / self.block_size * self.block_size;
             let block = self.block(base)?;
@@ -419,19 +439,10 @@ impl Source {
 
     pub fn count_lines(&mut self) -> io::Result<()> {
         if self.total.is_none() && self.eof {
-            let mut count = 0;
-            for base in (0..self.len).step_by(self.block_size) {
-                count += self.offsets(base)?.len();
-            }
-            if self.len > 0
-                && self
-                    .block((self.len - 1) / self.block_size * self.block_size)?
-                    .last()
-                    != Some(&b'\n')
-            {
-                count += 1
-            }
-            self.total = Some(count);
+            // The end has the number of the line that could come next.
+            let next = self.number(self.len)?;
+            let open = self.len > 0 && !self.finished_line()?;
+            self.total = next.map(|n| n - 1 + usize::from(open));
         }
         Ok(())
     }
@@ -501,7 +512,12 @@ impl Source {
         Ok(true)
     }
 
+    /// The block at `base`, which has nothing in it behind the end. A place can lie
+    /// there when a file has become shorter.
     fn block(&mut self, base: usize) -> io::Result<&[u8]> {
+        if base >= self.len {
+            return Ok(&[]);
+        }
         let size = (self.len - base).min(self.block_size);
         if self.pipe {
             if base < self.discarded {
@@ -522,6 +538,9 @@ impl Source {
     }
 
     fn offsets(&mut self, base: usize) -> io::Result<&[u16]> {
+        if base >= self.len {
+            return Ok(&[]);
+        }
         if !self.index.contains_key(&base) {
             let offsets = self
                 .block(base)?
@@ -582,15 +601,21 @@ impl Source {
     }
 
     /// The number of the line at `start`. The first one far into a file takes
-    /// reading all that is before it, and none is known if that is interrupted.
+    /// reading all that is before it, once, and none is known if that is interrupted.
     pub fn number(&mut self, start: usize) -> io::Result<Option<usize>> {
+        let start = start.min(self.len);
         let block = start / self.block_size;
         while self.lines.len() <= block {
             if bu_sys::handlers::guard::stopping() {
                 return Ok(None);
             }
             let last = self.lines.len() - 1;
-            let ends = self.offsets(last * self.block_size)?.len();
+            let base = last * self.block_size;
+            // The places of these ends would take memory, and few are looked at.
+            let ends = match self.index.get(&base) {
+                Some(ends) => ends.len(),
+                None => self.block(base)?.iter().filter(|&&c| c == b'\n').count(),
+            };
             self.lines.push(self.lines[last] + ends);
         }
         let base = block * self.block_size;
@@ -604,6 +629,7 @@ impl Source {
     }
 
     pub fn text(&mut self, mut start: usize, end: usize) -> io::Result<Vec<u8>> {
+        let end = end.min(self.len);
         let mut text = Vec::new();
         while start < end {
             let base = start / self.block_size * self.block_size;

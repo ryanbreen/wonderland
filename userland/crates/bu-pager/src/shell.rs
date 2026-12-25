@@ -1,6 +1,6 @@
 //! less(1) !, #, |, v, and s: commands of the shell, and copies of the input.
 //! What stands on the terminal before and after them follows the captures.
-use super::{display::Display, input::Source, names, options::Options};
+use super::{command, display::Display, input::Source, options::Options, secure::Feature};
 use bu_screen::{Decoder, Input, Key};
 use bu_sys::signal::{sigaction, Sigaction, SIGPIPE};
 use std::{
@@ -22,32 +22,12 @@ pub(crate) struct Section<'a> {
     pub end: usize,
 }
 
-/// A command with the file in the place of `%`, and the one before in the place
-/// of `#`, which stays if there is none. Two of them stand for one.
-pub(crate) fn with_names(line: &[u8], file: &OsStr, previous: Option<&OsStr>) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut rest = line;
-    while let Some((&c, tail)) = rest.split_first() {
-        rest = tail;
-        match c {
-            b'%' | b'#' if tail.first() == Some(&c) => {
-                out.push(c);
-                rest = &tail[1..];
-            }
-            b'%' => out.extend(names::quoted(file.as_bytes())),
-            b'#' => out.extend(previous.map_or_else(|| vec![c], |s| names::quoted(s.as_bytes()))),
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
 /// Run a line in the user's shell, or the shell alone if the line is empty.
 /// Tell whether an interrupt ended it.
 pub(crate) fn run(
     display: &mut Display,
     opt: &Options,
-    line: &[u8],
+    command: &command::Command,
     said: &[u8],
     section: Option<Section<'_>>,
 ) -> io::Result<bool> {
@@ -56,8 +36,9 @@ pub(crate) fn run(
     let shell = opt.env("SHELL").filter(|shell| !shell.is_empty());
     let shell = shell.unwrap_or_else(|| "/bin/sh".into());
     let mut cmd = Command::new(&shell);
-    if !line.is_empty() || section.is_some() {
-        cmd.arg("-c").arg(OsStr::from_bytes(line));
+    if !command.line.is_empty() || section.is_some() {
+        cmd.arg("-c").arg(OsStr::from_bytes(&command.line));
+        cmd.envs(command.variables.iter().map(|(name, value)| (name, value)));
     }
     if section.is_some() {
         cmd.stdin(Stdio::piped());
@@ -67,18 +48,19 @@ pub(crate) fn run(
     }
     let done = display.stoppable(|| {
         let mut child = cmd.spawn()?;
+        let mut sent = Ok(());
         if let (Some(section), Some(mut pipe)) = (section, child.stdin.take()) {
             // A command can stop reading before the end.
             let mut old = Sigaction::default();
             sigaction(SIGPIPE, Some(&Sigaction::ignore()), Some(&mut old))?;
-            let sent = section.src.copy(section.start, section.end, &mut pipe);
+            sent = section.src.copy(section.start, section.end, &mut pipe);
             sigaction(SIGPIPE, Some(&old), None)?;
-            sent.or_else(|e| match e.kind() {
-                io::ErrorKind::BrokenPipe => Ok(()),
-                _ => Err(e),
-            })?;
         }
-        child.wait()
+        child.wait()?;
+        sent.or_else(|e| match e.kind() {
+            io::ErrorKind::BrokenPipe => Ok(()),
+            _ => Err(e),
+        })
     });
     if let Err(e) = done {
         let mut err = io::stderr().lock();
@@ -114,6 +96,7 @@ pub(crate) fn done(
 pub(crate) fn question(
     display: &mut Display,
     decoder: &mut Decoder,
+    opt: &Options,
     text: &[u8],
 ) -> io::Result<Input> {
     if display.drawn {
@@ -126,6 +109,9 @@ pub(crate) fn question(
     loop {
         match decoder.read(&mut display.tty, Duration::MAX)? {
             Input::Resize | Input::Timeout => (),
+            Input::Suspend if opt.closed.has(Feature::Stop) => {
+                display.enter()?;
+            }
             Input::Suspend => display.suspend()?,
             input => {
                 if !display.drawn {
@@ -174,7 +160,7 @@ pub(crate) fn open_log(
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
             file => break file,
         }
-        match question(display, decoder, &ask)? {
+        match question(display, decoder, opt, &ask)? {
             Input::Key(Key::Byte(b'o' | b'O')) => break options.truncate(true).open(&name),
             Input::Key(Key::Byte(b'a' | b'A')) => break options.append(true).open(&name),
             Input::Key(Key::Byte(b'd' | b'D')) => return Ok(Log::None),
@@ -199,13 +185,21 @@ pub(crate) fn open_log(
     }
 }
 
-/// Read what is left of the input into the log. An interrupt ends that.
-pub(crate) fn finish_log(display: &mut Display, src: &mut Source) -> io::Result<()> {
+/// Read what is left of the input into the log, when less leaves the input or
+/// quits. An interrupt ends that, and the log.
+pub(crate) fn finish_log(
+    display: &mut Display,
+    opt: &Options,
+    src: &mut Source,
+    quits: bool,
+) -> io::Result<()> {
     if !src.has_log() || src.eof {
         return Ok(());
     }
     if display.drawn {
-        display.leave(b"")?;
+        if quits {
+            display.leave(b"")?;
+        }
         display.say(b"Finishing logfile... (interrupt to abort)")?;
     }
     while !src.eof && !display.tty.stopping() {
@@ -213,20 +207,12 @@ pub(crate) fn finish_log(display: &mut Display, src: &mut Source) -> io::Result<
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::with_names;
-    use std::ffi::OsStr;
-
-    #[test]
-    fn names_in_a_command() {
-        let line =
-            |text: &str| with_names(text.as_bytes(), OsStr::new("a b"), Some(OsStr::new("c")));
-        assert_eq!(line("wc % #"), b"wc a\\ b c");
-        assert_eq!(line("date +%%d ##"), b"date +%d #");
-        assert_eq!(with_names(b"ls #", OsStr::new("a"), None), b"ls #");
+    if !src.eof && !quits {
+        src.end_log();
+        // With -K the interrupt is for less itself.
+        if !opt.quit_intr && display.interrupted()? {
+            display.bell(opt, false)?;
+        }
     }
+    Ok(())
 }

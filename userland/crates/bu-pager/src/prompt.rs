@@ -1,6 +1,10 @@
 //! less(1) PROMPTS. Evaluate nested conditionals iteratively, so the
 //! depth of an environment-supplied prompt cannot exhaust the stack.
-use super::{layout::Page, Options, Source};
+use super::{
+    command::{self, Part},
+    layout::Page,
+    Options, Source,
+};
 use std::{io, os::unix::ffi::OsStrExt};
 
 /// A share as a percentage, where a half goes to the even neighbor.
@@ -38,9 +42,8 @@ impl PromptInfo<'_> {
         let known = !src.pipe || src.eof;
         let height = self.height.saturating_sub(self.page.header).max(1);
         Ok(match kind {
-            b'f' if name != b"-" => Some(name.to_vec()),
+            b'f' | b'g' if name != b"-" => Some(name.to_vec()),
             b'F' if name != b"-" => name.rsplit(|&b| b == b'/').next().map(<[u8]>::to_vec),
-            b'g' if name != b"-" => Some(super::names::quoted(name)),
             b'E' => Some(
                 self.opt
                     .env("VISUAL")
@@ -56,6 +59,8 @@ impl PromptInfo<'_> {
             }),
             b'i' => numeric(self.index + 1),
             b'm' => numeric(self.opt.files.len()),
+            // The places of a tag are no list of files.
+            b'x' if self.opt.tag.is_some() => None,
             b'x' => self
                 .opt
                 .files
@@ -91,8 +96,7 @@ impl PromptInfo<'_> {
                         src.count_lines()?;
                         // The place where the line starts, among all that
                         // lines start at and the end.
-                        let all = src.total.unwrap_or(0) + 1;
-                        numeric(percent(n, all))
+                        src.total.and_then(|total| numeric(percent(n, total + 1)))
                     }
                     b'P' => None,
                     _ => numeric(n),
@@ -103,6 +107,12 @@ impl PromptInfo<'_> {
     }
 
     pub fn expand(&self, src: &mut Source, form: &[u8]) -> io::Result<Vec<u8>> {
+        Ok(command::text(&self.parts(src, form)?))
+    }
+
+    /// What a form stands for, with the names of files apart from the text.
+    pub fn parts(&self, src: &mut Source, form: &[u8]) -> io::Result<Vec<Part>> {
+        let mut done = Vec::new();
         let mut out = Vec::new();
         let mut parents = Vec::new();
         let mut show = true;
@@ -135,7 +145,7 @@ impl PromptInfo<'_> {
                             && match k {
                                 b'e' => self.page.end,
                                 b'n' => self.first,
-                                b'a' => !out.is_empty(),
+                                b'a' => !(out.is_empty() && done.is_empty()),
                                 b'm' => self.opt.files.len() > 1,
                                 b'c' => self.shift != 0,
                                 _ => self.value(src, k, pos)?.is_some(),
@@ -146,7 +156,12 @@ impl PromptInfo<'_> {
                                 out.pop();
                             }
                         } else if let Some(value) = self.value(src, k, pos)? {
-                            out.extend(value)
+                            if b"fFgx".contains(&k) {
+                                done.push(Part::Text(std::mem::take(&mut out)));
+                                done.push(Part::Name(value, k == b'g'));
+                            } else {
+                                out.extend(value)
+                            }
                         } else if b"bBcDdEfFgilLmopPsTx".contains(&k) {
                             out.push(b'?')
                         }
@@ -156,7 +171,8 @@ impl PromptInfo<'_> {
                 _ => (),
             }
         }
-        Ok(out)
+        done.push(Part::Text(out));
+        Ok(done)
     }
 
     pub fn label(&self, src: &mut Source, kind: u8) -> io::Result<Vec<u8>> {

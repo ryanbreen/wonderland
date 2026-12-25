@@ -61,6 +61,11 @@
    "text": "x nowhere\n#version < 600 y quit\n^ quit\n#env\nA B\n"
   },
   {
+   "path": "tags",
+   "kind": "file",
+   "text": "place\tlog\t3\nplace\tlog\t12\nplace\tother\t2\n"
+  },
+  {
    "path": "latin",
    "kind": "file",
    "hex": "636166e9209b20a30a6e61ef76650a"

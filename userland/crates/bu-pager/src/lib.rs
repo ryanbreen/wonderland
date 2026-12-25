@@ -2,6 +2,7 @@
 //! Keys, options and prompts follow the manuals and the adjacent captures.
 #![forbid(unsafe_code)]
 mod charset;
+mod command;
 mod display;
 mod files;
 mod filter;
@@ -71,7 +72,8 @@ enum Action {
     Remove,
     Signal(i32),
     Status(u8),
-    Examine(Vec<OsString>, InputFile),
+    /// A file on the list that is open already.
+    Examine(usize, InputFile),
     Tag(Vec<files::Address>),
     Found(usize, usize, Search),
 }
@@ -101,7 +103,7 @@ struct Visit {
     /// The lines of the other questions, which only this session keeps.
     typed: Vec<Vec<u8>>,
     /// The last command of `!`.
-    shell: Vec<u8>,
+    shell: command::Command,
 }
 impl Visit {
     fn marks_in(&self, name: &OsStr) -> BTreeMap<u8, (usize, bool)> {
@@ -311,11 +313,11 @@ impl Ask {
             _ => &[],
         }
     }
+    fn is_command(self) -> bool {
+        matches!(self, Self::Shell(_) | Self::Pipe(..))
+    }
     fn takes_names(self) -> bool {
-        matches!(
-            self,
-            Self::Shell(_) | Self::Pipe(..) | Self::Examine | Self::Log(_)
-        )
+        self.is_command() || matches!(self, Self::Examine | Self::Log(_))
     }
 }
 /// What stands in the last row while a line is typed.
@@ -463,7 +465,8 @@ fn view(
         let header_rows = opt.header.min(full.saturating_sub(1));
         let height = full - header_rows;
         let step = opt.step(rows.saturating_sub(header_rows), height);
-        if following && opt.follow_name && src.rotated(name) {
+        let rotated = following && opt.follow_name && src.rotated(name);
+        if rotated {
             *src = Source::new(InputFile::open(name, opt)?, opt)?;
             // A new descriptor already has its current size. An equal-length
             // rotation needs a redraw even when update sees no growth.
@@ -472,11 +475,16 @@ fn view(
             waiting_end = true;
             top = Position::default();
         }
+        let len = src.len;
         let arrived = if src.pipe || following {
-            src.update()?
+            src.update()? || rotated
         } else {
             false
         };
+        if rotated || src.len < len {
+            // All of it is new.
+            until = until.map(|_| 0);
+        }
         // Data beyond a full page leaves the page and its prompt as they are.
         if arrived && (following || waiting_end || partial || advance > 0) {
             changed = true
@@ -536,13 +544,23 @@ fn view(
                 top = Position::at(body);
             }
             if let Some(pattern) = opt.pattern.as_deref().filter(|_| initial_pattern) {
-                let mut query = Search::new(pattern, false, opt, &opt.modifiers)?;
-                if let Some(found) = query.find(src, top.byte, false, display, opt)? {
+                let mut query = match Search::new(pattern, false, opt, &opt.modifiers) {
+                    Err(e) if opt.more => return Err(e),
+                    query => query.ok(),
+                };
+                let found = match &query {
+                    Some(query) => query.find(src, top.byte, false, display, opt)?,
+                    None => None,
+                };
+                if let (Some(query), Some(found)) = (&mut query, found) {
                     if !query.keep {
                         initial_target = Some(found)
                     }
                     query.hit = Some(found);
-                    *search = Some(query);
+                    initial_pattern = false;
+                } else if query.is_none() {
+                    message = say("Invalid pattern");
+                    nothing = true;
                     initial_pattern = false;
                 } else if src.eof {
                     if opt.more {
@@ -550,8 +568,10 @@ fn view(
                     }
                     message = say("Pattern not found");
                     nothing = true;
-                    *search = Some(query);
                     initial_pattern = false;
+                }
+                if !initial_pattern && query.is_some() {
+                    *search = query
                 }
             }
         }
@@ -942,6 +962,7 @@ fn view(
                 }
             }
             editor.names = ask.takes_names();
+            editor.command = ask.is_command();
             // more(1) has no keys behind Escape.
             let edited = match key {
                 Key::Escape if opt.more => Edited::Cancel,
@@ -970,26 +991,35 @@ fn view(
                             visit.typed.push(line.clone())
                         }
                         let before = opt.previous.as_deref();
-                        let line = shell::with_names(&line, &here, before);
-                        let files = opt.examine(&line);
-                        if let Some(path) = files.first() {
-                            if let Some(i) = names::find(&opt.files, path) {
-                                if i == index {
-                                    filename |= files.len() > 1;
-                                    continue;
-                                }
-                                return Ok(Action::File(i));
-                            }
-                            match InputFile::examine(path, opt) {
-                                Ok(input) => {
-                                    let mut new = files.clone();
-                                    new.retain(|file| names::find(&opt.files, file).is_none());
-                                    names::once(&mut new);
-                                    return Ok(Action::Examine(new, input));
-                                }
-                                Err(e) => {
-                                    message = say(open_trouble(path, &e));
-                                    filename = true
+                        let line = command::parts(&line, &here, before, true);
+                        let files = opt.examine(&command::text(&line));
+                        let Some(path) = files.first() else { continue };
+                        let listed = names::find(&opt.files, path).is_some();
+                        let input = match listed {
+                            true => None,
+                            false => Some(InputFile::examine(path, opt)),
+                        };
+                        let failed = input.as_ref().is_some_and(Result::is_err);
+                        let (place, new) = if failed && files.len() == 1 {
+                            (index, 0)
+                        } else {
+                            names::enlist(&mut opt.files, index, &files)
+                        };
+                        if new > 0 {
+                            // The list is no longer the one of a tag.
+                            opt.tag = None
+                        }
+                        match input {
+                            None if place == index && new == 0 => filename |= files.len() > 1,
+                            None => return Ok(Action::File(place)),
+                            Some(Ok(input)) => return Ok(Action::Examine(place, input)),
+                            Some(Err(e)) => {
+                                message = say(open_trouble(path, &e));
+                                filename = true;
+                                if files.len() > 1 {
+                                    // Return goes on to the name behind it.
+                                    opt.files.remove(place);
+                                    visit.onward = Some(true)
                                 }
                             }
                         }
@@ -1032,7 +1062,8 @@ fn view(
                             message = say("Log file is already in use");
                             continue;
                         }
-                        let text = shell::with_names(&line, &here, opt.previous.as_deref());
+                        let before = opt.previous.as_deref();
+                        let text = command::text(&command::parts(&line, &here, before, true));
                         let mut found = opt.examine(&text);
                         let name = match found.pop() {
                             Some(name) if found.is_empty() => name,
@@ -1048,7 +1079,7 @@ fn view(
                     Ask::Shell(_) | Ask::Pipe(..) => {
                         number.clear();
                         visit.history.add_shell(&line, opt);
-                        let (mark, line) = match ask {
+                        let (mark, mut command) = match ask {
                             Ask::Shell(b'#') => {
                                 let info = PromptInfo {
                                     opt,
@@ -1058,7 +1089,7 @@ fn view(
                                     shift,
                                     height: full,
                                 };
-                                (b'#', info.expand(src, &line)?)
+                                (b'#', command::Command::new(&info.parts(src, &line)?))
                             }
                             // `!!` is the last command once more.
                             Ask::Shell(mark) if line.starts_with(b"!") => {
@@ -1066,28 +1097,28 @@ fn view(
                             }
                             _ => {
                                 let before = opt.previous.as_deref();
-                                let line = shell::with_names(&line, &here, before);
+                                let line = command::parts(&line, &here, before, false);
                                 let mark = if let Ask::Pipe(..) = ask { b'|' } else { b'!' };
-                                (mark, line)
+                                (mark, command::Command::new(&line))
                             }
                         };
                         if mark == b'!' {
-                            visit.shell.clone_from(&line);
+                            visit.shell.clone_from(&command);
                         }
                         let section = match ask {
                             Ask::Pipe(start, end) => Some(shell::Section { src, start, end }),
                             _ => None,
                         };
                         // A hyphen in front keeps the command off the terminal.
-                        let silent = line.strip_prefix(b"-").filter(|_| mark != b'|');
-                        let said = if silent.is_some() || line.is_empty() {
+                        let silent = mark != b'|' && command.is_silent();
+                        let said = if silent || command.line.is_empty() {
                             Vec::new()
                         } else {
-                            let shown = layout::printable(&line);
+                            let shown = layout::printable(&command.shown);
                             [b"!", shown.as_slice(), b"\r\n"].concat()
                         };
                         bottom_align = false;
-                        shell::run(display, opt, silent.unwrap_or(&line), &said, section)?;
+                        shell::run(display, opt, &command, &said, section)?;
                         filename |= mark != b'|';
                         if mark == b'|' && !quiet {
                             message = say("|done");
@@ -1129,8 +1160,14 @@ fn view(
                             // The last pattern, as n does it.
                             let last = || visit.last_search(opt);
                             if let Some(query) = search.take().or_else(last) {
-                                let back = mark == b'?';
-                                *search = Some(query.again(back, opt, &modifiers)?);
+                                let again = query.again(mark == b'?', opt, &modifiers);
+                                let refused = again.is_none();
+                                *search = Some(again.unwrap_or(query));
+                                if refused {
+                                    message = say("Please re-enter search pattern");
+                                    number.clear();
+                                    continue;
+                                }
                                 new_search = modifiers.contains(&b'F');
                             }
                         } else {
@@ -1391,11 +1428,18 @@ fn view(
                                 // A mark of an earlier session is in a file that is
                                 // not on the list.
                                 if let Some((file, at, low)) = visit.marks.get(&id).cloned() {
+                                    if opt.closed.has(Feature::Examine) {
+                                        message = say(MISSING);
+                                        continue;
+                                    }
                                     match InputFile::examine(&file, opt) {
                                         Ok(input) => {
                                             visit.places.insert(file.clone(), Position::at(at));
                                             visit.marked = Some(low);
-                                            return Ok(Action::Examine(vec![file], input));
+                                            opt.tag = None;
+                                            let file = std::slice::from_ref(&file);
+                                            let to = names::enlist(&mut opt.files, index, file);
+                                            return Ok(Action::Examine(to.0, input));
                                         }
                                         Err(e) => {
                                             message = say(open_trouble(&file, &e));
@@ -1907,8 +1951,8 @@ fn view(
                         shift,
                         height: full,
                     };
-                    let line = info.expand(src, &form)?;
-                    shell::run(display, opt, &line, b"", None)?;
+                    let command = command::Command::new(&info.parts(src, &form)?);
+                    shell::run(display, opt, &command, b"", None)?;
                     // The editor can have replaced the file.
                     if src.rotated(&here) {
                         *src = Source::new(InputFile::open(&here, opt)?, opt)?;
@@ -1932,7 +1976,8 @@ fn view(
                         (true, _) => return Ok(Action::File(index - 1)),
                         (false, b't') => say("No next tag"),
                         _ => say("No previous tag"),
-                    }
+                    };
+                    filename = true
                 }
                 // LESSSECURE turns these off.
                 Key::Byte(b'!' | b'#' | b'|' | b'v' | b'E') if !opt.more => message = say(MISSING),
@@ -1952,7 +1997,7 @@ fn view(
                 *search = visit.last_search(opt);
             }
             let backwards = search.as_ref().is_some_and(|query| query.backwards) ^ repeat.reverse;
-            // Nothing is below the screen, or a filter hides every line.
+            // A filter hides every line, or all the text is above the search.
             let start = if backwards || new_search && !(opt.skip_screen || opt.skip_target) {
                 None
             } else if opt.skip_screen && page.next.byte >= src.len || top.byte >= src.len {
@@ -1960,7 +2005,14 @@ fn view(
             } else {
                 Some(filter::forward(opt, src, body)?)
             };
-            if start.is_some_and(|start| start >= src.len) && src.eof {
+            // The search can be about other files. In a page that is full, less
+            // looks behind the last line, and finds nothing there.
+            let others = repeat.across
+                || search
+                    .as_ref()
+                    .is_some_and(|query| query.across || query.begin && new_search);
+            let full = page.edges(header_rows, height).1.is_some();
+            if !others && !full && start.is_some_and(|start| start >= src.len) && src.eof {
                 message = say("Nothing to search")
             } else if let Some(mut query) = search.take() {
                 let layout = Layout {
@@ -2026,6 +2078,13 @@ fn view(
                     }
                 }
                 query.across = alone;
+                if found.is_some() && query.wrapped.get() {
+                    message = if query.backwards ^ repeat.reverse {
+                        say("Search hit top; continuing at bottom")
+                    } else {
+                        say("Search hit bottom; continuing at top")
+                    }
+                }
                 match found {
                     Some((file, pos)) if file != index => {
                         query.hit = Some(pos);
@@ -2263,7 +2322,8 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
     if opt.files.is_empty() {
         opt.files.push("-".into())
     }
-    if !opt.more {
+    // Several places of a tag can be in one file.
+    if !opt.more && addresses.is_empty() {
         names::once(&mut opt.files);
     }
     if interactive {
@@ -2396,7 +2456,7 @@ fn pages(
                 let shown_name = layout::printable(name.as_bytes());
                 let ask = b" may be a binary file.  See it anyway? ".as_slice();
                 let ask = [b"\"", shown_name.as_slice(), b"\"", ask].concat();
-                match shell::question(display, decoder, &ask)? {
+                match shell::question(display, decoder, opt, &ask)? {
                     Input::Key(Key::Byte(b'y' | b'Y')) => (),
                     Input::Signal(sig) if sig != SIGINT => return Ok(Ended::Signal(sig)),
                     _ => {
@@ -2449,8 +2509,13 @@ fn pages(
         let address = addresses.get(i);
         let action = page_file(opt, i, &mut src, visit, address, display, decoder)?;
         opt.previous = Some(here);
-        if matches!(action, Action::Quit | Action::Next | Action::Status(_)) {
-            shell::finish_log(display, &mut src)?;
+        let quits = match action {
+            Action::Quit | Action::Status(_) => true,
+            Action::Next => i + 1 >= opt.files.len(),
+            _ => false,
+        };
+        if !matches!(action, Action::Signal(_)) {
+            shell::finish_log(display, opt, &mut src, quits)?;
         }
         if let Some(why) = opt.show_errors.then(|| src.trouble()).flatten() {
             display.say(&say(why).unwrap_or_default())?;
@@ -2460,16 +2525,15 @@ fn pages(
             standard = Some(src);
         }
         visit.later = true;
+        if opt.tag.is_none() {
+            addresses.clear()
+        }
         match action {
             Action::Status(code) => return Ok(Ended::Status(code)),
-            Action::Examine(files, input) => {
+            Action::Examine(index, input) => {
                 // Reuse the successful open, including any LESSOPEN child.
                 examined = Some(input);
-                i += 1;
-                opt.files.splice(i..i, files);
-                addresses.clear();
-                opt.tag = None;
-                visit.later = true;
+                i = index
             }
             Action::Tag(found) => {
                 addresses = found;

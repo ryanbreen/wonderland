@@ -24,7 +24,7 @@ PAGES = Path("pipe.in")
 
 
 class Pager(unittest.TestCase):
-    def launch(self, *args, pipe=False, less="", history="-"):
+    def launch(self, *args, pipe=False, less="", history="-", folder=None, **more):
         master, slave = pty.openpty()
         self.addCleanup(os.close, slave)
         termios.tcsetwinsize(slave, (6, 80))
@@ -37,8 +37,8 @@ class Pager(unittest.TestCase):
 
         self.child = subprocess.Popen(
             [BINARY, *args], stdout=slave, stderr=slave, preexec_fn=session,
-            stdin=subprocess.PIPE if pipe else slave, env={
-                "TERM": "xterm", "LESS": less, "LESSHISTFILE": str(history)})
+            stdin=subprocess.PIPE if pipe else slave, cwd=folder, env={
+                "TERM": "xterm", "LESS": less, "LESSHISTFILE": str(history), **more})
         self.addCleanup(self.finish, self.child, master)
 
     def finish(self, child, master):
@@ -111,6 +111,71 @@ class Pager(unittest.TestCase):
             self.until(b"replacement")
             os.write(self.master, b"q")
             self.assertEqual(self.status(), 0)
+
+    def test_truncate_while_typing(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "log"
+            path.write_bytes(b"before\n" * 32000)
+            self.launch(path)
+            self.until(b"before")
+            os.write(self.master, b"|$")
+            self.until(b"\x1b[6;1H!")
+            path.write_bytes(b"one\ntwo\n")
+            os.write(self.master, f"wc -c > {root}/count\r".encode())
+            self.until(b"done")
+            self.assertLessEqual(int((Path(root) / "count").read_text()), 8)
+            os.write(self.master, b"\r")
+            self.quit()
+
+    def test_log_goes_on_to_the_end(self):
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "log"
+            self.launch("-o", log, "-", PAGES, pipe=True)
+            text = b"".join(b"line %d\n" % n for n in range(9))
+            self.child.stdin.write(text)
+            self.child.stdin.flush()
+            self.until(b"line 4")
+            os.write(self.master, b":n")
+            self.until(b"Finishing logfile")
+            self.child.stdin.write(b"the end\n")
+            self.child.stdin.close()
+            self.until(b"alpha")
+            self.quit()
+            self.assertEqual(log.read_bytes(), text + b"the end\n")
+
+    def test_names_in_commands(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("+x;touch y", "$(touch y)", "-a\ntouch y"):
+                (Path(root) / name).write_text("text\n")
+                self.launch("--", name, folder=root, EDITOR="wc -l")
+                self.until(b"text")
+                # wc sees the name of a file, and no option or command.
+                os.write(self.master, b"!wc -c % > count; wc -c '%' >> count\r")
+                self.until(b"done")
+                os.write(self.master, b"\r#cat %f | wc -c >> count\r")
+                self.until(b"done")
+                counts = (Path(root) / "count").read_text().splitlines()
+                self.assertEqual([line.split()[0] for line in counts if " 5 " in f" {line} "],
+                                 ["5"] * 3, counts)
+                os.write(self.master, b"\r")
+                self.quit()
+            self.assertFalse((Path(root) / "y").exists())
+
+    def test_signal_during_a_command(self):
+        self.launch(PAGES)
+        self.until(b"pipe.in")
+        os.write(self.master, b"!kill -TERM $PPID\r")
+        self.assertEqual(self.status(), signal.SIGTERM)
+
+    def test_mouse_is_off_while_stopped(self):
+        self.launch("--mouse", PAGES)
+        self.until(b"\x1b[?1000h")
+        os.write(self.master, b"\x1a")
+        self.until(b"\x1b[?1000l")
+        self.assertTrue(os.WIFSTOPPED(os.waitpid(self.child.pid, os.WUNTRACED)[1]))
+        self.child.send_signal(signal.SIGCONT)
+        self.until(b"\x1b[?1000h")
+        self.quit()
 
     def test_missing_before_file(self):
         result = subprocess.run([BINARY, "nosuch", PAGES], capture_output=True, env={})
@@ -255,6 +320,8 @@ class Pager(unittest.TestCase):
             self.launch("-fNS", "+G", path)
             # Every line before the page is counted, so the last one is the sixth.
             self.assertIn(b"6\x1b[m last", self.until(b"last"))
+            if (count := self.read_bytes()) is not None:
+                self.assertLess(count, 9 << 20)  # That takes reading the file, once.
             os.write(self.master, b"q")
             self.assertEqual(self.status(), 0)
 
@@ -271,6 +338,21 @@ class Pager(unittest.TestCase):
             self.until(b"other")
             os.write(self.master, b"\x18q")
             self.assertEqual(self.status(), 0)
+
+    def test_follow_search_after_replacement(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "active"
+            replacement = Path(root) / "replacement"
+            path.write_bytes(b"first\n" * 200)
+            replacement.write_bytes(b"other\nready\n")
+            self.launch("--follow-name", path)
+            self.until(b"first")
+            os.write(self.master, b"/ready\r\r\x1bF")
+            self.until(b"Waiting")
+            replacement.replace(path)
+            # A match in the new file ends the waiting.
+            self.until(b"(END)")
+            self.quit()
 
     def test_saved_marks(self):
         with tempfile.TemporaryDirectory() as root:

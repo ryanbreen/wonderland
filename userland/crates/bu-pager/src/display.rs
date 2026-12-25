@@ -9,7 +9,7 @@ use bu_bytes::ByteSlice;
 use bu_screen::{InputMode, Screen, Terminal};
 use bu_sys::{
     screen,
-    signal::{sigaction, Sigaction, SIGTSTP},
+    signal::{sigaction, Sigaction, SIGINT, SIGQUIT, SIGTSTP},
     terminal::{window_size, Termios, TCSANOW},
 };
 use std::{
@@ -176,11 +176,15 @@ impl Display {
         Ok(())
     }
     pub fn suspend(&mut self) -> io::Result<()> {
+        // The shell must not get what the mouse does as keys.
+        let mouse = self.mouse;
+        self.set_mouse(false)?;
         if let Some(screen) = &mut self.screen {
             screen.suspend(&self.tty, true)?;
         } else {
             bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGSTOP)?;
         }
+        self.set_mouse(mouse)?;
         self.resume()
     }
 
@@ -229,9 +233,19 @@ impl Display {
     }
     /// Take the terminal back. An interrupt was for the command.
     pub fn enter(&mut self) -> io::Result<bool> {
-        let interrupted = self.tty.take_signal().is_some();
-        self.tty.raw()?;
+        let interrupted = self.interrupted()?;
         self.resume()?;
+        Ok(interrupted)
+    }
+    /// Take an interrupt that was not for less. Any other signal still is.
+    pub fn interrupted(&self) -> io::Result<bool> {
+        let signal = self.tty.take_signal();
+        let interrupted = matches!(signal, Some(SIGINT | SIGQUIT));
+        if let Some(signal) = signal.filter(|_| !interrupted) {
+            bu_sys::process::kill(std::process::id() as i32, signal)?
+        }
+        // What caught the signal gave the terminal back.
+        self.tty.raw()?;
         Ok(interrupted)
     }
     /// Run something during which ^Z stops less as well.
@@ -246,7 +260,9 @@ impl Display {
     fn set_mouse(&mut self, on: bool) -> io::Result<()> {
         if self.mouse != on {
             self.mouse = on;
-            io::stdout().write_all(if on { MOUSE_ON } else { MOUSE_OFF })?;
+            let mut out = io::stdout().lock();
+            out.write_all(if on { MOUSE_ON } else { MOUSE_OFF })?;
+            out.flush()?;
         }
         Ok(())
     }

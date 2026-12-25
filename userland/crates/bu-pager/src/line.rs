@@ -25,6 +25,8 @@ pub struct Line {
     literal: bool,
     /// Whether TAB completes names of files.
     pub names: bool,
+    /// Whether the line is a command of the shell.
+    pub command: bool,
     /// The entry of the history that was in the line last, and how much of the
     /// line was typed before the search for one that starts with it.
     entry: Option<usize>,
@@ -144,7 +146,7 @@ impl Line {
             _ => {
                 let start = names::word(self.before_cursor());
                 let word = &self.text[start..self.cursor];
-                let mut list = names::complete(word);
+                let mut list = names::complete(word, self.command);
                 if list.is_empty() {
                     return Edited::Bell;
                 }

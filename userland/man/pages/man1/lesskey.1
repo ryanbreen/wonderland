@@ -27,9 +27,10 @@ In #command and #line-edit, a line has the keys, a space, and the name of an act
 typed in after it, but for quit its first character is the exit status of less. A line #stop turns off all
 other keys of its section.
 .PP
-A ^ makes a control key of the next character. \eb, \ee, \en, \er, and \et are Backspace, Escape, a line feed,
-Return, and Tab, and up to three octal digits after a \e give a byte. A \e before another character takes it as
-it is, which a space, #, ^, and \e need. These stand for the keys that send more than one character:
+A ^ makes a control key of the next character. ^? is the same key as ^_, and \e177 is Delete. \eb, \ee, \en, \er,
+and \et are Backspace, Escape, a line feed, Return, and Tab, and up to three octal digits after a \e give a byte.
+A \e before another character takes it as it is, which a space, #, ^, and \e need. These stand for the keys that
+send more than one character:
 .PP
 .EX
 \eku \ekd \ekl \ekr   the arrow keys             \ekL \ekR   Left and Right with Ctrl
