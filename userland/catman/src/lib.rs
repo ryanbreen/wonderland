@@ -79,12 +79,15 @@ fn format(text: &[u8], name: &Path, roots: &[PathBuf]) -> io::Result<Vec<u8>> {
     expander
         .expand(name.as_os_str(), text, &mut whole)
         .map_err(|endless| io::Error::other(endless.reason()))?;
+    let (locale, hyphens) = encoding::language(name).unzip();
     let settings = bu_roff::Settings {
         overstrike: true,
         man: true,
         mandoc: true,
         tables: true,
         registers: vec![("LL".into(), WIDTH.into())],
+        locales: locale.into_iter().collect(),
+        hyphens,
         ..Default::default()
     };
     let document = (

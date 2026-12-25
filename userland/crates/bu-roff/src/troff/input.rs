@@ -435,6 +435,10 @@ impl Troff<'_> {
 
     /// The token an escape sequence makes, if it makes one.
     fn escaped(&mut self) -> Option<Tok> {
+        // `\E` is the escape character itself once text is not only copied.
+        while self.peek_is('E') {
+            self.raw();
+        }
         if let Some(&Item::Char('f' | 's' | 'm' | 'M' | 'F' | 'H' | 'S' | 'k')) = self.peek() {
             self.touched = true;
         }
@@ -462,7 +466,7 @@ impl Troff<'_> {
                 self.interpolate(c);
                 return None;
             }
-            'e' | 'E' => Tok::Escape,
+            'e' => Tok::Escape,
             '&' => Tok::Dummy,
             ')' => Tok::Transparent,
             '%' => Tok::Hyphen,

@@ -2,6 +2,7 @@
 use super::{
     input::{text, Item, Kind, Tok},
     layout::{quantum, Env},
+    locale,
     page::Diversion,
     Fault, Name, Node, Troff, HORIZONTAL, VERTICAL,
 };
@@ -59,6 +60,7 @@ pub(crate) const REQUESTS: &[&str] = &[
     "ftr",
     "gcolor",
     "hc",
+    "hla",
     "hlm",
     "hw",
     "hy",
@@ -153,7 +155,6 @@ pub(crate) const IGNORED: &[&str] = &[
     "fspecial",
     "fzoom",
     "hcode",
-    "hla",
     "hpf",
     "hpfa",
     "hpfcode",
@@ -293,7 +294,7 @@ impl Troff<'_> {
         } else {
             // mdoc lets them follow a tag.
             let tagged = matches!(self.env.partial.nodes.last(), Some(Node::Motion(_)));
-            if !(tagged && self.mdoc.is_some()) {
+            if !(tagged && self.mdoc.is_some() || self.in_link()) {
                 self.break_line(false);
             }
             self.append(Node::Motion(count * self.env.space));
@@ -448,6 +449,7 @@ impl Troff<'_> {
     fn perform(&mut self, name: &str) {
         match name {
             "" => (),
+            "br" if self.in_link() => self.break_link(),
             "br" => self.brk(),
             "brp" => self.break_line(true),
             "fl" => self.brk(),
@@ -646,6 +648,7 @@ impl Troff<'_> {
             "color" => self.colors = self.count() != 0,
             "hy" => self.env.hyphenation = self.optional('u', 0).unwrap_or(1),
             "nh" => self.env.hyphenation = 0,
+            "hla" => self.env.hyphen_language = self.word(),
             "hlm" => self.env.hyphen_limit = self.optional('u', 0).unwrap_or(-1),
             // The margins within which a line may stay short have no effect
             // on the reference's adjusted lines.
@@ -1373,6 +1376,10 @@ impl Troff<'_> {
         }
         if request.starts_with('m') && file == "www.tmac" && self.man.is_some() {
             return self.load_www();
+        }
+        let locale = file.strip_suffix(".tmac").and_then(locale::named);
+        if let Some(locale) = locale.filter(|_| request.starts_with('m')) {
+            return self.set_locale(locale);
         }
         match self.read_file(file) {
             Ok(data) => self.push_file(&String::from_utf8_lossy(&data), file),

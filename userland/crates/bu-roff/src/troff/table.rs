@@ -1167,6 +1167,7 @@ impl Troff<'_> {
             width: HORIZONTAL,
             style: Style::default(),
             code: ' ',
+            linked: false,
         })
     }
 }

@@ -114,3 +114,11 @@ tabs-after-a-break	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 bytes-outside-latin1	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
 narrow-titles	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
 wide-table-warnings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+french	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+german	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+japanese-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+language-requests	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+links-in-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+centered-too-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+tags-without-filling	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+later-escapes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9

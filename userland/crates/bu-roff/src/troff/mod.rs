@@ -3,6 +3,7 @@
 //! documents and reading its output.
 mod input;
 mod layout;
+mod locale;
 mod man;
 mod mdoc;
 mod names;
@@ -16,6 +17,7 @@ mod www;
 use crate::glyphs::GLYPHS;
 use input::{Item, Kind, Text, Tok};
 use layout::{quantum, Env, Glyph, Node};
+pub use locale::has_locale;
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
@@ -54,6 +56,10 @@ pub struct Settings {
     /// page's `.TH` or `.Dd`, so that they replace what the page defined
     /// before it, as `-mandoc` does.
     pub mandoc: bool,
+    /// The languages whose macro files to load, if there are any.
+    pub locales: Vec<String>,
+    /// The language to divide words in, if it is not that of the files.
+    pub hyphens: Option<String>,
     /// Set tables, as tbl(1) would have before.
     pub tables: bool,
     /// Registers and strings to set, with a register's value an expression.
@@ -202,6 +208,7 @@ struct Troff<'a> {
     blank_macro: Option<String>,
     space_macro: Option<String>,
 
+    locale: &'static locale::Locale,
     man: Option<man::Man>,
     mdoc: Option<Box<mdoc::Mdoc>>,
     /// The macros a page uses are not known yet.
@@ -239,6 +246,14 @@ pub fn nroff(
     }
     if !settings.man && settings.mandoc {
         troff.load_mdoc();
+    }
+    for name in &settings.locales {
+        if let Some(locale) = locale::named(name) {
+            troff.set_locale(locale);
+        }
+    }
+    if let Some(language) = &settings.hyphens {
+        troff.env.hyphen_language = language.clone();
     }
     for (name, document) in documents {
         troff.push_file(document, name);
@@ -312,6 +327,7 @@ impl<'a> Troff<'a> {
             end_macro: None,
             blank_macro: None,
             space_macro: None,
+            locale: &locale::ENGLISH,
             man: None,
             mdoc: None,
             choosing: settings.man && settings.mandoc,
@@ -529,6 +545,7 @@ impl<'a> Troff<'a> {
             width: columns * HORIZONTAL,
             style: self.env.style(),
             code,
+            linked: false,
         })
     }
 

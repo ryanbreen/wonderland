@@ -275,6 +275,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 "doc" | "mdoc" => settings.mandoc = true,
                 "andoc" | "mandoc" => (settings.man, settings.mandoc) = (true, true),
                 "tty" | "tty-char" => (),
+                language if bu_roff::has_locale(language) => {
+                    settings.locales.push(value.into_owned())
+                }
                 package => {
                     return fatal(&format!(
                         "unable to open macro file for -m argument '{package}'"

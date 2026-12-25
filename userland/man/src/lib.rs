@@ -276,7 +276,7 @@ impl Session {
                     return Ok(());
                 }
             },
-            None => match view::format(source, assumed, &self.format) {
+            None => match view::format(source, assumed, encoding::language(&file), &self.format) {
                 Ok(text) => {
                     if let Some(program) = view::preprocessor(source) {
                         complain(

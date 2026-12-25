@@ -199,6 +199,12 @@ folders do not end in man/man1, man/LANGUAGE/man1, or LANGUAGE/man1, for any sec
 is taken to be in the language of \-L or of the environment. The
 original does all of this only in a locale with an old set, and in one with UTF-8 it
 takes every page to be in UTF-8.
+.SH LANGUAGES
+A page in a folder of its language, such as man/fr/man1, is set by the rules of that
+language, whatever the environment says. For Chinese, Czech, French, German, Italian,
+Japanese, and Swedish, these are the title of the section, the space after a sentence,
+and where a line may end. Words are divided in French and German pages, and in those
+without a language, whose text is English. nroff(1) names the differences from the original.
 .SH EXAMPLES
 .EX
 man 5 passwd

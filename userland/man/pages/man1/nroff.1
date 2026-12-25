@@ -34,7 +34,11 @@ Like -k, with CODE for a file that declares no set and is not UTF-8.
 \fB\-m\fR \fINAME\fR
 Use a macro package. The names an and man mean the macros of man(7), doc and mdoc
 those of mdoc(7), and andoc and mandoc whichever of them a page uses. The usual
-spellings are -man, -mdoc, and -mandoc. There are no other packages.
+spellings are -man, -mdoc, and -mandoc. The names cs, de, den, en, fr, it, ja, sv, and
+zh mean the settings for Czech, German in its traditional and in its new spelling,
+English, French, Italian, Japanese, Swedish, and Chinese: the titles of the sections
+that .TH adds, the space after a sentence, and where a line may end. A document asks for
+them with .mso, as in .mso fr.tmac. There are no other packages.
 .TP
 \fB\-n\fR \fINUMBER\fR
 Number the first page NUMBER.
@@ -83,8 +87,8 @@ Show the help and exit.
 Show the version and exit.
 .SH LANGUAGE
 The requests and escapes of roff that matter on a terminal work: filling,
-adjustment, hyphenation in English, indentation, tabs, fields, fonts, macros, strings,
-registers, conditions, loops, diversions, environments, traps, and titles.
+adjustment, hyphenation in English, French, and German, indentation, tabs, fields,
+fonts, macros, strings, registers, conditions, loops, diversions, environments, traps, and titles.
 Typesetter requests, such as those for kerning and point sizes, are accepted and
 have no effect. The requests that run programs or write files (.pso, .sy, .open,
 \&.opena, and .pi) are refused.
@@ -101,8 +105,16 @@ With the macros for manual pages, .so, .mso, and .cf read regular files only, no
 device or a pipe. A column of a table is no wider than 1000 characters when the format
 sets its width, and the space between two columns or rows is no more than 1000.
 .PP
-With -mdoc, a page that does not begin with .Dd still gets its title lines, and a
-command that is not one of mdoc's is passed over without a message.
+The patterns that divide German words are of another edition than the original's, so
+some words are divided at another place. Words in Czech, Italian, and Swedish are not
+divided. A table that is longer than a page keeps the lines between its columns, which
+the original leaves out. The text of a link that is longer than a line is set like any
+other text.
+.PP
+With -mdoc, .Nm without a name shows the first one that the page gave, in any section.
+The original shows none unless the section NAME, by that title, gave it, and so leaves
+gaps in translated pages. A page that does not begin with .Dd still gets its title
+lines, and a command that is not one of mdoc's is passed over without a message.
 .SH EXIT STATUS
 0 on success, 1 when a file could not be read or formatted, and 2 for a usage
 error. Warnings do not change the status.

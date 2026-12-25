@@ -343,11 +343,10 @@ impl Troff<'_> {
                 .and_then(|f| f.args.as_ref())
                 .map_or(0, |a| a.len() as i64),
             ".A" => yes(self.settings.device == super::Device::Ascii),
-            ".C" | ".O" | ".U" | ".R" | ".P" | ".ne" | ".hla" => {
+            ".C" | ".O" | ".U" | ".R" | ".P" | ".ne" => {
                 return Some(
                     match name {
                         ".R" => "10000",
-                        ".hla" => "en",
                         _ => "0",
                     }
                     .into(),
@@ -397,6 +396,7 @@ impl Troff<'_> {
             ".ce" => env.center,
             ".rj" => env.right,
             ".hy" => env.hyphenation,
+            ".hla" => return Some(env.hyphen_language.clone()),
             ".hlm" => env.hyphen_limit,
             ".hlc" => env.hyphen_run,
             ".f" => env.font.position(),

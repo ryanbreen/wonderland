@@ -1663,6 +1663,7 @@
         "MANPATH": ".:more",
         "MANWIDTH": "72"
       }
-    }
+    },
+    {"id": "pages-in-other-languages", "argv": ["-l", "man/de/man1/x.1", "man/en/man1/x.1", "man/es/man1/x.1", "man/fr/man1/x.1", "man/ja/man1/x.1", "man/man1/x.1", "man/pt_BR/man1/x.1", "man/zh_CN/man1/x.1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8", "MANWIDTH": "50"}, "fixture": "pages-in-other-languages"}
   ]
 }
