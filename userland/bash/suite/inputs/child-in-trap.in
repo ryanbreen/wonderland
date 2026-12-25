@@ -1,0 +1,8 @@
+# A child that ends while the action for CHLD runs has its own turn after it.
+sleep 0.2 & p=$!
+n=0; trap '((n++)) || wait $p' CHLD
+(exit 1); :; :
+trap - CHLD; echo $n
+# The ones that the action starts have none, and a subshell in it has its own.
+trap 'echo act; (exit 2); (trap "echo in" CHLD; (exit 3); :); trap - CHLD' CHLD
+(exit 1); :; echo end

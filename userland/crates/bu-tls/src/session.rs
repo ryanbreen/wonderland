@@ -40,6 +40,10 @@ impl Session {
     pub fn protocol(&self) -> Option<&[u8]> {
         self.protocol.as_deref()
     }
+    /// The certificates that the server showed when the session began.
+    pub fn certificates(&self) -> &[Vec<u8>] {
+        &self.chain
+    }
     /// How many bytes the server takes ahead of the handshake.
     pub fn early(&self) -> usize {
         self.early

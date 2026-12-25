@@ -33,6 +33,8 @@ pub struct Input<'a> {
     /// A second descriptor for the same open file, for unbuffered reads and
     /// writes. Without one, the reads fail.
     file: Option<File>,
+    /// Where the prompts go, if not there.
+    output: Option<File>,
     pub deadline: Option<Instant>,
     /// Signals with a counting handler that end a wait.
     pub signals: &'a [i32],
@@ -120,8 +122,21 @@ impl<'a> Input<'a> {
         Self {
             fd,
             file: fd.try_clone_to_owned().ok().map(File::from),
+            output: None,
             deadline,
             signals,
+        }
+    }
+    /// The same with prompts to another descriptor. The input need not be a terminal.
+    pub fn with_output(
+        fd: BorrowedFd<'a>,
+        output: BorrowedFd<'_>,
+        deadline: Option<Instant>,
+        signals: &'a [i32],
+    ) -> Self {
+        Self {
+            output: output.try_clone_to_owned().ok().map(File::from),
+            ..Self::new(fd, deadline, signals)
         }
     }
     /// Count these signals until the result is dropped, instead of letting
@@ -130,7 +145,7 @@ impl<'a> Input<'a> {
         Held::set(self.signals, Sigaction::counted())
     }
     pub fn print(&self, mut text: &[u8]) {
-        let Some(mut file) = self.file.as_ref() else {
+        let Some(mut file) = self.output.as_ref().or(self.file.as_ref()) else {
             return;
         };
         while !text.is_empty() {
@@ -214,8 +229,13 @@ impl<'a> Input<'a> {
             read => read.map(|()| secret),
         }
     }
-    /// Print `prompt` and read a password with the echo off.
+    /// Print `prompt` and read a password with the echo off. Where the prompts go
+    /// elsewhere, the input may be a file or a pipe.
     pub fn secret(&self, prompt: &[u8]) -> Result<Secret, Stop> {
+        if self.output.is_some() && !bu_sys::isatty(self.fd) {
+            self.print(prompt);
+            return self.secret_line();
+        }
         // The whole buffer exists up front: growing it would leave a copy of
         // the password in freed memory.
         let mut secret = Secret(Vec::with_capacity(MAX_PASSWORD));
@@ -228,10 +248,17 @@ impl<'a> Input<'a> {
         self.print(b"\n");
         read.map(|()| secret)
     }
-    /// The same with a star for each byte. The terminal's own keys for that take
-    /// back the last byte or all of them, and in the end every star goes.
+    /// The same with a star for each byte, and in the end every star goes.
     pub fn starred(&self, prompt: &[u8]) -> Result<Secret, Stop> {
-        const BACK: &[u8] = b"\x08 \x08";
+        let read = self.keyed(prompt, true);
+        self.print(b"\n");
+        read.map(|(secret, _)| secret)
+    }
+    /// Read a password key by key, so that either end of a line ends it whatever the
+    /// terminal makes of the Enter key, and say which one it was. The terminal's own
+    /// keys for that take back the last byte or all of them.
+    pub fn keyed(&self, prompt: &[u8], stars: bool) -> Result<(Secret, u8), Stop> {
+        let (star, back): (&[u8], &[u8]) = if stars { (b"*", b"\x08 \x08") } else { (b"", b"") };
         let mut secret = Secret(Vec::with_capacity(MAX_PASSWORD));
         let mut keys = [0; 3];
         let modes = Modes::change(self.fd, bu_sys::terminal::TCSAFLUSH, |t| {
@@ -249,36 +276,35 @@ impl<'a> Input<'a> {
                     *last = 0;
                 }
                 secret.0.pop();
-                self.print(BACK);
+                self.print(back);
             }
         };
         let read = loop {
             match self.byte() {
                 Err(stop) => break Err(stop),
-                Ok(b'\n' | b'\r') => break Ok(()),
+                Ok(end @ (b'\n' | b'\r')) => break Ok(end),
                 // A key that is turned off is 0.
                 Ok(byte) if byte != 0 && byte == end => {
                     break if secret.0.is_empty() {
                         Err(Stop::End)
                     } else {
-                        Ok(())
+                        Ok(byte)
                     };
                 }
                 Ok(byte) if byte != 0 && byte == erase => take(&mut secret, 1),
                 Ok(byte) if byte != 0 && byte == kill => take(&mut secret, MAX_PASSWORD),
                 Ok(byte) if secret.0.len() < MAX_PASSWORD => {
                     secret.0.push(byte);
-                    self.print(b"*");
+                    self.print(star);
                 }
                 Ok(_) => break Err(Stop::Failed("input is too long".into())),
             }
         };
         for _ in 0..secret.0.len() {
-            self.print(BACK);
+            self.print(back);
         }
         drop(modes);
-        self.print(b"\n");
-        read.map(|()| secret)
+        read.map(|end| (secret, end))
     }
 }
 

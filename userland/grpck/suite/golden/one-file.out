@@ -1,0 +1,15 @@
+duplicate group entry
+delete line 'staff:x:2100:sam,nobody9'? No
+group staff: no user sam
+delete member 'sam'? No
+group staff: no user nobody9
+delete member 'nobody9'? No
+invalid group file entry
+delete line 'junk'? No
+duplicate group entry
+delete line 'staff:x:2101:'? No
+group new: no user sam
+delete member 'sam'? No
+invalid group name 'a b'
+invalid group ID '4294967295'
+grpck: no changes

@@ -255,10 +255,15 @@ pub struct Shell {
     pub program: &'static Program,
     /// Whether the program is bash.
     pub bash: bool,
+    /// The working directory by the path that led to it, kept apart
+    /// from `PWD`. There is none where nothing can name it.
+    pub place: Option<Bytes>,
     /// The settings of `shopt`.
     pub toggles: Toggles,
     /// The statuses of the last pipeline, for `PIPESTATUS`.
     pub statuses: Vec<i32>,
+    /// Whether the last command stopped, which leaves `PIPESTATUS` as it was.
+    pub halted: bool,
     /// The state of `RANDOM`.
     pub random: Cell<u64>,
     /// When the shell started, and what `SECONDS` was then.
@@ -313,7 +318,12 @@ pub struct Shell {
     pub line: usize,
     /// The line that the action of a trap such as ERR is for.
     pub fixed_line: Option<usize>,
+    /// The lines before the function that runs, which bash does not count for
+    /// one that a command typed at a prompt calls.
+    pub lines_before: usize,
     pub parameters: Vec<Bytes>,
+    /// Whether `set` replaced them since the function or file began.
+    pub replaced: bool,
     pub variables: Names<Variable>,
     /// Environment entries that are not variables, which pass through.
     pub foreign: Vec<CString>,
@@ -442,8 +452,10 @@ impl Shell {
         Self {
             program,
             bash: program.bash,
+            place: None,
             toggles: Toggles::default(),
-            statuses: vec![0],
+            statuses: Vec::new(),
+            halted: false,
             random: Cell::new(first_random(pid)),
             started: (Instant::now(), 0),
             born: crate::prompt::now(),
@@ -473,7 +485,9 @@ impl Shell {
             name,
             line: 0,
             fixed_line: None,
+            lines_before: 0,
             parameters,
+            replaced: false,
             variables: Names::default(),
             foreign: Vec::new(),
             functions: Names::default(),
@@ -527,7 +541,7 @@ impl Shell {
             turns: 0,
             regex: None,
             getopts: (Vec::new(), 0),
-            stack: (stack_address(), stack / 4 * 3),
+            stack: (stack_address(), stack - (stack / 4).min(1 << 20)),
         }
     }
 
@@ -762,14 +776,25 @@ impl Shell {
         let inherited = self.value(b"PWD").filter(|pwd| is_current(pwd));
         let pwd = inherited.or_else(|| {
             use std::os::unix::ffi::OsStringExt;
-            Some(std::env::current_dir().ok()?.into_os_string().into_vec())
+            match std::env::current_dir() {
+                Ok(pwd) => Some(pwd.into_os_string().into_vec()),
+                Err(error) => {
+                    if self.bash {
+                        crate::directory::lost("shell-init", &error);
+                    }
+                    None
+                }
+            }
         });
+        self.place.clone_from(&pwd);
         match pwd {
             Some(pwd) => {
                 let variable = self.variable(b"PWD");
                 variable.value = Value::Text(pwd);
                 variable.export = true;
             }
+            // bash leaves the inherited value as it is.
+            None if self.bash => {}
             None => drop(self.variables.remove(&b"PWD"[..])),
         }
     }
@@ -903,7 +928,9 @@ impl Shell {
         }
         let unwind = self.abort();
         if self.lenient() && !self.interactive {
-            let first = self.from_string && !self.nested;
+            // With `set -e` it is the status of a command that failed.
+            let failed = matches!(unwind, Unwind::Exit);
+            let first = self.from_string && !self.nested && !failed;
             self.status = if first { 127 } else { 1 };
             return Unwind::Exit;
         }
@@ -959,7 +986,7 @@ impl Shell {
     /// Tell the user at a prompt that the shell ends.
     pub fn say_exit(&self) {
         let ends = self.logged_out || self.traps.exits();
-        if self.bash && (self.starting || self.prompts || ends) {
+        if self.bash && (self.starting || self.prompts || ends || !self.scripts.is_empty()) {
             return;
         }
         let login = self.bash && self.toggles.is(Toggle::LoginShell);
@@ -1099,6 +1126,7 @@ impl Shell {
         self.control = false;
         self.terminal = Terminal::default();
         self.jobs.inherited = true;
+        (self.jobs.ends, self.jobs.only) = (0, None);
         self.loops = 0;
         self.trapped = None;
         self.subshells += 1;
@@ -1352,14 +1380,18 @@ pub enum End {
     /// There is no room for more.
     Full,
     Time,
+    /// A signal came, and what was read until then is kept.
+    Signal,
 }
 
 /// Read through a delimiter and report whether it was there. A command that
 /// shares the descriptor gets the bytes after it. A signal ends the read if
 /// `stops` says so.
 pub fn read_until(delimiter: u8, stops: impl Fn() -> bool) -> io::Result<(Bytes, bool)> {
-    let (line, end) = read_part(delimiter, usize::MAX, None, stops)?;
-    Ok((line, end == End::Delimiter))
+    match read_part(delimiter, usize::MAX, None, stops)? {
+        (_, End::Signal) => Err(io::ErrorKind::Interrupted.into()),
+        (line, end) => Ok((line, end == End::Delimiter)),
+    }
 }
 
 /// `read_until` with a limit in bytes and one in time. What comes after the
@@ -1390,7 +1422,7 @@ pub fn read_part(
         let part = &mut buffer[..want];
         let read = if let Some(limit) = &limit {
             if limit.interrupted() {
-                return Err(io::ErrorKind::Interrupted.into());
+                return Ok((line, End::Signal));
             }
             let Some(left) = limit.left() else {
                 return Ok((line, End::Time));
@@ -1401,7 +1433,7 @@ pub fn read_part(
             match poll_input(Some(io::stdin().as_fd()), wait) {
                 // The wait can end late, with input that came after the time.
                 Ok(true) if limit.left().is_some() => limit.read(part),
-                Ok(false) if pending => return Err(io::ErrorKind::Interrupted.into()),
+                Ok(false) if pending => return Ok((line, End::Signal)),
                 Ok(_) => continue,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => Err(error),
@@ -1413,7 +1445,12 @@ pub fn read_part(
         };
         let count = match read {
             Ok(count) => count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted && !stops() => continue,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                if stops() {
+                    return Ok((line, End::Signal));
+                }
+                continue;
+            }
             Err(error) => return Err(error),
         };
         if count == 0 {

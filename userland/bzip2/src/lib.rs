@@ -88,6 +88,14 @@ const SUFFIXES: [(&[u8], &[u8]); 4] = [
     (b".bz", b""),
 ];
 
+/// Standard input. The handle of std hides that the descriptor is closed.
+struct Input;
+impl Read for Input {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        bu_sys::stdin()?.read(buf)
+    }
+}
+
 impl Options {
     fn message(&self, parts: &[&[u8]]) {
         let mut err = io::stderr().lock();
@@ -97,23 +105,21 @@ impl Options {
         }
         let _ = writeln!(err);
     }
-    fn output(&self, path: &Path) -> Option<PathBuf> {
+    /// Whether a file to compress has a suffix that says it is compressed.
+    fn has_suffix(&self, input: &[u8]) -> bool {
+        let mut suffixes = SUFFIXES.iter().map(|(suffix, _)| *suffix);
+        let suffix = suffixes.find(|s| self.mode == Mode::Compress && input.ends_with(s));
+        if let Some(suffix) = suffix.filter(|_| !self.quiet) {
+            self.message(&[b"Input file ", input, b" already has ", suffix, b" suffix."]);
+        }
+        suffix.is_some()
+    }
+    fn output(&self, path: &Path) -> PathBuf {
         let input = path.as_os_str().as_bytes();
         for (suffix, extension) in SUFFIXES {
-            if let Some(stem) = input.strip_suffix(suffix) {
-                if self.mode == Mode::Compress {
-                    if !self.quiet {
-                        self.message(&[
-                            b"Input file ",
-                            input,
-                            b" already has ",
-                            suffix,
-                            b" suffix.",
-                        ]);
-                    }
-                    return None;
-                }
-                return Some(OsString::from_vec([stem, extension].concat()).into());
+            let restores = self.mode == Mode::Decompress;
+            if let Some(stem) = input.strip_suffix(suffix).filter(|_| restores) {
+                return OsString::from_vec([stem, extension].concat()).into();
             }
         }
         let mut out = path.as_os_str().to_owned();
@@ -130,7 +136,7 @@ impl Options {
         } else {
             out.push(".bz2");
         }
-        Some(out.into())
+        out.into()
     }
 
     fn data_error(&self, input: Option<&[u8]>, target: Option<&[u8]>, truncated: bool) {
@@ -259,7 +265,9 @@ impl Options {
                 let target = target.unwrap_or(b"(stdout)");
                 eprintln!();
                 self.message(&[
-                    b"I/O or other error, bailing out.  Possible reason follows.\nbzip2: ",
+                    b"I/O or other error, bailing out.  Possible reason follows.\n",
+                    self.name.as_bytes(),
+                    b": ",
                     file_error(&e).as_bytes(),
                     b"\n\tInput file = ",
                     name,
@@ -310,15 +318,23 @@ impl Options {
     fn file(&mut self, path: &Path) -> Status {
         let name = path.as_os_str().as_bytes();
         let replace = !self.stdout && self.mode != Mode::Test;
-        let meta = match fs::symlink_metadata(path) {
+        let entry = match fs::symlink_metadata(path) {
             Ok(m) => m,
             Err(e) => return self.open_error(name, e),
         };
+        let meta = match fs::metadata(path) {
+            Ok(m) => m,
+            Err(e) => return self.open_error(name, e),
+        };
+        if self.has_suffix(name) {
+            return Status::FileError;
+        }
         if meta.is_dir() {
             self.message(&[b"Input file ", name, b" is a directory."]);
             return Status::FileError;
         }
-        if replace && !meta.is_file() {
+        // With -f a link stands for its file, and goes in place of it.
+        if replace && (!meta.is_file() || entry.is_symlink() && !self.force) {
             self.message(&[b"Input file ", name, b" is not a normal file."]);
             return Status::FileError;
         }
@@ -337,7 +353,7 @@ impl Options {
             return Status::FileError;
         }
         let mut options = OpenOptions::new();
-        if replace {
+        if replace && !self.force {
             options.custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
         }
         let input = match options.read(true).open(path) {
@@ -350,9 +366,11 @@ impl Options {
         if !replace {
             return self.file_stream(name, None, &input, io::sink());
         }
-        let Some(dest) = self.output(path) else {
+        if !input.metadata().is_ok_and(|now| same(&now, &meta)) {
+            self.message(&[name, b": file changed during conversion"]);
             return Status::FileError;
-        };
+        }
+        let dest = self.output(path);
         let target = dest.as_os_str().as_bytes();
         if !self.force && fs::symlink_metadata(&dest).is_ok() {
             return self.create_error(target, io::ErrorKind::AlreadyExists.into());
@@ -385,7 +403,8 @@ impl Options {
         }
         drop(guard);
         if !self.keep {
-            if !same_file(path, &input) || !same_file(&dest, &out) {
+            let there = fs::symlink_metadata(path).is_ok_and(|now| same(&now, &entry));
+            if !there || !same_file(&dest, &out) {
                 self.message(&[name, b": file changed during conversion"]);
                 return Status::FileError;
             }
@@ -432,13 +451,7 @@ impl Options {
             Mode::Test => b"Can't open input ",
             _ => b"Can't open input file ",
         };
-        self.message(&[
-            what,
-            name,
-            b": ",
-            file_error(&e).as_bytes(),
-            b".",
-        ]);
+        self.message(&[what, name, b": ", file_error(&e).as_bytes(), b"."]);
         Status::FileError
     }
 
@@ -554,9 +567,7 @@ impl Options {
                 self.message(&[b"refusing to read compressed data from a terminal"]);
                 return 1;
             }
-            return self
-                .stream(None, None, io::stdin().lock(), bu_sys::Stdout)
-                .code();
+            return self.stream(None, None, Input, bu_sys::Stdout).code();
         }
         let mut status = Status::Success;
         for (i, file) in files.iter().enumerate() {
@@ -582,9 +593,13 @@ impl Options {
     }
 }
 
+fn same(a: &Metadata, b: &Metadata) -> bool {
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
 fn same_file(path: &Path, file: &File) -> bool {
     match (fs::symlink_metadata(path), file.metadata()) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        (Ok(a), Ok(b)) => same(&a, &b),
         _ => false,
     }
 }

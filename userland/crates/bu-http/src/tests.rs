@@ -1,4 +1,4 @@
-use super::Response;
+use super::{Malformed, Response};
 
 // wget's --post-data and --post-file: the body follows a form
 // type and its length, and a GET keeps its fields.
@@ -41,7 +41,6 @@ use std::io;
 fn incomplete_or_conflicting_framing() {
     for bytes in [
         b"Content-Length: 3\r\n\r\n12".as_slice(),
-        b"Content-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
         b"Content-Length: 0\r\nContent-Length: 2\r\n\r\n",
         b"Transfer-Encoding: chunked\r\n\r\n2\r\nok\r\n",
     ] {
@@ -82,8 +81,9 @@ fn headers_with_other_lines_than_the_standard_has() {
                 200,
                 Some("a b"),
             ),
+            // A name with a blank at its end is another name, as in both originals.
             (
-                "200 OK\r\nX : a\rb\r\nY Z: c\r\nContent-Length : 2\r\n\r\nok",
+                "200 OK\r\nX : c\r\nX: a\rb\r\nY Z: c\r\nContent-Length : 1\r\n\r\nok",
                 200,
                 Some("a\rb"),
             ),
@@ -112,6 +112,34 @@ fn headers_with_other_lines_than_the_standard_has() {
 }
 
 #[test]
+fn replies_of_careless_servers() {
+    let read = |fields: &str, body: &str| {
+        let wire = format!("HTTP/1.1 200 OK\n{fields}\n{body}");
+        let (mut wire, mut raw) = (wire.as_bytes(), Vec::new());
+        let reply = Response::read_switch(&mut wire, false, &mut raw)?;
+        let (lasts, mut out) = (reply.lasts(), Vec::new());
+        reply.copy_body(&mut wire, &mut out)?;
+        Ok::<_, io::Error>((String::from_utf8(out).unwrap(), lasts, raw))
+    };
+    let (body, lasts, raw) = read("X y: 1\n: 2\nContent-Length: 2\n", "ok").unwrap();
+    assert_eq!((&body[..], lasts), ("ok", true));
+    assert_eq!(raw, b"HTTP/1.1 200 OK\nX y: 1\n: 2\nContent-Length: 2\n\n");
+    // Such a name is not the one without the blank, so the end of the connection ends the body.
+    assert_eq!(read("Content-Length : 1\n", "all").unwrap().0, "all");
+    let both = "Content-Length: 9\nTransfer-Encoding: chunked\n";
+    let (body, lasts, _) = read(both, "2\nok\n0\n\n").unwrap();
+    assert_eq!((&body[..], lasts), ("ok", false));
+    for (fields, want) in [
+        ("None\n", Malformed::Colon),
+        ("X: \0\n", Malformed::Null),
+        ("Content-Length: x\n", Malformed::Length),
+        ("Content-Length: 1, 2\n", Malformed::Length),
+    ] {
+        assert_eq!(Malformed::of(&read(fields, "").unwrap_err()), Some(want));
+    }
+}
+
+#[test]
 fn requests_reject_added_lines() {
     use super::Request;
     assert!(Request::new(b"GET", b"h", b"/a b").is_err());
@@ -119,6 +147,25 @@ fn requests_reject_added_lines() {
     let mut request = Request::new(b"GET", b"h", b"/").unwrap();
     assert!(request.set(b"X", b"1\r\nY: 2").is_err());
     assert!(request.set(b"X: 1\r\nY", b"2").is_err());
+}
+
+#[test]
+fn a_field_goes_on_in_a_line_that_starts_with_a_blank() {
+    let read = |fields: &str| {
+        let wire = format!("HTTP/1.1 200 OK\r\n{fields}\r\n");
+        Response::read_switch(&mut wire.as_bytes(), false, &mut Vec::new())
+    };
+    let reply = read("X-Long: one\r\n  two \r\n\tthree\r\nX-B:\r\n b\r\n").unwrap();
+    assert_eq!(reply.header(b"x-long").unwrap(), b"one two three");
+    assert_eq!(reply.header(b"x-b").unwrap(), b"b");
+    assert!(read(" X: 1\r\n").unwrap().header(b"x").is_none());
+    // Two readers could disagree about the end of these.
+    for fields in [
+        "Content-Length: 1\r\n 2\r\n",
+        "Transfer-Encoding:\r\n chunked\r\n",
+    ] {
+        assert!(read(fields).is_err(), "{fields:?}");
+    }
 }
 
 #[test]
@@ -352,6 +399,7 @@ fn disposition_names_one_file() {
         ),
         ("inline; filename=\"../../etc/passwd\"", Some("passwd")),
         ("attachment; filename=\"C:\\dir\\q\\\"t\"", Some("q\"t")),
+        ("filename=x; attachment", Some("x")),
         ("attachment; filename=\"..\"", None),
         ("attachment; filename=\"open", None),
         ("attachment", None),

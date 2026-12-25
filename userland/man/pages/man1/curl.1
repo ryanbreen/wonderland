@@ -136,6 +136,10 @@ sign, add it as it is.
 .B \-H, \-\-header FIELD
 Add a header or replace a default. Use a name followed by a colon
 to omit that field. End the name with a semicolon to send an empty value. An argument starting with @ reads lines from a file.
+A name with a blank or another character that no name of a field has ends the command with status 43, where the original
+sends it. A Cookie field takes the place of the text of
+.BR \-b ,
+but the cookies of a file go out too.
 A body whose length is not known goes out in chunks, unless there is a Transfer\-Encoding
 field here: one with chunked in it always gives chunks, and any other never does.
 .TP
@@ -238,7 +242,12 @@ each time from the first byte on. A listing over SFTP and a transfer with scp ta
 .TP
 .B \-b, \-\-cookie DATA|FILE
 Send the cookies in DATA, as in "a=1; b=2". Without an equals sign the
-argument names a cookie file to start from, which can be missing. That also
+argument names a cookie file to start from, which can be missing. It has lines as those that
+.B \-c
+writes, or the header of a reply, such as
+.B \-D
+writes. A Set\-Cookie field in it counts only with a Domain, while the original sends one without it to every address
+of numbers. The option also
 makes later requests send the cookies that replies set. The operations around
 .B \-\-next
 share these, but one without this option or
@@ -246,8 +255,9 @@ share these, but one without this option or
 sends and keeps none.
 .TP
 .B \-c, \-\-cookie-jar FILE
-Keep the cookies that replies set, and write them to FILE at the end. A dash
-selects standard output. A cookie returns only to the host or domain and the path it is for, and a
+Keep the cookies that replies set, and write them to FILE after each transfer. A dash
+selects standard output. A cookie returns only to the host or domain and the path it is for (one for /a/ not to /a,
+where the original sends it), and a
 Secure one only over HTTPS or to this machine. No site can set a cookie for a common shared suffix such as co.uk, but
 there is no full list of those. Like the files of
 .B \-\-hsts
@@ -305,13 +315,15 @@ Otherwise write nothing, and leave the output file alone, but
 .B \-i
 and
 .B \-I
-still write the header, except for a file:// URL.
+still write the header, except for a file:// URL. With
+.BR \-i ,
+a file that holds something stays as it is, where the original puts the header in its place.
 .TP
 .B \-g, \-\-globoff
 Send braces and brackets in the URL as they are.
 .TP
 .B \-L, \-\-location, \-\-max\-redirs N
-Follow redirects, up to a limit of N (default 50, and \-1 for none). A 301, 302,
+Follow redirects, up to a limit of N (default 50, and \-1 for none). Any status from 300 to 399 with a Location field is one. A 301, 302,
 or 303 drops the POST body. An upload goes again, except after a 303. Requests
 that a login needs count as redirects here. A redirect can lead to an FTP server
 too, but to other protocols only if
@@ -404,7 +416,7 @@ and so on for the other protocols, and then all_proxy and ALL_PROXY name the pro
 turns them off.
 .TP
 .B \-p, \-\-proxytunnel, \-\-suppress\-connect\-headers
-Use a tunnel for HTTP too, or leave the reply that opened a tunnel out of what
+Use a tunnel for HTTP too, or leave the reply about a tunnel out of what
 .BR \-i ,
 .BR \-I ,
 and
@@ -412,13 +424,14 @@ and
 write.
 .TP
 .B \-U, \-\-proxy\-user USER:PASSWORD
-Log in to the proxy.
+Log in to the proxy. A login in the URL of the proxy counts before this one.
 .TP
-.B \-\-proxy\-basic, \-\-proxy\-digest, \-\-proxy\-ntlm, \-\-proxy\-anyauth
+.B \-\-proxy\-basic, \-\-proxy\-digest, \-\-proxy\-ntlm, \-\-proxy\-negotiate, \-\-proxy\-anyauth
 Send that login with Basic at once (the default), wait for a Digest challenge, start
-with NTLM at once, or take the best of what the proxy offers, as for a server
+with NTLM at once, show a ticket of Kerberos instead, or take the best of what the proxy offers, as for a server
 below. One of these counts, and
 .BR \-\-proxy\-anyauth ,
+.BR \-\-proxy\-negotiate ,
 .BR \-\-proxy\-ntlm ,
 and
 .B \-\-proxy\-digest
@@ -465,8 +478,9 @@ of the server, so that this machine asks no name server about it.
 is the usual login with a name and a password, which a proxy that asks for one sees in clear text.
 With
 .B \-\-socks5\-gssapi
-instead, the proxy gets no password, but this curl cannot log in with GSSAPI. A proxy that refuses the login or the connection ends the
-transfer with status 97.
+instead, the proxy gets no password, but this curl cannot log in to a SOCKS proxy with GSSAPI. The original
+offers to, and then ends with status 97 at a proxy that agrees. A proxy that refuses the login or the connection ends the
+transfer with the same status.
 .TP
 .B \-\-preproxy [SCHEME://]HOST[:PORT]
 Reach the proxy of
@@ -479,11 +493,11 @@ the request and the name in the certificate. Abstract names exist only on Linux.
 .TP
 .B \-\-noproxy LIST
 Use no proxy for these hosts, the names below them, and addresses in ranges
-such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. This replaces
+such as 127.0.0.0/8 and fd00::/8. A dot at the start or the end of a name makes no difference. Commas separate them, and * is every host. This replaces
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit TCP and TLS setup time or total transfer time, respectively. For FTP and
+Limit the time for the lookup of the name, TCP, and TLS, or total transfer time, respectively. For FTP and
 mail, the setup lasts until the server knows the user. With FTP over TLS, the
 handshake on each data connection then has as much time once more. A TFTP server has that time
 to answer the request, which goes out again now and then. A handshake
@@ -493,8 +507,8 @@ has only the limit of
 .BR \-m .
 .TP
 .B \-Y, \-\-speed\-limit SPEED, \-y, \-\-speed\-time SECONDS
-Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
-for SECONDS (default 30).
+Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive or leave
+for SECONDS (default 30). The header of a request does not count.
 .TP
 .B \-\-limit-rate SPEED
 Keep the average at or below SPEED bytes a second. It counts from the start of the transfer, so data that
@@ -517,7 +531,9 @@ A transfer that fails leaves the others and the connection as they are. When a s
 look at move to another connection. The meter shows one line for all.
 .TP
 .B \-\-fail\-early
-Stop at the first transfer that fails, and return its status.
+Stop at the first transfer that fails, and return its status. With
+.BR \-Z ,
+the others end at once, as failures with status 42. The original can return 42 for all of them, and can wait up to a second.
 .TP
 .B \-\-retry N
 Try up to N more times after a timeout, an FTP reply from 400 to 499, or an
@@ -545,13 +561,16 @@ A password on the command line may be visible to other processes.
 .TP
 .B \-n, \-\-netrc, \-\-netrc\-file FILE, \-\-netrc\-optional
 Select a machine or default login from .netrc in the home directory, or from
-FILE. The last option permits a missing file. A readable file without a match supplies no login.
+FILE. The last option permits a missing file, and a login with a password in the URL counts before the file. A
+readable file without a match supplies no login. A user in the URL gets
+the password of the entry with that login, or else of an entry for the machine, or a default one, without a login. The
+original also sends that user with the password of another one.
 A redirect to another server looks that one up, and sends no login if it is not
 there.
 .TP
-.B \-\-basic, \-\-digest, \-\-ntlm, \-\-anyauth
+.B \-\-basic, \-\-digest, \-\-ntlm, \-\-negotiate, \-\-anyauth
 Send Basic immediately (the default), wait for Digest, start with NTLM
-immediately, or take the best of what the server offers. Digest comes first,
+or with Kerberos immediately, or take the best of what the server offers. Negotiate comes first, if there is a ticket, then Digest,
 then NTLM, and then Basic. Several of these options together also wait for the
 offer, and choose among themselves. Basic needs HTTPS for privacy. With
 .B \-\-digest
@@ -584,6 +603,29 @@ where a server may not ask for the login.
 Names and passwords can have letters beyond ASCII.
 NTLM needs HTTP/1.1, and this curl leaves HTTP/2 for it. It protects a password
 poorly: whoever records the exchange can try passwords against it.
+.IP
+With
+.BR \-\-negotiate ,
+the server gets a ticket of Kerberos for the user who signed in with kinit(1), and no password. The usual
+.B \-u
+with nothing but a colon does no harm, and neither does a name in it, which does not count. The first request has the token already, and when there is no ticket for the server, it goes out without one, and
+.B \-v
+says why. See
+.B KERBEROS
+below.
+.TP
+.B \-\-service\-name NAME, \-\-proxy\-service\-name NAME
+Ask for a ticket for this service at the host, or at the proxy, instead of HTTP.
+.TP
+.B \-\-delegation LEVEL
+Give the server a ticket with which it can act as the user elsewhere:
+.B none
+(the default),
+.B policy
+for a server that the realm marks as fit for that, or
+.BR always .
+The ticket that kinit(1) got has to be a forwardable one. A server that has it can do whatever the user can, so trust it.
+A proxy gets one too.
 .TP
 .B \-\-aws\-sigv4 MAKER[:MAKER2[:REGION[:SERVICE]]]
 Sign the request in place of a login, with version 4 of Amazon's signatures.
@@ -633,6 +675,34 @@ command line to every server they lead to. Use it only when you trust them all.
 A login in the URL or from .netrc, and the certificate of
 .BR \-E ,
 stay with the first server.
+.SH KERBEROS
+A ticket comes from the cache that
+.B KRB5CCNAME
+names, from
+.B default_ccache_name
+in the configuration, or from /tmp/krb5cc_UID. It is a file (FILE:PATH, or a path alone) or a
+folder of them (DIR:PATH, or DIR::FILE for one). A cache of another type, such as KCM or KEYRING, has no support, and ends the
+transfer with status 94, so give kinit(1) a name with FILE there.
+curl only reads the cache. The tickets that it asks for serve one run, where the original stores them.
+The search for a ticket keeps to
+.BR \-m ,
+also where the original waits longer for a name server that does not answer.
+.PP
+The configuration is /etc/krb5.conf, or what
+.B KRB5_CONFIG
+names. These settings count: in [libdefaults], default_ccache_name,
+default_tgs_enctypes, permitted_enctypes, dns_canonicalize_hostname, dns_lookup_kdc, dns_uri_lookup, qualify_shortname, rdns, and udp_preference_limit; in [realms], kdc; and [domain_realm]. The files can include others. A
+.B module
+line ends the transfer with status 94. A realm without a kdc is looked up in the DNS, in the
+records URI and SRV. The realm of a server is the one that [domain_realm] gives, and otherwise the
+user's own realm says where to go on, through as many other realms as it takes. The section
+[capaths] does not count, and a server that speaks Kerberos only over HTTPS cannot be reached.
+.PP
+Only the four kinds of encryption with AES work: aes128 and aes256, with SHA\-1 and with SHA\-2. A ticket with RC4,
+DES, or Camellia is refused.
+.PP
+Over HTTPS, the token holds for this one connection, as it names the certificate of the server. When the server
+sends a proof of its own that is wrong, the transfer ends with status 94, where the original takes the reply.
 .SH TLS
 HTTPS uses TLS 1.3 or 1.2, whichever is the newest that the server takes. The
 certificate of the server must name the host of the URL and lead to an authority
@@ -1336,13 +1406,17 @@ the upload ends with status 26 if some of it was still to go out.
 Use the final path component of the original URL. The second does so for each
 URL that has no
 .B \-o
-of its own.
+of its own. A URL without such a component gives the name curl_response.
 .TP
 .B \-J, \-\-remote-header-name
 With
 .BR \-O ,
 use the name that the server gives in Content-Disposition, without any
-directory. A file that already has that name stays, and the transfer fails.
+directory. A file that already has that name stays, and the transfer fails, unless there is
+.BR \-\-clobber .
+Even then, it stays when the server says that there is nothing newer, as with
+.BR \-z ,
+where the original empties it.
 This does not combine with \-C and a dash. With \-C and an offset, a server that gives a name ends
 the transfer with status 23.
 .TP
@@ -1431,6 +1505,7 @@ Include response headers. With \-L, both \-i and \-I print redirect
 headers immediately on standard output. For named files, they hold
 up to 3200 KiB per transfer until the final response, or until the first byte
 from a server of another protocol. The original empties the file before that.
+When no final response comes, what a proxy or an interim response said goes only to a file that holds nothing yet.
 .TP
 .B \-D, \-\-dump-header FILE
 Write each response's headers in arrival order across redirects and
@@ -1439,7 +1514,8 @@ successive URLs. A dash selects standard output.
 .B \-f, \-\-fail, \-\-fail\-with\-body
 Exit 22 for HTTP status 400 or above, without the body, or with it for the second
 option. If a redirect chain ends in an HTTP error, leave the output file
-untouched.
+untouched. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second or
+without either.
 .TP
 .B \-s, \-\-silent, \-S, \-\-show\-error
 Show no progress meter, errors, or warnings. The second restores the errors.
@@ -1482,7 +1558,8 @@ percent sign, and \en, \er, and \et for a new line, a carriage return, and a tab
 %{http_code}, %{response_code}, %{http_connect}, %{http_version}, %{method},
 %{scheme}, %{content_type}, %{redirect_url}, %{referer}, %{url}, %{urlnum},
 %{url_effective}, %{exitcode}, and %{errormsg} tell about the request and how it
-went. Before any response the status is 000.
+went. Before any response the status is 000. After a redirect, the URL has no password, which the original
+shows in it, and in %{redirect_url} too.
 .IP
 %{url.PART} and %{urle.PART} give a part of the URL as given or as last fetched:
 scheme, user, password, options, host, port, path, query, fragment, or zoneid.
@@ -1556,7 +1633,7 @@ Common failures include 1 for a protocol that \-\-proto forbids, 2 for a wrong
 option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 45 for the start at an interface, 7 for connection, 8 for a reply that makes no
 sense, 18 for a transfer that is not whole, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
-35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
+35 for a failed start of TLS, 94 for a login with Kerberos that cannot be trusted, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
 for a server without TLS, 65 for an upload that cannot start over, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2,
@@ -1585,7 +1662,14 @@ is what went out, where the original adds what it still held.
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where
 the original curl reports success. So it does for a header over HTTP/1.1 that has no end, which gives
-status 56 here.
+status 18 here.
+.PP
+The lines of a header over HTTP/1.1 can end in a line feed alone, and go on in a line that starts with a blank.
+A header with a null character ends the transfer with status 8. So does a Content\-Length that is no number,
+that is too large, or that is there with two values, where the original uses the last one or none. One that goes on in
+a second line gives status 56, and so does a Transfer\-Encoding.
+When the body comes in chunks, no length counts. The query of a URL that ends in a question mark goes out
+without it.
 .PP
 An HTTP/3 connection has the same limits, and like that of the original, it starts anew each time: no TLS
 session is taken up again, and nothing goes out before the handshake is over. When the server ends the connection, the
@@ -1612,7 +1696,7 @@ URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1. An FTP session that ends without an answer to the first command of a transfer, or with the
 reply 421, gives way to a new one in the same way, where the original fails with status 56 or 28.
 .PP
-A login to a mail server cannot use GSSAPI. SCRAM is not there either, as
+A login to a mail server cannot use GSSAPI, not even with a ticket for it. SCRAM is not there either, as
 in Debian's build of the original. The command refuses an address with a control
 character in it, and a line of the server that is longer than 64 KiB. It takes the
 words of a server in small letters too, and it waits two minutes for each reply.
@@ -1718,22 +1802,12 @@ the time that a cache has held a reply counts against its places. With
 .BR \-k ,
 the places that a server names go into the file too, although nobody checked who it is. When the option comes twice, the last
 file counts, as in the original.
-.PP
-Logins with Negotiate or Kerberos have no support. The options
-below say so and end with status 2, as the original curl
-does when it was built without a feature.
-.TP
-.B \-\-negotiate
-Unsupported.
 .TP
 .B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions
 Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose
 a name server, use
 .B \-\-doh\-url
 or the system's configuration.
-.TP
-.B \-\-proxy\-negotiate
-Unsupported.
 .TP
 .B \-\-engine NAME
 There are no engines, so this ends with status 53. The name list says so.
@@ -1748,20 +1822,20 @@ Change nothing.
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-delegation LEVEL, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
+.B \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
 Change nothing.
 .TP
-.B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
+.B \-\-proxy\-ca\-native, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
 Change nothing.
 .TP
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
-RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
-RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4251, RFC 4252, RFC 4253, RFC 4254, RFC 4256, RFC 4266, RFC 4344, RFC 4422, RFC 4511,
-RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5647, RFC 5656, RFC 5865, RFC 6066, RFC 6455, RFC 6668, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7468, RFC 7541, RFC 7628, RFC 7838,
-RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8308, RFC 8332, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8709, RFC 8731, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, RFC 9987, RFC 10042, the drafts draft\-ietf\-secsh\-filexfer\-02, draft\-ietf\-sshm\-strict\-kex, and draft\-ietf\-sshm\-chacha20\-poly1305 of the IETF, the OASIS standard MQTT 3.1.1, and Microsoft's
+RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597, RFC 2743,
+RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 3961, RFC 3962, RFC 4120, RFC 4121, RFC 4178, RFC 4217, RFC 4251, RFC 4252, RFC 4253, RFC 4254, RFC 4256, RFC 4266, RFC 4344, RFC 4422, RFC 4511,
+RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4559, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5647, RFC 5656, RFC 5865, RFC 5929, RFC 6066, RFC 6455, RFC 6668, RFC 6761, RFC 6806, RFC 6960, RFC 7292, RFC 7366, RFC 7468, RFC 7541, RFC 7628, RFC 7838,
+RFC 7914, RFC 7932, RFC 8009, RFC 8018, RFC 8305, RFC 8308, RFC 8332, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8709, RFC 8731, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, RFC 9987, RFC 10042, the drafts draft\-ietf\-secsh\-filexfer\-02, draft\-ietf\-sshm\-strict\-kex, and draft\-ietf\-sshm\-chacha20\-poly1305 of the IETF, the OASIS standard MQTT 3.1.1, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

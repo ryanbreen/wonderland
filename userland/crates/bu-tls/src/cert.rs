@@ -490,6 +490,33 @@ fn pss_hash(mut params: Der<'_>) -> Option<usize> {
     Some(bits)
 }
 
+/// The digest of a certificate that names the end of a connection (`tls-server-end-point` of
+/// RFC 5929 section 4.1). The certificate's own signature tells the hash.
+pub fn endpoint(certificate: &[u8]) -> Option<Vec<u8>> {
+    let mut parts = Der::sequence(certificate)?;
+    parts.seq()?;
+    let algorithm = parts.seq()?;
+    let hash = match signature_algorithm(algorithm) {
+        Some(Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits)) => bits,
+        // RFC 5929 names no hash for these.
+        Some(Algorithm::Edwards(_)) => return None,
+        // MD5 and SHA-1 count as SHA-256.
+        None => match { algorithm }.oid()? {
+            [own @ .., 4 | 5] if own == RSA => 256,
+            b"\x2a\x86\x48\xce\x3d\x04\x01" => 256,
+            _ => return None,
+        },
+    };
+    let hash = match hash {
+        224 => "sha224",
+        256 => "sha256",
+        384 => "sha384",
+        _ => "sha512",
+    };
+    let mut digest = bu_hash::new(hash, None)?;
+    digest.update(certificate);
+    Some(digest.finish())
+}
 fn signature_algorithm(mut alg: Der<'_>) -> Option<Algorithm> {
     let oid = alg.oid()?;
     if let Some(suffix) = oid.strip_prefix(b"\x2a\x86\x48\xce\x3d\x04\x03") {

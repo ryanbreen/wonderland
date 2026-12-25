@@ -4,7 +4,7 @@
 use crate::{
     arith,
     ast::{Bytes, Command},
-    builtins::{all_known, letters, table, usage, write_out},
+    builtins::{all_known, letters, number, table, usage, write_first, write_out},
     exec::Lookup,
     options, quote,
     shell::{read_part, End, Flow, Opt, Shell, Unwind, Value, Variable},
@@ -26,8 +26,10 @@ use test_expr::Wrong;
 /// to it.
 pub struct Coprocess {
     name: Bytes,
-    /// Whether a later one has the same name, and so the variables.
-    replaced: bool,
+    /// Whether it has the variables. It has none if a name reference to an
+    /// element or to a read-only variable named it, or if a later one has the
+    /// same name.
+    named: bool,
     pid: i32,
     /// From its output, and to its input. The script can close them.
     pub ends: [Option<i32>; 2],
@@ -207,8 +209,7 @@ impl Shell {
             for fd in own.ends.into_iter().flatten() {
                 sys::close(fd);
             }
-            // One with the same name that came later has the variables.
-            if own.replaced {
+            if !own.named {
                 continue;
             }
             for name in [own.name.clone(), [&own.name[..], b"_PID"].concat()] {
@@ -229,7 +230,7 @@ impl Shell {
             for (end, index) in own.ends.iter_mut().zip(0..) {
                 if *end == Some(fd) {
                     *end = None;
-                    found = (!own.replaced).then(|| (own.name.clone(), index));
+                    found = own.named.then(|| (own.name.clone(), index));
                 }
             }
         }
@@ -243,9 +244,12 @@ impl Shell {
     }
 
     /// Run a command beside the shell, with a pipe to it and one from it.
-    pub fn coprocess(&mut self, name: &[u8], body: &Rc<Command>) -> Flow {
+    pub fn coprocess(&mut self, given: &[u8], body: &Rc<Command>) -> Flow {
         self.poll_jobs();
         self.drop_coprocesses();
+        // A name reference stands for the variable that it is to.
+        let (name, element) = self.follow(given);
+        let name = &name[..];
         let (from, output) = self.pipe()?;
         let (input, to) = self.pipe()?;
         let mut job = self.new_job(self.text.clone());
@@ -261,13 +265,15 @@ impl Shell {
         }
         self.finish_background(job);
         for own in self.coprocesses.iter_mut().filter(|own| own.name == name) {
-            own.replaced = true;
+            own.named = false;
         }
+        let refused = element.is_some()
+            || name != given && self.variables.get(name).is_some_and(|v| v.readonly);
         let pid = self.background.unwrap_or(0);
         let ends = [from, to].map(|end| sys::duplicate(end.as_raw_fd(), sys::FIRST_COPY));
         self.coprocesses.push(Coprocess {
             name: name.to_vec(),
-            replaced: false,
+            named: !refused,
             pid,
             ends: [&ends[0], &ends[1]].map(|end| end.as_ref().ok().copied()),
         });
@@ -290,7 +296,12 @@ impl Shell {
         }
         // The coprocess runs, also where a variable cannot name it.
         let number = [name, b"_PID"].concat();
-        if self.can_change(name) {
+        if let Some(subscript) = element {
+            let element = [b"`", name, b"[", &subscript, b"]'"].concat();
+            self.error_about(&element, "not a valid identifier");
+        } else if refused {
+            self.error_about(given, "readonly variable");
+        } else if self.can_change(name) {
             self.put_array(name, items, false)?;
             if self.can_change(&number) {
                 self.assign(&number, pid.to_string().into())?;
@@ -531,6 +542,7 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let variable = shell.variable(&name);
     variable.make_array(false);
+    variable.reference = false;
     variable.bare = false;
     if origin.is_none() {
         variable.value = Value::List(Default::default());
@@ -548,6 +560,9 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             Ok(Some(line)) => line,
             Ok(None) => break,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                if shell.reads_on()? {
+                    continue;
+                }
                 return Ok(128 + shell.traps.interrupting().unwrap_or(0));
             }
             Err(error) => {
@@ -628,6 +643,11 @@ impl Lines {
         let stops = || shell.traps.interrupting().is_some();
         if !self.whole {
             let (line, end) = read_part(delimiter, usize::MAX, None, stops)?;
+            self.line.extend(line);
+            if end == End::Signal {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let line = std::mem::take(&mut self.line);
             return Ok((end == End::Delimiter || !line.is_empty()).then_some(line));
         }
         loop {
@@ -637,15 +657,16 @@ impl Lines {
                 let line = std::mem::take(&mut self.line);
                 return Ok((!line.is_empty()).then_some(line));
             }
+            self.start = 0;
             self.text.resize(1 << 16, 0);
-            let count = loop {
+            let read = loop {
                 match sys::read(0, &mut self.text) {
                     Err(error) if error.kind() == io::ErrorKind::Interrupted && !stops() => {}
-                    result => break result?,
+                    result => break result,
                 }
             };
-            self.text.truncate(count);
-            self.start = 0;
+            self.text.truncate(*read.as_ref().unwrap_or(&0));
+            let count = read?;
             self.ended = count == 0;
         }
     }
@@ -862,7 +883,10 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                     text.extend([&name[..], b"\t", path, b"\n"].concat());
                 }
                 Some((path, _)) => text.extend([&path[..], b"\n"].concat()),
-                None => status = missing(shell),
+                None => {
+                    write_first(shell, b"hash", &mut text)?;
+                    status = missing(shell);
+                }
             }
         } else if !name.contains(&b'/')
             && crate::builtins::known(name, shell).is_none()
@@ -885,6 +909,18 @@ pub fn test(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let name = String::from_utf8_lossy(&args[0]).into_owned();
     if name == "[" && words.pop() != Some(b"]") {
         shell.error(b"[: missing `]'");
+        return Ok(TROUBLE.into());
+    }
+    // Only blanks can follow a number, as in the other places that take one.
+    let compares = |word: &[u8]| {
+        let operators = [b"-eq", b"-ne", b"-lt", b"-le", b"-gt", b"-ge"];
+        operators.iter().any(|operator| word == *operator)
+    };
+    let loose = |word: &&&[u8]| number(word).is_none() && number(word.trim_ascii_end()).is_some();
+    let mut compared = words.windows(3).filter(|words| compares(words[1]));
+    if let Some(word) = compared.find_map(|words| [&words[0], &words[2]].into_iter().find(loose)) {
+        let wrong = Wrong::Integer(word.to_vec());
+        shell.error_about(name.as_bytes(), &told(&wrong, name == "["));
         return Ok(TROUBLE.into());
     }
     let mut unwind = None;

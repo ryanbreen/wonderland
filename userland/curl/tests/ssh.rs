@@ -94,6 +94,17 @@ fn a_download_ends_where_the_open_file_does() {
         let done = curl("resumed", local, &["-C", "-", "-o", "f", &url]);
         assert_eq!(done, (Some(0), OLD.to_vec(), Vec::new()));
     }
+    // The file at the path can end in front of the place, and so can the open one.
+    for (from, want) in [("4", (Some(0), &b"o\n"[..])), ("7", (Some(36), b""))] {
+        let (_, url) = site(Some(b"abc"));
+        let (status, _, out) = curl("beyond", b"", &["-C", from, &url]);
+        assert_eq!((status, &out[..]), want, "{from}");
+    }
+    // A server that cannot read the file has not said where it ends.
+    let mut server = Site::new(vec![known_key(Kind::Ed25519).unwrap()]);
+    (server.handles, server.reads) = (false, false);
+    let (_, url) = reach(server);
+    assert_eq!(curl("unread", b"", &["-r", "-2", &url]).0, Some(79));
     for (part, swap, want) in [
         ("0-5", &b"less"[..], (Some(0), OLD)),
         ("4-", b"less", (Some(0), b"o\n")),

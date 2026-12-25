@@ -301,11 +301,35 @@ pub fn list_all(shell: &mut Shell, command: &str) -> Flow<i32> {
     write_out(shell, command.as_bytes(), &text)
 }
 
+/// Refuse a letter that `set` does not know, before any other counts.
+fn check_letters(shell: &Shell, words: &[Bytes]) -> Result<(), Bytes> {
+    let known = |letter: u8| {
+        letter == b'o'
+            || letter == b'r' && shell.bash
+            || letter != 0 && shell.known_options().iter().any(|(own, _)| *own == letter)
+    };
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        let letters = match word.split_first() {
+            Some((b'-' | b'+', letters)) if !letters.is_empty() && word != b"--" => letters,
+            _ => break,
+        };
+        if let Some(letter) = letters.iter().find(|&&letter| !known(letter)) {
+            return Err([&word[..1], &[*letter], b": invalid option"].concat());
+        }
+        for _ in letters.iter().filter(|&&letter| letter == b'o') {
+            words.next();
+        }
+    }
+    Ok(())
+}
+
 pub fn set(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if args.len() == 1 {
         return list_all(shell, "set");
     }
-    let parsed = match parse(shell, &args[1..], b"") {
+    let checked = check_letters(shell, &args[1..]);
+    let parsed = match checked.and_then(|()| parse(shell, &args[1..], b"")) {
         Ok(parsed) => parsed,
         Err(message) => {
             shell.error(&[b"set: ", &message[..]].concat());
@@ -324,6 +348,7 @@ pub fn set(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let rest = &args[1 + parsed.used..];
     if parsed.ended || !rest.is_empty() {
         shell.parameters = rest.to_vec();
+        shell.replaced = true;
     }
     match parsed.list {
         Some(table) => list(shell, table),

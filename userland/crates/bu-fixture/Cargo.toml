@@ -9,6 +9,7 @@ publish.workspace = true
 bu-hash = { path = "../bu-hash" }
 bu-http = { path = "../bu-http" }
 bu-http3 = { path = "../bu-http3", features = ["fixture"] }
+bu-krb5 = { path = "../bu-krb5", features = ["fixture"] }
 bu-mac = { path = "../bu-mac" }
 bu-ntlm = { path = "../bu-ntlm" }
 bu-quic = { path = "../bu-quic", features = ["fixture"] }

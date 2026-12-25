@@ -1,0 +1,4 @@
+{prog}: eval: line 8: syntax error near unexpected token `]]'
+{prog}: eval: line 8: `]]'
+{prog}: line 11: 5 : syntax error: operand expected (error token is "5 ")
+{prog}: line 12: warning: command substitution: ignored null byte in input

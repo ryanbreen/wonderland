@@ -10,8 +10,14 @@ from a compressed stream.
 - [The .xz File Format 1.2.1, 2024-04-08](https://tukaani.org/xz/xz-file-format.txt),
   sections 1.2 through 6, defines the integers, framing, filter identifiers,
   Delta transform, and checks. CRC functions come from bu-crc and SHA-256
-  from bu-hash. BCJ filters are rejected because the document does not
-  specify their conversions.
+  from bu-hash. Section 5.3.2 gives the branch filters' identifiers,
+  alignments, and start addresses, but not their conversions.
+- The conversions of the branch filters were found by running xz-utils 5.8.1
+  as a black box: chosen bytes went through a raw chain with the filter and
+  came back through one without it, and the other way. The instructions come
+  from the processors' manuals. The rules were then compared with it on
+  random bytes, on random instructions, and on programs, in both directions
+  and with many start addresses.
 - Igor Pavlov, [LZMA specification, draft dated 2015-06-14](https://www.7-zip.org/a/lzma-specification.7z),
   document lzma-specification.txt only. The file format, sliding window,
   probability trees, range decoder, symbol state machine, and termination
@@ -59,7 +65,8 @@ that bound only steers the walk. A candidate is compared again from its
 first byte before the parser sees it.
 
 Positions slide by multiples of 16 to retain the four context bits.
-Delta filters each have their own history. The encoder computes XZ checks
+Filters each have their own history, and a branch filter holds back up to
+15 bytes that could be the start of an instruction. The encoder computes XZ checks
 before filtering, and the decoder checks after reversing the chain.
 The parser prices alternative literals, distances, and repeat matches
 using the current probabilities without updating them. It keeps the
@@ -126,7 +133,9 @@ and terminator. The reference decoder accepts both legacy forms.
 
 Capture the xz and lzma suites with --cross-decode xz and --cross-decode
 lzma respectively. The other four names use ordinary Linux captures.
-The manual BCJ errors use btest's normalized program slot. The output
+The inputs named for processors are random words, half of them branches of
+that processor. bcj.in has a stream for each, written by xz with --arm or
+--delta=dist=4 as a second filter and three of the start addresses. The output
 tree cases check removal, retention, mode, content, and collision handling.
 
 The full-list fixtures use the same pinned image. Capture as-lzma.in with

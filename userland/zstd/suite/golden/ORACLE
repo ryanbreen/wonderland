@@ -63,3 +63,4 @@ trace	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063
 trace-restore	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
 trace-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
 reader-leaves	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
+rows	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1

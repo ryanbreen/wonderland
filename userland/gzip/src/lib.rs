@@ -1,7 +1,7 @@
 //! GNU gzip manual, chapters 1, 3, and 5. The four
 //! entry points use gzip's diagnostic name (bcapture --linux 1.13).
 #![forbid(unsafe_code)]
-use bu_flate::{Format, Stats, Work};
+use bu_flate::{Format, Rest, Stats, Work};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata, Permissions},
@@ -97,7 +97,7 @@ struct Conversion {
 
 impl Conversion {
     fn restored_time(&self, opts: &Options) -> Option<u32> {
-        (opts.decode && opts.name == Some(true) && self.stats.mtime != 0)
+        (opts.decode && opts.time == Some(true) && self.stats.mtime != 0)
             .then_some(self.stats.mtime)
     }
     fn restored_name(&self, opts: &Options, path: &Path) -> Option<PathBuf> {
@@ -252,18 +252,25 @@ impl Run {
         } else {
             bu_diag::file_error(&e)
         };
-        // Our own refusals, of a format or a terminal, have no line before them.
-        if name == "stdin" && e.kind() != io::ErrorKind::Other
+        // Refusals, of a format or a terminal, have no line before them.
+        let refused = reason.ends_with(" -- not supported");
+        if name == "stdin" && e.kind() != io::ErrorKind::Other && !refused
             || matches!(
                 e.kind(),
                 io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
-            )
+            ) && !refused
         {
             writeln!(out)?;
         }
         out.write_all(b"gzip: ")?;
         out.write_all(name.as_bytes())?;
-        writeln!(out, ": {reason}")
+        let predicate = refused && !reason.starts_with("unknown method");
+        let colon = if predicate || e.kind() == io::ErrorKind::Unsupported {
+            ""
+        } else {
+            ":"
+        };
+        writeln!(out, "{colon} {reason}")
     }
 
     fn convert(
@@ -278,15 +285,23 @@ impl Run {
             size: 0,
         };
         if !self.opts.decode {
-            let (name, time) = if self.opts.name == Some(false) {
-                (None, 0)
-            } else {
-                (
-                    path.and_then(Path::file_name).map(OsStrExt::as_bytes),
-                    meta.and_then(|m| u32::try_from(m.mtime()).ok())
-                        .unwrap_or(0),
-                )
-            };
+            let name = path
+                .and_then(Path::file_name)
+                .filter(|_| self.opts.name != Some(false))
+                .map(OsStrExt::as_bytes);
+            let time = meta
+                .filter(|_| self.opts.time != Some(false))
+                .map(|m| u32::try_from(m.mtime()).unwrap_or(0));
+            // RFC 1952 section 2.3.1. Zero means that there is no time.
+            if time == Some(0) {
+                self.message(
+                    path.map_or(OsStr::new("stdin"), Path::as_os_str),
+                    ": warning: file timestamp out of range for gzip format",
+                    2,
+                    false,
+                );
+            }
+            let time = time.unwrap_or(0);
             let mut reader = BufReader::new(input);
             let mut stats = if self.opts.rsyncable {
                 bu_flate::encode_rsyncable(&mut reader, out, self.opts.level, name, time)?
@@ -346,7 +361,26 @@ impl Run {
             }
             [31, 30 | 31] => return Err(io::Error::other("pack format is unsupported")),
             [31, 160] => return Err(io::Error::other("SCO compress -H format is unsupported")),
-            [b'P', b'K'] => bu_flate::unzip(&mut reader, out, &mut self.work)?,
+            [b'P', b'K'] => {
+                let (stats, rest) = bu_flate::unzip(&mut reader, out, &mut self.work)?;
+                // A file on disk has to stand for all of the archive.
+                if rest != Rest::Nothing && !self.opts.stdout && path.is_some() {
+                    let reason = match rest {
+                        Rest::Entries => "has more than one entry -- unchanged",
+                        _ => "has unknown data after its first entry -- unchanged",
+                    };
+                    return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
+                }
+                if rest == Rest::Entries {
+                    self.message(
+                        path.map_or(OsStr::new("stdin"), Path::as_os_str),
+                        " has more than one entry--rest ignored",
+                        2,
+                        false,
+                    );
+                }
+                stats
+            }
             _ if force_copy => {
                 io::copy(&mut reader, &mut *out)?;
                 Stats::default()
@@ -383,7 +417,10 @@ impl Run {
         let result = if self.opts.test || self.opts.list {
             self.convert(input, &mut io::sink(), path, meta)?
         } else {
-            if !self.opts.decode && !self.opts.force && io::stdout().is_terminal() {
+            // The option -c with a file is a request that needs no second one.
+            let asked = self.opts.stdout && path.is_some_and(|p| p != Path::new("-"));
+            let compresses = !self.opts.decode;
+            if compresses && !self.opts.force && !asked && io::stdout().is_terminal() {
                 return Err(io::Error::other(
                     "compressed data not written to a terminal",
                 ));
@@ -440,6 +477,14 @@ impl Run {
                 2,
                 false,
             );
+            return Ok(());
+        }
+        // Below a folder, only a suffix makes a file one to list or test.
+        let reads = self.opts.list || self.opts.test;
+        if self.opts.recursive && reads && self.opts.suffix(path).is_none() {
+            if self.opts.verbose {
+                self.message(name, ": unknown suffix -- ignored", 2, false);
+            }
             return Ok(());
         }
         if self.opts.stdout {
@@ -520,7 +565,11 @@ impl Run {
             out.flush()?;
             if created.uid() != meta.uid() || created.gid() != meta.gid() {
                 // An unprivileged caller may be unable to restore the input's group.
-                let _ = std::os::unix::fs::fchown(&out, Some(meta.uid()), Some(meta.gid()));
+                // It cannot give a file away either, but it can choose among its groups.
+                let own = std::os::unix::fs::fchown::<&File>;
+                if own(&out, Some(meta.uid()), Some(meta.gid())).is_err() {
+                    let _ = own(&out, None, Some(meta.gid()));
+                }
             }
             out.set_permissions(Permissions::from_mode(meta.mode() & 0o777))?;
             let modified = match conversion.restored_time(&self.opts) {
@@ -681,13 +730,16 @@ pub fn run_with_args(
         totals: Totals::default(),
         status: 0,
     };
+    let several = files.len() > 1;
     for file in files {
         if file == "-" {
             let input = bu_sys::stdin().and_then(|stdin| {
                 if state.opts.decode && !state.opts.force && stdin.is_terminal() {
                     return Err(io::Error::other("compressed data not read from a terminal"));
                 }
-                state.filter(stdin, None, None)
+                let meta = bu_sys::stdin_file().and_then(|file| file.metadata());
+                let meta = meta.ok().filter(Metadata::is_file);
+                state.filter(stdin, None, meta.as_ref())
             });
             if let Err(e) = input {
                 state.error(OsStr::new("stdin"), e)
@@ -697,7 +749,7 @@ pub fn run_with_args(
         }
     }
     let t = &state.totals;
-    if t.files > 1 && !state.opts.quiet {
+    if several && t.files > 0 && !state.opts.quiet {
         if state.opts.verbose {
             let _ = bu_sys::Stdout.write_all(b"                            ");
         }

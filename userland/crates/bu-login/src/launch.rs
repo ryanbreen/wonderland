@@ -176,7 +176,9 @@ impl Start<'_> {
         let entered = session::take_identity(self.account).and_then(|()| {
             bu_sys::replace_umask(self.umask);
             if self.enter_home {
-                session::enter_home(self.account)?;
+                let home = self.env.get(OsStr::new("HOME")).filter(|_| self.name == "login");
+                let home = home.map_or(OsStr::new(&self.account.home), OsString::as_os_str);
+                session::enter_home(self.name, self.account, home)?;
             }
             if let Some(directory) = self.directory {
                 std::env::set_current_dir(directory).map_err(|e| {

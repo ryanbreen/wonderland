@@ -17,7 +17,6 @@ use bu_sys::signal::{Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP};
 use bu_utmp::session::{Origin, Store};
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
     os::{fd::AsFd, unix::ffi::OsStrExt},
     process::ExitCode,
 };
@@ -45,7 +44,8 @@ Run a shell as USER, or as root when no USER is given.
   -h, --help                   show this help and exit
   -V, --version                show version information and exit
 
-ARGUMENTs go to the shell. A caller other than root needs USER's password.
+ARGUMENTs go to the shell. A caller other than root needs USER's password, which
+su reads from standard input.
 ";
 const RUNUSER_HELP: &str = "\
 Usage: runuser [OPTION]... -u USER [--] COMMAND [ARGUMENT]...
@@ -154,6 +154,9 @@ impl Caller {
 
     fn run(&self, parsed: &Parsed) -> Result<u8, u8> {
         let request = self.request(parsed)?;
+        if self.uid != 0 && (has(parsed, "group") || has(parsed, "supp-group")) {
+            return Err(self.fail(&[b"only root can specify alternative groups"]));
+        }
         let (_, effective) = bu_sys::user_ids();
         if self.name == "runuser" && (self.uid, effective) != (0, 0) {
             return Err(self.fail(&[b"may not be used by non-root users"]));
@@ -179,11 +182,15 @@ impl Caller {
         // The account's own shell, unless the caller may choose another.
         let wanted = value(parsed, "shell").map(OsStr::to_owned);
         let inherited = || std::env::var_os("SHELL").filter(|_| request.preserve);
-        let shell = wanted
+        let own = OsString::from(&account.shell);
+        let mut shell = wanted
             .or_else(inherited)
-            .filter(|_| self.uid == 0 || status.shell_listed)
             .filter(|shell| !shell.is_empty())
-            .unwrap_or_else(|| OsString::from(&account.shell));
+            .unwrap_or_else(|| own.clone());
+        if self.uid != 0 && !status.shell_listed && shell != own {
+            complain(self.name, &[b"using restricted shell ", own.as_bytes()]);
+            shell = own;
+        }
         let env = self.environment(&request, account, &shell, &config, parsed);
 
         let mut args: Vec<OsString> = Vec::new();
@@ -321,30 +328,29 @@ impl Caller {
                     ]));
                 }
             };
-            if status.expired && self.name == "su" {
-                refuse("account expired", true);
+            let why = if status.expired { EXPIRED } else { LAPSED };
+            if self.name == "su" && (status.expired || status.age == PasswordAge::Inactive) {
+                eprintln!("{CLOSED}");
+                refuse(why, true);
                 return Err(self.fail(&[b"Authentication failure"]));
             }
             return self.accept(&caller, &tty, request, status);
         }
-        let terminal = File::options()
-            .read(true)
-            .write(true)
-            .open("/dev/tty")
-            .map_err(|e| {
-                let reason = bu_diag::file_error(&e);
-                self.fail(&[b"no terminal for the password: ", reason.as_bytes()])
-            })?;
-        let input = Input::new(terminal.as_fd(), None, &ENDING);
+        let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
+        let input = Input::with_output(stdin.as_fd(), stderr.as_fd(), None, &ENDING);
         let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
         let stopped = |stop: Stop| match stop {
             Stop::Signal(sig) => input::die(sig),
             Stop::Failed(why) => self.fail(&[why.as_bytes()]),
-            Stop::End | Stop::Timeout => self.fail(&[b"no password was given"]),
+            Stop::End | Stop::Timeout => self.fail(&[b"Authentication failure"]),
         };
         let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let _ending = input.catch().map_err(error)?;
-        let secret = input.secret(b"Password: ").map_err(stopped)?;
+        // Without an answer the attempt fails, and is recorded, like any other.
+        let secret = match input.secret(b"Password: ") {
+            Err(Stop::End) => Secret(Vec::new()),
+            typed => typed.map_err(stopped)?,
+        };
         // From here to the log record the caller cannot end su and hide
         // a guess.
         let unblock = input::all_signals().block().map_err(error)?;
@@ -352,8 +358,13 @@ impl Caller {
             Ok(status) => status,
             Err(why) => {
                 drop(secret);
+                if [EXPIRED, LAPSED].contains(&&*why) {
+                    input.print(CLOSED.as_bytes());
+                    input.print(b"\n");
+                }
                 refuse(&why, true);
-                return Err(self.fail(&[b"Authentication failure"]));
+                let said = if why == FOREIGN { bu_crypt::UNCHECKED } else { "Authentication failure" };
+                return Err(self.fail(&[said.as_bytes()]));
             }
         };
         if status.age == PasswordAge::ChangeRequired {
@@ -401,9 +412,6 @@ impl Caller {
         if primary.is_none() && extra.is_empty() {
             return Ok(());
         }
-        if self.uid != 0 {
-            return Err(self.fail(&[b"only root can specify alternative groups"]));
-        }
         let old = account.gid;
         account.gid = primary.or(extra.first().copied()).unwrap_or(old);
         if extra.is_empty() {
@@ -447,9 +455,9 @@ impl Caller {
         if !request.direct {
             env.insert("SHELL".into(), shell.to_owned());
         }
-        // runuser(1) leaves these two alone when the target is root. su(1) does
-        // too, but this su names root.
-        if account.uid != 0 || self.name == "su" {
+        // su(1) and runuser(1) leave these two alone when the target is root. On
+        // Breenix, su names root too.
+        if account.uid != 0 || cfg!(target_os = "breenix") && self.name == "su" {
             for key in ["USER", "LOGNAME"] {
                 env.insert(key.into(), OsString::from(&account.name));
             }
@@ -467,9 +475,13 @@ impl Caller {
     }
 }
 
-/// Why `check` refuses a hash that this system cannot check. The caller of su
-/// or login gets the usual answer, and the log has this.
+/// Why `check` refuses a hash that this system cannot check.
 pub const FOREIGN: &str = "password hash not supported";
+/// Why it refuses the right password of an account whose dates are past.
+pub const EXPIRED: &str = "account expired";
+pub const LAPSED: &str = "password expired";
+/// What the user hears of both, as in Debian.
+pub const CLOSED: &str = "Your account has expired; please contact your system administrator.";
 
 /// The account rules for a caller who typed a password. A refusal takes the
 /// time of one check by each of the two that make them, whatever the reason,
@@ -496,17 +508,14 @@ fn judge(status: Status, checked: bu_crypt::Checked) -> Result<Status, String> {
         };
         return Err(why.into());
     }
-    if status.expired {
-        return Err("account expired".into());
-    }
-    if !status.shell_listed {
-        return Err("login shell not listed in /etc/shells".into());
-    }
     if !checked.matches {
         return Err("password".into());
     }
+    if status.expired {
+        return Err(EXPIRED.into());
+    }
     if status.age == PasswordAge::Inactive {
-        return Err("password expired".into());
+        return Err(LAPSED.into());
     }
     Ok(status)
 }

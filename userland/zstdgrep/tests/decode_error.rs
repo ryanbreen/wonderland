@@ -42,3 +42,15 @@ fn damaged_stream_is_a_decode_failure_even_after_its_name_is_gone() {
     );
     assert_eq!(out.status.code(), Some(2));
 }
+
+#[test]
+fn patterns_that_cannot_be_read_are_not_a_search_without_a_match() {
+    let out = Command::new(env!("CARGO_BIN_EXE_zstdgrep"))
+        .env("TMPDIR", "/absent")
+        .args(["-f", "-", "log.zst"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stderr.starts_with(b"zstdgrep: "));
+}

@@ -10,5 +10,4 @@ failure ends the run.
 
 A tail of 1 to 11 bytes after the last stream gives `File is corrupt` here and
 `Unexpected end of input` in the reference, and padding whose length is not a
-multiple of four gives the reverse. The status is 1 in each. BCJ filters are
-refused, as they are in [xz](../../xz/suite).
+multiple of four gives the reverse. The status is 1 in each.
