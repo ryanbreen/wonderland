@@ -94,6 +94,9 @@ opt-level = 3
 [profile.release.package.ls]
 opt-level = 3
 
+[profile.release.package.m4]
+opt-level = 3
+
 [profile.release.package.od]
 opt-level = 3
 

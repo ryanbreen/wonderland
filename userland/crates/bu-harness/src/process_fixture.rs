@@ -23,7 +23,14 @@ struct Worker {
     executable: std::path::PathBuf,
 }
 impl Worker {
-    fn start(scratch: &Path, role: char, image: &mut fs::File, stderr: Stdio) -> io::Result<Self> {
+    /// `group` is the process group that it joins on macOS, or 0 for one of its own.
+    fn start(
+        scratch: &Path,
+        role: char,
+        image: &mut fs::File,
+        stderr: Stdio,
+        group: u32,
+    ) -> io::Result<Self> {
         let parent = std::process::id();
         let name = format!("bt{parent:x}{role}");
         let path = scratch.join(&name);
@@ -36,7 +43,13 @@ impl Worker {
             image.rewind()?;
             io::copy(image, &mut dest)?;
         }
-        let child = Command::new(&path)
+        let mut command = Command::new(&path);
+        // Its sandbox lets a case signal its own process group alone, which has the workers.
+        #[cfg(target_os = "macos")]
+        std::os::unix::process::CommandExt::process_group(&mut command, group as i32);
+        #[cfg(not(target_os = "macos"))]
+        let _ = group;
+        let child = command
             .arg("__fixture")
             .current_dir("/")
             .env_clear()
@@ -90,7 +103,7 @@ impl Drop for Worker {
 pub struct Holder(Worker);
 impl Holder {
     pub fn start(dir: &Path, mut image: fs::File, socket: OwnedFd) -> io::Result<Self> {
-        Worker::start(dir, 'h', &mut image, socket.into()).map(Self)
+        Worker::start(dir, 'h', &mut image, socket.into(), 0).map(Self)
     }
     pub fn finish(mut self) -> io::Result<()> {
         self.0.finish(None)
@@ -140,9 +153,18 @@ impl Tree {
                     .ok_or_else(|| io::Error::other("invalid fixture signal"))?,
             )
         };
+        // A file that the first worker alone has open for writing, as its standard error,
+        // which it never writes. Others can look at the case's files, but only to read.
+        let held = format!("bt{:x}a.held", std::process::id());
+        let stderr = match case.argv.iter().any(|arg| arg == "{name}.held") {
+            true => fs::File::create_new(dir.join(held))?.into(),
+            false => Stdio::inherit(),
+        };
+        let first = Worker::start(dir, 'a', &mut image, stderr, 0)?;
+        let group = first.child.id();
         let tree = Self {
-            first: Worker::start(dir, 'a', &mut image, Stdio::inherit())?,
-            peer: Worker::start(dir, 'b', &mut image, Stdio::inherit())?,
+            peer: Worker::start(dir, 'b', &mut image, Stdio::inherit(), group)?,
+            first,
             expected,
             release,
         };
@@ -158,6 +180,10 @@ impl Tree {
             }
         }
         Ok(tree)
+    }
+    /// The process group of the workers, on macOS.
+    pub fn group(&self) -> u32 {
+        self.first.child.id()
     }
     // pidwait -c writes the match count after selection. Only then can
     // the specified worker exit without racing the process table scan.

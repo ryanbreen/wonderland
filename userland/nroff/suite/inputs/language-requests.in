@@ -1,0 +1,19 @@
+.ll 24n
+.mso fr.tmac
+\n[.hla] \n[.hy] \n[.sss]
+Cette représentation extraordinaire. Une phrase.
+.br
+.hla xx
+\n[.hla]
+Cette représentation extraordinaire.
+.br
+.mso sv.tmac
+\n[.hla] \n[.hy] \n[.sss]
+.br
+.mso en.tmac
+\n[.hla] \n[.hy] \n[.sss]
+This extraordinary representation. One.
+.br
+.mso zh.tmac
+\n[.hla] \n[.hy] \n[.sss]
+本函数读取指定的文件或者标准输入，然后处理下面这种格式的指令，并且把结果写到标准输出。“文件”必须存在。

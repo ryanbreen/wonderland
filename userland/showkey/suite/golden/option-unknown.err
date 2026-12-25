@@ -1,0 +1,5 @@
+{prog}: unknown option -- 'Y'
+Usage: showkey [-k|-s|-a] [-t SECONDS]
+Show keycode presses and releases (-k), hexadecimal scan bytes (-s),
+or translated bytes (-a). Stop after ten idle seconds, or SECONDS
+(-t, --timeout), or, for -a, Ctrl-D.

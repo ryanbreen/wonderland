@@ -1,0 +1,15 @@
+[4mX[24m(1)     General Commands Manual    [4mX[24m(1)
+
+[1mNAME[0m
+       x - y
+
+[1mS[0m
+       Text that is a little longer than
+                   the line
+       Text  that is so much longer than
+       the line that it takes  a  second
+                 one, and more
+       Text that is a little longer than
+                                the line
+
+x              2024-05-02           [4mX[24m(1)

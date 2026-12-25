@@ -276,15 +276,10 @@ impl Buffer {
             use std::os::fd::AsFd;
             if bu_sys::isatty(io::stdin().as_fd()) {
                 bu_sys::eprintln!("Reading data from keyboard; type ^D or ^D^D to finish.");
-
             }
-            io::stdin().read_to_end(&mut b.data)?;
-
-            if !b.data.is_empty() {
-                // No file has this text yet.
-                b.saved = None
-            }
-
+            let mut text = Vec::new();
+            io::stdin().read_to_end(&mut text)?;
+            return Ok(Self::piped(text, o));
         } else if !path.as_os_str().is_empty() {
             files::allowed(&path, o, true)?;
             if o.no_read {
@@ -310,6 +305,24 @@ impl Buffer {
             }
             b.path = path;
         }
+        b.take_in(o);
+        Ok(b)
+    }
+    /// A buffer with the text of standard input, which goes on at its end.
+    pub fn piped(data: Vec<u8>, o: &Config) -> Self {
+        let mut b = Self {
+            // No file has this text yet.
+            saved: data.is_empty().then_some(0),
+            data,
+            aim: Aim::Reveal,
+            ..Self::default()
+        };
+        b.take_in(o);
+        b.pos = b.data.len();
+        b
+    }
+    fn take_in(&mut self, o: &Config) {
+        let b = self;
         if !o.raw {
             b.format = decode(&mut b.data);
         }
@@ -317,7 +330,6 @@ impl Buffer {
             b.greeting = Some(format!("Read {}", size_note(&b.data, b.format)).into());
         }
         b.syntax = syntax::choose(o, &b.path, &b.data);
-        Ok(b)
     }
     /// Give the text the newline at its end that it needs without -L.
     pub fn finish(&mut self, o: &Config) {

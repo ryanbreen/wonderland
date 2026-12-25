@@ -41,7 +41,7 @@ fn letter(c: char) -> String {
         0 => "0".into(),
         n => format!("0{n:o}"),
     };
-    if c.is_ascii_graphic() || c == ' ' {
+    if c.is_ascii_graphic() {
         format!("'{c}' ({code})")
     } else {
         code

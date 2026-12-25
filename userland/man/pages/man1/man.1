@@ -28,6 +28,8 @@ hyphen or an underscore, man shows that one: man git diff is man git-diff.
 .PP
 A PAGE with a slash in it is a file.
 .PP
+Options may also follow a PAGE. The original takes them for the names of pages there.
+.PP
 Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be
 compressed with gzip(1), bzip2(1), xz(1), zstd(1), or compress, which their names
 end with, as in ls.1.gz. A link to a page may have a name without that end, or with
@@ -114,6 +116,16 @@ Leave the right margin ragged.
 \fB\-P\fR, \fB\-\-pager\fR=\fIPAGER\fR
 Show the text with this program, whose options may follow its name.
 .TP
+\fB\-T\fR, \fB\-\-troff\-device\fR=\fINAME\fR
+Write the page as nroff \-T \fINAME\fR formats it, with the sequences for bold and
+underlined text, 80 columns to a line, and without a pager. \fINAME\fR is ascii, latin1,
+or utf8; no other device is available, nor is \-T without a name.
+.TP
+\fB\-\-warnings\fR[=\fIKIND\fR,...]
+Report problems of these kinds in the page, as \-w of nroff does, and with a ! before
+a kind not those. Without a list the kind is mac. Problems are shown on standard error
+when the text does not go to a terminal, or when MAN_KEEP_STDERR is set.
+.TP
 \fB\-p\fR, \fB\-\-preprocessor\fR=\fILIST\fR
 Only t, for tables, is available, and it is always used.
 .TP
@@ -199,6 +211,12 @@ folders do not end in man/man1, man/LANGUAGE/man1, or LANGUAGE/man1, for any sec
 is taken to be in the language of \-L or of the environment. The
 original does all of this only in a locale with an old set, and in one with UTF-8 it
 takes every page to be in UTF-8.
+.SH LANGUAGES
+A page in a folder of its language, such as man/fr/man1, is set by the rules of that
+language, whatever the environment says. For Chinese, Czech, French, German, Italian,
+Japanese, and Swedish, these are the title of the section, the space after a sentence,
+and where a line may end. Words are divided in French and German pages, and in those
+without a language, whose text is English. nroff(1) names the differences from the original.
 .SH EXAMPLES
 .EX
 man 5 passwd
@@ -223,8 +241,8 @@ that could not be read or a wrong expression, 3 when the formatter or the pager
 failed, and 16 when nothing matched. When some pages are missing and others fail,
 the status is that of the failure. With \-l, the status is that of the last file.
 .SH LIMITS
-These options are refused with an error: \-c, \-d, \-H, \-T, \-t, \-u, \-W, \-X, \-Z,
-\-\-location\-cat, and \-\-warnings. Text for a terminal is the only output. Pages
+These options are refused with an error: \-c, \-d, \-H, \-t, \-u, \-W, \-X, \-Z,
+and \-\-location\-cat. Text for a terminal is the only output. Pages
 that catman(8) has formatted ahead of time are not used.
 .PP
 Equations, pictures, graphs, bibliographies, and program listings, which other

@@ -1,0 +1,7 @@
+.TH X 1 2024-05-02 x
+.SH NAME
+x \- y
+.SH S
+.nr x 3
+.ds y yy
+a \En[x] \E*[y] \E- \E(em \E\e \EEn[x] \EfBb\EfP c

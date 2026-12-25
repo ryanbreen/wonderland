@@ -6,7 +6,7 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     fs,
-    io::{self, Read, Write},
+    io::{self, IsTerminal, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -100,7 +100,10 @@ fn open_terminal(o: &Config) -> io::Result<Terminal> {
     let before = tty
         .then(|| bu_sys::terminal_attributes(screen.as_fd()))
         .transpose()?;
-    let terminal = Terminal::open()?;
+    let terminal = Terminal::open().map_err(|e| match io::stdin().is_terminal() {
+        true => e,
+        false => io::Error::other("Standard input is not a terminal"),
+    })?;
     if let Some(before) = before {
         let mut raw = bu_sys::terminal_attributes(screen.as_fd())?;
         raw.c_oflag &= !bu_sys::screen::ONLCR;

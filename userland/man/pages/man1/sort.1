@@ -23,7 +23,8 @@ Compare decimals, floating point values, scaled sizes, months or versions.
 .TP
 .B \-r, \-s, \-u, \-R
 Reverse the order, preserve tied input order, emit one record per key or
-randomize key order. Supply random bytes with --random-source=FILE.
+randomize key order. The first 16 bytes of --random-source=FILE decide the order
+when it is given: the same bytes and the same keys give the same order.
 .TP
 .B \-c, \-C, \-\-debug
 Report the first disorder, check silently or annotate key positions.
@@ -122,7 +123,8 @@ on another. Set LC_ALL=C to get one order from every system.
 Each record must fit in memory. Otherwise sort stops with status two, before it
 changes a file of -o that is already there. The original can empty that file and
 then run out of memory. sort never does: it has all the memory that it needs
-before it opens the file.
+before it opens the file. When -m merges into a file that is there and the disk fills, the
+whole result stays in a temporary file, which sort names.
 At most 64 threads run, however large --parallel is. Only the sort of the
 records in memory is in threads: one reads them, merges runs, and writes. A merge
 reads at most 32 runs at once, however large --batch-size is.

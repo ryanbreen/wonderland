@@ -1,0 +1,9 @@
+troff: error: unrecognized warning category 'none'
+troff:<standard input>:4: warning: macro 'nosuch' not defined
+troff:<standard input>:6: warning: macro 'PPnow' not defined (possibly missing space after 'PP')
+troff:<standard input>:7: warning: macro 'none' not defined
+troff:<standard input>:7: warning: register 'noreg' not defined
+troff:<standard input>:9: warning: special character 'zz' not defined
+troff:<standard input>:11: warning: unbalanced 'el' request
+troff:<standard input>:12: warning: expected ')', got a newline
+troff:<standard input>:13: warning: expected numeric expression, got 'x'

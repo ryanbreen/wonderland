@@ -3,18 +3,23 @@ mod cli;
 mod debug;
 mod eval;
 mod frozen;
+mod pending;
 mod strings;
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     cli::main(argv)
 }
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use pending::Pending;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 type Bytes = Vec<u8>;
 type Args = Vec<Bytes>;
+/// Text that many places share: a definition, or the name of a file.
+type Shared = Rc<[u8]>;
 type Result<T> = io::Result<T>;
 
 const BUILTINS:&str="changecom changequote decr define defn divert divnum dnl dumpdef errprint eval ifdef ifelse include incr index len m4exit m4wrap maketemp popdef pushdef shift sinclude substr syscmd sysval traceoff traceon translit undefine undivert";
@@ -22,7 +27,7 @@ const EXTENSIONS:&str="__file__ __line__ __program__ builtin debugfile debugmode
 
 #[derive(Clone)]
 enum Definition {
-    Text(Bytes),
+    Text(Shared),
     Builtin(&'static str),
     /// A builtin of some other m4, which only a frozen file can name.
     Missing(Bytes),
@@ -34,25 +39,25 @@ enum Expansion {
 }
 struct Call {
     def: Definition,
-    name: Bytes,
+    name: Shared,
     args: Args,
     /// Arguments that defn turned into a builtin have no text of their own.
     tokens: Vec<Option<&'static str>>,
     parens: usize,
     leading: bool,
     /// Where the call began, its number, and whether to trace it.
-    file: Bytes,
+    file: Shared,
     line: usize,
     id: usize,
     traced: bool,
 }
 struct Source {
-    name: Bytes,
+    name: Shared,
     line: usize,
     /// The line of the call that the text in `expanded` came from.
     origin: usize,
     reader: Box<dyn Read>,
-    pending: VecDeque<u8>,
+    pending: Pending,
     expanded: usize,
     eof: bool,
     silent: bool,
@@ -61,6 +66,9 @@ struct Source {
 }
 
 /// The reference gives no reason here.
+/// How deep calls nest without -L. A macro that calls itself without an end
+/// stops here, after some 70 MB.
+const NESTING: usize = 200_000;
 const UNREADABLE_STDIN: &[u8] = b"m4:stdin:1: read error\n";
 
 impl Source {
@@ -75,7 +83,7 @@ impl Source {
 
 struct Processor<W> {
     out: W,
-    defs: HashMap<Bytes, Vec<Definition>>,
+    defs: HashMap<Shared, Vec<Definition>>,
     left: Bytes,
     right: Bytes,
     comment: Bytes,
@@ -84,7 +92,7 @@ struct Processor<W> {
     stack: Vec<Call>,
     dirs: Vec<PathBuf>,
     /// Text for the end of the input, and where each piece was given.
-    wrap: Vec<(Bytes, usize, Bytes)>,
+    wrap: Vec<(Shared, usize, Bytes)>,
     diversions: BTreeMap<i32, Bytes>,
     dest: i32,
     trace: HashSet<Bytes>,
@@ -103,12 +111,14 @@ struct Processor<W> {
     sync: bool,
     line_start: bool,
     last_line: usize,
-    last_file: Bytes,
+    last_file: Shared,
     calls: usize,
     /// Where the running builtin was called, for its messages.
-    at: Option<(Bytes, usize)>,
+    at: Option<(Shared, usize)>,
     /// Where the text being copied began, for line directives.
-    token: (Bytes, usize),
+    token: (Shared, usize),
+    /// Room for a word, or for quoted text outside of calls.
+    scratch: Bytes,
     /// Whether the remark on \\0 was made; once is enough.
     zero: bool,
 }
@@ -170,7 +180,7 @@ impl<W: Write> Processor<W> {
             .chain(EXTENSIONS.split_whitespace().filter(|_| !traditional))
         {
             defs.insert(
-                format!("{pre}{name}").into_bytes(),
+                format!("{pre}{name}").into_bytes().into(),
                 vec![Definition::Builtin(name)],
             );
         }
@@ -179,7 +189,10 @@ impl<W: Write> Processor<W> {
         } else {
             &["__gnu__", "__unix__"]
         } {
-            defs.insert(name.as_bytes().to_vec(), vec![Definition::Text(Vec::new())]);
+            defs.insert(
+                name.as_bytes().into(),
+                vec![Definition::Text(Rc::default())],
+            );
         }
         Self {
             out,
@@ -199,7 +212,7 @@ impl<W: Write> Processor<W> {
             flags: vec![],
             debug: Box::new(io::stderr()),
             arglen: 0,
-            limit: 1024,
+            limit: NESTING,
             quiet: false,
             sequence: None,
             fatal: 0,
@@ -210,10 +223,11 @@ impl<W: Write> Processor<W> {
             sync: false,
             line_start: true,
             last_line: 0,
-            last_file: vec![],
+            last_file: Rc::default(),
             calls: 0,
             at: None,
-            token: (vec![], 0),
+            token: (Rc::default(), 0),
+            scratch: vec![],
             zero: false,
         }
     }
@@ -221,17 +235,15 @@ impl<W: Write> Processor<W> {
         let f = self.files.last_mut().unwrap();
         f.origin = line;
         f.expanded += text.len();
-        for &b in text.iter().rev() {
-            f.pending.push_front(b);
-        }
+        f.pending.prepend(text);
     }
     fn source(&mut self, name: &[u8], reader: impl Read + 'static, silent: bool) {
         self.files.push(Source {
-            name: name.to_vec(),
+            name: name.into(),
             line: 1,
             origin: 1,
             reader: Box::new(reader),
-            pending: VecDeque::new(),
+            pending: Pending::default(),
             expanded: 0,
             eof: false,
             silent,
@@ -243,10 +255,13 @@ impl<W: Write> Processor<W> {
     // an include boundary, but must not advance the caller's line number.
     /// A byte of the input that has not been scanned yet.
     fn peek(&mut self, mut index: usize) -> Result<Option<u8>> {
+        if let Some(&b) = self.files.last().and_then(|f| f.pending.text().get(index)) {
+            return Ok(Some(b));
+        }
         for depth in (0..self.files.len()).rev() {
             let (parents, inputs) = self.files.split_at_mut(depth);
             let f = &mut inputs[0];
-            while index >= f.pending.len() && !f.eof {
+            while index >= f.pending.text().len() && !f.eof {
                 self.out.flush()?;
                 let mut buf = [0; 8192];
                 let n = match f.reader.read(&mut buf) {
@@ -255,7 +270,7 @@ impl<W: Write> Processor<W> {
                     Err(e) => {
                         // End only this input. Lookahead may already have
                         // buffered bytes from it or from a nested include.
-                        if parents.is_empty() && f.name == b"stdin" {
+                        if parents.is_empty() && *f.name == *b"stdin" {
                             self.status = 1;
                             io::stderr().write_all(UNREADABLE_STDIN)?;
                         } else if !f.silent {
@@ -267,12 +282,12 @@ impl<W: Write> Processor<W> {
                     }
                 };
                 f.eof = n == 0;
-                f.pending.extend(&buf[..n]);
+                f.pending.append(&buf[..n]);
             }
-            if let Some(&b) = f.pending.get(index) {
+            if let Some(&b) = f.pending.text().get(index) {
                 return Ok(Some(b));
             }
-            index -= f.pending.len();
+            index -= f.pending.text().len();
         }
         Ok(None)
     }
@@ -281,7 +296,7 @@ impl<W: Write> Processor<W> {
             && self
                 .files
                 .last()
-                .is_some_and(|f| f.eof && f.pending.is_empty())
+                .is_some_and(|f| f.eof && f.pending.text().is_empty())
         {
             if self.files.last().is_some_and(|f| f.wrapped) {
                 self.files.pop();
@@ -297,14 +312,27 @@ impl<W: Write> Processor<W> {
     // Called only after lookahead has established that the byte exists.
     fn pop(&mut self) -> Result<u8> {
         self.resume()?;
-        let f = self.files.last_mut().unwrap();
-        let b = f.pending.pop_front().unwrap();
-        if f.expanded > 0 {
-            f.expanded -= 1;
-        } else {
-            f.line += usize::from(b == 10);
-        }
+        let b = self.files.last().unwrap().pending.text()[0];
+        self.skip(1);
         Ok(b)
+    }
+    /// Go past N bytes that the newest input still holds.
+    fn skip(&mut self, n: usize) {
+        let f = self.files.last_mut().unwrap();
+        let expanded = n.min(f.expanded);
+        f.expanded -= expanded;
+        let read = &f.pending.text()[expanded..n];
+        f.line += read.iter().filter(|&&b| b == b'\n').count();
+        f.pending.skip(n);
+    }
+    /// Move bytes for as long as WANTED holds, and as the newest input has them.
+    fn take_run(&mut self, into: &mut Bytes, wanted: impl Fn(u8) -> bool) -> Result<usize> {
+        self.resume()?;
+        let text = self.files.last().unwrap().pending.text();
+        let n = text.iter().position(|&b| !wanted(b)).unwrap_or(text.len());
+        into.extend(&text[..n]);
+        self.skip(n);
+        Ok(n)
     }
     fn discard(&mut self, n: usize) -> Result<()> {
         for _ in 0..n {
@@ -313,7 +341,11 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
     fn starts(&mut self, delimiter: fn(&Self) -> &[u8]) -> Result<bool> {
-        let len = delimiter(self).len();
+        let (wanted, f) = (delimiter(self), self.files.last());
+        let len = wanted.len();
+        if let Some(text) = f.and_then(|f| f.pending.text().get(..len)) {
+            return Ok(len != 0 && text == wanted);
+        }
         for i in 0..len {
             if self.peek(i)? != Some(delimiter(self)[i]) {
                 return Ok(false);
@@ -324,24 +356,34 @@ impl<W: Write> Processor<W> {
     fn location(&self) -> Bytes {
         match self.here() {
             (_, 0) => b"m4: ".to_vec(),
-            (name, line) => [b"m4:", name.as_slice(), b":", &decimal(line), b": "].concat(),
+            (name, line) => [b"m4:", &*name, b":", &decimal(line), b": "].concat(),
         }
     }
     /// Where the running builtin was called, or else the file and line that
     /// the scanner has reached.
-    fn here(&self) -> (Bytes, usize) {
+    fn here(&self) -> (Shared, usize) {
         self.at
             .clone()
             .unwrap_or_else(|| Self::reached(&self.files))
     }
-    fn reached(files: &[Source]) -> (Bytes, usize) {
+    fn reached(files: &[Source]) -> (Shared, usize) {
         let f = files.last();
-        f.map_or((vec![], 0), |f| (f.name.clone(), f.current()))
+        f.map_or((Rc::default(), 0), |f| (f.name.clone(), f.current()))
     }
-    /// Report a problem that does not change the exit status.
+    /// Report a problem. It changes the exit status only with -E.
     fn complain(&mut self, parts: &[&[u8]]) -> Result<()> {
         self.out.flush()?;
+        self.count_as_error();
         io::stderr().write_all(&[self.location().as_slice(), &parts.concat(), b"\n"].concat())
+    }
+    /// With -E a message makes the run fail, and with a second one it ends there.
+    fn count_as_error(&mut self) {
+        if self.fatal > 0 {
+            self.status = 1;
+        }
+        if self.fatal > 1 {
+            self.exit = true;
+        }
     }
     /// Report where `line` is, and stop.
     fn give_up(&mut self, file: &[u8], line: usize, msg: &[u8]) -> Result<()> {
@@ -369,12 +411,6 @@ impl<W: Write> Processor<W> {
     fn warn(&mut self, msg: &[u8]) -> Result<()> {
         if !self.quiet {
             self.complain(&[b"Warning: ", msg])?;
-            if self.fatal > 0 {
-                self.status = 1;
-            }
-            if self.fatal > 1 {
-                self.exit = true;
-            }
         }
         Ok(())
     }
@@ -388,7 +424,7 @@ impl<W: Write> Processor<W> {
             if self.line_start && (self.last_line != line || self.last_file != name) {
                 write!(text, "#line {line}")?;
                 if self.last_file != name {
-                    text.extend([b" \"", name.as_slice(), b"\""].concat());
+                    text.extend([b" \"", &*name, b"\""].concat());
                     self.last_file = name;
                 }
                 text.push(b'\n');
@@ -411,7 +447,7 @@ impl<W: Write> Processor<W> {
     }
     /// Text from elsewhere breaks the count of lines, so name the next one.
     fn unsync(&mut self) {
-        self.last_file.clear();
+        self.last_file = Rc::default();
         self.last_line = 0;
     }
     fn literal(&mut self, s: &[u8]) -> Result<()> {
@@ -423,6 +459,15 @@ impl<W: Write> Processor<W> {
             self.emit(s)
         }
     }
+    /// Quote with these from now on. An empty end is the usual one.
+    fn quotes(&mut self, open: &[u8], close: &[u8]) {
+        self.left = open.to_vec();
+        self.right = if close.is_empty() { b"'" } else { close }.to_vec();
+    }
+    fn comments(&mut self, open: &[u8], close: &[u8]) {
+        self.comment = open.to_vec();
+        self.stop = if close.is_empty() { b"\n" } else { close }.to_vec();
+    }
     fn quoted(&self, s: &[u8]) -> Bytes {
         [self.left.as_slice(), s, &self.right].concat()
     }
@@ -431,13 +476,24 @@ impl<W: Write> Processor<W> {
         let open: fn(&Self) -> &[u8] = if comment { |m| &m.comment } else { |m| &m.left };
         let close: fn(&Self) -> &[u8] = if comment { |m| &m.stop } else { |m| &m.right };
         self.discard(open(self).len())?;
-        let mut text = if comment {
-            open(self).to_vec()
+        let mut text = if let Some(call) = self.stack.last_mut() {
+            call.leading = false;
+            std::mem::take(call.args.last_mut().unwrap())
         } else {
-            Vec::new()
+            std::mem::take(&mut self.scratch)
         };
+        if comment {
+            text.extend(open(self));
+        }
         let mut depth = 1;
-        loop {
+        if let ([open], [close], false) = (&self.left[..], &self.right[..], comment) {
+            let (open, close) = (*open, *close);
+            depth = self.nested(&mut text, open, close)?;
+        }
+        while depth > 0 {
+            // Go straight to the next byte that can begin a delimiter.
+            let (first, last) = (open(self)[0], close(self)[0]);
+            self.take_run(&mut text, |b| b != last && (comment || b != first))?;
             if self.starts(close)? {
                 depth -= 1;
                 self.discard(close(self).len())?;
@@ -459,16 +515,56 @@ impl<W: Write> Processor<W> {
                 return self.give_up(&file, line, b"end of file in string");
             }
         }
-        self.literal(&text)
+        if let Some(call) = self.stack.last_mut() {
+            *call.args.last_mut().unwrap() = text;
+        } else {
+            self.emit(&text)?;
+            text.clear();
+            self.scratch = text;
+        }
+        Ok(())
+    }
+    /// Read quoted text whose delimiters are one byte each, as far as the newest
+    /// input has it, and return how many quotes are still open.
+    fn nested(&mut self, into: &mut Bytes, open: u8, close: u8) -> Result<usize> {
+        self.resume()?;
+        let (text, mut depth, mut at) = (self.files.last().unwrap().pending.text(), 1, 0);
+        while at < text.len() {
+            // Eight bytes at once: each hit sets the high bit of its byte.
+            let (word, size) = match text[at..].first_chunk::<8>() {
+                Some(chunk) => (u64::from_le_bytes(*chunk), 8),
+                None => (u64::from(text[at]), 1),
+            };
+            let mut hits = pending::equal(word, open) | pending::equal(word, close);
+            hits &= if size == 1 { 0x80 } else { u64::MAX };
+            while hits != 0 {
+                let here = at + hits.trailing_zeros() as usize / 8;
+                hits &= hits - 1;
+                if text[here] != close {
+                    depth += 1;
+                    continue;
+                }
+                depth -= 1;
+                if depth == 0 {
+                    into.extend(&text[..here]);
+                    self.skip(here + 1);
+                    return Ok(0);
+                }
+            }
+            at += size;
+        }
+        into.extend(text);
+        self.skip(at);
+        Ok(depth)
     }
     fn word(&mut self) -> Result<()> {
-        let mut name = Vec::new();
+        let mut name = std::mem::take(&mut self.scratch);
         let (file, line) = self.here();
         while self
             .peek(0)?
             .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
-            name.push(self.pop()?)
+            self.take_run(&mut name, |b| b.is_ascii_alphanumeric() || b == b'_')?;
         }
         if self.sync {
             // A word can end an included file and go on in the one before it,
@@ -476,8 +572,15 @@ impl<W: Write> Processor<W> {
             self.resume()?;
             self.token.0 = self.here().0;
         }
-        let Some(def) = self.defs.get(&name).and_then(|v| v.last()).cloned() else {
-            return self.literal(&name);
+        let known = self.defs.get_key_value(&name[..]);
+        let known = known.and_then(|(name, defs)| Some((name.clone(), defs.last()?.clone())));
+        if known.is_none() {
+            self.literal(&name)?;
+        }
+        name.clear();
+        self.scratch = name;
+        let Some((name, def)) = known else {
+            return Ok(());
         };
         let parens = self.peek(0)? == Some(b'(');
         if !parens
@@ -570,6 +673,26 @@ impl<W: Write> Processor<W> {
                 self.delimited(false)?;
                 continue;
             }
+            if !self.sync && !self.stack.last().is_some_and(|call| call.leading) {
+                // Copy text that means nothing at once.
+                let first = |s: &[u8]| s.first().copied();
+                let (quote, note) = (first(&self.left), first(&self.comment));
+                let plain = |b: u8| {
+                    !(b.is_ascii_alphabetic() || matches!(b, b'_' | b'(' | b')' | b','))
+                        && Some(b) != quote
+                        && Some(b) != note
+                };
+                let mut run = std::mem::take(&mut self.scratch);
+                let found = self.take_run(&mut run, plain)? > 0;
+                if found {
+                    self.literal(&run)?;
+                }
+                run.clear();
+                self.scratch = run;
+                if found {
+                    continue;
+                }
+            }
             self.pop()?;
             if let Some(call) = self.stack.last_mut() {
                 match b {
@@ -605,6 +728,13 @@ impl<W: Write> Processor<W> {
         let mut out = Vec::new();
         let mut i = 0;
         while i < body.len() {
+            let plain = body[i..].iter().position(|&b| b == b'$');
+            let plain = plain.unwrap_or(body.len() - i);
+            if plain > 0 {
+                out.extend(&body[i..i + plain]);
+                i += plain;
+                continue;
+            }
             let b = body[i];
             i += 1;
             if b == b'$' && i < body.len() {
@@ -630,7 +760,9 @@ impl<W: Write> Processor<W> {
                                 out.push(b',')
                             }
                             if body[i] == b'@' {
-                                out.extend(self.quoted(a))
+                                out.extend(&self.left);
+                                out.extend(a);
+                                out.extend(&self.right)
                             } else {
                                 out.extend(a)
                             }
@@ -665,7 +797,13 @@ impl<W: Write> Processor<W> {
             let line = [self.trace_args(&call), b" -> ???".to_vec()].concat();
             self.trace_line(&call, level, &line)?;
         }
-        let def = std::mem::replace(&mut call.def, Definition::Text(vec![]));
+        // The arguments appear in the quotes that the call began with.
+        let before = if call.traced && !self.flag(b'c') {
+            self.trace_args(&call)
+        } else {
+            vec![]
+        };
+        let def = std::mem::replace(&mut call.def, Definition::Text(Rc::default()));
         // Choosing the flags leaves an empty line in place of its own trace.
         let blank = matches!(def, Definition::Builtin("debugmode")) && !call.args.is_empty();
         let result = match def {
@@ -689,7 +827,7 @@ impl<W: Write> Processor<W> {
             self.report(&[])?;
         } else if call.traced {
             let mut line = if !self.flag(b'c') {
-                self.trace_args(&call)
+                before
             } else if call.args.is_empty() {
                 vec![]
             } else {
@@ -723,7 +861,7 @@ impl<W: Write> Processor<W> {
 
 impl<W: Write> Processor<W> {
     fn define(&mut self, name: &[u8], value: Definition, push: bool) {
-        let entries = self.defs.entry(name.to_vec()).or_default();
+        let entries = self.defs.entry(name.into()).or_default();
         if !push {
             entries.pop();
         }
@@ -857,23 +995,23 @@ impl<W: Write> Processor<W> {
                         .concat(),
                     )?;
                 }
-                self.define(x, Definition::Text(y.to_vec()), op == "pushdef")
+                self.define(x, Definition::Text(y.into()), op == "pushdef")
             }
             "undefine" | "popdef" => {
                 for name in args {
                     if op == "undefine"
-                        || self.defs.get_mut(name).is_some_and(|v| {
+                        || self.defs.get_mut(&name[..]).is_some_and(|v| {
                             v.pop();
                             v.is_empty()
                         })
                     {
-                        self.defs.remove(name);
+                        self.defs.remove(&name[..]);
                     }
                 }
             }
             "defn" => {
                 for name in args {
-                    match self.defs.get(name).and_then(|v| v.last()) {
+                    match self.defs.get(&name[..]).and_then(|v| v.last()) {
                         Some(Definition::Text(v)) => out.extend(self.quoted(v)),
                         Some(Definition::Missing(_)) => self.missing(name)?,
                         Some(Definition::Builtin(op)) if args.len() == 1 => {
@@ -890,21 +1028,21 @@ impl<W: Write> Processor<W> {
             }
             "dumpdef" => {
                 let mut names = if args.is_empty() {
-                    self.defs.keys().cloned().collect::<Args>()
+                    self.defs.keys().map(|name| name.to_vec()).collect::<Args>()
                 } else {
                     args.to_vec()
                 };
                 names.sort();
                 // Report every unknown name before the first definition.
                 for name in &names {
-                    if !self.defs.contains_key(name) {
+                    if !self.defs.contains_key(&name[..]) {
                         self.complain(&[b"undefined macro `", name, b"'"])?;
                     }
                 }
                 for name in names {
-                    let text = match self.defs.get(&name).and_then(|v| v.last()) {
+                    let text = match self.defs.get(&name[..]).and_then(|v| v.last()) {
                         Some(Definition::Text(v)) if self.flag(b'q') => self.quoted(v),
-                        Some(Definition::Text(v)) => v.clone(),
+                        Some(Definition::Text(v)) => v.to_vec(),
                         Some(Definition::Builtin(n)) => format!("<{n}>").into_bytes(),
                         Some(Definition::Missing(n)) => [b"<", n.as_slice(), b">"].concat(),
                         None => continue,
@@ -941,13 +1079,10 @@ impl<W: Write> Processor<W> {
                 }
             }
             "changequote" => {
-                self.left = args.first().cloned().unwrap_or_else(|| vec![96]);
-                self.right = if y.is_empty() { vec![39] } else { y.to_vec() };
+                let open = args.first().cloned().unwrap_or_else(|| vec![96]);
+                self.quotes(&open, y);
             }
-            "changecom" => {
-                self.comment = x.to_vec();
-                self.stop = if y.is_empty() { vec![10] } else { y.to_vec() };
-            }
+            "changecom" => self.comments(x, y),
             "dnl" => {
                 while self.peek(0)?.is_some() {
                     if self.pop()? == 10 {
@@ -1238,7 +1373,13 @@ impl<W: Write> Processor<W> {
         self.debug = if path.is_empty() {
             Box::new(io::stderr())
         } else {
-            Box::new(std::fs::File::create(OsStr::from_bytes(path))?)
+            // What an earlier run or macro wrote there stays.
+            let mut file = std::fs::OpenOptions::new();
+            Box::new(
+                file.append(true)
+                    .create(true)
+                    .open(OsStr::from_bytes(path))?,
+            )
         };
         Ok(())
     }
@@ -1253,13 +1394,14 @@ impl<W: Write> Processor<W> {
     }
     fn file_error(&mut self, path: &[u8], err: io::Error) -> Result<()> {
         self.status = 1;
+        self.count_as_error();
         self.out.flush()?;
         Self::report_file_error(&self.here(), path, err)
     }
-    fn report_file_error(at: &(Bytes, usize), path: &[u8], err: io::Error) -> Result<()> {
+    fn report_file_error(at: &(Shared, usize), path: &[u8], err: io::Error) -> Result<()> {
         let mut text = b"m4:".to_vec();
         if at.1 > 0 {
-            text.extend([at.0.as_slice(), b":", &decimal(at.1), b":"].concat());
+            text.extend([&*at.0, b":", &decimal(at.1), b":"].concat());
         }
         let msg = bu_diag::file_error(&err);
         text.extend([b" cannot open `", path, b"': ", msg.as_bytes(), b"\n"].concat());

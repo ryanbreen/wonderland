@@ -285,11 +285,11 @@ impl Troff<'_> {
     /// A name after an escape: one character, `(` and two, or `[` and any
     /// number up to `]`.
     pub(crate) fn name(&mut self) -> String {
-        match self.copy() {
+        match self.named() {
             Some((Item::Char('('), _)) => {
                 let mut name = String::new();
                 for _ in 0..2 {
-                    if let Some((Item::Char(c), _)) = self.copy() {
+                    if let Some((Item::Char(c), _)) = self.named() {
                         name.push(c);
                     }
                 }
@@ -298,7 +298,7 @@ impl Troff<'_> {
             Some((Item::Char('['), _)) => {
                 let mut name = String::new();
                 let mut depth = 0;
-                while let Some((item, _)) = self.copy() {
+                while let Some((item, _)) = self.named() {
                     match item {
                         Item::Char('\n') => break,
                         Item::Char(']') if depth == 0 => break,
@@ -313,6 +313,18 @@ impl Troff<'_> {
             }
             Some((Item::Char(c), _)) => c.to_string(),
             _ => String::new(),
+        }
+    }
+
+    /// The next character of a name, in which `\E` is an escape character too.
+    fn named(&mut self) -> Option<(Item, bool)> {
+        loop {
+            let next = self.copy()?;
+            if !next.1 || !self.peek_is('E') {
+                return Some(next);
+            }
+            self.raw();
+            self.push([next.0].into(), Kind::Text, "", None);
         }
     }
 
@@ -333,6 +345,9 @@ impl Troff<'_> {
                     _ => None,
                 };
                 let name = self.name();
+                if !name.is_empty() && !self.has_register(&name) {
+                    self.warn_undefined("reg", "register", &name);
+                }
                 if let Some(sign) = sign {
                     self.step(&name, sign);
                 }
@@ -360,6 +375,8 @@ impl Troff<'_> {
                 if let Some(value) = self.object(name) {
                     let args = (!args.is_empty()).then_some(args);
                     self.push(value, Kind::Text, name, args);
+                } else if !name.is_empty() {
+                    self.warn_undefined("mac", "macro", name);
                 }
             }
             _ => {
@@ -424,6 +441,10 @@ impl Troff<'_> {
                 '\n' => Tok::Newline,
                 '\t' => Tok::Tab,
                 '\u{1}' => Tok::Leader,
+                // An unbreakable space and a soft hyphen are other ways to write
+                // `\~` and `\%` (groff_char(7)).
+                '\u{a0}' => Tok::Stretch,
+                '\u{ad}' => Tok::Hyphen,
                 c => Tok::Char(c),
             };
         }
@@ -431,6 +452,10 @@ impl Troff<'_> {
 
     /// The token an escape sequence makes, if it makes one.
     fn escaped(&mut self) -> Option<Tok> {
+        // `\E` is the escape character itself once text is not only copied.
+        while self.peek_is('E') {
+            self.raw();
+        }
         if let Some(&Item::Char('f' | 's' | 'm' | 'M' | 'F' | 'H' | 'S' | 'k')) = self.peek() {
             self.touched = true;
         }
@@ -458,7 +483,7 @@ impl Troff<'_> {
                 self.interpolate(c);
                 return None;
             }
-            'e' | 'E' => Tok::Escape,
+            'e' => Tok::Escape,
             '&' => Tok::Dummy,
             ')' => Tok::Transparent,
             '%' => Tok::Hyphen,
@@ -724,19 +749,19 @@ impl Troff<'_> {
     /// `\s` with its many forms. A terminal has one size, so only the
     /// argument matters, and only to be skipped.
     fn size_escape(&mut self) {
-        let mut next = self.copy();
+        let mut next = self.named();
         if let Some((Item::Char('+' | '-'), _)) = next {
-            next = self.copy();
+            next = self.named();
         }
         match next {
             Some((Item::Char('('), _)) => {
                 for _ in 0..2 {
-                    self.copy();
+                    self.named();
                 }
             }
             Some((Item::Char(open @ ('[' | '\'')), _)) => {
                 let close = if open == '[' { ']' } else { open };
-                while let Some((Item::Char(c), _)) = self.copy() {
+                while let Some((Item::Char(c), _)) = self.named() {
                     if c == close || c == '\n' {
                         break;
                     }
@@ -803,8 +828,12 @@ impl Troff<'_> {
             parts.push(Node::Motion(wide));
             Node::Group(parts)
         } else {
-            let line = repeated(&glyph, length.abs());
-            if length < 0 {
+            let line = repeated(&glyph, super::quantum(length.abs(), HORIZONTAL));
+            if length.abs() < glyph.width() {
+                // There is always one, and only the length is moved over.
+                let over = super::quantum(length, HORIZONTAL);
+                Node::Group(vec![Node::Zero(vec![glyph]), Node::Motion(over)])
+            } else if length < 0 {
                 Node::Group(vec![Node::Motion(length), line])
             } else {
                 line
@@ -864,9 +893,9 @@ impl Troff<'_> {
             "4" if !translated => Font::BOTH,
             _ => {
                 if name.bytes().all(|b| b.is_ascii_digit()) {
-                    self.say(&format!("warning: no font mounted at position {name}"));
+                    self.warn("font", &format!("no font mounted at position {name}"));
                 } else {
-                    self.say(&format!("warning: cannot select font '{name}'"));
+                    self.warn("font", &format!("cannot select font '{name}'"));
                     // `\fP` that follows changes nothing.
                     self.env.previous_font = self.env.font;
                 }

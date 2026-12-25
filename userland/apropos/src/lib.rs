@@ -23,7 +23,7 @@ Search manual page names and summaries for each KEYWORD, a regular expression.
   -s, --sections=LIST      search only these sections, such as 1:8
   -v, --verbose            warn when MANPATH replaces the configured path
   -w, --wildcard           keywords are shell patterns
-  -?, --help               show this help and exit
+  -?, -h, --help           show this help and exit
       --usage              show the synopsis and exit
   -V, --version            show the version and exit
 ",
@@ -42,6 +42,7 @@ Search manual page names and summaries for each KEYWORD, a regular expression.
         Spec::new("verbose", Some('v'), Flag),
         Spec::new("wildcard", Some('w'), Flag),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],

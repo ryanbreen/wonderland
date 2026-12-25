@@ -97,7 +97,7 @@ fn problems() {
     fs::remove_file(host.path("m/index.db")).unwrap();
     let path = host.path("m");
     let err = format!("catman: cannot read database {path}/index.db: No such file or directory\n");
-    assert_eq!(host.run(BIN, &["-M", "m"]), (1, String::new(), err));
+    assert_eq!(host.run(BIN, &["-M", "m"]), (0, String::new(), err));
     host.file("m/index.db", INDEX).directory("m/cat1");
     fs::set_permissions(host.path("m/cat1"), fs::Permissions::from_mode(0o555)).unwrap();
     // Permissions do not stop the superuser.

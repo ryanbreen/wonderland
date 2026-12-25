@@ -25,6 +25,11 @@
 +++a echo x
 ++a :
 ++a echo x
++a trap - DEBUG
++b PS4='+b '
++a eval 'echo c'
+++b echo c
++c PS4='+c '
++a true
 +a eval 'echo t'
-+++a echo x
 ++a echo t

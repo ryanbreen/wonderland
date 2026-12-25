@@ -30,7 +30,7 @@ Show on standard error the configuration that was read.
 Format these colon-separated hierarchies. The default is MANPATH, or else every
 hierarchy that MANDB_MAP names in the configuration.
 .TP
-\fB\-?\fR, \fB\-\-help\fR
+\fB\-?\fR, \fB\-h\fR, \fB\-\-help\fR
 Show the help and exit.
 .TP
 \fB\-\-usage\fR
@@ -41,8 +41,9 @@ Show the version and exit.
 .SH EXIT STATUS
 0 on success, 1 for a usage, configuration, or operational error, and 3 when a
 page could not be formatted. The others are still formatted then, and the page's
-last text is kept. An index that cannot be read, or a directory that cannot be
-written, is an operational error, and gives 1 even when a page failed too.
+last text is kept. A directory that cannot be written is an operational error, and
+gives 1 even when a page failed too. A hierarchy without an index that can be read
+is named in a message and left out, which does not change the status.
 .SH ENVIRONMENT
 .TP
 .B MANPATH

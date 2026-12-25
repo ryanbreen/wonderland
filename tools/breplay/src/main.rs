@@ -715,6 +715,11 @@ fn run_case(
     let holder_image = holds_socket(program, &case.id)
         .then(|| File::open(env::current_exe()?))
         .transpose()?;
+    // The input too, which is outside of the domain.
+    let opened = match File::open(&input) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        file => Some(file.op("open case input")?),
+    };
     let mut cmd = command(binary, dir, case, program, slave).op("prepare case command")?;
     let io_start = Instant::now();
     cmd.current_dir(dir).env_clear();
@@ -763,11 +768,12 @@ fn run_case(
         file.rewind().op("rewind scratch file")?;
         cmd.stdin(file);
     } else if raw || case.script.is_some() {
-        if input.try_exists().op("stat case input")? {
-            bytes = Some(fs::read(input).op("read case input")?);
+        if let Some(mut file) = opened {
+            let data = bytes.insert(Vec::new());
+            io::Read::read_to_end(&mut file, data).op("read case input")?;
         }
-    } else if input.try_exists().op("stat case input")? {
-        cmd.stdin(File::open(input).op("open case input")?);
+    } else if let Some(file) = opened {
+        cmd.stdin(file);
     } else {
         cmd.stdin(Stdio::null());
     }
@@ -800,6 +806,14 @@ fn run_case(
         tree = Some(workers);
     } else {
         target = Target::start(binary, dir, case)?;
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(group) = tree
+        .as_ref()
+        .map(|workers| workers.group())
+        .or(target.as_ref().map(|target| target.child.id()))
+    {
+        host::join(&mut cmd, group);
     }
     let mut absolute = None;
     if program == "renice" && goldens.status == "0" {

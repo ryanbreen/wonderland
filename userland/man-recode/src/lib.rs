@@ -30,7 +30,7 @@ page's result is not compressed, and has no compression suffix in its name.
   -q, --quiet           do not report text that no set fits
       --suffix=SUFFIX   write each result to the file's name with SUFFIX
   -t, --to-code=CODE    the set to write, with //IGNORE or //TRANSLIT
-  -?, --help            show this help and exit
+  -?, -h, --help        show this help and exit
       --usage           show the synopsis and exit
   -V, --version         show the version and exit
 ",
@@ -41,6 +41,7 @@ page's result is not compressed, and has no compression suffix in its name.
         Spec::new("suffix", None, Required),
         Spec::new("to-code", Some('t'), Required),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],

@@ -4,11 +4,14 @@ use crate::{
     ast::{Assigned, Bytes, Kind},
     builtins::{failed, usage, write_out},
     input::Input,
+    operations::with_letters,
     options,
     parser::{is_name, Parser},
     shell::{Flow, Opt, Shell, Unwind, Value, Variable},
     toggles::Toggle,
-    variables::{outside, split_reference, Item, Key, Letters, Own, Place, CIRCULAR},
+    variables::{
+        outside, split_reference, Item, Key, Letters, Own, Place, CIRCULAR, MOST_REFERENCES,
+    },
 };
 
 /// What the letters ask for.
@@ -31,6 +34,21 @@ impl Wanted {
     }
     fn says(&self, shell: &Shell, name: &[u8], reason: &str) {
         shell.error_about(&[self.command.as_bytes(), b": ", name].concat(), reason);
+    }
+    /// What becomes of the letters of a variable. Two at once are none.
+    fn letters(&self, old: Option<Letters>) -> Option<Letters> {
+        let cases = [
+            (b'l', Letters::Lower),
+            (b'u', Letters::Upper),
+            (b'c', Letters::Capital),
+        ];
+        let mut chosen = cases.iter().filter(|(letter, _)| self.has(*letter));
+        let letters = match chosen.next() {
+            Some((_, letters)) => chosen.next().is_none().then_some(*letters),
+            None => old,
+        };
+        let mut dropped = cases.iter().filter(|(letter, _)| self.drops(*letter));
+        letters.filter(|letters| !dropped.any(|(_, own)| own == letters))
     }
 }
 
@@ -369,6 +387,9 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
         let letters: String = letters.map(|(_, letter)| letter).collect();
         [b"declare -f", letters.as_bytes(), b" ", name, b"\n"].concat()
     };
+    let plain = |function: &crate::shell::Function| {
+        !function.readonly && !function.trace && !function.export
+    };
     let mut text = Vec::new();
     if names.is_empty() {
         let mut names: Vec<_> = shell.functions.keys().cloned().collect();
@@ -382,17 +403,17 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
             if !chosen {
                 continue;
             }
-            let line = line(&name, function);
             if !only_names {
                 text.extend(shell.function_text(&name));
             }
-            if only_names || changes {
-                text.extend(line);
+            if only_names || !plain(function) {
+                text.extend(line(&name, function));
             }
         }
         return write_out(shell, wanted.command.as_bytes(), &text);
     }
     let mut status = 0;
+    let shows = wanted.has(b'p') && matches!(&wanted.command[..], "declare" | "typeset" | "local");
     for name in names {
         if name.contains(&b'=') && !only_names {
             shell.error_about(
@@ -404,11 +425,17 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
         let Some(function) = shell.functions.get_mut(name) else {
             if changes && !matches!(&wanted.command[..], "declare" | "typeset" | "local") {
                 wanted.says(shell, name, "not a function");
+            } else if shows {
+                wanted.says(shell, name, "not found");
             }
             status = 1;
             continue;
         };
-        if changes {
+        if shows && !only_names {
+            let line = (!plain(function)).then(|| line(name, function));
+            text.extend(shell.function_text(name));
+            text.extend(line.unwrap_or_default());
+        } else if changes && !shows {
             if function.readonly && wanted.drops(b'r') {
                 wanted.says(shell, name, "readonly function");
                 status = 1;
@@ -445,13 +472,21 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         shell.error(&[&start[..], b"': not a valid identifier"].concat());
         return Ok(false);
     };
-    let reference = wanted.has(b'n') || wanted.drops(b'n');
+    let mut reference = wanted.has(b'n') || wanted.drops(b'n');
     // Where the function has a reference of that name, its target becomes local,
-    // and the variable of the caller stays as it is.
-    let leads = wanted.local
+    // and the variable of the caller stays as it is. One that leads to a
+    // reference from outside is itself what changes, unless the value is a list.
+    // With `-a` or `-A` it turns into a local array.
+    let mut leads = wanted.local
         && !reference
         && shell.has_own(&operand.name)
         && shell.is_reference(&operand.name);
+    let array = wanted.has(b'a') || wanted.has(b'A');
+    let list = matches!(operand.value, Given::List(_)) || operand.subscript.is_some();
+    let mut itself = leads && (array || !list) && shell.leads_outside(&operand.name);
+    if itself {
+        (reference, leads) = (true, false);
+    }
     if leads {
         operand.name = match shell.follow(&operand.name) {
             // One to itself takes the value.
@@ -479,6 +514,11 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     let stays = (wanted.has(b'x') || wanted.has(b'r')) && !wanted.has(b'g');
     // In `x=1 export x` the value is that of the variable below at once.
     let settled = stays && !wanted.local && shell.settle_given(name)?;
+    if itself && array && !shell.variables.get(name).is_some_and(|v| v.readonly) {
+        let variable = shell.variable(name);
+        (variable.reference, variable.value) = (false, Value::Unset);
+        itself = false;
+    }
     let old = shell.variables.get(name);
     let own = old.is_some_and(|v| v.own.is_some());
     let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
@@ -519,8 +559,25 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         wanted.says(shell, name, reason);
         return Ok(false);
     }
-    if wanted.has(b'n') && !refers(shell, wanted, &operand) {
+    let targets = wanted.has(b'n') || itself;
+    let old = shell.variables.get(name);
+    // `-n` takes over neither `-i` nor the letters from before.
+    let letters = wanted.letters(old.and_then(|v| v.letters).filter(|_| !wanted.has(b'n')));
+    if let (Given::Text(text), true) = (&mut operand.value, targets) {
+        if operand.append {
+            let before = old.and_then(Variable::text);
+            text.splice(0..0, before.cloned().unwrap_or_default());
+        }
+    }
+    if targets && !refers(shell, wanted, &operand) {
         return Ok(false);
+    }
+    if let (Given::Text(text), true, Some(letters)) = (&mut operand.value, targets, letters) {
+        let own = with_letters(text, letters, shell.charset());
+        let changed = std::mem::replace(text, own) != *text;
+        if changed && !refers(shell, wanted, &operand) {
+            return Ok(false);
+        }
     }
     let name = operand.name;
     if matches!(&operand.value, Given::Text(text) if text.starts_with(b"(")) {
@@ -550,6 +607,7 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
             variable.make_array(false);
         }
     }
+    variable.integer &= !wanted.has(b'n');
     for (letter, flag) in [
         (b'i', &mut variable.integer),
         (b'n', &mut variable.reference),
@@ -558,24 +616,10 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     ] {
         *flag = (*flag || wanted.has(letter)) && !wanted.drops(letter);
     }
-    let cases = [
-        (b'l', Letters::Lower),
-        (b'u', Letters::Upper),
-        (b'c', Letters::Capital),
-    ];
-    let mut chosen = cases.iter().filter(|(letter, _)| wanted.has(*letter));
-    if let Some((_, letters)) = chosen.next() {
-        // Two at once are none.
-        variable.letters = chosen.next().is_none().then_some(*letters);
-    }
-    let dropped = |letters| {
-        let mut cases = cases.iter();
-        cases.any(|(letter, own)| *own == letters && wanted.drops(*letter))
-    };
-    variable.letters = variable.letters.filter(|letters| !dropped(*letters));
+    variable.letters = letters;
     match operand.value {
         Given::Nothing => {}
-        Given::Text(text) if wanted.has(b'n') => variable.value = Value::Text(text),
+        Given::Text(text) if targets => variable.value = Value::Text(text),
         Given::Text(mut text) => {
             let integer = variable.integer;
             // The value can use what the subscript changes.
@@ -825,6 +869,23 @@ impl Shell {
             return Some(make(variable));
         }
         self.with_variable(name, make)
+    }
+
+    /// Whether a reference of the function that runs leads to one that it does
+    /// not have itself.
+    fn leads_outside(&self, name: &[u8]) -> bool {
+        let mut now = name;
+        for _ in 0..MOST_REFERENCES {
+            let text = self.variables.get(now).and_then(Variable::text);
+            match text.and_then(|text| split_reference(text)) {
+                Some((next, None)) if next != now && self.is_reference(next) => now = next,
+                _ => return false,
+            }
+            if !self.has_own(now) {
+                return true;
+            }
+        }
+        false
     }
 
     /// `local -n name=name` refers to the variable outside every function,
