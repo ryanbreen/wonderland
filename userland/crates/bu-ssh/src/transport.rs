@@ -7,43 +7,54 @@ use super::{
     host::{self, Kind},
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES, THEIRS},
     wire::{names, Fields, Put},
-    Error, Result,
+    Error, Key, Result,
 };
 use bu_flate::{Packer, Unpacker, Work};
 use std::{
     collections::VecDeque,
     io::{Read, Write},
+    sync::Arc,
 };
 
-pub(crate) mod number {
+pub mod number {
     //! The numbers of the messages here.
-    pub(crate) const DISCONNECT: u8 = 1;
-    pub(crate) const IGNORE: u8 = 2;
-    pub(crate) const UNIMPLEMENTED: u8 = 3;
-    pub(crate) const DEBUG: u8 = 4;
-    pub(crate) const SERVICE_REQUEST: u8 = 5;
-    pub(crate) const SERVICE_ACCEPT: u8 = 6;
-    pub(crate) const EXT_INFO: u8 = 7;
-    pub(crate) const KEXINIT: u8 = 20;
-    pub(crate) const NEWKEYS: u8 = 21;
-    pub(crate) const KEX_INIT: u8 = 30;
+    pub const DISCONNECT: u8 = 1;
+    pub const IGNORE: u8 = 2;
+    pub const UNIMPLEMENTED: u8 = 3;
+    pub const DEBUG: u8 = 4;
+    pub const SERVICE_REQUEST: u8 = 5;
+    pub const SERVICE_ACCEPT: u8 = 6;
+    pub const EXT_INFO: u8 = 7;
+    pub const KEXINIT: u8 = 20;
+    pub const NEWKEYS: u8 = 21;
+    pub const KEX_INIT: u8 = 30;
     /// Those of RFC 4419, for a group that the server chooses.
-    pub(crate) const GROUP: u8 = 31;
-    pub(crate) const GROUP_INIT: u8 = 32;
+    pub const GROUP: u8 = 31;
+    pub const GROUP_INIT: u8 = 32;
 
-    pub(crate) const GROUP_REQUEST: u8 = 34;
+    pub const GROUP_REQUEST: u8 = 34;
 }
 use number::*;
 
 const VERSION: &[u8] = b"SSH-2.0-Wonderland";
+/// The extension of a client that lets the server say again which signatures it takes, once it
+/// knows the user. OpenSSH 10.0 shows it with -vvv, with its value 0.
+const RETOLD: &[u8] = b"ext-info-in-auth@openssh.com";
+/// The extension that names those signatures (RFC 8308 section 3.1).
+pub(crate) const SIGNATURES: &[u8] = b"server-sig-algs";
 /// The signs of strict key exchange, from a client and from a server. The names
 /// with an address are what servers had before the draft.
 const STRICT: [[&str; 2]; 2] = [
     ["kex-strict-c", "kex-strict-c-v00@openssh.com"],
     ["kex-strict-s", "kex-strict-s-v00@openssh.com"],
 ];
+/// The signs of one that takes messages about extensions, in the same order.
+const INFORMED: [&str; 2] = ["ext-info-c", "ext-info-s"];
 /// When new keys are due (RFC 4253 section 9).
 const KEYS_LAST: u64 = 1 << 30;
+/// The same in packets, whatever the limit in bytes is. The nonce of ChaCha20 is the number of a
+/// packet, which has 32 bits, and must not come again under the same keys.
+const PACKETS_LAST: u32 = 1 << 31;
 /// What waits at most before it goes out.
 const FULL: usize = 256 * 1024;
 /// What the other side can send at most between our lists for new keys and its own.
@@ -102,7 +113,9 @@ pub(crate) struct Transport<S> {
     from: usize,
     to: usize,
     /// What is to go out.
-    out: Vec<u8>,
+    pub(crate) out: Vec<u8>,
+    /// The part of it that is out already.
+    pub(crate) gone: usize,
     sends: Cipher,
     gets: Cipher,
     packs: Option<Packer>,
@@ -115,13 +128,18 @@ pub(crate) struct Transport<S> {
     pub(crate) versions: [Vec<u8>; 2],
     /// The hash of the first exchange.
     pub(crate) session: Vec<u8>,
-    offer: Offer,
+    pub(crate) offer: Offer,
     pub(crate) host: Vec<u8>,
-    /// The keys of the host on the side of a server, which only tests have.
-    #[cfg(any(test, feature = "fixture"))]
-    pub(crate) own: Vec<std::sync::Arc<crate::Key>>,
+    /// The keys of the host on the side of a server.
+    pub(crate) own: Vec<Own>,
     /// Whether this is that side.
     pub(crate) serves: bool,
+    /// Whether the other side takes messages about extensions (RFC 8308 section 2.1).
+    pub(crate) informed: bool,
+    /// Whether the client takes one in the middle of the login too.
+    pub(crate) retold: bool,
+    /// What `held` can have at most.
+    pub(crate) most: usize,
     /// What came while this side was waiting for new keys.
     held: VecDeque<Vec<u8>>,
     /// The signatures that the server takes from a user (RFC 8308 section 3.1).
@@ -139,6 +157,9 @@ impl<S: Read + Write> Unproven<S> {
         let mut this = Transport::new(stream, offer);
         this.greet()?;
         this.exchange(None)?;
+        if this.informed {
+            this.inform(RETOLD, b"0")?;
+        }
         Ok(Self(this))
     }
     /// The public key of the host, in the form of SSH.
@@ -159,6 +180,7 @@ impl<S: Read + Write> Transport<S> {
             from: 0,
             to: 0,
             out: Vec::new(),
+            gone: 0,
             sends: Cipher::plain(),
             gets: Cipher::plain(),
             packs: None,
@@ -170,9 +192,11 @@ impl<S: Read + Write> Transport<S> {
             session: Vec::new(),
             offer,
             host: Vec::new(),
-            #[cfg(any(test, feature = "fixture"))]
             own: Vec::new(),
             serves: false,
+            informed: false,
+            retold: false,
+            most: HELD,
             held: VecDeque::new(),
             signatures: None,
             rounds: 0,
@@ -181,12 +205,19 @@ impl<S: Read + Write> Transport<S> {
     /// Read more, after what waits is out.
     fn more(&mut self) -> Result<()> {
         self.flush()?;
+        self.fill(S::read)
+    }
+    /// Read once, as `read` does it.
+    pub(crate) fn fill(
+        &mut self,
+        read: impl FnOnce(&mut S, &mut [u8]) -> std::io::Result<usize>,
+    ) -> Result<()> {
         if self.to == self.room.len() {
             self.room.copy_within(self.from..self.to, 0);
             self.to -= self.from;
             self.from = 0;
         }
-        match self.stream.read(&mut self.room[self.to..])? {
+        match read(&mut self.stream, &mut self.room[self.to..])? {
             0 => Err(Error::Cut),
             n => {
                 self.to += n;
@@ -196,9 +227,10 @@ impl<S: Read + Write> Transport<S> {
     }
     pub(crate) fn flush(&mut self) -> Result<()> {
         if !self.out.is_empty() {
-            self.stream.write_all(&self.out)?;
+            self.stream.write_all(&self.out[self.gone..])?;
             self.stream.flush()?;
             self.out.clear();
+            self.gone = 0;
         }
         Ok(())
     }
@@ -239,6 +271,11 @@ impl<S: Read + Write> Transport<S> {
         &self.versions[usize::from(!self.serves)]
     }
 
+    /// Whether a whole packet has come.
+    pub(crate) fn there(&mut self) -> Result<bool> {
+        let (size, known) = self.gets.expects(&mut self.room[self.from..self.to])?;
+        Ok(known && self.to - self.from >= size)
+    }
     /// The next packet, whatever it is.
     fn packet(&mut self) -> Result<Vec<u8>> {
         loop {
@@ -274,29 +311,72 @@ impl<S: Read + Write> Transport<S> {
     pub(crate) fn next(&mut self, bare: bool) -> Result<Vec<u8>> {
         loop {
             let packet = self.packet()?;
-            match packet[0] {
-                DISCONNECT => {
-                    let mut fields = Fields(&packet[5.min(packet.len())..]);
-                    let why = String::from_utf8_lossy(fields.string().unwrap_or_default());
-                    // It is for a terminal, which some letters would do more to.
-                    let shown = |c: char| if c.is_control() { '?' } else { c };
-                    return Err(Error::Left(why.chars().take(300).map(shown).collect()));
-                }
-                IGNORE | UNIMPLEMENTED | DEBUG | EXT_INFO if bare => {
-                    return Err(Error::Wrong("a message that has no place in the exchange"));
-                }
-                IGNORE | UNIMPLEMENTED | DEBUG => {}
-                EXT_INFO => {
-                    let mut fields = Fields(&packet[1..]);
-                    for _ in 0..fields.number()? {
-                        let (name, value) = (fields.string()?, fields.string()?);
-                        if name == b"server-sig-algs" {
-                            self.signatures = Some(value.to_vec());
-                        }
-                    }
-                }
-                _ => return Ok(packet),
+            if let Some(packet) = self.sift(packet, bare)? {
+                return Ok(packet);
             }
+        }
+    }
+    /// Take what is only about the transport out of the packets.
+    fn sift(&mut self, packet: Vec<u8>, bare: bool) -> Result<Option<Vec<u8>>> {
+        match packet[0] {
+            DISCONNECT => {
+                let mut fields = Fields(&packet[5.min(packet.len())..]);
+                let why = String::from_utf8_lossy(fields.string().unwrap_or_default());
+                // It is for a terminal, which some letters would do more to.
+                let shown = |c: char| if c.is_control() { '?' } else { c };
+                Err(Error::Left(why.chars().take(300).map(shown).collect()))
+            }
+            IGNORE | UNIMPLEMENTED | DEBUG | EXT_INFO if bare => {
+                Err(Error::Wrong("a message that has no place in the exchange"))
+            }
+            IGNORE | UNIMPLEMENTED | DEBUG => Ok(None),
+            EXT_INFO => {
+                let mut fields = Fields(&packet[1..]);
+                for _ in 0..fields.number()? {
+                    let (name, value) = (fields.string()?, fields.string()?);
+                    if name == SIGNATURES {
+                        self.signatures = Some(value.to_vec());
+                    }
+                    self.retold |= name == RETOLD;
+                }
+                Ok(None)
+            }
+            _ => Ok(Some(packet)),
+        }
+    }
+    /// Tell the other side about one extension.
+    pub(crate) fn inform(&mut self, name: &[u8], value: &[u8]) -> Result<()> {
+        let mut message = vec![EXT_INFO];
+        message.number(1);
+        message.string(name);
+        message.string(value);
+        self.say(&message)
+    }
+    /// The next message for the layers above, of those that have come.
+    pub(crate) fn come(&mut self) -> Result<Option<Vec<u8>>> {
+        loop {
+            if let Some(held) = self.held.pop_front() {
+                return Ok(Some(held));
+            }
+            if !self.there()? {
+                return Ok(None);
+            }
+            let packet = self.packet()?;
+            if let Some(packet) = self.sift(packet, false)? {
+                if let Some(message) = self.above(packet)? {
+                    return Ok(Some(message));
+                }
+            }
+        }
+    }
+    /// Agree on new keys if a packet asks for them, and keep it otherwise.
+    fn above(&mut self, packet: Vec<u8>) -> Result<Option<Vec<u8>>> {
+        match packet[0] {
+            KEXINIT => self.exchange(Some(packet)).map(|()| None),
+            NEWKEYS | KEX_INIT..=49 => {
+                Err(Error::Wrong("a part of an exchange that did not begin"))
+            }
+            _ => Ok(Some(packet)),
         }
     }
     /// The next message for the layers above.
@@ -306,19 +386,15 @@ impl<S: Read + Write> Transport<S> {
                 return Ok(held);
             }
             let packet = self.next(false)?;
-            match packet[0] {
-                KEXINIT => self.exchange(Some(packet))?,
-                NEWKEYS | KEX_INIT..=49 => {
-                    return Err(Error::Wrong("a part of an exchange that did not begin"));
-                }
-                _ => return Ok(packet),
+            if let Some(message) = self.above(packet)? {
+                return Ok(message);
             }
         }
     }
     /// Send a message, or keep it for `flush`. New keys come first when they are
     /// due.
     pub(crate) fn send(&mut self, message: &[u8]) -> Result<()> {
-        if self.sends.spent.max(self.gets.spent) > self.offer.limit {
+        if self.due() {
             self.exchange(None)?;
         }
         self.say(message)?;
@@ -327,16 +403,26 @@ impl<S: Read + Write> Transport<S> {
         }
         Ok(())
     }
+    /// Whether the keys have done enough.
+    pub(crate) fn due(&self) -> bool {
+        let ways = [&self.sends, &self.gets];
+        ways.iter()
+            .any(|way| way.spent > self.offer.limit || way.packets() >= PACKETS_LAST)
+    }
     pub(crate) fn say(&mut self, message: &[u8]) -> Result<()> {
         match &mut self.packs {
             Some(packer) => self.sends.seal(&packer.pack(message)?, &mut self.out),
             None => self.sends.seal(message, &mut self.out),
         }
     }
+    /// The number of the last packet that came.
+    pub(crate) fn last(&self) -> u32 {
+        self.gets.number().wrapping_sub(1)
+    }
     /// Tell the other side that a message means nothing here (section 11.4).
     pub(crate) fn unknown(&mut self) -> Result<()> {
         let mut message = vec![UNIMPLEMENTED];
-        message.number(self.gets.number().wrapping_sub(1));
+        message.number(self.last());
         self.send(&message)
     }
     /// The user is logged in, which is when one kind of compression begins.
@@ -366,8 +452,8 @@ impl<S: Read + Write> Transport<S> {
         if first {
             exchanges.extend(STRICT[usize::from(self.serves)]);
         }
-        if first && !self.serves {
-            exchanges.push("ext-info-c");
+        if first {
+            exchanges.push(INFORMED[usize::from(self.serves)]);
         }
         let hosts = self.hosts();
         let packed = self.packings();
@@ -399,6 +485,9 @@ impl<S: Read + Write> Transport<S> {
         }
     }
     fn hosts(&self) -> Vec<&'static str> {
+        if self.serves {
+            return self.own.iter().flat_map(|own| own.names.clone()).collect();
+        }
         let hosts = self.offer.hosts.iter();
         hosts
             .flat_map(|kind| kind.algorithms().split(','))
@@ -410,15 +499,16 @@ impl<S: Read + Write> Transport<S> {
     pub(crate) fn exchange(&mut self, theirs: Option<Vec<u8>>) -> Result<()> {
         let ours = self.lists()?;
         self.say(&ours)?;
+        // The other side finds out from them when there is nothing in common, even if its own
+        // lists are here already and this side gives up without reading more.
+        self.flush()?;
         let theirs = match theirs {
             Some(theirs) => theirs,
             None => self.begun()?,
         };
         let agreed = self.settle(&theirs)?;
-        #[cfg(any(test, feature = "fixture"))]
         if self.serves {
-            let own = self.own.clone();
-            let made = crate::fixture::answer(self, &own, &agreed, [&theirs, &ours])?;
+            let made = crate::serve::answer(self, &agreed, [&theirs, &ours])?;
             return self.renew(&agreed, &made);
         }
         let made = self.ask(&agreed, [&ours, &theirs])?;
@@ -437,7 +527,7 @@ impl<S: Read + Write> Transport<S> {
                 // It was on its way when we began.
                 _ => {
                     size += packet.len() + 64;
-                    if size > HELD {
+                    if size > self.most {
                         return Err(Error::Wrong("too much instead of its new keys"));
                     }
                     self.held.push_back(packet);
@@ -453,6 +543,7 @@ impl<S: Read + Write> Transport<S> {
             let other = &STRICT[usize::from(!self.serves)];
             let has = |name: &str| names(their.lists[0]).any(|one| one == name.as_bytes());
             self.strict = other.iter().any(|name| has(name));
+            self.informed = has(INFORMED[usize::from(!self.serves)]);
             // Nothing may come ahead of the lists then.
             if self.strict && self.gets.number() != 1 {
                 return Err(Error::Wrong("something ahead of the exchange"));
@@ -600,6 +691,24 @@ impl<S: Read + Write> Transport<S> {
         self.pack();
         self.rounds += 1;
         Ok(())
+    }
+}
+/// A key of this host, and what it is called.
+#[derive(Clone)]
+pub(crate) struct Own {
+    pub(crate) key: Arc<Key>,
+    /// What the client sees of it: the public key, or a certificate about it.
+    pub(crate) shown: Vec<u8>,
+    /// The names for it that the lists have, the best one first.
+    pub(crate) names: Vec<&'static str>,
+}
+impl Own {
+    pub(crate) fn new(key: Arc<Key>) -> Self {
+        Self {
+            shown: key.public().to_vec(),
+            names: key.kind().algorithms().split(',').collect(),
+            key,
+        }
     }
 }
 /// What both sides chose for an exchange. The first of two is for what goes out.

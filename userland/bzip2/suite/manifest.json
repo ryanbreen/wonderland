@@ -125,9 +125,9 @@
     {
       "id": "randomised",
       "argv": [
-        "-dc"
+        "-t"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "level-1",
@@ -346,6 +346,7 @@
     {"id": "folder-readonly", "argv": ["ro/b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "folder-readonly", "tree": ["ro"]},
     {"id": "test-missing", "argv": ["-t", "none.bz2"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "link-forced", "argv": ["-f", "l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "link", "tree": ["d", "l", "l.bz2"]},
-    {"id": "packed-stdout", "argv": ["-c", "x.bz2"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "conflict"}
+    {"id": "packed-stdout", "argv": ["-c", "x.bz2"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "conflict"},
+    {"id": "trailing-check", "argv": ["-t"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

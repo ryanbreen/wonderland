@@ -1,5 +1,5 @@
 //! The texts that end the command: --help, --version, --manual, and lists.
-use super::{console, options::Text};
+use super::{console, options::Text, table};
 use std::io::{self, Write};
 
 const HELP: &str = "Usage: curl [OPTIONS] URL ...
@@ -87,11 +87,43 @@ Connections
                  refuse a larger file
  --retry N       try again after a passing failure
  -g, -N          keep braces in the URL, or do not buffer output
+
+Use \"--help category\" to list the categories of options, \"--help NAME\" for the
+options of one, and \"--help all\" to list all options.
 ";
 const VERSION: &str = "
 Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns ldap ldaps mqtt pop3 pop3s rtmp rtmps rtsp scp sftp smb smbs smtp smtps telnet tftp ws wss
 Features: alt-svc AsynchDNS brotli GSS-API HSTS HTTP2 HTTP3 HTTPS-proxy IDN IPv6 Kerberos Largefile libz NTLM SPNEGO SSL TLS-SRP UnixSockets zstd
 ";
+/// Each option with its categories, its value, and what it does.
+const SUBJECTS: &str = include_str!("subjects.tsv");
+const CATEGORIES: [(&str, &str); 25] = [
+    ("auth", "Logins"),
+    ("connection", "How to get to a server, and how fast"),
+    ("curl", "The command itself"),
+    ("deprecated", "Without effect in any curl of today"),
+    ("dns", "Lookups of names"),
+    ("file", "Files of this system"),
+    ("ftp", "FTP"),
+    ("global", "For the whole run, also across --next"),
+    ("http", "HTTP and HTTPS"),
+    ("imap", "Mailboxes over IMAP"),
+    ("ldap", "Directories over LDAP"),
+    ("output", "Where the bytes go"),
+    ("pop3", "Mailboxes over POP3"),
+    ("post", "Requests with a body"),
+    ("proxy", "Proxies"),
+    ("scp", "Copies over SSH"),
+    ("sftp", "Files over SSH"),
+    ("smtp", "Mail to send"),
+    ("ssh", "All that goes over SSH"),
+    ("telnet", "Telnet"),
+    ("tftp", "TFTP"),
+    ("timeout", "Limits of time, and pauses"),
+    ("tls", "TLS and certificates"),
+    ("upload", "What goes to a server"),
+    ("verbose", "Messages, and what goes on"),
+];
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 
 /// Print what `name` asks for. --help explains `next` if that is an option.
@@ -113,10 +145,64 @@ pub(crate) fn show(name: &str, next: Option<Text>) {
                     return;
                 }
             },
-            None => HELP.into(),
+            None => next.map_or_else(|| HELP.into(), category).into_bytes(),
         },
     };
     let _ = bu_sys::DataOutput.write_all(&text);
+}
+
+/// The options of a category, or the categories.
+fn category(name: Text) -> String {
+    use std::fmt::Write;
+    let name = String::from_utf8_lossy(name).to_lowercase();
+    if name.is_empty() {
+        return HELP.into();
+    }
+    let about = CATEGORIES.iter().find(|(own, _)| *own == name);
+    let mut text = match about {
+        Some((_, about)) => format!("{name}: {about}\n"),
+        None if name == "all" || name == "category" => String::new(),
+        None => "There is no such category. These are all:\n\n".into(),
+    };
+    if about.is_none() && name != "all" {
+        for (name, about) in CATEGORIES {
+            let _ = writeln!(text, " {name:<12}{about}");
+        }
+        return text;
+    }
+    for (option, categories, value, does) in subjects() {
+        if about.is_some() && !categories.split(',').any(|own| own == name) {
+            continue;
+        }
+        let letter = match table::long(option.strip_prefix("no-").unwrap_or(option)) {
+            Some(rule) if rule.short != 0 => format!("-{},", rule.short as char),
+            _ => String::new(),
+        };
+        let start = format!(" {letter:<3} --{option} {value}");
+        let _ = writeln!(text, "{start:<33}  {does}");
+    }
+    text
+}
+fn subjects() -> impl Iterator<Item = (&'static str, &'static str, &'static str, &'static str)> {
+    SUBJECTS.lines().filter_map(|line| {
+        let mut parts = line.split('\t');
+        Some((parts.next()?, parts.next()?, parts.next()?, parts.next()?))
+    })
+}
+#[test]
+fn a_category_lists_its_options() {
+    let all = category(b"all");
+    for (option, categories, _, does) in subjects() {
+        assert!(!does.is_empty() && does.len() < 46, "{option}");
+        for name in categories.split(',') {
+            assert!(CATEGORIES.iter().any(|(own, _)| *own == name), "{option}");
+        }
+        assert!(table::long(option.strip_prefix("no-").unwrap_or(option)).is_some());
+        assert!(all.contains(&format!(" --{option} ")), "{option}");
+    }
+    let row = " -o, --output <file>               Write here and not to standard output\n";
+    assert!(all.contains(row) && category(b"Output").contains(row));
+    assert!(!category(b"tls").contains(row));
 }
 
 fn page(text: &[u8]) -> Vec<u8> {

@@ -19,6 +19,34 @@ pub fn comparison_base(name: &OsStr) -> Option<&OsStr> {
     name.as_bytes().strip_suffix(suffix).map(OsStr::from_bytes)
 }
 
+/// An output that takes and discards everything once its reader is gone.
+pub struct Drain<W>(Option<W>);
+impl<W: Write> Drain<W> {
+    pub fn new(output: W) -> Self {
+        Self(Some(output))
+    }
+    fn attempt<T>(&mut self, gone: T, act: impl FnOnce(&mut W) -> io::Result<T>) -> io::Result<T> {
+        let Some(output) = &mut self.0 else {
+            return Ok(gone);
+        };
+        match act(output) {
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                self.0 = None;
+                Ok(gone)
+            }
+            result => result,
+        }
+    }
+}
+impl<W: Write> Write for Drain<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.attempt(buf.len(), |output| output.write(buf))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.attempt((), W::flush)
+    }
+}
+
 /// Keep the resolved input open so comparisons can check both operands
 /// before starting the child. Acquire the stdin lock on the decoding thread.
 pub struct Input {
@@ -34,6 +62,11 @@ impl Input {
             work: Work::default(),
             totals: Totals::default(),
             status: 0,
+            partial: false,
+            shortened: false,
+            names_rest: false,
+            broken: false,
+            only: HashSet::new(),
         };
         let (path, file) = if name == "-" {
             (PathBuf::from("-"), None)
@@ -68,7 +101,11 @@ impl Input {
     }
 
     /// Write the expanded data, or give the path to report with an error.
-    pub fn expand(mut self, output: impl Write) -> Result<(), (PathBuf, io::Error)> {
+    pub fn expand(self, output: impl Write) -> Result<(), (PathBuf, io::Error)> {
+        self.convert(output).map(drop)
+    }
+
+    fn convert(mut self, output: impl Write) -> Result<bool, (PathBuf, io::Error)> {
         let mut out = BufWriter::new(output);
         let result = if let Some(file) = self.file {
             self.state.convert(file, &mut out, Some(&self.path), None)
@@ -76,12 +113,18 @@ impl Input {
             self.path = "stdin".into();
             bu_sys::stdin().and_then(|input| self.state.convert(input, &mut out, None, None))
         } else {
-            return Ok(());
+            return Ok(true);
         };
         // Publish even the valid prefix of a stream with a corrupt trailer.
-        let result = result.map(|_| ()).and(out.flush());
+        let flushed = match out.flush() {
+            // What a search did not read counts more than how it ended.
+            Err(e) if self.state.partial && e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            flushed => flushed,
+        };
+        let result = result.and(flushed);
         let _ = out.into_parts();
-        result.map_err(|e| (self.path, e))
+        result.map_err(|e| (self.path, e))?;
+        Ok(!self.state.partial)
     }
 
     pub fn filter(self, output: impl Write) -> io::Result<()> {
@@ -102,8 +145,13 @@ fn refused((path, e): (PathBuf, io::Error)) -> io::Error {
     io::Error::other("decompression failed")
 }
 
-pub fn filter(name: &OsStr, output: impl Write) -> io::Result<()> {
-    Input::open(name).map_err(refused)?.filter(output)
+/// Expand a file for a search. The result is false if that was only the first file of a
+/// ZIP file, which gzip(1) reads and no more. A message has said so.
+pub fn filter(name: &OsStr, output: impl Write) -> io::Result<bool> {
+    let mut input = Input::open(name).map_err(refused)?;
+    input.state.names_rest = true;
+    let whole = input.convert(output).map_err(refused)?;
+    Ok(whole)
 }
 
 /// zmore sends diagnostics to the pager alongside the expanded text.

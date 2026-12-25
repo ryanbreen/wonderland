@@ -5,7 +5,7 @@ use super::{
     host::{self, Kind},
     kex::EXCHANGES,
     key, scp, sftp,
-    transport::Transport,
+    transport::{Own, Transport},
     Agent, Error, Key, Known, Method, Offer, Session, Shut, Unproven, Verdict,
 };
 use std::{
@@ -244,6 +244,25 @@ fn nothing_in_common() {
     assert!(matches!(error, Error::Foreign));
 }
 
+/// The lists of a client can come together with its name. It is still told what the server has.
+#[test]
+fn a_server_shows_its_lists_before_it_gives_up() {
+    use super::wire::Put;
+    let mut lists = vec![20];
+    lists.extend([0; 16]);
+    (0..10).for_each(|_| lists.string(b"none-such"));
+    lists.extend([0; 5]);
+    let mut hello = b"SSH-2.0-early\r\n".to_vec();
+    Cipher::plain().seal(&lists, &mut hello).unwrap();
+    let (mut own, theirs) = UnixStream::pair().unwrap();
+    own.write_all(&hello).unwrap();
+    let site = Site::new(vec![known_key(Kind::Ed25519).unwrap()]);
+    assert!(matches!(serve(theirs, &site), Err(Error::Apart(_))));
+    let mut told = Vec::new();
+    own.read_to_end(&mut told).unwrap();
+    assert!(told.windows(11).any(|part| part == b"ssh-ed25519"));
+}
+
 /// An agent with one key, on the other end of a stream.
 fn agent(key: Key) -> Agent<UnixStream> {
     let (own, mut theirs) = UnixStream::pair().unwrap();
@@ -456,7 +475,7 @@ fn compression_lasts_through_the_login() {
         let mut line = Transport::new(theirs, offer());
         line.serves = true;
         line.versions[1] = b"SSH-2.0-other".to_vec();
-        line.own = vec![Arc::new(known_key(Kind::Ed25519).unwrap())];
+        line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
         line.greet().unwrap();
         line.exchange(None).unwrap();
         for _ in 0..4 {
@@ -618,7 +637,7 @@ fn after_the_login(
         let mut line = Transport::new(theirs, offer);
         line.serves = true;
         line.versions[1] = b"SSH-2.0-other".to_vec();
-        line.own = vec![Arc::new(known_key(Kind::Ed25519).unwrap())];
+        line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
         line.greet().unwrap();
         line.exchange(None).unwrap();
         // A client that has enough of it leaves.
@@ -631,6 +650,49 @@ fn after_the_login(
     let mut login = Unproven::open(own, offer)?.accept();
     login.begin(b"user")?;
     Ok(login.enter().unwrap())
+}
+/// Once a server knows the user, it can take fewer signatures than it said before.
+#[test]
+fn signatures_for_the_user_who_logs_in() {
+    use super::{
+        transport::SIGNATURES,
+        wire::{Fields, Put},
+    };
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let server = thread::spawn(move || {
+        let mut line = Transport::new(theirs, Offer::default());
+        line.serves = true;
+        line.versions[1] = b"SSH-2.0-other".to_vec();
+        line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
+        line.greet().unwrap();
+        line.exchange(None).unwrap();
+        assert!(line.informed && !line.retold);
+        line.inform(SIGNATURES, b"rsa-sha2-512,rsa-sha2-256")
+            .unwrap();
+        line.recv().unwrap();
+        line.say(&[6]).unwrap();
+        line.recv().unwrap();
+        assert!(line.retold);
+        line.inform(SIGNATURES, b"rsa-sha2-256").unwrap();
+        let mut failure = vec![51];
+        failure.string(b"publickey");
+        failure.push(0);
+        line.say(&failure).unwrap();
+        let request = line.recv().unwrap();
+        line.say(&failure).unwrap();
+        line.flush().unwrap();
+        let mut fields = Fields(&request[1..]);
+        for _ in 0..3 {
+            fields.string().unwrap();
+        }
+        assert!(fields.flag().unwrap());
+        fields.string().unwrap().to_vec()
+    });
+    let mut login = Unproven::open(own, Offer::default()).unwrap().accept();
+    login.begin(b"user").unwrap();
+    let key = Key::read(text(2).as_bytes(), None).unwrap();
+    login.key(&key).unwrap();
+    assert_eq!(server.join().unwrap(), b"rsa-sha2-256");
 }
 /// What a server says at the end goes to a terminal, in UTF-8.
 #[test]

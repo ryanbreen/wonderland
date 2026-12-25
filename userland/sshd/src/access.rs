@@ -3,8 +3,11 @@
 use crate::{
     config::shown,
     file::{Config, Connection},
+    grant::{self, Grant},
+    keys::rsa_bits,
     patterns,
 };
+use bu_ssh::{key, wire::Fields};
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -114,24 +117,19 @@ pub fn check_path(path: &Path, owners: [u32; 2], directory: bool) -> Result<(), 
     Ok(())
 }
 
-/// The keys in a file, each as the bytes that a client sends. None when a line
-/// is not `TYPE KEY [COMMENT]`, for the caller to leave out or to act on.
-fn keys(text: &[u8]) -> impl Iterator<Item = Option<Vec<u8>>> + '_ {
+/// The lines of a file of keys, without the empty ones and the comments.
+fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
     let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
-    let used = lines.filter(|line| !line.is_empty() && !line.starts_with(b"#"));
-    used.map(|line| {
-        let mut words = line
-            .split(u8::is_ascii_whitespace)
-            .filter(|w| !w.is_empty());
-        let kind = words.next()?;
-        let key = crate::keys::base64(words.next()?)?;
-        (field(&key)?.0 == kind).then_some(key)
-    })
+    lines.filter(|line| !line.is_empty() && !line.starts_with(b"#"))
 }
-/// The first of the strings that make up a key, and the rest.
-fn field(key: &[u8]) -> Option<(&[u8], &[u8])> {
-    let (length, rest) = key.split_first_chunk()?;
-    rest.split_at_checked(u32::from_be_bytes(*length) as usize)
+/// The key of a line, and what it is good for. None when the line has no key, or an option
+/// that this server does not know.
+fn granted(line: &[u8]) -> Option<(Vec<u8>, Grant)> {
+    if let Some(key) = key::line(line) {
+        return Some((key, Grant::default()));
+    }
+    let (options, rest) = grant::split(line);
+    Some((key::line(rest)?, Grant::read(options)?))
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -158,7 +156,18 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     Ok(text)
 }
 
-/// Whether the files of AuthorizedKeysFile hold the key. The faults of those
+/// The time as 14 digits, in UTC or in the zone of the system.
+fn now(utc: bool) -> String {
+    let zone = match utc {
+        true => bu_time::Zone::utc(),
+        false => bu_utmp::zone(),
+    };
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let seconds = since.map_or(0, |since| since.as_secs() as i64);
+    bu_utmp::date(&zone, seconds, "%Y%m%d%H%M%S")
+}
+
+/// What the key is good for, if the files of AuthorizedKeysFile hold it. The faults of those
 /// that cannot be used are for the log.
 pub fn authorizes(
     config: &Config,
@@ -166,7 +175,7 @@ pub fn authorizes(
     owner: &Owner,
     key: &[u8],
     log: &mut Vec<String>,
-) -> bool {
+) -> Option<Grant> {
     let usual = [
         b".ssh/authorized_keys".to_vec(),
         b".ssh/authorized_keys2".to_vec(),
@@ -185,44 +194,49 @@ pub fn authorizes(
         };
         for path in patterns::files(&pattern) {
             let text = check_path(&path, [0, owner.uid], false).and_then(|()| read(&path));
-            match text {
-                Ok(text) if keys(&text).flatten().any(|known| known == key) => return true,
-                Ok(_) => {}
-                Err(why) => log.push(why),
+            let text = match text {
+                Ok(text) => text,
+                Err(why) => {
+                    log.push(why);
+                    continue;
+                }
+            };
+            let known = lines(&text).filter_map(granted);
+            for (_, grant) in known.filter(|(known, grant)| known == key && !grant.authority) {
+                match grant.refusal(to.address, now) {
+                    None => return Some(grant),
+                    Some(why) => log.push(format!("{}: {why}", path.display())),
+                }
             }
         }
     }
-    false
+    None
 }
 
-/// Why no login may use the key, of all those that a file could name.
-pub fn unwanted(config: &Config, to: &Connection, key: &[u8]) -> Option<String> {
+/// Why no login may use the key with this algorithm for its signature, of all those that a file
+/// could name.
+pub fn unwanted(
+    config: &Config,
+    to: &Connection,
+    algorithm: &[u8],
+    offered: &[u8],
+) -> Option<String> {
     let to = Some(to);
-    let Some((kind, rest)) = field(key) else {
+    if Fields(offered).string().is_err() {
         return Some("malformed key".into());
-    };
+    }
     if !config.says_yes("pubkeyauthentication", to) {
         return Some("PubkeyAuthentication is no".into());
     }
-    // An RSA key is allowed with both of its signatures or with neither.
-    let algorithm: &[u8] = if kind == b"ssh-rsa" {
-        b"rsa-sha2-256"
-    } else {
-        kind
-    };
     if !patterns::list(config.word("pubkeyacceptedalgorithms", to), algorithm) {
         return Some(format!(
             "key type {} is not in PubkeyAcceptedAlgorithms",
-            shown(kind)
+            shown(algorithm)
         ));
     }
-    if kind == b"ssh-rsa" {
-        let modulus = field(rest).and_then(|(_, rest)| field(rest));
-        let bits = modulus.map_or(0, |(number, _)| length(number));
-        let least = config.number("requiredrsasize", to) as usize;
-        if bits < least {
-            return Some(format!("RSA key of {bits} bits is under RequiredRSASize"));
-        }
+    let least = config.number("requiredrsasize", to) as usize;
+    if let Some(bits) = rsa_bits(offered).filter(|bits| *bits < least) {
+        return Some(format!("RSA key of {bits} bits is under RequiredRSASize"));
     }
     let file = config.given("revokedkeys", to)?;
     let path = Path::new(OsStr::from_bytes(file));
@@ -231,21 +245,14 @@ pub fn unwanted(config: &Config, to: &Connection, key: &[u8]) -> Option<String> 
         // Without the list any key could be one of it.
         Err(why) => return Some(format!("cannot read the revoked keys: {why}")),
     };
-    for known in keys(&revoked) {
-        match known {
-            Some(known) if known == key => return Some("key is revoked".into()),
+    for line in lines(&revoked) {
+        match key::line(line) {
+            Some(known) if known == offered => return Some("key is revoked".into()),
             Some(_) => {}
             None => return Some(format!("{}: a line is not a key", path.display())),
         }
     }
     None
-}
-/// The bits of a number, without the zeros in front.
-fn length(number: &[u8]) -> usize {
-    let digits = number.iter().position(|b| *b != 0);
-    digits.map_or(0, |at| {
-        (number.len() - at) * 8 - number[at].leading_zeros() as usize
-    })
 }
 
 #[cfg(test)]
@@ -314,7 +321,7 @@ mod tests {
         out
     }
     fn line(key: &[u8]) -> String {
-        let kind = String::from_utf8_lossy(field(key).unwrap().0).into_owned();
+        let kind = String::from_utf8_lossy(Fields(key).string().unwrap()).into_owned();
         let text = String::from_utf8(crate::keys::tests::encode(key)).unwrap();
         format!("{kind} {text} me@here\n")
     }
@@ -351,7 +358,7 @@ mod tests {
         let finds = |text: &str, key: &[u8]| {
             let mut log = Vec::new();
             let found = authorizes(&config(text), &bob(), &owner, key, &mut log);
-            (found, log.len())
+            (found.is_some(), log.len())
         };
         assert_eq!(finds("", &key), (true, 0));
         assert_eq!(finds("", &other), (false, 0));
@@ -360,16 +367,25 @@ mod tests {
         assert_eq!(finds("AuthorizedKeysFile %h/*.keys", &other), (true, 0));
         assert_eq!(finds("AuthorizedKeysFile %x", &other), (false, 1));
         assert_eq!(finds("AuthorizedKeysFile link", &other), (false, 1));
-        // With an option in front a key is not one to use without it.
-        let limited = format!("command=\"x\" {}", line(&key));
+        // The first line that is good for the client counts. One with an unknown option is not.
+        let limited = ["no-such ", "from=\"192.0.2.1\" ", "command=\"x y\" ", ""];
+        let limited: String = limited
+            .map(|options| format!("{options}{}", line(&key)))
+            .concat();
         fs::write(dir.join("limited"), limited).unwrap();
-        assert_eq!(finds("AuthorizedKeysFile limited", &key), (false, 0));
+        mode("limited", 0o644);
+        let config = config("AuthorizedKeysFile limited");
+        let mut log = Vec::new();
+        let grant = authorizes(&config, &bob(), &owner, &key, &mut log).unwrap();
+        assert_eq!((grant.command, log.len()), (Some(b"x y".to_vec()), 1));
         mode("bob.keys", 0o664);
         assert_eq!(finds("AuthorizedKeysFile bob.keys", &other), (false, 1));
         mode(".ssh", 0o777);
         assert_eq!(finds("", &key), (false, 1));
 
-        let refused = |text: &str, key: &[u8]| unwanted(&config(text), &bob(), key).is_some();
+        let refused = |text: &str, key: &[u8]| {
+            unwanted(&self::config(text), &bob(), b"ssh-ed25519", key).is_some()
+        };
         mode("bob.keys", 0o644);
         let list = dir.join("bob.keys");
         let list = format!("RevokedKeys {}", list.display());
@@ -388,13 +404,22 @@ mod tests {
             &[&[0, 0x80][..], &[0; 255]].concat(),
         ]);
         let ed = blob(&[b"ssh-ed25519", &[7; 32]]);
-        let refused = |text: &str, key: &[u8]| unwanted(&config(text), &bob(), key).is_some();
+        let refused = |text: &str, key: &[u8]| {
+            let algorithm = match key == small {
+                true => &b"rsa-sha2-256"[..],
+                false => b"ssh-ed25519",
+            };
+            unwanted(&config(text), &bob(), algorithm, key).is_some()
+        };
         assert!(!refused("", &small) && !refused("", &ed));
         assert!(!refused("RequiredRSASize 2048", &small));
         assert!(refused("RequiredRSASize 2049", &small));
         assert!(!refused("RequiredRSASize 2049", &ed));
         assert!(refused("PubkeyAuthentication no", &ed));
-        assert!(refused("PubkeyAcceptedAlgorithms ssh-ed25519", &small));
+        assert!(refused(
+            "PubkeyAcceptedAlgorithms ssh-ed25519,rsa-sha2-512",
+            &small
+        ));
         assert!(refused("PubkeyAcceptedAlgorithms rsa-sha2-*", &ed));
         assert!(refused("Match User bob\nPubkeyAuthentication no", &ed));
         assert!(!refused("Match User al\nPubkeyAuthentication no", &ed));

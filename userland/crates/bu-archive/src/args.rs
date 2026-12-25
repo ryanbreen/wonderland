@@ -8,7 +8,6 @@ use names::Transform;
 use std::os::unix::ffi::OsStringExt;
 use std::{collections::VecDeque, path::PathBuf, rc::Rc};
 
-const LIST_LIMIT: usize = 8 * 1024 * 1024;
 const COMMAND_LINE: &[u8] = b"command line";
 
 /// The words of TAR_OPTIONS. Blanks and newlines end a word outside quotes, and
@@ -120,7 +119,6 @@ pub struct Options {
     pub(crate) lists: Vec<(Identity, Vec<u8>)>,
     pub(super) list_error: Option<io::Error>,
     pub(super) unusable: Option<(Vec<u8>, Rc<PathBuf>, io::Error)>,
-    pub(super) operand_bytes: usize,
     pub dereference: bool,
     pub check_links: bool,
     pub ignore_failed: bool,
@@ -312,19 +310,6 @@ impl Options {
         if self.tar && !literal && !self.no_unquote {
             names::unquote(&mut name);
         }
-        if self.tar {
-            // Count input bytes and a separator per name. The first operand
-            // after -C retains the directory shared by subsequent operands.
-            let mut charge = name.capacity() + 1;
-            if Rc::strong_count(&self.dir) == 1 {
-                charge += self.dir.as_os_str().len();
-            }
-            self.operand_bytes = self
-                .operand_bytes
-                .checked_add(charge)
-                .filter(|&size| size <= 2 * LIST_LIMIT)
-                .ok_or_else(|| bad("file list too large"))?;
-        }
         self.files
             .push(self.selection.operand(self.dir.clone(), name));
         Ok(())
@@ -345,6 +330,7 @@ impl Options {
     }
     /// Read the list of names `file`, which another list or the command line names.
     fn list(&mut self, file: &[u8], by: &[u8]) -> Result<()> {
+        self.selection.placed();
         if let Ok(m) = std::fs::metadata(path(file)) {
             use std::os::unix::fs::MetadataExt;
             let id = (m.dev(), m.ino());
@@ -365,6 +351,12 @@ impl Options {
             self.lists.push((id, by.to_vec()));
         }
         self.names(file, false)
+    }
+    fn exclude_from(&mut self, file: &[u8]) -> Result<()> {
+        self.names(file, true)?;
+        let said = [b"--exclude-from ", &reporting::in_marks(file)[..]].concat();
+        self.selection.misplaced(said);
+        Ok(())
     }
     fn names(&mut self, file: &[u8], exclude: bool) -> Result<()> {
         if self.tar && file == b"-" && self.display.stdin_used {
@@ -391,13 +383,7 @@ impl Options {
             })?)
         };
         let mut buf = vec![];
-        input
-            .by_ref()
-            .take(LIST_LIMIT as u64 + 1)
-            .read_to_end(&mut buf)?;
-        if buf.len() > LIST_LIMIT {
-            return Err(bad("file list too large"));
-        }
+        input.read_to_end(&mut buf)?;
         let delimiter = if self.null && !exclude { 0 } else { b'\n' };
         self.has_list |= !exclude;
         let last = buf.iter().filter(|&&b| b == delimiter).count();
@@ -473,6 +459,8 @@ impl Options {
         Rc::make_mut(&mut self.dir).push(path(name));
         if self.unusable.is_none() {
             let found = std::fs::metadata(&*self.dir).and_then(|m| match m.is_dir() {
+                // No directory has this name. It is what a variable without a value leaves.
+                _ if name.is_empty() => Err(io::ErrorKind::NotFound.into()),
                 true => std::fs::File::open(&*self.dir).map(drop),
                 false => Err(io::ErrorKind::NotADirectory.into()),
             });
@@ -770,10 +758,12 @@ impl Options {
                         o.selection.date(arg()?, key == b"newer-mtime")?
                     }
                     _ if tar && o.selection.flag(key) => {}
-                    _ if tar && o.list_flag(key) => {}
+                    _ if tar && o.list_flag(key) => {
+                        o.selection.misplaced([b"--", key].concat())
+                    }
                     b"add-file" if tar => o.operand(arg()?, false)?,
                     b"files-from" if tar => o.list(&arg()?, COMMAND_LINE)?,
-                    b"exclude-from" if tar => o.names(&arg()?, true)?,
+                    b"exclude-from" if tar => o.exclude_from(&arg()?)?,
                     b"transform" | b"xform" if tar => o.rewrite.extend(Transform::parse(&arg()?)?),
                     b"sparse" if tar => o.sparse = true,
                     b"owner" | b"group" | b"owner-map" | b"group-map" | b"mode" | b"mtime"
@@ -859,7 +849,7 @@ impl Options {
                     (true, b'P') => o.absolute = true,
                     (true, b'S') => o.sparse = true,
                     (true, b'T') => o.list(&arg()?, COMMAND_LINE)?,
-                    (true, b'X') => o.names(&arg()?, true)?,
+                    (true, b'X') => o.exclude_from(&arg()?)?,
                     (true, b'K') => *start = Some(arg()?),
                     (true, b's') => o.ordered = true,
                     (true, b'n') => o.seek = Some(true),

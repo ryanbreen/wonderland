@@ -470,6 +470,7 @@
     {"id": "totals-of-one", "argv": ["-l", "s.gz", "none.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "several"},
     {"id": "one-more", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "unknown-method", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "no-time", "argv": ["-k", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-time", "tree": ["a"]}
+    {"id": "no-time", "argv": ["-k", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-time", "tree": ["a"]},
+    {"id": "long-name", "argv": ["-n", "archive-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.tar", "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.txt"], "source": "gnu", "fixture": "long-name", "tree": ["archive-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.tgz"]}
   ]
 }

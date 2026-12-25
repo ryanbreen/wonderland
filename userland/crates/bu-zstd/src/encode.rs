@@ -142,6 +142,15 @@ impl<R: Read> Source<R> {
     }
 }
 
+/// Have at least `size` bytes. New memory is zero without being written.
+fn extend(data: &mut Vec<u8>, size: usize) {
+    if data.len() < size {
+        let mut more = vec![0; size];
+        more[..data.len()].copy_from_slice(data);
+        *data = more;
+    }
+}
+
 /// A piece of the input, behind what it can repeat.
 struct Text {
     /// More bytes than are in use, by `PAD` at least.
@@ -160,9 +169,7 @@ impl Text {
     /// Start behind `history`, in a buffer that is not in use any more.
     fn new(mut data: Vec<u8>, history: &[u8], dict: bool, window: usize) -> Self {
         let len = history.len();
-        if data.len() < len + PAD {
-            data.resize(len + PAD, 0);
-        }
+        extend(&mut data, len + PAD);
         data[..len].copy_from_slice(history);
         Self {
             data,
@@ -203,9 +210,7 @@ impl Text {
         // A size in a header can be wrong, so memory grows with the data.
         let mut goal = self.at + known.min(size).min(64 * BLOCK);
         while self.len < end && !source.dry() {
-            if goal + PAD > self.data.len() {
-                self.data.resize(goal + PAD, 0);
-            }
+            extend(&mut self.data, goal + PAD);
             let to = end.min(self.data.len() - PAD);
             self.len += source.read(&mut self.data[self.len..to])?;
             if self.len == to && to < end {
@@ -226,7 +231,7 @@ impl Text {
         if self.data.len() < full || whole {
             let size = (2 * self.data.len()).max(2 * BLOCK);
             let size = if whole { size } else { size.min(full) };
-            self.data.resize(size.max(need), 0);
+            extend(&mut self.data, size.max(need));
             return;
         }
         let cut = self.at - self.window;
@@ -302,6 +307,10 @@ impl Worker {
     }
     fn retune(&mut self, p: Params) {
         self.matcher.retune(p);
+        self.pieces = pieces(&p);
+    }
+    fn restart(&mut self, p: Params) {
+        self.matcher.restart(p);
         self.pieces = pieces(&p);
     }
     /// Go on with a text that this worker has not seen.
@@ -557,7 +566,8 @@ fn parallel<R: Read>(
                 let history = &text.data[text.len - keep..text.len];
                 let mut next = Text::new(data, history, false, window);
                 if !last {
-                    next.load(source, size, None)?;
+                    // There is more than one job, so this one is likely full.
+                    next.load(source, size, Some(size as u64))?;
                 }
                 let job = Job {
                     text: std::mem::replace(&mut text, next),
@@ -675,9 +685,10 @@ fn serial<R: Read>(
         let next = next.clamp(low, high);
         if next != level {
             level = next;
-            let window = s.params.window;
-            worker.retune(Params {
+            let Params { window, rows, .. } = s.params;
+            worker.restart(Params {
                 window,
+                rows,
                 ..Params::new(level, s.size)
             });
             // The most recent text is worth the time to learn it again.

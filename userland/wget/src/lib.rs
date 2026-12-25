@@ -8,6 +8,7 @@ use bu_http::{
 mod ask;
 mod convert;
 mod ftp;
+mod guard;
 mod hsts;
 mod letters;
 mod line;
@@ -64,18 +65,35 @@ fn human(bytes: u64) -> String {
     format!("{scaled:.digits$}{suffix}")
 }
 
+/// The time that is this many seconds after 1970 began, or before that.
+fn instant(seconds: i64) -> Option<SystemTime> {
+    let way = Duration::from_secs(seconds.unsigned_abs());
+    match seconds {
+        0.. => UNIX_EPOCH.checked_add(way),
+        _ => UNIX_EPOCH.checked_sub(way),
+    }
+}
+/// The whole seconds of a time, down from a part of one.
+fn seconds(time: SystemTime) -> Option<i64> {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(since) => since.as_secs().try_into().ok(),
+        Err(before) => {
+            let way = before.duration();
+            let whole = i64::try_from(way.as_secs()).ok()?;
+            Some(-whole - i64::from(way.subsec_nanos() > 0))
+        }
+    }
+}
 fn http_date(bytes: &[u8]) -> Option<SystemTime> {
-    let seconds = bu_http::date::parse(bytes)?;
-    UNIX_EPOCH.checked_add(Duration::from_secs(seconds.try_into().ok()?))
+    instant(bu_http::date::parse(bytes)?)
 }
 fn format_date(t: SystemTime) -> Option<String> {
-    let seconds = t.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    Some(bu_http::date::format(seconds.try_into().ok()?))
+    Some(bu_http::date::format(seconds(t)?))
 }
-/// The size of the part that goes on at an offset, up to the end of the file. A
-/// server can leave the unit out, or not know how long the file is. `known` is what
-/// an earlier reply said about that.
-fn range(value: &[u8], offset: u64, known: Option<u64>) -> Result<u64> {
+/// The size of the part that goes on at an offset, and that of the whole file. A
+/// server can leave the unit out, or not know how long the file is. A part need not go
+/// up to the end of the file.
+fn range(value: &[u8], offset: u64) -> Result<(u64, u64)> {
     let invalid = || io::Error::other("unexpected Content-Range");
     let span = match value.get(..5) {
         Some(unit) if unit.eq_ignore_ascii_case(b"bytes") => {
@@ -100,13 +118,11 @@ fn range(value: &[u8], offset: u64, known: Option<u64>) -> Result<u64> {
     if offset == 0 || number(start)? != offset || end <= offset {
         return Err(invalid());
     }
-    if total.is_some_and(|size| size != end) {
+    let whole = total.unwrap_or(end);
+    if whole < end {
         return Err(invalid());
     }
-    if known.is_some_and(|size| size != end) {
-        return Err(target::changed());
-    }
-    Ok(end - offset)
+    Ok((end - offset, whole))
 }
 
 /// An error that the log has already.
@@ -163,8 +179,11 @@ struct Job<'a> {
     /// The files of the walk that goes on.
     kept: target::Kept,
     accounts: Vec<Account>,
-    /// The rules for robots of each server.
-    rules: HashMap<Vec<u8>, Vec<u8>>,
+    /// The rules for robots of each server, and whether it has a file with them.
+    rules: HashMap<Vec<u8>, (Vec<u8>, bool)>,
+    /// The links of a robots.txt that is a page. The file of -O has those of others
+    /// too, so they cannot be read from there.
+    aside: HashMap<Vec<u8>, Leads>,
     /// The URLs that --spider found to lead nowhere.
     broken: table::Table<()>,
     /// The run keeps its files and walks, so it asks for none of them twice.
@@ -190,6 +209,7 @@ impl<'a> Job<'a> {
             kept: target::Kept::default(),
             accounts: Vec::new(),
             rules: HashMap::new(),
+            aside: HashMap::new(),
             broken: table::Table::default(),
             remembers: false,
             shares: false,
@@ -397,8 +417,14 @@ impl<'a> Job<'a> {
         if !came.new || !own && !self.shares {
             return None;
         }
-        let links = reads.then(|| self.saved.links(&place, self.opt));
-        Some((place, links.flatten()))
+        if !reads {
+            return Some((place, None));
+        }
+        let links = match self.opt.output {
+            Some(_) => self.aside.remove(&convert::key(url)),
+            None => self.saved.links(&place, self.opt),
+        };
+        Some((place, links))
     }
     /// Get one file of a walk, and queue its links.
     fn step(
@@ -413,6 +439,14 @@ impl<'a> Job<'a> {
             return ftp::linked(self, url);
         }
         let reads = walk.reads(opt, depth);
+        if depth > 0 && url.target == b"/robots.txt" && !self.remembers {
+            // The rules came from there, and the file did not stay.
+            let known = self.rules.get(&origin(url));
+            if known.is_some_and(|(_, found)| *found) {
+                opt.trace(format_args!("Already read \"{}\".\n", show(url)));
+                return Ok(());
+            }
+        }
         if let Some((place, links)) = self.reuse(url, reads) {
             let name = opt.placed(&place.dirs, &place.name);
             opt.trace(format_args!(
@@ -460,30 +494,36 @@ impl<'a> Job<'a> {
     /// Whether the server's rules for robots bar a URL.
     fn barred(&mut self, url: &Url) -> bool {
         let opt = self.opt;
-        let origin = [scheme(url).as_bytes(), place(url).as_bytes()].join(&b' ');
+        let origin = origin(url);
         if !self.rules.contains_key(&origin) {
             opt.say(format_args!("Loading robots.txt; please ignore errors.\n"));
             let want = web::Want {
                 rules: true,
+                reads: opt.output.is_some(),
                 ..web::Want::default()
             };
             let mut at = url.clone();
             at.target = b"/robots.txt".to_vec();
-            let mut text = Vec::new();
+            let (mut text, mut found) = (Vec::new(), false);
             // RFC 9309 section 2.3.1.3: without a file there are no rules.
             match web::get(self, &at, &want) {
                 Ok(got) => {
+                    if let Some(links) = got.links {
+                        self.aside.insert(convert::key(&at), (got.url, links));
+                    }
                     self.tidy(&got.target, true);
                     text = got.text.unwrap_or_default();
+                    // A page there can have links to follow.
+                    found = !got.html;
                 }
                 Err(error) if verdict(&error).is_none() => {
                     opt.note(format_args!("wget: {}\n", bu_inet::reason(&error)));
                 }
                 Err(_) => {}
             }
-            self.rules.insert(origin.clone(), text);
+            self.rules.insert(origin.clone(), (text, found));
         }
-        spider::blocked(&self.rules[&origin], url.path())
+        spider::blocked(&self.rules[&origin].0, url.path())
     }
     /// Remove a file that was only read for its links, or that --spider or
     /// --delete-after does not keep.
@@ -776,8 +816,7 @@ fn clock() -> String {
         .unwrap_or_default()
 }
 fn now() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    seconds(SystemTime::now()).unwrap_or(0)
 }
 fn scheme(url: &Url) -> &'static str {
     match url.scheme {
@@ -786,6 +825,10 @@ fn scheme(url: &Url) -> &'static str {
         Scheme::Ftp => "ftp",
         Scheme::Ftps => "ftps",
     }
+}
+/// What the rules for robots go by.
+fn origin(url: &Url) -> Vec<u8> {
+    [scheme(url).as_bytes(), place(url).as_bytes()].join(&b' ')
 }
 /// The port that a URL of this kind leaves out.
 fn standard(scheme: Scheme) -> u16 {

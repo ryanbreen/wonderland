@@ -1,0 +1,6 @@
+# BASH_XTRACEFD in the environment, for one command, and at its own end; bash closes nothing else.
+b() { bash -c "$1" 2>&1; echo "= $?"; }
+b 'exec 9>t; set -x; BASH_XTRACEFD=9 eval "echo in"; echo out; set +x; cat t'
+b 'exec 9>t; set -x; BASH_XTRACEFD=9; echo out; unset BASH_XTRACEFD; set +x; cat t'
+b 'exec 9>t; export BASH_XTRACEFD=9; bash -xc "echo q"; echo hi >&9; cat t'
+b 'BASH_XTRACEFD=77; echo $?'

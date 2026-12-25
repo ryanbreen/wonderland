@@ -139,6 +139,8 @@ pub(crate) struct Address {
     pub(crate) text: Text,
     /// A URL of a file is no pattern, and it names its output.
     pub(crate) listed: bool,
+    /// It names its output, as --remote-name-all before it asks for.
+    pub(crate) names: bool,
 }
 /// The transfers between two --next.
 #[derive(Default)]
@@ -457,10 +459,7 @@ impl Parser {
         match name {
             "config" => return self.include(value),
             "url" => {
-                return match value.strip_prefix(b"@") {
-                    Some(file) => self.listed(file),
-                    None => self.address(value),
-                };
+                return self.address(value);
             }
             "output" => self.now.outputs.push(Output::File(value)),
             "upload-file" => self.now.uploads.push(value),
@@ -489,19 +488,14 @@ impl Parser {
                 query.extend(part);
             }
             "header" | "proxy-header" => {
-                let lines = match value.strip_prefix(b"@") {
-                    Some(file) => {
-                        let text = load(file)?;
-                        let lines = text.split(|b| *b == b'\n').map(|line| {
-                            let line = line.strip_suffix(b"\r").unwrap_or(line);
-                            line.to_vec()
-                        });
-                        lines
-                            .filter(|line| !line.is_empty() && !line.starts_with(b"#"))
-                            .collect()
-                    }
-                    None => vec![value.to_vec()],
-                };
+                let file = value.strip_prefix(b"@");
+                let text = file.map_or_else(|| Ok(value.to_vec()), load)?;
+                let lines = text.split(|b| *b == b'\n').map(|line| {
+                    let line = line.strip_suffix(b"\r").unwrap_or(line);
+                    line.to_vec()
+                });
+                let lines = lines
+                    .filter(|line| file.is_none() || !line.is_empty() && !line.starts_with(b"#"));
                 let opts = &mut self.now.opts;
                 if name == "header" {
                     opts.headers.extend(lines);
@@ -656,13 +650,18 @@ impl Parser {
         Ok(())
     }
 
+    /// A URL, or @FILE for those of a file.
     fn address(&mut self, text: Text) -> Result<()> {
         if text.is_empty() {
             return Err(Fault::Blank);
         }
+        if let Some(file) = text.strip_prefix(b"@") {
+            return self.listed(file);
+        }
         self.now.urls.push(Address {
             text,
             listed: false,
+            names: self.now.opts.has("remote-name-all"),
         });
         Ok(())
     }
@@ -672,7 +671,11 @@ impl Parser {
         for line in text.split(|b| *b == b'\n') {
             let text = line.trim_ascii();
             if !text.is_empty() && !text.starts_with(b"#") {
-                self.now.urls.push(Address { text, listed: true });
+                self.now.urls.push(Address {
+                    text,
+                    listed: true,
+                    names: true,
+                });
             }
         }
         Ok(())
@@ -722,7 +725,7 @@ impl Parser {
             let next = value.map(|value| &*value.leak());
             let result = match self.option(word, next) {
                 // A value for a switch.
-                Ok(false) if next.is_some() => Err(None),
+                Ok(false) if next.is_some_and(|value| !value.is_empty()) => Err(None),
                 Ok(_) => Ok(()),
                 // The text is out, and a URL is still missing.
                 Err(Fault::Shown) => Ok(()),
@@ -850,7 +853,8 @@ pub(crate) fn sample(args: &[&str]) -> Options {
 #[test]
 fn each_next_starts_anew() {
     let args = "-q -v -sd a -o x u1 --no-location u2 --next -L -O u3 --max-time 2 --no-verbose";
-    let args: Vec<_> = args.split(' ').map(OsString::from).collect();
+    let args = args.split(' ').chain(["-H", "A: 1\nB: 2"]);
+    let args: Vec<_> = args.map(OsString::from).collect();
     let Ok(all) = parse(&args) else {
         panic!("bad options")
     };
@@ -864,6 +868,7 @@ fn each_next_starts_anew() {
     assert_eq!(one.opts.data.as_ref().unwrap()[..], b"a"[..]);
     assert!(two.opts.data.is_none());
     assert_eq!(two.opts.get("max-time"), Some(&b"2"[..]));
+    assert_eq!(two.opts.headers, [b"A: 1", b"B: 2"]);
     console::silent(false);
 }
 
@@ -901,4 +906,12 @@ fn sizes_and_ports() {
     assert_eq!((size(b"x"), size(b"1x")), (Err(false), Err(true)));
     assert_eq!(ports(b"5-9"), Some((5, 9)));
     assert_eq!((ports(b"9-5"), ports(b"70000")), (None, None));
+    let time = |text: &'static str| super::transfer::duration(Some(text.as_bytes()));
+    for (text, millis) in [("10s", 10_000), ("1.5", 1500), ("1,5", 1000)] {
+        assert_eq!(
+            time(text),
+            Ok(Some(std::time::Duration::from_millis(millis)))
+        );
+    }
+    assert!(time("s").is_err());
 }

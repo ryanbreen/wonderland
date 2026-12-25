@@ -4,7 +4,7 @@
 use crate::store::io;
 use crate::{Result, parse};
 use bu_sys::Entry;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{File, Metadata};
 use std::io::ErrorKind;
@@ -247,33 +247,40 @@ pub fn own_home(root: &Path, home: &Path, uid: u32) -> Result<Option<PathBuf>> {
 /// Whether somebody else needs the directory of a home: it is the home of
 /// another account too, or the way to one leads through it, or one is in it.
 /// Names do not tell, because a link or a bind mount gives a directory another.
-/// The root directory is nobody's home in that sense: every way starts there.
-pub fn home_in_use(root: &Path, home: &Path, others: &[&Path]) -> Result<bool> {
+/// The root directory is nobody's home in that sense: every way starts there. The
+/// answer is the index of one of the others. A home that nobody can tell the place
+/// of is an error, because it can be in this one.
+pub fn home_in_use(root: &Path, home: &Path, others: &[&Path]) -> Result<Option<usize>> {
     let mut own = io(Way::new(root))?;
     match own.walk(home) {
-        Err(why) if absent(&why) => return Ok(false),
+        Err(why) if absent(&why) => return Ok(None),
         found => io(found)?,
     }
     if io(own.at_root())? {
-        return Ok(false);
+        return Ok(None);
     }
     let own = &own.end().dir;
     let shared = io(place(own))?;
-    let mut homes = BTreeSet::new();
-    for home in others {
+    let mut homes = BTreeMap::new();
+    for (at, home) in others.iter().enumerate() {
         let mut way = io(Way::new(root))?;
         let found = way.walk(home);
         if way.passed.contains(&shared) {
-            return Ok(true);
+            return Ok(Some(at));
         }
-        if found.is_ok() {
-            homes.insert(io(place(&way.end().dir))?);
+        match found {
+            Ok(()) => drop(homes.insert(io(place(&way.end().dir))?, at)),
+            Err(why) if absent(&why) => {}
+            Err(why) => {
+                let (home, why) = (home.display(), bu_sys::errno::reason(&why));
+                return Err(format!("cannot tell where the home {home} is: {why}"));
+            }
         }
     }
     io(has_inside(own, &homes))
 }
-/// Whether one of these places is in a directory, for example by a bind mount.
-fn has_inside(top: &File, places: &BTreeSet<Place>) -> std::io::Result<bool> {
+/// Which of these places is in a directory, for example by a bind mount.
+fn has_inside(top: &File, places: &BTreeMap<Place, usize>) -> std::io::Result<Option<usize>> {
     let list = |dir: File| {
         let names = bu_sys::directory_names(&dir)?;
         std::io::Result::Ok((dir, names))
@@ -299,13 +306,15 @@ fn has_inside(top: &File, places: &BTreeSet<Place>) -> std::io::Result<bool> {
             entry.open_directory().map(Some)
         };
         match inner() {
-            Ok(Some(dir)) if places.contains(&place(&dir)?) => return Ok(true),
-            Ok(Some(dir)) => open.push(list(dir)?),
+            Ok(Some(dir)) => match places.get(&place(&dir)?) {
+                Some(&at) => return Ok(Some(at)),
+                None => open.push(list(dir)?),
+            },
             Ok(None) => {}
             // It is gone by now.
             Err(why) if why.kind() == ErrorKind::NotFound => {}
             Err(why) => return Err(why),
         }
     }
-    Ok(false)
+    Ok(None)
 }

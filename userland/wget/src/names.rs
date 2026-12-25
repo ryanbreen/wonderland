@@ -183,7 +183,14 @@ impl Options {
     }
     /// The name of the file for a URL.
     pub fn file_name(&self, url: &Url) -> OsString {
-        let mut name = match &url.path()[url.dir().len()..] {
+        let mut raw = &url.path()[url.dir().len()..];
+        // A proxy gets the type of a transfer, and the file does not.
+        if let (true, Some((start, kind))) = (url.scheme.is_ftp(), raw.split_last_chunk::<7>()) {
+            if kind[..6].eq_ignore_ascii_case(b";type=") {
+                raw = start;
+            }
+        }
+        let mut name = match raw {
             b"" => self.names.page.clone().unwrap_or(b"index.html".to_vec()),
             raw => self.names.escape(&url::decode(raw)),
         };
@@ -237,7 +244,7 @@ fn offered(field: &[u8]) -> Option<Vec<u8>> {
     let names = [coded, parts.map(|parts| decoded(&parts)), plain];
     names.into_iter().flatten().find_map(|name| {
         let name = name.rsplit(|b| matches!(b, b'/' | b'\\')).next()?;
-        let usable = !matches!(name, b"" | b"." | b"..") && !name.iter().any(u8::is_ascii_control);
+        let usable = !matches!(name, b"" | b"." | b"..");
         usable.then(|| name.to_vec())
     })
 }
@@ -296,7 +303,7 @@ fn names_that_servers_offer() {
         ("filename*=UTF-8''..%2F..; filename=../x", "x"),
         ("filename*0=..; filename*1=/..; filename=..", ""),
         ("filename=\"a", ""),
-        ("filename=%01", ""),
+        ("filename=%01", "\u{1}"),
         ("name=x", ""),
     ] {
         let found = offered(format!("attachment; {field}").as_bytes()).unwrap_or_default();

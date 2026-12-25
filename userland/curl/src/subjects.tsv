@@ -1,0 +1,269 @@
+abstract-unix-socket	connection	<name>	Use a socket with a name and no file (Linux)
+alt-svc	http	<file>	Follow Alt-Svc headers, and keep them here
+anyauth	auth,http,proxy		Ask the server which login it takes
+append	ftp,sftp		Add to the end of the remote file
+aws-sigv4	auth,http	<maker[:maker2[:region[:service]]]>	Sign requests as AWS has it
+basic	auth		Log in with Basic, the default
+ca-native	tls		Without effect here
+cacert	tls	<file>	Trust the authorities in this file
+capath	tls	<dir>	Trust the authorities in this directory
+cert	tls	<file[:password]>	Show this certificate to the server
+cert-status	tls		Ask for a stapled OCSP reply, and demand it
+cert-type	tls	<type>	Form of the certificate: PEM, DER, or P12
+ciphers	tls	<list>	Suites to offer for TLS 1.2
+compressed	http		Ask for a compressed body, and unpack it
+compressed-ssh	scp,ssh		Compress what goes over SSH
+config	curl	<file>	Read options from a file
+connect-timeout	connection,timeout	<seconds>	Most time to connect
+connect-to	connection,dns	<host:port:host2:port2>	Go to host2 where the URL has host
+continue-at	connection	<offset>	Go on from an offset, or - to find it
+cookie	http	<data/file>	Send these cookies, or those of a file
+cookie-jar	http	<file>	Write the cookies here at the end
+create-dirs	output		Make the directories that -o names
+create-file-mode	file,scp,sftp,upload	<mode>	Permissions of files made by an upload
+crlf	ftp,smtp		End lines of an upload with CR and LF
+crlfile	tls	<file>	Refuse the certificates revoked in this list
+curves	tls	<list>	Groups to offer for the key exchange
+data	http,post,upload	<data>	Send this in a POST request
+data-ascii	http,post,upload	<data>	The same as --data
+data-binary	http,post,upload	<data>	Send data just as it is, line ends too
+data-raw	http,post,upload	<data>	Send data in which @ has no meaning
+data-urlencode	http,post,upload	<data>	Send data with its characters escaped
+delegation	auth	<level>	Whether Kerberos tickets go to the server
+digest	auth,http,proxy		Log in with Digest
+disable	curl		Skip .curlrc, when it comes first
+disable-eprt	ftp		Do not send EPRT
+disable-epsv	ftp		Do not send EPSV
+disallow-username-in-url	curl		Refuse a URL that has a user
+dns-interface	dns	<interface>	Refused: interface for name lookups
+dns-ipv4-addr	dns	<address>	Refused: IPv4 address for name lookups
+dns-ipv6-addr	dns	<address>	Refused: IPv6 address for name lookups
+dns-servers	dns	<addresses>	Refused: servers for name lookups
+doh-cert-status	dns,tls		As --cert-status, for the DNS server
+doh-insecure	dns,tls		As --insecure, for the DNS server
+doh-url	dns	<url>	Look names up over HTTPS at this server
+dump-ca-embed	http,proxy,tls		Print the built-in authorities: none
+dump-header	ftp,http	<file>	Save the headers of the reply
+ech	tls	<config>	Refused: hide the name of the server
+egd-file	deprecated	<file>	Gone: without effect
+engine	tls	<name>	Refused: a crypto engine
+etag-compare	http	<file>	Get only what has another ETag than here
+etag-save	http	<file>	Keep the ETag in this file
+expect100-timeout	http,timeout	<seconds>	How long to wait for a 100 reply
+fail	http		End with status 22 on a status from 400
+fail-early	curl,global		Stop after the first transfer that fails
+fail-with-body	http,output		As --fail, but write the body too
+false-start	tls		Without effect here
+form	http,imap,post,smtp,upload	<name=content>	Send a form with fields and files
+form-escape	http,post,upload		Escape names in a form with backslashes
+form-string	http,imap,post,smtp,upload	<name=text>	Add a field in which @, <, and ; are text
+ftp-account	auth,ftp	<data>	Answer an FTP server that asks for ACCT
+ftp-alternative-to-user	ftp	<command>	Send this when USER is refused
+ftp-create-dirs	ftp,sftp		Make missing directories on the server
+ftp-method	ftp	<method>	multicwd, nocwd, or singlecwd
+ftp-pasv	ftp		Let the server listen for data
+ftp-port	ftp	<address>	Listen for data here
+ftp-pret	ftp		Send PRET before PASV
+ftp-skip-pasv-ip	ftp		Ignore the address in a PASV reply
+ftp-ssl-ccc	ftp,tls		Go back to clear commands after the login
+ftp-ssl-ccc-mode	ftp,tls	<active/passive>	Who ends TLS for --ftp-ssl-ccc
+ftp-ssl-control	ftp,tls		Demand TLS for the login alone
+get	http		Put the data in the URL's query
+globoff	curl		Take {} and [] in a URL as they are
+happy-eyeballs-timeout-ms	connection,timeout	<ms>	When to try IPv4 beside IPv6
+haproxy-clientip	http,proxy	<address>	Address to tell a server in a PROXY line
+haproxy-protocol	http,proxy		Start connections with a PROXY line
+head	file,ftp,http		Get only the headers, or facts about a file
+header	http,imap,smtp	<header/@file>	Send this header, or change or drop one
+help	curl	<subject>	Explain an option or list a category
+hostpubmd5	scp,sftp,ssh	<md5>	Take only this host key, by its MD5
+hostpubsha256	scp,sftp,ssh	<sha256>	Take only this host key, by its SHA-256
+hsts	http	<file>	Remember hosts that want HTTPS here
+http0.9	http		Take replies without any headers
+http1.0	http		Use HTTP/1.0
+http1.1	http		Use HTTP/1.1
+http2	http		Use HTTP/2 when the server can
+http2-prior-knowledge	http		Speak HTTP/2 at once without TLS
+http3	http		Try HTTP/3 beside older versions
+http3-only	http		Use HTTP/3 and nothing else
+ignore-content-length	ftp,http		Read up to the end, whatever length is told
+insecure	scp,sftp,ssh,tls		Accept any certificate or host key
+interface	connection	<name>	Start from this interface or address
+ip-tos	connection	<value>	Set the type of service of packets
+ipfs-gateway	curl	<url>	Where to get ipfs URLs
+ipv4	connection,dns		Use IPv4 only
+ipv6	connection,dns		Use IPv6 only
+json	http,post,upload	<data>	Send JSON in a POST, and ask for JSON
+junk-session-cookies	http		Drop session cookies that a file has
+keepalive-cnt	connection	<number>	Lost probes until a connection is dead
+keepalive-time	connection,timeout	<seconds>	Quiet time before the first probe
+key	ssh,tls	<file>	Private key of the certificate, or for SSH
+key-type	tls	<type>	Form of the key: PEM or DER
+krb	ftp	<level>	Gone: Kerberos 4 for FTP
+libcurl	curl,global	<file>	Write a C program that does the same
+limit-rate	connection	<speed>	Most bytes in a second
+list-only	file,ftp,pop3,sftp		List names and nothing about them
+local-port	connection	<range>	Local ports to start from
+location	auth,http		Go where a redirect says
+location-trusted	auth,http		The same, with the login for other hosts
+login-options	auth,imap,ldap,pop3,smtp	<options>	How to log in to a mail server or LDAP
+mail-auth	smtp	<address>	Who wrote the mail first
+mail-from	smtp	<address>	Sender of the mail
+mail-rcpt	smtp	<address>	A recipient of the mail
+mail-rcpt-allowfails	smtp		Send though some recipients are refused
+manual	curl		Show the whole manual
+max-filesize	connection	<bytes>	Refuse larger files
+max-redirs	http	<number>	How many redirects to follow
+max-time	connection,timeout	<seconds>	Most time for each transfer
+metalink	deprecated		Gone: without effect
+mptcp	connection		Use Multipath TCP (Linux)
+negotiate	auth,http		Log in with a Kerberos ticket
+netrc	auth		Take the login from .netrc
+netrc-file	auth	<file>	Take the login from this file
+netrc-optional	auth		Use .netrc when the URL has no login
+next	curl		Start anew with options for the next URL
+no-alpn	http,tls		Do not agree on HTTP/2 within TLS
+no-buffer	output		Write everything as soon as it comes
+no-clobber	output		Never replace a file: add a number
+no-keepalive	connection		Send no probes on a quiet connection
+no-npn	deprecated		Gone: without effect
+no-progress-meter	verbose		Hide the meter, and keep messages
+no-sessionid	tls		Do not resume TLS sessions
+noproxy	proxy	<list>	Hosts that need no proxy
+ntlm	auth,http		Log in with NTLM
+ntlm-wb	deprecated		Gone: NTLM by a helper program
+oauth2-bearer	auth,imap,ldap,pop3,smtp	<token>	Log in with a bearer token
+output	output	<file>	Write here and not to standard output
+output-dir	output	<dir>	Where to save files
+parallel	connection,curl,global		Do the transfers at the same time
+parallel-immediate	connection,curl,global		Open connections and wait for no other
+parallel-max	connection,curl,global	<number>	How many transfers at the same time
+pass	auth,ssh,tls	<phrase>	Passphrase of the private key
+path-as-is	curl		Keep /../ and /./ in the path
+pinnedpubkey	tls	<hashes/file>	Take only a server with this public key
+post301	http,post		Stay with POST after a 301
+post302	http,post		Stay with POST after a 302
+post303	http,post		Stay with POST after a 303
+preproxy	proxy	<[protocol://]host[:port]>	Go through this SOCKS proxy first
+progress-bar	global,verbose		Show a bar and no table
+proto	connection,curl	<protocols>	Protocols that may be used
+proto-default	connection,curl	<protocol>	For a URL that names no protocol
+proto-redir	connection,curl	<protocols>	Protocols that a redirect may use
+proxy	proxy	<[protocol://]host[:port]>	Go through this proxy
+proxy-anyauth	auth,proxy		Ask the proxy which login it takes
+proxy-basic	auth,proxy		Log in to the proxy with Basic
+proxy-ca-native	tls		Without effect here
+proxy-cacert	proxy,tls	<file>	As --cacert, for the proxy
+proxy-capath	proxy,tls	<dir>	As --capath, for the proxy
+proxy-cert	proxy,tls	<file[:password]>	As --cert, for the proxy
+proxy-cert-type	proxy,tls	<type>	As --cert-type, for the proxy
+proxy-ciphers	proxy,tls	<list>	As --ciphers, for the proxy
+proxy-crlfile	proxy,tls	<file>	As --crlfile, for the proxy
+proxy-digest	proxy,tls		Log in to the proxy with Digest
+proxy-header	proxy	<header/@file>	Send this header to the proxy alone
+proxy-http2	http,proxy		Use HTTP/2 with an HTTPS proxy
+proxy-insecure	proxy,tls		Accept any certificate of the proxy
+proxy-key	proxy,tls	<file>	As --key, for the proxy
+proxy-key-type	proxy,tls	<type>	As --key-type, for the proxy
+proxy-negotiate	auth,proxy		Log in to the proxy with Kerberos
+proxy-ntlm	auth,proxy		Log in to the proxy with NTLM
+proxy-pass	auth,proxy,tls	<phrase>	As --pass, for the proxy
+proxy-pinnedpubkey	proxy,tls	<hashes/file>	As --pinnedpubkey, for the proxy
+proxy-service-name	proxy,tls	<name>	Kerberos service name of the proxy
+proxy-ssl-allow-beast	proxy,tls		Without effect here
+proxy-ssl-auto-client-cert	proxy,tls		Without effect here
+proxy-tls13-ciphers	proxy,tls	<list>	As --tls13-ciphers, for the proxy
+proxy-tlsauthtype	auth,proxy,tls	<type>	As --tlsauthtype, for the proxy
+proxy-tlspassword	auth,proxy,tls	<password>	As --tlspassword, for the proxy
+proxy-tlsuser	auth,proxy,tls	<name>	As --tlsuser, for the proxy
+proxy-tlsv1	auth,proxy,tls		Without effect here
+proxy-user	auth,proxy	<user:password>	Login for the proxy
+proxy1.0	proxy	<host[:port]>	Go through a proxy that has HTTP/1.0
+proxytunnel	proxy		Tunnel through the proxy with CONNECT
+pubkey	auth,scp,sftp,ssh	<file>	Public key for SSH
+quote	ftp,sftp	<command>	Send a command to the server first
+random-file	deprecated	<file>	Gone: without effect
+range	file,ftp,http,sftp	<range>	Get only these bytes
+rate	connection,global	<number/unit>	How often a transfer may start
+raw	http		Leave chunks and packed bodies as they are
+referer	http	<url>	Say that a link of this page led here
+remote-header-name	output		Save with the name that the server gives
+remote-name	output		Save with the last part of the URL as name
+remote-name-all	output		Do so for each URL
+remote-time	output		Give files the time that the server tells
+remove-on-error	output		Remove the file of a failed transfer
+request	connection,ftp,imap,pop3,smtp	<method>	Use this method
+request-target	http	<path>	Ask for this, whatever the URL says
+resolve	connection,dns	<[+]host:port:address[,address]...>	Use this address for a host
+retry	curl	<number>	Try again after failures that can pass
+retry-all-errors	curl		Try again after any failure
+retry-connrefused	curl		Try again when nothing listens yet
+retry-delay	curl,timeout	<seconds>	How long to wait between tries
+retry-max-time	curl,timeout	<seconds>	Begin no try after this time
+sasl-authzid	auth	<identity>	Act as this user after the login
+sasl-ir	auth		Send the login with its first command
+service-name	auth	<name>	Kerberos service name of the server
+show-error	curl,global		Print errors in spite of -s
+show-headers	output,verbose		Print the headers before the body
+sigalgs	tls	<list>	Signatures to accept from the server
+silent	verbose		Print neither the meter nor errors
+skip-existing	curl,output		Skip a URL whose file is there
+socks4	proxy	<host[:port]>	Go through a SOCKS4 proxy
+socks4a	proxy	<host[:port]>	The same, and it looks the name up
+socks5	proxy	<host[:port]>	Go through a SOCKS5 proxy
+socks5-basic	auth,proxy		Log in to a SOCKS proxy with a password
+socks5-gssapi	auth,proxy		Log in to a SOCKS proxy with Kerberos
+socks5-gssapi-nec	auth,proxy		Without effect here
+socks5-gssapi-service	auth,proxy	<name>	Without effect here
+socks5-hostname	proxy	<host[:port]>	As --socks5, and it looks the name up
+speed-limit	connection	<speed>	Give up below this many bytes a second
+speed-time	connection,timeout	<seconds>	For how long it may be that slow
+ssl	imap,ldap,pop3,smtp,tls		Use TLS if the server has it
+ssl-allow-beast	tls		Without effect here
+ssl-auto-client-cert	tls		Without effect here
+ssl-no-revoke	tls		Without effect here
+ssl-reqd	imap,ldap,pop3,smtp,tls		Use TLS or fail
+ssl-revoke-best-effort	tls		Without effect here
+ssl-sessions	tls	<file>	Refused: keep TLS sessions in a file
+sslv2	deprecated		Gone: SSLv2
+sslv3	deprecated		Gone: SSLv3
+stderr	global,verbose	<file>	Write messages here
+styled-output	global,verbose		Show the names of headers in bold
+suppress-connect-headers	proxy		Hide what the proxy says to CONNECT
+tcp-fastopen	connection		Send data with the first packet
+tcp-nodelay	connection		Send small packets at once, the default
+telnet-option	telnet	<option=value>	Tell a telnet server this
+tftp-blksize	tftp	<value>	Ask for blocks of this size
+tftp-no-options	tftp		Ask for a file without any options
+time-cond	ftp,http	<time>	Get only what is newer, or older with -
+tls-earlydata	tls		Send the request with a resumed handshake
+tls-max	tls	<version>	Newest TLS to use
+tls13-ciphers	tls	<list>	Suites to offer for TLS 1.3
+tlsauthtype	auth,tls	<type>	How to log in within TLS: SRP
+tlspassword	auth,tls	<password>	Password for that
+tlsuser	auth,tls	<name>	User for that
+tlsv1	tls		The same as --tlsv1.2 here
+tlsv1.0	tls		The same as --tlsv1.2 here
+tlsv1.1	tls		The same as --tlsv1.2 here
+tlsv1.2	tls		Use TLS 1.2 or newer
+tlsv1.3	tls		Use TLS 1.3 or newer
+tr-encoding	http		Ask for a packed transfer, and unpack it
+trace	global,verbose	<file>	Write everything sent and received here
+trace-ascii	global,verbose	<file>	The same without the hex
+trace-config	global,verbose	<parts>	Choose what a trace shows
+trace-ids	global,verbose		Number transfers and connections in a trace
+trace-time	global,verbose		Put the time on each line of a trace
+unix-socket	connection	<path>	Connect to this socket of the file system
+upload-file	upload	<file>	Send this file to the server
+upload-flags	curl,output	<flags>	Mark the mail put into a mailbox
+url	curl	<url/@file>	Get this URL, or each one in a file
+url-query	http,post,upload	<data>	Add this to the query of the URL
+use-ascii	ftp,ldap,output		Convert the ends of lines
+user	auth	<user:password>	Login for the server
+user-agent	http	<name>	Call this program so
+variable	curl	<[%]name=text/@file>	Set a variable for --expand-OPTION
+verbose	global,verbose		Tell what goes on
+version	curl		Show the version and what this can do
+vlan-priority	connection	<number>	Set the priority of packets (Linux)
+write-out	verbose	<format>	Print this at the end, with its %{variables}
+xattr	output		Note the URL and the type on the file

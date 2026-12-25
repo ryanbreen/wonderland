@@ -359,6 +359,7 @@ impl Login<'_> {
             shell_scripts: false,
             tape: None,
             ended: None,
+            root: None,
             directory: None,
             timeout: None,
             name: NAME,

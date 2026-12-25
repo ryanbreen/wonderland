@@ -42,7 +42,7 @@ Compression:
       --rsyncable            keep outputs similar when inputs are
   -D DICT                    use a dictionary, for -d also
       --patch-from=FILE      use FILE as a dictionary, for -d also
-      --format=FORMAT        write zstd, gzip, xz, or lzma
+      --format=FORMAT        write zstd, gzip, xz, lzma, or lz4
 
 Dictionaries:
       --train                make a dictionary from the inputs, one sample in
@@ -74,8 +74,9 @@ Frames:
       --size-hint=N          the likely size of standard input
       --target-compressed-block-size=N
                              aim for blocks of N bytes
-      --row-match-finder     search in rows, as greedy, lazy, and lazy2 always
-                             do here
+      --[no-]row-match-finder
+                             search in rows (the default) or along chains, for
+                             greedy, lazy, and lazy2
       --[no-]compress-literals
                              compress what does not repeat (the default)
   -MN, --memory=N            memory limit for -d (default 128MiB)
@@ -85,4 +86,4 @@ Messages:
   -v, --verbose              show more
       --[no-]progress        show or hide progress
 
-N may end in KiB or MiB. -d also reads gzip, xz, and lzma data.
+N may end in KiB or MiB. -d also reads gzip, xz, lzma, and lz4 data.

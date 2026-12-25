@@ -18404,6 +18404,123 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "site-names-after",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "http://127.0.0.1:29416/files/a",
+        "--remote-name-all",
+        "http://127.0.0.1:29416/files/b"
+      ],
+      "tree": [
+        "b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-url-file-bare",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "@urls"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "one",
+        "two"
+      ]
+    },
+    {
+      "id": "site-side-dirs",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--create-dirs",
+        "-D",
+        "h/heads",
+        "--etag-save",
+        "e/tag",
+        "-o",
+        "body",
+        "http://127.0.0.1:29416/files/a"
+      ],
+      "tree": [
+        "h",
+        "e",
+        "body"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-hops-next",
+      "argv": [
+        "-sL",
+        "-A",
+        "t",
+        "--max-redirs",
+        "0",
+        "-o",
+        "body",
+        "-w",
+        "%{redirect_url}\n",
+        "http://127.0.0.1:29416/hop"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-bad-url-ends",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-O",
+        "http://a b/c",
+        "--next",
+        "-sS",
+        "http://127.0.0.1:29416/files/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-form-typed-name",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-F",
+        "a=@-;filename=x.txt",
+        "-F",
+        "b=text;filename=y.html",
+        "-F",
+        "c=<up.txt;filename=z.png",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

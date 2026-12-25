@@ -43,7 +43,6 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `getopts` gives 1 when its name is read-only, and so does `shopt -so` with a name that is
   not an option.
 - The text of a job leaves out here-documents, and keeps the `!` of `! command &`.
-- A value of `SHLVL` that is too high starts over without a warning.
 - `printf '%('` does not show the character after an unfinished format, which the
   reference takes from memory that it did not write.
 - An option that is wrong when bash starts gives one line, and a hint to `--help`. The
@@ -95,6 +94,12 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - After a here-document without its end whose last byte is a backslash, as in the text of
   `-c`, that byte is dropped. The reference writes it, and one more that is not in the text.
 - `unset "m[$k]"` works for a key with a `]`.
+- The message for a wrong `${ }` inside quotes, arithmetic, or another word names that
+  expansion. The reference names the whole text around it.
+- `set` lists `BASHPID`, `BASH_COMMAND`, and the other variables that the shell computes also
+  before their first use, and the text of an exported function is one line in the environment.
+- `test` compares integers of any size, and `mapfile` reports a folder as its input.
+- `command prog > "$((n++))"` changes `n`, as a redirection of a built-in does.
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
@@ -104,7 +109,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.
 - `wait` with the ID of a process that `disown` took off the list, and that a signal ended,
   gives the status of that signal.
-- Function calls can nest about 2,800 deep.
+- Function calls that nest too deeply end with a message, after about 16,000 levels with the
+  usual limit of the stack. The reference crashes, after fewer.
 
 At a terminal:
 
@@ -130,6 +136,7 @@ At a terminal:
   changed text into another entry. After `history -d` of old entries, it can also leave new
   commands out of the file.
 - In vi mode, a change whose motion fails does nothing. The reference erases a part.
+- The mark of `C-x C-x` moves with the text that is typed before it.
 - A trap that prints during `read -e` prints below the line, which is then drawn again. A
   notice of `set -b` also draws the prompt again.
 - A line taller than the screen shows other rows of its start, and with
@@ -146,7 +153,8 @@ At a terminal:
 - A pattern inside a quote lists nothing. A quote that ended before the cursor stays when TAB
   goes on, as in `"my dir"/fi`, for which the reference writes backslashes.
 - A completion function also runs on the later lines of a command, and inside backquotes.
-- A key for QUIT or TSTP with a trap runs its action after the next Enter.
+- What the action for a key of QUIT or TSTP writes comes below the line, which is then drawn
+  again with its prompt. In the reference it comes over the line, and no prompt follows.
 - After `kill` of a stopped job, the shell does not say once more that it has stopped.
 - `bind` refuses a line without a colon. The reference takes a part of it as a key.
 - After Ctrl-C at a prompt with a trap for INT, the next `read` starts with an empty line.

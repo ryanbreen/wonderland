@@ -146,8 +146,9 @@ fn headers_with_other_lines_than_the_standard_has() {
     }
     let broken = "HTTP/1.1 200 OK\r\nBroken line\r\n\r\n";
     assert!(read(broken, 2).is_err());
-    let steers = "HTTP/1.1 200 OK\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
-    assert!(read(steers, 1).is_err());
+    // Whoever shows such a character has to escape it.
+    let steers = "HTTP/1.1 200 O\x1b[2K\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
+    assert_eq!(read(steers, 1).unwrap().1.as_deref(), Some("\x1b[2K"));
     assert!(read(steers, 2).is_ok());
 }
 
@@ -176,6 +177,51 @@ fn replies_of_careless_servers() {
         ("Content-Length: 1, 2\n", Malformed::Length),
     ] {
         assert_eq!(Malformed::of(&read(fields, "").unwrap_err()), Some(want));
+    }
+}
+
+#[test]
+fn first_lines_and_large_headers() {
+    let read = |head: &str| {
+        let wire = format!("{head}\r\nContent-Length: 2\r\n\r\n");
+        Response::read_switch(&mut wire.as_bytes(), false, &mut Vec::new())
+    };
+    for (first, version, status, reason) in [
+        ("HTTP/1.1 200OK", "1.1", 200, "OK"),
+        ("HTTP/1.1\t200\tOK", "1.1", 200, "OK"),
+        ("HTTP/1.0 2000 OK", "1", 200, "0 OK"),
+        ("HTTP/2.0 404 No", "1", 404, "No"),
+        ("http/1.1 503", "1", 503, ""),
+    ] {
+        let reply = read(first).unwrap();
+        assert_eq!((reply.version, reply.status), (version, status), "{first}");
+        assert_eq!(reply.reason, reason.as_bytes());
+        assert_eq!(reply.lasts(), version == "1.1");
+    }
+    let row = |size| format!("HTTP/1.1 200 OK\r\nX: {}", "a".repeat(size));
+    assert!(read(&row(102_394)).is_ok());
+    let rows = |last| {
+        let row = format!("X: {}\r\n", "a".repeat(995));
+        format!(
+            "HTTP/1.1 200 OK\r\n{}X: {}",
+            row.repeat(300),
+            "a".repeat(last)
+        )
+    };
+    assert!(read(&rows(7157)).is_ok());
+    for (head, wrong) in [
+        ("HTTP/1.2 200 OK".into(), Malformed::Start),
+        ("HTTP/1.1  200 OK".into(), Malformed::Start),
+        ("HTTX/1.1 200 OK".into(), Malformed::Start),
+        ("HTTP/4 200 OK".into(), Malformed::Version),
+        ("HTTP/2 200 OK".into(), Malformed::Later('2')),
+        ("HTTP/1.1 099 Low".into(), Malformed::Status),
+        ("HTTP/1.1 100x".into(), Malformed::Tail),
+        (row(102_395), Malformed::Long),
+        (rows(7158), Malformed::Large(307_201)),
+    ] {
+        let error = read(&head).err().unwrap();
+        assert_eq!(Malformed::of(&error), Some(wrong), "{wrong:?}");
     }
 }
 

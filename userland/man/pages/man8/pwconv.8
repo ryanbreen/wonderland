@@ -10,7 +10,7 @@ A password in passwd moves to shadow, and x takes its place.
 An entry of shadow that passwd does not have is removed.
 A password that moves counts as changed on the current day, and a new entry has the aging of login.defs(5).
 Set SOURCE_DATE_EPOCH, in seconds, to give another day.
-Each file that changes is first copied to a file with \- at the end of its name. The copy of passwd can have a hash, so only root can read it.
+Each file that changes is first copied to a file with \- at the end of its name. If the old passwd has a password, only root can read its copy. The copy of shadow keeps its group, which can at most read it.
 .PP
 A line of passwd or shadow that is no entry stays in its place. When passwd has two lines of one name, pwconv changes nothing, and its exit status is 3. pwck(8) can repair that.
 A new passwd or shadow over 1 MiB, which no login reads, is refused with exit status 5, and nothing changes.

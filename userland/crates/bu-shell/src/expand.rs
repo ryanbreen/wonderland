@@ -11,8 +11,9 @@ use crate::{
     pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
     prompt::unprotected,
     quote,
-    shell::{Flow, Opt, Shell, Value},
+    shell::{Flow, Opt, Shell, Value, Variable},
     toggles::Toggle,
+    variables::Own,
     variables::{split_reference, Key},
 };
 use bu_bytes::ByteSlice;
@@ -431,7 +432,9 @@ impl Shell {
         if !text.iter().any(|b| b"$`\\".contains(b)) {
             return Ok(text);
         }
-        let mut input = Input::fragment(text.clone(), self.line);
+        // In bash, the commands inside have lines of their own.
+        let line = if self.bash { 1 } else { self.line };
+        let mut input = Input::fragment(text.clone(), line);
         match Parser::new(&mut input, self).here_text() {
             Ok(word) => {
                 // A command in the prompt must not change `$?`.
@@ -516,7 +519,8 @@ impl Shell {
             }
             Part::Unparsed { text, line } => {
                 let mut input = Input::text(text.clone(), *line);
-                let text = self.capture(|shell| shell.run(&mut input, "command substitution"))?;
+                let text =
+                    self.capture(true, |shell| shell.run(&mut input, "command substitution"))?;
                 out.text.extend(&text, result);
             }
             Part::Arith(parts) => {
@@ -629,7 +633,10 @@ impl Shell {
                     return Ok(Produced::Something);
                 };
                 let set = |name: &&Bytes| {
-                    let set = |v: &crate::shell::Variable| !matches!(v.value, Value::Unset);
+                    let set = |v: &Variable| match v.own {
+                        Some(own) => !matches!(own, Own::Functions) || !self.frames.is_empty(),
+                        None => !matches!(v.value, Value::Unset),
+                    };
                     name.starts_with(prefix) && self.variables.get(*name).is_some_and(set)
                 };
                 let mut names: Vec<_> = self.names().filter(set).cloned().collect();
@@ -639,7 +646,7 @@ impl Shell {
             _ => {}
         }
         if !param.indirect {
-            return self.operate(&param.name, &param.op, flags, out);
+            return self.operate(param, &param.name, flags, out);
         }
         // For a name reference, this is the name that it has.
         if let Name::Var(name) = &param.name {
@@ -651,25 +658,42 @@ impl Shell {
             }
         }
         let value = match &param.name {
-            Name::Special(b'@' | b'*') => Some(self.parameters.join(&b' ')),
+            Name::Special(b'@' | b'*') => {
+                let list = &self.parameters;
+                (!list.is_empty()).then(|| list.join(&b' '))
+            }
             name => self.parameter(name)?,
         };
         let Some(value) = value else {
+            let mut text = spelled(&param.name);
+            // Nothing can be where the name would be, but only in a variable
+            // that there is.
+            let known = match &param.name {
+                Name::Var(_) => false,
+                Name::Element(name, _) => self.with_variable(name, |_| ()).is_some(),
+                name => matches!(name, Name::Positional(_) | Name::Special(_)),
+            };
+            if known {
+                text.insert(0, b'!');
+            }
+            if !known || matches!(param.op, Op::Test { action: b'=', .. }) {
+                self.error_about(&text, "invalid indirect expansion");
+                return Err(self.abort());
+            }
             if matches!(param.op, Op::Test { .. }) {
-                return self.operate(&Name::Var(Vec::new()), &param.op, flags, out);
+                return self.operate(param, &Name::Var(Vec::new()), flags, out);
             }
-            // The name can be missing in an element, which gives nothing.
-            if matches!(param.name, Name::Element(..)) {
-                return Ok(Produced::Something);
+            if self.option(Opt::NoUnset) {
+                self.error_about(&text, "unbound variable");
+                return Err(self.fail_expansion());
             }
-            self.error_about(&spelled(&param.name), "invalid indirect expansion");
-            return Err(self.abort());
+            return Ok(Produced::Something);
         };
         let Some(name) = self.named(&value)? else {
             self.error_about(&value, "invalid variable name");
             return Err(self.abort());
         };
-        self.operate(&name, &param.op, flags, out)
+        self.operate(param, &name, flags, out)
     }
 
     /// The parameter that a string names.
@@ -740,16 +764,27 @@ impl Shell {
         ifs
     }
 
-    /// Expand a parameter with its operation.
-    fn operate(&mut self, name: &Name, op: &Op, flags: u8, out: &mut Output) -> Flow<Produced> {
+    /// Expand the parameter `name` with the operation of `param`, which can
+    /// name another one.
+    fn operate(
+        &mut self,
+        param: &Param,
+        name: &Name,
+        flags: u8,
+        out: &mut Output,
+    ) -> Flow<Produced> {
+        let op = &param.op;
         let quoted = flags & QUOTED != 0;
         let result = if quoted { QUOTED } else { SPLIT };
-        if let (Op::Length, Name::Elements(name, _)) = (op, name) {
-            let has = self.with_variable(name, |v| v.is_array() && !v.bare);
+        if let (Op::Length, Name::Elements(own, _) | Name::Element(own, _)) = (op, name) {
+            // An element can be missing, but not the whole array.
+            let has = self.with_variable(own, |v| v.is_array() && !v.bare);
             if self.option(Opt::NoUnset) && has != Some(true) {
-                self.error_about(name, "unbound variable");
+                self.error_about(own, "unbound variable");
                 return Err(self.abort());
             }
+        }
+        if let (Op::Length, Name::Elements(name, _)) = (op, name) {
             let count = self.element_count(name).to_string();
             out.text.extend(count.as_bytes(), result);
             return Ok(Produced::Something);
@@ -807,7 +842,11 @@ impl Shell {
                             b"parameter not set".to_vec()
                         };
                     }
-                    self.error(&[&spelled(name)[..], b": ", &message].concat());
+                    let mut text = spelled(&param.name);
+                    if param.indirect {
+                        text.insert(0, b'!');
+                    }
+                    self.error(&[&text[..], b": ", &message].concat());
                     return Err(self.fail_expansion());
                 }
                 _ => {}
@@ -815,9 +854,19 @@ impl Shell {
         }
         match values {
             Values::One(value) => {
-                if value.is_none() && self.option(Opt::NoUnset) && !matches!(op, Op::Test { .. }) {
-                    let mut text = spelled(name);
-                    if matches!(name, Name::Positional(_) | Name::Special(_)) {
+                // Neither has a length without an error in the original.
+                let counted = matches!(op, Op::Length)
+                    && match name {
+                        Name::Element(..) | Name::Special(_) => true,
+                        Name::Var(name) if self.is_reference(name) => self.follow(name).1.is_some(),
+                        _ => false,
+                    };
+                let excused = counted || matches!(op, Op::Test { .. });
+                if value.is_none() && self.option(Opt::NoUnset) && !excused {
+                    let mut text = spelled(&param.name);
+                    if param.indirect {
+                        text.insert(0, b'!');
+                    } else if param.bare && !matches!(name, Name::Var(_)) {
                         text.insert(0, b'$');
                     }
                     self.error_about(&text, "unbound variable");
@@ -844,7 +893,10 @@ impl Shell {
             }
             Values::Every(every, mut list) => {
                 match op {
-                    Op::Transform(letter) => list = self.transform_every(name, list, *letter)?,
+                    Op::Transform(letter) => {
+                        let words = every == b'@' && flags & QUOTED != 0;
+                        list = self.transform_every(name, list, *letter, words)?;
+                    }
                     Op::Slice { offset, length } => {
                         list = self.slice_list(name, list, offset, length.as_deref())?;
                     }
@@ -1143,22 +1195,43 @@ impl Shell {
         })
     }
 
-    /// `${array[@]@letter}` and `${@@letter}`.
-    fn transform_every(&mut self, name: &Name, list: Vec<Bytes>, letter: u8) -> Flow<Vec<Bytes>> {
+    /// `${array[@]@letter}` and `${@@letter}`. The command that `A` makes is
+    /// several words if `words` says so.
+    fn transform_every(
+        &mut self,
+        name: &Name,
+        list: Vec<Bytes>,
+        letter: u8,
+        words: bool,
+    ) -> Flow<Vec<Bytes>> {
         let charset = self.charset();
+        let ifs = self.value(b"IFS").unwrap_or_else(|| b" \t\n".to_vec());
+        let split = |text| {
+            if words {
+                command_words(text, &ifs)
+            } else {
+                vec![text]
+            }
+        };
         let array = match name {
             Name::Elements(name, _) => Some(self.follow(name).0),
             _ => None,
         };
         match (letter, array) {
+            (b'A', None) if list.is_empty() => Ok(list),
             (b'A', None) => {
                 let words = list.iter().map(|value| quote::always(value, charset));
                 let words: Vec<_> = words.collect();
-                Ok(vec![[&b"set -- "[..], &words.join(&b' ')].concat()])
+                Ok(split([&b"set -- "[..], &words.join(&b' ')].concat()))
             }
             (b'A', Some(array)) => {
+                if self.with_variable(&array, |v| v.is_array()) == Some(false) {
+                    let value = list.into_iter().next();
+                    let text = self.transform_one(name, value, letter)?;
+                    return Ok(text.into_iter().collect());
+                }
                 let text = self.with_variable(&array, |v| v.declaration(&array, charset));
-                Ok(text.into_iter().collect())
+                Ok(text.map_or(Vec::new(), split))
             }
             (b'a', _) => {
                 let attributes = self.attributes(name).unwrap_or_default();
@@ -1286,9 +1359,7 @@ fn written(part: &Part) -> Bytes {
         Part::Tilde(user) => [b"~", &user[..]].concat(),
         Part::Double(parts) => [&b"\""[..], &written_all(parts), b"\""].concat(),
         Part::Param(param) => match (&param.name, &param.op) {
-            (Name::Var(_) | Name::Special(_), Op::Value) if !param.indirect => {
-                [&b"$"[..], &spelled(&param.name)].concat()
-            }
+            _ if param.bare => [&b"$"[..], &spelled(&param.name)].concat(),
             (name, _) => [&b"${"[..], &spelled(name), b"}"].concat(),
         },
         Part::Command(_) => b"$(...)".to_vec(),
@@ -1303,4 +1374,30 @@ fn written(part: &Part) -> Bytes {
             source.clone()
         }
     }
+}
+
+/// The words of the command that `"${array[@]@A}"` or `"${@@A}"` made.
+fn command_words(command: Bytes, separators: &[u8]) -> Vec<Bytes> {
+    let mut words = vec![Vec::new()];
+    let (mut quote, mut depth) = (None, 0);
+    let mut escaped = false;
+    for b in command {
+        let plain = !std::mem::take(&mut escaped);
+        match (b, quote) {
+            _ if !plain => {}
+            (b'\\', None | Some(b'"')) => escaped = true,
+            (_, Some(end)) if b == end => quote = None,
+            (_, Some(_)) => {}
+            (b'\'' | b'"', None) => quote = Some(b),
+            (b'(', None) => depth += 1,
+            (b')', None) => depth -= 1,
+            _ if depth == 0 && separators.contains(&b) => {
+                words.push(Vec::new());
+                continue;
+            }
+            _ => {}
+        }
+        words.last_mut().into_iter().for_each(|word| word.push(b));
+    }
+    words
 }

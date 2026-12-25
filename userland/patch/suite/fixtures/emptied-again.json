@@ -1,0 +1,14 @@
+{
+ "entries": [
+  {
+   "path": "empty",
+   "kind": "file",
+   "text": ""
+  },
+  {
+   "path": "p",
+   "kind": "file",
+   "text": "Index: gone\n===================================================================\n--- gone\t(revision 7)\n+++ gone\t(nonexistent)\n@@ -1,2 +0,0 @@\n-one\n-two\nIndex: empty\n===================================================================\n--- empty\t(revision 7)\n+++ empty\t(working copy)\n@@ -1 +0,0 @@\n-one\n"
+  }
+ ]
+}

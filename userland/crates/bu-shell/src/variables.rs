@@ -143,7 +143,7 @@ impl Variable {
     }
 
     /// Whether it is text without an attribute that an assignment looks at.
-    fn is_plain(&self) -> bool {
+    pub fn is_plain(&self) -> bool {
         let changes = self.readonly || self.integer || self.reference;
         !changes && self.letters.is_none() && self.own.is_none() && !self.is_array()
     }
@@ -231,6 +231,17 @@ impl Variable {
     }
 }
 
+impl Item {
+    /// One without a subscript.
+    pub fn word(value: Bytes) -> Self {
+        Self {
+            subscript: None,
+            append: false,
+            value,
+        }
+    }
+}
+
 /// An evaluated subscript.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Key {
@@ -299,6 +310,8 @@ pub fn split_reference(text: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
 }
 
 pub const CIRCULAR: &str = "circular name reference";
+pub const BAD_SUBSCRIPT: &str = "bad array subscript";
+pub const NEEDS_SUBSCRIPT: &str = "must use subscript when assigning associative array";
 
 /// The name of a variable outside every function while `local -n name=name`
 /// has its own. No name of a script has a NUL.
@@ -348,7 +361,7 @@ impl Shell {
         self.error(&[b"warning: ", name, b": ", reason.as_bytes()].concat());
     }
 
-    fn is_reference(&self, name: &[u8]) -> bool {
+    pub fn is_reference(&self, name: &[u8]) -> bool {
         self.variables.get(name).is_some_and(|v| v.reference)
     }
 
@@ -647,7 +660,7 @@ impl Shell {
             Some(parts) => self.expand_subscript(&parts),
             None if self.is_map(name) => Ok(text.to_vec()),
             None => {
-                self.error_about(&[name, b"[", text, b"]"].concat(), "bad array subscript");
+                self.error_about(&[name, b"[", text, b"]"].concat(), BAD_SUBSCRIPT);
                 Err(self.abort())
             }
         }
@@ -658,7 +671,7 @@ impl Shell {
     pub fn key(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Key> {
         let bad = |shell: &mut Self| {
             let subject = [name, b"[", subscript, b"]"].concat();
-            shell.error_about(&subject, "bad array subscript");
+            shell.error_about(&subject, BAD_SUBSCRIPT);
             Err(shell.abort())
         };
         if self.is_map(name) {
@@ -844,7 +857,7 @@ impl Shell {
             // The next `getopts` starts over, even at the same number.
             self.getopts.1 = 0;
         }
-        if name == b"BASH_XTRACEFD" && self.bash {
+        if name == b"BASH_XTRACEFD" && self.bash && !self.for_program {
             let value = self.value(name);
             self.move_trace(value.as_deref());
         }
@@ -999,7 +1012,7 @@ impl Shell {
             if let Some(subscript) = &item.subscript {
                 if self.bash && subscript.is_empty() {
                     let subject = [b"[]=", &item.value[..]].concat();
-                    self.error_about(&subject, "bad array subscript");
+                    self.error_about(&subject, BAD_SUBSCRIPT);
                     continue;
                 }
                 match self.key(name, subscript)? {
@@ -1028,7 +1041,7 @@ impl Shell {
             let mut words = items.into_iter();
             while let Some(key) = words.next() {
                 if key.value.is_empty() {
-                    self.error_about(&[name, b"[]"].concat(), "bad array subscript");
+                    self.error_about(&[name, b"[]"].concat(), BAD_SUBSCRIPT);
                     return Err(self.abort());
                 }
                 let value = words.next().map(|item| item.value).unwrap_or_default();
@@ -1039,14 +1052,13 @@ impl Shell {
         for item in items {
             match item.subscript {
                 Some(key) if key.is_empty() => {
-                    self.error_about(&[name, b"[]"].concat(), "bad array subscript");
+                    self.error_about(&[name, b"[]"].concat(), BAD_SUBSCRIPT);
                     return Err(self.abort());
                 }
                 Some(key) => place(self, key, item.value, item.append)?,
                 None => {
                     let subject = [name, b": ", &item.value[..]].concat();
-                    let reason = "must use subscript when assigning associative array";
-                    self.error_about(&subject, reason);
+                    self.error_about(&subject, NEEDS_SUBSCRIPT);
                 }
             }
         }

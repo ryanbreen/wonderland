@@ -3,19 +3,15 @@
 use super::{
     channel::{ASK, CLOSE, EOF, OPEN, OPENED, WINDOW, YES},
     host::{self, Kind},
-    kex,
     login::{ANSWER, ASKED, FAILURE, KEY_FITS, REQUEST, SUCCESS},
     sftp::{self, number as sftp_number, Attributes},
     transport::{
-        number::{
-            EXT_INFO, GROUP, GROUP_INIT, GROUP_REQUEST, KEX_INIT, SERVICE_ACCEPT, SERVICE_REQUEST,
-        },
-        Agreed, Made, Transport,
+        number::{EXT_INFO, SERVICE_ACCEPT, SERVICE_REQUEST},
+        Own, Transport,
     },
     wire::{names, Fields, Put},
     Error, Key, Offer, Result, Session,
 };
-use bu_cipher::dh;
 use std::{
     collections::{BTreeMap, HashMap},
     io::{Read, Write},
@@ -122,51 +118,6 @@ fn item(node: Node, mode: u32) -> Item {
     }
 }
 
-/// The half of an exchange that is the server's (RFC 4253 section 8).
-pub(crate) fn answer<S: Read + Write>(
-    line: &mut Transport<S>,
-    own: &[Arc<Key>],
-    agreed: &Agreed,
-    begun: [&[u8]; 2],
-) -> Result<Made> {
-    let mut message = line.next(agreed.bare)?;
-    let (mut secret, mut group, mut first) = (None, Vec::new(), KEX_INIT);
-    if agreed.exchange == kex::THEIRS {
-        if message[0] != GROUP_REQUEST {
-            return Err(ODD);
-        }
-        // Any group will do, and this one of TLS is as good.
-        let own = dh::Secret::named(2048)?;
-        let mut reply = vec![GROUP];
-        own.field().into_iter().for_each(|own| reply.integer(own));
-        line.say(&reply)?;
-        group = [&message[1..], &reply[1..]].concat();
-        (secret, first) = (Some(kex::Secret::Group(own)), GROUP_INIT);
-        message = line.next(agreed.bare)?;
-    }
-    if message[0] != first {
-        return Err(ODD);
-    }
-    let half = Fields(&message[1..]).string()?;
-    let (ours, shared) = match secret {
-        Some(own) => (own.public(), own.shared(half)?),
-        None => kex::answer(agreed.exchange, half)?,
-    };
-    let fits = |key: &&Arc<Key>| {
-        let all = key.kind().algorithms().split(',');
-        all.into_iter().any(|name| name == agreed.host)
-    };
-    let key = own.iter().find(fits).ok_or(ODD)?;
-    let halves = [half, &ours[..]];
-    let hash = line.told(agreed, begun, key.public(), &group, halves, &shared);
-    let mut reply = vec![first + 1];
-    reply.string(key.public());
-    reply.string(&ours);
-    reply.string(&key.sign(agreed.host, &hash)?);
-    line.say(&reply)?;
-    Ok(Made { shared, hash })
-}
-
 /// Serve one client until it leaves.
 pub fn serve<S: Read + Write>(stream: S, site: &Site) -> Result<()> {
     match attend(stream, site) {
@@ -179,7 +130,7 @@ fn attend<S: Read + Write>(stream: S, site: &Site) -> Result<()> {
     offer.hosts = site.keys.iter().map(|key| key.kind()).collect();
     let mut line = Transport::new(stream, offer);
     line.serves = true;
-    line.own = site.keys.clone();
+    line.own = site.keys.iter().cloned().map(Own::new).collect();
     // The name has another end than the one of the client, which cannot take one for
     // the other then.
     line.versions[1] = [&line.versions[0][..], b" test"].concat();

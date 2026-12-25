@@ -2,7 +2,7 @@
 use crate::headers::{Git, Kind, Move, Unusable, epoch, git, header, hunks, named, sections};
 use crate::later::{Change, Keeper, Later, What, same_entry};
 use crate::write::{Look, contents, same_file, text_of, writable, write_output};
-use crate::{GARBAGE, invalid};
+use crate::{GARBAGE, indent, invalid};
 use bu_diff::{Outcome, PatchError, PatchOptions, Style, apply_defined};
 use bu_opt::Parsed;
 use bu_time::{Timestamp, Zone};
@@ -260,6 +260,27 @@ impl Lines<'_> {
         1 + self.seen
     }
 }
+/// Finds the lines of `data` in the input as it was sent, which has the same number of them.
+struct Twin<'a> {
+    data: &'a [u8],
+    sent: &'a [u8],
+    at: usize,
+    there: usize,
+}
+impl Twin<'_> {
+    /// Where the line that starts at `place` in `data` starts in `sent`.
+    fn place(&mut self, place: usize) -> usize {
+        if place < self.at {
+            (self.at, self.there) = (0, 0);
+        }
+        let more = &self.data[self.at..place];
+        let rows = more.iter().filter(|&&c| c == b'\n').count();
+        let rest = self.sent[self.there..].split_inclusive(|&c| c == b'\n');
+        self.there += rest.take(rows).map(<[u8]>::len).sum::<usize>();
+        self.at = place;
+        self.there
+    }
+}
 fn instant(stamp: &[u8], zone: &Zone) -> Option<Timestamp> {
     let text = std::str::from_utf8(stamp).ok()?.trim();
     let epoch = Timestamp::new(0, 0).ok()?;
@@ -414,6 +435,13 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     if data.is_empty() {
         return Ok(0);
     }
+    let sent = data;
+    // An ed script can add text that has such a patch in it.
+    let plain = if has("ed") { None } else { indent::plain(&sent) };
+    let (data, indents) = match &plain {
+        Some(plain) => (&plain.data[..], &plain.moved[..]),
+        None => (&sent[..], &[][..]),
+    };
     // The last of these options wins.
     let loud = p
         .options
@@ -437,16 +465,22 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     let backs_up =
         has("backup") || has("backup-if-mismatch") || !has("no-backup-if-mismatch") && !posix;
     let mut lines_read = Lines {
-        data: &data,
+        data,
         at: 0,
         seen: 0,
+    };
+    let mut twin = Twin {
+        data,
+        sent: &sent,
+        at: 0,
+        there: 0,
     };
     let mut status = 0;
     // The text for -o, once a file has been read for it.
     let mut combined: Option<Vec<u8>> = None;
     // The files that were left alone. If -o names one of them, it stays.
     let mut refused_files: Vec<PathBuf> = vec![];
-    let chunks = sections(&data)?;
+    let chunks = sections(data)?;
     // Bytes of the input that earlier hunks and their headers have used.
     let mut used = 0;
     let garbage = |s: &Session| {
@@ -612,9 +646,18 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 let last = line.last().is_some_and(|c| b"acdi/".contains(c));
                 line.first().is_some_and(u8::is_ascii_digit) && last
             });
+        // What is left of the file is nothing, whatever name the patch gives that.
+        let clears = !ed && (unified || context) && whole[1] && !offsets.is_empty();
         if !ed && !bare && offsets.is_empty() {
             cut_here()?;
-            return Err(garbage(&s));
+            let mut below = delta.split_inclusive(|&c| c == b'\n').skip(2);
+            let ends = number + 1 == count && below.all(|l| l.trim_ascii().is_empty());
+            if !idle && ends && (unified || context) {
+                return Err(invalid("unexpected end of file in patch"));
+            }
+            // What Subversion says of a file's properties has the names and no hunk. The
+            // next patch has it as text above it.
+            continue;
         }
         // A heading of Git's alone says nothing.
         if bare && git.known == first_row {
@@ -628,7 +671,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             rest.by_ref().take(rows).map(<[u8]>::len).sum::<usize>()
         });
         let start = begin + prefix + skip;
-        let leading = &data[used.min(start)..start];
+        let mut leading = &data[used.min(start)..start];
+        // It is shown as it was sent.
+        if plain.is_some() {
+            let from = twin.place(used.min(start));
+            leading = &sent[from..twin.place(start)];
+        }
         let first_line = lines_read.number(begin + prefix);
         let malformed = |e: PatchError| match e.explain(delta, first_line) {
             Some(text) => invalid(String::from_utf8_lossy(&text)),
@@ -674,6 +722,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             kind.as_bytes(),
             b" to me...",
         ])?;
+        let next = indents.partition_point(|(at, _)| *at < begin);
+        let within = |&&(at, _): &&(usize, usize)| at < begin + chunk.len();
+        if let Some((_, width)) = indents.get(next).filter(within) {
+            let text = format!("(Patch is indented {width} space{}.)", plural(*width));
+            s.progress(&[text.as_bytes()])?;
+        }
         let follow = has("follow-symlinks");
         // Pass over a patch that has no file, and count its hunks.
         let ignore = |s: &Session| {
@@ -768,9 +822,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         } else {
             let mut candidates = vec![];
             let mut unusable = vec![];
-            for (n, (head, missing)) in heads.iter().zip(absent).enumerate() {
-                let Some((name, _)) = head.as_ref().filter(|_| !(missing || undone && n == 0))
-                else {
+            for (n, head) in heads.iter().enumerate() {
+                let Some((name, _)) = head.as_ref().filter(|_| !(undone && n == 0)) else {
                     continue;
                 };
                 if name == Path::new("/dev/null") {
@@ -780,6 +833,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     Ok(path) => candidates.push(path),
                     Err(reason) => unusable.push(reason),
                 }
+            }
+            if opt.reverse {
+                // As the patch has them.
+                candidates.reverse();
             }
             if candidates.iter().any(|path| later.touches(path)) {
                 later.flush()?;
@@ -817,9 +874,22 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
             // A patch that adds lines to nothing makes the file.
             let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
-            found = best.is_some() || creating || dest_null || adds;
+            // Git's header can say what to do with a file and not tell its name.
+            let named = !candidates.is_empty();
+            found = best.is_some() || named && (creating || dest_null || adds || clears);
             creating |= adds && best.is_none();
-            let best = best.or_else(|| candidates.iter().min_by_key(|f| rank(f)));
+            // A new file goes where the fewest directories have to be made for it.
+            let unmade = |f: &Path| {
+                let above = f.ancestors().skip(1);
+                above.take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists()).count()
+            };
+            let best = best.or_else(|| {
+                if creating {
+                    candidates.iter().min_by_key(|f| (unmade(f), rank(f)))
+                } else {
+                    candidates.last()
+                }
+            });
             best.cloned().unwrap_or_default()
         };
         if !found {
@@ -943,7 +1013,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             if exists {
                 source = contents(input)?.0;
             } else {
-                lost = !creating && !dest_null;
+                lost = !creating && !dest_null && !clears;
             }
         } else {
             match meta.and_then(|_| fs::read(input)) {
@@ -951,7 +1021,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     exists = true;
                     source = bytes;
                 }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => lost = !creating && !dest_null,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    lost = !creating && !dest_null && !clears
+                }
                 Err(e) => {
                     skipped = output.is_none() && s.refuses(input, read_only)?;
                     if !skipped {
@@ -974,12 +1046,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mut settled = skipped;
         let mut clash = false;
         let mut unsaved = false;
-        if !skipped && !ed && (occupied || dest_null && !exists && !creating) {
-            let (action, state) = if occupied && source.is_empty() {
+        let gone = !exists && !creating && (dest_null || clears);
+        let emptied = exists && source.is_empty() && clears;
+        if !skipped && !ed && (occupied || gone || emptied) {
+            let (action, state) = if exists && source.is_empty() {
                 ("empty out", "is already empty")
             } else if occupied {
                 ("create", "already exists")
             } else {
+                dest_null = true;
                 ("delete", "does not exist")
             };
             let turned = if opt.reverse { ", when reversed," } else { "" };
@@ -1101,13 +1176,19 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             };
             let mut result = apply(opt)?;
             let every: Vec<_> = (1..=result.ranges.len()).collect();
-            if !settled && result.rejected.first() == Some(&1) && !has("force") {
+            // Both directions are tried with the least fuzz first, so a hunk that needs less
+            // of it in reverse was applied before.
+            let need = |found: &bu_diff::Partial| match found.rejected.first() {
+                Some(1) => usize::MAX,
+                _ => found.applied.hunks.first().map_or(0, |hunk| hunk.fuzz),
+            };
+            if !settled && need(&result) > 0 && !has("force") {
                 let reverse = PatchOptions {
                     reverse: !opt.reverse,
                     ..opt
                 };
                 let other = apply(reverse)?;
-                if other.rejected.first() != Some(&1) {
+                if need(&other) < need(&result) {
                     let lead: &[u8] = if opt.reverse {
                         b"Unreversed patch detected!  "
                     } else {

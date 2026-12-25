@@ -170,6 +170,9 @@
     {"id": "exclude-csv", "argv": ["-e", "csv", "csv2", "csv5"], "source": "gnu", "fixture": "languages"},
     {"id": "exclude-soft-kinds", "argv": ["-e", "soft", "json1", "csv2", "xml1", "c1", "uu"], "source": "gnu", "fixture": "languages"},
     {"id": "exclude-text-kinds", "argv": ["-e", "text", "-f", "LIST"], "source": "gnu", "fixture": "languages"},
+    {"id": "kinds-changes", "argv": ["-f", "LIST"], "source": "gnu", "fixture": "changes"},
+    {"id": "kinds-changes-mime", "argv": ["-i", "-f", "LIST"], "source": "gnu", "fixture": "changes"},
+    {"id": "kinds-changes-all", "argv": ["-k", "git-diff", "git-show", "quilt", "shar"], "source": "gnu", "fixture": "changes"},
     {"id": "keep-going-text", "argv": ["-k", "h0___DOCTYPE_a_", "mail2", "diff1", "uu"], "source": "gnu", "fixture": "languages"},
     {"id": "keep-going-office", "argv": ["-k", "cut.doc", "empty-root.ole", "hwp.hwp", "msg.msg", "msi.msi"], "source": "gnu", "fixture": "office"},
     {"id": "uncompress-more", "argv": ["-z", "t.lz", "t.lzma", "t.zlib", "t.lzo"], "source": "gnu", "fixture": "packed-more"},
@@ -186,6 +189,7 @@
     {"id": "own-more", "argv": ["-f", "LIST"], "source": "manual", "fixture": "own-more"},
     {"id": "own-more-mime", "argv": ["-i", "-f", "LIST"], "source": "manual", "fixture": "own-more"},
     {"id": "own-uncompress-text", "argv": ["-z", "airports.csv", "square.txt", "bzhello.txt"], "source": "manual", "fixture": "own-look-alikes"},
-    {"id": "old-cpio", "argv": ["linked", "device"], "source": "gnu", "fixture": "old-cpio"}
+    {"id": "old-cpio", "argv": ["linked", "device"], "source": "gnu", "fixture": "old-cpio"},
+    {"id": "script-archive", "argv": ["app.pyz", "install.sh"], "source": "gnu", "fixture": "script-archive"}
   ]
 }

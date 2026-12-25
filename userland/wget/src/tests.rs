@@ -61,6 +61,16 @@ fn uppercase_is_for_the_path_and_not_for_the_host() {
         let found: Vec<_> = found.iter().map(|name| name.to_string_lossy()).collect();
         assert_eq!(found, names);
     }
+    // The type of a transfer over FTP names no other file.
+    let (opt, _) = Options::parse([OsString::from("x")].into_iter()).unwrap();
+    for (url, name) in [
+        (&b"ftp://a/f;type=i"[..], "f"),
+        (b"ftp://a/;type=d", "index.html"),
+        (b"ftp://a/f;type=a.txt", "f;type=a.txt"),
+        (b"http://a/f;type=i", "f;type=i"),
+    ] {
+        assert_eq!(opt.file_name(&Url::parse(url).unwrap()), name);
+    }
 }
 #[test]
 fn timestamps() {
@@ -68,6 +78,11 @@ fn timestamps() {
     let t = http_date(d).unwrap();
     assert_eq!(t.duration_since(UNIX_EPOCH).unwrap().as_secs(), 784111777);
     assert_eq!(format_date(t).unwrap().as_bytes(), d);
+    let early = b"Wed, 31 Dec 1969 23:59:50 GMT";
+    let t = http_date(early).unwrap();
+    assert_eq!(t, UNIX_EPOCH - Duration::from_secs(10));
+    assert_eq!(format_date(t).unwrap().as_bytes(), early);
+    assert_eq!(seconds(t + Duration::from_millis(1)), Some(-10));
 }
 #[test]
 fn wrong_resume() {
@@ -77,19 +92,20 @@ fn wrong_resume() {
         b"3-5/6",
         b"bytes: 3-5/6",
     ] {
-        assert_eq!(range(good, 3, None).unwrap(), 3);
+        assert_eq!(range(good, 3).unwrap(), (3, 6));
     }
+    // Another request gets the rest.
+    assert_eq!(range(b"bytes 3-4/6", 3).unwrap(), (2, 6));
     for bad in [
         b"bytes 2-5/6".as_slice(),
-        b"bytes 3-4/6",
         b"bytes 3-9/6",
+        b"bytes 3-2/6",
         b"bytes */6",
         b"bytes 3-18446744073709551615/*",
     ] {
-        assert!(range(bad, 3, None).is_err());
+        assert!(range(bad, 3).is_err());
     }
-    assert!(range(b"bytes 3-5/*", 3, Some(6)).is_ok());
-    assert!(range(b"bytes 3-5/*", 3, Some(10)).is_err());
+    assert_eq!(range(b"bytes 3-5/*", 3).unwrap(), (3, 6));
 }
 
 #[test]
@@ -198,6 +214,22 @@ fn document_base() -> Result<()> {
     )?;
     assert_eq!(walk.queue().len(), 2);
     assert_eq!(walk.queue().last().unwrap().path(), b"/sub/x.html");
+    Ok(())
+}
+
+/// As in GNU wget 1.25.0, which takes these links with -L and -np too.
+#[test]
+fn links_to_ftp_are_absolute_and_have_no_parent() -> Result<()> {
+    let url = Url::parse(b"http://a/d/")?;
+    let args = ["-r", "-L", "-np", "--follow-ftp", "http://a/d/"];
+    let (opt, _) = Options::parse(args.into_iter().map(OsString::from)).unwrap();
+    let mut links = links::Links::default();
+    links.write_all(b"<a href=ftp://a/x><a href=ftp://b/y><a href=/z><a href=../z>")?;
+    links.finish();
+    let mut walk = spider::Walk::new(url.clone());
+    walk.follow(&url, links, 0, &opt, &mut |_| false)?;
+    let found = Vec::from_iter(walk.queue().iter().map(show));
+    assert_eq!(found, ["http://a/d/", "ftp://a/x", "ftp://b/y"]);
     Ok(())
 }
 

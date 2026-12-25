@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -105,8 +106,24 @@ fn place(file: &File, (group, mode): (u32, u32)) -> Result<()> {
     }
     io(file.set_permissions(fs::Permissions::from_mode(mode)))
 }
+/// Set by the tests that lose a process and not the power. The kernel keeps what a
+/// lost process wrote, so a flush of the disk changes nothing there, and they make
+/// many thousands of them.
+static UNFLUSHED: AtomicBool = AtomicBool::new(false);
+/// Skip the flushes of this process. Only a build with debug assertions does.
+#[doc(hidden)]
+pub fn without_flushes() {
+    UNFLUSHED.store(cfg!(debug_assertions), Ordering::Relaxed);
+}
+/// fsync(2), of a file or a directory under etc.
+pub fn flush(file: &File) -> std::io::Result<()> {
+    if UNFLUSHED.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    file.sync_all()
+}
 pub(crate) fn sync_dir(path: &Path) -> Result<()> {
-    io(io(File::open(path))?.sync_all())
+    io(flush(&io(File::open(path))?))
 }
 
 /// Held across the initial read, database publication and home operations.
@@ -392,7 +409,7 @@ pub fn replace(
 /// program gives it, and the lock that they share guards it. Nothing guards those of
 /// the other files, so theirs have the number of their process.
 pub fn staged(root: &Path, name: &str, pid: u32) -> PathBuf {
-    let own = if name == "default/useradd" {
+    let own = if name.starts_with("default/") {
         pid.to_string()
     } else {
         String::new()
@@ -454,7 +471,7 @@ fn stage(
     if !matches!(
         (name, mode),
         ("passwd" | "group", 0o644) | ("shadow" | "gshadow", 0o600) | ("sudoers", 0o440)
-            | ("subuid" | "subgid" | "default/useradd", 0o644)
+            | ("subuid" | "subgid" | "default/useradd" | "default/useradd-", 0o644)
     ) {
         return Err("invalid account file".into());
     }
@@ -482,21 +499,40 @@ fn stage(
     checkpoint()?;
     step(checkpoint, &mut || place(&f, placement(&etc, name, mode)))?;
     step(checkpoint, &mut || io(f.write_all(bytes)))?;
-    step(checkpoint, &mut || io(f.sync_all()))?;
+    step(checkpoint, &mut || io(flush(&f)))?;
     drop(f);
     Ok(cleanup)
 }
-pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
+/// Keep `old`, a saved copy of a database that was just replaced, as `NAME-`
+/// beside it. shadow(5) and gshadow(5) keep their group and mode, without a right
+/// that Debian's own files lack. A passwd(5) or group(5) with a password in it is
+/// for root alone. A link in the place of the copy goes, and what it leads to stays.
+pub(crate) fn keep_old(etc: &Path, name: &str, mode: u32, old: &Path) -> Result<()> {
+    let public = matches!(name, "passwd" | "group");
+    let (group, mode) = placement(etc, name, mode);
+    let mode = match public && has_password(&io(fs::read(old))?) {
+        true => 0o600,
+        false => mode,
+    };
+    place(&io(File::open(old))?, (group, mode))?;
+    io(fs::rename(old, etc.join(format!("{name}-"))))
+}
+/// Whether a line of passwd(5) or group(5) has a password, which others cannot see
+/// once it has moved to the file for root.
+pub fn has_password(text: &[u8]) -> bool {
+    let field = |line: &[u8]| {
+        let field = line.split(|b| *b == b':').nth(1).unwrap_or_default();
+        !field.iter().all(|b| matches!(b, b'x' | b'*' | b'!'))
+    };
+    text.split(|b| *b == b'\n').any(field)
+}
+/// The number of a process that runs with a user ID, if there is one.
+pub fn user_process(root: &Path, uid: u32) -> Result<Option<u32>> {
     for e in io(fs::read_dir(root.join("proc")))? {
         let e = io(e)?;
-        if !e
-            .file_name()
-            .as_encoded_bytes()
-            .iter()
-            .all(u8::is_ascii_digit)
-        {
+        let Some(pid) = parse::id(e.file_name().as_encoded_bytes()) else {
             continue;
-        }
+        };
         let mut status = Vec::new();
         match File::open(e.path().join("status")) {
             Ok(f) => {
@@ -525,10 +561,10 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
             .filter_map(parse::id)
             .any(|id| id == uid)
         {
-            return Ok(true);
+            return Ok(Some(pid));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 /// The directories whose files a new home gets.
 pub const SKELETONS: [&str; 2] = ["/etc/skel", "/usr/etc/skel"];
