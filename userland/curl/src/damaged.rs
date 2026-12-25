@@ -7,7 +7,7 @@ use std::{
     ffi::OsString,
     io::{self, Write},
     net::Shutdown,
-    os::unix::net::UnixListener,
+    os::unix::net::{UnixListener, UnixStream},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
@@ -27,11 +27,23 @@ fn transfers(name: &str, options: &str, count: u64, good: &[(u8, &[u8])]) {
     thread::spawn(move || {
         // The client can leave at any time, and what it says can still be on the way.
         let mut links = VecDeque::new();
-        for mut link in server.incoming().flatten() {
+        for link in server.incoming().flatten() {
             let bytes: Vec<u8> = said.lock().unwrap().clone();
-            let _ = link.write_all(&bytes);
-            let _ = link.shutdown(Shutdown::Write);
-            links.push_back(link);
+            let large = bytes.len() > 512;
+            let say = move |mut link: UnixStream| {
+                let _ = link.write_all(&bytes);
+                let _ = link.shutdown(Shutdown::Write);
+                link
+            };
+            // The kernel holds 8 KiB each way. More than that waits for the client, which can
+            // wait for its own words to be read, or have gone on to the next connection.
+            if large {
+                let mut heard = link.try_clone().unwrap();
+                thread::spawn(move || io::copy(&mut heard, &mut io::sink()));
+                thread::spawn(move || say(link));
+                continue;
+            }
+            links.push_back(say(link));
             links.drain(..links.len().saturating_sub(8));
         }
     });
