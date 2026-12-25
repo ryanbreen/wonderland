@@ -1,0 +1,11 @@
+nr keys:	2
+super block:	1
+key block:	2
+block size:	1024
+fs block size:	1024
+super crc:	0x7729e328
+state:		0x1
+compat:		0x0
+incompat:	0x0
+rocompat:	0x0
+header crc:	0x75456de0
