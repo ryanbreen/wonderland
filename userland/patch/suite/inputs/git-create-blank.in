@@ -1,0 +1,10 @@
+diff --git a/new file b/new file
+new file mode 100644
+index 0000000..e69de29
+diff --git a/f b/f
+index 45b983b..b9cf57d 100644
+--- a/f
++++ b/f
+@@ -1 +1 @@
+-hi
++ho

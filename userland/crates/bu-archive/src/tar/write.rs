@@ -117,6 +117,11 @@ pub fn header(
         FILE => b'0',
         SYM => b'2',
         DIR => b'5',
+        CHAR | BLOCK | FIFO if f == Format::V7 => {
+            // That format has no type for them.
+            let reason = "Unknown file type; file ignored";
+            return Err(extract::refused(true, &e.name, reason));
+        }
         CHAR => b'3',
         BLOCK => b'4',
         FIFO => b'6',

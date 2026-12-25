@@ -42,15 +42,40 @@ fn basename(path: &[u8]) -> &[u8] {
     path.rsplit(|&b| b == b'/').next().unwrap_or_default()
 }
 
+/// What follows `#!` on the first line.
+fn command(head: &[u8]) -> Option<&[u8]> {
+    let body = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
+    let line = body.strip_prefix(b"#!")?;
+    let end = line.iter().position(|b| matches!(b, b'\n' | b'\r'));
+    Some(line[..end.unwrap_or(line.len())].trim_ascii())
+}
+
+/// Whether the file is known by this interpreter also when what follows is no text.
+fn always(path: &[u8]) -> bool {
+    path.contains(&b'/') && [&b"sh"[..], b"bash", b"ksh"].contains(&basename(path))
+}
+
+/// The description and the type of a script with a ZIP archive behind it, as Python runs one.
+/// None is for the scripts that are named without a word about what follows.
+pub fn before_archive(head: &[u8], readable: bool) -> Option<(Vec<u8>, &'static str)> {
+    let command = command(head)?;
+    let shell = always(word(command).0);
+    let mime = match (shell, readable) {
+        (true, false) => return None,
+        (true, true) => "text/x-shellscript",
+        _ => "application/octet-stream",
+    };
+    let text = [b"a ", command, b" script executable (Zip archive)"].concat();
+    Some((text, mime))
+}
+
 /// The best description, and the general one when they differ.
 pub fn identify(head: &[u8], readable: bool) -> Vec<Kind> {
-    let body = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
-    let Some(line) = body.strip_prefix(b"#!") else {
+    let Some(mut command) = command(head) else {
         return Vec::new();
     };
-    let end = line.iter().position(|b| matches!(b, b'\n' | b'\r'));
-    let mut command = line[..end.unwrap_or(line.len())].trim_ascii();
     let (path, rest) = word(command);
+    let direct = always(path);
     let mut name = basename(path);
     if name == b"env" && !rest.is_empty() {
         // env(1) looks the program up. Its -S splits the words that follow.
@@ -68,7 +93,10 @@ pub fn identify(head: &[u8], readable: bool) -> Vec<Kind> {
         general.end = Bare;
     }
     // Only a path names a program: execve(2) looks nothing up.
-    let Some((language, mime, end)) = known(name).filter(|_| path.contains(&b'/')) else {
+    let names = |end| readable || direct || end == Bare;
+    let Some((language, mime, end)) =
+        known(name).filter(|known| path.contains(&b'/') && names(known.2))
+    else {
         return vec![general];
     };
     // Perl has its own words, and Node.js has them in another order.
@@ -79,8 +107,9 @@ pub fn identify(head: &[u8], readable: bool) -> Vec<Kind> {
         Executable => "",
     };
     let end = if readable { end } else { Bare };
-    vec![
-        kind(format!("{language} script{after}"), mime).end(end),
-        general,
-    ]
+    // The archives that shar programs write are scripts that unpack themselves.
+    let archive = head.starts_with(b"#!/bin/sh\n# This is a shell archive");
+    let archive = archive.then(|| kind("shell archive text", "application/octet-stream").end(Bare));
+    let script = kind(format!("{language} script{after}"), mime).end(end);
+    archive.into_iter().chain([script, general]).collect()
 }

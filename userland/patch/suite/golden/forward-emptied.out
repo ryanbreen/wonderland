@@ -1,0 +1,6 @@
+The next patch would delete the file gone,
+which does not exist!  Skipping patch.
+1 out of 1 hunk ignored
+The next patch would empty out the file empty,
+which is already empty!  Skipping patch.
+1 out of 1 hunk ignored

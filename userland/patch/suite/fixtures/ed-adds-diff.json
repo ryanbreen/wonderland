@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "f", "text": "a\nb\n"}, {"kind": "file", "path": "script", "text": "1a\nExample:\n    --- x\n    +++ x\n    @@ -1 +1 @@\n    -a\n    +b\nend\n.\n"}]}

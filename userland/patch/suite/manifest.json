@@ -544,6 +544,13 @@
     {"id": "batch-missing", "argv": ["-t", "-p1"], "source": "gnu", "fixture": "spaced", "tree": ["a b"]},
     {"id": "missing", "argv": ["-p1"], "source": "gnu", "fixture": "spaced", "tree": ["a b"]},
     {"id": "batch-unreversed", "argv": ["-t", "-R", "-p1"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
+    {"id": "forward-short-context", "argv": ["-N", "-i", "p"], "source": "gnu", "fixture": "applied-short", "tree": ["f", "f.rej"]},
+    {"id": "batch-short-context", "argv": ["-t", "-i", "p"], "source": "gnu", "fixture": "applied-short", "tree": ["f"]},
+    {"id": "forward-emptied", "argv": ["-N", "-i", "p"], "source": "gnu", "fixture": "emptied-again", "tree": ["empty"]},
+    {"id": "batch-emptied", "argv": ["-t", "-i", "p"], "source": "gnu", "fixture": "emptied-again", "tree": ["empty", "gone"]},
+    {"id": "indented", "argv": ["-p1", "-i", "mail"], "source": "gnu", "fixture": "moved", "tree": ["f", "g"]},
+    {"id": "indented-verbose", "argv": ["-p1", "--verbose", "-i", "mail"], "source": "gnu", "fixture": "moved"},
+    {"id": "encapsulated", "argv": ["-p1", "-i", "digest"], "source": "gnu", "fixture": "moved", "tree": ["f", "g"]},
     {"id": "forward-unreversed", "argv": ["-N", "-R", "-p1"], "source": "gnu", "fixture": "twelve", "tree": ["f", "f.rej"]},
     {"id": "force", "argv": ["-f", "-p1"], "source": "gnu", "fixture": "patched", "tree": ["f", "f.orig", "f.rej"]},
     {"id": "quoted-name", "argv": ["a b", "change"], "source": "gnu", "fixture": "spaced", "tree": ["a b", "a b.orig", "a b.rej"]},
@@ -620,6 +627,7 @@
     {"id": "normal-no-separator", "argv": ["a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "normal-no-separator", "tree": ["a"]},
     {"id": "no-line-number", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-line-number", "tree": ["a"]},
     {"id": "ed-in-mail", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-in-mail", "tree": ["a"]},
+    {"id": "ed-adds-diff", "argv": ["-e", "f", "script"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-adds-diff", "tree": ["f"]},
     {"id": "ed-two-files", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-two-files", "tree": ["a", "b"]},
     {"id": "ed-no-file", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-no-file", "tree": ["z"]},
     {"id": "heading-letter", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "heading-letter", "tree": ["f"]},
@@ -661,6 +669,9 @@
     {"id": "git-empty-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-empty", "tree": ["empty"]},
     {"id": "git-copy-whole-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-copied", "tree": ["new", "old"]},
     {"id": "line-ends", "argv": ["-l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-ends", "tree": ["f"]},
-    {"id": "git-two-diffs", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-two-diffs", "tree": ["a", "b", "d/g", "h", "z"]}
+    {"id": "git-two-diffs", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-two-diffs", "tree": ["a", "b", "d/g", "h", "z"]},
+    {"id": "git-create-blank", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-create-blank", "tree": ["f"]},
+    {"id": "new-file-old-side", "argv": ["-p0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "new-file-old-side", "tree": ["a"]},
+    {"id": "svn-properties", "argv": ["-p0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "svn-properties", "tree": ["src"]}
   ]
 }

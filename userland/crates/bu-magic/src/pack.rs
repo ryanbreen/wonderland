@@ -356,15 +356,20 @@ pub fn zip(input: &Input) -> Option<Match> {
 }
 
 /// A ZIP file that starts with something else, which no other test knows.
-pub fn zip_behind(input: &Input) -> Option<Match> {
+pub fn zip_behind(input: &Input, readable: bool) -> Option<Match> {
     if input.head.starts_with(b"PK") {
         return None;
     }
     let end = input.slice(input.size?.checked_sub(22)?, 22)?;
-    end.starts_with(b"PK\x05\x06").then(|| {
-        let text = "Zip archive, with extra data prepended";
-        Match::new(text, "application/zip").extensions("zip/cbz")
-    })
+    if !end.starts_with(b"PK\x05\x06") {
+        return None;
+    }
+    if input.head.starts_with(b"#!") {
+        let (text, mime) = crate::script::before_archive(input.head, readable)?;
+        return Some(Match::new(text, mime));
+    }
+    let text = "Zip archive, with extra data prepended";
+    Some(Match::new(text, "application/zip").extensions("zip/cbz"))
 }
 
 #[test]

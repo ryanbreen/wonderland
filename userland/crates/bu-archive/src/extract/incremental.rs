@@ -87,6 +87,33 @@ fn purge(parent: &File, name: CString, budget: &mut usize) -> Result<()> {
     Ok(())
 }
 
+/// The inventories of an archive whose names --strip-components or --transform changes. Two
+/// directories can then get one name, so what stays is known only when all are there.
+#[derive(Default)]
+pub(super) struct Inventories {
+    /// The directories that have one, by the names here.
+    dirs: BTreeSet<Vec<u8>>,
+    /// What the inventories list, by the names here.
+    listed: BTreeSet<Vec<u8>>,
+    /// Where directories were moved, from and to.
+    moved: Vec<(Vec<u8>, Vec<u8>)>,
+    size: usize,
+}
+
+/// The name that a member of the archive gets here. It is empty where nothing is left.
+fn landing(o: &Options, given: Vec<u8>) -> Result<Vec<u8>> {
+    let mut name = unpack::destination(o, &o.rewrite(given, 0)?)?;
+    o.extraction.relative(&mut name);
+    Ok(name)
+}
+
+fn below(dir: &[u8], leaf: &[u8]) -> Vec<u8> {
+    if matches!(dir, b"" | b".") {
+        return leaf.to_vec();
+    }
+    [dir, b"/", leaf].concat()
+}
+
 impl Root {
     fn move_directory(&self, source: &[u8], target: &[u8]) -> Result<()> {
         let (from, old) = self.parent(source, false)?;
@@ -96,14 +123,10 @@ impl Root {
         rename(&from, &old, &to, &new)
     }
 
-    fn moves(&self, o: &Options, data: &[u8]) -> Result<()> {
+    fn moves(&mut self, o: &Options, data: &[u8]) -> Result<()> {
         let mut rows = dumpdir::records(data);
         let mut temp = Vec::new();
-        let resolve = |raw: &[u8]| -> Result<Vec<u8>> {
-            let mut name = clean(&o.rewrite(raw.to_vec(), 0)?, o.strip, false)?;
-            o.extraction.relative(&mut name);
-            Ok(name)
-        };
+        let resolve = |raw: &[u8]| landing(o, raw.to_vec());
         while let Some((code, name)) = rows.next() {
             if code == b'X' {
                 temp = resolve(name)?;
@@ -135,21 +158,25 @@ impl Root {
                     continue;
                 }
                 self.move_directory(&from, &to)?;
+                self.inventories.moved.push((from, to));
             }
         }
         Ok(())
     }
 
-    pub(crate) fn restore(&self, o: &Options, e: &Entry) -> Result<()> {
+    fn listed_directory(&self, name: &[u8]) -> Result<File> {
+        if name == b"." {
+            return directory(&self.root, c".", false);
+        }
+        let (parent, leaf) = self.parent(name, false)?;
+        directory(&parent, &leaf, false)
+    }
+
+    /// Apply the inventory of a directory. Where --strip-components takes the whole name,
+    /// the entries go where others of the destination are, so it removes nothing.
+    pub(crate) fn restore(&mut self, o: &Options, e: &Entry) -> Result<()> {
         let Some(data) = &e.dumpdir else {
             return Ok(());
-        };
-        let top = e.name == b".";
-        let dir = if top {
-            directory(&self.root, c".", false)?
-        } else {
-            let (parent, leaf) = self.parent(&e.name, false)?;
-            directory(&parent, &leaf, false)?
         };
         self.moves(o, data).map_err(|err| {
             io::Error::new(
@@ -157,39 +184,104 @@ impl Root {
                 format!("dumpdir rename: {}", bu_diag::file_error(&err)),
             )
         })?;
-        // Several directories can lose their names and become the top directory. The
-        // inventory of one does not know the files of the others, or even its own.
-        if top && o.strip != 0 {
-            return Ok(());
-        }
         let keep = dumpdir::names(data);
-        let mut budget = unpack::METADATA_LIMIT;
-        for child in children(&dir, &mut budget)? {
-            let leaf = child.to_bytes();
-            let mut full = vec![];
-            if !top {
-                full.extend_from_slice(&e.name);
-                full.push(b'/')
+        if o.strip == 0 && o.rewrite.is_empty() {
+            let dir = self.listed_directory(&e.name)?;
+            return self.prune(o, &e.name, &dir, |_, leaf| keep.get(leaf).copied());
+        }
+        let own = landing(o, e.given.clone())?;
+        let mut here = BTreeMap::new();
+        for (leaf, code) in keep {
+            let slash = if code == b'D' { &b"/"[..] } else { b"" };
+            let name = landing(o, [selection::trim_dir(&e.given), b"/", leaf, slash].concat())?;
+            // The directory can be where a link leads, with --keep-directory-symlink.
+            let name = match name.strip_prefix(&own[..]) {
+                Some(rest) if !own.is_empty() && rest.starts_with(b"/") => {
+                    below(&e.name, &rest[1..])
+                }
+                _ => name,
+            };
+            self.inventories.size += 96 + name.len();
+            if self.inventories.size > unpack::METADATA_LIMIT {
+                return Err(bad("incremental metadata limit exceeded"));
             }
-            full.extend_from_slice(leaf);
+            here.insert(name, code);
+        }
+        // A file where a directory has to go makes room now, and the reverse. What no
+        // inventory lists goes at the end.
+        if !e.name.is_empty() {
+            let dir = self.listed_directory(&e.name)?;
+            self.prune(o, &e.name, &dir, |full, _| {
+                Some(here.get(full).copied().unwrap_or(b'N'))
+            })?;
+            self.inventories.dirs.insert(e.name.clone());
+        }
+        self.inventories.listed.extend(here.into_keys());
+        Ok(())
+    }
+
+    /// Whether the archive has something for this name, or for one below it. A directory that
+    /// was made only for the changed name of a member has no member of its own.
+    fn ours(&self, listed: &BTreeSet<Vec<u8>>, name: &[u8]) -> bool {
+        let start = [name, b"/"].concat();
+        let below = |first: Option<&Vec<u8>>| first.is_some_and(|n| n.starts_with(&start));
+        let from = || start.clone()..;
+        self.files.contains(name)
+            || self.symlinks.contains_key(name)
+            || self.dirs.contains_key(name)
+            || listed.contains(name)
+            || below(self.files.range(from()).next())
+            || below(self.symlinks.range(from()).next().map(|(n, _)| n))
+            || below(self.dirs.range(from()).next().map(|(n, _)| n))
+            || below(listed.range(from()).next())
+    }
+
+    /// Remove what no inventory of the whole archive lists, where names were changed.
+    pub(crate) fn finish_inventories(&mut self, o: &Options) -> Result<()> {
+        let all = std::mem::take(&mut self.inventories);
+        // With a directory that moved went the files of all others with its name.
+        let mixed = all.moved.iter().filter(|(from, _)| all.dirs.contains(from));
+        let mixed: BTreeSet<_> = mixed.map(|(_, to)| to).collect();
+        for name in all.dirs.iter().filter(|name| !mixed.contains(name)) {
+            let dir = self.listed_directory(name)?;
+            self.prune(o, name, &dir, |full, _| {
+                self.ours(&all.listed, full).then_some(b'N')
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Remove the entries of a directory that have no code, or whose code is for another
+    /// kind of file.
+    fn prune(
+        &self,
+        o: &Options,
+        name: &[u8],
+        dir: &File,
+        code: impl Fn(&[u8], &[u8]) -> Option<u8>,
+    ) -> Result<()> {
+        let mut budget = unpack::METADATA_LIMIT;
+        for child in children(dir, &mut budget)? {
+            let leaf = child.to_bytes();
+            let full = below(name, leaf);
             if o.selection.excluded_for_compare_or_delete(&full) {
                 continue;
             }
             // A retained name can change type between levels. Leave
             // omitted files (N) untouched, even when they are symlinks.
-            let remove = match keep.get(leaf) {
+            let remove = match code(&full, leaf) {
                 None => true,
                 Some(b'N') => false,
                 Some(code) => {
-                    let is_dir = match directory(&dir, &child, false) {
+                    let is_dir = match directory(dir, &child, false) {
                         Ok(_) => true,
                         Err(err) if err.kind() == io::ErrorKind::NotADirectory => false,
                         #[cfg(target_os = "breenix")]
-                        Err(_) => entry(&dir, &child).pin_nofollow()?.metadata()?.is_dir(),
+                        Err(_) => entry(dir, &child).pin_nofollow()?.metadata()?.is_dir(),
                         #[cfg(not(target_os = "breenix"))]
-                        Err(_) => entry(&dir, &child).status()?.is_dir(),
+                        Err(_) => entry(dir, &child).status()?.is_dir(),
                     };
-                    (*code == b'D') != is_dir
+                    (code == b'D') != is_dir
                 }
             };
             if remove {
@@ -203,7 +295,7 @@ impl Root {
                     let name = reporting::in_marks(&reporting::tar_name(&whole));
                     out.write_all(&[b"tar: Deleting ", &name[..], b"\n"].concat())?;
                 }
-                purge(&dir, child, &mut budget)?;
+                purge(dir, child, &mut budget)?;
             }
         }
         Ok(())

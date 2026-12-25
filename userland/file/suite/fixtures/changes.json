@@ -1,0 +1,22 @@
+{"entries": [
+  {"path": "LIST", "kind": "file", "text": "git-diff\ngit-show\ngit-log\ngit-tree\nformat-patch\nhg\nsvn\nquilt\nscript\ncrlf\nfar-hunk\nnames-only\nshar\nuu-full\nxx-full\npatterns\nperl-eval\nlocale-ctype\nlocale-time\n"},
+  {"path": "git-diff", "kind": "file", "text": "diff --git a/x b/x\nindex 9748544..a7a585f 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+  {"path": "git-show", "kind": "file", "text": "commit 1f09041c6abf6d196b172e0ded67c8a881022c54\nAuthor: A <a@example.com>\n\n    Say it\n\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+  {"path": "git-log", "kind": "file", "text": "commit 1f09041c6abf6d196b172e0ded67c8a881022c54\nAuthor: A <a@example.com>\n\n    Say it\n"},
+  {"path": "git-tree", "kind": "file", "text": "tree 1f09041c6abf6d196b172e0ded67c8a881022c54\nauthor A <a@example.com> 1 +0000\n"},
+  {"path": "format-patch", "kind": "file", "text": "From 1f09041c6abf6d196b172e0ded67c8a881022c54 Mon Sep 17 00:00:00 2001\nFrom: A <a@example.com>\nSubject: [PATCH] Say it\n\n---\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+  {"path": "hg", "kind": "file", "text": "# HG changeset patch\n# User A\ndiff -r 1 x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+  {"path": "svn", "kind": "file", "text": "Index: x\n===================================================================\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+  {"path": "quilt", "kind": "file", "text": "Description: Say it\nAuthor: A <a@example.com>\n\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+  {"path": "script", "kind": "file", "text": "#!/bin/sh\npatch <<E\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\nE\n"},
+  {"path": "crlf", "kind": "file", "text": "line\r\n--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n"},
+  {"path": "far-hunk", "kind": "file", "text": "line\n--- a\n+++ b\nnot this\n@@ -1 +1 @@\n"},
+  {"path": "names-only", "kind": "file", "text": "line\n--- a\n+++ b\n"},
+  {"path": "shar", "kind": "file", "text": "#!/bin/sh\n# This is a shell archive\necho x - a\n"},
+  {"path": "uu-full", "kind": "file", "text": "begin 644 a\nM86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C\nM86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C86)C\n`\nend\n"},
+  {"path": "xx-full", "kind": "file", "text": "begin 644 a\nhAbc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+Abc+\n+\nend\n"},
+  {"path": "patterns", "kind": "file", "text": "# Magic local data for file(1) command.\n# Insert here.\n"},
+  {"path": "perl-eval", "kind": "file", "text": "#!/opt/bin/perl5.40-x\n    eval 'exec /usr/bin/perl -S $0 ${1+\"$@\"}'\n\tif 0;\n\n=head1 NAME\n"},
+  {"path": "locale-ctype", "kind": "file", "hex": "2007092059000000"},
+  {"path": "locale-time", "kind": "file", "hex": "171103209f000000"}
+]}

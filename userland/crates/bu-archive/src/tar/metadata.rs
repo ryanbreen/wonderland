@@ -1,7 +1,8 @@
 //! GNU tar manual 4.3.1 (overrides) and 8 (atime).
 use super::*;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata};
 use std::os::unix::ffi::OsStringExt;
@@ -63,6 +64,7 @@ pub(crate) struct Settings {
     atime: Atime,
     pub(crate) remove: bool,
     pending: RefCell<Vec<Source>>,
+    own: RefCell<BTreeMap<Identity, (State, State)>>,
     pub raw: bool,
     pub(super) version: sparse::Version,
     pub pax: keywords::Keywords,
@@ -293,7 +295,26 @@ impl Settings {
         names.map(Some)
     }
 
-    /// Queue a name for removal. `state` is that of the file whose data was read.
+    /// The state that a file was found in. What tar itself did to its status does not count.
+    pub(crate) fn found(&self, m: &Metadata) -> State {
+        let now = State::of(m);
+        match self.own.borrow().get(&(m.dev(), m.ino())) {
+            Some(&(first, last)) if last == now => first,
+            _ => now,
+        }
+    }
+
+    /// Note that tar changed the status of a file: it set the access time back, or removed
+    /// another name.
+    pub(crate) fn touched(&self, was: &Metadata, now: &Metadata) {
+        let id = (now.dev(), now.ino());
+        let (first, last) = (self.found(was), State::of(now));
+        if (was.dev(), was.ino()) == id && first.data() == last.data() {
+            self.own.borrow_mut().insert(id, (first, last));
+        }
+    }
+
+    /// Queue a name for removal. `state` is that of the file which the archive has for it.
     pub(crate) fn remember(&self, path: &Path, name: &[u8], m: &Metadata, state: State) {
         if self.remove && !path.ends_with("..") {
             self.pending.borrow_mut().push(Source {
@@ -311,7 +332,16 @@ impl Settings {
     // deleting sources. A member write can succeed before a later failure.
     pub(crate) fn remove_sources(&mut self) -> Result<()> {
         let mut failure = None;
-        for source in removal_order(self.pending.take()) {
+        let sources = removal_order(self.pending.take());
+        // The next name of each file.
+        let mut next = vec![sources.len(); sources.len()];
+        let mut names = BTreeMap::new();
+        for (at, source) in sources.iter().enumerate().rev().filter(|(_, s)| !s.dir) {
+            if let Some(later) = names.insert(source.id, at) {
+                next[at] = later;
+            }
+        }
+        for (at, source) in sources.iter().enumerate() {
             let mut kept = |reason: String| -> Result<()> {
                 failure = Some(edit::operand_error(&source.name, reason)?);
                 Ok(())
@@ -324,9 +354,7 @@ impl Settings {
                 }
                 Ok(m) => m,
             };
-            if (m.dev(), m.ino()) != source.id
-                || !m.is_dir() && State::of(&m).data() != source.state.data()
-            {
+            if (m.dev(), m.ino()) != source.id || !m.is_dir() && self.found(&m) != source.state {
                 kept("changed after it was read; not removed".into())?;
                 continue;
             }
@@ -342,37 +370,46 @@ impl Settings {
                     bu_diag::file_error(&err)
                 };
                 kept(format!("Cannot {action}: {reason}"))?;
+            } else if m.nlink() > 1 && !m.is_dir() {
+                // The names that are left see that this one is gone.
+                let mut later = next[at];
+                while let Some(other) = sources.get(later) {
+                    if let Ok(now) = fs::symlink_metadata(&other.path) {
+                        self.touched(&m, &now);
+                        break;
+                    }
+                    later = next[later];
+                }
             }
         }
         failure.map_or(Ok(()), Err)
     }
 }
 
-/// The order of the archive, with each directory after the last name below it. Of a file
-/// that was named twice, the last member counts, as it does when they are extracted.
+/// The order of the archive, with each name after the last one below it, which can also lead
+/// through a link. Of a name that was given twice, the last member counts, as it does when
+/// they are extracted.
 fn removal_order(sources: Vec<Source>) -> Vec<Source> {
-    let mut last = std::collections::BTreeMap::new();
+    let mut named = HashSet::new();
+    let mut below = HashMap::new();
+    let mut keys = Vec::new();
     for (at, source) in sources.iter().enumerate().rev() {
         for above in source.path.ancestors() {
-            last.entry(above.to_owned()).or_insert(at);
+            // What is above a name that is known is known, too.
+            if below.contains_key(above.as_os_str()) {
+                break;
+            }
+            below.insert(above.as_os_str(), at);
+        }
+        // Of the names that end at the same one, the lowest goes first.
+        let depth = source.path.as_os_str().len();
+        if named.insert(source.path.as_os_str()) {
+            keys.push(((below[source.path.as_os_str()], Reverse(depth)), at));
         }
     }
-    let mut keyed: Vec<_> = sources
-        .into_iter()
-        .enumerate()
-        .filter(|(at, source)| source.dir || last[&source.path] == *at)
-        .map(|(at, source)| {
-            let depth = source.path.components().count();
-            // Of the directories that end at the same name, the lowest goes first.
-            let key = match source.dir {
-                true => (last[&source.path], 1, std::cmp::Reverse(depth)),
-                false => (at, 0, std::cmp::Reverse(0)),
-            };
-            (key, source)
-        })
-        .collect();
-    keyed.sort_by_key(|(key, _)| *key);
-    keyed.into_iter().map(|(_, source)| source).collect()
+    keys.sort_unstable();
+    let mut sources: Vec<_> = sources.into_iter().map(Some).collect();
+    keys.iter().filter_map(|(_, at)| sources[*at].take()).collect()
 }
 
 struct Source {

@@ -69,6 +69,29 @@ fn a_set_of_files_is_placed_whole_or_not_at_all() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The reference writes the list of -i over what a link of its name leads to.
+#[test]
+fn a_new_list_spares_what_an_older_one_led_to() {
+    let dir = std::env::temp_dir().join(format!("zip-list-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let item = Item::new(b"f".to_vec(), Input::Bytes(vec![]), FILE | 0o644, 0, 6).unwrap();
+    let mut archive = Archive {
+        items: vec![item],
+        ..Default::default()
+    };
+    archive.save(&dir.join("a.zip"), &[0], false).unwrap();
+    let (list, saved) = (dir.join("zipsplit.idx"), dir.join("saved"));
+    fs::write(&saved, b"mine").unwrap();
+    std::os::unix::fs::symlink("saved", &list).unwrap();
+    let args = ["zipsplit".as_ref(), "-ib".as_ref(), dir.as_os_str()];
+    let args = args.into_iter().map(OsString::from);
+    execute("zipsplit", args.chain([dir.join("a.zip").into()])).unwrap();
+    assert_eq!(fs::read(&list).unwrap(), b"    1 f\n");
+    assert_eq!(fs::read(&saved).unwrap(), b"mine");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_password_opens_what_it_sealed() {
     let bytes = |n: u32| {

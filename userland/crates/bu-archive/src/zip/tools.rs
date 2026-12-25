@@ -25,6 +25,13 @@ struct Args {
     paths: Vec<Vec<u8>>,
     dir: PathBuf,
     limit: u64,
+    /// The bytes that zipsplit leaves free next to the first part.
+    room: u64,
+}
+/// The arguments of zipnote or zipsplit are wrong.
+fn misused(cmd: &str, why: &str) -> io::Error {
+    let line = format!("{cmd} error: Invalid command arguments ({why})\n");
+    fail(bu_sys::stdout(), &[line.as_bytes()], 16)
 }
 impl Args {
     fn has(&self, b: u8) -> bool {
@@ -50,49 +57,66 @@ impl Args {
             for (i, &flag) in flags.iter().enumerate() {
                 let rest = &flags[i + 1..];
                 match (cmd, flag) {
-                    ("zipsplit", b'n' | b'b') | ("zipnote", b'b') => {
+                    ("zipsplit", b'n' | b'b' | b'r') | ("zipnote", b'b') => {
                         let val = if !rest.is_empty() {
                             rest.to_vec()
                         } else {
-                            args.next().ok_or_else(|| bad("missing value"))?
+                            args.next()
+                                .ok_or_else(|| misused(cmd, "need to specify zip file"))?
                         };
                         if flag == b'b' {
                             a.dir = path(&val).to_owned()
                         } else {
-                            a.limit = std::str::from_utf8(&val)
-                                .ok()
-                                .and_then(|s| s.parse().ok())
-                                .ok_or_else(|| bad("invalid size"))?
+                            let size = std::str::from_utf8(&val).ok();
+                            let size = size.and_then(|s| s.parse().ok());
+                            // A part has an end record in any case.
+                            let size = size.filter(|&n| flag == b'r' || n > 22);
+                            let why = "invalid size given. Use option -h for help.";
+                            let size = size.ok_or_else(|| misused(cmd, why))?;
+                            *(if flag == b'n' {
+                                &mut a.limit
+                            } else {
+                                &mut a.room
+                            }) = size;
                         }
                         break;
                     }
-                    ("zipnote", b'w')
-                    | ("zipsplit", b't' | b's' | b'q') => a.flags.push(flag),
-                    _ => return Err(bad("invalid command arguments")),
+                    ("zipnote", b'w' | b'q') | ("zipsplit", b't' | b's' | b'q' | b'i' | b'p') => {
+                        a.flags.push(flag)
+                    }
+                    ("zipnote", _) => return Err(misused(cmd, "unknown option")),
+                    _ => return Err(misused(cmd, "Use option -h for help.")),
                 }
             }
+        }
+        if a.paths.len() > 1 {
+            return Err(misused(cmd, "can only specify one zip file"));
         }
         Ok(a)
     }
 }
 
-/// zipnote's reason for a file without an end record.
-fn no_end(name: &[u8]) -> io::Error {
-    let lines: &[&[u8]] = &[
-        b"zipnote warning: missing end signature--probably not a zip file (did you\n",
-        b"zipnote warning: remember to use binary mode when you transferred it?)\n",
-        b"zipnote warning: (if you are trying to read a damaged archive try -F)\n",
-        b"zipnote error: Zip file structure invalid (",
-        name,
-        b")\n",
+/// The reason for a file without an end record.
+fn no_end(cmd: &str, name: &[u8]) -> io::Error {
+    let warnings = [
+        "missing end signature--probably not a zip file (did you",
+        "remember to use binary mode when you transferred it?)",
+        "(if you are trying to read a damaged archive try -F)",
     ];
-    fail(bu_sys::messages(), lines, 3)
+    let warnings = warnings.map(|text| format!("{cmd} warning: {text}\n"));
+    let warnings = warnings.concat();
+    let start = format!("{cmd} error: Zip file structure invalid (");
+    let lines: &[&[u8]] = &[warnings.as_bytes(), start.as_bytes(), name, b")\n"];
+    match cmd {
+        "zipnote" => fail(bu_sys::messages(), lines, 3),
+        _ => fail(bu_sys::stdout(), lines, 3),
+    }
 }
 
 /// The archive `name` can't be opened, or is a directory.
 fn cannot_open(cmd: &str, name: &[u8], cause: &io::Error) -> io::Error {
     if cmd == "zipnote" && cause.kind() == io::ErrorKind::IsADirectory {
-        return no_end(name);
+        return no_end(cmd, name);
     }
     let cause = bu_diag::file_error(cause);
     let line = [cmd.as_bytes(), b": ", name, b": ", cause.as_bytes(), b"\n"];
@@ -103,8 +127,8 @@ fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
     let mut args = argv.skip(1).map(OsString::into_vec).peekable();
     if args.peek().is_some_and(|s| s == b"--help" || s == b"-h") {
         let usage=match cmd{
-"zipnote"=>"[-w] ARCHIVE\nPrint notes or read changes on standard input.",
-_=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent archives.",
+"zipnote"=>"[-wq] [-b DIR] ARCHIVE\nPrint notes, or with -w read changed ones from standard input.",
+_=>"[-tipqs] [-n BYTES] [-r BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent archives.",
 };
         return writeln!(bu_sys::stdout(), "Usage: {cmd} {usage}").map(|()| 0);
     }
@@ -126,13 +150,12 @@ _=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent a
             })
             .map_err(|e| cannot_open(cmd, &name, &e))?;
         Archive::open(Source::new(file)?).map_err(|e| {
-            if cmd != "zipnote"
-                || e.kind() != io::ErrorKind::InvalidData
+            if e.kind() != io::ErrorKind::InvalidData
                 || e.to_string() != super::directory::MISSING_END
             {
                 return e;
             }
-            no_end(&name)
+            no_end(cmd, &name)
         })?
     };
     match cmd {
