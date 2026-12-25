@@ -4,7 +4,8 @@
 //! black boxes, which take the steps in this order: times, owner, extended
 //! attributes, and permissions. Until the last step, a copy that keeps the mode
 //! or the owner is open to its owner alone, so nobody can use the permissions
-//! of the one file with the group of the other.
+//! of the one file with the group of the other. A copy with neither starts as
+//! open as its source, less the umask.
 use super::*;
 use bu_acl::{Acl, GROUP, GROUP_OBJ, OTHER, UNDEFINED, USER};
 use bu_sys::acl;
@@ -137,6 +138,24 @@ fn unlist(_to: &Target) -> io::Result<()> {
 }
 
 impl Engine {
+    /// The mode to request, before the umask, for a copy of the file or the
+    /// directory with `m`. Where a file has a list, the bits of its group are the
+    /// list's mask, which is more than the group itself may have.
+    pub(super) fn source_mode(&self, src: &Path, m: &Metadata) -> u32 {
+        let sticky = if m.is_dir() { m.mode() & 0o1000 } else { 0 };
+        if self.options.default_mode {
+            return sticky | if m.is_dir() { 0o777 } else { 0o666 };
+        }
+        let mode = sticky | m.mode() & 0o777;
+        if self.options.preserve.mode || m.is_symlink() || mode & 0o070 == 0 {
+            return mode;
+        }
+        match list(src, false) {
+            Ok(Some(list)) => mode & !SHARED | without(&list),
+            _ => mode,
+        }
+    }
+
     /// The mode that open(2) or mkdir(2) gives a new file at PATH when asked for
     /// BITS: less the umask, or what the default list of the directory allows.
     pub(super) fn allowed(&self, path: &Path, bits: u32) -> u32 {
@@ -229,20 +248,32 @@ impl Engine {
     }
 
     /// Give a directory that was just made all of its owner's permissions, and
-    /// no list of macOS while its own is to come. Return what it was made with.
-    pub(super) fn accessible(&self, path: &Path) -> io::Result<Metadata> {
-        let made = fs::symlink_metadata(path)?;
-        let owned = made.mode() & 0o700 == 0o700;
-        if made.is_dir() && owned && !(cfg!(target_os = "macos") && self.relists()) {
-            return Ok(made);
-        }
-        let to = Target::directory(path)?;
+    /// no list of macOS while its own is to come. Return what it was made with,
+    /// and a handle.
+    pub(super) fn accessible(&self, path: &Path) -> io::Result<(Rc<Held>, Metadata)> {
+        let owned = |made: &Metadata| made.mode() & 0o700 == 0o700;
+        let mut closed = None;
+        let dir = match self.at(path).open_directory() {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                let to = Target::directory(self.at(path), path)?;
+                let made = to.metadata()?;
+                to.chmod(made.mode() & 0o7777 | 0o700)?;
+                closed = Some(made);
+                self.at(path).open_directory()?
+            }
+            dir => dir?,
+        };
+        let dir = Rc::new(Held::from(dir));
+        let to = Target::made(path, dir.clone());
         self.unlisted(&to);
-        let made = to.metadata()?;
-        if !owned {
+        let made = match closed {
+            Some(made) => made,
+            None => to.metadata()?,
+        };
+        if !owned(&made) {
             to.chmod(made.mode() & 0o7777 | 0o700)?;
         }
-        Ok(made)
+        Ok((dir, made))
     }
 
     /// Make the private directory for a move to `dst`. On macOS it gets a list
@@ -252,7 +283,7 @@ impl Engine {
     pub(super) fn private(&self, stage: &Path) -> io::Result<()> {
         fs::DirBuilder::new().mode(0o700).create(stage)?;
         #[cfg(target_os = "macos")]
-        if let Err(e) = Target::directory(stage).and_then(|to| to.deny_extended()) {
+        if let Err(e) = Target::directory(self.at(stage), stage).and_then(|to| to.deny_extended()) {
             let _ = fs::remove_dir(stage);
             return Err(e);
         }
@@ -288,7 +319,8 @@ impl Engine {
         !install && !kept && made.is_none()
     }
 
-    /// Finish the directory that had the name `dst` and `id` before.
+    /// Finish the directory that had the name `dst` and `id` before, or a new one
+    /// that is still open.
     pub(super) fn leave(
         &self,
         src: &Path,
@@ -296,11 +328,15 @@ impl Engine {
         m: &Metadata,
         made: Option<u32>,
         id: Id,
+        dir: Option<Rc<Held>>,
     ) -> io::Result<()> {
         if self.finished(made) {
             return Ok(());
         }
-        let to = Target::again(dst, id).map_err(|e| self.unreached(dst, e))?;
+        let to = match dir {
+            Some(dir) => Target::made(dst, dir),
+            None => Target::again(dst, id).map_err(|e| self.unreached(dst, e))?,
+        };
         self.finish(src, &to, m, made)
     }
 
@@ -335,7 +371,18 @@ impl Engine {
             }
             return self.permissions(src, to, m, mode, false);
         }
-        let owned = !keep.ownership || self.owner(to, m)?;
+        let owned = match keep.ownership {
+            true => self.owner(to, m)?,
+            // The program of one user is no program of another.
+            false => {
+                !keep.mode
+                    || m.mode() & SET_ID == 0
+                    || m.is_dir()
+                    || to
+                        .metadata()
+                        .is_ok_and(|now| (now.uid(), now.gid()) == (m.uid(), m.gid()))
+            }
+        };
         let copied = self.extended(src, to, m);
         if m.is_symlink() || self.stage.is_some() && copied.is_err() {
             return copied;
@@ -349,7 +396,8 @@ impl Engine {
             (false, false) => 0o777,
         };
         if keep.mode {
-            self.permissions(src, to, m, m.mode() & limit, !owned)?;
+            let parted = !owned && keep.ownership;
+            self.permissions(src, to, m, m.mode() & limit, parted)?;
         } else if keep.ownership || made.is_some() {
             let refused = |e| self.refused(to, e);
             let now = to.metadata().map_err(refused)?;
@@ -369,7 +417,7 @@ impl Engine {
     /// Give a destination the owner and the group of its source, or say that
     /// it has another one now. Only root expects to be able to.
     fn owner(&self, to: &Target, m: &Metadata) -> io::Result<bool> {
-        if self.options.preserve.mode && !m.is_symlink() {
+        if self.options.preserve.mode && !m.is_symlink() && !to.made {
             let now = to.metadata().map_err(|e| self.refused(to, e))?;
             let moves = (now.uid(), now.gid()) != (m.uid(), m.gid());
             // An attribute needs write permission too.

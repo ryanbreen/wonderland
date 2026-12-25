@@ -80,6 +80,10 @@
     {"id": "parts-prose", "argv": [], "source": "gnu"},
     {"id": "parts-prose-wide", "argv": ["-w", "130"], "source": "gnu"},
     {"id": "long-words", "argv": [], "source": "gnu"},
-    {"id": "period-one-space", "argv": ["-w", "40"], "source": "gnu"}
+    {"id": "period-one-space", "argv": ["-w", "40"], "source": "gnu"},
+    {"id": "carriage-returns", "argv": ["-u", "-w", "20"], "source": "gnu"},
+    {"id": "crown-before-tagged", "argv": ["-t", "-c", "-w", "30"], "source": "gnu"},
+    {"id": "split-before-tagged", "argv": ["-t", "-s", "-w", "30"], "source": "gnu"},
+    {"id": "prefix-other-lines", "argv": ["-p", ">"], "source": "gnu"}
   ]
 }

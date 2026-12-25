@@ -22,6 +22,8 @@ Print bit digits starting with the high or low bit of each byte.
 .B \-d, \-\-decode
 Recover the original bytes. Invalid input can leave a partial result
 before the error.
+The = padding of base64 and base32 can be missing at the end, or cut short where
+a newline follows it.
 .TP
 .B \-i, \-\-ignore\-garbage
 Discard bytes outside the alphabet when decoding.

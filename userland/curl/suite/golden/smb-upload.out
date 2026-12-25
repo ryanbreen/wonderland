@@ -1,0 +1,13 @@
+18
+18
+login ann of {loopback}
+share \\{loopback}\pub
+write up.txt
+stored 18 bytes, 987929d61c9b69f0c6406b840aa77fd8
+login ann of {loopback}
+share \\{loopback}\pub
+write new\x y
+stored 18 bytes, 987929d61c9b69f0c6406b840aa77fd8
+login ann of {loopback}
+share \\{loopback}\pub
+read told

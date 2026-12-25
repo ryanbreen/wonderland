@@ -46,6 +46,7 @@ pub struct Ask<'a> {
 }
 
 /// A user with tickets. It keeps the new ones that it gets for as long as it lives.
+#[derive(Clone)]
 pub struct Client {
     conf: Conf,
     caches: Vec<Cache>,
@@ -60,6 +61,16 @@ impl Client {
     #[cfg(test)]
     pub(crate) fn of(conf: Conf, caches: Vec<Cache>) -> Self {
         Self { conf, caches }
+    }
+    /// Take the tickets that another copy of this one got since.
+    pub fn learn(&mut self, other: Self) {
+        for (own, other) in self.caches.iter_mut().zip(other.caches) {
+            for ticket in other.tickets {
+                if !own.tickets.iter().any(|old| old.bytes == ticket.bytes) {
+                    own.tickets.push(ticket);
+                }
+            }
+        }
     }
     /// Get a ticket for a server, and make the first token from it.
     pub fn begin(&mut self, ask: &Ask) -> Result<(Context, Vec<u8>), Error> {

@@ -33,7 +33,9 @@ keeps its own attributes. Use -x to stay on one filesystem.
 Make hard links, make symbolic links or copy metadata without transferring
 file contents. The source of --attributes-only must be readable all the same. A
 link, or with -r a special file, does not take the place of an existing file
-then: use --remove-destination, or -f for a link.
+then: use --remove-destination, or -f for a link. Where links are kept too, as
+with -a, and SOURCE is a second name of a file that was copied, an existing file at its
+destination keeps its contents, and the original makes it a link to the first copy.
 .TP
 .B \-\-sparse=WHEN, \-\-reflink[=WHEN]
 Choose auto, always or never for hole creation. Cloning in auto mode falls
@@ -41,6 +43,12 @@ back to a normal copy.
 .TP
 .B \-\-remove\-destination, \-\-copy\-contents
 Unlink the destination first, or read special files during recursion.
+.TP
+.B \-\-keep\-directory\-symlink
+With -r, when a directory goes where a symbolic link to a directory is, follow that
+link and copy into the directory. Without it, cp does not replace the link and fails.
+The version of the original that Debian 13 has does this only with --copy-contents, and fails
+otherwise. A link that the same command made is not followed.
 .TP
 .B \-i, \-n, \-f
 Prompt before overwriting, leave existing files alone or force
@@ -92,19 +100,28 @@ and the original leaves it. With --no-preserve=mode, a new file in a directory w
 access control list keeps what that list gives it. Where a default list denies the
 group or others permission to write in a new directory, cp leaves it so, and the
 original can give it to them. Where the owner or group of SOURCE cannot be given to
-the copy, cp drops the set-ID bits, as the original does. If it is the group, the copy's group
+the copy, cp drops the set-ID bits, as the original does. It also drops them from a file when
+--preserve=mode is given without ownership and the copy has another owner or group, where the
+original keeps them. If the group cannot be given with -p, the copy's group
 and others get only the permissions that both had, because each now has other
 members; the original gives a different group all that the first one had. A
 directory keeps its sticky bit then, and the original drops it. While a copy that keeps the
 mode is written over an existing file, that file is open to its owner alone; the
 original leaves it as open as it was. An existing directory is closed until the end to
-those whom the source directory keeps out, and the original leaves that as it was too. When
+those whom the source directory keeps out, and the original leaves that as it was too.
+Inside a directory that it made or entered, cp works on that directory itself and not on
+its name, so nobody can lead the rest of the copy elsewhere by putting a link there. Of a deep
+tree, cp keeps the innermost directories open, at most 64, and finds the outer ones by name when it
+comes back to them. If another directory or a link has such a name by then, cp leaves out what was
+still to go there, and fails. When
 another file takes the name of a new directory during the copy, cp leaves that file alone
 and fails. A backup that would replace a file
 that the same command just made, or an earlier backup of its own, is
 refused; the original replaces it. So is a
 backup that would replace or move a link through which SOURCE was named.
---keep-directory-symlink is not supported. Combining --backup with --no-clobber fails.
+With several directories, a file of a later one is written through a link to a file that an
+earlier one brought, as in the original. --remove-destination puts the file in the link's place.
+Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.
 .SH EXAMPLE
