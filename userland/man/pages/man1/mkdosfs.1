@@ -1,27 +1,9 @@
 .TH MKDOSFS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-mkdosfs \- create a FAT filesystem in an image
+mkdosfs \- make a FAT file system
 .SH SYNOPSIS
-.B mkdosfs [\-F BITS] [\-n LABEL] [\-s SECTORS] IMAGE [KIB]
+.B mkdosfs [OPTIONS] TARGET [BLOCKS]
 .SH DESCRIPTION
-Format a block device or an image file with two FAT copies and 512-byte sectors.
-.TP
-.B \-F BITS
-Select FAT12, FAT16, or FAT32 using 12, 16, or 32
-.TP
-.B \-n LABEL
-Set the volume name (up to 11 bytes)
-.TP
-.B \-s SECTORS
-Use a power of two from 1 through 128 per cluster
-.TP
-.B \-i HEX
-Supply the 32\-bit volume identifier
-.TP
-.B \-I
-Format a whole disk although it has partitions, which are lost
-.TP
-.B \-\-help
-Show this guide
-.SH LIMITS
-The image must be a block device or an existing file with at most 4294967295 sectors. One that is mounted, even through a loop device, or in use is refused. So is a disk on which the kernel knows partitions or mappings, unless \-I is given; a table inside an image file is not looked for, as in the reference. An explicit block count is in KiB. Formatting replaces filesystem metadata. A forced FAT32 volume below 65525 clusters may be unreadable on other systems.
+mkdosfs is another name of mkfs.fat. mkfs.fat(1) describes its options, its limits, and its exit status.
+.SH SEE ALSO
+mkfs.fat(1)

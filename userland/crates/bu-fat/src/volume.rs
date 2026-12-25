@@ -269,8 +269,10 @@ impl Volume {
         if count == 0 {
             return no("Filesystem has no space for any data clusters");
         }
-        // GEMDOS has entries of 12 bits on floppies only.
-        let is_floppy = matches!(sectors, 720 | 1440 | 2400 | 2880 | 5760);
+        // GEMDOS has entries of 12 bits on these floppies, and where the table has no
+        // room for others.
+        let is_floppy = matches!(sectors, 720 | 1440 | 2880)
+            || (u64::from(count) + 2) * 2 > u64::from(table_sectors) * u64::from(sector);
         let width = match (is_wide, atari) {
             (true, _) => Width::ThirtyTwo,
             (false, true) if is_floppy => Width::Twelve,

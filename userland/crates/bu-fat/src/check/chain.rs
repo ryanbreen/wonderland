@@ -61,6 +61,12 @@ impl Check<'_> {
                 )?;
                 self.cut(&mut walk)?;
                 self.is_cut = true;
+            } else if has >= walk.size && self.volume.link(at) == Link::Free {
+                self.report(
+                    id,
+                    &format!("  Contains a free cluster ({at}). Assuming EOF."),
+                )?;
+                self.cut(&mut walk)?;
             } else if has >= walk.size {
                 let size = walk.size;
                 self.report(

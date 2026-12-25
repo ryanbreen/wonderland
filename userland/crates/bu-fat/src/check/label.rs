@@ -56,17 +56,18 @@ impl Check<'_> {
                     root = Some(new);
                     boot = self.set_boot_label(new, has_boot)?;
                 }
-            } else if self.set.uppercase && label.iter().any(u8::is_ascii_lowercase) {
+            } else if self.is_low(&label) {
                 self.ask.say(&format!(
                     "Volume label '{shown}' {place} contains lowercase characters."
                 ))?;
-                if let Some(new) = self.raise(&label)? {
-                    self.rename_label(id, new)?;
-                    root = Some(new);
-                    if boot == label {
-                        boot = self.set_boot_label(new, has_boot)?;
-                    }
-                }
+                let Some(new) = self.raise(&label)? else {
+                    self.delete(id)?;
+                    self.set_boot_label(NO_NAME, has_boot)?;
+                    return self.labels();
+                };
+                self.rename_label(id, new)?;
+                root = Some(new);
+                boot = self.set_boot_label(new, has_boot)?;
             }
         }
         if !has_boot {
@@ -96,13 +97,12 @@ impl Check<'_> {
             };
             return self.set_boot_label(new, true);
         }
-        if boot != NO_NAME && self.set.uppercase && boot.iter().any(u8::is_ascii_lowercase) {
+        if boot != NO_NAME && self.is_low(&boot) {
             self.ask.say(&format!(
                 "Label '{shown}' {place} contains lowercase characters."
             ))?;
-            if let Some(new) = self.raise(&boot)? {
-                return self.set_boot_label(new, true);
-            }
+            let new = self.raise(&boot)?;
+            return self.set_boot_label(new.unwrap_or(NO_NAME), true);
         }
         Ok(boot)
     }
@@ -141,7 +141,7 @@ impl Check<'_> {
                 ))?;
                 if self.ask.ask((auto, 1), &[copy_down, copy_up])? == 1 {
                     self.set_boot_label(label, true)?;
-                } else if is_valid(&boot) {
+                } else if is_valid(&boot) && !self.is_low(&boot) {
                     self.rename_label(id, boot)?;
                 } else {
                     let boot = self.check_boot_label(boot)?;
@@ -173,28 +173,30 @@ impl Check<'_> {
         }
         Ok(label)
     }
-    /// A label with uppercase letters, unless the user keeps the old one.
+    /// Whether a label has lowercase letters that an option forbids.
+    fn is_low(&self, label: &[u8; LABEL]) -> bool {
+        self.set.uppercase && label.iter().any(u8::is_ascii_lowercase)
+    }
+    /// What becomes of a label with lowercase letters, or `None` to remove it.
     fn raise(&mut self, label: &[u8; LABEL]) -> Result<Option<[u8; LABEL]>> {
         let auto = "  Auto-changing lowercase characters to uppercase";
-        let choices = ["Set new label", "Change lowercase characters to uppercase"];
-        if self.ask.is_interactive {
-            return Ok(Some(if self.ask.menu(&choices)? == 1 {
-                self.new_label()?
-            } else {
-                label.map(|b| b.to_ascii_uppercase())
-            }));
-        }
-        self.ask.say(auto)?;
-        Ok(Some(label.map(|b| b.to_ascii_uppercase())))
+        let choices = [
+            "Change lowercase characters to uppercase",
+            "Remove invalid label",
+            "Set new label",
+        ];
+        Ok(match self.ask.ask((auto, 1), &choices)? {
+            1 => Some(label.map(|b| b.to_ascii_uppercase())),
+            2 => None,
+            _ => Some(self.new_label()?),
+        })
     }
     fn new_label(&mut self) -> Result<[u8; LABEL]> {
         loop {
             let line = self.ask.line("New label: ")?;
             let label = names::encode(&self.set.page, OsStr::from_bytes(&line));
-            let is_low =
-                |l: &[u8; LABEL]| self.set.uppercase && l.iter().any(u8::is_ascii_lowercase);
             match label {
-                Ok(label) if is_valid(&label) && !is_low(&label) => return Ok(label),
+                Ok(label) if is_valid(&label) && !self.is_low(&label) => return Ok(label),
                 _ => self.ask.say("New label is invalid")?,
             }
         }

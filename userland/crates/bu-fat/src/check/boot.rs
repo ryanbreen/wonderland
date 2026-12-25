@@ -55,11 +55,19 @@ impl Check<'_> {
     /// the work is left, which the result says with `false`.
     pub fn boot_sector(&mut self) -> Result<bool> {
         if self.set.verbose {
+            self.ask
+                .say("Checking we can access the last sector of the filesystem")?;
+        }
+        if self.volume.width == Width::ThirtyTwo && !self.wide_sectors()? {
+            return Ok(false);
+        }
+        if self.set.verbose {
             self.describe()?;
         }
-        if self.volume.width != Width::ThirtyTwo {
-            return Ok(true);
-        }
+        Ok(true)
+    }
+    /// The sectors that only FAT32 has.
+    fn wide_sectors(&mut self) -> Result<bool> {
         if self.volume.root_entries != 0 {
             eprintln!(
                 "Warning: FAT32 root dir is in a cluster chain, but a separate root dir\n  \
@@ -67,9 +75,6 @@ impl Check<'_> {
             );
         }
         self.volume.warn_few_clusters();
-        if self.set.boot_only {
-            return Ok(true);
-        }
         if !self.backup()? {
             return Ok(false);
         }
@@ -82,12 +87,12 @@ impl Check<'_> {
         let v = &self.volume;
         let boot = &v.boot;
         let sector = u64::from(v.sector);
-        let mut out = "Checking we can access the last sector of the filesystem\n\
-                       Boot sector contents:\n"
-            .to_string();
-        if !self.set.atari {
-            out += &format!("System ID \"{}\"\n", self.set.page.decode(&boot[3..11]));
-        }
+        let mut out = "Boot sector contents:\n".to_string();
+        out += &if self.set.atari {
+            format!("Serial number 0x{:x}\n", long(boot, 7) >> 8)
+        } else {
+            format!("System ID \"{}\"\n", self.set.page.decode(&boot[3..11]))
+        };
         let media = match boot[21] {
             0xf0 => "5.25\" or 3.5\" HD floppy",
             0xf8 => "hard disk",

@@ -1,23 +1,167 @@
 .TH FSCK.FAT 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-fsck.fat \- check a FAT volume and recover orphan chains
+fsck.fat, dosfsck, fsck.msdos, fsck.vfat \- check and repair a FAT file system
 .SH SYNOPSIS
-.B fsck.fat [\-n | \-a | \-p | \-y | \-r] [\-bflvV] IMAGE
+.B fsck.fat [OPTIONS] DEVICE
 .SH DESCRIPTION
-Inspect the boot parameters, FAT copies, directory tree, cluster chains,
-and file sizes. Use \-n for a read\-only check or \-b for boot metadata.
-Use \-l to list short paths, \-v to show geometry, and \-V for a second pass.
+Look for damage in the FAT12, FAT16, or FAT32 file system in a block device or an
+image file, and repair it. Without an option that says otherwise, it asks what to do
+about each fault, and at the end whether to write the changes. Nothing is written
+before that, except with \-w.
 .PP
-With \-a, \-p, or \-y, recover intact orphan chains as FSCKnnnn.REC in the
-root directory. Use \-r or omit the mode to confirm recovery. The \-f
-salvage policy is already used for automatic recovery.
-.SH LIMITS
-The image may be a file or a block device. Repair refuses one that is mounted
-or in use, where the reference writes to it. Work on a copy.
-The checker refuses ambiguous repairs including divergent FAT copies,
-cycles, and shared chains. It does not reconstruct long names, resize
-files, or expand a full root directory. Each FAT must fit in 64 MiB.
+These faults are repaired:
+.IP \(bu 2
+A FAT32 backup boot sector or information sector that is missing or damaged, a count
+of free clusters that is wrong, and the mark of a volume that was not unmounted. A
+backup boot sector that only differs is left as it is with \-a, like by the reference.
+.IP \(bu 2
+Copies of the FAT that differ.
+.IP \(bu 2
+Chains of clusters that leave the volume, loop, are shared, run through free or bad
+clusters, or do not fit the size of their file.
+.IP \(bu 2
+Clusters that no file names. They become files FSCKnnnn.REC in the root directory
+with \-a, \-f, \-p, and \-y, and free ones otherwise.
+.IP \(bu 2
+Names that are not valid or that two files have, long names whose parts do not fit
+together or do not belong to the file behind them, and wrong . and .. entries.
+.IP \(bu 2
+Directories with a size, and directories whose clusters hold no entries.
+.IP \(bu 2
+Labels that are not valid, or that differ between the boot sector and the root
+directory.
+.SH OPTIONS
+.TP
+.B \-a
+Repair without questions, in the way that is safest
+.TP
+.B \-A
+Expect the Atari variant, or the standard one if \-\-variant=atari was given before
+.TP
+.B \-b
+Look at the boot sector only, and change nothing
+.TP
+.B \-c N
+DOS code page of the short names (850). mkfs.fat(1) lists the pages
+.TP
+.B \-d PATH
+Drop the file with this short name. May be repeated
+.TP
+.B \-f
+Keep lost clusters as files, rather than free them
+.TP
+.B \-F NUMBER
+Use this copy of the FAT, 1 or 2. The other gets its contents
+.TP
+.B \-l
+List the files that are checked
+.TP
+.B \-n
+Change nothing, and ask nothing. The status says whether there is something to repair
+.TP
+.B \-p, \-y
+Same as \-a
+.TP
+.B \-r
+Ask before a repair, which is the default
+.TP
+.B \-S
+Take a space inside a short name for damage
+.TP
+.B \-t
+Read every cluster, and mark those that cannot be read as bad
+.TP
+.B \-u PATH
+Undelete the file with this short name, whose first letter is lost. May be repeated.
+It gets clusters from its first one on, as far as they are free
+.TP
+.B \-U
+Allow only uppercase letters in the label
+.TP
+.B \-v
+Say more
+.TP
+.B \-V
+Check again after the repair
+.TP
+.B \-\-variant=TYPE
+Variant of the file system: standard or atari
+.TP
+.B \-w
+Write each repair at once
+.TP
+.B \-\-help
+Show a short guide
+.TP
+.B \-\-version
+Show the version
+.PP
+At a question, q quits. If nothing was written yet, the volume stays as it was.
 .SH EXIT STATUS
-Zero means the check found no problem. One indicates a problem, including
-a recovered chain, or an I/O error. Two indicates invalid usage. Six means
-the image could not be opened.
+.TP
+.B 0
+Nothing is wrong
+.TP
+.B 1
+Something was wrong, whether it was repaired or not, or the check could not go on
+.TP
+.B 2
+The options were not right
+.TP
+.B 6
+The device cannot be opened, or it is in use
+.SH REPAIRS
+A repair keeps text that can still be read, where the reference loses some of it.
+Its other questions, answers, and lines are the reference's. These differ:
+.IP \(bu 2
+Two files that share clusters each get their own copy. The question has this as one
+more answer. Where there is no room for a copy, they stay shared, and a line says so.
+Of two directories that share clusters, the second is cut.
+.IP \(bu 2
+The end of a chain behind the size of its file becomes a file FSCKnnnn.REC. Where
+files got shorter, lost clusters are kept in this way also without \-a and \-f.
+.IP \(bu 2
+A free cluster at the end of a chain stays as the last one of the file. A bad one is
+copied to a good one, and an unreadable one (\-t) is replaced by an empty one, so that
+what follows keeps its place.
+.IP \(bu 2
+Where the copies of the FAT differ, \-a takes the one with fewer faults, and links and
+text that only the other one has are used too.
+.IP \(bu 2
+A directory whose clusters hold no entries becomes a file. Single clusters without
+entries are taken out of a directory, and kept as files.
+.IP \(bu 2
+A file whose name is replaced keeps its long name. Of two files with the same short
+and long names, the renamed one loses the long name.
+.IP \(bu 2
+An entry in the place of . or .. moves with its long name, and the directory grows if
+it has no room.
+.IP \(bu 2
+A label mark on a file with text is taken away, and so is a mark on the . or .. entry
+or a reserved bit that keeps the kernel or the reference from reading a directory.
+.IP \(bu 2
+A backup of the boot sector that is none, or that describes another volume, is not
+used. Without room between the boot sector and the FAT, no backup or information
+sector is written elsewhere.
+.IP \(bu 2
+A volume without the label field of DOS 4 gets none.
+.IP \(bu 2
+The answer that sets a new label in place of one with lowercase letters asks for it. The
+reference's does nothing.
+.SH LIMITS
+A device that is mounted or in use is checked with \-n and \-b, and is not repaired.
+The reference repairs it while the kernel writes to it.
+.PP
+\-n changes nothing, also together with \-a. Control characters in names are shown as
+\eooo.
+.PP
+Lost clusters become files, also those of a directory whose entry is gone. In a full
+root directory of FAT12 or FAT16, those that find no place stay as they are, and a
+line says how many. A FAT32 boot sector whose sizes are damaged is not restored from
+its backup: the check ends with an error, as that of the reference does. Where the
+first sectors of both copies of the FAT are damaged, \-F chooses one.
+.PP
+Volumes with more than two copies of the FAT, with no reserved sector, or with clusters
+whose size is no power of two are refused.
+.SH SEE ALSO
+fatlabel(8), mkfs.fat(1)

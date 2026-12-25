@@ -32,6 +32,9 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
+/// Every name of the command signs its messages this way, as the original does.
+const NAME: &str = "fatlabel";
+
 pub fn fatlabel(version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     let prog = argv.next().unwrap_or_default();
     let name = Path::new(&prog)
@@ -73,8 +76,8 @@ pub fn fatlabel(version: &str, mut argv: impl Iterator<Item = OsString>) -> Exit
     };
     let mut out = io::stdout().lock();
     let result = new
-        .map_err(|line| fail(1, format!("{name}: {line}")))
-        .and_then(|new| run(&parsed, name, &page, has("volume-id"), new, &mut out));
+        .map_err(|line| fail(1, format!("{NAME}: {line}")))
+        .and_then(|new| run(&parsed, &page, has("volume-id"), new, &mut out));
     ExitCode::from(conclude(result, &mut out, None))
 }
 
@@ -88,7 +91,6 @@ enum New<'a> {
 
 fn run(
     parsed: &Parsed<'_>,
-    name: &str,
     page: &CodePage,
     is_id: bool,
     new: New<'_>,
@@ -104,9 +106,9 @@ fn run(
                 None => random_id()?,
             });
         }
-        (New::Value(text), true) => id = Some(volume_id(name, text)?),
+        (New::Value(text), true) => id = Some(volume_id(text)?),
         (New::Reset, false) => label = Some(NO_NAME),
-        (New::Value(text), false) => label = Some(new_label(name, page, text)?),
+        (New::Value(text), false) => label = Some(new_label(page, text)?),
     }
     let is_change = id.is_some() || label.is_some();
     let path = parsed.operands[0];
@@ -126,7 +128,7 @@ fn run(
         };
         writeln!(out, "{id:08x}")?;
     } else if let Some(label) = label {
-        change_label(&mut volume, name, label, matches!(new, New::Reset))?;
+        change_label(&mut volume, label, matches!(new, New::Reset))?;
         set_boot(&mut volume, at + 7, &label)?;
     } else if let Some(old) = root_label(&volume)?.0 {
         let label = names::from_entry(std::array::from_fn(|i| old.1[i]));
@@ -156,25 +158,25 @@ fn add_fields(volume: &mut Volume) -> Result<()> {
     });
     set_boot(volume, volume.extension() + 2, &fields)
 }
-fn volume_id(name: &str, text: &OsStr) -> Result<u32> {
+fn volume_id(text: &OsStr) -> Result<u32> {
     let digits = text.to_str().map(|s| s.strip_prefix('+').unwrap_or(s));
     let digits = digits.map(|s| s.strip_prefix("0x").or(s.strip_prefix("0X")).unwrap_or(s));
     let digits = digits.filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()));
     let Some(digits) = digits else {
         return Err(fail(
             1,
-            format!("{name}: volume ID must be a hexadecimal number"),
+            format!("{NAME}: volume ID must be a hexadecimal number"),
         ));
     };
     u32::from_str_radix(digits, 16)
-        .map_err(|_| fail(1, format!("{name}: given volume ID does not fit in 32 bit")))
+        .map_err(|_| fail(1, format!("{NAME}: given volume ID does not fit in 32 bit")))
 }
-fn new_label(name: &str, page: &CodePage, text: &OsStr) -> Result<[u8; LABEL]> {
-    let refuse = |why: &str| Err(fail(1, format!("{name}: labels {why}")));
+fn new_label(page: &CodePage, text: &OsStr) -> Result<[u8; LABEL]> {
+    let refuse = |why: &str| Err(fail(1, format!("{NAME}: labels {why}")));
     let label = match names::encode(page, text) {
         Ok(label) => label,
         Err(Refusal::Text(line)) => {
-            let line = format!("{line}\n{name}: error when processing label");
+            let line = format!("{line}\n{NAME}: error when processing label");
             return Err(fail(1, line));
         }
         Err(_) => return refuse("can be no longer than 11 characters"),
@@ -182,7 +184,7 @@ fn new_label(name: &str, page: &CodePage, text: &OsStr) -> Result<[u8; LABEL]> {
     if names::is_lowercase(&label, text) {
         writeln!(
             io::stderr(),
-            "{name}: warning - lowercase labels might not work properly on some systems"
+            "{NAME}: warning - lowercase labels might not work properly on some systems"
         )?;
     }
     match names::validate(&label) {
@@ -244,7 +246,7 @@ fn root_label(volume: &Volume) -> Result<(Option<Entry>, Option<u64>)> {
     }
     Ok((None, free))
 }
-fn change_label(volume: &mut Volume, name: &str, label: [u8; LABEL], reset: bool) -> Result<()> {
+fn change_label(volume: &mut Volume, label: [u8; LABEL], reset: bool) -> Result<()> {
     let (old, free) = root_label(volume)?;
     let new = || entry(label).map_err(|line| fail(1, line));
     match (old, free) {
@@ -263,7 +265,7 @@ fn change_label(volume: &mut Volume, name: &str, label: [u8; LABEL], reset: bool
         (None, Some(pos)) => volume.write(pos, &new()?),
         (None, None) => Err(fail(
             1,
-            format!("{name}: the root directory is full, and has no label to change"),
+            format!("{NAME}: the root directory is full, and has no label to change"),
         )),
     }
 }

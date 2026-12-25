@@ -136,10 +136,6 @@ impl Check<'_> {
                 if self.nodes[id as usize].is_gone {
                     continue;
                 }
-                if self.set.list {
-                    let path = self.path_and_short(id);
-                    self.ask.say(&format!("Checking file {path}"))?;
-                }
                 if self.chain(id)? == Next::Restart {
                     return Ok(false);
                 }
@@ -496,6 +492,10 @@ impl Check<'_> {
                 parts: std::mem::take(&mut parts).into(),
                 is_gone: false,
             });
+            if self.set.list {
+                let path = self.path_and_short(self.nodes.len() as u32 - 1);
+                self.ask.say(&format!("Checking file {path}"))?;
+            }
             self.odd_bits(&slot)?;
         }
         self.orphan(&mut pending, &mut parts)

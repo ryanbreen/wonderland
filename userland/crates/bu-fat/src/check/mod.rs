@@ -284,7 +284,7 @@ pub fn open(path: &OsStr, write: bool) -> Result<File> {
 }
 
 fn run(set: Options, path: &OsStr) -> u8 {
-    let mut ask = Console::new(!(set.auto || set.read_only), set.immediate);
+    let mut ask = Console::new(!(set.auto || set.read_only || set.boot_only), set.immediate);
     let is_quit = |e: &io::Error| e.get_ref().is_some_and(|e| e.is::<Quit>());
     let result = match start(set, path, &mut ask) {
         Err(e) if is_quit(&e) => Ok(0),
@@ -306,7 +306,10 @@ fn look(set: Options, disk: Box<dyn Storage>, path: &OsStr, ask: &mut Console) -
     let mut check = Check::new(set, volume, ask);
     let has_rest = check.boot_sector()?;
     if check.set.boot_only {
-        return Ok(0);
+        if check.changed {
+            check.ask.say("\nLeaving filesystem unchanged.")?;
+        }
+        return Ok(check.changed.into());
     }
     if !has_rest {
         return check.finish(None);
@@ -316,6 +319,7 @@ fn look(set: Options, disk: Box<dyn Storage>, path: &OsStr, ask: &mut Console) -
         check.ask.say("Starting check/repair pass.")?;
     }
     check.pass()?;
+    check.dirty_mark()?;
     check.free_summary()?;
     if check.set.verify {
         check.ask.say("Starting verification pass.")?;
@@ -327,7 +331,6 @@ fn look(set: Options, disk: Box<dyn Storage>, path: &OsStr, ask: &mut Console) -
         }
         check.changed |= was_changed;
     }
-    check.dirty_mark()?;
     check.finish(Some(path))
 }
 

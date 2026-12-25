@@ -14,7 +14,8 @@ const SECTOR: usize = 512;
 const ROOT: usize = 3 * SECTOR;
 const DATA: usize = ROOT + 4 * SECTOR;
 const CLUSTERS: usize = 200;
-const END: u16 = 0xfff;
+const MASK: u16 = 0xfff;
+const END: u16 = 0xff8;
 const BAD: u16 = 0xff7;
 
 type Bytes = Rc<RefCell<Vec<u8>>>;
@@ -76,12 +77,12 @@ fn place(cluster: usize) -> usize {
     DATA + (cluster - 2) * SECTOR
 }
 fn get(bytes: &[u8], table: usize, n: usize) -> u16 {
-    word(bytes, (1 + table) * SECTOR + n * 3 / 2) >> (n % 2 * 4) & END
+    word(bytes, (1 + table) * SECTOR + n * 3 / 2) >> (n % 2 * 4) & MASK
 }
 fn set(bytes: &mut [u8], table: usize, n: usize, value: u16) {
     let at = (1 + table) * SECTOR + n * 3 / 2;
     let shift = n % 2 * 4;
-    let new = word(bytes, at) & !(END << shift) | value << shift;
+    let new = word(bytes, at) & !(MASK << shift) | value << shift;
     bytes[at..at + 2].copy_from_slice(&new.to_le_bytes());
 }
 
@@ -152,6 +153,42 @@ fn an_unreadable_cluster_of_a_file_is_replaced() {
     assert_eq!(new[ROOT..ROOT + 32], old[ROOT..ROOT + 32]);
     let (status, said) = run(&["-at"], &bytes, broken);
     assert_eq!(status.unwrap(), 0, "{said}");
+}
+
+#[test]
+fn a_deleted_file_comes_back_with_its_text() {
+    let mut build = Builder::new();
+    let start = build.chain(2);
+    build.entry(0, 0, "A       TXT", 0x20, start, 700);
+    let old = build.0.clone();
+    build.0[ROOT] = 0xe5;
+    for (table, n) in [(0, start), (1, start), (0, start + 1), (1, start + 1)] {
+        set(&mut build.0, table, n, 0);
+    }
+    let bytes = Rc::new(RefCell::new(build.0));
+    let (status, said) = run(&["-a", "-u", "/A.TXT"], &bytes, 0..0);
+    assert_eq!(status.unwrap(), 1, "{said}");
+    assert_eq!(*bytes.borrow(), old, "{said}");
+}
+
+#[test]
+fn a_file_that_shares_clusters_gets_its_own_copy() {
+    let mut build = Builder::new();
+    let start = build.chain(3);
+    build.entry(0, 0, "A       TXT", 0x20, start, 3 * SECTOR);
+    build.entry(0, 1, "B       TXT", 0x20, start, 2 * SECTOR);
+    let bytes = Rc::new(RefCell::new(build.0));
+    let (status, said) = run(&["-a"], &bytes, 0..0);
+    assert_eq!(status.unwrap(), 1, "{said}");
+    let new = bytes.borrow();
+    let copy = usize::from(word(&new, ROOT + 32 + 26));
+    let next = usize::from(get(&new, 0, copy));
+    assert!(copy > start + 2 && next > start + 2, "{said}");
+    assert_eq!(get(&new, 0, next), END);
+    for (old, copy) in [(start, copy), (start + 1, next)] {
+        let text = |n: usize| &new[place(n)..place(n) + SECTOR];
+        assert_eq!(text(old), text(copy));
+    }
 }
 
 /// The numbers of a run of tests: the same each time.
