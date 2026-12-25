@@ -21,3 +21,9 @@ done
 echo "= the file of a function"
 f='f() { local file=$1; trap '\''echo "remove $file"'\'' EXIT; '
 bash -c "$f exit 1; }; f 'a b'"; bash -c "$f }; file=c; f d"
+echo "= redirections of exit"
+echo "trap 'echo \"bye \$? [\$*]\"' EXIT" > t; echo 'exit 4' > end; : > out
+for c in 'exit 3 > out' 'command exit 3 > out' 'eval exit 3 > out' '{ exit 3; } > out' '. ./end x > out' '(. ./t; exit 3 > out)' 'x=$(. ./t; exit 3 > out); echo "[$x]"' 'cat <(. ./t; exit 3 > out)' 'f() { exit 3 > out; }; f a' 'set -e; { false; } > out' 'set -e; eval false > out'; do
+  echo "= $c"; bash -c ". ./t; $c" name x y; echo "$?"
+  [ ! -s out ] || { echo "out: $(< out)"; : > out; }
+done 2>&1

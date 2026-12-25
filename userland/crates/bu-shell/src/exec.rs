@@ -700,6 +700,7 @@ impl Shell {
                 }
                 self.levels += 1;
                 self.captured = true;
+                self.substitutes = true;
                 self.nested = true;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
@@ -954,6 +955,7 @@ impl Shell {
             self.traps.nest();
             self.nested = true;
             self.subshells += 1;
+            self.substitutes = false;
             self.jobs.inherited = true;
             self.loops = 0;
             return self.list(list, true).or(Err(Unwind::Exit));
@@ -1313,7 +1315,6 @@ impl Shell {
                 }
             }
         }
-        self.outside = false;
         let scope = self.saved.len();
         if words.is_empty() {
             return self.assign_only(simple, redirects);
@@ -1775,8 +1776,12 @@ impl Shell {
             };
         let (own, later) = redirects.split_at(if in_child { 0 } else { redirects.len() });
         // The redirections come first. They do not see the assignments, whose
-        // expansions do not run if a redirection fails.
-        if !self.redirect(own)? {
+        // expansions do not run if a redirection fails. Those of a built-in or
+        // a function in a pipeline count as inside it, unlike the assignments.
+        let outside = std::mem::take(&mut self.outside);
+        let opened = self.redirect(own)?;
+        self.outside = outside;
+        if !opened {
             self.status = FAILURE.into();
             return if special { Err(Unwind::Abort) } else { Ok(()) };
         }
@@ -1880,6 +1885,7 @@ impl Shell {
             result?;
             self.given.lasts = special && !self.lenient();
         }
+        self.outside &= matches!(run, Run::File);
         match run {
             Run::Function(function) => self.call(&function, words.to_vec()),
             Run::Builtin(builtin) => self.run_builtin(builtin, words),
@@ -2094,6 +2100,7 @@ impl Shell {
         tail: bool,
     ) -> Flow {
         let stays = !tail || self.stays();
+        let outside = std::mem::take(&mut self.outside);
         if stays {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
@@ -2115,14 +2122,15 @@ impl Shell {
             if !redirects.is_empty() {
                 shell.exchange_given(command);
                 // The process of a program is no subshell.
-                shell.subshells -= usize::from(stays);
-                if !shell.redirect(redirects)? {
+                shell.subshells -= usize::from(stays) + usize::from(outside);
+                let opened = shell.redirect(redirects);
+                // The redirections have opened the names.
+                shell.ends.retain(|end| !end.stays());
+                if !opened? {
                     shell.status = FAILURE.into();
                     return Ok(());
                 }
                 shell.exchange_given(command);
-                // The redirections have opened the names.
-                shell.ends.retain(|end| !end.stays());
             }
             let handler = shell.functions.get(&b"command_not_found_handle"[..]);
             let handler = handler.filter(|_| shell.bash && matches!(found, Found::Nothing));
@@ -2153,7 +2161,10 @@ impl Shell {
         }
         let found = self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         if let Found::Path(path) = &found {
-            self.hashed.insert(name.to_vec(), (path.clone(), 1));
+            // In psh, `cd` would change the meaning of a relative one.
+            if self.bash || path.starts_with(b"/") {
+                self.hashed.insert(name.to_vec(), (path.clone(), 1));
+            }
         }
         found
     }
@@ -2244,6 +2255,7 @@ impl Shell {
             self.status = CANNOT_EXECUTE.into();
             return Ok(());
         };
+        let held = self.hand_over_names()?;
         let session = self.traps.enter(Session::default());
         self.traps.leave(true);
         self.restore_stack();
@@ -2255,6 +2267,7 @@ impl Shell {
         if error.raw_os_error() == Some(ENOEXEC) {
             return self.run_script(words, &path);
         }
+        drop(held);
         // A failed `exec` leaves the session running, as deep as it is.
         self.traps.enter(session);
         let _ = self.is_too_deep();

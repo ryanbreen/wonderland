@@ -264,25 +264,27 @@ pub mod time_limit {
 
     /// Stop the limit's timer, so that no SIGALRM of it comes after this. On
     /// macOS, one that is on its way can arrive after setitimer(2) stopped the
-    /// timer, and would end the process once the action is the default one.
+    /// timer, and would end the process once the action is the default one. So
+    /// a timer that is about to ring does.
     fn silence() {
-        const NEAR: Duration = Duration::from_millis(10);
+        const NEAR: Duration = Duration::from_micros(100);
         const STEP: Duration = Duration::from_micros(100);
         let mut left = Itimerval::default();
         let _ = getitimer(ITIMER_REAL, &mut left);
+        // Another SIGALRM can take the place of the timer's, and then this ends
+        // after a second.
+        let mut steps = 10_000;
         if !RANG.load(Relaxed) && time(left.it_value) > NEAR {
             let _ = setitimer(ITIMER_REAL, &Itimerval::default(), Some(&mut left));
             if !time(left.it_value).is_zero() {
                 return;
             }
+            // Its time came just now, and it can be stopped or on its way.
+            steps = 100;
         }
-        // Nobody stopped it, so it rings now. Another SIGALRM can take its
-        // place, and then this ends after a second.
-        for _ in 0..10_000 {
-            if RANG.load(Relaxed) {
-                return;
-            }
+        while steps > 0 && !RANG.load(Relaxed) {
             std::thread::sleep(STEP);
+            steps -= 1;
         }
     }
 

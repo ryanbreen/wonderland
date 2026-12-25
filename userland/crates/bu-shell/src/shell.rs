@@ -447,6 +447,8 @@ pub struct Shell {
     /// Whether this is a command substitution, which does not say how its
     /// commands died.
     pub captured: bool,
+    /// Whether the innermost subshell is a command or process substitution.
+    pub substitutes: bool,
     /// How many turns of loops and commands of scripts there were.
     pub turns: u64,
     /// The last regular expression of `[[`.
@@ -593,6 +595,7 @@ impl Shell {
             levels: 0,
             trace_file: None,
             captured: false,
+            substitutes: false,
             turns: 0,
             regex: None,
             getopts: (Vec::new(), 0),
@@ -1218,6 +1221,7 @@ impl Shell {
         self.loops = 0;
         self.trapped = None;
         self.redirected = 0;
+        self.substitutes = false;
         self.subshells += usize::from(!std::mem::take(&mut self.outside));
         self.random.set(first_random(std::process::id()));
     }
@@ -1551,39 +1555,45 @@ pub enum End {
 /// shares the descriptor gets the bytes after it. A signal ends the read if
 /// `stops` says so.
 pub fn read_until(delimiter: u8, stops: impl Fn() -> bool) -> io::Result<(Bytes, bool)> {
-    match read_part(delimiter, usize::MAX, None, stops)? {
+    match read_part(delimiter, usize::MAX, None, None, stops)? {
         (_, End::Signal) => Err(io::ErrorKind::Interrupted.into()),
         (line, end) => Ok((line, end == End::Delimiter)),
     }
 }
 
-/// `read_until` with a limit in bytes and one in time. What comes after the
-/// deadline stays for the next reader.
+/// What ends a wait for standard input at the deadline. Regular files need no
+/// readiness wait. In particular, Breenix procfs omits POLLIN at EOF, and a
+/// duplicate has its own file position.
+pub fn time_limit(deadline: Option<Instant>) -> io::Result<Option<TimeLimit>> {
+    let Some(deadline) = deadline else {
+        return Ok(None);
+    };
+    let input = std::fs::File::from(sys::duplicate_owned(io::stdin().as_fd())?);
+    if input.metadata().is_ok_and(|m| m.is_file()) {
+        return Ok(None);
+    }
+    TimeLimit::new(io::stdin().as_fd(), deadline).map(Some)
+}
+
+/// `read_until` with a limit in bytes and one in time, for which `limit` is
+/// that of `time_limit`. What comes after the deadline stays for the next
+/// reader.
 pub fn read_part(
     delimiter: u8,
     most: usize,
     deadline: Option<Instant>,
+    limit: Option<&TimeLimit>,
     stops: impl Fn() -> bool,
 ) -> io::Result<(Bytes, End)> {
     let mut line = Vec::new();
     let seekable = sys::seek_back(0, 0).is_ok();
-    // Regular files need no readiness wait. In particular, Breenix procfs
-    // omits POLLIN at EOF, and a duplicate has its own file position.
-    let regular = deadline.is_some()
-        && std::fs::File::from(sys::duplicate_owned(io::stdin().as_fd())?)
-            .metadata()
-            .is_ok_and(|m| m.is_file());
-    let limit = deadline
-        .filter(|_| !regular)
-        .map(|deadline| TimeLimit::new(io::stdin().as_fd(), deadline))
-        .transpose()?;
-    let stops = || stops() || limit.as_ref().is_some_and(TimeLimit::interrupted);
+    let stops = || stops() || limit.is_some_and(TimeLimit::interrupted);
     while line.len() < most {
         let mut buffer = [0; 512];
         let want = if seekable { buffer.len() } else { 1 };
         let want = want.min(most - line.len());
         let part = &mut buffer[..want];
-        let read = if let Some(limit) = &limit {
+        let read = if let Some(limit) = limit {
             if limit.interrupted() {
                 return Ok((line, End::Signal));
             }

@@ -120,6 +120,9 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - After `set -e` ends the shell in a function that a file of `.` called, the action for EXIT
   sees that function. The reference sees its caller. After another error, `FUNCNAME` is
   empty in the action, and `main` in the reference.
+- When `set -e` ends the shell in a built-in with redirections, inside a function with
+  redirections, the action for EXIT runs after the function. The reference runs it inside,
+  where its output goes to the function's file.
 - Function calls that nest too deeply end with a message, after about 16,000 levels with the
   usual limit of the stack. The reference crashes, after fewer.
 

@@ -660,7 +660,7 @@ impl Lines {
     fn next(&mut self, shell: &Shell, delimiter: u8) -> io::Result<Option<Bytes>> {
         let stops = || shell.traps.interrupting().is_some();
         if !self.whole {
-            let (line, end) = read_part(delimiter, usize::MAX, None, stops)?;
+            let (line, end) = read_part(delimiter, usize::MAX, None, None, stops)?;
             self.line.extend(line);
             if end == End::Signal {
                 return Err(io::ErrorKind::Interrupted.into());

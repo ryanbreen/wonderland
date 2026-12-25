@@ -754,8 +754,15 @@ impl Shell {
         self.run_exit_action();
     }
 
-    /// The same for `exit`, inside the functions and files that run. So the
-    /// action has their local variables and parameters.
+    /// Whether `exit` runs the action for EXIT where it is. In a function, the
+    /// action has the local variables, the parameters, and the redirections
+    /// that `exit` has, its own included, and so it does in a subshell. Else
+    /// it comes after the end of all commands that run.
+    pub fn ends_in_place(&self) -> bool {
+        !self.frames.is_empty() || self.subshells > 0 && !self.substitutes
+    }
+
+    /// The same as `run_exit_trap`, inside the functions and files that run.
     pub fn run_exit_action(&mut self) {
         // A signal, or a new action that the old one sets, does not run one
         // again.
@@ -779,6 +786,9 @@ impl Shell {
     /// and parameters. A subshell keeps all of it. A function or a built-in
     /// with redirections ends before the action, with all that runs in it.
     pub fn run_failure_action(&mut self) {
+        if !self.ends_in_place() {
+            return;
+        }
         self.failing = self.redirected > 0;
         if self.failing || self.traps.exiting || !self.traps.actions.contains_key(&EXIT) {
             return;

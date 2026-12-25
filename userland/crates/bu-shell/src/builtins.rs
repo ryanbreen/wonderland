@@ -11,7 +11,10 @@ use crate::{
     pattern::Charset,
     prompt, quote,
     script::Script,
-    shell::{is_current, read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
+    shell::{
+        is_current, read_part, time_limit, write_all, Call, End, Flow, NameHasher, Opt, Shell,
+        Unwind,
+    },
     stack,
     toggles::{self, Toggle},
     traps, umask,
@@ -411,8 +414,9 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let status = std::mem::replace(&mut shell.status, before);
     shell.log_out(Some(status));
-    shell.status = status;
-    shell.run_exit_action();
+    if shell.ends_in_place() {
+        shell.run_exit_action();
+    }
     Err(Unwind::Exit)
 }
 
@@ -1543,6 +1547,8 @@ impl Reading {
     fn line(&self, shell: &Shell, got: &mut Got) -> io::Result<End> {
         let charset = shell.charset();
         let stops = || shell.traps.interrupting().is_some();
+        // One limit for all of it, since the end of each takes some time.
+        let limit = time_limit(self.deadline)?;
         let Got {
             line,
             escaped,
@@ -1553,7 +1559,8 @@ impl Reading {
             if most == 0 {
                 return Ok(End::Full);
             }
-            let (mut text, end) = read_part(self.delimiter, most, self.deadline, stops)?;
+            let (mut text, end) =
+                read_part(self.delimiter, most, self.deadline, limit.as_ref(), stops)?;
             if end == End::Delimiter && !self.exact {
                 text.pop();
             }

@@ -172,7 +172,9 @@ fn limit_and_alarm() -> io::Result<()> {
     for micros in 0..8000 {
         let end = Instant::now() + Duration::from_micros(micros % 80);
         let limit = TimeLimit::new(input.as_fd(), end)?;
-        while limit.left().is_some() {}
+        // Some end a little before their time.
+        let early = Duration::from_micros(micros % 131);
+        while limit.left().is_some_and(|left| left > early) {}
     }
     Ok(())
 }
