@@ -260,7 +260,7 @@ fn confirm(question: String) -> bool {
     let mut answer = Vec::new();
     write!(io::stderr().lock(), "rm: {question}? ").is_ok()
         && io::stdin().lock().read_until(b'\n', &mut answer).is_ok()
-        && bu_nls::is_yes(&answer)
+        && bu_answer::is_yes(&answer)
 }
 struct Remover<'a> {
     diag: Diagnostics<'a>,

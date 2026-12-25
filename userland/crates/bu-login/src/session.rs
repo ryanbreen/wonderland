@@ -14,6 +14,7 @@ use bu_accounts::{parse, today, Account, Database, Result};
 use bu_sys::accounts::session as sys;
 pub use bu_sys::accounts::session::{groups, real_uid, Secret};
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     fs,
     os::{
@@ -378,30 +379,34 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
 }
 
 /// The variables that a file such as /etc/default/locale sets, a line for each. A value
-/// can be in quotes, and `export` before the name counts for nothing.
-fn variables(text: &str) -> impl Iterator<Item = (&str, &str)> {
-    text.lines().filter_map(|line| {
+/// can be in quotes, and `export` before the name counts for nothing. The last line of a
+/// name counts, as on Debian.
+fn variables(text: &str) -> BTreeMap<String, String> {
+    let found = text.lines().filter_map(|line| {
         let line = line.split('#').next()?.trim();
         let (name, value) = line.strip_prefix("export ").unwrap_or(line).split_once('=')?;
         let is_name = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
         let bare = |quote| value.strip_prefix(quote)?.strip_suffix(quote);
-        is_name.then(|| (name, bare('"').or_else(|| bare('\'')).unwrap_or(value)))
-    })
+        let value = bare('"').or_else(|| bare('\'')).unwrap_or(value);
+        is_name.then(|| (name.into(), value.into()))
+    });
+    found.collect()
 }
 
 /// The variables that the system gives each session, whatever the caller or the client has:
 /// those of /etc/default/locale, as Debian's login, su, and sshd set them. On Breenix also
-/// the time zone of its desktop, where no /etc/localtime says it to every program.
+/// the time zone of its desktop, where neither that file nor /etc/localtime says one. Each
+/// name is there once.
 pub fn system_variables() -> Vec<(String, String)> {
     let text = fs::read_to_string("/etc/default/locale").unwrap_or_default();
-    let mut found: Vec<_> =
-        variables(&text).map(|(name, value)| (name.to_owned(), value.to_owned())).collect();
+    let mut found = variables(&text);
     if cfg!(target_os = "breenix") && !Path::new("/etc/localtime").exists() {
         let zone = fs::read_to_string("/etc/desktop-zone").unwrap_or_default();
-        let zone = Some(zone.trim()).filter(|zone| !matches!(*zone, "" | "UTC"));
-        found.extend(zone.map(|zone| ("TZ".into(), zone.into())));
+        if !matches!(zone.trim(), "" | "UTC") {
+            found.entry("TZ".into()).or_insert_with(|| zone.trim().into());
+        }
     }
-    found
+    found.into_iter().collect()
 }
 
 /// Enter the home. When it is unavailable, login and sulogin go to `/`, and the
@@ -439,10 +444,10 @@ mod tests {
     #[test]
     fn the_locale_file_sets_variables() {
         let text = "# system\nLANG=en_US.UTF-8\nLC_TIME=\"C.UTF-8\" # 24 hours\nexport LC_PAPER='C'\n\
-                    LC_NAME = no\nLC_ADDRESS=\nno\n=no\n";
+                    LC_NAME = no\nLC_ADDRESS=\nno\n=no\nLANG=C.UTF-8\n";
         let expected =
-            [("LANG", "en_US.UTF-8"), ("LC_TIME", "C.UTF-8"), ("LC_PAPER", "C"), ("LC_ADDRESS", "")];
-        assert_eq!(variables(text).collect::<Vec<_>>(), expected);
+            [("LANG", "C.UTF-8"), ("LC_TIME", "C.UTF-8"), ("LC_PAPER", "C"), ("LC_ADDRESS", "")];
+        assert_eq!(variables(text), expected.map(|(name, value)| (name.into(), value.into())).into());
     }
 
     #[test]

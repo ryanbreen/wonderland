@@ -734,7 +734,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             io::stderr().flush()?;
             let mut answer = Vec::new();
             io::stdin().lock().read_until(b'\n', &mut answer)?;
-            let yes = bu_nls::is_yes(&answer);
+            let yes = bu_answer::is_yes(&answer);
             declined |= !yes;
             Ok(yes)
         });

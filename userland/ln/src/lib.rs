@@ -210,7 +210,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 bu_sys::eprint!("ln: replace {}? ", q(&dst));
                 let mut line = Vec::new();
                 io::stdin().lock().read_until(b'\n', &mut line)?;
-                if !bu_nls::is_yes(&line) {
+                if !bu_answer::is_yes(&line) {
                     status = ExitCode::FAILURE;
                     return Ok(false);
                 }

@@ -428,7 +428,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 694 workspace members.
+one, and `--workspace` builds the 695 workspace members.
 
 ### A static Linux binary
 

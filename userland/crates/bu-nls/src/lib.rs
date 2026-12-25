@@ -216,29 +216,23 @@ pub fn places(get: &Variables, reader: Reader) -> Option<Arc<Places>> {
     }
 }
 
-/// Whether an answer to a question starts with a yes. POSIX has LC_MESSAGES say what a
-/// yes is, in an expression such as `^[+1yY]`. Of any other form, only a y counts.
-pub fn is_yes(answer: &[u8]) -> bool {
-    is_yes_in(&|key| env::var_os(key), answer)
+/// What LC_MESSAGES says a yes is.
+pub struct YesExpression {
+    /// An extended regular expression, such as `^[+1yY]`.
+    pub text: Vec<u8>,
+    pub is_utf8: bool,
 }
 
-fn is_yes_in(get: &Variables, answer: &[u8]) -> bool {
-    let first = |text: &[u8]| {
-        let valid = text.utf8_chunks().next().map_or("", |chunk| chunk.valid());
-        valid.chars().next()
+/// The expression for a yes in the locale of the environment, or nothing if it is that of
+/// C. Only compiled locales have one here.
+pub fn yes_expression() -> Option<YesExpression> {
+    let get = |key: &str| env::var_os(key);
+    let Values::Compiled(file) = values(&get, "LC_MESSAGES", Reader::Program)? else {
+        return None;
     };
-    let Some(answer) = first(answer) else {
-        return false;
-    };
-    if matches!(answer, 'y' | 'Y') {
-        return true;
-    }
-    let Some(Values::Compiled(file)) = values(get, "LC_MESSAGES", Reader::Program) else {
-        return false;
-    };
-    let letters = str::from_utf8(file.string(0)).ok();
-    let letters = letters.and_then(|yes| yes.strip_prefix("^[")?.strip_suffix(']'));
-    letters.is_some_and(|letters| letters.contains(answer))
+    let text = file.string(0).to_vec();
+    let is_utf8 = file.string(4) == b"UTF-8";
+    (!text.is_empty()).then_some(YesExpression { text, is_utf8 })
 }
 
 /// Whether this system has the classes or the order of characters of a locale in its

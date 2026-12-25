@@ -592,6 +592,7 @@ crates/bu-acct
 crates/bu-acl
 crates/bu-activity
 crates/bu-ar
+crates/bu-answer
 crates/bu-archive
 crates/bu-bytes
 crates/bu-bzip2
