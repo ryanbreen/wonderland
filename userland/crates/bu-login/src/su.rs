@@ -103,6 +103,7 @@ pub fn runuser(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode 
     main("runuser", version, argv)
 }
 fn main(name: &'static str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let (help, specs) = match name {
         "su" => (SU_HELP, &SPECS[..SPECS.len() - 1]),
@@ -330,7 +331,8 @@ impl Caller {
             };
             let why = if status.expired { EXPIRED } else { LAPSED };
             if self.name == "su" && (status.expired || status.age == PasswordAge::Inactive) {
-                eprintln!("{CLOSED}");
+                // The record comes next, whether or not somebody reads this.
+                let _ = bu_sys::unbroken(|| bu_sys::eprintln!("{CLOSED}"));
                 refuse(why, true);
                 return Err(self.fail(&[b"Authentication failure"]));
             }

@@ -29,11 +29,11 @@ impl Write for Output {
         } else {
             s.strip_suffix(b"\x1b[?1l\x1b>").unwrap_or(s)
         };
-        io::stdout().write_all(bytes)?;
+        bu_sys::stdout().write_all(bytes)?;
         Ok(s.len())
     }
     fn flush(&mut self) -> io::Result<()> {
-        io::stdout().flush()
+        bu_sys::stdout().flush()
     }
 }
 
@@ -205,7 +205,7 @@ impl Display {
     /// Give the terminal to a command, with `line` under the text.
     pub fn leave(&mut self, line: &[u8]) -> io::Result<()> {
         let rows = self.size().0;
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         if self.screen.is_some() {
             write!(out, "\x1b[{rows};1H")?;
         }
@@ -247,7 +247,7 @@ impl Display {
     fn set_mouse(&mut self, on: bool) -> io::Result<()> {
         if self.mouse != on {
             self.mouse = on;
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             out.write_all(if on { MOUSE_ON } else { MOUSE_OFF })?;
             out.flush()?;
         }
@@ -281,7 +281,7 @@ impl Display {
             }
             self.rung = Some(Instant::now());
         }
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         if opt.silent || boundary && opt.quiet {
             // XTerm Control Sequences, DECSCNM visual bell.
             if !opt.no_vbell {
@@ -304,7 +304,7 @@ impl Display {
                 true,
             )?);
             if !opt.no_keypad {
-                io::stdout().write_all(b"\x1b[?1h\x1b=")?
+                bu_sys::stdout().write_all(b"\x1b[?1h\x1b=")?
             }
         }
         self.set_mouse(opt.mouse != 0)
@@ -315,7 +315,7 @@ impl Display {
     pub fn notice(&mut self, opt: &Options, text: &[u8]) -> io::Result<()> {
         self.open(opt)?;
         if self.screen.is_some() {
-            write!(io::stdout(), "\x1b[{};1H", self.size().0)?;
+            write!(bu_sys::stdout(), "\x1b[{};1H", self.size().0)?;
         }
         self.drawn = true;
         self.say(text)
@@ -374,7 +374,7 @@ impl Display {
             }
             screen.draw_at(rows, cols, &lines, rows, column)?;
         } else {
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             if self.drawn {
                 let up = self.height.min(rows).saturating_sub(1);
                 out.write_all(b"\r")?;
@@ -405,7 +405,7 @@ impl Display {
         if let Some(screen) = &mut self.screen {
             screen.invalidate();
         }
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(b"\r\x1b[K\x1b[7m")?;
         out.write_all(&printable(text))?;
         out.write_all(b"\x1b[m")?;
@@ -417,7 +417,7 @@ impl Display {
         if let Some(screen) = &mut self.screen {
             screen.invalidate();
         }
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(b"\r\x1b[K")?;
         for (i, row) in fold(&printable(text), self.size().1).iter().enumerate() {
             if i > 0 {
@@ -436,7 +436,7 @@ impl Display {
         let cols = self.size().1;
         let (before, after) = (printable(before), printable(after));
         let (before, after) = fit(&before, &after, cols);
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(b"\r\x1b[K")?;
         out.write_all(before)?;
         if !after.is_empty() {
@@ -451,7 +451,7 @@ impl Drop for Display {
         let _ = self.set_mouse(false);
         if !self.redraw.is_empty() {
             drop(self.screen.take());
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             for line in &self.redraw {
                 let _ = out.write_all(line);
                 let _ = out.write_all(b"\r\n");

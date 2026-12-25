@@ -80,12 +80,12 @@ fn unpack(archive: &[u8], settings: &Settings) -> io::Result<()> {
     }
     let mut child = shell.stdin(Stdio::piped()).spawn()?;
     let mut input = child.stdin.take().expect("standard input is a pipe");
-    let written = if settings.debug {
-        input.write_all(b"set -x\n")
-    } else {
-        Ok(())
-    }
-    .and_then(|()| input.write_all(archive));
+    let debug: &[u8] = if settings.debug { b"set -x\n" } else { b"" };
+    let written = bu_sys::unbroken(|| {
+        input
+            .write_all(debug)
+            .and_then(|()| input.write_all(archive))
+    })?;
     drop(input);
     child.wait()?;
     match written {
@@ -136,6 +136,7 @@ fn file(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(parsed) => parsed,

@@ -143,9 +143,9 @@ fn run<'a>(
         let class = class.unwrap_or(BEST_EFFORT);
         if !ignore {
             if class > IDLE {
-                eprintln!("ionice: unknown prio class {class}");
+                bu_sys::eprintln!("ionice: unknown prio class {class}");
             } else if matches!(class, 0 | IDLE) && level.is_some() {
-                eprintln!(
+                bu_sys::eprintln!(
                     "ionice: ignoring given class data for {} class",
                     CLASSES[class as usize]
                 );
@@ -202,9 +202,9 @@ fn exec_error(cmd: &OsStr, e: io::Error) -> (OsString, u8) {
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let (error, status) = match run(&args, bu_sys::klog::ioprio, &mut io::stdout().lock()) {
+    let (error, status) = match run(&args, bu_sys::klog::ioprio, &mut bu_sys::stdout()) {
         Ok(words) => {
             let Some((cmd, rest)) = words.split_first() else {
                 return ExitCode::SUCCESS;

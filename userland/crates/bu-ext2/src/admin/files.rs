@@ -559,7 +559,7 @@ impl Disk {
     ) -> Result<()> {
         let damaged = |g: usize, e: &Error| {
             let text = reason(e);
-            writeln!(io::stderr(), "{cmd}: the inodes of group {g}: {text}")
+            writeln!(bu_sys::messages(), "{cmd}: the inodes of group {g}: {text}")
         };
         let bytes = self.inode_bytes();
         for g in 0..self.count {
@@ -597,7 +597,7 @@ impl Disk {
                     }
                     let n = g * self.ipg + n + 1;
                     if let Err(e) = self.check_inode(n, inode) {
-                        writeln!(io::stderr(), "{cmd}: inode <{n}>: {}", reason(&e))?;
+                        writeln!(bu_sys::messages(), "{cmd}: inode <{n}>: {}", reason(&e))?;
                     } else if word(inode, 26) != 0 && !visit(f, n, inode)? {
                         return Ok(());
                     }

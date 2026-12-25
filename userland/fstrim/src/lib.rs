@@ -448,6 +448,7 @@ fn mount_point(target: &[u8]) -> bool {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let diag = Diagnostics("fstrim");
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {

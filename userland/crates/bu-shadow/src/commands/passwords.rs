@@ -88,7 +88,7 @@ pub(super) fn new_password_from(
     ask: &mut dyn FnMut(&str) -> Result<Secret>,
 ) -> Result<Vec<u8>> {
     let refuse = |why: &str| {
-        eprintln!("{why}");
+        bu_sys::eprintln!("{why}");
         unchanged()
     };
     for _ in 0..3 {
@@ -104,9 +104,9 @@ pub(super) fn new_password_from(
             return Err(refuse("Sorry, passwords do not match."));
         }
         if first.0.is_empty() {
-            eprintln!("No password has been supplied.");
+            bu_sys::eprintln!("No password has been supplied.");
         } else if first.0.len() < least {
-            eprintln!("You must choose a longer password.");
+            bu_sys::eprintln!("You must choose a longer password.");
         } else {
             return hash(&first.0, bu_crypt::DEFAULT_ROUNDS);
         }
@@ -159,7 +159,7 @@ pub(super) fn all(db: &Db, a: &Args, uid: u32) -> Result<()> {
     if uid != 0 || !a.has("status") || updates(a) || !a.0.operands.is_empty() {
         return Err(Kind::Combination.with("incompatible options"));
     }
-    let mut out = BufWriter::new(std::io::stdout().lock());
+    let mut out = BufWriter::new(bu_sys::stdout());
     for user in &db.users {
         report(&mut out, &db.passwords[lookup(&db.passwords, &user[0])?])?;
     }
@@ -177,11 +177,11 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
     }
     if !updates(a) {
         if uid != 0 {
-            println!("Changing password for {}.", shown(user));
+            bu_sys::println!("Changing password for {}.", shown(user));
             let current = answer("Current password: ").map_err(|_| unchanged())?;
             verify(&row[1], &current).map_err(|why| {
                 if why.to_string() == bu_crypt::UNCHECKED {
-                    eprintln!("passwd: {why}");
+                    bu_sys::eprintln!("passwd: {why}");
                 }
                 unchanged()
             })?;

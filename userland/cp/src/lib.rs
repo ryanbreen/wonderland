@@ -695,13 +695,13 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             if default_move {
                 let mode = fs::symlink_metadata(path)?.permissions().mode() & 0o7777;
                 let bits = bu_sys::mode_string(mode);
-                eprint!(
+                bu_sys::eprint!(
                     "mv: replace {}, overriding mode {mode:04o} ({})? ",
                     quote(path),
                     &bits[1..]
                 );
             } else {
-                eprint!("{name}: overwrite {}? ", quote(path));
+                bu_sys::eprint!("{name}: overwrite {}? ", quote(path));
             }
             io::stderr().flush()?;
             let mut answer = Vec::new();

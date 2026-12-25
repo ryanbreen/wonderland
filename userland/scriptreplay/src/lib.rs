@@ -374,6 +374,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), OsString> {
     .map_err(|e| bu_diag::file_error(&e).into())
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     if let Err(msg) = run(argv) {
         let _ = io::stderr().write_all(&[b"scriptreplay: ", msg.as_bytes(), b"\n"].concat());
         ExitCode::FAILURE

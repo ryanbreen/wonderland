@@ -141,7 +141,7 @@ fn title(command: &OsStr, interval: Duration, cols: usize) -> Vec<u8> {
 fn run(opts: Options, words: &[&OsStr]) -> io::Result<u8> {
     let shell = words.join(OsStr::new(" "));
     let mut terminal = Terminal::open_in(InputMode::Cbreak)?;
-    let mut screen = Screen::new(io::stdout().lock(), !opts.no_color)?;
+    let mut screen = Screen::new(bu_sys::stdout(), !opts.no_color)?;
     let mut display = Display::default();
     let mut stable = 0;
     let mut baseline = false;
@@ -229,6 +229,7 @@ fn run(opts: Options, words: &[&OsStr]) -> io::Result<u8> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     match options::parse(&args) {
         Ok(None) => ExitCode::SUCCESS,
@@ -239,7 +240,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(Some((opts, words))) => match run(opts, &words) {
             Ok(n) => ExitCode::from(n),
             Err(e) => {
-                eprintln!("watch: {}", bu_diag::file_error(&e));
+                bu_sys::eprintln!("watch: {}", bu_diag::file_error(&e));
                 ExitCode::from(2)
             }
         },

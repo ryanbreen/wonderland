@@ -474,7 +474,7 @@ impl Options {
 
     /// Print what was wrong with the command line.
     fn report(&self) -> io::Result<()> {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         for notice in &self.notices {
             err.write_all(&super::told(notice, io::stderr()))?;
             writeln!(err)?;

@@ -442,6 +442,7 @@ pub fn run_with_args(
     version: &str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let diag = Diagnostics(name);
     let args = argv.skip(1).collect::<Vec<_>>();
     let parsed = match bu_opt::getopt_long(
@@ -507,24 +508,22 @@ pub fn run_with_args(
         );
     }
     diag.finish(
-        bu_sys::default_sigpipe().and_then(|()| {
-            bu_diag::stdout(|out| {
-                let result = match parsed.operands.first() {
-                    Some(f) if *f != "-" => {
-                        let file = File::open(f).map_err(|e| {
-                            io::Error::other(format!(
-                                "{}: {}",
-                                bu_diag::input_name(f),
-                                bu_diag::file_error(&e)
-                            ))
-                        })?;
-                        c.convert(Source(file), out)
-                    }
-                    _ => c.convert(Source::stdin()?, out),
-                };
-                out.flush()?;
-                result
-            })
+        bu_diag::stdout(|out| {
+            let result = match parsed.operands.first() {
+                Some(f) if *f != "-" => {
+                    let file = File::open(f).map_err(|e| {
+                        io::Error::other(format!(
+                            "{}: {}",
+                            bu_diag::input_name(f),
+                            bu_diag::file_error(&e)
+                        ))
+                    })?;
+                    c.convert(Source(file), out)
+                }
+                _ => c.convert(Source::stdin()?, out),
+            };
+            out.flush()?;
+            result
         }),
         0,
     )

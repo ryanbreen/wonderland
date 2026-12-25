@@ -127,7 +127,7 @@ impl<'a> Settings<'a> {
                 "O" => set.features.push(s),
                 "E" => set.extended.push(s),
                 "R" => {
-                    writeln!(io::stderr(), "{name}: '-R' is deprecated, use '-E' instead")?;
+                    writeln!(bu_sys::messages(), "{name}: '-R' is deprecated, use '-E' instead")?;
                     set.extended.push(s);
                 }
                 "o" => set.creator = Some(s),
@@ -155,7 +155,7 @@ impl<'a> Settings<'a> {
                     if set.label.len() > 16 {
                         set.label = &set.label[..16];
                         let start = b"Warning: label too long; will be truncated to '";
-                        io::stderr().write_all(&[start, set.label, b"'\n\n"].concat())?;
+                        bu_sys::messages().write_all(&[start, set.label, b"'\n\n"].concat())?;
                     }
                 }
                 "m" => {
@@ -175,7 +175,7 @@ impl<'a> Settings<'a> {
                     let size = least.ok_or_else(|| invalid("invalid block size"))?;
                     if size > 4096 {
                         let text = format!("blocksize {size} not usable on most systems");
-                        writeln!(io::stderr(), "Warning: {text}.")?;
+                        writeln!(bu_sys::messages(), "Warning: {text}.")?;
                     }
                     set.size = Some(size);
                 }
@@ -311,7 +311,7 @@ impl<'a> Settings<'a> {
                 types.push(word.to_owned());
             } else {
                 let text = format!("the fs_type {word} is not defined in mke2fs.conf");
-                writeln!(io::stderr(), "\nWarning: {text}\n")?;
+                writeln!(bu_sys::messages(), "\nWarning: {text}\n")?;
             }
         }
         if system == 1 && self.conf.defines("hurd") {
@@ -455,9 +455,9 @@ impl<'a> Settings<'a> {
         if size > page {
             let text = format!("{size}-byte blocks too big for system (max {page})");
             if force {
-                writeln!(io::stderr(), "Warning: {text}, forced to continue")?;
+                writeln!(bu_sys::messages(), "Warning: {text}, forced to continue")?;
             } else {
-                writeln!(io::stderr(), "mke2fs: {text}")?;
+                writeln!(bu_sys::messages(), "mke2fs: {text}")?;
                 proceed(out, &self.conf)?;
             }
         }

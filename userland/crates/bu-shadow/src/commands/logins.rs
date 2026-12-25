@@ -333,7 +333,7 @@ fn wrote(e: io::Error) -> String {
 }
 
 fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let mut widths: Vec<_> = cols
         .iter()
         .map(|s| if a.has("noheadings") { 0 } else { s.len() })

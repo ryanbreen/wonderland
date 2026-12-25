@@ -20,7 +20,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -66,7 +66,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: hardlink [OPTIONS] FILE|DIRECTORY...\nWork on idle trees.\nCompare bytes before replacing a duplicate by a hard link.\nBy default mode, owner, group, and modification time must match.\nUse -c for content alone or -t to ignore timestamps.\nInspect first with -n.\nUse -q for silence, -v for detail, and -l to list groups.\nLinked names share later writes.\n-c,--content\n-b ARG,--io-size ARG\n-d,--respect-dir\n-f,--respect-name\n-F,--prioritize-trees\n-i ARG,--include ARG\n-l,--list-duplicates\n-m,--maximize\n-M,--minimize\n--mount\n-n,--dry-run\n-o,--ignore-owner\n-O,--keep-oldest\n-p,--ignore-mode\n-q,--quiet\n-r ARG,--cache-size ARG\n--reflink[=VALUE]\n--skip-reflinks\n--real-size\n-s ARG,--minimum-size ARG\n-S ARG,--maximum-size ARG\n-t,--ignore-time\n-v,--verbose\n-x ARG,--exclude ARG\n--exclude-subtree ARG\n-X,--respect-xattrs\n-y ARG,--method ARG\n-z,--zero\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: hardlink [OPTIONS] FILE|DIRECTORY...\nWork on idle trees.\nCompare bytes before replacing a duplicate by a hard link.\nBy default mode, owner, group, and modification time must match.\nUse -c for content alone or -t to ignore timestamps.\nInspect first with -n.\nUse -q for silence, -v for detail, and -l to list groups.\nLinked names share later writes.\n-c,--content\n-b ARG,--io-size ARG\n-d,--respect-dir\n-f,--respect-name\n-F,--prioritize-trees\n-i ARG,--include ARG\n-l,--list-duplicates\n-m,--maximize\n-M,--minimize\n--mount\n-n,--dry-run\n-o,--ignore-owner\n-O,--keep-oldest\n-p,--ignore-mode\n-q,--quiet\n-r ARG,--cache-size ARG\n--reflink[=VALUE]\n--skip-reflinks\n--real-size\n-s ARG,--minimum-size ARG\n-S ARG,--maximum-size ARG\n-t,--ignore-time\n-v,--verbose\n-x ARG,--exclude ARG\n--exclude-subtree ARG\n-X,--respect-xattrs\n-y ARG,--method ARG\n-z,--zero\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -216,7 +216,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut compared = 0u64;
     let mut xattrs = 0u64;
     let mut groups = 0u64;
-    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     let mut run = || -> io::Result<()> {
         for entries in by_size.values_mut().filter(|v| v.len() > 1) {
             entries.sort_by(|a, b| {

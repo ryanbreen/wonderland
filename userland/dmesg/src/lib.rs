@@ -108,7 +108,7 @@ fn parse_device(data: &[u8]) -> io::Result<record::Record<'_>> {
 fn page(data: &[u8]) -> io::Result<()> {
     use bu_screen::{Event, InputMode, Terminal};
     let mut tty = Terminal::open_in(InputMode::Prompt)?;
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let mut remaining = tty.size().0.saturating_sub(1).max(1);
     for line in data.split_inclusive(|&c| c == b'\n') {
         if remaining == 0 {
@@ -130,7 +130,7 @@ fn page(data: &[u8]) -> io::Result<()> {
 }
 
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
-    bu_sys::default_sigpipe().map_err(|e| format!("SIGPIPE: {}", bu_diag::file_error(&e)))?;
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let Some(o) = Options::parse(&args, io::stdout().is_terminal())? else {
         return Ok(());

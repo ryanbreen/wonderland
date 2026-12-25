@@ -424,7 +424,7 @@ impl Volume {
     /// Some systems go by the number of clusters alone.
     pub fn warn_few_clusters(&self) {
         if self.width == Width::ThirtyTwo && self.count < FEWEST_32 {
-            eprintln!(
+            bu_sys::eprintln!(
                 "Warning: Filesystem is FAT32 according to fat_length and fat32_length fields,\n  \
                  but has only {} clusters, less than the required minimum of {FEWEST_32}.\n  \
                  This may lead to problems on some systems.",

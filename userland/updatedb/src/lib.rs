@@ -88,7 +88,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(ahead) {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failure::Bare(text)) => {
-            eprintln!("{text}");
+            bu_sys::eprintln!("{text}");
             ExitCode::FAILURE
         }
         Err(Failure::Said(text, status)) => diag.error(text, status),

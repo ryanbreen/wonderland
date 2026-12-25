@@ -3,7 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Error, Result, Write},
+    io::{Error, Result, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -57,9 +57,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         .and_then(|s| s.to_str())
         .unwrap_or("fdisk");
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -71,7 +69,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     if parsed.options.iter().any(|o| o.name == "help") {
         return diag.help(HELP, 0);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out, name).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -168,7 +166,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         let table = table.filter(|t| only.is_none_or(|gpt| gpt == t.gpt));
         sfdisk::notes(table.as_ref())?;
         if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
-            writeln!(io::stderr(), "GPT backup is not at the end of the image")?;
+            writeln!(bu_sys::messages(), "GPT backup is not at the end of the image")?;
         }
         sfdisk::list(out, path.as_bytes(), len, table.as_ref(), view)?
     }
@@ -218,7 +216,7 @@ fn start(
     };
     if busy {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "This disk is currently in use - repartitioning is probably a bad idea.\nIt's recommended to umount all file systems, and swapoff all swap\npartitions on this disk.\n"
         )?;
     }

@@ -139,7 +139,7 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
                 break if h[257..262] == *b"ustar" { Ustar } else { V7 };
             }
             if tar && !unknown && junk == 0 {
-                eprintln!("cpio: invalid header: checksum error");
+                bu_sys::eprintln!("cpio: invalid header: checksum error");
             }
         }
         skip(r, 1)?;
@@ -148,7 +148,7 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
     r.header = r.pos;
     if junk != 0 {
         let s = if junk == 1 { "" } else { "s" };
-        eprintln!("cpio: warning: skipped {junk} byte{s} of junk");
+        bu_sys::eprintln!("cpio: warning: skipped {junk} byte{s} of junk");
     }
     if unknown {
         // A tar archive would show itself in this many bytes.

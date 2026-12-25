@@ -729,7 +729,7 @@ fn parse_options(
     }
     if config.profile.is_some() && config.pretty.take().is_some() {
         // The profile goes to the file named last, and the others are empty.
-        eprintln!("{name}: warning: `--profile' overrides `--pretty-print'");
+        bu_sys::eprintln!("{name}: warning: `--profile' overrides `--pretty-print'");
         config.profile = listings.pop();
         for file in listings {
             let screen = file == "-" || file == "/dev/stdout";

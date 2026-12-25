@@ -92,11 +92,11 @@ fn read_line(input: &mut dyn Read) -> io::Result<Vec<u8>> {
 fn prompt() -> io::Result<Vec<u8>> {
     use bu_screen::{Event, InputMode, Terminal};
     if !io::stdin().is_terminal() {
-        write!(io::stderr(), "Password: ")?;
+        write!(bu_sys::messages(), "Password: ")?;
         return read_line(&mut io::stdin().lock());
     }
     let mut terminal = Terminal::open_input(InputMode::Prompt)?;
-    write!(io::stderr(), "Password: ")?;
+    write!(bu_sys::messages(), "Password: ")?;
     let mut bytes = Vec::new();
     loop {
         match terminal.wait(std::time::Duration::MAX)? {
@@ -115,7 +115,7 @@ fn prompt() -> io::Result<Vec<u8>> {
             Event::Resize | Event::Timeout => {}
         }
     }
-    writeln!(io::stderr())?;
+    writeln!(bu_sys::messages())?;
     Ok(bytes)
 }
 
@@ -317,13 +317,14 @@ fn run(args: &[OsString]) -> Result<String, Failure> {
     })
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let preset = std::env::var_os("MKPASSWD_OPTIONS").unwrap_or_default();
     let words = preset.as_bytes().split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
     let mut args: Vec<OsString> = words.map(|word| OsStr::from_bytes(word).into()).collect();
     args.extend(argv.skip(1));
     let (text, status) = match run(&args) {
         Ok(s) => {
-            let written = writeln!(io::stdout().lock(), "{s}").is_ok();
+            let written = writeln!(bu_sys::stdout(), "{s}").is_ok();
             return if written { ExitCode::SUCCESS } else { ExitCode::FAILURE };
         }
         Err(Failure::Prefixed(e)) => (format!("mkpasswd: {e}\n").into(), 1),

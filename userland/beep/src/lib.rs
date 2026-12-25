@@ -11,7 +11,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     let (mut length, mut repeat, mut delay) = (200u32, 1u32, 100u32);
     let mut final_delay = false;
     let mut args = argv.skip(1);
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid tone argument");
     while let Some(arg) = args.next() {
         let s = arg.as_encoded_bytes();
@@ -66,12 +66,13 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     Ok(())
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("beep: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("beep: {}", bu_diag::file_error(&e));
             if e.kind() == io::ErrorKind::InvalidInput {
-                eprintln!("{HELP}");
+                bu_sys::eprintln!("{HELP}");
             }
             ExitCode::FAILURE
         }

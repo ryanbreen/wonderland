@@ -111,7 +111,7 @@ fn copy_message(tty: &mut File, mut input: impl Read) -> io::Result<()> {
 }
 
 fn run(args: &[OsString]) -> io::Result<ExitCode> {
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     let parsed = match bu_opt::getopt_native(
         &[
             Spec::new("help", Some('h'), Flag),
@@ -209,5 +209,6 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     run(&argv.skip(1).collect::<Vec<_>>()).unwrap_or_else(|e| bu_sys::finish("write", Err(e)))
 }

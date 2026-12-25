@@ -270,7 +270,7 @@ impl Drop for Aside {
 
 /// Write a message, and show it at once.
 pub fn say(text: &[u8]) -> io::Result<()> {
-    let mut out = io::stdout();
+    let mut out = bu_sys::stdout();
     out.write_all(text)?;
     out.flush()
 }

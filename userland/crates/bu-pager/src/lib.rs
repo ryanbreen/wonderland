@@ -250,7 +250,7 @@ fn told(text: &[u8], out: impl AsFd) -> Cow<'_, [u8]> {
 fn report_open(mode: Mode, interactive: bool, name: &OsStr, error: &io::Error) -> io::Result<()> {
     let more = mode == Mode::More;
     if more && error.kind() == io::ErrorKind::IsADirectory {
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(b"\n*** ")?;
         out.write_all(&told(name.as_bytes(), io::stdout()))?;
         out.write_all(b": directory ***\n\n")?;
@@ -264,12 +264,12 @@ fn report_open(mode: Mode, interactive: bool, name: &OsStr, error: &io::Error) -
     }
     msg.extend(open_trouble(name, error));
     if more || interactive {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         err.write_all(&told(&msg, io::stderr()))?;
         err.write_all(b"\n")
     } else {
         msg.push(b'\n');
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(&msg)?;
         out.flush()
     }
@@ -405,7 +405,7 @@ fn page_file(
     let mut input = None;
     // What stands on the terminal goes away with the first screen.
     if std::mem::take(&mut visit.printed) {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         err.write_all(b"Press RETURN to continue ")?;
         let key = decoder.read(&mut display.tty, Duration::MAX)?;
         err.write_all(b"\n")?;
@@ -734,7 +734,7 @@ fn view(
             // A key typed before the first screen comes first.
             let quick = first && pending_input.is_none() && message.is_none();
             if quick && opt.quit && page.end && !help && !following && opt.files.len() == 1 {
-                let mut out = io::stdout().lock();
+                let mut out = bu_sys::stdout();
                 for row in &page.rows {
                     out.write_all(row)?;
                     out.write_all(b"\r\n")?;
@@ -2306,7 +2306,7 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
         opt.charset = match charset::Charset::from_environment(&opt) {
             Ok(set) => set,
             Err(why) => {
-                writeln!(io::stderr(), "{why}")?;
+                writeln!(bu_sys::messages(), "{why}")?;
                 return Ok(1);
             }
         };
@@ -2322,7 +2322,7 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
         }
     }
     if let Some(why) = input::opener_trouble(&opt) {
-        writeln!(io::stderr(), "{why}")?;
+        writeln!(bu_sys::messages(), "{why}")?;
         opt.no_open = true;
         visit.printed = true;
     }
@@ -2338,7 +2338,7 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
                 .and_then(bu_screen::entry)
                 .is_none_or(|e| e.is_dumb())
             {
-                let mut err = io::stderr().lock();
+                let mut err = bu_sys::messages().lock();
                 write!(err, "{}: unsupported terminal: ", mode.name())?;
                 err.write_all(term.as_bytes())?;
                 writeln!(err)?;
@@ -2358,7 +2358,7 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
                 Some("No filenames allowed with -t option")
             };
             if let Some(refused) = refused {
-                writeln!(io::stderr(), "{refused}")?;
+                writeln!(bu_sys::messages(), "{refused}")?;
                 return Ok(1);
             }
         }
@@ -2367,7 +2367,10 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
             if opt.more {
                 return Err(io::Error::other("supply a file or pipe standard input"));
             }
-            writeln!(io::stderr(), "Missing filename (\"less --help\" for help)")?;
+            writeln!(
+                bu_sys::messages(),
+                "Missing filename (\"less --help\" for help)"
+            )?;
             return Ok(0);
         }
     }
@@ -2490,7 +2493,7 @@ fn pages(
                 }
             };
             if !interactive {
-                let mut out = io::stdout().lock();
+                let mut out = bu_sys::stdout();
                 if opt.more && opt.files.len() > 1 {
                     writeln!(out, "::::::::::::::")?;
                     out.write_all(name.as_bytes())?;
@@ -2499,7 +2502,7 @@ fn pages(
                 input.copy(&mut out)?;
                 out.flush()?;
                 if let Some(why) = opt.show_errors.then(|| input.trouble()).flatten() {
-                    writeln!(io::stderr(), "{why}")?;
+                    writeln!(bu_sys::messages(), "{why}")?;
                 }
                 i += 1;
                 continue;
@@ -2547,7 +2550,7 @@ fn pages(
             };
             match opened {
                 shell::Log::Refused(why) => {
-                    let mut err = io::stderr().lock();
+                    let mut err = bu_sys::messages().lock();
                     err.write_all(&told(&why, io::stderr()))?;
                     writeln!(err)?;
                     visit.printed = true;
@@ -2628,6 +2631,7 @@ fn terminal<'a>(
 }
 
 pub fn run_with_args(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match execute(mode, version, argv) {
         Ok(status) => ExitCode::from(status),
         Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<options::Usage>()) {

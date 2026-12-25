@@ -348,13 +348,14 @@ fn start(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let (mut host, stdin) = (Machine::default(), io::stdin());
     let done = start(
         &args,
         &mut host,
         &mut stdin.lock(),
-        &mut io::stdout().lock(),
+        &mut bu_sys::stdout(),
     );
     match done {
         Ok(()) => ExitCode::SUCCESS,

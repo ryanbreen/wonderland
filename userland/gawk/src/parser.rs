@@ -91,7 +91,7 @@ pub fn unescape(s: &[u8], cfg: &Config) -> Vec<u8> {
     // The backslash at the end stands for nothing.
     let odd = s.iter().rev().take_while(|&&b| b == b'\\').count() % 2;
     escapes(&s[..s.len() - odd], Kind::Text, cfg.posix, |text| {
-        eprintln!("{}: warning: {text}", cfg.name());
+        bu_sys::eprintln!("{}: warning: {text}", cfg.name());
     })
 }
 
@@ -453,7 +453,7 @@ impl<'a> Parser<'a> {
                 let kind = if ere { Kind::Pattern } else { Kind::Text };
                 let plain = escapes(&text, kind, self.posix, |text| {
                     let (name, place) = (self.program_name.diagnostic(), self.cfg.place(line));
-                    eprintln!("{name}: {place}: warning: {text}");
+                    bu_sys::eprintln!("{name}: {place}: warning: {text}");
                 });
                 // Without these, nothing can be wrong. An escape may stand
                 // for one of the others.
@@ -569,7 +569,7 @@ impl<'a> Parser<'a> {
             .enumerate()
             .filter(|(_, e)| matches!(e, Expr::Regex(_)))
         {
-            eprintln!(
+            bu_sys::eprintln!(
                 "{}: {place}: warning: regexp constant for parameter #{} yields boolean value",
                 self.program_name.diagnostic(),
                 i + 1
@@ -581,7 +581,7 @@ impl<'a> Parser<'a> {
             return Err(format!("fatal: {text}"));
         }
         let place = self.cfg.place(self.spot().line);
-        eprintln!(
+        bu_sys::eprintln!(
             "{}: {place}: warning: {text}",
             self.program_name.diagnostic()
         );
@@ -1684,7 +1684,7 @@ fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
         if cfg.lint == Lint::Fatal {
             return Err(format!("fatal: {text}"));
         }
-        eprintln!("{}: warning: {text}", cfg.name());
+        bu_sys::eprintln!("{}: warning: {text}", cfg.name());
     }
     Ok(())
 }
@@ -1708,7 +1708,7 @@ fn check(cfg: &Config, program: &Program) -> Parsed<()> {
                 // A function that is missing only matters when it is called.
                 let declared = program.functions.get(id).map(|f| f.0.len());
                 if declared.is_some_and(|n| args.len() > n) {
-                    eprintln!(
+                    bu_sys::eprintln!(
                         "{}: {}: warning: function `{id}' called with more arguments than declared",
                         cfg.name(),
                         cfg.place(line)

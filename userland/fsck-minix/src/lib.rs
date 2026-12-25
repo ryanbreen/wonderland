@@ -25,10 +25,7 @@ pub fn execute(argv: impl Iterator<Item = OsString>) -> u8 {
     } else {
         "fsck.minix"
     });
-    if let Err(e) = bu_sys::default_sigpipe() {
-        diag.error(e, 8);
-        return 8;
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -46,7 +43,7 @@ pub fn execute(argv: impl Iterator<Item = OsString>) -> u8 {
             _ => {}
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -75,7 +72,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     };
     if repair == Repair::Ask && (!io::stdin().is_terminal() || !io::stdout().is_terminal()) {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "fsck.minix from Wonderland {}\nneed terminal for interactive repairs",
             env!("CARGO_PKG_VERSION")
         )?;
@@ -88,7 +85,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             format!("fsck.minix from Wonderland {}\n", env!("CARGO_PKG_VERSION")).into_bytes();
         message.iter().for_each(|part| line.extend_from_slice(part));
         line.push(b'\n');
-        io::stderr().write_all(&line)?;
+        bu_sys::messages().write_all(&line)?;
         Ok(8)
     };
     if repair != Repair::Never && bu_probe::in_use(Path::new(path)).is_ok_and(|how| how.is_some()) {

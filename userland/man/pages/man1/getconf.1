@@ -59,7 +59,8 @@ the C library that programs are built with. They have the values of the GNU C li
 Debian 13.
 .PP
 On other systems the values are those of the system's own C library, and names that it does
-not know are undefined. The names that start with LFS, XBS5, and POSIX_V6 are constants there
+not know are undefined. MB_LEN_MAX is 4 on Breenix, as many bytes as a character of UTF-8
+can have. The names that start with LFS, XBS5, and POSIX_V6 are constants there
 too: a file offset has 64 bits without any flag for the compiler.
 .SH EXIT STATUS
 2 for a wrong use or an unknown name, 3 when the path cannot be read, and 1 when the value

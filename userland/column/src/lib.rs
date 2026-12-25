@@ -103,9 +103,7 @@ fn number(s: &str) -> Result<usize, &'static str> {
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("column");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
 
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
@@ -207,7 +205,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let input = match bu_io::input(file) {
                 Ok(f) => f,
                 Err(e) => {
-                    let mut stderr = io::stderr().lock();
+                    let mut stderr = bu_sys::messages().lock();
                     stderr.write_all(b"column: ")?;
                     stderr.write_all(file.as_encoded_bytes())?;
                     writeln!(stderr, ": {}", bu_diag::file_error(&e))?;

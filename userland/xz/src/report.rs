@@ -406,6 +406,6 @@ impl std::fmt::Display for Unprinted {
 impl std::error::Error for Unprinted {}
 pub(super) fn unprinted(name: &str, error: &io::Error) {
     if error.kind() != io::ErrorKind::BrokenPipe {
-        eprintln!("{name}: {}", Unprinted::from(error));
+        bu_sys::eprintln!("{name}: {}", Unprinted::from(error));
     }
 }

@@ -54,9 +54,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
         .and_then(|s| s.to_str())
         .unwrap_or("e2fsck");
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 8);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -70,7 +68,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     }
     if parsed.options.iter().any(|o| o.name == "V") {
         let text = "e2fsck 1.47.2 (1-Jan-2025)\n\tUsing EXT2FS Library version 1.47.2, 1-Jan-2025";
-        return match writeln!(io::stderr(), "{text}") {
+        return match writeln!(bu_sys::messages(), "{text}") {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => diag.error(e, 8),
         };
@@ -78,7 +76,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     if parsed.operands.len() != 1 {
         return diag.usage("expected one image", 16);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out, &prog, name).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -122,7 +120,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
             "b" => {
                 let text = o.value.unwrap_or_default().to_string_lossy();
                 let Some(number) = number(&text) else {
-                    let mut err = io::stderr().lock();
+                    let mut err = bu_sys::messages().lock();
                     writeln!(err, "\nInvalid non-numeric argument to -b (\"{text}\")\n")?;
                     return Ok(1);
                 };
@@ -154,7 +152,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
     let used = bu_probe::in_use(Path::new(path)).ok().flatten();
     let banner = || -> Result<()> {
         if mode != Mode::Preen {
-            writeln!(io::stderr(), "e2fsck 1.47.2 (1-Jan-2025)")?
+            writeln!(bu_sys::messages(), "e2fsck 1.47.2 (1-Jan-2025)")?
         }
         Ok(())
     };
@@ -171,7 +169,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         writeln!(out, " {how}.")?;
         out.flush()?;
         if mode != Mode::Read {
-            writeln!(io::stderr(), "e2fsck: Cannot continue, aborting.\n\n")?;
+            writeln!(bu_sys::messages(), "e2fsck: Cannot continue, aborting.\n\n")?;
             return Ok(8);
         }
     }
@@ -182,7 +180,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         return Err(Error::other("need terminal for interactive repairs"));
     }
     let unopened = |reason: &str| -> Result<u8> {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         write!(err, "{name}: {reason} while trying to open ")?;
         err.write_all(path.as_bytes())?;
         writeln!(err)?;
@@ -295,7 +293,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
             write!(out, "{text}{gap}")?;
             if problem.stops {
                 out.flush()?;
-                let mut err = io::stderr().lock();
+                let mut err = bu_sys::messages().lock();
                 err.write_all(b"\n\n")?;
                 named(&mut err, label, ": ")?;
                 writeln!(
@@ -356,12 +354,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         Ok(r) => r,
         Err(e) if e.kind() == ErrorKind::Unsupported => {
             out.flush()?;
-            writeln!(io::stderr(), "{name}: {e}")?;
+            writeln!(bu_sys::messages(), "{name}: {e}")?;
             return Ok(8);
         }
         Err(e) if e.kind() == ErrorKind::Other => {
             out.flush()?;
-            writeln!(io::stderr(), "{}", bu_diag::file_error(&e))?;
+            writeln!(bu_sys::messages(), "{}", bu_diag::file_error(&e))?;
             return Ok(4);
         }
         Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => {
@@ -397,7 +395,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         }
         Some(halt) => {
             out.flush()?;
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             if halt == Halt::Journal {
                 write!(
                     err,

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut argv = argv.peekable();
     let program = argv.next();
     if argv.peek().is_some_and(|arg| arg == "--version") {

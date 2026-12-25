@@ -120,7 +120,7 @@ fn decoding(a: &Args) -> bu_a64::Options {
             "no-aliases" => options.aliases = false,
             "notes" => options.notes = true,
             "no-notes" => options.notes = false,
-            _ => eprintln!("objdump: unrecognised disassembler option: {rest}"),
+            _ => bu_sys::eprintln!("objdump: unrecognised disassembler option: {rest}"),
         }
         rest = tail;
     }

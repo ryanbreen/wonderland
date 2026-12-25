@@ -194,9 +194,7 @@ impl Directories {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("whereis");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let mut args = argv.skip(1).peekable();
     let mut search = [Binary, Manual, Source].map(Directories::standard);
     let mut selected = [false; 3];

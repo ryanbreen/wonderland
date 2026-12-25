@@ -408,7 +408,7 @@ pub(crate) fn run(opt: &Options) -> io::Result<u8> {
         }
     };
     more.wipe()?;
-    io::stdout().flush()?;
+    bu_sys::stdout().flush()?;
     drop(more);
     Ok(match signal {
         Some(signal) => {
@@ -445,7 +445,7 @@ impl More<'_> {
             }
             if !trouble.is_empty() {
                 self.wipe()?;
-                let mut out = io::stdout().lock();
+                let mut out = bu_sys::stdout();
                 let stars = if trouble == "directory" {
                     "***"
                 } else {
@@ -522,7 +522,7 @@ impl More<'_> {
         if written == 0 {
             return Ok(());
         }
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         if self.ansi {
             let up = (written - 1) / self.keys.tty.size().1.max(1);
             if up > 0 {
@@ -536,7 +536,7 @@ impl More<'_> {
     /// Write in the last row, which is clear.
     fn write(&mut self, text: &[u8]) -> io::Result<()> {
         self.written = bu_screen::columns(text);
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(text)?;
         out.flush()
     }
@@ -579,7 +579,7 @@ impl More<'_> {
         if self.opt.hint {
             self.stand_out(b"[Press 'h' for instructions.]")?;
         } else {
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             out.write_all(b"\x07")?;
             out.flush()?;
         }
@@ -598,7 +598,7 @@ impl More<'_> {
         let page = self.page();
         let width = self.keys.tty.size().1.max(2);
         self.wipe()?;
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         let whole = rows >= page && self.ansi;
         if whole && opt.clear {
             out.write_all(b"\x1b[H\x1b[2J")?;
@@ -659,7 +659,7 @@ impl More<'_> {
                 Input::Key(Key::Byte(b':')) if !colon => colon = true,
                 Input::Key(key) => break key,
                 Input::Signal(SIGQUIT) => {
-                    let mut out = io::stdout().lock();
+                    let mut out = bu_sys::stdout();
                     let said = "[Use q or Q to quit]";
                     out.write_all(said.as_bytes())?;
                     out.flush()?;
@@ -669,7 +669,7 @@ impl More<'_> {
                 Input::Eof => return Ok(Step::Leave(Left::Quit)),
                 Input::Suspend => {
                     self.wipe()?;
-                    io::stdout().flush()?;
+                    bu_sys::stdout().flush()?;
                     self.keys.suspend()?;
                     return Ok(Step::Prompt);
                 }
@@ -812,7 +812,7 @@ impl More<'_> {
             index.saturating_add(count).min(last)
         };
         self.wipe()?;
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         let back_to = if back { "back " } else { "" };
         write!(out, "\n...Skipping\n...Skipping {back_to}to file ")?;
         out.write_all(&printable(self.opt.files[to].as_bytes()))?;
@@ -973,7 +973,7 @@ impl More<'_> {
         self.keys.set_modes()?;
         if let Err(e) = done {
             let name = child.get_program().as_bytes();
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             err.write_all(&printable(name))?;
             writeln!(err, ": {}", bu_diag::file_error(&e))?;
         }
@@ -1037,7 +1037,7 @@ fn with_name(line: &[u8], file: Option<&OsStr>) -> Vec<Part> {
 
 /// Write to the terminal what no prompt will cover.
 fn say(text: &str) -> io::Result<()> {
-    io::stdout().write_all(text.as_bytes())
+    bu_sys::stdout().write_all(text.as_bytes())
 }
 
 fn compile(pattern: &[u8]) -> Result<Regex, bu_regex::Error> {

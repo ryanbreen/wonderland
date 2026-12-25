@@ -400,7 +400,7 @@ fn available(o: &Args, first: &Record) -> Vec<&'static Activity> {
             rows.is_empty() || rows.iter().flat_map(|row| &row.values).any(|n| !n.is_nan());
         let found = activity.sources.iter().any(read) && counted;
         if !found && o.choice.asked.contains(activity.option) {
-            eprintln!("sar: {}", source::missing(&root(), activity.option));
+            bu_sys::eprintln!("sar: {}", source::missing(&root(), activity.option));
         }
         found
     });

@@ -208,6 +208,7 @@ pub fn run_with_args(
     version: &str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let d = Diagnostics(name);
     let args = argv.skip(1).collect::<Vec<_>>();
     let dos = name == "unix2dos";
@@ -278,9 +279,6 @@ Convert line endings in place, in file pairs (-n) or as a filter.
             }
         }
     }
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return d.error(e, 1);
-    }
     if pending.is_some() || (pair && files.is_empty()) {
         return d.error("target file not specified in new-file mode", 1);
     }
@@ -296,7 +294,7 @@ Convert line endings in place, in file pairs (-n) or as a filter.
         if mode.quiet {
             continue;
         }
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         let report = || -> io::Result<()> {
             let src = src.as_os_str().as_encoded_bytes();
             match result {
