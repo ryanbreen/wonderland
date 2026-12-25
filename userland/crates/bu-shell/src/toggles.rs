@@ -1,7 +1,7 @@
 //! The options of `shopt`, which bash(1) lists under that built-in.
 use crate::{
     ast::Bytes,
-    builtins::{letters, write_out},
+    builtins::{letters, write_first, write_out},
     options,
     shell::{Flow, Opt, Shell},
 };
@@ -277,12 +277,12 @@ pub fn shopt(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         };
         return options::shopt(shell, names, &how);
     }
-    let mut text = String::new();
+    let mut text = Vec::new();
     let mut status = 0;
     if names.is_empty() {
         for (name, on) in shell.toggles.list() {
             if !(set && !on || unset && on) {
-                text += &line(name, on, has(b'p'));
+                text.extend(line(name, on, has(b'p')).as_bytes());
             }
         }
     }
@@ -299,6 +299,9 @@ pub fn shopt(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             .list()
             .find(|(own, _)| own.as_bytes() == *name);
         let Some((name, on)) = known else {
+            if !has(b'q') {
+                write_first(shell, b"shopt", &mut text)?;
+            }
             shell.error_about(
                 &[b"shopt: ", &name[..]].concat(),
                 "invalid shell option name",
@@ -306,13 +309,13 @@ pub fn shopt(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             status = 1;
             continue;
         };
-        text += &line(name, on, has(b'p'));
+        text.extend(line(name, on, has(b'p')).as_bytes());
         status |= i32::from(!on);
     }
     if has(b'q') {
         return Ok(status);
     }
-    Ok(write_out(shell, b"shopt", text.as_bytes())?.max(status))
+    Ok(write_out(shell, b"shopt", &text)?.max(status))
 }
 
 /// List the settings, for `-O` without a name.

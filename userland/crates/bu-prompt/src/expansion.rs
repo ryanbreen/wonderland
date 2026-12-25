@@ -490,7 +490,7 @@ impl Reader<'_> {
         match self.peek(0) {
             Some(b'*') => {
                 self.at += 1;
-                (first <= last + 1).then_some(Chosen::Words(first, last))
+                (first <= last).then_some(Chosen::Words(first, last))
             }
             Some(b'-') => {
                 self.at += 1;
@@ -504,8 +504,11 @@ impl Reader<'_> {
                         1
                     }
                     Some(b'0'..=b'9') => self.number()?,
-                    // `x-` leaves the last word out.
-                    _ => last.checked_sub(1)?,
+                    // `x-` leaves the last word out, also where it is `x`.
+                    _ => {
+                        let end = last.checked_sub(1)?;
+                        return (first <= last).then_some(Chosen::Words(first, end));
+                    }
                 };
                 (first <= end && end <= last).then_some(Chosen::Words(first, end))
             }
