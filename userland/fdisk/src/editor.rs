@@ -211,9 +211,10 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
         Some(rest) => ('+', rest),
         None => match answer.strip_prefix('-') {
             Some(rest) => ('-', rest),
-            None => return answer.parse().ok(),
+            None => return sfdisk::decimal(answer)?.parse().ok(),
         },
     };
+    let rest = &sfdisk::decimal(rest)?;
     if let Ok(n) = rest.parse::<usize>() {
         return match sign {
             '+' => start.checked_add(n),
@@ -568,9 +569,9 @@ impl<'a, W: Write> Editor<'a, W> {
             match last_sector(&self.table, &answer, start, end) {
                 Some(n) if (start..=end).contains(&n) => break n,
                 // A size that is none is asked for again without a word.
-                None if answer
-                    .strip_prefix(['+', '-'])
-                    .is_some_and(|size| units::parse(size).is_none()) => {}
+                None if answer.strip_prefix(['+', '-']).is_some_and(|size| {
+                    sfdisk::decimal(size).is_none_or(|size| units::parse(&size).is_none())
+                }) => {}
                 _ => self.warn(RANGE)?,
             }
         };
@@ -585,6 +586,7 @@ impl<'a, W: Write> Editor<'a, W> {
             entry: None,
         };
         let text = change::added(self.table.gpt, i + 1, &new);
+        let changed = self.changed;
         if logical {
             self.table.add_logical(new)?;
             self.changed = true;
@@ -593,7 +595,7 @@ impl<'a, W: Write> Editor<'a, W> {
         }
         self.say(&text)?;
         let (tty, asked) = (&self.tty, &mut self.asked);
-        let stays = self.found.partition(self.out, &self.table, i + 1, |out, text| loop {
+        let answer = self.found.partition(self.out, &self.table, i + 1, |out, text| loop {
             write!(out, "{text}")?;
             *asked += 1;
             match tty.line(out)?.to_ascii_lowercase().as_str() {
@@ -601,8 +603,20 @@ impl<'a, W: Write> Editor<'a, W> {
                 "n" | "no" => return Ok(false),
                 _ => {}
             }
-        })?;
-        self.asked += usize::from(stays);
+        });
+        match answer {
+            Ok(stays) => self.asked += usize::from(stays),
+            // Ctrl-C or Ctrl-D: the command changes nothing.
+            Err(e) => {
+                self.table.remove(i);
+                self.changed = changed;
+                if e.kind() == io::ErrorKind::UnexpectedEof {
+                    writeln!(self.out)?;
+                    self.say(&format!("Partition {} was not created.", i + 1))?;
+                }
+                return Err(e.into());
+            }
+        }
         Ok(())
     }
 
@@ -664,10 +678,13 @@ impl<'a, W: Write> Editor<'a, W> {
             answer => answer?,
         };
         let text = answer.strip_prefix('+').unwrap_or(&answer);
-        let size = match text.strip_suffix(['S', 's']) {
-            _ if text.is_empty() => Some(most),
+        let size = |text: &String| match text.strip_suffix(['S', 's']) {
             Some(sectors) => sectors.parse().ok(),
             None => units::parse(text).map(|n| n.div_ceil(512) as usize),
+        };
+        let size = match text {
+            "" => Some(most),
+            text => sfdisk::decimal(text).as_ref().and_then(size),
         };
         let Some(size) = size.filter(|n| (1..=most).contains(n)) else {
             self.warn("Invalid size")?;
@@ -859,6 +876,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 let mut new = self.part(i)?.clone();
                 let old = std::mem::replace(&mut new.name, name.clone());
                 self.change(i, new)?;
+                let (old, name) = (sfdisk::plain(&old), sfdisk::plain(&name));
                 self.say(&format!("Partition name changed from '{old}' to '{name}'."))?
             }
             "u" if gpt => {
@@ -1006,7 +1024,7 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     pub fn run(mut self) -> Result<u8> {
-        self.asked = self.found.warn(self.out, None)?;
+        self.asked = self.found.warn(self.out, None, false)?;
         if self.label.is_none() {
             writeln!(
                 self.out,

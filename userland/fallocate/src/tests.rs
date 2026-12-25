@@ -18,6 +18,11 @@ fn a_filled_range_keeps_its_data() -> io::Result<()> {
     file.read_exact_at(&mut data, 0)?;
     assert_eq!(file.metadata()?.len(), 1500);
     assert!(data[..6] == *b"xxxxxx" && data[6..].iter().all(|&b| b == 0));
+    // Two bytes on either side of a boundary take both blocks.
+    file.set_len(0)?;
+    file.set_len(8192)?;
+    fill(&file, 4095, 4097, 4096)?;
+    assert!(file.metadata()?.blocks() * 512 >= 8192);
     Ok(())
 }
 #[test]

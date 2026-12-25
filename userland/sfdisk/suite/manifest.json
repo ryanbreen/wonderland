@@ -998,6 +998,42 @@
         "copy-disk-0x00007600.bak"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "octal-sizes",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "octal-refused",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "name-bytes",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
     }
   ]
 }

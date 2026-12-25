@@ -30,7 +30,7 @@ impl From<io::Error> for Refusal {
     }
 }
 impl Refusal {
-    fn of(step: &'static str) -> impl Fn(io::Error) -> Self {
+    pub fn of(step: &'static str) -> impl Fn(io::Error) -> Self {
         move |error| Self {
             error,
             step,
@@ -95,7 +95,7 @@ impl Job<'_> {
     }
 
     /// Attach a tree that is ready, after what can only be done before anyone sees it.
-    fn show(&self, tree: OwnedFd) -> Result<(), Refusal> {
+    pub fn show(&self, tree: OwnedFd) -> Result<(), Refusal> {
         self.map(&tree)?;
         Ok(mounting::attach_tree(
             tree.as_fd(),
@@ -168,6 +168,17 @@ impl Job<'_> {
     /// Change a mount, and its filesystem unless this is for the mount alone.
     fn change(&self) -> Result<(), Refusal> {
         let opts = self.opts;
+        // Only a mount that is attached nowhere takes a mapping, so a copy replaces it. What
+        // cannot get one stays as it was.
+        let copy = match self.mapping {
+            Some(_) => {
+                self.has_none_below()?;
+                let copy = mounting::copy_tree(self.target, false, true)?;
+                self.map(&copy)?;
+                Some(copy)
+            }
+            None => None,
+        };
         if opts.flags & BIND == 0 {
             let context = Context::of(self.target)?;
             let told = |result: io::Result<()>| {
@@ -177,14 +188,19 @@ impl Job<'_> {
                     words: context.messages(),
                 })
             };
-            let access = if opts.read_only { "ro" } else { "rw" };
-            told(context.set(OsStr::new(access), None))?;
+            if !opts.mount_alone {
+                let access = if opts.read_only { "ro" } else { "rw" };
+                told(context.set(OsStr::new(access), None))?;
+            }
             for (name, value) in &opts.told {
                 told(context.set(name, value.as_deref()))?;
             }
             told(context.reconfigure())?;
         }
-        let mount = mounting::mounted_at(self.target)?;
+        let mount = match &copy {
+            Some(copy) => copy,
+            None => &mounting::mounted_at(self.target)?,
+        };
         let mut top = opts.top;
         if opts.flags & BIND == 0 && opts.tree == Change::default() {
             top.clear |= DROPPED;
@@ -192,14 +208,30 @@ impl Job<'_> {
                 top.clear &= !attribute::READ_ONLY;
             }
         }
-        alter(&mount, top, false)?;
-        alter(&mount, opts.tree, true)?;
-        if self.mapping.is_some() {
-            // Only a mount that is attached nowhere takes a mapping, so a copy replaces it.
-            let copy = mounting::copy_tree(self.target, false, true)?;
-            self.map(&copy)?;
+        alter(mount, top, false)?;
+        alter(mount, opts.tree, true)?;
+        if let Some(copy) = &copy {
+            let old = mounting::copy_tree(self.target, false, true)?;
             bu_sys::unmount(self.target, DETACH)?;
-            mounting::attach_tree(copy.as_fd(), self.target, true)?;
+            let put = |tree: &OwnedFd| mounting::attach_tree(tree.as_fd(), self.target, true);
+            put(copy).inspect_err(|_| {
+                let _ = put(&old);
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Refuse a mount with others below it, which a copy would not have.
+    fn has_none_below(&self) -> io::Result<()> {
+        let table = bu_mount::mounts()?;
+        let target = crate::request::canonical(self.target);
+        let own = table.iter().rev().find(|m| m.target == target);
+        let below = |own: &bu_mount::Mount| table.iter().any(|m| m.parent == own.id);
+        if own.is_some_and(below) {
+            let target = target.display();
+            return Err(io::Error::other(format!(
+                "{target}: a remount cannot set an ID-mapping while something is mounted below"
+            )));
         }
         Ok(())
     }
@@ -225,9 +257,12 @@ impl Job<'_> {
         let opts = self.opts;
         let needs_more = matches!(opts.part, Some(Ok(_)))
             || self.mapping.is_some()
-            || opts.tree != Change::default();
+            || opts.tree != Change::default()
+            || opts.filesystem_alone
+            || opts.mount_alone && opts.flags & BIND == 0;
         if needs_more {
-            let text = "this kernel cannot mount with recursive, X-mount.subdir, or X-mount.idmap";
+            let text = "this kernel cannot mount with recursive, vfs, fs, X-mount.subdir, or \
+                        X-mount.idmap";
             return Err(io::Error::new(io::ErrorKind::Unsupported, text).into());
         }
         let mut flags = opts.flags;
@@ -253,6 +288,38 @@ impl Job<'_> {
             e.into()
         })
     }
+}
+
+/// What a helper that ran apart gave: its status, and what it mounted at `target`, or `part`
+/// of that.
+pub type Helped = (io::Result<u8>, io::Result<OwnedFd>);
+
+/// Run a helper where nobody sees what it mounts, so that nobody finds more there than
+/// `part`, or finds it without its mapping.
+pub fn apart(
+    target: &OsStr,
+    part: &OsStr,
+    run: impl FnOnce() -> io::Result<u8> + Send,
+) -> io::Result<Helped> {
+    mounting::apart(|| {
+        let mounts = || -> io::Result<usize> {
+            let all = bu_mount::read(OsStr::new("/proc/thread-self/mountinfo"), true)?;
+            Ok(all.iter().filter(|m| m.target == target).count())
+        };
+        let before = mounts()?;
+        let status = run();
+        let find = || {
+            if mounts()? <= before {
+                return Err(io::Error::other("the helper mounted nothing"));
+            }
+            mounting::part_below(mounting::mounted_at(target)?.as_fd(), part)
+        };
+        let tree = match status {
+            Ok(0) => find(),
+            _ => Err(io::ErrorKind::Other.into()),
+        };
+        Ok((status, tree))
+    })
 }
 
 /// MNT_DETACH.

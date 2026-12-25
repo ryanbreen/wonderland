@@ -99,6 +99,9 @@ pub struct Table {
     /// The sectors of the boot records of the logical partitions, in the same
     /// order. The first one is where the extended partition starts.
     pub records: Vec<usize>,
+    /// The sectors of every boot record that was read, also of one that has only
+    /// a link to the next.
+    pub chain: Vec<usize>,
     /// What is odd about the table that was read.
     pub notes: Vec<String>,
     /// A new DOS table leaves a GPT where it is.
@@ -144,6 +147,7 @@ impl Table {
             last: sectors - if gpt { 34 } else { 1 },
             slots: vec![None; if gpt { 128 } else { 4 }],
             records: Vec::new(),
+            chain: Vec::new(),
             notes: Vec::new(),
             spare: false,
             loaded: false,
@@ -355,6 +359,8 @@ impl Table {
                 put32(&mut h, 16, check as usize);
                 write(f, pos * 512, &a)?;
                 write(f, here * 512, &h)?;
+                // One whole copy is on the disk before the other one changes.
+                f.sync_all()?;
             }
         } else {
             let id =

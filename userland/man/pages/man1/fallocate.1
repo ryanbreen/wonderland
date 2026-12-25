@@ -26,7 +26,7 @@ and require filesystem support. BreenFS rejects both.
 .PP
 Not every filesystem can reserve space, and one that cannot gives an error.
 With \-x or \-\-posix, a zero is then written into each block that holds none
-of the file's data, which takes longer. Keep other writers off the file
+of the file's data and has a byte of the range, which takes longer. Keep other writers off the file
 meanwhile. If the disk is full, the file stays as long as it has become.
 .PP
 Only one of \-c, \-d, \-i, \-p, \-x, and \-z can be used, and \-n goes with

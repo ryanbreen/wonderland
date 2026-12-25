@@ -63,7 +63,8 @@ Do not write /etc/mtab. This version never writes it.
 Omit missing mount diagnostics
 .TP
 .B \-v, \-\-verbose
-Report successful detachments
+Report successful detachments. In this and in every other message, a control character in a name
+shows as a question mark
 .TP
 .B \-c, \-\-no\-canonicalize
 Use literal target paths, and do not look at them first. A relative path is one
@@ -86,7 +87,8 @@ of the system call, with the mount point, then \-n, \-l, \-f, \-v, and \-r for e
 those that was given, and \-N with the path of the namespace that
 .B \-N
 named. For a type such as fuse.sshfs without a helper of its own, umount.fuse runs, and
-gets the whole type after \-t. The helper runs in umount's own namespace, and without the
+gets the whole type after \-t. The helper runs in umount's own namespace, or not at all if that one cannot be opened,
+and without the
 variables that
 .IR mount (1)
 names. With

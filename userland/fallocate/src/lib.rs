@@ -50,18 +50,20 @@ fn size(value: Option<&OsStr>) -> Option<u64> {
     (value <= i64::MAX as u64).then_some(value)
 }
 
-/// Write a zero into each block of a range that may have none, as
-/// posix_fallocate(3) does where the filesystem cannot reserve space. What the
-/// range holds stays, if no other program writes to it meanwhile.
+/// Write a zero into each block that a range touches and that may have no space, as
+/// posix_fallocate(3) does where the filesystem cannot reserve it. What the range holds
+/// stays, if no other program writes to it meanwhile.
 fn fill(file: &File, start: u64, end: u64, block: u64) -> io::Result<()> {
     let len = file.metadata()?.len();
-    let mut at = start + (end - start - 1) % block;
-    while at < end {
+    let mut next = start;
+    while next < end {
+        // The last byte of the range in this block, so that the file ends where it should.
+        let at = ((next / block + 1) * block).min(end) - 1;
         let mut byte = [0];
         if at >= len || file.read_at(&mut byte, at)? == 0 || byte == [0] {
             file.write_all_at(&[0], at)?;
         }
-        at += block;
+        next = at + 1;
     }
     Ok(())
 }
@@ -238,8 +240,8 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
             |at, n| {
                 done.set(done.get() + n);
                 // Nothing follows the end of the file, so its last block goes
-                // as a whole.
-                let whole = at + n == len;
+                // as a whole, unless the file has grown meanwhile.
+                let whole = at + n == len && file.metadata()?.len() == len;
                 apply(at, if whole { len.next_multiple_of(block) - at } else { n })
             },
         )

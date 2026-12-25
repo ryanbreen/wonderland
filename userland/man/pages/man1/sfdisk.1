@@ -17,7 +17,8 @@ With a size and no start, a DOS partition takes the first free area that holds i
 A size is a number of sectors, which is used as given, or it ends in K, M, G, T, P, or
 E, or in KB, MB, and so on for units of 1000. It may have a fraction, as in 1.5G. A size
 with a unit is rounded to a multiple of 1 MiB where that leaves something. A size of +
-takes all that is free. In a script with label: dos, a partition whose start lies in
+takes all that is free. A number is hexadecimal after 0x, binary after 0b, and octal after
+0, so 010M is 8 MiB, and 08 is refused. In a script with label: dos, a partition whose start lies in
 the extended one is a logical one, and so is each one without a start when the
 primary ones are used up, or when its name has a number from 5 on.
 With \-\-partno, a start or a size after + or \- counts from the one that the
@@ -30,6 +31,9 @@ letters and digits count and not their case, or one of these letters: L for Linu
 swap, U for an EFI system partition, H for home (GPT only), X for a Linux extended
 partition, E for an extended partition (DOS only), R for Linux RAID, and V for LVM.
 The output of \-\-dump is a script.
+In a name, \ex and two hexadecimal digits stand for a byte. A list and a dump show each control
+character in this way, so that the name of a partition cannot change the terminal. So do
+\-\-part\-label and the messages, where the reference prints it as it is.
 .PP
 These words, each on a line of its own, are commands:
 .TP
@@ -70,7 +74,9 @@ may the place of a new partition. sfdisk names what it finds, and \-\-wipe and
 List the bootable partitions, or make these the bootable ones. A \- clears all
 .TP
 .B \-\-delete DISK [N...]
-Delete these partitions, or all
+Delete these partitions, or all. Every N is a number that the disk has now, in any order. The
+reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is
+not there, or given twice, is an error, and nothing is written
 .TP
 .B \-d, \-\-dump DISK
 Print a reusable script
@@ -129,11 +135,12 @@ A disk without a table is refused
 .B \-b, \-\-backup
 Before a change, copy the sectors of the table to files, which only their owner can
 read. Each part of the table, such as the DOS table, the boot record of a logical
-partition, or a header of a GPT, gets a file ~/sfdisk\-DISK\-OFFSET.bak, and one that is
+partition, also of one that is gone, or a header of a GPT, gets a file ~/sfdisk\-DISK\-OFFSET.bak, and one that is
 there already is replaced. OFFSET is where the part starts, in bytes, as in
 0x00000200. This puts it back:
 dd if=FILE of=DISK bs=1 seek=$((OFFSET)) conv=notrunc.
-If a file can't be written, the disk stays as it was. What \-\-wipe removes is not copied
+If a file can't be written, the disk stays as it was. On a disk that has grown, the
+second copy of a GPT is taken from where it is, where the reference copies the new end of the disk. What \-\-wipe removes is not copied
 .TP
 .B \-O, \-\-backup\-file PATH
 The same, with files PATH\-DISK\-OFFSET.bak
@@ -169,7 +176,10 @@ Omit progress messages, and with \-\-list and \-\-list\-free the lines on the di
 .TP
 .B \-w, \-\-wipe always|never|auto
 Erase the signatures of file systems, RAID members, and swap areas that the disk
-itself holds. auto, the default, does so for a user at a terminal. Except with never,
+itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays,
+such as the superblock of a RAID member in the last partition, which the reference takes for
+one of the disk and erases. A
+script for a new table gives up the old partitions, and so removes that as well. Except with never,
 a new DOS table also removes the headers of an old GPT. With always, a new table
 clears the boot code in the first sector, which is kept otherwise
 .TP

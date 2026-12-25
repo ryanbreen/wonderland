@@ -11,7 +11,7 @@ use std::{
 /// What the parts of a table are called, and where they are, in bytes.
 fn parts(f: &mut std::fs::File, t: &Table) -> Result<Vec<(&'static str, usize, usize)>> {
     if !t.gpt {
-        let records = t.records.iter().map(|&at| ("EBR", at * 512, 512));
+        let records = t.chain.iter().map(|&at| ("EBR", at * 512, 512));
         return Ok([("MBR", 0, 512)].into_iter().chain(records).collect());
     }
     let end = t.sectors;
@@ -44,6 +44,9 @@ pub fn save(
     quiet: bool,
     out: &mut impl Write,
 ) -> Result<u8> {
+    if bu_probe::sector(f)? != 512 {
+        return Err(Error::other("only 512-byte sectors are supported"));
+    }
     let mut start = match prefix {
         Some(prefix) => prefix.to_owned(),
         None => match std::env::var_os("HOME") {

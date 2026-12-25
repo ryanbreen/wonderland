@@ -208,18 +208,27 @@ pub fn description(gpt: bool, s: &str) -> &'static str {
 pub fn sectors(s: &str) -> Result<usize> {
     amount(s.trim_start_matches('+')).map(|(n, _)| n)
 }
-/// A number of sectors, and whether it was given as one: a size with a unit
-/// leaves the last sector to the alignment. Numbers can be hexadecimal after 0x
-/// and octal after 0.
-fn amount(s: &str) -> Result<(usize, bool)> {
-    let digits = |s: &str, radix| usize::from_str_radix(s, radix).ok();
-    let plain = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        _ if s.starts_with(['+', '-']) => None,
-        Some(hex) => digits(hex, 16),
-        None if s.len() > 1 && s.starts_with('0') => digits(s, 8),
-        None => digits(s, 10),
+/// The number that a text starts with, in decimal, and what follows it. As in the
+/// reference, it is hexadecimal after 0x, binary after 0b, and octal after 0, where 08
+/// is none.
+pub fn decimal(s: &str) -> Option<String> {
+    let (radix, digits) = match s.as_bytes() {
+        [b'0', b'x' | b'X', ..] => (16, &s[2..]),
+        [b'0', b'b' | b'B', ..] => (2, &s[2..]),
+        [b'0', b'0'..=b'9', ..] => (8, &s[1..]),
+        _ => (10, s),
     };
-    if let Some(n) = plain {
+    let end = digits.find(|c: char| !c.is_digit(radix));
+    let (number, rest) = digits.split_at(end.unwrap_or(digits.len()));
+    let number = usize::from_str_radix(number, radix).ok()?;
+    let split = rest.starts_with(|c: char| c.is_ascii_digit());
+    (!split).then(|| format!("{number}{rest}"))
+}
+/// A number of sectors, and whether it was given as one: a size with a unit
+/// leaves the last sector to the alignment.
+fn amount(s: &str) -> Result<(usize, bool)> {
+    let s = &decimal(s).ok_or_else(invalid)?;
+    if let Ok(n) = s.parse() {
         return Ok((n, true));
     }
     let lower = s.to_ascii_lowercase();
@@ -452,12 +461,7 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
             // A GPT has no such flag, and the reference takes the word there too, as in a
             // dump of a DOS table that gets another label.
             "bootable" => p.boot = !t.gpt,
-            "name" if t.gpt => {
-                p.name = v
-                    .trim_matches('"')
-                    .replace("\\x22", "\"")
-                    .replace("\\x5c", "\\")
-            }
+            "name" if t.gpt => p.name = unescaped(v.trim_matches('"')).ok_or_else(invalid)?,
             "uuid" if t.gpt => p.uuid = Uuid::parse(v.as_bytes()).ok_or_else(invalid)?,
             "attrs" if t.gpt => p.attributes = attributes(v.trim_matches('"'))?,
             _ => return Err(invalid()),
@@ -595,14 +599,58 @@ pub fn node(path: &[u8], i: usize) -> Vec<u8> {
 }
 fn quoted(out: &mut impl Write, bytes: &[u8]) -> Result<()> {
     write!(out, "\"")?;
-    for &b in bytes {
-        match b {
-            b'"' | b'\\' => out.write_all(&[b'\\', b])?,
-            0..=31 => write!(out, "\\u{b:04x}")?,
-            _ => out.write_all(&[b])?,
+    let mut rest = bytes;
+    while let [b, after @ ..] = rest {
+        rest = after;
+        match (b, after) {
+            (b'"' | b'\\', _) => out.write_all(&[b'\\', *b])?,
+            (0..=31 | 127, _) => write!(out, "\\u{b:04x}")?,
+            // The control characters after 127, which UTF-8 has in two bytes.
+            (0xc2, [next @ 0x80..=0x9f, after @ ..]) => {
+                write!(out, "\\u{next:04x}")?;
+                rest = after
+            }
+            _ => out.write_all(&[*b])?,
         }
     }
     write!(out, "\"")
+}
+/// A name with each byte of a control character as \xNN, since anyone may have
+/// written the disk that it comes from, and it goes to a terminal.
+pub fn plain(name: &str) -> String {
+    let mut text = String::new();
+    for c in name.chars() {
+        if c.is_control() {
+            let bytes = c.to_string().into_bytes();
+            text.extend(bytes.iter().map(|b| format!("\\x{b:02x}")))
+        } else {
+            text.push(c)
+        }
+    }
+    text
+}
+/// The name that a script has with some bytes as \xNN.
+fn unescaped(text: &str) -> Option<String> {
+    let mut bytes = Vec::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("\\x") {
+        bytes.extend(before.bytes());
+        match after
+            .get(..2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            Some(b) => {
+                bytes.push(b);
+                rest = &after[2..]
+            }
+            None => {
+                bytes.extend(b"\\x");
+                rest = after
+            }
+        }
+    }
+    bytes.extend(rest.bytes());
+    String::from_utf8(bytes).ok()
 }
 pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<()> {
     let small = t.grain() == 1;
@@ -681,7 +729,7 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                     write!(
                         out,
                         ", name=\"{}\"",
-                        p.name.replace('\\', "\\x5c").replace('"', "\\x22")
+                        plain(&p.name.replace('\\', "\\x5c").replace('"', "\\x22"))
                     )?
                 }
                 if p.attributes != 0 {
@@ -914,7 +962,7 @@ pub fn cell(
             attribute_names(p.attributes).unwrap_or_else(|_| format!("0x{:x}", p.attributes))
         }
         "Attrs" if p.boot => "80".into(),
-        "Name" => p.name.clone(),
+        "Name" => plain(&p.name),
         "UUID" => p.uuid.to_string().to_ascii_uppercase(),
         _ => String::new(),
     }
@@ -1471,4 +1519,43 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Res
         line([&r[0], &r[1], &r[2], &r[3]])?
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As sfdisk 2.41.5 takes them.
+    #[test]
+    fn a_number_has_the_base_that_its_start_names() {
+        for (given, expected) in [
+            ("8192", Some("8192")),
+            ("0", Some("0")),
+            ("0.5M", Some("0.5M")),
+            ("010000", Some("4096")),
+            ("010M", Some("8M")),
+            ("0x1M", Some("1M")),
+            ("0b1", Some("1")),
+            ("08192", None),
+            ("008", None),
+            ("09M", None),
+            ("0x", None),
+            ("M", None),
+        ] {
+            assert_eq!(decimal(given).as_deref(), expected, "{given}");
+        }
+    }
+
+    #[test]
+    fn a_name_comes_back_from_what_a_dump_says() {
+        let name = "a\u{1b}[2J\n\u{7f}\u{9b}\u{e9}";
+        let shown = "a\\x1b[2J\\x0a\\x7f\\xc2\\x9b\u{e9}";
+        assert_eq!(plain(name), shown);
+        assert_eq!(unescaped(shown).as_deref(), Some(name));
+        assert_eq!(
+            unescaped("\\x5cx41 \\x \\xzz").as_deref(),
+            Some("\\x41 \\x \\xzz")
+        );
+        assert_eq!(unescaped("\\xff"), None);
+    }
 }

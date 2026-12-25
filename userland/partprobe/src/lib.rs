@@ -64,7 +64,12 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if !ty.is_file() {
         bu_probe::need_devices()?;
     }
-    let table = bu_part::Table::load(&mut f)?;
+    // The kernel can read a table that counts in larger sectors, but we cannot.
+    let small = bu_probe::sector(&f)? == 512;
+    let table = match small {
+        true => bu_part::Table::load(&mut f)?,
+        false => None,
+    };
     let problems = table.iter().flat_map(|t| match t.gpt {
         true => Vec::new(),
         false => t.problems(),
@@ -94,6 +99,11 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         let mut refused = match Block::Reread.apply(f.as_fd()) {
             Err(e) if one_by_one.contains(&e.kind()) => match &table {
                 Some(table) => table.inform(&f)?,
+                None if !small => {
+                    return Err(io::Error::other(
+                        "a disk in use can only be refreshed with sectors of 512 bytes",
+                    ))
+                }
                 None => bu_probe::update(&f, &[])?,
             },
             done => done.map(|_| Vec::new())?,
@@ -110,6 +120,9 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
             )?;
             return Ok(false);
         }
+    }
+    if summary && !small {
+        return Err(io::Error::other("the summary needs sectors of 512 bytes"));
     }
     if let Some(table) = table.filter(|_| summary) {
         out.write_all(std::fs::canonicalize(path)?.as_os_str().as_bytes())?;

@@ -12,7 +12,8 @@ Edit the partition table of DISK, a block device or an image file, by commands o
 one letter. The changes stay in memory: w writes them and leaves, and q leaves
 without writing. A disk without a table starts with a new, empty DOS one.
 .PP
-Ctrl\-C and Ctrl\-D end a question, and the command that asked it changes nothing.
+Ctrl\-C and Ctrl\-D end a question, and the command that asked it changes nothing. This is so
+as well when n asks whether to remove a signature, where the original keeps the new partition.
 At the prompt for a command they leave the editor, which asks first if there are
 changes that were not written: an answer that starts with n goes back to them.
 When the editor is on a terminal and nobody reads its output any more, it ends with an
@@ -67,7 +68,9 @@ sectors
 .B \-w, \-\-wipe always|never|auto
 Erase the signatures of file systems, RAID members, and swap areas that the disk
 itself holds, when the table is written. auto, the default, does so for a user at a
-terminal. Except with never, a new table also removes an old one of another kind
+terminal. What lies in one of the disk's partitions is not the disk's own and stays,
+such as the superblock of a RAID member in the last partition, which the reference takes for
+one of the disk and erases. Except with never, a new table also removes an old one of another kind
 .TP
 .B \-W, \-\-wipe\-partitions always|never|auto
 Erase the signatures in a new partition, when the table is written. auto, the
@@ -118,7 +121,8 @@ Show the menu
 .TP
 .B n
 Add a partition. The last sector may be a number, +SECTORS or \-SECTORS, or +SIZE
-or \-SIZE with K, M, G, T, or P; a size ends at the closest multiple of 1 MiB
+or \-SIZE with K, M, G, T, or P; a size ends at the closest multiple of 1 MiB. In the last
+sector and in the size for e, a number is octal after 0, hexadecimal after 0x, and binary after 0b
 .TP
 .B p
 Show the table
@@ -155,7 +159,8 @@ of sectors are not supported, and neither are
 .PP
 A type that is not known leaves the partition as it was, where the reference may
 set type 0, which stands for no partition. A UUID that another partition has is
-refused. An old partition table inside a new partition is not named and stays, as in the
+refused. A control character in the name of a partition shows as \ex and two hexadecimal
+digits for each byte, also in i, where the reference prints it as it is. An old partition table inside a new partition is not named and stays, as in the
 reference.
 \-\-list without a DISK leaves out RAM disks. The free areas that F shows inside an
 extended partition end before the boot record of the next logical partition,

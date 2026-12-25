@@ -153,7 +153,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn say(text: &[u8]) {
-    let _ = io::stderr().write_all(&[b"mount: ", text, b"\n"].concat());
+    // Some have several lines.
+    let lines: Vec<_> = text.split(|&b| b == b'\n').map(safe).collect();
+    let _ = io::stderr().write_all(&[b"mount: ", &lines.join(&b'\n')[..], b"\n"].concat());
+}
+
+/// A name for a terminal, with a question mark for each control character. Anyone may have
+/// chosen those of the mounts.
+fn safe(name: &[u8]) -> Vec<u8> {
+    let safe = |&b: &u8| if b.is_ascii_control() { b'?' } else { b };
+    name.iter().map(safe).collect()
 }
 
 /// Report a failure, and give the status it ends in.
@@ -297,7 +306,7 @@ impl<'a> Plan<'a> {
             loud: self.has("verbose"),
             sloppy: self.has(""),
             no_table: self.has("no-mtab"),
-            namespace: home.zip(namespace),
+            namespace: namespace.map(|name| (home, name)),
         };
         if self.has("all") {
             if self.given().flags & (REMOUNT | BIND) == REMOUNT {
@@ -363,7 +372,6 @@ impl<'a> Plan<'a> {
                 None
             };
             let label = label.map_or_else(Vec::new, |l| [b" [", &l[..], b"]"].concat());
-            // Anyone may have chosen these names, and they are for a terminal.
             let line = [
                 m.source.as_bytes(),
                 b" on ",
@@ -376,9 +384,7 @@ impl<'a> Plan<'a> {
                 &label,
             ]
             .concat();
-            let safe = |b: u8| if b.is_ascii_control() { b'?' } else { b };
-            let line: Vec<u8> = line.into_iter().map(safe).chain([b'\n']).collect();
-            out.write_all(&line)?;
+            out.write_all(&[&safe(&line)[..], b"\n"].concat())?;
         }
         Ok(0)
     }
@@ -448,11 +454,12 @@ impl<'a> Plan<'a> {
         }
     }
 
-    /// Fill in what is missing from fstab, or from the mounts for a remount.
+    /// Fill in what is missing from fstab, or from the mounts for a remount. A remount is one
+    /// of what is there, whatever type the command line has, as in the reference.
     fn one(&self, manner: &Manner<'_>, out: &mut impl Write) -> io::Result<u8> {
         let remount = self.given().flags & REMOUNT != 0;
         for row in self.configured(remount)? {
-            if self.matches(&row.kind) && self.names(&row) {
+            if (remount || self.matches(&row.kind)) && self.names(&row) {
                 let request = Request {
                     source: &row.source,
                     target: &row.target,
@@ -470,7 +477,7 @@ impl<'a> Plan<'a> {
                 bu_mount::mounts()?
             };
             for m in live.iter().rev() {
-                if self.matches(&m.kind) && self.names(m) {
+                if self.names(m) {
                     let request = Request {
                         source: &m.source,
                         target: &m.target,
@@ -544,7 +551,7 @@ impl<'a> Plan<'a> {
     /// The line of -a and -v for one mount point.
     fn report(&self, target: &OsStr, note: &str, out: &mut impl Write) -> io::Result<()> {
         if self.has("verbose") {
-            out.write_all(target.as_bytes())?;
+            out.write_all(&safe(target.as_bytes()))?;
             let width = 25usize.saturating_sub(target.len());
             writeln!(out, "{:width$}: {note}", "")?;
         }
@@ -662,9 +669,11 @@ fn outcome(failed: bool, fine: bool) -> u8 {
 }
 
 /// What a remount keeps of a mount: its own options, and ro if the filesystem is
-/// read-only.
+/// read-only. Its mapping stays by itself, and idmapped is no option.
 fn kept(m: &Mount) -> OsString {
-    let mut options = m.vfs.as_bytes().to_vec();
+    let words = m.vfs.as_bytes().split(|&b| b == b',');
+    let words: Vec<_> = words.filter(|&word| word != b"idmapped").collect();
+    let mut options = words.join(&b',');
     let read_only = m
         .super_options
         .as_bytes()

@@ -214,35 +214,49 @@ fn open_below(below: usize, path: &OsStr, flags: usize, resolve: u64) -> io::Res
     unsafe { descriptor(call(shared::OPENAT2, args)) }
 }
 
-/// A mount of what `path` leads to within `tree`, which nobody has seen yet. No link and
-/// no `..` in the path leads out of the tree.
-///
-/// Before Linux 6.15, the kernel copies only from trees that are attached, so a thread
-/// attaches this one in a mount namespace of its own, which ends with the thread.
-pub fn part_of_tree(tree: BorrowedFd<'_>, path: &OsStr) -> io::Result<OwnedFd> {
-    let in_private = || {
+/// A mount of what `path` leads to below the attached mount `top`. No link and no `..` in
+/// the path leads out of it.
+pub fn part_below(top: BorrowedFd<'_>, path: &OsStr) -> io::Result<OwnedFd> {
+    // O_PATH, and RESOLVE_IN_ROOT.
+    let found = open_below(top.as_raw_fd() as usize, path, 0o10_000_000, 0x10)?;
+    let from = [found.as_raw_fd() as usize, c"".as_ptr() as usize];
+    let args = [from[0], from[1], 1 | CLOSE_ON_EXEC | AT_EMPTY_PATH, 0, 0, 0];
+    // SAFETY: the call takes a live descriptor and an empty string, and returns a new
+    // descriptor.
+    unsafe { descriptor(call(shared::OPEN_TREE, args)) }
+}
+
+/// Do something in a thread with a copy of the mount namespace, which ends with the thread
+/// and the programs that it started. What is mounted there shows up nowhere else.
+pub fn apart<R: Send>(work: impl FnOnce() -> io::Result<R> + Send) -> io::Result<R> {
+    let there = || {
         crate::namespace::unshare(crate::namespace::NEWNS)?;
-        // MS_REC and MS_PRIVATE, so that nothing reaches the namespace that this one copies.
+        // MS_REC and MS_SLAVE: nothing gets out, and what is unmounted outside goes here too,
+        // where it would stay busy otherwise.
         let none = OsStr::new("");
         crate::disk::attach(
             OsStr::new("none"),
             OsStr::new("/"),
             none,
-            1 << 14 | 1 << 18,
+            1 << 14 | 1 << 19,
             none,
         )?;
-        attach_tree(tree, OsStr::new("/"), true)?;
-        // O_PATH, and RESOLVE_IN_ROOT.
-        let found = open_below(tree.as_raw_fd() as usize, path, 0o10_000_000, 0x10)?;
-        let from = [found.as_raw_fd() as usize, c"".as_ptr() as usize];
-        let args = [from[0], from[1], 1 | CLOSE_ON_EXEC | AT_EMPTY_PATH, 0, 0, 0];
-        // SAFETY: the call takes a live descriptor and an empty string, and returns a new
-        // descriptor.
-        unsafe { descriptor(call(shared::OPEN_TREE, args)) }
+        work()
     };
     std::thread::scope(|scope| {
-        let thread = scope.spawn(in_private).join();
+        let thread = scope.spawn(there).join();
         thread.unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
+    })
+}
+
+/// A mount of what `path` leads to within `tree`, which nobody has seen yet.
+///
+/// Before Linux 6.15, the kernel copies only from trees that are attached, so this one is
+/// attached apart.
+pub fn part_of_tree(tree: BorrowedFd<'_>, path: &OsStr) -> io::Result<OwnedFd> {
+    apart(|| {
+        attach_tree(tree, OsStr::new("/"), true)?;
+        part_below(tree, path)
     })
 }
 

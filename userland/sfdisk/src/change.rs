@@ -32,8 +32,9 @@ pub fn copied(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) ->
     let Some(mut f) = open(name, path, false)? else {
         return Ok(false);
     };
-    // One that cannot be read ends this: the change would lose it.
-    let Some(t) = load_grown(&mut f)? else {
+    // One that cannot be read ends this: the change would lose it. On a disk that has
+    // grown, its second copy is still where the disk ended.
+    let Some(t) = Table::load(&mut f)? else {
         return Ok(true);
     };
     Ok(backup::save(name, path, &mut f, &t, prefix, mode.quiet, out)? == 0)
@@ -190,7 +191,7 @@ pub fn from_script(
         quiet: mode.quiet,
     };
     let mut found = Found::new(f, old.as_ref(), manner)?;
-    found.warn(out, None)?;
+    found.warn(out, None, matches!(plan, Plan::Replace(_)))?;
     if !mode.quiet {
         head(out, path, bytes)?;
         if let Some(t) = &old {
@@ -702,17 +703,22 @@ pub fn action(
     };
     match what {
         "delete" => {
-            let Some(list) = chosen(name, rest)? else {
+            let Some(mut list) = chosen(name, rest)? else {
                 return Ok(1);
             };
             if list.is_empty() {
                 t.clear();
             }
-            for n in list {
-                if !t.remove(n - 1) {
-                    let which = format!("partition {n}: failed to delete");
-                    return refuse(&[which.as_bytes()]);
-                }
+            let there = |n: usize| t.slots.get(n - 1).is_some_and(Option::is_some);
+            let twice = |i: usize| list[..i].contains(&list[i]);
+            if let Some(i) = (0..list.len()).find(|&i| !there(list[i]) || twice(i)) {
+                let which = format!("partition {}: failed to delete", list[i]);
+                return refuse(&[which.as_bytes()]);
+            }
+            // Those after a logical one get other numbers, so the last goes first.
+            list.sort_unstable();
+            for n in list.into_iter().rev() {
+                t.remove(n - 1);
             }
         }
         "reorder" | "relocate" if !rest.is_empty() => {
@@ -842,7 +848,7 @@ pub fn action(
                 },
                 ("part-label", _) if !gpt => return refuse("failed to get partition name"),
                 ("part-label", None) => {
-                    writeln!(out, "{}", p.name)?;
+                    writeln!(out, "{}", plain(&p.name))?;
                     return Ok(0);
                 }
                 ("part-label", Some(v)) => {
@@ -852,7 +858,11 @@ pub fn action(
                     let before = std::mem::replace(&mut p.name, v.to_owned());
                     say(
                         out,
-                        format!("Partition name changed from '{before}' to '{v}'."),
+                        format!(
+                            "Partition name changed from '{}' to '{}'.",
+                            plain(&before),
+                            plain(v)
+                        ),
                     )?;
                 }
                 (_, _) if !gpt => return refuse("failed to get partition UUID"),

@@ -5,7 +5,7 @@ use bu_probe::{Signature, Window};
 use std::{
     ffi::OsStr,
     fs::File,
-    io::{Error, Result, Seek, SeekFrom, Write},
+    io::{Error, Read, Result, Seek, SeekFrom, Write},
 };
 
 /// When signatures are removed. `Auto` means for a user at a terminal.
@@ -56,8 +56,12 @@ pub struct Found {
     disk: Vec<Signature>,
     /// The kind of the table that was there.
     old: Option<bool>,
+    /// The bytes of the partitions of that table, each from the first to the end.
+    held: Vec<(u64, u64)>,
     /// Where the new partitions with a signature start, in sectors, and what goes there.
     partitions: Vec<(usize, Vec<Signature>)>,
+    /// The same, with what stays there.
+    kept: Vec<(usize, Vec<Signature>)>,
 }
 
 /// The signatures of a disk or a partition, without those of a table.
@@ -68,10 +72,17 @@ fn probe(file: &File, start: usize, size: usize) -> Result<Vec<Signature>> {
     Ok(found)
 }
 
-fn erase(mut file: &File, start: usize, signatures: &[Signature]) -> Result<()> {
+/// Zero these signatures, which are still there unless something else wrote to the disk.
+fn erase(mut file: &File, start: usize, signatures: &[&Signature]) -> Result<()> {
     for s in signatures {
-        file.seek(SeekFrom::Start(start as u64 * 512 + s.offset))?;
-        file.write_all(&vec![0; s.bytes.len()])?
+        let at = SeekFrom::Start(start as u64 * 512 + s.offset);
+        let mut now = vec![0; s.bytes.len()];
+        file.seek(at)?;
+        file.read_exact(&mut now)?;
+        if now == s.bytes {
+            file.seek(at)?;
+            file.write_all(&vec![0; now.len()])?
+        }
     }
     Ok(())
 }
@@ -84,13 +95,39 @@ impl Found {
             file: Some(file.try_clone()?),
             disk: probe(file, 0, sectors)?,
             old: old.map(|t| t.gpt),
+            held: old.map_or_else(Vec::new, |t| {
+                let parts = t.parts().map(|(_, p)| (p.start as u64, p.size as u64));
+                parts
+                    .map(|(start, size)| (start * 512, (start + size) * 512))
+                    .collect()
+            }),
             partitions: Vec::new(),
+            kept: Vec::new(),
         })
     }
 
-    /// Tell what the disk holds besides its table. A new table can also be of another kind
-    /// than the one that was there. The result is the number of warnings.
-    pub fn warn(&self, out: &mut dyn Write, new: Option<bool>) -> Result<usize> {
+    /// The signatures of the disk itself. What lies in a partition is the partition's: the
+    /// superblock of a RAID member that ends with the disk looks like one of the disk. With
+    /// a new table, the partitions of the old one hold nothing any more.
+    fn own(&self, new: bool) -> impl Iterator<Item = &Signature> {
+        let inside = move |s: &Signature| {
+            let end = s.offset + s.bytes.len() as u64;
+            let held = |&(from, to): &(u64, u64)| from <= s.offset && end <= to;
+            !new && self.held.iter().any(held)
+        };
+        let kept = |s: &Signature| {
+            let same = |start: usize, k: &Signature| start as u64 * 512 + k.offset == s.offset;
+            self.kept
+                .iter()
+                .any(|(start, all)| all.iter().any(|k| same(*start, k)))
+        };
+        self.disk.iter().filter(move |s| !inside(s) && !kept(s))
+    }
+
+    /// Tell what the disk holds besides its table and its partitions, of which a table that
+    /// is `replaced` has none. A new table can also be of another kind than the one that was
+    /// there. The result is the number of warnings.
+    pub fn warn(&self, out: &mut dyn Write, new: Option<bool>, replaced: bool) -> Result<usize> {
         let Manner { editor, quiet, .. } = self.manner;
         if quiet {
             return Ok(0);
@@ -115,7 +152,7 @@ impl Found {
             }
             writeln!(out)
         };
-        for s in &self.disk {
+        for s in self.own(replaced) {
             tell(s.kind, self.manner.removes(), false)?;
         }
         // A table of another kind goes, but for --wipe never.
@@ -131,7 +168,14 @@ impl Found {
     pub fn label(&mut self, out: &mut dyn Write, new: &mut Table) -> Result<usize> {
         new.spare = self.manner.disk == Wipe::Never;
         self.partitions.clear();
-        self.warn(out, Some(new.gpt))
+        self.kept.clear();
+        // One from a script has its partitions already, and nobody is asked about them.
+        if let Some(file) = &self.file {
+            for (_, p) in new.parts() {
+                self.kept.push((p.start, probe(file, p.start, p.size)?));
+            }
+        }
+        self.warn(out, Some(new.gpt), true)
     }
 
     /// Look into partition `n`, which is new. The user may be asked whether to remove what
@@ -147,6 +191,7 @@ impl Found {
             return Ok(false);
         };
         self.partitions.retain(|(start, _)| *start != p.start);
+        self.kept.retain(|(start, _)| *start != p.start);
         let found = probe(file, p.start, p.size)?;
         let Some(first) = found.first() else {
             return Ok(false);
@@ -164,15 +209,23 @@ impl Found {
                 writeln!(out, "The signature will be removed by a write command.")?;
             }
             self.partitions.push((p.start, found));
+        } else {
+            self.kept.push((p.start, found));
         }
         Ok(!sure)
     }
 
-    /// The partitions that are still there, and will lose a signature.
-    fn lose<'a>(&'a self, t: &'a Table) -> impl Iterator<Item = (usize, &'a [Signature], usize)> {
+    /// The partitions that are still there, where they start, and the signatures that they
+    /// will lose. One that got smaller may not have all of them any more.
+    fn lose<'a>(
+        &'a self,
+        t: &'a Table,
+    ) -> impl Iterator<Item = (usize, usize, Vec<&'a Signature>)> {
         t.parts().filter_map(|(n, p)| {
             let found = self.partitions.iter().find(|(start, _)| *start == p.start)?;
-            Some((n, &found.1[..], p.start))
+            let within = |s: &&Signature| s.offset + s.bytes.len() as u64 <= p.size as u64 * 512;
+            let found: Vec<_> = found.1.iter().filter(within).collect();
+            (!found.is_empty()).then_some((n, p.start, found))
         })
     }
 
@@ -193,8 +246,8 @@ impl Found {
             return Ok(());
         };
         if self.manner.removes() {
-            erase(file, 0, &self.disk)?
+            erase(file, 0, &self.own(t.is_new()).collect::<Vec<_>>())?
         }
-        self.lose(t).try_for_each(|(_, found, start)| erase(file, start, found))
+        self.lose(t).try_for_each(|(_, start, found)| erase(file, start, &found))
     }
 }

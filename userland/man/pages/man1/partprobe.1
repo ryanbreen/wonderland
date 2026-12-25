@@ -13,7 +13,9 @@ Without operands, enumerate devices from /proc/partitions, limited to
 1 MiB and 4096 entries. Only root may refresh a table. While a partition of the
 disk is in use, the others are refreshed one by one, and the one in use can only
 get another size. If the kernel keeps one that has changed otherwise, partprobe
-names it and ends with status 1.
+names it and ends with status 1. A disk with sectors of another size than 512 bytes has no
+summary, and while it is in use it is refused and stays as it was. When it is not, the kernel
+reads its table.
 .SH OPTIONS
 .TP
 .B \-s, \-\-summary

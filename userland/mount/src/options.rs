@@ -215,6 +215,8 @@ pub struct Options {
     pub access: bool,
     /// It was given for the filesystem alone.
     pub filesystem_alone: bool,
+    /// It was given for the mount alone.
+    pub mount_alone: bool,
     /// The directory of the filesystem to show at the target.
     pub part: Asked<OsString>,
     /// The mapping of IDs, as it was written.
@@ -343,6 +345,7 @@ impl Options {
                 self.read_only = on;
             }
             self.filesystem_alone = filesystem_alone && !mount_alone;
+            self.mount_alone = mount_alone && !filesystem_alone;
             if self.filesystem_alone {
                 return;
             }
@@ -666,17 +669,22 @@ mod tests {
     #[test]
     fn read_only_can_be_for_the_mount_or_for_the_filesystem() {
         use attribute::READ_ONLY as BIT;
-        for (given, filesystem, top, tree) in [
-            ("ro", true, BIT, 0),
-            ("ro=vfs", false, BIT, 0),
-            ("ro=fs", true, 0, 0),
-            ("ro=\"vfs,fs\"", true, BIT, 0),
-            ("ro=recursive", true, 0, BIT),
-            ("ro,rw", false, 0, 0),
+        for (given, filesystem, alone, top, tree) in [
+            ("ro", true, false, BIT, 0),
+            ("ro=vfs", false, true, BIT, 0),
+            ("ro=fs", true, false, 0, 0),
+            ("ro=\"vfs,fs\"", true, false, BIT, 0),
+            ("ro=recursive", true, false, 0, BIT),
+            ("ro,rw", false, false, 0, 0),
         ] {
             let opts = options(given);
-            let found = (opts.read_only, opts.top.set, opts.tree.set);
-            assert_eq!(found, (filesystem, top, tree), "{given}");
+            let found = (
+                opts.read_only,
+                opts.mount_alone,
+                opts.top.set,
+                opts.tree.set,
+            );
+            assert_eq!(found, (filesystem, alone, top, tree), "{given}");
         }
     }
 

@@ -1,9 +1,9 @@
 //! One mount: what is asked of the kernel, and what is said when it refuses.
 use crate::{
-    attach::{Job, Refusal},
+    attach::{self, Job, Refusal},
     image::{self, Image},
     options::{self, Options, BIND, MOVE, READ_ONLY, REMOUNT},
-    say,
+    safe, say,
 };
 use bu_diag::file_error;
 use bu_mount::helper;
@@ -126,8 +126,9 @@ pub struct Manner<'a> {
     pub prefix: Option<&'a OsStr>,
     /// Leave options that nobody knows alone, which only a helper can do.
     pub sloppy: bool,
-    /// The namespace that mount came from, and the name of the one that it is in.
-    pub namespace: Option<(fs::File, &'a OsStr)>,
+    /// The namespace that mount came from, if /proc shows it, and the name of the one that
+    /// it is in.
+    pub namespace: Option<(Option<fs::File>, &'a OsStr)>,
     pub no_table: bool,
 }
 
@@ -380,6 +381,10 @@ impl Request<'_> {
                 };
                 [source.as_bytes(), action, target.as_bytes(), b".\n"]
             };
+            let words = words.map(|word| match word.strip_suffix(b"\n") {
+                Some(end) => [&safe(end)[..], b"\n"].concat(),
+                None => safe(word),
+            });
             out.write_all(&[b"mount: ", &words.concat()[..]].concat())?;
         }
         Ok(())
@@ -449,6 +454,10 @@ impl Request<'_> {
             if manner.fake {
                 return Ok(false);
             }
+            if self.part().is_some() || mapping.is_some() {
+                let text = "X-mount.subdir and X-mount.idmap are not supported for smb";
+                return Err(io::Error::other(text).into());
+            }
             if [source, target, self.opts.data.as_os_str()]
                 .iter()
                 .any(|s| s.to_str().is_none())
@@ -463,16 +472,6 @@ impl Request<'_> {
         }
         let mut last = None;
         for kind in &kinds {
-            if !manner.internal && flags & (BIND | MOVE) == 0 {
-                if let Some(program) = helper::find("mount", kind) {
-                    let result = self.help(&program, source, target, kind, manner, out);
-                    return result.map(|()| true);
-                }
-            }
-            if manner.fake {
-                return Ok(false);
-            }
-            let mut other_type = true;
             let job = Job {
                 source,
                 target,
@@ -482,6 +481,15 @@ impl Request<'_> {
                 protected,
                 literal: (self.opts.literal.0, self.opts.literal.1 || manner.literal),
             };
+            if !manner.internal && flags & (BIND | MOVE) == 0 {
+                if let Some(program) = helper::find("mount", kind) {
+                    return self.help(&program, &job, manner, out).map(|()| true);
+                }
+            }
+            if manner.fake {
+                return Ok(false);
+            }
+            let mut other_type = true;
             match self.attach_or_read(job, &mut other_type) {
                 Ok(()) => return Ok(false),
                 Err(e) => last = Some(e),
@@ -497,16 +505,34 @@ impl Request<'_> {
         }))
     }
 
-    /// Run mount.TYPE, whose status becomes ours.
+    /// The directory of a new filesystem to show in place of its root.
+    fn part(&self) -> Option<&OsStr> {
+        let part = self.opts.part.as_ref()?.as_deref().ok()?;
+        (self.opts.flags & REMOUNT == 0).then_some(part)
+    }
+
+    /// Run mount.TYPE, whose status becomes ours. It knows nothing of a mapping or of a part,
+    /// so for these it runs apart, and what it mounted is attached here with them.
     fn help(
         &self,
         program: &helper::Helper,
-        source: &OsStr,
-        target: &OsStr,
-        kind: &OsStr,
+        job: &Job<'_>,
         manner: &Manner<'_>,
         out: &mut impl Write,
     ) -> Result<(), Failure> {
+        let (source, target, kind) = (job.source, job.target, job.kind);
+        let apart = !manner.fake && (self.part().is_some() || job.mapping.is_some());
+        if apart && (manner.namespace.is_some() || self.opts.flags & REMOUNT != 0) {
+            let program = program.path.display();
+            let text = format!(
+                ": X-mount.subdir and X-mount.idmap cannot go with --namespace or a remount where \
+                 {program} does the mount."
+            );
+            return Err(Failure::Said(
+                32,
+                [target.as_bytes(), text.as_bytes()].concat(),
+            ));
+        }
         let mut args = vec![source.to_owned(), target.to_owned()];
         for (given, flag) in [
             (manner.sloppy, "-s"),
@@ -526,11 +552,35 @@ impl Request<'_> {
             args.extend(["-t".into(), kind.to_owned()]);
         }
         out.flush()?;
-        let home = manner.namespace.as_ref().map(|(file, _)| file);
-        match program.run(&args, home) {
-            Ok(0) => Ok(()),
-            Ok(status) => Err(Failure::Helper(status)),
-            Err(_) => {
+        let mut tree = None;
+        let status = if apart {
+            let part = self.part().unwrap_or(OsStr::new("/"));
+            let (status, found) = attach::apart(target, part, || program.run(&args, None))?;
+            tree = Some(found);
+            status
+        } else {
+            match &manner.namespace {
+                None => program.run(&args, None),
+                Some((Some(home), _)) => program.run(&args, Some(home)),
+                // It must not run where a container chose what /sbin has.
+                Some((None, _)) => Err(io::ErrorKind::NotFound.into()),
+            }
+        };
+        match (status, tree) {
+            (Ok(0), None) => Ok(()),
+            (Ok(0), Some(Ok(tree))) => job.show(tree).map_err(|e| job.explain(e)),
+            (Ok(0), Some(Err(error))) => match error.raw_os_error() {
+                Some(_) => Err(job.explain(Refusal::of("open_tree() failed")(error))),
+                None => {
+                    let text = format!(": {error}.");
+                    Err(Failure::Said(
+                        32,
+                        [target.as_bytes(), text.as_bytes()].concat(),
+                    ))
+                }
+            },
+            (Ok(status), _) => Err(Failure::Helper(status)),
+            (Err(_), _) => {
                 let text = b": failed to execute ";
                 let program = program.path.as_os_str().as_bytes();
                 Err(Failure::Said(
@@ -589,12 +639,7 @@ impl Job<'_> {
     /// What to say of a refusal: the kernel's words if it has some.
     fn explain(&self, refusal: Refusal) -> Failure {
         let flags = self.opts.flags | if self.protected { READ_ONLY } else { 0 };
-        let shown = |line: &[u8]| {
-            let safe = |&b: &u8| if b.is_ascii_control() { b'?' } else { b };
-            OsStr::from_bytes(&line.iter().map(safe).collect::<Vec<u8>>())
-                .to_string_lossy()
-                .into_owned()
-        };
+        let shown = |line: &[u8]| String::from_utf8_lossy(&safe(line)).into_owned();
         let warnings: String = refusal
             .lines(b'w')
             .map(|l| format!("\n      * {}", shown(l)))
@@ -692,7 +737,11 @@ fn explain(e: io::Error, source: &OsStr, target: &OsStr, kind: &OsStr, flags: u6
         errno::EBUSY => {
             let mounts = bu_mount::mounts().unwrap_or_default();
             match mounts.iter().find(|m| m.source == source) {
-                Some(m) => format!("{from} already mounted on {}.", m.target.to_string_lossy()),
+                Some(m) => {
+                    let target = safe(m.target.as_bytes());
+                    let target = String::from_utf8_lossy(&target);
+                    format!("{from} already mounted on {target}.")
+                }
                 None => format!("{from} already mounted or mount point busy."),
             }
         }

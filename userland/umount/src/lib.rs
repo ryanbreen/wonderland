@@ -123,7 +123,7 @@ type Number = (u64, u64);
 type Helped = Result<u8, (PathBuf, io::Error)>;
 
 /// The namespace that this came from, and the name of the one that it is in.
-struct Kernel(Option<(File, OsString)>);
+struct Kernel(Option<(Option<File>, OsString)>);
 impl System for Kernel {
     fn root(&self) -> bool {
         bu_sys::user_ids().1 == 0
@@ -166,8 +166,13 @@ impl System for Kernel {
         if program.subtype {
             args.extend(["-t".into(), mount.kind.clone()]);
         }
-        let home = self.0.as_ref().map(|(file, _)| file);
-        Some(program.run(&args, home).map_err(|e| (program.path, e)))
+        let status = match &self.0 {
+            None => program.run(&args, None),
+            Some((Some(home), _)) => program.run(&args, Some(home)),
+            // It must not run where a container chose what /sbin has.
+            Some((None, _)) => Err(io::ErrorKind::NotFound.into()),
+        };
+        Some(status.map_err(|e| (program.path, e)))
     }
     fn free_loop(&mut self, name: &OsStr, number: Option<Number>) -> io::Result<()> {
         // The name may be a link that leads elsewhere by now.
@@ -206,8 +211,16 @@ fn freeze(target: &OsStr) -> io::Result<()> {
     mounting::set_attributes(mount.as_fd(), false, attribute::READ_ONLY, 0, None)
 }
 
+/// A name for a terminal, with a question mark for each control character. Anyone may have
+/// chosen those of the mounts.
+fn safe(name: &[u8]) -> Vec<u8> {
+    let safe = |&b: &u8| if b.is_ascii_control() { b'?' } else { b };
+    name.iter().map(safe).collect()
+}
+
 fn say(pieces: &[&[u8]]) -> io::Result<()> {
-    bu_sys::messages().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
+    let text = safe(&pieces.concat());
+    bu_sys::messages().write_all(&[b"umount: ", &text[..], b"\n"].concat())
 }
 
 /// The lowest one of the mounts that are stacked on one directory.
@@ -228,7 +241,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     if let Some(namespace) = namespace.and_then(|o| o.value) {
         // A helper runs where umount came from.
         let home = File::open("/proc/self/ns/mnt").ok();
-        kernel.0 = home.map(|home| (home, namespace.to_owned()));
+        kernel.0 = Some((home, namespace.to_owned()));
         if let Err((file, e)) = bu_mount::enter(namespace) {
             let what = b"failed to set target namespace to ";
             let error = bu_diag::file_error(&e);
@@ -301,7 +314,11 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         let target = row.target.as_bytes();
         if all && ignored(row) {
             if has("verbose") {
-                writeln!(out, "{:<25}: ignored", row.target.display())?;
+                writeln!(
+                    out,
+                    "{:<25}: ignored",
+                    String::from_utf8_lossy(&safe(target))
+                )?;
             }
             return Ok(0);
         }
@@ -370,9 +387,12 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             } else {
                 "unmounted"
             };
-            let name = row.target.display();
             if all {
-                writeln!(out, "{name:<25}: {what}")?;
+                writeln!(
+                    out,
+                    "{:<25}: {what}",
+                    String::from_utf8_lossy(&safe(target))
+                )?;
             } else if (recursive || everywhere) && !looked_up || row.source.is_empty() {
                 say(&[target, b" ", what.as_bytes()])?;
             } else {

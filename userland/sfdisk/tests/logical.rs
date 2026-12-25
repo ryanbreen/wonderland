@@ -106,6 +106,10 @@ fn a_dump_is_restored_and_changed() {
         (&["-qN", "6", "DISK"], "size=8192\n", "20480 108544 10240 8192 4096"),
         (&["-q", "--delete", "DISK", "6"], "", "20480 108544 10240 4096"),
         (&["-q", "--delete", "DISK", "5"], "", "20480 108544 20480 4096"),
+        // The numbers are those that the disk has now, whatever their order. sfdisk 2.41.5
+        // deletes 5 and 7 here, since 6 becomes 5 and 7 becomes 6 on the way.
+        (&["-q", "--delete", "DISK", "5", "6"], "", "20480 108544 4096"),
+        (&["-q", "--delete", "DISK", "6", "5"], "", "20480 108544 4096"),
     ] {
         fs::write(&disk.0, &before).unwrap();
         let (ok, text) = disk.run(args, script);
@@ -114,6 +118,43 @@ fn a_dump_is_restored_and_changed() {
         let now: Vec<_> = now.iter().map(|(_, s)| s.to_string()).collect();
         assert_eq!(now.join(" "), expected, "{args:?}");
     }
+}
+
+/// The superblock of a RAID member that ends with the disk is where one of the whole disk
+/// would be. sfdisk 2.41.5 takes it for that, and removes it.
+#[test]
+fn what_lies_in_a_partition_is_not_removed_with_the_signatures_of_the_disk() {
+    let disk = Disk::new("raid");
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .open(&disk.0)
+        .unwrap();
+    let at = (64 << 20) - (64 << 10);
+    let words = |at: u64, words: &[u32]| {
+        let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        file.write_all_at(&bytes, at).unwrap();
+    };
+    words(
+        at,
+        &[0xa92b_4efc, 0, 90, 0, 0, 1, 1, 1, 1024, 2, 2, 0, 0, 2, 3, 4],
+    );
+    let there = || {
+        let mut magic = [0; 4];
+        file.read_exact_at(&mut magic, at).unwrap();
+        u32::from_le_bytes(magic) == 0xa92b_4efc
+    };
+    let always = |args: &[&str], script| {
+        let args = [&["-q", "--wipe", "always", "DISK"], args].concat();
+        let (ok, text) = disk.run(&args, script);
+        assert!(ok, "{args:?}: {text}");
+    };
+    always(&["-N", "1"], "size=8192\n");
+    always(&["-a"], ",1M\n");
+    assert!(there());
+    // A new table holds nothing of the old one.
+    always(&[], "2048,2048\n");
+    assert!(!there());
 }
 
 /// A chain that ends in a record without a signature is shown, and it can be

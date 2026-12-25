@@ -67,7 +67,7 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
     let Some((_, base)) = outer else {
         return Ok(());
     };
-    chain(f, base, t)?;
+    t.chain = chain(f, base, t)?;
     // The record of a partition that is gone keeps the link to the next one
     // where the extended partition starts, until the table is written again.
     if let Some(first) = t.records.first_mut() {
@@ -76,16 +76,16 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
     Ok(())
 }
 
-/// Read the boot records from the one in sector BASE on. What a new chain would
-/// not have makes the table an odd one.
-fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<()> {
+/// Read the boot records from the one in sector BASE on, and give their sectors.
+/// What a new chain would not have makes the table an odd one.
+fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<Vec<usize>> {
     let mut at = base;
     let mut seen = Vec::new();
     loop {
         // A chain that leaves the disk ends there.
         if at >= t.sectors {
             t.odd = true;
-            return Ok(());
+            return Ok(seen);
         }
         let record = read(f, at * 512, 512)?;
         let number = t.slots.len() + 1;
@@ -93,7 +93,7 @@ fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<()> {
         if record[510..] != [85, 170] {
             // The first record of an extended partition that nobody used.
             if at == base && !used {
-                return Ok(());
+                return Ok(seen);
             }
             t.odd = true;
             let note = format!("The boot record of partition {number} has no signature.");
@@ -127,18 +127,18 @@ fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<()> {
             None => t.notes.push(format!("omitting empty partition ({number})")),
         }
         let Some(next) = link else {
-            return Ok(());
+            return Ok(seen);
         };
         if seen.contains(&next) {
             let note = "The logical partitions are linked in a circle, and end here.";
             t.notes.push(note.into());
             t.odd = true;
-            return Ok(());
+            return Ok(seen);
         }
         if t.slots.len() >= MOST || seen.len() >= 256 {
             t.notes.push(format!("Omitting partitions after #{MOST}."));
             t.odd = true;
-            return Ok(());
+            return Ok(seen);
         }
         at = next;
     }
@@ -190,8 +190,7 @@ pub(super) fn entry(p: &Partition, base: usize) -> Result<[u8; 16]> {
     Ok(e)
 }
 
-/// Write the boot records of the extended partition. One that the disk has
-/// already keeps what comes before its entries.
+/// Write the boot records of the extended partition.
 pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
     let Some((_, outer)) = t.extended() else {
         return Ok(());
@@ -199,7 +198,7 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
     // The records of the table that this one was read from.
     let mut old = Vec::new();
     if t.loaded {
-        old = Table::load(f)?.map(|t| t.records).unwrap_or_default();
+        old = Table::load(f)?.map(|t| t.chain).unwrap_or_default();
     }
     if outer.kept() {
         old.push(outer.start);
@@ -217,6 +216,30 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
             false => write(f, place, &record),
         };
     }
+    // All of them are made before the first is written. Those that the disk does
+    // not have yet come first, and the others from the last to the first, so that
+    // no record leads to one that is not there, whatever ends this halfway.
+    let [new, changed] = records(f, t, outer, &old)?;
+    for (at, record) in new.iter().rev() {
+        write(f, at * 512, record)?;
+    }
+    if !new.is_empty() {
+        f.sync_all()?;
+    }
+    for (at, record) in changed.iter().rev() {
+        write(f, at * 512, record)?;
+    }
+    Ok(())
+}
+
+/// Boot records, and the sectors that they go to.
+type Records = Vec<(usize, [u8; 512])>;
+
+/// The boot records of T that the disk does not have as they are: those that are
+/// new to it, and those among the OLD ones, which keep what comes before their
+/// entries.
+fn records(f: &mut File, t: &Table, outer: &Partition, old: &[usize]) -> Result<[Records; 2]> {
+    let (mut new, mut changed) = (Vec::new(), Vec::new());
     for (k, &at) in t.records.iter().enumerate() {
         let had = read(f, at * 512, 512)?;
         let mut record = [0; 512];
@@ -246,10 +269,15 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
         }
         record[510..].copy_from_slice(&[85, 170]);
         if had != record {
-            write(f, at * 512, &record)?;
+            let place = if old.contains(&at) {
+                &mut changed
+            } else {
+                &mut new
+            };
+            place.push((at, record));
         }
     }
-    Ok(())
+    Ok([new, changed])
 }
 
 /// An extended partition starts with a boot record. Don't write one over the
@@ -577,6 +605,11 @@ mod tests {
         );
         assert_eq!(hole.0, [(5, 36864, 20480)]);
         assert_eq!(hole.1, ["omitting empty partition (5)"]);
+        let t = Table::load(&mut disk(
+            "hole-chain",
+            &[(22528, &[slot(0, 0, 0, 0), next()]), (34816, &[second()])],
+        ));
+        assert_eq!(t.unwrap().unwrap().chain, [22528, 34816]);
         // Links that lead back, off the disk, and to a record of zeros.
         let back = [second(), slot(0, 5, 0, 22528)];
         let circle = read("circle", &[(22528, &[first(), next()]), (34816, &back)]);
@@ -717,6 +750,11 @@ mod tests {
         assert_eq!(t.add_logical(new(24576, 16384)).unwrap(), 6);
         assert_eq!(t.records, [22528, 53248, 22529]);
         assert!(t.reorder() && !t.reorder());
+        // The new record is written before the one that will lead to it.
+        let outer = t.extended().unwrap().1;
+        let parts = super::records(&mut f, &t, outer, &t.chain).unwrap();
+        let sectors = parts.map(|part| part.iter().map(|r| r.0).collect::<Vec<_>>());
+        assert_eq!(sectors, [vec![22529], vec![22528]]);
         t.save(&mut f).unwrap();
         assert_eq!(
             records(&mut f),
