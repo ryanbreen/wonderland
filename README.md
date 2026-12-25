@@ -279,8 +279,8 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `sudo`, `su`, and `login` check the yescrypt password hashes that Debian makes only on Linux,
   with the system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck`
   replays journals, and checks and repairs ext2, ext3, and ext4, but refuses volumes with
-  encryption or quotas, as `debugfs -w` does, keeps no undo file, and takes a damaged index
-  of a directory away instead of making it again.
+  encryption or quotas, as `debugfs -w` does, and takes a damaged index of a directory away
+  instead of making it again.
   `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
   AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
   connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.
@@ -495,12 +495,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,243 cases. bcapture records the 13,182 marked
+The suites' manifests hold 14,248 cases. bcapture records the 13,187 marked
 `"source":"gnu"`, and the 1,061 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,698 rows, for 580 commands: 13,568 name a pinned reference
+ORACLE files hold 13,703 rows, for 580 commands: 13,573 name a pinned reference
 program (441 of them with a `manual:` note, for a case bcapture did not record), 114
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 582 of 14,243
+no reference (`none`): Breenix-only cases with no reference golden. 582 of 14,248
 cases have no ORACLE row (582 of the 1,061 marked `manual`).
 <!-- goldens: end -->
 
