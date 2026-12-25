@@ -13,6 +13,15 @@ pub trait Source {
     fn line(&self, row: usize) -> Option<&[u8]>;
 }
 
+/// A line at some row without others around it.
+pub(crate) struct Alone<'a>(pub &'a [u8], pub usize);
+
+impl Source for Alone<'_> {
+    fn line(&self, row: usize) -> Option<&[u8]> {
+        (row == self.1).then_some(self.0)
+    }
+}
+
 /// A line, and an offset in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Place {
@@ -60,7 +69,8 @@ pub struct Context<'a> {
 }
 
 type Result<T> = std::result::Result<T, &'static str>;
-const PARENS: &str = "Unmatched \\( or \\)";
+const OPEN: &str = "Unmatched \\(";
+const CLOSE: &str = "Unmatched \\)";
 const TOO_BIG: &str = "The pattern is too big";
 const TOO_LONG: &str = "The pattern takes too long";
 const NOTHING: &str = "A multi follows nothing";
@@ -483,7 +493,7 @@ impl Parser<'_> {
                 None | Some(Token::Magic('|' | '&')) => break,
                 Some(Token::Magic(')')) => {
                     if self.depth == 0 {
-                        return Err(PARENS);
+                        return Err(CLOSE);
                     }
                     break;
                 }
@@ -681,7 +691,7 @@ impl Parser<'_> {
         }
         let inside = self.alternatives()?;
         if self.token(false) != Some(Token::Magic(')')) {
-            return Err(PARENS);
+            return Err(OPEN);
         }
         self.depth -= 1;
         Ok(inside)
@@ -1538,7 +1548,7 @@ impl Pattern {
         };
         let node = parser.alternatives()?;
         if !parser.rest.is_empty() {
-            return Err(PARENS);
+            return Err(CLOSE);
         }
         let smart = context.icase && !(context.smartcase && parser.capital);
         let icase = parser.icase.or(icase).unwrap_or(smart);
@@ -1604,13 +1614,7 @@ impl Pattern {
 
     /// The bytes of the first match in a line, which has no other lines around it.
     pub fn find_in(&self, line: &[u8], row: usize) -> Result<Option<Range<usize>>> {
-        struct Line<'a>(&'a [u8], usize);
-        impl Source for Line<'_> {
-            fn line(&self, row: usize) -> Option<&[u8]> {
-                (row == self.1).then_some(self.0)
-            }
-        }
-        let found = self.search(&Line(line, row), row, 0, true)?;
+        let found = self.search(&Alone(line, row), row, 0, true)?;
         Ok(found.map(|found| found.from().col..found.to().col))
     }
 

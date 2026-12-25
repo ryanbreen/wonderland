@@ -1,0 +1,8 @@
+r !echo %:s?deep?flat? %:gs?e?E? %:t:s+\(.*\)\.c+\1.h+:r
+%p
+e! my\ file
+r !for f in %:S x; do echo "<$f>"; done
+w! %:s/my/your/
+r %:s?my?your?
+%p
+q!

@@ -85,6 +85,17 @@ fn ex_shell_repeats_history_inside_arguments() {
 }
 
 #[test]
+fn selected_text_is_one_word_for_the_manual_program() {
+    let path = std::env::temp_dir().join(format!("vi-manual-{}", std::process::id()));
+    let text = br"it's; `x` $HOME 100%\\!# \\% \'";
+    let keys = format!(":set kp=printf\\ \\\\%s\\ >{}\rv$hK", path.display());
+    edit(text, keys.as_bytes());
+    let got = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(got.unwrap(), text);
+}
+
+#[test]
 fn filename_never_becomes_shell_syntax() {
     let mut ed = Editor::new(Options {
         ex: true,
@@ -308,6 +319,27 @@ fn dot_count_replaces_both_operator_and_motion_counts() {
 }
 
 #[test]
+fn what_delete_takes_does_not_come_back_as_a_blank_of_a_wide_character() {
+    // Measured. The first letter of each took one of the two columns, and ! is Delete here.
+    for (text, keys, left) in [
+        ("世", "gRx!\x08", "世\n"),
+        ("世xyz", "gRx!!\x08", "世yz\n"),
+        ("世界", "gRxy\x08!\x08", "世界\n"),
+        ("世界", "gRx!", "x界\n"),
+    ] {
+        let mut vi = edit(text.as_bytes(), b"");
+        for part in keys.split_inclusive('!') {
+            press(&mut vi, part.trim_end_matches('!').as_bytes());
+            if part.ends_with('!') {
+                vi.key(Key::Delete, &mut io::sink());
+            }
+        }
+        press(&mut vi, b"\x1b");
+        assert_eq!(vi.editor.buffer.bytes(), left.as_bytes(), "{text} {keys:?}");
+    }
+}
+
+#[test]
 fn a_visual_put_replaces_the_selection_as_one_change() {
     let vi = edit(b"\xff\xe7\x95\x8c!\nabc", b"vlyj0vlpA!\x1buu\x12\x12");
     assert_eq!(
@@ -345,6 +377,7 @@ fn a_sourced_file_is_one_change_also_when_it_asks() {
 fn press(vi: &mut Visual, keys: &[u8]) {
     for &b in keys {
         let key = match b {
+            8 => Key::Backspace,
             13 => Key::Enter,
             27 => Key::Escape,
             _ => Key::Byte(b),

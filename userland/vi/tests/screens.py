@@ -103,6 +103,7 @@ CASES = [
     # Windows and their status lines.
     ("f", "", [":sp\r"]),
     ("f", "", [":vs\r"]),
+    ("words", "", ["3G", ":sp\r"]),
     ("f", "", [":sp g\r", "5j", "dd"]),
     ("f", "", [":vs g\r", "12G", "\x17l"]),
     ("f", "", [":new\r", "iabc\x1b"]),
@@ -132,6 +133,8 @@ CASES = [
     ("f", "", [":bo sp g\r", ":to vs h\r"]),
     ("f", "", [":vert sb f\r", ":e g\r"]),
     ("f", "", [":sp\r", "5Gdd", "\x17j", "G"]),
+    ("f", "so=5", [":sp\r", "G", "dd"]),
+    ("f", "so=5", ["Gzt"]),
     ("f", "", ["20G", ":sp\r", "ggOnew\x1b"]),
     ("f", "", [":vs\r", ":windo set nu\r"]),
     ("f", "", [":vs\r", ":set nowrap\r", "3zl", "\x17l"]),
@@ -176,6 +179,8 @@ CASES = [
     ("f", "", [f"6GA {X}{P}<F5>"]),
     ("f", "", [f"60GAf{N}<F5>"]),
     ("code.c", "", [f"GA{N}<F5>"]),
+    # This one is last: the window keeps its size.
+    ("f", "", ["20G", "z4\r", "\x04"]),
 ]
 
 

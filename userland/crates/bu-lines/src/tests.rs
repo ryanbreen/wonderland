@@ -846,6 +846,18 @@ fn a_shell_command_that_fails_to_start_leaves_the_last_one() {
 }
 
 #[test]
+fn a_g_after_a_name_that_starts_no_modifier_is_text() {
+    with_file("modifier", b"one\n", |e, dir| {
+        // Measured.
+        for ending in [":g", ":gx", ":s"] {
+            run(e, format!("w %{ending}")).unwrap();
+            let name = dir.join(format!("doc{ending}"));
+            assert_eq!(fs::read(name).unwrap(), b"one\n");
+        }
+    });
+}
+
+#[test]
 fn a_file_with_carriage_returns_keeps_them_and_so_does_its_copy() {
     with_file("dos", b"one\r\ntwo\r\n", |e, dir| {
         let path = dir.join("doc");
@@ -905,7 +917,7 @@ fn every_name_is_one_word_of_a_command() {
         let start = format!("!cat {folder}/a");
         for name in [
             "a;b", "a&b", "a`b`", "a$(b)", "a'\"b", "a<>|b", "a *?[b]", "a\\b", "a!b", "a%#b",
-            "a~{b,c}", "a\tb", "a\u{e9}",
+            "a~{b,c}", "a\tb", "a\r", "a\u{e9}",
         ] {
             let path = dir.join(name);
             fs::write(&path, name).unwrap();
@@ -916,7 +928,8 @@ fn every_name_is_one_word_of_a_command() {
             run(e, shell).unwrap();
             assert_eq!(e.buffer.line(e.buffer.dot), Some(name.as_bytes()));
             let (_, found) = endings(e, &format!("e {folder}/a"));
-            let read = e.filename(&found[0].text).unwrap();
+            let line = [&found[0].text[..], b" "].concat();
+            let read = e.filename(commands::trimmed(&line)).unwrap();
             assert_eq!(read, path.as_os_str().as_bytes());
             fs::remove_file(&path).unwrap();
         }
@@ -924,7 +937,9 @@ fn every_name_is_one_word_of_a_command() {
         fs::write(dir.join("a\nb"), "").unwrap();
         assert_eq!(e.endings(start.as_bytes()).unwrap().1, []);
     });
-    for name in ["+q", ">>a", "!a", "~/a", " a ", "a\n", "$HOME", "#", "-"] {
+    for name in [
+        "+q", ">>a", "!a", "~/a", " a ", "a\n", "a\r", "a\x0c", "$HOME", "#", "-",
+    ] {
         let escaped = Editor::escaped(name.as_bytes());
         let e = Editor::new(Options {
             ex: true,

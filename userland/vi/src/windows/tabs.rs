@@ -98,10 +98,10 @@ impl Visual {
             return Ok(());
         }
         let old = self.windows.current;
-        let (own, jumps) = self.leave_for(self.windows.pages[to].current);
+        let (own, trail) = self.leave_for(self.windows.pages[to].current);
         let (own, force, hide) = match leave {
             Leave::Open => {
-                self.editor.window_jumps.insert(old, jumps);
+                self.editor.trails.insert(old, trail);
                 (Some((old, own)), false, false)
             }
             Leave::Closed { force, hide } => (None, force, hide),
@@ -155,8 +155,7 @@ impl Visual {
         self.locate();
         let old = self.windows.current;
         let own = self.parked();
-        let jumps = self.editor.jumps.clone();
-        self.editor.window_jumps.insert(old, jumps);
+        self.copy_trail(old);
         self.park_page(Some((old, own)));
         self.windows.made += 1;
         let new = self.windows.made;
@@ -226,7 +225,7 @@ impl Visual {
             files = others.values().map(row).collect();
             files.push(own);
             others.keys().for_each(|id| {
-                self.editor.window_jumps.remove(id);
+                self.editor.trails.remove(id);
             });
             let to = match at + 1 < self.windows.pages.len() {
                 true => at + 1,
@@ -236,7 +235,7 @@ impl Visual {
         } else {
             files = self.windows.pages[at].windows.values().map(row).collect();
             for id in self.windows.pages[at].windows.keys() {
-                self.editor.window_jumps.remove(id);
+                self.editor.trails.remove(id);
             }
         }
         self.windows.pages.remove(at);
@@ -267,7 +266,7 @@ impl Visual {
             let ids: Vec<_> = page.windows.iter().filter_map(shows).collect();
             for id in ids {
                 page.windows.remove(&id);
-                self.editor.window_jumps.remove(&id);
+                self.editor.trails.remove(&id);
                 let next = page.layout.as_mut();
                 let next = next.and_then(|layout| layout.close(id, after, true, LEAST_WIDTH));
                 let next = next.or_else(|| page.windows.keys().next().copied());
