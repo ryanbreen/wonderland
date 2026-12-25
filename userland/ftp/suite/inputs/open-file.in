@@ -1,0 +1,6 @@
+size a
+quote NOOP
+user joe secret
+open
+close
+quote NOOP

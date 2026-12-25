@@ -83,7 +83,7 @@ cronnext	cronie	1.7.2	cronie 1.7.2-4	19	https://github.com/cronie-crond/cronie/r
 crontab	cron	3.0pl1	cron 3.0pl1-197	15	https://tracker.debian.org/pkg/cron	unknown	0	none	3.0pl1	cron 3.0pl1-197	same
 csplit	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ctrlaltdel	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
-curl	curl	8.14.1	curl 8.14.1-2+deb13u7	895	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
+curl	curl	8.14.1	curl 8.14.1-2+deb13u7	987	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
 cut	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cxxfilt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 date	GNU Coreutils	9.7	coreutils 9.7-3	35	https://ftp.gnu.org/gnu/coreutils/	unknown	0	macos 1 (unknown)	9.7	coreutils 9.7-3	same
@@ -134,7 +134,7 @@ fadvise	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel
 faillog	shadow-utils	4.13.1	login 1:4.13.1+dfsg1-0+deb12u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
 fallocate	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 false	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-fatlabel	dosfstools	4.2	dosfstools 4.2-1.2	15	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+fatlabel	dosfstools	4.2	dosfstools 4.2-1.2	18	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fbset	fbset	2.1	fbset 2.1-34	2	https://tracker.debian.org/pkg/fbset	unknown	6	none	2.1	fbset 2.1-34	same
 fdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	25	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
 fgconsole	kbd	2.7.1	kbd 2.7.1-2	3	https://www.kernel.org/pub/linux/utils/kbd/	unknown	2	none	2.7.1	kbd 2.7.1-2	same
@@ -153,20 +153,20 @@ fsck	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	13	https://www.kernel.org/pub
 fsck-ext2	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 fsck-ext3	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	4	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 fsck-ext4	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	5	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
-fsck-fat	dosfstools	4.2	dosfstools 4.2-1.2	12	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+fsck-fat	dosfstools	4.2	dosfstools 4.2-1.2	37	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fsck-minix	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 fsck-msdos	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fsck-vfat	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fsck.ext2	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 fsck.ext3	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	4	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 fsck.ext4	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	5	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
-fsck.fat	dosfstools	4.2	dosfstools 4.2-1.2	12	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+fsck.fat	dosfstools	4.2	dosfstools 4.2-1.2	37	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fsck.minix	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 fsck.msdos	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fsck.vfat	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fsfreeze	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	28	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 fstrim	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	6	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftp 2:2.6-3+deb13u3	same
+ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	21	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftp 2:2.6-3+deb13u3	same
 ftpd	GNU Inetutils	2.6	inetutils-ftpd 2:2.6-3+deb13u3	4	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftpd 2:2.6-3+deb13u3	same
 funzip	UnZip	6.0	unzip 6.0-29+deb13u1	26	https://infozip.sourceforge.net/UnZip.html	unknown	1	none	6.0	unzip 6.0-29+deb13u1	same
 fuser	psmisc	23.7	psmisc 23.7-2	9	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
@@ -300,24 +300,24 @@ mcookie	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	2	https://www.kernel.org/p
 md5sum	GNU Coreutils	9.7	coreutils 9.7-3	22	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 mesg	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 mkdir	GNU Coreutils	9.7	coreutils 9.7-3	17	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-mkdosfs	dosfstools	4.2	dosfstools 4.2-1.2	2	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+mkdosfs	dosfstools	4.2	dosfstools 4.2-1.2	3	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 mke2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	43	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 4 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mkfifo	GNU Coreutils	9.7	coreutils 9.7-3	11	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 mkfs	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 mkfs-ext2	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	7	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 4 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mkfs-ext3	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 2 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mkfs-ext4	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	12	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 6 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
-mkfs-fat	dosfstools	4.2	dosfstools 4.2-1.2	4	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+mkfs-fat	dosfstools	4.2	dosfstools 4.2-1.2	20	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 mkfs-minix	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 mkfs-msdos	dosfstools	4.2	dosfstools 4.2-1.2	5	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
-mkfs-vfat	dosfstools	4.2	dosfstools 4.2-1.2	2	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+mkfs-vfat	dosfstools	4.2	dosfstools 4.2-1.2	3	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 mkfs.ext2	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	7	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 4 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mkfs.ext3	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 2 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mkfs.ext4	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	12	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 6 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
-mkfs.fat	dosfstools	4.2	dosfstools 4.2-1.2	4	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+mkfs.fat	dosfstools	4.2	dosfstools 4.2-1.2	20	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 mkfs.minix	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 mkfs.msdos	dosfstools	4.2	dosfstools 4.2-1.2	5	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
-mkfs.vfat	dosfstools	4.2	dosfstools 4.2-1.2	2	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
+mkfs.vfat	dosfstools	4.2	dosfstools 4.2-1.2	3	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 mklost+found	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	2	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mklost-found	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	2	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mknod	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

@@ -275,9 +275,13 @@ fn times(expected: &[u8], actual: &[u8]) -> Result<Vec<u8>, String> {
         }
         if key == b"{rate}" {
             len += usize::from(value.get(len) == Some(&b' '));
-            len += usize::from(matches!(value.get(len), Some(b'K' | b'M' | b'G' | b'T')));
-            let unit = [&b"B/s"[..], b"b/s"].contains(&value.get(len..len + 3).unwrap_or_default());
-            len += if unit { 3 } else { 0 };
+            len += usize::from(matches!(
+                value.get(len),
+                Some(b'k' | b'K' | b'M' | b'G' | b'T')
+            ));
+            let units = [&b"B/s"[..], b"b/s", b"bytes/s"];
+            let unit = units.iter().find(|unit| value[len..].starts_with(unit));
+            len += unit.map_or(0, |unit| unit.len());
         } else if key == b"{spent}" {
             if value.get(len) != Some(&b's') {
                 return Err("expected seconds".into());
@@ -326,6 +330,7 @@ mod tests {
         for actual in [
             &b"100% 1.23M=0.001s\n(12.3 MB/s) in 0s      \n"[..],
             b"100% 6.00 =1.8s\n(980 B/s) in 0.02s\n",
+            b"100% 6.00 kbytes/s=1.8s\n(980 bytes/s) in 0.02s\n",
         ] {
             assert_eq!(times(golden, actual).unwrap(), actual);
         }

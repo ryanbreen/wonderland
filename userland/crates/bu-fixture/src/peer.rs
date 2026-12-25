@@ -22,7 +22,7 @@ mod submission;
 mod web;
 use std::{
     io::{self, Read, Write},
-    net::{Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket},
     sync::{
         atomic::{AtomicBool, Ordering::Relaxed},
         Arc,
@@ -33,8 +33,10 @@ use std::{
 const TIME: Duration = Duration::from_secs(4);
 /// A port with no listener, for refused-connection cases.
 const CLOSED: u16 = 29380;
-/// The FTP server of curl's and wget's cases, with its data port after it.
+/// The FTP server of the cases of curl, wget, and ftp, with its data port after it.
 const FILES: u16 = 29435;
+/// The same over IPv6.
+const SIX: u16 = 29493;
 /// The same with TLS once a client asks for it, and with TLS from the start.
 const COVERED: u16 = 29437;
 const SECURE: u16 = 29445;
@@ -83,6 +85,9 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("ftp", "verbose") => 29364,
         ("ftp", "prompt") => 29365,
         ("ftp", "remove" | "remove-verbose") => 29451,
+        ("ftp", id) if id.starts_with("six") => SIX,
+        ("ftp", "bad-option" | "alone") => return None,
+        ("ftp", _) => FILES,
         ("tftp", "missing") => 29452,
         ("telnet", "end-of-input") => 29453,
         ("telnet", "hangup") => 29454,
@@ -228,6 +233,29 @@ impl Peer {
         };
         let addr = (Ipv4Addr::LOCALHOST, port);
         let id = id.to_string();
+        if program == "ftp" && matches!(port, FILES | SIX) {
+            let host = match port {
+                SIX => IpAddr::V6(Ipv6Addr::LOCALHOST),
+                _ => Ipv4Addr::LOCALHOST.into(),
+            };
+            let listener = TcpListener::bind((host, port))?;
+            let data = TcpListener::bind((host, port + 1))?;
+            p.listener = Some(listener.try_clone()?);
+            let over = p.over.clone();
+            // One client can have two sessions at a time.
+            p.worker = Some(thread::spawn(move || {
+                let shared = crate::ftp::Shared::covered(data, crate::ftp::Cover::Never);
+                thread::scope(|scope| loop {
+                    let stream = listener.accept()?.0;
+                    if over.load(Relaxed) {
+                        return Ok(());
+                    }
+                    let shared = &shared;
+                    scope.spawn(move || crate::ftp::session(stream, shared));
+                })
+            }));
+            return Ok(p);
+        }
         if matches!(port, FILES | COVERED | SECURE) {
             let cover = match port {
                 COVERED => crate::ftp::Cover::Asked,

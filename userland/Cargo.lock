@@ -1137,8 +1137,10 @@ name = "bu-fat"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-probe",
+ "bu-screen",
  "bu-sys",
  "bu-time",
 ]
@@ -1192,7 +1194,9 @@ dependencies = [
 name = "bu-ftp"
 version = "0.1.0"
 dependencies = [
+ "bu-diag",
  "bu-inet",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3603,7 +3607,9 @@ dependencies = [
  "bu-diag",
  "bu-ftp",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
+ "bu-walk",
  "libbreenix",
 ]
 
@@ -4939,6 +4945,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-fat",
+ "bu-mount",
  "bu-opt",
  "bu-probe",
  "bu-sys",
