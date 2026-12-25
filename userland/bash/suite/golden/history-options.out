@@ -36,13 +36,16 @@ four
    16  history 2
 history
 2
+   17  HISTCONTROL=ignoreboth HISTIGNORE='secret*'
+   18  same
+   19  history 3
 1
 1
 1
 1
-   20  history -an; echo $?
-   21  HISTSIZE=3
-   22  history
+   24  history -an; echo $?
+   25  HISTSIZE=3
+   26  history
 five
     3  echo five
     4  history

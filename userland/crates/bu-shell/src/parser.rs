@@ -1280,9 +1280,7 @@ impl<'a> Parser<'a> {
                 && redirects.is_empty()
                 && self.take("(")
             {
-                let name = self.input.slice(start);
-                let end = name.iter().take_while(|&&b| !ends_word(b)).count();
-                let name = name[..end].to_vec();
+                let name = self.input.between(start, end).to_vec();
                 if !self.take(")") {
                     return self.unexpected();
                 }
@@ -1361,6 +1359,7 @@ impl<'a> Parser<'a> {
         } else {
             Some(None)
         };
+        let end = self.input.pos;
         let append = self.at(0) == Some(b'+') && self.at(1) == Some(b'=');
         let found = subscript.filter(|_| append || self.at(0) == Some(b'='));
         let Some(subscript) = found else {
@@ -1369,7 +1368,9 @@ impl<'a> Parser<'a> {
         };
         self.skip(1 + usize::from(append));
         let value = if bash && self.at(0) == Some(b'(') {
-            self.array()?
+            let member = subscript.as_ref();
+            let member = member.map(|_| self.input.between(start, end).into());
+            self.array(member)?
         } else {
             let start = self.input.pos;
             let mut parts = self.word(Mode::Word)?;
@@ -1402,7 +1403,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The elements between the parentheses of `a=(...)`.
-    fn array(&mut self) -> Parsed<Assigned> {
+    fn array(&mut self, member: Option<Rc<[u8]>>) -> Parsed<Assigned> {
         let line = self.input.line;
         self.skip(1);
         let mut elements = Vec::new();
@@ -1424,6 +1425,7 @@ impl<'a> Parser<'a> {
                 return Ok(Assigned::Array {
                     elements,
                     source: source.into(),
+                    member,
                 });
             }
             if !elements.is_empty() {
@@ -1466,7 +1468,8 @@ impl<'a> Parser<'a> {
         let mut body = self.command()?;
         // Its redirections are part of the call.
         body.end = body.line;
-        if name.iter().any(|b| b"'\"\\$`".contains(b)) {
+        // In bash only the command that defines it fails.
+        if !self.dialect.bash && name.iter().any(|b| b"'\"\\$`".contains(b)) {
             let message = [&b"`"[..], &name, b"': not a valid identifier"].concat();
             let failed = self.fail(message).map_err(lighter);
             return failed.map_err(|error| SyntaxError { line, ..error });
@@ -2357,6 +2360,9 @@ impl<'a> Parser<'a> {
         let opened = self.input.line;
         if colon {
             self.skip(1);
+            if self.at(0) == Some(b'}') {
+                return Ok(None);
+            }
             let offset = self.word(Mode::Slice)?;
             let mut length = None;
             if self.at(0) == Some(b':') {

@@ -113,7 +113,8 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let list = list.unwrap_or_default();
         for entry in list.split(|&b| b == b':').filter(|_| !list.is_empty()) {
             if entry.is_empty() {
-                tries.push((target.clone(), false));
+                let own: &[u8] = if here { b"." } else { &target };
+                tries.push((own.to_vec(), false));
             } else {
                 let slash: &[u8] = if entry.ends_with(b"/") { b"" } else { b"/" };
                 tries.push(([entry, slash, &target].concat(), true));
@@ -190,10 +191,12 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         None => true,
     };
     let set = export(shell, b"PWD", new)? && kept;
+    let mut shown = 0;
     if announce || named || told.is_some() {
-        write_out(shell, b"cd", &text)?;
+        shown = write_out(shell, b"cd", &text)?;
     }
-    Ok((!set || unknown && letters.contains(&b'e') && follow).into())
+    let failed = !set || unknown && letters.contains(&b'e') && follow;
+    Ok(shown.max(failed.into()))
 }
 
 /// Change directory as bash does, and return the new value of `PWD` if
