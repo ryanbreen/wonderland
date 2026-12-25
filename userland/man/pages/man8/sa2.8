@@ -13,6 +13,9 @@ The new report replaces the old one after successful generation.
 HISTORY sets how many days of reports to keep. The default is seven.
 Cleanup applies to regular daily report files.
 .SH ENVIRONMENT
-SA_DIR selects the daily log directory. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+SA_DIR selects the daily log directory in place of /var/log/sysstat. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+.SH LIMITS
+sa2 does not read the settings of /etc/sysstat/sysstat, and it neither compresses
+nor removes the daily files that sadc wrote.
 .SH SEE ALSO
 sar(1), sadf(1), sa1(8), sadc(8)

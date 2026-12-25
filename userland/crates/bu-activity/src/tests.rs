@@ -1,4 +1,213 @@
-use super::*;
+use super::{
+    args::Args,
+    source::{sys, Source},
+    *,
+};
+use std::cell::RefCell;
+
+/// Each folder in turn is the system's root for one reading, a second after the last.
+struct Steps {
+    folders: Vec<PathBuf>,
+    at: usize,
+    proc: Proc,
+}
+impl Steps {
+    fn new(folders: &[PathBuf]) -> Self {
+        Self {
+            proc: Proc::new(&folders[0]),
+            folders: folders.to_vec(),
+            at: 0,
+        }
+    }
+}
+impl Source for Steps {
+    fn proc(&self) -> &Proc {
+        &self.proc
+    }
+    fn now(&self) -> Result<u64> {
+        Ok(1_798_000_000 + self.at as u64)
+    }
+    fn next(&mut self) -> Result<bool> {
+        self.at += 1;
+        let next = self.folders.get(self.at);
+        next.inspect(|folder| self.proc = Proc::new(folder));
+        Ok(next.is_some())
+    }
+}
+/// The three readings of fixture/system.txt, a system with three processors and a source
+/// for every report, as folders. A line @N PATH starts a file that the reading N changed.
+fn unpack(name: &str) -> (PathBuf, Vec<PathBuf>) {
+    let dir = scratch(name);
+    let folders: Vec<_> = (0..3).map(|n| dir.join(n.to_string())).collect();
+    for part in include_str!("../fixture/system.txt").split("\n@") {
+        let (title, text) = part.split_once('\n').unwrap_or((part, ""));
+        let (step, title) = title.trim_start_matches('@').split_once(' ').unwrap();
+        for folder in &folders[step.parse().unwrap()..] {
+            if let Some(path) = title.strip_suffix(" gone") {
+                fs::remove_file(folder.join(path)).unwrap();
+                continue;
+            }
+            let (path, link) = title.split_once(" -> ").unwrap_or((title, ""));
+            let path = folder.join(path);
+            if title.ends_with('/') {
+                fs::create_dir_all(path).unwrap();
+                continue;
+            }
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            if !link.is_empty() {
+                std::os::unix::fs::symlink(link, path).unwrap();
+                continue;
+            }
+            let mut text = text.replace("\\0", "\0");
+            if !text.is_empty() && !text.ends_with('\0') {
+                text.push('\n');
+            }
+            fs::write(path, text).unwrap();
+        }
+    }
+    (dir, folders)
+}
+/// What `line` prints for the readings of `folders`.
+fn show(line: &str, folders: &[PathBuf]) -> Result<String> {
+    let mut words = line.split(' ');
+    let name = words.next().unwrap();
+    let args: Vec<_> = words.map(OsString::from).collect();
+    let mut source = Steps::new(folders);
+    let mut w = vec![];
+    match name {
+        "mpstat" => cpu::report(
+            cpu::Options::parse(args)?,
+            look::Look::default(),
+            &mut source,
+            &mut w,
+        )?,
+        "iostat" => disk::report(
+            &disk::Options::parse(args)?,
+            &look::Look::default(),
+            &mut source,
+            &mut w,
+        )?,
+        "pidstat" => {
+            let view = task::View::new(
+                task::Options::parse(args)?,
+                look::Look::default(),
+                source.proc(),
+            )?;
+            task::report(&view, &mut source, &mut w)?
+        }
+        "sar" => {
+            let o = Args::parse(name, args)?;
+            sar::report(&o, sar::Text::new(&o), &mut source, &mut w, |_| Ok(()))?;
+        }
+        _ => {
+            let words = ["-o", "file", "-A", "1", "2"].map(OsString::from).to_vec();
+            let o = Args::parse("sar", words)?;
+            let records = RefCell::new(vec![]);
+            sar::report(&o, sar::Text::new(&o), &mut source, &mut io::sink(), |r| {
+                let mut r = r.clone();
+                r.fields
+                    .insert(b"system".to_vec(), b"Linux\0host\x007.0\0aarch64".to_vec());
+                records.borrow_mut().push(r);
+                Ok(())
+            })?;
+            let args: Vec<_> = line.split(' ').skip(1).collect();
+            return replay("sadf", &args, &records.into_inner());
+        }
+    }
+    String::from_utf8(w).map_err(|_| invalid())
+}
+/// A report without its dates and times, and without the lines that name this system. The
+/// heading of the USB names is another one in ours: it is in the order of the columns.
+fn masked(report: &str) -> Vec<String> {
+    let named = [
+        " CPU)",
+        "sysname",
+        "nodename",
+        "release",
+        "machine",
+        "timezone",
+        "file-",
+        "manufact;product",
+    ];
+    let mut lines = vec![];
+    for line in report
+        .lines()
+        .filter(|line| !named.iter().any(|name| line.contains(name)))
+    {
+        let mut text = line.as_bytes().to_vec();
+        for shape in ["00:00:00", "0000-00-00", "00/00/00", "1700000000"] {
+            for at in 0..text.len().saturating_sub(shape.len() - 1) {
+                let place = &mut text[at..at + shape.len()];
+                let same = |(a, b): (&u8, u8)| *a == b || b == b'0' && a.is_ascii_digit();
+                if place.iter().zip(shape.bytes()).all(same) {
+                    place.copy_from_slice(shape.as_bytes());
+                }
+            }
+        }
+        lines.push(String::from_utf8(text).unwrap());
+    }
+    lines
+}
+/// fixture/reports.txt has what the commands of sysstat 12.7.5 (Debian 13) printed for the
+/// same readings, each after a line with ### and the command.
+#[test]
+fn every_report_is_that_of_the_reference() {
+    let (dir, folders) = unpack("system");
+    let mut wrong = String::new();
+    for part in include_str!("../fixture/reports.txt").split("### ").skip(1) {
+        let (line, expected) = part.split_once('\n').unwrap();
+        let ours = masked(&show(line, &folders).unwrap());
+        let expected = masked(expected);
+        let first = (0..ours.len().max(expected.len())).find(|&n| ours.get(n) != expected.get(n));
+        if let Some(n) = first {
+            wrong += &format!(
+                "{line}: line {n}\n{:?}\n{:?}\n",
+                ours.get(n),
+                expected.get(n)
+            );
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+    assert!(wrong.is_empty(), "{wrong}");
+}
+/// The columns of /proc/interrupts are those of the processors that are on line.
+#[test]
+fn a_processor_that_is_off_line_does_not_move_the_columns_of_the_others() {
+    let (dir, folders) = unpack("offline");
+    let line = "mpstat -u -I CPU,SCPU -P 2 1 1";
+    let whole = show(line, &folders).unwrap();
+    for folder in &folders {
+        for name in ["interrupts", "softirqs"] {
+            let path = folder.join("proc").join(name);
+            let text = fs::read_to_string(&path).unwrap();
+            let without = |row: &str| -> String {
+                let label = usize::from(!row.starts_with(' ') || row.contains(':'));
+                let words = row.split_whitespace().enumerate();
+                let words = words.filter(|(at, _)| *at != label + 1);
+                words
+                    .map(|(_, word)| format!(" {word}"))
+                    .collect::<String>()
+                    + "\n"
+            };
+            fs::write(&path, text.lines().map(without).collect::<String>()).unwrap();
+        }
+        let path = folder.join("proc/stat");
+        let text = fs::read_to_string(&path).unwrap();
+        let rows = text.lines().filter(|row| !row.starts_with("cpu1 "));
+        fs::write(
+            &path,
+            rows.map(|row| format!("{row}\n")).collect::<String>(),
+        )
+        .unwrap();
+        fs::write(
+            sys(&Proc::new(folder), "devices/system/cpu/online"),
+            "0,2\n",
+        )
+        .unwrap();
+    }
+    assert_eq!(masked(&show(line, &folders).unwrap()), masked(&whole));
+    fs::remove_dir_all(dir).unwrap();
+}
 
 #[test]
 fn guest_is_not_counted_twice_and_reset_does_not_wrap() {
@@ -45,7 +254,14 @@ fn replay_reports_the_recording_system() {
         [&b"Linux"[..], b"h\xff", b"6.1", b"aarch64"].map(<[u8]>::to_vec)
     );
     let mut out = vec![];
-    header(&mut out, 0, 2, &decoded.system().unwrap()).unwrap();
+    header(
+        &mut out,
+        &look::Look::default(),
+        0,
+        2,
+        &decoded.system().unwrap(),
+    )
+    .unwrap();
     assert!(out.starts_with(b"Linux 6.1 (h\xff) \t"));
     sample
         .fields
@@ -316,49 +532,55 @@ fn partitions_are_told_from_disks_by_the_names_around_them() {
     let array = ["sda", "sda1", "sdb", "sdb1", "md0", "dm-0"];
     assert_eq!(total(&array, Some("sda\nsdb\n")), "2.00");
 }
-/// A report has a process whose threads, descriptors, or memory went down, and a long
-/// name or number stays apart from the time before it, as in sysstat 12.7.5.
+/// A process whose threads or memory went down is in the report, and a long name or number
+/// stays apart from the time before it, as in sysstat 12.7.5.
 #[test]
 fn pidstat_reports_a_process_that_shrinks_and_keeps_columns_apart() {
     let dir = scratch("pidstat");
-    let process = dir.join("proc/42");
-    fs::create_dir_all(dir.join("etc")).unwrap();
-    fs::create_dir_all(process.join("fd")).unwrap();
-    let write = |threads: u32, uid: u32| {
-        let size = threads * 1024 * 1024;
-        let stat = format!("42 (pool) S 1 1 1 0 -1 0 7 0 0 0 5 5 0 0 20 0 {threads} 0 9 {size} 9");
-        fs::write(process.join("stat"), stat + &" 0".repeat(28)).unwrap();
-        fs::write(process.join("status"), format!("Uid:\t{uid}\t{uid}\n")).unwrap();
+    let folders = ["0", "1"].map(|name| dir.join(name));
+    let rows = |args: &str, uid: u32| {
+        for (folder, threads) in folders.iter().zip([8, 4]) {
+            let process = folder.join("proc/42");
+            fs::create_dir_all(folder.join("etc")).unwrap();
+            fs::create_dir_all(process.join("fd")).unwrap();
+            let size = threads * 1024 * 1024;
+            let stat =
+                format!("42 (pool) S 1 1 1 0 -1 0 7 0 0 0 5 5 0 0 20 0 {threads} 0 9 {size} 9");
+            fs::write(process.join("stat"), stat + &" 0".repeat(28)).unwrap();
+            fs::write(process.join("status"), format!("Uid:\t{uid}\t{uid}\n")).unwrap();
+            let passwd = "systemd-network:x:998:998::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n";
+            fs::write(folder.join("etc/passwd"), passwd).unwrap();
+            fs::write(folder.join("proc/uptime"), format!("{threads} 0\n")).unwrap();
+            fs::write(folder.join("proc/stat"), "cpu 1 0 0 9\ncpu0 1 0 0 9\n").unwrap();
+            fs::write(folder.join("proc/meminfo"), "MemTotal: 1000 kB\n").unwrap();
+        }
+        let text = show(&format!("pidstat -H {args} 1 1"), &folders).unwrap();
+        let rows: Vec<_> = text.lines().filter(|row| row.ends_with("pool")).collect();
+        rows.join("\n")
     };
-    let passwd = "systemd-network:x:998:998::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n";
-    fs::write(dir.join("etc/passwd"), passwd).unwrap();
-    let rows = |args: &[&str], uid| {
-        write(8, uid);
-        let args = args.iter().map(OsString::from).collect();
-        let options = Args::parse("pidstat", args).unwrap();
-        task::reports(&dir, &options, || write(4, uid)).unwrap()
-    };
-    let [row, average] = rows(&["-v"], 5);
-    assert_eq!(row, "1798000000      5        42       4       0  pool\n");
-    // The mean of the readings with eight and four threads.
+    // The mean is that of the readings after the first.
     assert_eq!(
-        average,
-        "Average:        5        42       6       0  pool\n"
+        rows("-v", 5),
+        "1798000001      5        42       4       0  pool\nAverage:        5        42       4       0  pool"
     );
-    let [row, average] = rows(&["-r"], 1234567);
-    let end = "        42      0.00      0.00    4096      36   0.00  pool\n";
-    assert_eq!(row, format!("1798000000  1234567{end}"));
-    assert!(average.contains("    6144      36 "), "{average}");
-    assert_eq!(rows(&["-w"], 5), ["", ""]);
-    let end = "        42       4       0  pool\n";
+    let end = "        42      0.00      0.00    4096      36   3.60  pool\n";
+    let memory = rows("-r", 1234567);
+    assert!(
+        memory.starts_with(&format!("1798000001  1234567{end}")),
+        "{memory}"
+    );
+    assert_eq!(rows("-w", 5), "");
     for (uid, who) in [
         (998, "  systemd-network"),
         (0, "      root"),
         // An account without a name.
         (77, "     77"),
     ] {
-        let [row, _] = rows(&["-v", "-U"], uid);
-        assert_eq!(row, format!("1798000000{who}{end}"));
+        let text = rows("-v -U", uid);
+        assert!(
+            text.starts_with(&format!("1798000001{who}        42 ")),
+            "{text}"
+        );
     }
     fs::remove_dir_all(dir).unwrap();
 }

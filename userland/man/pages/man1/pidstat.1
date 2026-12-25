@@ -1,32 +1,111 @@
 .TH PIDSTAT 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-pidstat \- measure activity by process
+pidstat \- report what each process or thread did
 .SH SYNOPSIS
-.B pidstat [\-urdw] [\-p LIST] [INTERVAL [COUNT]]
+.B pidstat [OPTION ...] [INTERVAL [COUNT]] [\-e PROGRAM ARGUMENT ...]
 .SH DESCRIPTION
-Without an interval, divide accumulated counters by uptime. Otherwise
-take readings INTERVAL seconds apart. Processes that reuse an ID start
-a new series. By default only active tasks appear.
+Without an INTERVAL, or with 0, report the time since boot. Otherwise report each
+interval of so many seconds, COUNT times or until an interrupt, and then the averages.
 .PP
-Use \-p with a comma list of process IDs, SELF, or ALL.
-Use \-C for a command expression, \-G to select a process family
-by name, \-U for account names and an optional account filter,
-\-t for threads, and \-l for full command lines.
-.PP
-Select processor time (\-u), memory and page faults (\-r), disk
-traffic (\-d), context switches (\-w), stack sizes (\-s), scheduling
-policy (\-R), or thread and descriptor counts (\-v).
-Without \-p, the \-s, \-v, and \-R reports hold the tasks whose values went up or
-down, and \-r those with a page fault or another size. On the Average line, sizes,
-threads, and descriptors are the mean of the readings.
-Use \-I to scale CPU usage by processor count, \-H for epoch time, and
-\-\-dec=N to set precision. Use \-h to combine reports on one line for a
-script: its heading begins with #, and there is no average.
-.PP
-With \-t, a line for the process has \- for the thread, and each thread follows
+Without \-p, only tasks that did something are in a report. For \-s, \-v, and \-R those
+are the tasks whose values went up or down, and for \-r those with a page fault or
+another size. In the averages, sizes, threads, and descriptors are the mean of the
+readings. A process that takes the ID of another starts from zero.
+.SH REPORTS
+.TP
+.B \-u
+Processor time. This is the report without an option.
+.TP
+.B \-r
+Page faults, and the size of memory.
+.TP
+.B \-d
+KiB read, written, and written but dropped, and the delay for input and output in
+clock ticks. \-1 is for what the system does not let you see.
+.TP
+.B \-w
+Context switches that the task asked for, and those that it did not.
+.TP
+.B \-s
+The size of the stack, and the part in use.
+.TP
+.B \-v
+The number of threads, and of open files.
+.TP
+.B \-R
+The real-time priority, and the scheduling policy.
+.SH OPTIONS
+.TP
+.B \-p LIST
+Report these processes, whether they do something or not. LIST has numbers, SELF for
+pidstat itself, or ALL.
+.TP
+.B \-e PROGRAM ARGUMENT ...
+Run the program and report it until it ends. This is the last option.
+.TP
+.B \-C PATTERN
+Report tasks whose name matches this regular expression.
+.TP
+.B \-G PATTERN
+Report processes whose name matches. With \-t, that includes all of their threads.
+.TP
+.B \-U [USER]
+Show the names of users, and report only the tasks of USER.
+.TP
+.B \-t
+Add the threads. The line of a process has a \- for the thread, and each thread follows
 on a line of its own with |__ before its name.
+.TP
+.B \-T TASK | CHILD | ALL
+Report the tasks, or the time and the faults of their children that have ended, or
+both. CHILD has only the reports of \-u and \-r.
+.TP
+.B \-l
+Show the whole command.
+.TP
+.B \-I
+Divide the time by the number of processors, so that all of them are 100%.
+.TP
+.B \-h
+Put every report on one line, for a script. The heading begins with #, and there are
+no averages.
+.TP
+.B \-H
+Give times as seconds since 1970.
+.TP
+.B \-\-human
+Give sizes a unit, and percentages a percent sign.
+.TP
+.B \-\-dec=0, \-\-dec=1, \-\-dec=2
+The number of decimals.
+.TP
+.B \-V, \-\-help
+Print the version, or a summary of the options.
+.SH EXIT STATUS
+With \-e, the status of the program, or 128 and the number of the signal that ended it.
+It is 4 if the program cannot start.
+.SH ENVIRONMENT
+.TP
+.B S_COLORS
+never or always. Without it only a terminal gets colors.
+.TP
+.B S_COLORS_SGR
+Codes for the colors, such as N=34;1:Z=34;22, with the letters that sar(1) explains.
+.TP
+.B S_TIME_FORMAT
+ISO makes the date YYYY-MM-DD.
+.SH LIMITS
+\-U with a user that does not exist, and a \-C or \-G that is not a regular expression,
+are errors. The original then reports every task, or none.
+.PP
+\-T CHILD with only the reports that it does not have is an error that says so.
+.PP
+A task whose guest time grew by more than its user time shows 0 for user time.
+.PP
+When a signal ends the program of \-e, the original has the status 0.
 .SH HOSTS
-On macOS and FreeBSD the I/O, stack, and context switch counts of a task are
-not known, and show as 0 or are left out.
+A report that the system has no counters for is an error. On macOS and FreeBSD those
+are \-d, \-s, \-w, \-R, and \-T CHILD. There the time that a task waited for a
+processor, and the processor that it ran on, are a \- in the report of \-u.
 .SH SEE ALSO
-ps(1), proc_pid_stat(5)
+iostat(1), mpstat(1), ps(1), sar(1), top(1), proc_pid_stat(5)

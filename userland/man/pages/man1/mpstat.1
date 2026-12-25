@@ -1,21 +1,70 @@
 .TH MPSTAT 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-mpstat \- sample CPU utilization
+mpstat \- report what each processor did
 .SH SYNOPSIS
-.B mpstat [\-u] [\-I CPU] [\-P ALL|LIST] [INTERVAL [COUNT]]
+.B mpstat [OPTION ...] [INTERVAL [COUNT]]
 .SH DESCRIPTION
-Report the aggregate since boot when INTERVAL is absent or zero.
-A positive interval gives the seconds between readings. Omit COUNT for
-continuous reporting. A finite run ends with an average over the run.
+Without an INTERVAL, or with 0, report the time since boot. Otherwise report each
+interval of so many seconds, COUNT times or until an interrupt, and then the averages.
 .PP
-Use \-P ALL for aggregate and individual CPUs, or give a comma-separated
-list of CPU numbers and ranges starting at zero. The word all in a list
-stands for the aggregate.
-With \-P or \-I the heading comes with every reading. Without them it comes
-once, or once per screen on a terminal.
-The \-u report separates guest time from user and nice time.
+With \-P, \-N, or more than one report the heading comes with every interval. Without
+them it comes once, or once for each screen on a terminal.
+.SH OPTIONS
+.TP
+.B \-A
+Every report for all processors and nodes: the same as \-n \-u \-I ALL \-N ALL \-P ALL.
+It leaves out what the system does not count.
+.TP
+.B \-u
+The share of time that processors spent in each kind of work. This is the report
+without an option. Guest time is not part of user and nice time here.
+.TP
+.B \-n
+The same for each NUMA node.
+.TP
+.B \-I SUM | CPU | SCPU | ALL
+Interrupts each second: SUM is the total of a processor, CPU is each interrupt, and
+SCPU is each software interrupt. Names can be joined with commas.
+.TP
+.B \-P LIST | ALL
+Report these processors: numbers and ranges such as 0,2\-4, or the word all for the line
+that has them together. ALL also has that line.
+.TP
+.B \-N LIST | ALL
+Report these NUMA nodes, in the same way.
+.TP
+.B \-T
+Add the core, the socket, and the node of each processor.
+.TP
+.B \-H
+Also list processors that are off line, and find those that come on line later.
+.TP
+.B \-o JSON
+Write a JSON document.
+.TP
+.B \-\-dec=0, \-\-dec=1, \-\-dec=2
+The number of decimals.
+.TP
+.B \-V, \-\-help
+Print the version, or a summary of the options.
+.SH ENVIRONMENT
+.TP
+.B S_COLORS
+never or always. Without it only a terminal gets colors.
+.TP
+.B S_COLORS_SGR
+Codes for the colors, such as N=34;1:Z=34;22, with the letters that sar(1) explains.
+.TP
+.B S_TIME_FORMAT
+ISO makes the date YYYY-MM-DD.
+.SH LIMITS
+A processor whose guest time grew by more than its user time shows 0 for user time.
 .PP
-Use \-I CPU for individual interrupt rates per processor. This requires
-per-CPU counters in /proc/interrupts. Combine with \-u for both reports.
+With \-H and \-I CPU, a processor that was added after the start has a line from the
+next interval on.
+.SH HOSTS
+A report that the system has no counters for is an error. macOS counts neither
+interrupts nor nodes, so there only \-u works. Linux has nodes only where the kernel
+was built for them, with /sys/devices/system/node.
 .SH SEE ALSO
-vmstat(8), proc_stat(5)
+iostat(1), pidstat(1), sar(1), vmstat(8), proc_stat(5)

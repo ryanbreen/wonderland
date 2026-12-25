@@ -1,51 +1,194 @@
+//! pidstat(1): what each process or thread did.
 use super::*;
-use bu_proc::Stat;
+use bu_proc::{Fields, Names, Stat};
 use bu_regex::Regex;
-use std::time::Instant;
-/// A process, and one of its threads, or none for the process as a whole.
-type Key = (u32, Option<u32>, i128);
-struct Task {
-    stat: Stat,
-    uid: u32,
-    cmd: Vec<u8>,
-    io_available: bool,
-    counts: [u64; 6],
-    stack: (u64, u64),
-    fds: usize,
-    /// The gauges of every reading of this process added together, and how many there were.
-    sums: ([i128; 6], i128),
+use look::{Ink, Kind, Look};
+use source::{missing, processors, span, ticks, Live, Source};
+use std::{cell::RefCell, process::Command};
+
+/// The reports in the order that they are shown.
+const REPORTS: &[u8] = b"ursdwvR";
+
+#[derive(Default)]
+pub(super) struct Options {
+    /// The letters of the reports.
+    reports: Vec<u8>,
+    task: bool,
+    child: bool,
+    /// One line for all reports, for scripts.
+    line: bool,
+    epoch: bool,
+    /// Divide the CPU use by the number of processors.
+    share: bool,
+    arguments: bool,
+    threads: bool,
+    names: bool,
+    human: bool,
+    dec: usize,
+    user: Option<Vec<u8>>,
+    /// -p, with nothing in it for ALL.
+    pids: Option<BTreeSet<u32>>,
+    command: Option<Regex>,
+    process: Option<Regex>,
+    run: Vec<OsString>,
+    numbers: Vec<u32>,
 }
-/// What an average is the mean of: the virtual and resident sizes, the threads, the
-/// descriptors, and the size and the used part of the stack.
-fn gauges(p: &Proc, t: &Task) -> [i128; 6] {
-    let stat = |i| t.stat.field(i).unwrap_or(0);
-    [
-        stat(23) / 1024,
-        stat(24).saturating_mul(p.page().into()) / 1024,
-        stat(20),
-        t.fds as i128,
-        t.stack.0.into(),
-        t.stack.1.into(),
-    ]
-}
-type Tasks = BTreeMap<Key, Task>;
-/// Adds the gauges of a reading to those of the readings before it.
-fn add(p: &Proc, now: &mut Tasks, previous: &Tasks) {
-    for (key, t) in now {
-        let (sums, n) = previous.get(key).map(|p| p.sums).unwrap_or_default();
-        let current = gauges(p, t);
-        t.sums = (
-            std::array::from_fn(|i| sums[i].saturating_add(current[i])),
-            n + 1,
-        );
+impl Options {
+    pub fn parse(args: Vec<OsString>) -> Result<Self> {
+        let mut o = Self {
+            dec: 2,
+            ..Self::default()
+        };
+        let pattern = |text: &[u8]| {
+            Regex::new_bytes(text, Default::default()).map_err(|_| {
+                let text = String::from_utf8_lossy(text);
+                io::Error::other(format!("{text}: invalid regular expression"))
+            })
+        };
+        let mut every = false;
+        let mut args = args.into_iter().peekable();
+        while let Some(arg) = args.next() {
+            let mut take = || args.next().ok_or_else(bad);
+            match arg.as_bytes() {
+                b"-C" => o.command = Some(pattern(take()?.as_bytes())?),
+                b"-G" => o.process = Some(pattern(take()?.as_bytes())?),
+                b"-p" => {
+                    let pids = o.pids.get_or_insert_default();
+                    for id in take()?.as_bytes().split(|&b| b == b',') {
+                        match id {
+                            b"ALL" => every = true,
+                            b"SELF" => _ = pids.insert(std::process::id()),
+                            _ => {
+                                _ = pids
+                                    .insert(parse(id).ok().filter(|&id| id > 0).ok_or_else(bad)?)
+                            }
+                        }
+                    }
+                }
+                b"-T" => match take()?.as_bytes() {
+                    b"TASK" => o.task = true,
+                    b"CHILD" => o.child = true,
+                    b"ALL" => (o.task, o.child) = (true, true),
+                    _ => return Err(bad()),
+                },
+                b"-U" => {
+                    o.names = true;
+                    let name = args.next_if(|name| {
+                        let name = name.as_bytes();
+                        !name.starts_with(b"-") && !name.iter().all(u8::is_ascii_digit)
+                    });
+                    o.user = name.map(|name| name.as_bytes().to_vec()).or(o.user);
+                }
+                b"-e" => {
+                    o.run = args.by_ref().collect();
+                    if o.run.is_empty() {
+                        return Err(bad());
+                    }
+                }
+                b"--human" => o.human = true,
+                word @ (b"--dec=0" | b"--dec=1" | b"--dec=2") => {
+                    o.dec = usize::from(word[6] - b'0')
+                }
+                [b'-', flags @ ..] if !flags.is_empty() => {
+                    for flag in flags {
+                        match flag {
+                            _ if REPORTS.contains(flag) => o.reports.push(*flag),
+                            b'H' => o.epoch = true,
+                            b'h' => o.line = true,
+                            b'I' => o.share = true,
+                            b'l' => o.arguments = true,
+                            b't' => o.threads = true,
+                            b'U' => o.names = true,
+                            _ => return Err(bad()),
+                        }
+                    }
+                }
+                word if !word.is_empty() && word.iter().all(u8::is_ascii_digit) => {
+                    o.numbers.push(parse(word)?)
+                }
+                _ => return Err(bad()),
+            }
+        }
+        if every {
+            o.pids = Some(BTreeSet::new());
+        }
+        if o.reports.is_empty() {
+            o.reports.push(b'u');
+        }
+        o.task |= !o.child;
+        if !o.task && !o.reports.iter().any(|r| matches!(r, b'u' | b'r')) {
+            return Err(io::Error::other(
+                "-T CHILD has only the reports of -u and -r",
+            ));
+        }
+        if o.numbers.len() > 2
+            || o.numbers.get(1) == Some(&0)
+            || o.numbers.len() == 2 && o.numbers[0] == 0
+        {
+            return Err(bad());
+        }
+        Ok(o)
+    }
+    fn has(&self, report: u8) -> bool {
+        self.reports.contains(&report)
     }
 }
-fn value(fields: &bu_proc::Fields, k: &[u8]) -> u64 {
-    fields
-        .get(k)
-        .and_then(|v| words(v).next())
-        .and_then(|v| parse(v).ok())
-        .unwrap_or(0)
+
+/// A process, one of its threads or none for the process as a whole, and when it began.
+type Key = (u32, Option<u32>, i128);
+/// The counters of a task, in the order of `Counter`.
+type Counters = [u64; 16];
+#[derive(Clone, Copy)]
+enum Counter {
+    User,
+    System,
+    Guest,
+    Wait,
+    ChildUser,
+    ChildSystem,
+    ChildGuest,
+    Faults,
+    MajorFaults,
+    ChildFaults,
+    ChildMajorFaults,
+    Read,
+    Written,
+    Cancelled,
+    /// Voluntary switches. The others follow.
+    Switches,
+    Delay = 15,
+}
+use Counter::*;
+struct Task {
+    counters: Counters,
+    forced: u64,
+    /// The virtual and the resident size and those of the stack in kB, the threads, and
+    /// the descriptors.
+    gauges: [i64; 6],
+    /// The gauges of all readings added together, and how many there were.
+    sums: ([i64; 6], i64),
+    processor: Option<i128>,
+    policy: [i128; 2],
+    uid: u32,
+    name: Vec<u8>,
+    /// The process's name, for a thread that -C chose without its process.
+    owner: Option<Vec<u8>>,
+    /// Whether the system lets us see the transfers.
+    io: bool,
+    wait: bool,
+}
+type Tasks = BTreeMap<Key, Task>;
+struct Reading {
+    time: u64,
+    ticks: u64,
+    /// What all processors did, idle time included, for -I.
+    work: u64,
+    tasks: Tasks,
+}
+
+fn value(fields: &Fields, k: &[u8]) -> u64 {
+    let first = fields.get(k).and_then(|v| words(v).next());
+    first.and_then(|v| parse(v).ok()).unwrap_or(0)
 }
 fn matches(re: &Option<Regex>, name: &[u8]) -> Result<bool> {
     match re {
@@ -53,444 +196,671 @@ fn matches(re: &Option<Regex>, name: &[u8]) -> Result<bool> {
         None => Ok(true),
     }
 }
-fn selection(p: &Proc, o: &Args) -> Result<Vec<Stat>> {
-    let Some(v) = o.value(b'p').filter(|&v| v != b"ALL") else {
-        return p.select(|_| true);
-    };
-    let mut stats = vec![];
-    for id in v.split(|&c| c == b',') {
-        let pid = if id == b"SELF" {
-            std::process::id()
-        } else {
-            parse(id)?
-        };
-        match p.stat(pid) {
-            Ok(s) => stats.push(s),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(stats)
+
+pub(super) struct View {
+    o: Options,
+    look: Look,
+    cpus: usize,
+    memory: u64,
+    uid: Option<u32>,
+    names: Names,
+    /// The processes that -p or -e chose. The others are not looked at.
+    pids: RefCell<Option<BTreeSet<u32>>>,
 }
-fn sample(
-    p: &Proc,
-    o: &Args,
-    filter: &Option<Regex>,
-    group: &Option<Regex>,
-    user: Option<u32>,
-) -> Result<Tasks> {
-    let mut result = Tasks::new();
-    for s in selection(p, o)? {
-        let pid = s.pid;
-        if !matches(group, &s.comm)? {
-            continue;
-        }
-        let mut stats = vec![(None, s)];
-        if o.has(b't') {
-            for tid in p.tasks(pid).unwrap_or_default() {
-                if let Ok(t) = p.task_stat(pid, tid) {
-                    stats.push((Some(tid), t))
-                }
+impl View {
+    pub fn new(o: Options, look: Look, p: &Proc) -> Result<Self> {
+        supported(&o, p)?;
+        let uid = match &o.user {
+            None => None,
+            Some(name) => Some(p.user_id(name)?.ok_or_else(|| {
+                let name = String::from_utf8_lossy(name);
+                io::Error::other(format!("{name}: no such user"))
+            })?),
+        };
+        let memory = match o.has(b'r') {
+            true => p.meminfo()?.get(b"MemTotal".as_slice()).copied(),
+            false => Some(0),
+        };
+        let pids = o.pids.clone().filter(|pids| !pids.is_empty());
+        Ok(Self {
+            cpus: processors(p)?,
+            memory: memory.ok_or_else(invalid)?,
+            uid,
+            names: p.names(false),
+            pids: RefCell::new(pids),
+            o,
+            look,
+        })
+    }
+    /// The tasks of this moment, with the gauges of `last` added to theirs.
+    fn read(&self, source: &dyn Source, last: Option<&Reading>) -> Result<Reading> {
+        let p = source.proc();
+        let mut tasks = Tasks::new();
+        let mut pids = self.pids.borrow_mut();
+        let stats = match &*pids {
+            None => p.select(|_| true)?,
+            Some(pids) => {
+                let found = pids.iter().map(|&pid| p.stat(pid));
+                let gone = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+                let found = found.filter(|s| !s.as_ref().is_err_and(gone));
+                found.collect::<Result<_>>()?
             }
+        };
+        if let Some(pids) = &mut *pids {
+            // One that is not there now is not looked for again.
+            *pids = stats.iter().map(|s| s.pid).collect();
         }
-        let Ok(status) = p.status(pid) else { continue };
-        let uid = value(&status, b"Uid") as u32;
-        if user.is_some_and(|id| id != uid) {
-            continue;
-        }
-        for (tid, stat) in stats {
-            if !matches(filter, &stat.comm)? {
+        for stat in stats {
+            let pid = stat.pid;
+            if !matches(&self.o.process, &stat.comm)? {
                 continue;
             }
-            let cmd = if o.has(b'l') && tid.is_none() {
-                p.cmdline(pid).unwrap_or_default().join(&b' ')
-            } else {
-                vec![]
-            };
-            let cmd = if cmd.is_empty() {
-                stat.comm.clone()
-            } else {
-                cmd
-            };
-            let dir = match tid {
-                None => p.process(pid),
-                Some(tid) => p.process(pid).join(format!("task/{tid}")),
-            };
-            let mut counts = [0; 6];
-            let mut stack = (value(&status, b"VmStk"), 0);
-            if o.has(b's') {
-                if let Some(m) = p
-                    .smaps(stat.pid)
-                    .unwrap_or_default()
-                    .iter()
-                    .find(|m| m.path == b"[stack]")
-                {
-                    stack = (
-                        m.end.saturating_sub(m.start) / 1024,
-                        value(&m.details, b"Rss"),
-                    );
-                }
+            // A process can end between two of its files.
+            let Ok(status) = p.status(pid) else { continue };
+            let uid = value(&status, b"Uid") as u32;
+            if self.uid.is_some_and(|id| id != uid) {
+                continue;
             }
-            let mut io_available = false;
-            if o.has(b'd') {
-                if let Ok(data) = fs::read(dir.join("io")) {
-                    io_available = true;
-                    for line in lines(&data) {
-                        let mut fields = words(line);
-                        let i = match fields.next() {
-                            Some(b"read_bytes:") => 0,
-                            Some(b"write_bytes:") => 1,
-                            Some(b"cancelled_write_bytes:") => 2,
-                            _ => continue,
-                        };
-                        counts[i] = parse(fields.next().ok_or_else(invalid)?)?;
-                    }
-                }
+            let own = matches(&self.o.command, &stat.comm)?;
+            let comm = stat.comm.clone();
+            if own {
+                let key = (pid, None, stat.field(22).unwrap_or(0));
+                tasks.insert(key, self.task(p, pid, None, &stat, &status, uid));
             }
-            let thread = if pid != stat.pid {
-                p.status(stat.pid).ok()
-            } else {
-                None
-            };
-            let info = thread.as_ref().unwrap_or(&status);
-            counts[3] = value(info, b"voluntary_ctxt_switches");
-            counts[4] = value(info, b"nonvoluntary_ctxt_switches");
-
-            counts[5] = fs::read(dir.join("schedstat"))
-                .ok()
-                .and_then(|v| parse(words(&v).nth(1)?).ok())
-                .unwrap_or(0);
-            let fds = if o.has(b'v') {
-                fs::read_dir(dir.join("fd")).map(|d| d.count()).unwrap_or(0)
-            } else {
-                0
-            };
-            result.insert(
-                (pid, tid, stat.field(22).unwrap_or_default()),
-                Task {
-                    stack,
-                    stat,
-                    cmd,
-                    uid,
-                    io_available,
-                    counts,
-                    fds,
-                    sums: ([0; 6], 0),
-                },
+            if !self.o.threads {
+                continue;
+            }
+            for tid in p.tasks(pid).unwrap_or_default() {
+                let Ok(stat) = p.task_stat(pid, tid) else {
+                    continue;
+                };
+                if !matches(&self.o.command, &stat.comm)? {
+                    continue;
+                }
+                let status = p.read(format!("{pid}/task/{tid}/status"));
+                let status = status.ok().map(|data| fields(&data));
+                let key = (pid, Some(tid), stat.field(22).unwrap_or(0));
+                let status = status.unwrap_or_default();
+                let mut task = self.task(p, pid, Some(tid), &stat, &status, uid);
+                task.owner = (!own).then(|| comm.clone());
+                tasks.insert(key, task);
+            }
+        }
+        // The averages are those of the intervals, so the first reading is not in them.
+        for (key, task) in tasks.iter_mut().filter(|_| last.is_some()) {
+            let last = last.and_then(|last| last.tasks.get(key));
+            let (sums, count) = last.map_or(([0; 6], 0), |task| task.sums);
+            task.sums = (
+                std::array::from_fn(|i| sums[i].saturating_add(task.gauges[i])),
+                count + 1,
             );
         }
+        let work = match self.o.share {
+            true => p
+                .system_stat()?
+                .first()
+                .map_or(0, |(_, times)| times.iter().take(8).sum()),
+            false => 0,
+        };
+        Ok(Reading {
+            time: source.now()?,
+            ticks: ticks(p)?,
+            work,
+            tasks,
+        })
     }
-    Ok(result)
-}
-const MODES: &[(u8, &str)] = &[
-    (b'u', "   %usr %system  %guest   %wait    %CPU   CPU"),
-    (b'r', " minflt/s  majflt/s     VSZ     RSS   %MEM"),
-    (b's', "StkSize  StkRef"),
-    (b'd', "  kB_rd/s   kB_wr/s kB_ccwr/s iodelay"),
-    (b'w', "  cswch/s nvcswch/s"),
-    (b'v', "threads   fd-nr"),
-    (b'R', "prio policy"),
-];
-struct View<'a> {
-    p: &'a Proc,
-    o: &'a Args,
-    cpus: usize,
-    mem: u64,
-}
-impl View<'_> {
+    fn task(
+        &self,
+        p: &Proc,
+        pid: u32,
+        tid: Option<u32>,
+        stat: &Stat,
+        status: &Fields,
+        uid: u32,
+    ) -> Task {
+        let folder = match tid {
+            None => pid.to_string(),
+            Some(tid) => format!("{pid}/task/{tid}"),
+        };
+        let read = |file: &str| p.read(format!("{folder}/{file}"));
+        let field = |i| stat.field(i).unwrap_or(0);
+        let mut counters = Counters::default();
+        for (counter, i) in [
+            (User, 14),
+            (System, 15),
+            (Guest, 43),
+            (ChildUser, 16),
+            (ChildSystem, 17),
+            (ChildGuest, 44),
+            (Faults, 10),
+            (MajorFaults, 12),
+            (ChildFaults, 11),
+            (ChildMajorFaults, 13),
+            (Delay, 42),
+        ] {
+            counters[counter as usize] = field(i).try_into().unwrap_or(0);
+        }
+        counters[Switches as usize] = value(status, b"voluntary_ctxt_switches");
+        let mut gauges = [0; 6];
+        let kb = |n: i128| i64::try_from(n / 1024).unwrap_or(0);
+        gauges[0] = kb(field(23));
+        gauges[1] = kb(field(24).saturating_mul(p.page().into()));
+        let mut wait = false;
+        if self.o.has(b'u') {
+            let data = read("schedstat").unwrap_or_default();
+            let ns: Option<u64> = words(&data).nth(1).and_then(|n| parse(n).ok());
+            if let Some(ns) = ns {
+                // In hundredths of a second, like the times beside it.
+                counters[Wait as usize] = ns / 10_000_000;
+                wait = true;
+            }
+        }
+        if self.o.has(b's') {
+            let data = read("smaps").unwrap_or_default();
+            let mut stack = lines(&data).skip_while(|line| !line.ends_with(b"[stack]"));
+            stack.next();
+            for line in stack.take_while(|line| line[0].is_ascii_uppercase()) {
+                let mut words = words(line);
+                let i = match words.next() {
+                    Some(b"Size:") => 2,
+                    Some(b"Referenced:") => 3,
+                    _ => continue,
+                };
+                gauges[i] = words.next().and_then(|n| parse(n).ok()).unwrap_or(0);
+            }
+        }
+        let mut io = false;
+        if self.o.has(b'd') {
+            if let Ok(data) = read("io") {
+                io = true;
+                for line in lines(&data) {
+                    let mut words = words(line);
+                    let counter = match words.next() {
+                        Some(b"read_bytes:") => Read,
+                        Some(b"write_bytes:") => Written,
+                        Some(b"cancelled_write_bytes:") => Cancelled,
+                        _ => continue,
+                    };
+                    let n = words.next().and_then(|n| parse(n).ok());
+                    counters[counter as usize] = n.unwrap_or(0);
+                }
+            }
+        }
+        if self.o.has(b'v') {
+            gauges[4] = field(20) as i64;
+            // A thread shares the descriptors of its process.
+            gauges[5] = match tid {
+                Some(_) => -1,
+                None => p
+                    .entries(format!("{pid}/fd"))
+                    .map_or(-1, |list| list.len() as i64),
+            };
+        }
+        let mut name = Vec::new();
+        if self.o.arguments && tid.is_none() {
+            name = p.cmdline(pid).unwrap_or_default().join(&b' ');
+        }
+        if name.is_empty() {
+            name = stat.comm.clone();
+        }
+        Task {
+            counters,
+            forced: value(status, b"nonvoluntary_ctxt_switches"),
+            gauges,
+            sums: ([0; 6], 0),
+            processor: stat.field(39).filter(|_| !p.native()),
+            policy: [field(40), field(41)],
+            uid,
+            name,
+            owner: None,
+            io,
+            wait,
+        }
+    }
+    /// The reports of one interval. The averages are those of all `readings`.
     fn print(
         &self,
         w: &mut impl Write,
-        now: &Tasks,
-        prev: &Tasks,
-        dt: f64,
-        label: &str,
+        now: &Reading,
+        old: Option<&Reading>,
+        times: [&str; 2],
+        averages: Option<u32>,
         heading: bool,
     ) -> Result<()> {
-        let o = self.o;
-        let mut modes: Vec<_> = MODES.iter().copied().filter(|&(c, _)| o.has(c)).collect();
-        if modes.is_empty() {
-            modes.push(MODES[0])
+        let (o, look) = (&self.o, &self.look);
+        let dt = span(now.ticks, old.map_or(0, |old| old.ticks));
+        let work = span(now.work, old.map_or(0, |old| old.work));
+        let span = [dt, if o.share { work } else { dt }];
+        let chosen = |child: bool| {
+            let shown = REPORTS
+                .iter()
+                .filter(move |r| !child || matches!(r, b'u' | b'r'));
+            shown
+                .filter(|r| o.has(**r))
+                .map(move |&r| (r, child))
+                .collect::<Vec<_>>()
+        };
+        let mut tables = Vec::new();
+        for child in [false, true] {
+            if if child { o.child } else { o.task } {
+                tables.push(chosen(child));
+            }
         }
-        let width = if o.has(b'h') { modes.len() } else { 1 };
-        for block in modes.chunks(width) {
+        if !o.line {
+            // The two tables of a report follow one another.
+            tables = tables
+                .concat()
+                .into_iter()
+                .map(|report| vec![report])
+                .collect();
+            tables.sort_by_key(|table| REPORTS.iter().position(|&r| r == table[0].0));
+        }
+        for table in tables {
             if heading {
-                // With -h the heading is a comment to scripts.
-                let label = if o.has(b'h') { "# Time" } else { label };
-                let id = if o.has(b't') {
-                    "     TGID       TID"
-                } else {
-                    "      PID"
-                };
-                let who = if o.has(b'U') { "      USER" } else { "    UID" };
-                write!(w, "\n{label:<10}{who} {id}")?;
-                for (_, title) in block {
-                    write!(w, " {title}")?
+                let time = if o.line { "# Time" } else { times[0] };
+                write!(w, "\n{time:<11}")?;
+                write!(w, "{}", if o.names { "     USER" } else { "   UID" })?;
+                write!(
+                    w,
+                    "{}",
+                    if o.threads {
+                        "      TGID       TID"
+                    } else {
+                        "       PID"
+                    }
+                )?;
+                for &(report, child) in &table {
+                    let cells =
+                        self.cells(report, child, &Counters::default(), None, span, averages);
+                    for cell in cells {
+                        write!(w, " {:>width$}", cell.heading, width = cell.width)?;
+                    }
                 }
                 writeln!(w, "  Command")?;
             }
-            for (key, t) in now {
-                let old = prev.get(key);
-                let stat = |i| t.stat.field(i).unwrap_or(0);
-                let diff = |i| {
-                    stat(i)
-                        .saturating_sub(old.and_then(|v| v.stat.field(i)).unwrap_or(0))
-                        .max(0) as f64
-                };
-                let c = delta(t.counts, old.map(|t| t.counts).unwrap_or_default());
-                let mut fields = Vec::new();
-                let size = |n: i128| {
-                    if o.has(b'X') && n >= 1024 {
-                        format!("{:.1}M", n as f64 / 1024.)
-                    } else {
-                        n.to_string()
-                    }
-                };
-                let current = gauges(self.p, t);
-                let before = old.map_or([0; 6], |t| gauges(self.p, t));
-                // Whether one of these went up or down.
-                let changed = |r: std::ops::Range<usize>| before[r.clone()] != current[r];
-                let shown = match t.sums {
-                    (sums, n) if label == "Average:" && n > 0 => {
-                        sums.map(|sum| sum.saturating_add(n / 2) / n)
-                    }
-                    _ => current,
-                };
-                let [vsz, rss, threads, fds, stack, used] = shown;
-                let mut active = false;
-                let dec = o.dec;
-                for &(mode, _) in block {
-                    match mode {
-                        b'u' => {
-                            let u = diff(14);
-                            let sys = diff(15);
-                            let guest = diff(43);
-                            active |= u + sys > 0.;
-                            let n = if o.has(b'I') {
-                                self.cpus.max(1) as f64
-                            } else {
-                                1.
-                            };
-                            // A process can have run on several processors.
-                            let cpu = if label == "Average:" {
-                                "-".into()
-                            } else {
-                                stat(39).to_string()
-                            };
-                            write!(
-                                fields,
-                                " {:7.dec$} {:7.dec$} {:7.dec$} {:7.dec$} {:7.dec$} {cpu:>5}",
-                                (u - guest).max(0.) / dt,
-                                sys / dt,
-                                guest / dt,
-                                c[5] as f64 / 1e7 / dt,
-                                (u + sys) / dt / n,
-                            )?
-                        }
-                        b'r' => {
-                            active |= diff(10) + diff(12) > 0. || changed(0..2);
-                            write!(
-                                fields,
-                                " {:9.dec$} {:9.dec$} {:>7} {:>7} {:6.dec$}",
-                                diff(10) / dt,
-                                diff(12) / dt,
-                                size(vsz),
-                                size(rss),
-                                ratio(rss as f64 * 100., self.mem as f64)
-                            )?
-                        }
-                        b'd' => {
-                            let available = t.io_available && old.is_none_or(|p| p.io_available);
-                            active |= !available || c[..3].iter().any(|&v| v > 0);
-                            for n in &c[..3] {
-                                let rate = if available {
-                                    *n as f64 / 1024. / dt
-                                } else {
-                                    -1.
-                                };
-                                write!(fields, " {rate:9.dec$}")?
-                            }
-                            write!(fields, " {:7.0}", diff(42))?
-                        }
-                        b'w' => {
-                            active |= c[3] != 0 || c[4] != 0;
-                            write!(
-                                fields,
-                                " {:9.dec$} {:9.dec$}",
-                                c[3] as f64 / dt,
-                                c[4] as f64 / dt
-                            )?
-                        }
-                        b's' => {
-                            active |= changed(4..6);
-                            write!(fields, " {stack:7} {used:7}")?
-                        }
-                        b'v' => {
-                            active |= changed(2..4);
-                            write!(fields, " {threads:7} {fds:7}")?
-                        }
-                        _ => {
-                            let was = |i| old.and_then(|t| t.stat.field(i)).unwrap_or(0);
-                            active |= [40, 41].iter().any(|&i| stat(i) != was(i));
-                            write!(
-                                fields,
-                                " {:4} {:>6}",
-                                stat(40),
-                                match stat(41) {
-                                    0 => "NORMAL",
-                                    1 => "FIFO",
-                                    2 => "RR",
-                                    3 => "BATCH",
-                                    5 => "IDLE",
-                                    6 => "DEADLINE",
-                                    _ => "?",
-                                }
-                            )?
-                        }
-                    }
-                }
-                if !active && !o.has(b'p') {
+            for (key, task) in &now.tasks {
+                let before = old.and_then(|old| old.tasks.get(key));
+                let zero = Counters::default();
+                let past = before.map_or(&zero, |task| &task.counters);
+                let change = std::array::from_fn(|i| task.counters[i].saturating_sub(past[i]));
+                let show = o.pids.is_some()
+                    || !o.run.is_empty()
+                    || table
+                        .iter()
+                        .any(|&(report, child)| task.active(report, child, &change, before));
+                if !show {
                     continue;
                 }
-                let user = if o.has(b'U') {
-                    // An account without a name comes back as its number.
-                    let name = self.p.user(t.uid).ok();
-                    name.filter(|name| *name != t.uid.to_string().as_bytes())
-                } else {
-                    None
-                };
-                // Two spaces stay before a name or a number that is too long for its column.
-                match user {
-                    Some(user) => {
-                        let pad = 8usize.saturating_sub(user.len());
-                        write!(w, "{label:<10}  {:pad$}", "")?;
-                        w.write_all(&user)?
+                write!(w, "{:<11}", times[1])?;
+                match o.names.then(|| self.names.get(task.uid)).flatten() {
+                    Some(name) => look.item(w, 9, &name)?,
+                    // As narrow as in the UID column, also below USER.
+                    None => look.item(w, 6, task.uid.to_string().as_bytes())?,
+                }
+                let (pid, tid) = (key.0, key.1);
+                match tid {
+                    Some(tid) if task.owner.is_some() => {
+                        look.paint(w, Ink::Item, format!(" {pid:>9}").as_bytes())?;
+                        look.paint(w, Ink::Item, format!(" {tid:>9}").as_bytes())?;
                     }
-                    None => write!(w, "{label:<10}  {:>5}", t.uid)?,
+                    Some(tid) => {
+                        look.paint(w, Ink::Item, format!(" {:>9} {tid:>9}", "-").as_bytes())?
+                    }
+                    None if o.threads => {
+                        look.paint(w, Ink::Item, format!(" {pid:>9} {:>9}", "-").as_bytes())?
+                    }
+                    None => look.paint(w, Ink::Item, format!(" {pid:>9}").as_bytes())?,
                 }
-                // A line is for the process as a whole or for one thread.
-                match key.1 {
-                    Some(tid) => write!(w, " {:>9} {tid:9}", "-")?,
-                    None => write!(w, " {:9}", key.0)?,
+                for &(report, child) in &table {
+                    let forced = before.map_or(0, |task| task.forced);
+                    let task = Some((task, task.forced.saturating_sub(forced)));
+                    for cell in self.cells(report, child, &change, task, span, averages) {
+                        cell.show(w, look)?;
+                    }
                 }
-                if o.has(b't') && key.1.is_none() {
-                    write!(w, " {:>9}", "-")?
+                let mut name = task.name.clone();
+                if let Some(owner) = &task.owner {
+                    let owner = [b"  (", &owner[..], b")"].concat();
+                    look.paint(w, Ink::Number, &owner)?;
+                    name.splice(0..0, *b"__");
+                } else if tid.is_some() {
+                    name.splice(0..0, *b"  |__");
+                } else {
+                    name.splice(0..0, *b"  ");
                 }
-                w.write_all(&fields)?;
-                write!(w, "  {}", if key.1.is_some() { "|__" } else { "" })?;
-                w.write_all(&t.cmd)?;
-                writeln!(w)?
+                let ink = if tid.is_some() {
+                    Ink::Zero
+                } else {
+                    Ink::Number
+                };
+                name.push(b'\n');
+                look.paint(w, ink, &name)?;
             }
         }
         w.flush()
     }
-}
-pub(super) fn run(o: &Args, w: &mut impl Write) -> Result<()> {
-    if !o.operands.is_empty() {
-        return Err(bad());
-    }
-    let re = |c| {
-        o.value(c)
-            .map(|v| Regex::new_bytes(v, Default::default()).map_err(|_| bad()))
-            .transpose()
-    };
-    let filter = re(b'C')?;
-    let group = re(b'G')?;
-    let p = root();
-    let user = o
-        .value(b'U')
-        .map(|name| p.user_id(name)?.ok_or_else(bad))
-        .transpose()?;
-    let get = || sample(&p, o, &filter, &group, user);
-    let cpus = p
-        .system_stat()?
-        .iter()
-        .filter(|(k, _)| k.starts_with(b"cpu") && k.len() > 3)
-        .count();
-    let mem = if o.has(b'r') {
-        *p.meminfo()?
-            .get(b"MemTotal".as_slice())
-            .ok_or_else(invalid)?
-    } else {
-        0
-    };
-    let view = View {
-        p: &p,
-        o,
-        cpus,
-        mem,
-    };
-    header(w, seconds()?, cpus, &live_system()?)?;
-    let first = if o.interval() > 0 {
-        get()?
-    } else {
-        Tasks::new()
-    };
-    let start = Instant::now();
-    let mut last = start;
-    let mut prev = None;
-    // One process in one report needs its heading only once.
-    let modes = MODES.iter().filter(|&&(c, _)| o.has(c)).count();
-    let single = o
-        .value(b'p')
-        .is_some_and(|v| v != b"ALL" && !v.contains(&b','));
-    let repeated = modes > 1 || !single;
-    let per_heading = readings_per_heading();
-    for reading in 0..o.count() {
-        if o.interval() > 0 {
-            wait(o.interval())?
+    /// The columns of a report, without a task for its heading.
+    fn cells(
+        &self,
+        report: u8,
+        child: bool,
+        change: &Counters,
+        task: Option<(&Task, u64)>,
+        [dt, work]: [f64; 2],
+        averages: Option<u32>,
+    ) -> Vec<Cell> {
+        let (o, dec) = (&self.o, self.o.dec);
+        let count = |c: Counter| change[c as usize] as f64;
+        let rate = |heading, n: f64| {
+            Cell::new(
+                heading,
+                9,
+                Kind::Number,
+                n / dt,
+                format!("{:.dec$}", n / dt),
+            )
+        };
+        let share = |heading, width, n: f64| {
+            let text = match o.human {
+                true => format!("{n:.*}%", dec.min(1)),
+                false => format!("{n:.dec$}"),
+            };
+            Cell::new(heading, width, Kind::Percent, n, text)
+        };
+        let whole =
+            |heading, width, n: f64| Cell::new(heading, width, Kind::Number, n, format!("{n:.0}"));
+        // The averages of what is not a rate are for each reading.
+        let gauges = task.map_or([0.; 6], |(task, _)| match (averages, task.sums) {
+            (Some(_), (sums, count)) => sums.map(|sum| sum as f64 / count as f64),
+            _ => task.gauges.map(|n| n as f64),
+        });
+        let readings = f64::from(averages.unwrap_or(1));
+        let size = |heading, n: f64| {
+            let text = if o.human {
+                human(n, dec)
+            } else {
+                format!("{n:.0}")
+            };
+            Cell::new(heading, 7, Kind::Number, n, text)
+        };
+        if child {
+            let all = |own, children, guest, more| {
+                let guest = count(guest) + count(more);
+                (count(own) + count(children) - guest).max(0.)
+            };
+            let guest = count(Guest) + count(ChildGuest);
+            return match report {
+                b'u' => vec![
+                    whole(
+                        "usr-ms",
+                        9,
+                        all(User, ChildUser, Guest, ChildGuest) * 10. / readings,
+                    ),
+                    whole(
+                        "system-ms",
+                        9,
+                        (count(System) + count(ChildSystem)) * 10. / readings,
+                    ),
+                    whole("guest-ms", 9, guest * 10. / readings),
+                ],
+                _ => vec![
+                    whole(
+                        "minflt-nr",
+                        9,
+                        (count(Faults) + count(ChildFaults)) / readings,
+                    ),
+                    whole(
+                        "majflt-nr",
+                        9,
+                        (count(MajorFaults) + count(ChildMajorFaults)) / readings,
+                    ),
+                ],
+            };
         }
-        let mut now = get()?;
-        let previous = prev.as_ref().unwrap_or(&first);
-        add(&p, &mut now, previous);
-        let dt = if o.interval() == 0 {
-            uptime(&p)?
-        } else {
-            last.elapsed().as_secs_f64().max(1e-9)
-        };
-        last = Instant::now();
-        let label = if o.has(b'H') {
-            seconds()?.to_string()
-        } else {
-            stamp(seconds()?, "%T")?
-        };
-        let heading = repeated || reading % per_heading == 0;
-        view.print(w, &now, previous, dt, &label, heading)?;
-        prev = Some(now);
+        match report {
+            b'u' => {
+                let mut cells = vec![
+                    share("%usr", 7, (count(User) - count(Guest)).max(0.) / dt),
+                    share("%system", 7, count(System) / dt),
+                    share("%guest", 7, count(Guest) / dt),
+                    share("%wait", 7, count(Wait) / dt),
+                    share("%CPU", 7, (count(User) + count(System)) / work),
+                ];
+                if task.is_some_and(|(task, _)| !task.wait) {
+                    cells[3].text = "-".into();
+                }
+                // A task can have run on several processors.
+                let processor = task.and_then(|(task, _)| task.processor);
+                let text = match processor.filter(|_| averages.is_none()) {
+                    Some(n) => n.to_string(),
+                    None => "-".into(),
+                };
+                cells.push(Cell::item("CPU", 5, text));
+                cells
+            }
+            b'r' => vec![
+                rate("minflt/s", count(Faults)),
+                rate("majflt/s", count(MajorFaults)),
+                size("VSZ", gauges[0]),
+                size("RSS", gauges[1]),
+                share("%MEM", 6, ratio(gauges[1], self.memory as f64) * 100.),
+            ],
+            b's' => vec![size("StkSize", gauges[2]), size("StkRef", gauges[3])],
+            b'd' => {
+                let mut cells = Vec::new();
+                for (heading, counter) in [
+                    ("kB_rd/s", Read),
+                    ("kB_wr/s", Written),
+                    ("kB_ccwr/s", Cancelled),
+                ] {
+                    let n = count(counter) / 1024. / dt;
+                    cells.push(match task {
+                        Some((task, _)) if !task.io => {
+                            Cell::new(heading, 9, Kind::Number, -1., format!("{:.dec$}", -1.))
+                        }
+                        _ if o.human => Cell::new(heading, 9, Kind::Number, n, human(n, dec)),
+                        _ => Cell::new(heading, 9, Kind::Number, n, format!("{n:.dec$}")),
+                    });
+                }
+                cells.push(whole("iodelay", 7, count(Delay) / readings));
+                cells
+            }
+            b'w' => vec![
+                rate("cswch/s", count(Switches)),
+                rate("nvcswch/s", task.map_or(0., |(_, forced)| forced as f64)),
+            ],
+            b'v' => vec![whole("threads", 7, gauges[4]), whole("fd-nr", 7, gauges[5])],
+            _ => {
+                let [priority, policy] = task.map_or([0; 2], |(task, _)| task.policy);
+                let policy = match policy {
+                    0 => "NORMAL",
+                    1 => "FIFO",
+                    2 => "RR",
+                    3 => "BATCH",
+                    4 => "ISO",
+                    5 => "IDLE",
+                    6 => "DEADLN",
+                    7 => "EXT",
+                    _ => "?",
+                };
+                let mut cells = vec![whole("prio", 4, priority as f64)];
+                cells.push(Cell::new("policy", 6, Kind::Count, 0., policy.into()));
+                cells
+            }
+        }
     }
-    if o.interval() > 0 && !o.has(b'h') {
-        if let Some(now) = prev {
-            view.print(
-                w,
-                &now,
-                &first,
-                start.elapsed().as_secs_f64().max(1e-9),
-                "Average:",
-                repeated,
-            )?
+}
+impl Task {
+    /// Whether a report has something to say about the task.
+    fn active(&self, report: u8, child: bool, change: &Counters, before: Option<&Task>) -> bool {
+        let any = |list: &[Counter]| list.iter().any(|&c| change[c as usize] > 0);
+        let gauges = before.map_or([0; 6], |task| task.gauges);
+        let moved = |range: std::ops::Range<usize>| gauges[range.clone()] != self.gauges[range];
+        match (report, child) {
+            (b'u', false) => any(&[User, System]),
+            (b'u', true) => any(&[User, System, ChildUser, ChildSystem]),
+            (b'r', false) => any(&[Faults, MajorFaults]) || moved(0..2),
+            (b'r', true) => any(&[Faults, MajorFaults, ChildFaults, ChildMajorFaults]),
+            (b's', _) => moved(2..4),
+            (b'd', _) => any(&[Read, Written, Cancelled]),
+            (b'w', _) => any(&[Switches]) || before.map_or(0, |task| task.forced) != self.forced,
+            (b'v', _) => moved(4..6),
+            _ => before.map_or([0; 2], |task| task.policy) != self.policy,
+        }
+    }
+}
+/// The keyed lines of a status file.
+fn fields(data: &[u8]) -> Fields {
+    lines(data)
+        .filter_map(|line| {
+            let end = line.iter().position(|&b| b == b':')?;
+            Some((line[..end].to_vec(), line[end + 1..].trim_ascii().to_vec()))
+        })
+        .collect()
+}
+/// A size in kB with the unit that suits it.
+fn human(kb: f64, dec: usize) -> String {
+    let dec = dec.min(1);
+    if kb != 0. && kb < 1. || kb == 0. {
+        return format!("{:.dec$}B", kb * 1024.);
+    }
+    let mut n = kb;
+    let mut unit = 'k';
+    for next in "MGTP".chars() {
+        if n < 1024. {
+            break;
+        }
+        (n, unit) = (n / 1024., next);
+    }
+    format!("{n:.dec$}{unit}")
+}
+struct Cell {
+    heading: &'static str,
+    width: usize,
+    kind: Option<Kind>,
+    value: f64,
+    text: String,
+}
+impl Cell {
+    fn new(heading: &'static str, width: usize, kind: Kind, value: f64, text: String) -> Self {
+        Self {
+            heading,
+            width,
+            kind: Some(kind),
+            value,
+            text,
+        }
+    }
+    fn item(heading: &'static str, width: usize, text: String) -> Self {
+        Self {
+            kind: None,
+            ..Self::new(heading, width, Kind::Count, 0., text)
+        }
+    }
+    fn show(&self, w: &mut impl Write, look: &Look) -> Result<()> {
+        let text = format!(" {:>width$}", self.text, width = self.width);
+        match self.kind {
+            None => look.paint(w, Ink::Item, text.as_bytes()),
+            Some(Kind::Count) => look.paint(w, Ink::Number, text.as_bytes()),
+            Some(kind) => look.value(w, kind, self.value, &text),
+        }
+    }
+}
+/// Refuses the reports of what this system does not count.
+fn supported(o: &Options, p: &Proc) -> Result<()> {
+    let own = std::process::id();
+    let there = |file: &str| !p.native() && p.read(format!("{own}/{file}")).is_ok();
+    let status = |key: &[u8]| p.status(own).is_ok_and(|status| status.contains_key(key));
+    if o.child && p.native() {
+        return Err(missing(p, "-T CHILD, the counters of child processes"));
+    }
+    for (report, what, found) in [
+        (b's', "-s, the use of stacks", there("smaps")),
+        (b'd', "-d, the transfers of tasks", there("io")),
+        (
+            b'w',
+            "-w, the switches of tasks",
+            status(b"voluntary_ctxt_switches"),
+        ),
+        (b'R', "-R, the policies of tasks", !p.native()),
+    ] {
+        // A recorded tree does not have this process.
+        if o.has(report) && !found && p.stat(own).is_ok() {
+            return Err(missing(p, what));
         }
     }
     Ok(())
 }
-/// The rows of the second of two readings a second apart, with `change` between them, and
-/// their averages.
-#[cfg(test)]
-pub(super) fn reports(root: &Path, o: &Args, change: impl FnOnce()) -> Result<[String; 2]> {
-    let p = Proc::new(root);
-    let mut first = sample(&p, o, &None, &None, None)?;
-    add(&p, &mut first, &Tasks::new());
-    change();
-    let mut now = sample(&p, o, &None, &None, None)?;
-    add(&p, &mut now, &first);
-    let view = View {
-        p: &p,
-        o,
-        cpus: 1,
-        mem: 1 << 30,
-    };
-    let mut out = [vec![], vec![]];
-    for (w, label) in out.iter_mut().zip(["1798000000", "Average:"]) {
-        view.print(w, &now, &first, 1., label, false)?
+
+pub(super) fn run(args: Vec<OsString>, w: &mut impl Write) -> Result<u8> {
+    let o = Options::parse(args)?;
+    let command = o.run.clone();
+    let mut source = Live::new(o.numbers.first().copied().unwrap_or(0))?;
+    let view = View::new(o, Look::new(), &source.proc)?;
+    if let Some((program, args)) = command.split_first() {
+        if let Err(e) = source.start(Command::new(program).args(args)) {
+            eprintln!(
+                "pidstat: {}: {}",
+                program.to_string_lossy(),
+                bu_diag::file_error(&e)
+            );
+            return Ok(4);
+        }
+        // Without an interval there is no time in which it did something.
+        let child = source
+            .child()
+            .filter(|_| view.o.numbers.first().is_some_and(|&n| n > 0));
+        *view.pids.borrow_mut() = Some(child.into_iter().collect());
     }
-    Ok(out.map(|w| String::from_utf8_lossy(&w).into_owned()))
+    report(&view, &mut source, w)?;
+    source.finish()
+}
+pub(super) fn report(view: &View, source: &mut dyn Source, w: &mut impl Write) -> Result<()> {
+    let (o, look) = (&view.o, &view.look);
+    let clock = |time: u64| match o.epoch {
+        true => Ok(time.to_string()),
+        false => stamp(time, "%T"),
+    };
+    let first = view.read(source, None)?;
+    header(w, look, first.time, view.cpus, &live_system()?)?;
+    if o.numbers.first().is_none_or(|&n| n == 0) {
+        let time = clock(first.time)?;
+        return view.print(w, &first, None, [&time, &time], None, true);
+    }
+    w.flush()?;
+    let count = o.numbers.get(1).copied().unwrap_or(u32::MAX);
+    // One process in one report needs its heading only once.
+    let single = !o.run.is_empty() || o.pids.as_ref().is_some_and(|pids| pids.len() == 1);
+    let repeated = o.reports.iter().collect::<BTreeSet<_>>().len() > 1 && !o.line
+        || o.task && o.child
+        || !single;
+    let per_heading = readings_per_heading();
+    let mut last: Option<Reading> = None;
+    let mut readings = 0;
+    while readings < count {
+        if !source.next()? {
+            if last.is_some() {
+                writeln!(w)?;
+            }
+            break;
+        }
+        let old = last.as_ref().unwrap_or(&first);
+        let now = view.read(source, Some(old))?;
+        let heading = repeated || readings % per_heading == 0;
+        let times = [&clock(old.time)?[..], &clock(now.time)?];
+        view.print(w, &now, Some(old), times, None, heading)?;
+        if o.run.is_empty() && view.pids.borrow().as_ref().is_some_and(BTreeSet::is_empty) {
+            // All that -p named have ended.
+            return Ok(());
+        }
+        last = Some(now);
+        readings += 1;
+    }
+    match last {
+        Some(last) if !o.line => {
+            let times = ["Average:"; 2];
+            view.print(w, &last, Some(&first), times, Some(readings), repeated)
+        }
+        _ => Ok(()),
+    }
 }

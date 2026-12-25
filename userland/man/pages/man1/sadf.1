@@ -1,20 +1,88 @@
 .TH SADF 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-sadf \- export archived activity
+sadf \- export recorded system activity
 .SH SYNOPSIS
-.B sadf [\-d | \-j | \-J | \-x | \-p] [INTERVAL [COUNT]] [FILE] [\-\- REPORTS]
+.B sadf [\-d | \-j | \-J | \-p | \-x] [OPTION ...] [INTERVAL [COUNT]] [FILE | \-DAYS] [\-\- REPORT ...]
 .SH DESCRIPTION
-Read a Wonderland activity file or the current daily log.
-A directory selects its daily file. Use \-p for tab-separated fields
-(the default), \-d for semicolon-separated rows, \-j for JSON,
-\-J for one JSON object per line, or \-x for XML.
+Print the samples of an activity file for another program. FILE is a file that sar or
+sadc wrote, or a folder with daily files. Without it, read today's daily file, or that
+of the given number of DAYS ago.
 .PP
-Timestamps use UTC. Use \-T for local time or \-U for epoch seconds.
-Select processors with \-P and include comments with \-C.
-After two dashes, pass sar selectors. For example,
-.B sadf \-j activity \-\- \-r
-exports memory readings.
+After two dashes come the reports and the options of sar(1) that choose processors,
+devices, file systems, interfaces, or interrupts. Without them the report is \-u. For
+example,
+.B sadf \-j \-\- \-r
+exports the use of memory.
+.PP
+INTERVAL takes the samples that are at least that many seconds apart, and COUNT is how
+many of them to print.
+.SH FORMATS
+.TP
+.B \-p
+A line for each value: the host, the interval, the time, the item or a dash, the
+name of the value, and the value, with a tab between them. This is the format without
+an option.
+.TP
+.B \-d
+A heading that begins with #, then a line for each item, with a semicolon between the
+fields. The reports follow one another. With \-h each sample is one line that has every
+report.
+.TP
+.B \-j
+One JSON document with the host and each sample's reports.
+.TP
+.B \-x
+The same as an XML document.
+.TP
+.B \-J
+A JSON object on each line for each report of each sample. This format is an addition.
+.SH OPTIONS
+.TP
+.B \-C
+Include the comments of the file.
+.TP
+.B \-H
+With a format, print only what it says about the file, and no samples.
+.TP
+.B \-T
+Give times as the local time here, not as UTC.
+.TP
+.B \-t
+Give times as they were where the file was recorded.
+.TP
+.B \-U
+Give times as seconds since 1970. JSON and XML still have dates.
+.TP
+.B \-P LIST
+Report these processors, as in sar.
+.TP
+.B \-\-dev=LIST, \-\-fs=LIST, \-\-iface=LIST, \-\-int=LIST
+Report only these disks, file systems, interfaces, or interrupts.
+.TP
+.B \-s [TIME], \-e [TIME]
+Start or end at a time, as in sar.
+.TP
+.B \-V, \-\-help
+Print the version, or a summary of the options.
 .SH ENVIRONMENT
-SA_DIR selects the daily log directory. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+.TP
+.B S_TIME_DEF_TIME
+UTC makes the days of the daily files those of UTC.
+.TP
+.B SA_DIR
+The folder of the daily files, in place of /var/log/sysstat.
+.SH LIMITS
+Only files that sar or sadc of Wonderland wrote are readable. A file of another
+program is an error that names it.
+.PP
+These options of the original are refused with an error: \-c, which converts the files
+of older versions, \-g and its \-O, which draw SVG pictures, \-l, which exports to a
+PCP archive, \-r, which prints raw counters, and \-H without a format.
+.PP
+\-d puts the names of the USB report's columns in the order of its values. The original
+has the maker and the product first in the heading and last in the values.
+.PP
+A comment keeps its characters. In JSON and XML those that have a meaning there are
+escaped, where the original writes them as they are and the document may not be valid.
 .SH SEE ALSO
 sar(1), sa1(8), sa2(8), sadc(8)
