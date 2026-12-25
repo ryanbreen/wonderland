@@ -171,7 +171,9 @@ makes it plain text.
 % stands for the name of the file, # for the one before, and #3 for the file of buffer 3, also in ! commands. What
 follows can change the name: :p makes it a full path, :h keeps the folder, :t the last part, :r all but the ending, :e the
 ending, :~ writes it from your home folder, and :. from the current one. So r %:h/list reads the file list beside this one.
-%< is the name without its ending.
+%< is the name without its ending. :s?OLD?NEW? changes the first match of a pattern, and :gs?OLD?NEW? all of them, with any
+other character in place of ?, so w %:s?txt?bak? saves a copy with another ending. :S comes last, and puts the name in
+quotation marks for the shell, which gets any name as one word without it too. ## stands for all names of the argument list.
 .SH PATTERNS
 A pattern is a basic regular expression, as in
 .BR grep (1),
@@ -206,8 +208,8 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 0 if all went well, and 1 if a command failed or left a text without lines. 2 if a file for \-s, \-w, or \-W cannot be opened.
 .SH LIMITS
 Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for
-windows and tab pages, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes backwards is refused. sort takes no l. The changes :s, :gs, and :S of a file name are refused, {a,b} in
-one is plain text, and argadd and argdelete are missing. There is no line editing on a terminal. The LIMITS of
+windows and tab pages, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes backwards is refused. sort takes no l. In a file name {a,b} is plain
+text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The LIMITS of
 .BR vi (1)
 apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as <9b>, where Vim sends
 them as they are. To a file or a pipe it writes them unchanged.

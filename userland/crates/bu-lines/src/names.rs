@@ -1,6 +1,6 @@
 //! The names of files as a command line of ex gives them: wildcards, % and #, and what
 //! comes after those. Vim's reference manual, editing.txt and cmdline.txt.
-use super::{Editor, Result};
+use super::{replace::Made, Editor, Result};
 use bu_bytes::ByteSlice;
 use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, path::Path};
 
@@ -9,8 +9,6 @@ const LAST: [&[u8]; 18] = [
     b".bak", b"~", b".swp", b".o", b".info", b".aux", b".log", b".dvi", b".bbl", b".blg", b".brf",
     b".cb", b".ind", b".idx", b".ilg", b".inx", b".out", b".toc",
 ];
-
-const CHANGES: &str = "Of the changes to a name only :p, :h, :t, :r, :e, :~, and :. are here";
 
 /// A name in which some bytes are a pattern: *, ?, and [.
 #[derive(Default)]
@@ -104,7 +102,7 @@ fn walk(before: Vec<u8>, parts: &[Part<'_>], depth: usize, found: &mut Vec<Vec<u
 }
 
 /// Whether a name matches, where only the bytes at `wild` are a pattern.
-fn matches(pattern: &[u8], wild: &[usize], name: &[u8]) -> bool {
+pub(crate) fn matches(pattern: &[u8], wild: &[usize], name: &[u8]) -> bool {
     let is_wild = |at: usize| wild.contains(&at);
     let (mut at, mut here) = (0, 0);
     // Where the last * was, and how far it reaches.
@@ -171,8 +169,30 @@ fn in_class(pattern: &[u8], text: &[u8]) -> Option<(usize, bool)> {
 }
 
 impl Editor {
+    /// The names of the argument list, if ## stands there.
+    pub(crate) fn listed_names(&self, sign: u8, rest: &mut &[u8]) -> Result<Option<&[Vec<u8>]>> {
+        let Some(after) = rest.strip_prefix(b"#").filter(|_| sign == b'#') else {
+            return Ok(None);
+        };
+        *rest = after;
+        match &self.arguments[..] {
+            [] => Err("Evaluates to an empty string"),
+            listed => Ok(Some(listed)),
+        }
+    }
+
     /// The name that a % or a # stands for, with the number and the changes after it.
     pub(crate) fn name_for(&self, sign: u8, rest: &mut &[u8]) -> Result<Vec<u8>> {
+        let (name, quoted) = self.changed_name(sign, rest)?;
+        Ok(if quoted {
+            quoted_for_shell(&name)
+        } else {
+            name
+        })
+    }
+
+    /// The same without the quotation marks of :S, and whether it asks for them.
+    pub(crate) fn changed_name(&self, sign: u8, rest: &mut &[u8]) -> Result<(Vec<u8>, bool)> {
         let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
         let name = match sign {
             b'%' => &self.name[..],
@@ -192,7 +212,7 @@ impl Editor {
         let mut name = name.to_vec();
         if let Some(after) = rest.strip_prefix(b"<") {
             *rest = after;
-            return Ok(without_ending(&name).to_vec());
+            return Ok((without_ending(&name).to_vec(), false));
         }
         let mut whole = name.clone();
         let mut endings = 0;
@@ -217,14 +237,44 @@ impl Editor {
                     Ok(here) => under(&name, here.as_os_str().as_bytes(), b""),
                     Err(_) => name,
                 },
-                b's' | b'S' => return Err(CHANGES),
-                b'g' if rest.get(2) == Some(&b's') => return Err(CHANGES),
+                b'S' => {
+                    // Measured: this one is the last.
+                    *rest = &rest[2..];
+                    return Ok((name, true));
+                }
+                b's' | b'g' => {
+                    let global = *kind == b'g';
+                    let Some((pattern, replacement, after)) =
+                        fields(&rest[2 + usize::from(global)..])
+                            .filter(|_| !global || rest.get(2) == Some(&b's'))
+                    else {
+                        break;
+                    };
+                    let pattern = self.compile_with(pattern, None, true)?;
+                    name = Made::for_name(replacement)?.replace_in(&pattern, &name, global)?;
+                    *rest = after;
+                    continue;
+                }
                 _ => break,
             };
             *rest = &rest[2..];
         }
-        Ok(name)
+        Ok((name, false))
     }
+}
+
+/// The pattern and the replacement of :s, and what comes after them. Measured: nothing quotes
+/// the character that ends each of them, and without all three there is no change.
+fn fields(text: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let (end, text) = text.split_first()?;
+    let mut parts = text.splitn(3, |b| b == end);
+    Some((parts.next()?, parts.next()?, parts.next()?))
+}
+
+/// A name in quotation marks, as :S gives it.
+pub(crate) fn quoted_for_shell(name: &[u8]) -> Vec<u8> {
+    let parts: Vec<_> = name.split(|&b| b == b'\'').collect();
+    [b"'", &parts.join(&b"'\\''"[..])[..], b"'"].concat()
 }
 
 /// Where the part after the last slash starts.

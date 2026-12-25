@@ -334,20 +334,33 @@ impl Editor {
                     let rest: Vec<u8> = it.clone().collect();
                     let mut rest = &rest[..];
                     let before = rest.len();
-                    let name = self.name_for(b, &mut rest)?;
-                    names.push(name);
+                    let first = names.len();
+                    if let Some(listed) = self.listed_names(b, &mut rest)? {
+                        names.extend_from_slice(listed);
+                    } else {
+                        let (name, quoted) = self.changed_name(b, &mut rest)?;
+                        // The shell gets a name as one word anyway, except between these.
+                        names.push(match quoted && quote == b'"' {
+                            true => super::names::quoted_for_shell(&name),
+                            false => name,
+                        });
+                    }
                     if let Some(last) = (before - rest.len()).checked_sub(1) {
                         it.nth(last);
                     }
-                    let var = format!("${{EX_NAME{}}}", names.len());
                     let delimiter = match quote {
                         b'"' => b"" as &[u8],
                         b'\'' => b"'\"",
                         _ => b"\"",
                     };
-                    script.extend_from_slice(delimiter);
-                    script.extend_from_slice(var.as_bytes());
-                    script.extend(delimiter.iter().rev());
+                    for at in first..names.len() {
+                        if at > first {
+                            script.push(b' ');
+                        }
+                        script.extend_from_slice(delimiter);
+                        script.extend_from_slice(format!("${{EX_NAME{}}}", at + 1).as_bytes());
+                        script.extend(delimiter.iter().rev());
+                    }
                 }
                 b'!' => {
                     if self.last_shell.is_empty() {
@@ -645,6 +658,10 @@ impl Editor {
     pub(crate) fn filenames(&self, args: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut all = Vec::new();
         for arg in words(args) {
+            if self.options.ex && arg == b"##" {
+                all.extend_from_slice(self.listed_names(b'#', &mut &arg[1..])?.unwrap_or(&[]));
+                continue;
+            }
             let pattern = self.pattern_of(arg)?;
             match pattern.wild.is_empty() {
                 true => all.push(pattern.text),
@@ -678,7 +695,10 @@ impl Editor {
         while let Some((&b, tail)) = rest.split_first() {
             rest = tail;
             match b {
-                b'%' | b'#' => name.extend(self.name_for(b, &mut rest)?),
+                b'%' | b'#' => match self.listed_names(b, &mut rest)? {
+                    Some(listed) => name.extend(listed.join(&b' ')),
+                    None => name.extend(self.name_for(b, &mut rest)?),
+                },
                 b'$' => match variable(&mut rest) {
                     Some(value) => name.extend(value),
                     None => name.push(b),

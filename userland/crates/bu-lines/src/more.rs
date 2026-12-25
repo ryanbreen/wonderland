@@ -1,6 +1,7 @@
 //! The ex commands that Vim has and POSIX does not: its reference manual, index.txt.
 use super::{
     address::number,
+    arguments::Arguments,
     buffer::Text,
     buffers::{Deletion, Each, Leaving, List, Step},
     files,
@@ -57,6 +58,7 @@ pub(crate) enum More {
     Hide,
     /// Run a command in each file of a list.
     Each(List),
+    Arguments(Arguments),
     View,
     /// Make a window, for another file if there is an argument.
     Split {
@@ -136,6 +138,11 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("hide", 3, More::Hide),
     ("bufdo", 5, More::Each(List::Buffers)),
     ("argdo", 5, More::Each(List::Arguments)),
+    ("argument", 4, More::Arguments(Arguments::Go)),
+    ("argadd", 4, More::Arguments(Arguments::Add)),
+    ("argedit", 4, More::Arguments(Arguments::Edit)),
+    ("argdelete", 4, More::Arguments(Arguments::Delete)),
+    ("argdedupe", 6, More::Arguments(Arguments::Unique)),
     ("view", 3, More::View),
     ("setlocal", 4, More::Set(Scope::Local)),
     ("setglobal", 4, More::Set(Scope::Global)),
@@ -446,7 +453,7 @@ impl More {
         match self {
             More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer => Some(Unit::Buffer),
             More::Each(List::Buffers) => Some(Unit::Buffer),
-            More::Each(List::Arguments) => Some(Unit::Argument),
+            More::Each(List::Arguments) | More::Arguments(_) => Some(Unit::Argument),
             More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
             More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
             More::Tab(_) => Some(Unit::Page),
@@ -492,6 +499,7 @@ impl More {
             | More::Digraphs
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Tag(Tags::List)
+            | More::Arguments(Arguments::Unique)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
@@ -869,6 +877,16 @@ impl Editor {
                     command: args.to_vec(),
                 };
                 return self.in_each(each, input, out);
+            }
+            More::Arguments(what) => {
+                // The files can have a command in front of them.
+                let mut args = args;
+                let first = match what {
+                    Arguments::Edit => super::commands::first_command(&mut args)?,
+                    _ => None,
+                };
+                self.change_arguments(what, range, args, bang, out)?;
+                return self.run_first(first, input, out);
             }
             More::Hide if args.is_empty() => {
                 // Closing the window hides its text.
@@ -1458,7 +1476,12 @@ impl Editor {
         }
     }
 
-    fn go_to_argument(&mut self, index: usize, force: bool, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn go_to_argument(
+        &mut self,
+        index: usize,
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         let file = match self.arguments.get(index) {
             Some(file) => file,
             None if self.arguments.len() < 2 => return Err("Only one file"),

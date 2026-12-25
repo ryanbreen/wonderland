@@ -3,6 +3,7 @@
 //! Linux captures in the command suites specify the extra switches.
 #![forbid(unsafe_code)]
 mod address;
+mod arguments;
 mod buffer;
 mod buffers;
 pub mod classes;

@@ -1541,7 +1541,12 @@ impl Visual {
         // it shows.
         let at_end = shown && self.editor.buffer.ends_changed();
         let moved = lines != self.editor.buffer.len() && !at_end && !self.pushed(top, first, lines);
-        if self.message == echo && moved && same {
+        // Measured: what a command writes into the text takes it away too.
+        let read = name.strip_prefix(b"r").is_some_and(|rest| {
+            let word = rest.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+            b"ead".starts_with(&rest[..word]) && rest[word..].trim_ascii_start().starts_with(b"!")
+        });
+        if self.message == echo && (moved || read) && same {
             self.unsay();
         }
         result

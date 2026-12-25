@@ -336,6 +336,10 @@ describes under FILE NAMES.
 .B :n, :N, :fir, :la, :rew, :args
 Go to the next file, the one before, the first one, or the last one, and list the files. :args NAMES makes a new list.
 .TP
+.B :arga FILE, :arge FILE, :argd PATTERN, :argded, :argu N
+Add files to that list after the one you are in, or after number N with :Narga, add one and go to it, take
+names off the list, also by number as in :2,3argd, take off names that are there twice, and go to number N.
+.TP
 .B :ls, :b, :bn, :bp, :bf, :bl, :bm
 List the buffers, and go to one by its number or a part of its name, the next one, the one before, the first one, the last
 one, or the next with changes. :ls! lists those that were deleted too.

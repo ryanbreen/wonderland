@@ -80,6 +80,9 @@ impl Editor {
             })
             .map(|name| seen(&name).into_owned())
             .collect();
+        if names.is_empty() {
+            return Ok(());
+        }
         // Measured: they go down the columns, one after the other.
         let cells = |name: &Vec<u8>| String::from_utf8_lossy(name).chars().count();
         let width = names.iter().map(cells).max().unwrap_or(0) + 1;

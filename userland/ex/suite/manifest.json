@@ -133,6 +133,8 @@
     {"id": "confirm-answers", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
     {"id": "formats", "argv": ["-s", "dos"], "source": "gnu", "fixture": "formats", "tree": ["dos", "unix", "mixed", "old", "part", "lines", "new"]},
     {"id": "undo-branches", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
-    {"id": "text-after-bar", "argv": ["-s", "-c", "$a|new", "-c", "2c|one\ntwo\n.\n1i|first", "-c", "g/one/a|after", "-c", "g/four/i|before", "-c", "x", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]}
+    {"id": "text-after-bar", "argv": ["-s", "-c", "$a|new", "-c", "2c|one\ntwo\n.\n1i|first", "-c", "g/one/a|after", "-c", "g/four/i|before", "-c", "x", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
+    {"id": "list-edits", "argv": ["-s", "a.c", "b.c"], "source": "gnu", "fixture": "names", "tree": ["a.c", "a.h", "b.c", "my file"]},
+    {"id": "name-changes", "argv": ["-s", "sub/deep.c"], "source": "gnu", "fixture": "names", "tree": ["your file"]}
   ]
 }

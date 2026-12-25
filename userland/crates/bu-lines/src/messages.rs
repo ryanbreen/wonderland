@@ -114,6 +114,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (
+        "Evaluates to an empty string",
+        "E500: Evaluates to an empty string",
+        false,
+    ),
+    (
         "There is no listed buffer",
         "E85: There is no listed buffer",
         false,
@@ -346,6 +351,7 @@ impl Editor {
         let detail = &detail[..];
         text = match error {
             "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),
+            "No such argument" => [b"E480: No match: ", detail].concat(),
             "More files" => [b"E173: ", detail].concat(),
             "No such buffer" => [b"E86: Buffer ", detail, b" does not exist"].concat(),
             "Undo number not found" => [b"E830: Undo number ", detail, b" not found"].concat(),
