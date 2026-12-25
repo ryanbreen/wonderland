@@ -22,3 +22,4 @@ g compgen -W 'w1 w2' -A file -f -P 1
 f2() { exit 3; }; (g compgen -F f2; echo no); echo "x $?"
 f() { printf '%s\n' "${FUNCNAME[*]}"; COMPREPLY=(1); }; g compgen -F f
 f() { COMPREPLY=([3]=c [1]=a); }; g compgen -F f
+f() { echo "${COMP_WORDS[*]} $COMP_CWORD" >&2; COMPREPLY=(1); }; COMP_WORDS=(prog a b) COMP_CWORD=2; g compgen -F f

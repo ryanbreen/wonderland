@@ -11,13 +11,16 @@ use crate::{
     pattern::Charset,
     prompt, quote,
     script::Script,
-    shell::{is_current, read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
+    shell::{
+        is_current, read_part, time_limit, write_all, Call, End, Flow, NameHasher, Opt, Shell,
+        Unwind,
+    },
     stack,
     toggles::{self, Toggle},
     traps, umask,
     variables::Item,
 };
-use bu_diag::{file_error, NOT_FOUND, TROUBLE};
+use bu_diag::{file_error, FAILURE, NOT_FOUND, TROUBLE};
 use bu_fmt::escape;
 use bu_sys::{
     errno::EBADF,
@@ -411,6 +414,9 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let status = std::mem::replace(&mut shell.status, before);
     shell.log_out(Some(status));
+    if shell.ends_in_place() {
+        shell.run_exit_action();
+    }
     Err(Unwind::Exit)
 }
 
@@ -887,6 +893,7 @@ fn attribute(shell: &mut Shell, args: &[Bytes], readonly: bool) -> Flow<i32> {
             valid = false;
             continue;
         }
+        let settled = shell.settle_given(name)?;
         if let Some(end) = end {
             shell.assign(name, word[end + 1..].to_vec())?;
         }
@@ -895,6 +902,9 @@ fn attribute(shell: &mut Shell, args: &[Bytes], readonly: bool) -> Flow<i32> {
             variable.readonly = true;
         } else {
             variable.export = !letters.contains(&b'n');
+        }
+        if !settled {
+            shell.keep_given(name, false);
         }
     }
     all_valid(shell, valid)
@@ -959,10 +969,7 @@ fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 valid = false;
             }
             Some(_) => {
-                shell.variables.remove(name);
-                if name == b"PATH" {
-                    shell.hashed.clear();
-                }
+                shell.remove_variable(name);
             }
             // Without an option a name can also be a function's.
             None if letters.is_empty() => drop(shell.functions.remove(name)),
@@ -1027,7 +1034,11 @@ fn echo(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// An alias as `alias` lists it. Only bash writes a command.
 fn alias_line(shell: &Shell, name: &[u8], value: &[u8]) -> Bytes {
-    let prefix: &[u8] = if shell.lenient() { b"alias " } else { b"" };
+    let prefix: &[u8] = match (shell.lenient(), name.first()) {
+        (true, Some(b'-')) => b"alias -- ",
+        (true, _) => b"alias ",
+        _ => b"",
+    };
     [prefix, name, b"=", &quote::single(value), b"\n"].concat()
 }
 
@@ -1198,8 +1209,7 @@ fn describe(
         }
     } else {
         let remembers = !standard && shell.option(Opt::HashAll);
-        let hashed = shell.hashed.get(name).filter(|_| remembers);
-        let hashed = hashed.map(|(path, _)| path.clone());
+        let hashed = shell.remembered(name).filter(|_| remembers);
         let path = if standard {
             standard_path(shell).to_vec()
         } else {
@@ -1207,10 +1217,12 @@ fn describe(
         };
         match (hashed, shell.search_path(name, &path)) {
             (Some(path), _) if verbose => [name, b" is hashed (", &path[..], b")\n"].concat(),
+            (Some(path), _) if shell.bash => [&path[..], b"\n"].concat(),
             (_, Found::Path(mut path)) if exec::is_executable(&path) => {
                 // Both reference shells preserve explicit paths for type.
-                // XCU command -v and -V require absolute paths.
-                let explicit = command == b"type" && name.contains(&b'/');
+                // XCU command -v and -V require absolute paths, which bash
+                // gives in POSIX mode only.
+                let explicit = command == b"type" && name.contains(&b'/') || shell.lenient();
                 if !explicit && !path.starts_with(b"/") {
                     let pwd = match directory::logical(shell) {
                         Ok(pwd) => pwd,
@@ -1366,6 +1378,11 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     let index: Bytes = index.to_string().into();
+    let failed = if shell.bash && status > 0 {
+        FAILURE
+    } else {
+        TROUBLE
+    };
     let mut set = shell.try_assign(b"OPTIND", index.clone())?;
     shell.getopts = (index, offset);
     match argument {
@@ -1381,9 +1398,11 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     // A name that cannot be set is an error, and the option is still used up.
-    set &= shell.check_name("getopts", name) && shell.try_assign(name, found)?;
-    let failed = if shell.lenient() { 1 } else { TROUBLE.into() };
-    Ok(if set { status } else { failed })
+    if !shell.check_name("getopts", name) {
+        return Ok(if shell.bash { FAILURE } else { TROUBLE }.into());
+    }
+    set &= shell.try_assign(name, found)?;
+    Ok(if set { status } else { failed.into() })
 }
 
 /// What `read` was asked for.
@@ -1528,6 +1547,8 @@ impl Reading {
     fn line(&self, shell: &Shell, got: &mut Got) -> io::Result<End> {
         let charset = shell.charset();
         let stops = || shell.traps.interrupting().is_some();
+        // One limit for all of it, since the end of each takes some time.
+        let limit = time_limit(self.deadline)?;
         let Got {
             line,
             escaped,
@@ -1538,7 +1559,8 @@ impl Reading {
             if most == 0 {
                 return Ok(End::Full);
             }
-            let (mut text, end) = read_part(self.delimiter, most, self.deadline, stops)?;
+            let (mut text, end) =
+                read_part(self.delimiter, most, self.deadline, limit.as_ref(), stops)?;
             if end == End::Delimiter && !self.exact {
                 text.pop();
             }

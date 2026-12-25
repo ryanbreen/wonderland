@@ -123,6 +123,12 @@ fn options<'a>(
         }
         rest = &rest[1..];
     }
+    // `+p` shows as `-p` does. After a plus sign, the letters that say where
+    // to look leave the usual place.
+    if wanted.off.contains(&b'p') {
+        wanted.on.push(b'p');
+    }
+    wanted.off.retain(|letter| !b"fFgIp".contains(letter));
     Ok((wanted, rest))
 }
 
@@ -134,11 +140,16 @@ pub fn declare(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     } else {
         "[-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]"
     };
-    let (mut wanted, names) =
-        match options(shell, args, b"aAcfFgiIlnprtux", b"aAcilnrtux", synopsis) {
-            Ok(found) => found,
-            Err(status) => return Ok(status),
-        };
+    let (mut wanted, names) = match options(
+        shell,
+        args,
+        b"aAcfFgiIlnprtux",
+        b"aAcfFgiIlnprtux",
+        synopsis,
+    ) {
+        Ok(found) => found,
+        Err(status) => return Ok(status),
+    };
     if local && shell.frames.is_empty() {
         shell.error(b"local: can only be used in a function");
         return Ok(1);
@@ -248,8 +259,18 @@ fn settle(shell: &mut Shell, valid: bool) -> Flow<i32> {
 
 /// List the variables that have one of the attributes.
 fn list(shell: &mut Shell, wanted: &Wanted, command: &str) -> Flow<i32> {
+    let given = shell.given.command;
+    let text = shell.without_given(given, |shell| listed(shell, wanted, command));
+    write_out(shell, wanted.command.as_bytes(), &text)
+}
+
+fn listed(shell: &Shell, wanted: &Wanted, command: &str) -> Bytes {
     let letters: Vec<_> = wanted.on.iter().filter(|b| !b"pgI".contains(b)).collect();
-    let mut names: Vec<_> = shell.names().cloned().collect();
+    let mut names: Vec<_> = if wanted.command == "local" {
+        shell.local_names()
+    } else {
+        shell.names().cloned().collect()
+    };
     names.sort_unstable();
     let mut text = Vec::new();
     for name in names {
@@ -259,17 +280,12 @@ fn list(shell: &mut Shell, wanted: &Wanted, command: &str) -> Flow<i32> {
             text.push(b'\n');
         }
     }
-    write_out(shell, wanted.command.as_bytes(), &text)
+    text
 }
 
 /// `local` without names.
 fn list_local(shell: &mut Shell) -> Flow<i32> {
-    let outer = shell.frames.last().map(|frame| &frame.outer);
-    let mut names: Vec<_> = outer
-        .into_iter()
-        .flatten()
-        .map(|(n, _)| n.clone())
-        .collect();
+    let mut names = shell.local_names();
     names.sort_unstable();
     let mut text = Vec::new();
     if (shell.frames.last()).is_some_and(|frame| frame.options.is_some()) {
@@ -303,6 +319,15 @@ fn describe(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
 
 /// `declare -f`, `declare -F`, `export -f`, and `readonly -f`.
 fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
+    if let Some(&letter) = b"aAi".iter().find(|&&letter| wanted.has(letter)) {
+        let message = format!(
+            "{}: -{}: invalid option",
+            wanted.command,
+            char::from(letter)
+        );
+        shell.error(message.as_bytes());
+        return Ok(1);
+    }
     let attributes = |b: &u8| b"rtx".contains(b);
     let changes = wanted.on.iter().any(attributes) || wanted.off.iter().any(attributes);
     let only_names = wanted.has(b'F');
@@ -350,7 +375,7 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
             return Ok(1);
         }
         let Some(function) = shell.functions.get_mut(name) else {
-            if changes {
+            if changes && !matches!(&wanted.command[..], "declare" | "typeset" | "local") {
                 wanted.says(shell, name, "not a function");
             }
             status = 1;
@@ -406,9 +431,9 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     if name.is_empty() {
         return Ok(false);
     }
-    if (wanted.has(b'x') || wanted.has(b'r')) && !wanted.local && !wanted.has(b'g') {
-        shell.keep_value(name)?;
-    }
+    let stays = (wanted.has(b'x') || wanted.has(b'r')) && !wanted.has(b'g');
+    // In `x=1 export x` the value is that of the variable below at once.
+    let settled = stays && !wanted.local && shell.settle_given(name)?;
     let old = shell.variables.get(name);
     let own = old.is_some_and(|v| v.own.is_some());
     let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
@@ -418,11 +443,17 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
             return Ok(false);
         }
         // This is the failed assignment itself, which ends a POSIX script.
+        // The attribute changes all the same.
         shell.error_about(name, "readonly variable");
+        let export = &mut shell.variable(name).export;
+        *export = (*export || wanted.has(b'x')) && !wanted.drops(b'x');
         return match shell.abort() {
             Unwind::Discard => Ok(false),
             unwind => Err(unwind),
         };
+    }
+    if old.is_none() && wanted.command == "export" && wanted.drops(b'x') && !changes {
+        return Ok(true);
     }
     let kind = old.map(|v| (v.is_array(), matches!(v.value, Value::Map(_))));
     let reason = match kind {
@@ -450,6 +481,14 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         }
     }
     let variable = shell.variable(&name);
+    let array = wanted.has(b'a') || wanted.has(b'A');
+    if array && wanted.local && variable.given && !variable.is_array() {
+        // The value of an assignment before the call does not become an element.
+        variable.value = Value::List(Default::default());
+        if wanted.has(b'A') {
+            variable.value = Value::Map(Default::default());
+        }
+    }
     if !own {
         let list = operand.subscript.is_some() || matches!(operand.value, Given::List(_));
         if wanted.has(b'A') {
@@ -507,6 +546,10 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     }
     if wanted.has(b'r') {
         shell.variable(&name).readonly = true;
+    }
+    let declares = !matches!(&wanted.command[..], "export" | "readonly");
+    if stays && (declares || !settled) {
+        shell.keep_given(&name, declares);
     }
     Ok(true)
 }
@@ -731,92 +774,14 @@ impl Shell {
         self.with_variable(name, make)
     }
 
-    /// Keep a variable to the function that runs. False means that it cannot
-    /// be, and a message says why.
-    pub fn make_local(&mut self, command: &str, name: &[u8], inherit: bool) -> bool {
-        let Some(depth) = self.frames.len().checked_sub(1) else {
-            return false;
-        };
-        let old = self.variables.get(name).cloned();
-        if old.as_ref().is_some_and(|variable| variable.readonly) {
-            let subject = [command.as_bytes(), b": ", name].concat();
-            self.error_about(&subject, "readonly variable");
-            return false;
-        }
-        let own = old.as_ref().and_then(|variable| variable.own);
-        if own.is_some_and(|own| own.is_fixed().0) {
-            let subject = [command.as_bytes(), b": ", name].concat();
-            self.error_about(&subject, "variable may not be assigned value");
-            return false;
-        }
-        // In `x=1 local x` the name keeps that value, and what the caller gets
-        // back is the variable from before the assignment.
-        let frame = &mut self.frames[depth];
-        let assigned = self.temporary[frame.temporary..]
-            .iter_mut()
-            .filter_map(|entry| entry.take_if(|(known, _)| known == name))
-            .reduce(|oldest, _| oldest);
-        if frame.outer.iter().any(|(known, _)| known == name) {
-            return true;
-        }
-        let given = assigned.is_some() || frame.given.iter().any(|known| known == name);
-        let old = assigned.map_or(old, |(_, before)| before);
-        frame.outer.push((name.to_vec(), old));
-        if name == b"OPTIND" {
-            frame.getopts = Some(self.getopts.clone());
-            self.getopts.1 = 0;
-        }
-        if name == b"PATH" {
-            self.hashed.clear();
-        }
-        let inherit = inherit || self.toggles.is(Toggle::LocalInherit);
-        if !given && !inherit {
-            // It has no value yet. It still goes to the environment.
-            let variable = self.variable(name);
-            *variable = Variable {
-                export: variable.export,
-                ..Variable::default()
-            };
-            self.notice(name);
-        }
-        true
-    }
-
-    /// Give a variable the value that an assignment before a command has for
-    /// it, as in `x=1 readonly x`. It stays after the command, and exported.
-    fn keep_value(&mut self, name: &[u8]) -> Flow {
-        let mut assigned = self.temporary.iter_mut().rev();
-        let entry = assigned.find(|entry| matches!(entry, Some((known, _)) if known == name));
-        let changes = |(_, before): &mut (_, Option<Variable>)| {
-            !before.as_ref().is_some_and(|before| before.readonly)
-        };
-        let Some((name, before)) = entry.and_then(|entry| entry.take_if(changes)) else {
-            return Ok(());
-        };
-        let text = self.variables.get(&name).and_then(Variable::text).cloned();
-        self.variables
-            .insert(name.clone(), before.unwrap_or_default());
-        self.variable(&name).export = true;
-        text.map_or(Ok(()), |text| self.assign(&name, text))
-    }
-
-    /// Where the variable is that is outside every function, if a local one
-    /// hides it: the frame, and the place in its list.
-    fn hidden(&self, name: &[u8]) -> Option<(usize, usize)> {
-        self.frames.iter().enumerate().find_map(|(i, frame)| {
-            let entry = frame.outer.iter().position(|(known, _)| known == name)?;
-            Some((i, entry))
-        })
-    }
-
     /// `local -n name=name` refers to the variable outside every function,
     /// which needs another name for as long as the function runs.
     fn start_outside(&mut self, name: &[u8]) {
         if self.is_outside(name) {
             return;
         }
-        if let Some((frame, entry)) = self.hidden(name) {
-            if let Some(variable) = self.frames[frame].outer[entry].1.take() {
+        if let Some(at) = self.bottom(name) {
+            if let Some(variable) = self.layers[at].hidden.take() {
                 self.variables.insert(outside(name), variable);
             }
             if let Some(frame) = self.frames.last_mut() {
@@ -848,64 +813,11 @@ impl Shell {
             .map(|f| std::mem::take(&mut f.outside));
         for name in names.unwrap_or_default() {
             let variable = self.variables.remove(&outside(&name));
-            if let Some((frame, entry)) = self.hidden(&name) {
-                self.frames[frame].outer[entry].1 = variable;
+            match self.bottom(&name) {
+                Some(at) => self.layers[at].hidden = variable,
+                None => self.put_back(name, variable),
             }
         }
-    }
-
-    /// Do something with the variable that is outside every function.
-    fn at_global<T>(&mut self, name: &[u8], run: impl FnOnce(&mut Self) -> T) -> T {
-        let Some((frame, entry)) = self.hidden(name) else {
-            return run(self);
-        };
-        let moved = self.is_outside(name);
-        if moved {
-            self.frames[frame].outer[entry].1 = self.variables.remove(&outside(name));
-        }
-        let inner = self.variables.remove(name);
-        if let Some(outer) = self.frames[frame].outer[entry].1.take() {
-            self.variables.insert(name.to_vec(), outer);
-        }
-        let result = run(self);
-        let global = self.variables.remove(name);
-        match global {
-            Some(global) if moved => {
-                self.variables.insert(outside(name), global);
-            }
-            global => self.frames[frame].outer[entry].1 = global,
-        }
-        if let Some(inner) = inner {
-            self.variables.insert(name.to_vec(), inner);
-        }
-        if name == b"GLOBIGNORE" {
-            self.notice(name);
-        }
-        result
-    }
-
-    /// Remove a variable. One that is local to a calling function gives way
-    /// to the one outside it, which bash(1) describes under FUNCTIONS.
-    pub fn remove_variable(&mut self, name: &[u8]) {
-        let depth = self.frames.len();
-        let keeps = self.toggles.is(Toggle::LocalUnset);
-        let place = self.frames.iter().enumerate().rev().find_map(|(i, frame)| {
-            let entry = frame.outer.iter().position(|(known, _)| known == name)?;
-            Some((i, entry))
-        });
-        let outer = match place {
-            Some((frame, entry)) if frame + 1 < depth && !keeps => {
-                self.frames[frame].outer.remove(entry).1
-            }
-            _ => None,
-        };
-        if name == b"POSIXLY_CORRECT" && outer.is_none() {
-            options::set_posix(self, false);
-        }
-        if name == b"BASH_XTRACEFD" && self.bash {
-            self.move_trace(None);
-        }
-        self.put_back(name.to_vec(), outer);
     }
 }
 

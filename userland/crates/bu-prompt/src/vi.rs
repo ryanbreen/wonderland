@@ -787,7 +787,9 @@ impl Editor {
             ViYankArg => {
                 let place = self.place.checked_sub(1);
                 let words = place.and_then(|place| history.text(place));
-                let words = words.map(expansion::words).unwrap_or_default();
+                let words = words
+                    .map(|line| expansion::words(line, history.comment))
+                    .unwrap_or_default();
                 let index = match self.count {
                     Some(count) => usize::try_from(count).ok(),
                     None => words.len().checked_sub(1),

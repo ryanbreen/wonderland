@@ -258,7 +258,7 @@ pub struct Editor {
     macros: Vec<VecDeque<u8>>,
     /// The macro that is being recorded, and the last one.
     recording: Option<Vec<u8>>,
-    recorded: Vec<u8>,
+    recorded: Option<Vec<u8>>,
     /// Whether the last recorded macro runs.
     replays: bool,
     expired: bool,
@@ -759,13 +759,14 @@ impl Editor {
             return false;
         };
         text.truncate(text.len().saturating_sub(keys));
-        self.recorded = text;
+        self.recorded = Some(text);
         true
     }
 
     /// The last macro, unless another one is being recorded.
     pub(crate) fn recorded(&self) -> Option<&[u8]> {
-        (self.recording.is_none()).then_some(&self.recorded)
+        let last = self.recorded.as_deref();
+        last.filter(|_| self.recording.is_none())
     }
 
     /// Forget macros and what the keys so far began.

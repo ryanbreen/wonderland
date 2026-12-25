@@ -1,3 +1,5 @@
 declare x; declare -p x; declare x=1; declare -p x; declare -i i=3+4; i+=1; echo $i; i=abc; echo $i; declare -r ro=1; declare +r ro; echo $?; declare -x ex=1; declare +x ex; declare -p ex; declare -a arr; declare -p arr; declare -A arr; echo $?; declare -p nope; echo $?; declare 1x; echo $?; declare -Z; echo $?; f() { declare l=1; declare -g gl=2; typeset t=3; local -i n=5; local; declare -p l; }; f; echo "[$l]" $gl [$t]; declare -a s='(1 2)'; declare -p s; declare -a s2=5; declare -p s2; declare -ai ia=(1+1 2+2); declare -p ia; ia[0]+=5; echo ${ia[0]}; readonly -a rarr=(1); rarr[0]=2; echo no
 echo $?
 declare -lu q=Ab; declare -p q; declare +i i; i=1+1; echo $i; export -n ex; readonly zz=1; readonly zz; echo $?; typeset -p zz; declare -f nofn; echo $?; declare -F nofn; echo $?
+declare -fx nofn; echo $?; f2() { :; }; declare -fi f2; echo $?
+f() { :; }; f=v; declare +fp f; g() { local +f f=in; echo $f; }; g; typeset +p f; typeset +F f; echo $?

@@ -1,0 +1,23 @@
+s() { echo "$1: ${x-none}, $(bash -c 'echo "${x-none}"')"; }
+echo "= a function's own variable"
+export x=out
+f() { local x; s bare; x=1; s set; export x; s exported; unset x; s unset; }; f; s after
+f() { local x; s bare; g; s back; }; g() { local x=2; s inner; unset x; s unset; }; x=given f; s after
+f() { local -i x=3; s integer; }; f
+f() { local -n x=y; local y=4; s reference; }; f; s after
+echo "= an assignment before a command"
+x=1 s call; x=1 eval 's eval'; x=1 command eval 's command'; x+=1 s append; x=(1 '2 3') s list; x[0]=1 s element; s after
+f() { unset x; s unset; }; x=1 f; x=1 eval 'unset x; s unset'; s after
+export -n x; f() { export x; }; x=1 f; s exported
+echo "= the file that a function writes"
+dest=report; f() { local dest=tmp; export dest; }; dest=records f; echo "$dest"
+f() { local dest=tmp; echo "$dest"; }; dest=records f; echo "$dest"
+echo "= lists"
+listed() { [[ $1 == *' y='* ]]; echo "$?"; }
+y=1 export -p > list; listed "$(< list)"; y=1 declare -p y; f() { listed "$(export -p)"; local; local -p; }; y=1 f
+f() { local a=1; b=2 g; }; g() { local b c=3; local; }; f
+echo "= errors"
+readonly r=1; f() { local r; echo "$?"; }; f; f() { local r=1; }; r=2 f; f() { local -r x=1; x=2 s call; x=2 bash -c 'echo "$x"'; g; }; g() { local x=3; s inner; }; f; s after
+echo "= the shell's own"
+f() { echo "$SECONDS"; }; SECONDS=100 f; f() { echo "$LINENO"; }; LINENO=77 f; f() { echo "$FUNCNAME"; }; FUNCNAME=x f; f() { hash; }; hash -p /bin/none ls; PATH=/bin f; hash
+POSIXLY_CORRECT=1 f 2>&1; [ -o posix ]; echo $?; shopt expand_aliases

@@ -13,3 +13,12 @@ hash: hash table empty
 2
 1
 1
+./cat
+cat is hashed (./cat)
+./cat
+./cat
+dog is hashed (./no/dog)
+./no/dog
+./no/dog
+no/dog
+no/dog

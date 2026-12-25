@@ -9,6 +9,7 @@ use crate::{
 use bu_bytes::Charset;
 use std::{
     cell::{OnceCell, RefCell},
+    ops::Range,
     rc::Rc,
 };
 
@@ -20,6 +21,9 @@ pub struct SyntaxError {
     pub reasons: Vec<(usize, Bytes)>,
     /// Whether a script goes on with the next line.
     pub light: bool,
+    /// Whether the input ended before a quote did, or an expansion that is no
+    /// command substitution.
+    pub in_quotes: bool,
     /// The text of the offending line.
     pub source: Option<Bytes>,
 }
@@ -193,6 +197,10 @@ pub struct Parser<'a> {
     endless: Option<usize>,
     /// Where the first line of the last loop or `case` ends.
     header: usize,
+    /// Parts of the source, and how the shell shows them.
+    respelled: Vec<(Range<usize>, Bytes)>,
+    /// Whether this is the subscript of an expansion in double quotes.
+    inside: bool,
 }
 
 pub fn push(parts: &mut Vec<Part>, byte: u8) {
@@ -228,6 +236,8 @@ impl<'a> Parser<'a> {
             keeps: false,
             endless: None,
             header: 0,
+            respelled: Vec::new(),
+            inside: false,
         }
     }
 
@@ -247,10 +257,37 @@ impl<'a> Parser<'a> {
 
     fn finish_at(&self, start: usize, end: usize, parts: Vec<Part>) -> Word {
         Word(if self.keeps {
-            raw(self.input.between(start, end))
+            raw(&self.spelled(start, end))
         } else {
             parts
         })
+    }
+
+    /// The source between two places as the shell shows it, where `$'...'` is
+    /// the text that it stands for, in single quotes.
+    fn spelled(&self, start: usize, end: usize) -> Bytes {
+        let mut text = Vec::new();
+        let mut at = start;
+        for (part, new) in &self.respelled {
+            if part.start >= at && part.end <= end {
+                text.extend(self.input.between(at, part.start));
+                text.extend(new);
+                at = part.end;
+            }
+        }
+        text.extend(self.input.between(at, end));
+        text
+    }
+
+    /// Remember what the source since `start` shows as. Text can be read
+    /// twice, and the last time counts.
+    fn respell(&mut self, start: usize, end: usize, new: Bytes) {
+        while self
+            .respelled
+            .pop_if(|(part, _)| part.end > start)
+            .is_some()
+        {}
+        self.respelled.push((start..end, new));
     }
 
     fn at(&mut self, n: usize) -> Option<u8> {
@@ -269,6 +306,7 @@ impl<'a> Parser<'a> {
             message: message.into(),
             reasons: Vec::new(),
             light: false,
+            in_quotes: false,
             source: None,
         })
     }
@@ -279,6 +317,7 @@ impl<'a> Parser<'a> {
             message: [UNCLOSED, format!(" matching `{close}'").as_bytes()].concat(),
             reasons: Vec::new(),
             light: false,
+            in_quotes: true,
             source: None,
         })
     }
@@ -294,6 +333,7 @@ impl<'a> Parser<'a> {
                 message: AT_END.to_vec(),
                 reasons: Vec::new(),
                 light: false,
+                in_quotes: false,
                 source: None,
             });
         };
@@ -314,6 +354,7 @@ impl<'a> Parser<'a> {
             message,
             reasons: Vec::new(),
             light: false,
+            in_quotes: false,
             source: Some(self.input.line_around(start).to_vec()),
         })
     }
@@ -718,13 +759,16 @@ impl<'a> Parser<'a> {
             return self.simple(line, aliased);
         };
         let text = match &kind {
-            Kind::Arith(_) | Kind::Test(_) | Kind::Subshell(_) => Some(self.input.slice(whole)),
-            Kind::For { .. } | Kind::Case { .. } => Some(self.input.between(whole, self.header)),
-            Kind::Count { .. } => Some(&b""[..]),
+            Kind::Arith(_) if self.keeps => Some(self.spelled(whole, self.input.pos)),
+            Kind::Arith(_) | Kind::Test(_) | Kind::Subshell(_) => {
+                Some(self.input.slice(whole).to_vec())
+            }
+            Kind::For { .. } | Kind::Case { .. } => Some(self.spelled(whole, self.header)),
+            Kind::Count { .. } => Some(Vec::new()),
             _ => None,
         };
         let text = text.filter(|_| self.dialect.bash).map(|text| match kind {
-            Kind::Case { .. } => [text, b" "].concat().into(),
+            Kind::Case { .. } => [&text[..], b" "].concat().into(),
             _ => text.into(),
         });
         // `LINENO` in these is where they end.
@@ -880,7 +924,7 @@ impl<'a> Parser<'a> {
             let start = self.input.pos;
             *part = self.word(Mode::Count)?;
             if self.keeps {
-                *part = raw(self.input.slice(start));
+                *part = raw(&self.spelled(start, self.input.pos));
             }
             let end: &[u8] = if i < 2 { b";" } else { b"))" };
             if !self.is_at(0, end) {
@@ -1354,8 +1398,7 @@ impl<'a> Parser<'a> {
         if !self.keeps {
             return Some(Some(parts));
         }
-        let text = self.input.slice(start);
-        Some(Some(raw(&text[..text.len() - 1])))
+        Some(Some(raw(&self.spelled(start, self.input.pos - 1))))
     }
 
     /// The elements between the parentheses of `a=(...)`.
@@ -1368,7 +1411,7 @@ impl<'a> Parser<'a> {
         let mut start = self.input.pos;
         loop {
             if !elements.is_empty() {
-                source.extend(self.input.slice(start));
+                source.extend(self.spelled(start, self.input.pos));
             }
             self.newlines()?;
             start = self.input.pos;
@@ -1569,14 +1612,13 @@ impl<'a> Parser<'a> {
         self.skip_blank();
         if operator.starts_with("<<") {
             let line = self.input.line;
-            let start = self.input.pos;
             let Some((delimiter, quoted)) = self.delimiter()? else {
                 return self.unexpected();
             };
-            let written = if self.keeps {
-                self.input.slice(start).to_vec()
-            } else {
-                Vec::new()
+            let (written, end) = match self.keeps {
+                true if quoted => (crate::quote::single(&delimiter), delimiter.clone()),
+                true => (delimiter.clone(), delimiter.clone()),
+                false => Default::default(),
             };
             let body = Rc::new(OnceCell::new());
             self.pending.push(Pending {
@@ -1593,6 +1635,7 @@ impl<'a> Parser<'a> {
                 target: Target::Here {
                     body,
                     delimiter: written,
+                    end,
                     strip: operator == "<<-",
                 },
             }));
@@ -1695,6 +1738,7 @@ impl<'a> Parser<'a> {
                             message,
                             reasons: Vec::new(),
                             light: false,
+                            in_quotes: false,
                             source: None,
                         });
                     }
@@ -2034,7 +2078,7 @@ impl<'a> Parser<'a> {
             }
             Some(b'\'') if !quoted || mode == Mode::QuotedBrace && self.dialect.inner_quotes => {
                 self.skip(2);
-                Part::Quoted(self.ansi_quoted()?)
+                Part::Quoted(self.shown_quoted(mode)?)
             }
             // There are no translations, so this is a string like any other.
             Some(b'"')
@@ -2043,6 +2087,7 @@ impl<'a> Parser<'a> {
             {
                 self.skip(2);
                 let (start, line) = (self.input.pos, self.input.line);
+                self.respell(start - 2, start - 1, Vec::new());
                 let inner = self.word(Mode::Double)?;
                 let text = self.input.slice(start);
                 let text = text[..text.len() - 1].to_vec();
@@ -2110,7 +2155,11 @@ impl<'a> Parser<'a> {
         if self.at(0).is_none() && list.as_ref().err().is_none_or(ends) {
             let reasons = list.err().map_or(Vec::new(), |error| error.reasons);
             let failed = self.unclosed(self.input.line, ')');
-            return failed.map_err(|error| SyntaxError { reasons, ..error });
+            return failed.map_err(|error| SyntaxError {
+                reasons,
+                in_quotes: false,
+                ..error
+            });
         }
         let list = list?;
         if !self.take(")") {
@@ -2175,6 +2224,14 @@ impl<'a> Parser<'a> {
         raw(&text[..text.len() - 2])
     }
 
+    /// The parameter of an expansion that can be in double quotes.
+    fn parameter_in(&mut self, quoted: bool) -> Parsed<Option<Name>> {
+        let outer = std::mem::replace(&mut self.inside, quoted);
+        let name = self.parameter();
+        self.inside = outer;
+        name
+    }
+
     fn braced(&mut self, mode: Mode) -> Parsed<Part> {
         self.nest()?;
         let opened = self.input.line;
@@ -2215,7 +2272,7 @@ impl<'a> Parser<'a> {
             let subscript = self.at(len) == Some(b'[') && (bash || self.is_at(1, MATCHES));
             if len > 1 && (subscript || self.at(len) == Some(b'}')) {
                 self.skip(1);
-                if let Some(name) = self.parameter()? {
+                if let Some(name) = self.parameter_in(quoted)? {
                     if self.at(0) == Some(b'}') {
                         self.skip(1);
                         return param(name, Op::Length);
@@ -2224,7 +2281,7 @@ impl<'a> Parser<'a> {
                 return self.bad(start, opened);
             }
         }
-        let Some(name) = self.parameter()? else {
+        let Some(name) = self.parameter_in(quoted)? else {
             return self.bad(start, opened);
         };
         if indirect {
@@ -2467,6 +2524,21 @@ impl<'a> Parser<'a> {
             return self.unexpected();
         }
         Ok(list)
+    }
+
+    /// The rest of `$'...'` in a word, and how the shell shows it.
+    fn shown_quoted(&mut self, mode: Mode) -> Parsed<Bytes> {
+        let start = self.input.pos - 2;
+        let text = self.ansi_quoted()?;
+        let bare = mode == Mode::QuotedBrace;
+        let plain = |b: &u8| !b"\"'`\\${}[]:".contains(b);
+        if bare && text.iter().all(plain) {
+            self.respell(start, self.input.pos, text.clone());
+        } else if !bare && !self.inside {
+            let quoted = crate::quote::single(&text);
+            self.respell(start, self.input.pos, quoted);
+        }
+        Ok(text)
     }
 
     /// The rest of `$'...'`.
