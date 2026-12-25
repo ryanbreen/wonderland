@@ -769,6 +769,7 @@ impl Shell {
                 return Ok(());
             }
             self.halted = false;
+            self.settles = starts;
             let watched = self.traps.pseudo && self.traps.has(ERR);
             let result = self.simple(simple, &command.redirects, tail);
             if self.ends.len() > ends {
@@ -797,7 +798,8 @@ impl Shell {
         result
     }
 
-    /// Run a compound command with its redirections.
+    /// Run a compound command with its redirections. In a process of its own
+    /// they stay, so that it does not hold what it had before them.
     #[inline(never)]
     fn redirected(&mut self, command: &Command, starts: bool) -> Flow {
         if self.in_subshell(command) && !starts {
@@ -810,13 +812,17 @@ impl Shell {
             self.line = self.line_of(command.line);
         }
         let result = match opened {
+            Ok(true) if starts => {
+                self.keep(scope);
+                self.compound(command, true, starts)
+            }
             Ok(true) if matches!(command.kind, Kind::Subshell(_)) => {
                 let outer = self.trace_scope.replace(scope);
-                let result = self.compound(command, false, starts);
+                let result = self.compound(command, false, false);
                 self.trace_scope = outer;
                 result
             }
-            Ok(true) => self.compound(command, false, starts),
+            Ok(true) => self.compound(command, false, false),
             Ok(false) => {
                 self.status = FAILURE.into();
                 self.check()
@@ -953,7 +959,7 @@ impl Shell {
 
     #[inline(never)]
     fn subshell(&mut self, command: &Command, list: &List, tail: bool, starts: bool) -> Flow {
-        if tail && !self.stays() {
+        if starts || tail && !self.stays() {
             self.traps.nest();
             self.nested = true;
             self.subshells += 1;
@@ -1786,6 +1792,9 @@ impl Shell {
         if !opened {
             self.status = FAILURE.into();
             return if special { Err(Unwind::Abort) } else { Ok(()) };
+        }
+        if std::mem::take(&mut self.settles) {
+            self.keep(scope);
         }
         let assignments = if assignments.is_empty() {
             None

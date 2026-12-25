@@ -396,6 +396,9 @@ pub struct Shell {
     /// How many functions and built-ins with redirections of their own run,
     /// and whether a command in them failed after `set -e`.
     pub redirected: usize,
+    /// Whether this process is there for the command that runs, so that the
+    /// redirections of that one stay.
+    pub settles: bool,
     pub failing: bool,
     /// `exec` without a command makes its redirections permanent.
     pub keeps_redirects: bool,
@@ -576,6 +579,7 @@ impl Shell {
             disabled: BTreeSet::new(),
             trace_scope: None,
             redirected: 0,
+            settles: false,
             failing: false,
             keeps_redirects: false,
             loops: 0,
