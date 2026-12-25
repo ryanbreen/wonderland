@@ -205,7 +205,7 @@ impl Filter {
 }
 
 /// struct ifinfomsg.
-fn header(family: u8, index: u32, flags: u32, change: u32) -> [u8; HEADER] {
+pub fn header(family: u8, index: u32, flags: u32, change: u32) -> [u8; HEADER] {
     let mut b = [0; HEADER];
     b[0] = family;
     b[4..8].copy_from_slice(&index.to_ne_bytes());
@@ -723,18 +723,17 @@ impl Ip<'_> {
 
     /// The counters of struct rtnl_link_stats64, with -statistics.
     pub fn link_stats(&mut self, row: &mut Row, l: &Link) -> Result<()> {
-        let Some(data) = l.attrs.get(STATS).filter(|_| self.opt.stats > 0) else {
-            return Ok(());
-        };
-        let n = |i: usize| -> u64 {
-            let bytes = data.get(8 * i..8 * i + 8).and_then(|b| b.try_into().ok());
-            bytes.map_or(0, u64::from_ne_bytes)
-        };
-        let changes = l.attrs.u32(35).unwrap_or(0).into();
-        let all = self.opt.stats > 1;
-        // Each column: its heading, the least width, and its counter.
-        type Column = (&'static str, usize, u64);
-        let rx: [Column; 6] = [
+        if let Some(data) = l.attrs.get(STATS).filter(|_| self.opt.stats > 0) {
+            let changes = l.attrs.u32(35).unwrap_or(0).into();
+            self.counters(row, data, self.opt.stats > 1, Some(changes))
+        }
+        Ok(())
+    }
+    /// The same counters, with the errors apart for `all`, and how often the
+    /// link lost its carrier or got it when that is known.
+    pub fn counters(&self, row: &mut Row, data: &[u8], all: bool, changes: Option<u64>) {
+        let n = |i| counter(data, i);
+        let rx = [
             ("bytes", 10, n(2)),
             ("packets", 7, n(0)),
             ("errors", 6, n(4)),
@@ -742,7 +741,7 @@ impl Ip<'_> {
             ("missed", 7, n(15)),
             ("mcast", 7, n(8)),
         ];
-        let tx: [Column; 6] = [
+        let tx = [
             ("bytes", 10, n(3)),
             ("packets", 7, n(1)),
             ("errors", 6, n(5)),
@@ -750,61 +749,20 @@ impl Ip<'_> {
             ("carrier", 7, n(17)),
             ("collsns", 7, n(9)),
         ];
-        let rx_errors: [Column; 5] = [
+        let rx_errors = [
             ("length", 7, n(10)),
             ("crc", 6, n(12)),
             ("frame", 7, n(13)),
             ("fifo", 7, n(14)),
             ("overrun", 7, n(11)),
         ];
-        let tx_errors: [Column; 5] = [
+        let mut tx_errors = vec![
             ("aborted", 7, n(16)),
             ("fifo", 6, n(18)),
             ("window", 7, n(20)),
             ("heartbt", 7, n(19)),
-            ("transns", 7, changes),
         ];
-        let (human, iec) = (self.opt.human, self.opt.iec);
-        let width = |i: usize| {
-            [rx[i], tx[i]]
-                .iter()
-                .map(|c| scaled(c.2, human, iec).len().max(c.1))
-                .max()
-                .unwrap_or(0)
-        };
-        let mut table = |title: &str, columns: &[Column], wide: bool, tail: &str| {
-            let mut heads = format!("\n    {title}");
-            // The first counter of a wide table also fills its title's place.
-            let indent = if wide { 4 } else { 4 + title.len() };
-            let mut values = format!("\n{:indent$}", "");
-            for (i, (head, least, value)) in columns.iter().enumerate() {
-                let value = scaled(*value, human, iec);
-                let w = if wide {
-                    width(i)
-                } else {
-                    value.len().max(*least)
-                };
-                let first = wide && i == 0;
-                let gap = if first { "" } else { " " };
-                let h = if first { w - title.len() } else { w };
-                heads.push_str(&format!("{gap}{head:>h$}"));
-                values.push_str(&format!("{gap}{value:>w$}"));
-            }
-            row.text(heads + tail);
-            row.text(values + " ")
-        };
-        let tail = "           ";
-        table("RX:", &rx, true, tail);
-        if all {
-            table("RX errors:", &rx_errors, false, "")
-        }
-        table("TX:", &tx, true, tail);
-        if all {
-            table("TX errors:", &tx_errors, false, "")
-        }
-        let object = |list: &[(&'static str, u64)]| {
-            Json::Object(list.iter().map(|&(k, v)| (k, v.into())).collect())
-        };
+        tx_errors.extend(changes.map(|n| ("transns", 7, n)));
         let mut received = vec![
             ("bytes", n(2)),
             ("packets", n(0)),
@@ -821,7 +779,17 @@ impl Ip<'_> {
             ("carrier_errors", n(17)),
             ("collisions", n(9)),
         ];
+        let tail = "           ";
+        let widths = self.widths(&rx, &tx);
+        self.count_table(row, "RX:", &rx, &widths, tail);
         if all {
+            self.count_table(row, "RX errors:", &rx_errors, &[], "")
+        }
+        self.count_table(row, "TX:", &tx, &widths, tail);
+        if all {
+            // Without the last of them, the heading keeps its place empty.
+            let tail = if changes.is_some() { "" } else { "        " };
+            self.count_table(row, "TX errors:", &tx_errors, &[], tail);
             received.extend([
                 ("length_errors", n(10)),
                 ("crc_errors", n(12)),
@@ -834,14 +802,45 @@ impl Ip<'_> {
                 ("fifo_errors", n(18)),
                 ("window_errors", n(20)),
                 ("heartbeat_errors", n(19)),
-                ("carrier_changes", changes),
-            ])
+            ]);
+            sent.extend(changes.map(|n| ("carrier_changes", n)))
         }
-        row.put(
-            "stats64",
-            Json::Object(vec![("rx", object(&received)), ("tx", object(&sent))]),
-        );
-        Ok(())
+        row.put("stats64", both_ways(&received, &sent));
+    }
+    /// The widths of columns that two tables share.
+    pub fn widths(&self, rx: &[Column], tx: &[Column]) -> Vec<usize> {
+        let one = |c: &Column| scaled(c.2, self.opt.human, self.opt.iec).len().max(c.1);
+        (0..rx.len().max(tx.len()))
+            .map(|i| rx.get(i).into_iter().chain(tx.get(i)).map(one).max())
+            .map(Option::unwrap_or_default)
+            .collect()
+    }
+    /// Two lines, of headings and of counters. With `widths`, the first counter
+    /// also fills its title's place.
+    pub fn count_table(
+        &self,
+        row: &mut Row,
+        title: &str,
+        columns: &[Column],
+        widths: &[usize],
+        tail: &str,
+    ) {
+        let mut heads = format!("\n    {title}");
+        let wide = !widths.is_empty();
+        let indent = if wide { 4 } else { 4 + title.len() };
+        let mut values = format!("\n{:indent$}", "");
+        for (i, (head, least, value)) in columns.iter().enumerate() {
+            let value = scaled(*value, self.opt.human, self.opt.iec);
+            let w = widths.get(i).copied();
+            let w = w.unwrap_or_else(|| value.len().max(*least));
+            let first = wide && i == 0;
+            let gap = if first { "" } else { " " };
+            let h = if first { w - title.len() } else { w };
+            heads.push_str(&format!("{gap}{head:>h$}"));
+            values.push_str(&format!("{gap}{value:>w$}"));
+        }
+        row.text(heads + tail);
+        row.text(values + " ")
     }
 
     fn link_delete(&mut self, mut words: Words) -> Result<()> {
@@ -999,6 +998,20 @@ pub fn hardware_text(kind: u16, bytes: &[u8]) -> Vec<u8> {
         Some(ip) => bu_inet::presentation(ip).to_string().into(),
         None => hexadecimal(bytes),
     }
+}
+/// A column of counters: its heading, its least width, and its counter.
+pub type Column = (&'static str, usize, u64);
+/// One counter of a list of 64-bit ones.
+pub fn counter(data: &[u8], i: usize) -> u64 {
+    let bytes = data.get(8 * i..8 * i + 8).and_then(|b| b.try_into().ok());
+    bytes.map_or(0, u64::from_ne_bytes)
+}
+/// What came in and went out, in JSON.
+pub fn both_ways(rx: &[(&'static str, u64)], tx: &[(&'static str, u64)]) -> Json {
+    let object = |list: &[(&'static str, u64)]| {
+        Json::Object(list.iter().map(|&(k, v)| (k, v.into())).collect())
+    };
+    Json::Object(vec![("rx", object(rx)), ("tx", object(tx))])
 }
 /// A counter, with -human-readable in the largest unit it fills.
 fn scaled(n: u64, human: bool, iec: bool) -> String {

@@ -20,10 +20,14 @@ mod neigh;
 mod netconf;
 mod netns;
 mod nexthop;
+mod ntable;
 mod out;
 mod route;
 mod rule;
 mod save;
+mod stats;
+mod tcpmetrics;
+mod token;
 mod tuntap;
 mod vrf;
 
@@ -50,6 +54,10 @@ Show, change, or watch the network's links, addresses, routes, and rules.
   maddress  show|add|del
   mroute    show
   netconf   show
+  ntable    show|change
+  stats     show|set
+  tcp_metrics show|delete|flush
+  token     list|get|set|del
   addrlabel list|add|del|flush
   vrf       show|identify
   monitor   [OBJECT]...
@@ -280,6 +288,15 @@ fn command(
     } else if object.len() > 3 && is("tuntap") {
         // "tun" is short for the original's tunnel.
         ip.tuntap(words)
+    } else if object.len() > 1 && (is("tcp_metrics") || is("tcpmetrics")) {
+        ip.tcp_metrics(words)
+    } else if object.len() > 1 && is("token") {
+        ip.tokens(words)
+    } else if object.len() > 1 && is("ntable") {
+        ip.tables(words)
+    } else if object.len() > 1 && is("stats") {
+        // "s" is short for the original's sr.
+        ip.stats(words)
     } else if is("vrf") {
         ip.vrfs(words)
     } else if object.len() > 4 && is("addrlabel") {
@@ -460,6 +477,14 @@ impl Ip<'_> {
     fn flush(
         &mut self,
         what: &str,
+        list: impl FnMut(&mut Self, bool) -> Result<Vec<Request>>,
+    ) -> Result<()> {
+        self.flush_over(Netlink::Route, what, list)
+    }
+    fn flush_over(
+        &mut self,
+        protocol: Netlink,
+        what: &str,
         mut list: impl FnMut(&mut Self, bool) -> Result<Vec<Request>>,
     ) -> Result<()> {
         let most = self.opt.loops.unwrap_or(10);
@@ -493,7 +518,7 @@ impl Ip<'_> {
                 self.w.flush()?
             }
             for r in requests {
-                let answer = self.net.ask(Netlink::Route, r)?;
+                let answer = self.net.ask(protocol, r)?;
                 // Deleting a primary address or a link's route deletes the
                 // ones that depend on it: they are gone before their turn.
                 if answer
