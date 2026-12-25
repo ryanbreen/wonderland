@@ -92,13 +92,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   `-c`, that byte is dropped. The reference writes it, and one more that is not in the text.
 - `unset "m[$k]"` works for a key with a `]`.
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
-- `ulimit ""` is an error. The reference takes it as 0.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
 - A command that `hash` remembers and that is gone is looked for again.
 - A locale that does not exist gives no warning.
-- `printf '%.50f'` has the digits of the 64-bit number, where the reference has one of more
-  bits.
 - `$BASH_SUBSHELL` in a simple command of a pipeline counts that command's own process.
 - `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.
 - `wait` with the ID of a process that `disown` took off the list, and that a signal ended,

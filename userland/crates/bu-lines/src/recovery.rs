@@ -66,6 +66,7 @@ pub(crate) struct Recovery {
     automatic: Option<Snapshot>,
     /// Whether the last copy could not be written.
     failed: bool,
+    expired: bool,
 }
 
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.
@@ -88,6 +89,13 @@ impl Drop for Snapshot {
                 }
             }
         }
+    }
+}
+
+impl Recovery {
+    /// Make a copy at the next chance, however new the last one is.
+    pub(crate) fn expire(&mut self) {
+        self.expired = true;
     }
 }
 
@@ -130,7 +138,8 @@ fn read_record(path: &Path) -> io::Result<Record> {
     })
 }
 
-fn key(name: &[u8]) -> Result<Vec<u8>> {
+/// The whole name of a file, which is the same for each way to write it.
+pub(crate) fn key(name: &[u8]) -> Result<Vec<u8>> {
     let path = std::path::absolute(OsStr::from_bytes(name)).map_err(|_| "Invalid filename")?;
     // Resolve the directory, keeping the final component even for a new
     // or deleted document. A symlink operand remains the user's pathname.
@@ -222,10 +231,11 @@ impl Editor {
             .as_nanos();
         let id = std::process::id();
         let path = dir.join(format!("{PREFIX}{id}-{time}"));
-        let name = if self.name.is_empty() {
-            key(format!("unnamed-{id}").as_bytes())?
-        } else {
-            key(&self.name)?
+        let name = match (&self.name[..], self.number) {
+            (b"", 0 | 1) => key(format!("unnamed-{id}").as_bytes())?,
+            // Each text without a name has its own.
+            (b"", number) => key(format!("unnamed-{id}-{number}").as_bytes())?,
+            (name, _) => key(name)?,
         };
         // O_EXCL with owner read/write permissions protects a pre-existing
         // file, including a dangling link or the document itself.
@@ -282,8 +292,10 @@ impl Editor {
         }
         // POSIX -r leaves the interval unspecified. Save the first change,
         // then coalesce edits for one second to limit sync traffic.
+        let expired = std::mem::take(&mut self.recovery.expired);
         if let Some(old) = &self.recovery.automatic {
             if old.created.elapsed() < Duration::from_secs(1)
+                && !expired
                 && (self.name.is_empty() || old.name == key(&self.name)?)
             {
                 return Ok(());
@@ -358,6 +370,8 @@ impl Editor {
         if data.len() as u64 != latest.size {
             return Err(READ);
         }
+        let number = self.number_of(&name).unwrap_or(0);
+        self.make_room(number, &name, false);
         self.load(&name, &data);
         self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();

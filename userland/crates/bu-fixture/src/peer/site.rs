@@ -181,6 +181,11 @@ fn page(path: &str, port: u16) -> Option<(&'static str, String)> {
              <a href=\"#top\">top</a> <a href=\"\">same</a> <a href=>none</a>\n\
              <form action=notes.txt></form> <form method=post action=\"far.html?a=1#b\"></form>\n",
         ),
+        // The first link leads to the second.
+        "/site/moved.html" => (
+            "text/html",
+            "<a href=\"/old\">1</a> <a href=\"/files/new.txt\">2</a>\n",
+        ),
         "/site/notes.txt" => ("text/plain", "notes\n"),
         "/site/style.css" => ("text/css", "body { background: url(back.png) }\n"),
         "/site/pic.png" => ("image/png", "pic\n"),
@@ -219,6 +224,10 @@ fn reply(request: &Request, port: u16) -> Reply {
         };
         return (status, "Location: /echo\r\n".into(), b"moved\n".into());
     }
+    if let Some(place) = target.strip_prefix("/toward/") {
+        let place = bu_http::url::decode(place.as_bytes());
+        return found(&String::from_utf8_lossy(&place));
+    }
     if let Some((kind, text)) = page(target, port) {
         return ("200 OK", format!("Content-Type: {kind}\r\n"), text.into());
     }
@@ -234,6 +243,13 @@ fn reply(request: &Request, port: u16) -> Reply {
         return ("200 OK", fields, body.into());
     }
     match target {
+        // The last bits of the checksum are wrong.
+        "/packed-wrong" => {
+            let mut body = PACKED.to_vec();
+            body[PACKED.len() - 5] ^= 1;
+            let fields = "Content-Type: text/plain\r\nContent-Encoding: gzip\r\n";
+            ("200 OK", fields.into(), body)
+        }
         // What the client offers, in the order in which it does.
         "/offers" => {
             let mut fields = request.fields.clone();

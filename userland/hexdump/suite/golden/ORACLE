@@ -18,7 +18,6 @@ missing-format-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 one-byte-hex	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 color-never	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 color	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
-color-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 color-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 high-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 text-with-count	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
@@ -28,4 +27,5 @@ last-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835
 past-the-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 precision	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 color-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
-color-escape	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+color-with-sign	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+color-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1

@@ -20,6 +20,7 @@ use std::{
         },
     },
     process::{Child, Command, Stdio},
+    time::Duration,
 };
 
 /// A command with a quoted parameter in each place of `%s`, and how many it has.
@@ -61,6 +62,13 @@ struct Opener {
     script: OsString,
 }
 impl Opener {
+    /// The one for a file, if there is one.
+    fn of(name: &OsStr, opt: &Options) -> Option<Self> {
+        if opt.more || opt.no_open || opt.closed.has(Feature::Lessopen) {
+            return None;
+        }
+        Self::read(opt).filter(|opener| opener.dash || name != "-")
+    }
     fn read(opt: &Options) -> Option<Self> {
         let spec = opt.env("LESSOPEN")?;
         let mut template = spec.as_bytes();
@@ -86,16 +94,6 @@ pub(crate) fn opener_trouble(opt: &Options) -> Option<&'static str> {
         .then_some("LESSOPEN ignored: must contain exactly one %s")
 }
 
-/// The preprocessor wrote no data and opening the file itself failed.
-#[derive(Debug)]
-pub(crate) struct Fallback(pub io::Error);
-impl std::fmt::Display for Fallback {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-impl std::error::Error for Fallback {}
-
 /// The file that LESSOPEN named did not open.
 #[derive(Debug)]
 pub(crate) struct Replacement(pub OsString, pub io::Error);
@@ -119,9 +117,22 @@ impl std::error::Error for Irregular {}
 pub(crate) struct InputFile {
     file: File,
     child: Option<Child>,
-    fallback: Option<(OsString, bool)>,
+    /// What waits for the first bytes of a preprocessor.
+    choice: Option<Choice>,
+    /// Those bytes, which decided that it stands for the file.
+    start: Vec<u8>,
     /// LESSCLOSE, with the names for it: the file's own, and what stood for it.
     closer: Option<(OsString, OsString, OsString)>,
+}
+
+/// What to do when a preprocessor begins to write, or ends without it.
+struct Choice {
+    name: OsString,
+    special: bool,
+    double: bool,
+    closer: Option<(OsString, OsString, OsString)>,
+    /// It wrote nothing, and its status is still to come.
+    silent: bool,
 }
 
 impl Drop for InputFile {
@@ -137,6 +148,15 @@ impl Drop for InputFile {
             let _ = cmd.arg(name).arg(replacement).status();
         }
     }
+}
+
+/// Whether opening a file takes something from it that can be read only once.
+pub(crate) fn read_once(name: &OsStr, opt: &Options) -> bool {
+    let special = || {
+        let kind = std::fs::metadata(name).map(|meta| meta.file_type());
+        kind.is_ok_and(|kind| !kind.is_file() && !kind.is_dir())
+    };
+    name == "-" || (opt.force || Opener::of(name, opt).is_some()) && special()
 }
 
 impl InputFile {
@@ -168,7 +188,8 @@ impl InputFile {
         Ok(Self {
             file,
             child: None,
-            fallback: None,
+            choice: None,
+            start: Vec::new(),
             closer: None,
         })
     }
@@ -184,10 +205,7 @@ impl InputFile {
     }
 
     fn prepared(name: &OsStr, opt: &Options, special: bool) -> io::Result<Self> {
-        if opt.more || opt.no_open || opt.closed.has(Feature::Lessopen) {
-            return Self::plain(name, special);
-        }
-        let Some(opener) = Opener::read(opt).filter(|opener| opener.dash || name != "-") else {
+        let Some(opener) = Opener::of(name, opt) else {
             return Self::plain(name, special);
         };
         let mut cmd = Command::new("/bin/sh");
@@ -203,8 +221,15 @@ impl InputFile {
             return Ok(Self {
                 file: File::from(fd),
                 child: Some(child),
-                fallback: Some((name.to_owned(), opener.double)),
-                closer: Self::closer(name, OsStr::new("-"), opt),
+                choice: Some(Choice {
+                    name: name.to_owned(),
+                    special,
+                    double: opener.double,
+                    closer: Self::closer(name, OsStr::new("-"), opt),
+                    silent: false,
+                }),
+                start: Vec::new(),
+                closer: None,
             });
         }
         let output = cmd.stdin(Stdio::inherit()).output()?.stdout;
@@ -217,6 +242,56 @@ impl InputFile {
             .map_err(|e| io::Error::new(e.kind(), Replacement(replacement.to_owned(), e)))?;
         input.closer = Self::closer(name, replacement, opt);
         Ok(input)
+    }
+
+    /// Whether a preprocessor has yet to begin.
+    pub fn waits(&self) -> bool {
+        self.choice.is_some()
+    }
+    /// Whether it is known what stands for the file, after a wait of at most `timeout`.
+    /// It is read only then.
+    pub fn settled(&mut self, timeout: Duration) -> io::Result<bool> {
+        let (Some(choice), Some(child)) = (&mut self.choice, &mut self.child) else {
+            return Ok(true);
+        };
+        if !choice.silent {
+            let mut start = vec![0; BLOCK];
+            let ready = bu_sys::screen::poll_input(Some(self.file.as_fd()), timeout);
+            let count = ready.and_then(|ready| match ready {
+                true => self.file.read(&mut start).map(Some),
+                false => Ok(None),
+            });
+            match count {
+                Ok(Some(0)) => choice.silent = true,
+                Ok(Some(count)) => {
+                    start.truncate(count);
+                    self.start = start;
+                    self.closer = choice.closer.take();
+                    self.choice = None;
+                    return Ok(true);
+                }
+                Ok(None) => return Ok(false),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(false),
+                Err(e) => return Err(e),
+            }
+        }
+        let Some(status) = child.try_wait()? else {
+            std::thread::sleep(timeout.min(Duration::from_millis(2)));
+            return Ok(false);
+        };
+        // One that writes nothing leaves the file as it is, or empty for `||`.
+        if choice.double && status.success() {
+            self.closer = choice.closer.take();
+            self.choice = None;
+        } else {
+            *self = Self::plain(&choice.name, choice.special)?;
+        }
+        Ok(true)
+    }
+    /// Wait until it is known, where nobody can type.
+    pub fn settle(mut self) -> io::Result<Self> {
+        while !self.settled(Duration::from_secs(1))? {}
+        Ok(self)
     }
 
     /// Whether the start of a plain file looks like no text: more than five of
@@ -240,22 +315,12 @@ impl InputFile {
     }
 
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let count = self.file.read(buf)?;
-        if let Some((name, double)) = self.fallback.take() {
-            if count == 0 {
-                let success = self
-                    .child
-                    .take()
-                    .ok_or_else(|| io::Error::other("missing preprocessor"))?
-                    .wait()?
-                    .success();
-                if !(double && success) {
-                    *self = Self::plain(&name, true)
-                        .map_err(|e| io::Error::new(e.kind(), Fallback(e)))?;
-                    return self.file.read(buf);
-                }
-            }
+        if self.start.is_empty() {
+            return self.file.read(buf);
         }
+        let count = self.start.len().min(buf.len());
+        buf[..count].copy_from_slice(&self.start[..count]);
+        self.start.drain(..count);
         Ok(count)
     }
 
@@ -303,7 +368,8 @@ impl Source {
         let input = InputFile {
             file: File::open("/dev/null")?,
             child: None,
-            fallback: None,
+            choice: None,
+            start: Vec::new(),
             closer: None,
         };
         let mut src = Self::new(input, opt)?;
@@ -480,7 +546,7 @@ impl Source {
         if self.eof {
             return Ok(false);
         }
-        if !bu_sys::screen::pager_ready(self.input.file.as_fd())? {
+        if self.input.start.is_empty() && !bu_sys::screen::pager_ready(self.input.file.as_fd())? {
             return Ok(false);
         }
         let mut buf = [0; BLOCK];

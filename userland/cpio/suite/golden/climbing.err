@@ -1,0 +1,5 @@
+{prog}: Removing leading `../p/../' from member names
+p/a
+{prog}: Removing leading `../' from member names
+s
+1 block

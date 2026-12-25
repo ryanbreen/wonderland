@@ -5,6 +5,8 @@
 pub mod auth;
 mod coding;
 pub mod cookies;
+#[cfg(test)]
+mod damaged;
 pub mod date;
 pub mod fields;
 pub mod h2;
@@ -140,17 +142,21 @@ impl Cut {
         error.get_ref().is_some_and(|own| own.is::<Self>())
     }
 }
+/// Read a line. One that a server sent can end without a carriage return (RFC 9112
+/// section 2.2), and hold any character but a null.
 fn line(input: &mut impl BufRead, budget: &mut u64) -> io::Result<Vec<u8>> {
     let mut row = Vec::new();
     *budget -= input.take(*budget).read_until(10, &mut row)? as u64;
-    if !row.ends_with(b"\r\n") {
-        return Err(match row.ends_with(b"\n") || *budget == 0 {
+    if row.pop() != Some(b'\n') {
+        return Err(match *budget == 0 {
             true => bad(),
             false => io::Error::new(io::ErrorKind::InvalidData, Cut),
         });
     }
-    row.truncate(row.len() - 2);
-    if row.iter().any(|b| b.is_ascii_control() && *b != 9) {
+    if row.ends_with(b"\r") {
+        row.pop();
+    }
+    if row.contains(&0) {
         return Err(bad());
     }
     Ok(row)
@@ -162,13 +168,11 @@ pub fn token(word: &[u8]) -> bool {
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_|~\x60".contains(b))
 }
+/// The name and the value of a field. Spaces before the colon do not count, and a
+/// name that is no token is that of no field that anything asks for.
 fn field(row: &[u8]) -> io::Result<(&[u8], &[u8])> {
     let i = row.iter().position(|&b| b == b':').ok_or_else(bad)?;
-    let key = &row[..i];
-    if !token(key) {
-        return Err(bad());
-    }
-    Ok((key, row[i + 1..].trim_ascii()))
+    Ok((row[..i].trim_ascii_end(), row[i + 1..].trim_ascii()))
 }
 fn number(digits: &[u8], radix: u32) -> io::Result<u64> {
     if !digits.iter().all(u8::is_ascii_hexdigit) {
@@ -276,11 +280,11 @@ impl Response {
         form: Form,
         mut display: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
+        let old = matches!(form, Form::One | Form::Switch);
         let mut budget = 65536;
         loop {
             let first = line(input, &mut budget)?;
             let (name, rest) = url::split(&first, b' ');
-            let old = matches!(form, Form::One | Form::Switch);
             let version = match name {
                 b"HTTP/3" if form == Form::Three => "3",
                 b"HTTP/2" if form == Form::Two => "2",
@@ -293,24 +297,50 @@ impl Response {
             }
             let status = number(&rest[..3], 10)? as u16;
             let switched = status == 101;
-            if !(100..600).contains(&status) || switched && form != Form::Switch {
+            // Some servers refuse with a status of their own, such as 999.
+            if status < 100 || switched && form != Form::Switch {
                 return Err(bad());
             }
             display(&first)?;
-            let mut fields = Vec::new();
-            let mut length = None;
-            let mut chunked = false;
+            let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
             loop {
                 let row = line(input, &mut budget)?;
+                // wget refuses what could steer a terminal, as CVE-2004-1488 did.
+                let steers = |b: &u8| b.is_ascii_control() && !b"\t\r".contains(b);
+                if form == Form::One && row.iter().any(steers) {
+                    return Err(bad());
+                }
                 if row.is_empty() {
                     display(&row)?;
                     break;
                 }
-                let (key, value) = field(&row)?;
+                match fields.last_mut() {
+                    // The rest of a folded value (RFC 9112 section 5.2).
+                    Some((_, value)) if old && row[0].is_ascii_whitespace() => {
+                        if !value.is_empty() {
+                            value.push(b' ');
+                        }
+                        value.extend(row.trim_ascii());
+                    }
+                    _ => match field(&row) {
+                        Ok((key, value)) => fields.push((key.to_vec(), value.to_vec())),
+                        // wget reads on after a line that is no field.
+                        Err(_) if form == Form::One => {}
+                        Err(e) => return Err(e),
+                    },
+                }
                 display(&row)?;
+            }
+            let mut length = None;
+            let mut chunked = false;
+            for (key, value) in &fields {
                 if key.eq_ignore_ascii_case(b"content-length") {
                     for n in value.split(|&b| b == b',') {
-                        let len = number(n.trim_ascii(), 10)?;
+                        let len = match number(n.trim_ascii(), 10) {
+                            // Some servers tell an unknown length as -1.
+                            Err(_) if form == Form::One => continue,
+                            len => len?,
+                        };
                         if length.replace(len).is_some_and(|x| x != len) {
                             return Err(bad());
                         }
@@ -318,12 +348,14 @@ impl Response {
                 }
                 if key.eq_ignore_ascii_case(b"transfer-encoding") {
                     let plain = value.eq_ignore_ascii_case(b"chunked");
+                    if form == Form::One && value.eq_ignore_ascii_case(b"identity") {
+                        continue;
+                    }
                     if form != Form::Switch && (chunked || !plain) {
                         return Err(bad());
                     }
                     chunked = true
                 }
-                fields.push((key.to_vec(), value.to_vec()));
             }
             let named = |(name, _): &&(Vec<u8>, Vec<u8>)| {
                 chunked && name.eq_ignore_ascii_case(b"transfer-encoding")
@@ -382,7 +414,21 @@ impl Response {
     }
     pub fn copy_body(self, input: &mut impl BufRead, mut out: impl Write) -> io::Result<u64> {
         let mut body = self.body(input);
-        io::copy(&mut body, &mut out)
+        // Each part goes out as it lies in the input.
+        loop {
+            let part = match body.fill_buf() {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                part => part?,
+            };
+            let size = part.len();
+            if size == 0 {
+                return Ok(body.count);
+            }
+            let sent = out.write_all(part);
+            // It arrived, wherever it went.
+            body.consume(size);
+            sent?;
+        }
     }
     /// Like copy_body, undoing the codings of the reply: gzip, deflate, br, and
     /// zstd, or a chain of them. `content` is for those of the content, and
@@ -483,14 +529,51 @@ impl<R: BufRead> Read for Body<R> {
         if buf.is_empty() {
             return Ok(0);
         }
+        let n = match self.left()? {
+            Some(0) => return Ok(0),
+            Some(left) => self.input.by_ref().take(left).read(buf)?,
+            None => self.input.read(buf)?,
+        };
+        self.took(n)
+    }
+}
+impl<R: BufRead> BufRead for Body<R> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        let left = match self.left()? {
+            Some(0) => return Ok(&[]),
+            left => left,
+        };
+        let part = self.input.fill_buf()?;
+        let most = left.map_or(usize::MAX, |left| left.try_into().unwrap_or(usize::MAX));
+        if part.is_empty() && left.is_some() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(&part[..part.len().min(most)])
+    }
+    fn consume(&mut self, n: usize) {
+        self.input.consume(n);
+        // There is an error for no bytes alone.
+        let _ = self.took(n);
+    }
+}
+impl<R: BufRead> Body<R> {
+    fn took(&mut self, n: usize) -> io::Result<usize> {
+        self.count += n as u64;
+        if let State::Counted(left) = &mut self.state {
+            if n == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            *left -= n as u64;
+        }
+        Ok(n)
+    }
+    /// How many bytes the body or its next chunk has left, or None up to the end of the
+    /// connection. This reads what comes between two chunks.
+    fn left(&mut self) -> io::Result<Option<u64>> {
         loop {
             match self.state {
-                State::Close => {
-                    let n = self.input.read(buf)?;
-                    self.count += n as u64;
-                    return Ok(n);
-                }
-                State::Done => return Ok(0),
+                State::Close => return Ok(None),
+                State::Done => return Ok(Some(0)),
                 State::Counted(0) if !self.chunked => self.state = State::Done,
                 State::Counted(0) => {
                     if !line(&mut self.input, &mut 2)?.is_empty() {
@@ -498,15 +581,7 @@ impl<R: BufRead> Read for Body<R> {
                     }
                     self.state = State::Size;
                 }
-                State::Counted(left) => {
-                    let n = self.input.by_ref().take(left).read(buf)?;
-                    if n == 0 {
-                        return Err(io::ErrorKind::UnexpectedEof.into());
-                    }
-                    self.state = State::Counted(left - n as u64);
-                    self.count += n as u64;
-                    return Ok(n);
-                }
+                State::Counted(left) => return Ok(Some(left)),
                 State::Size => {
                     let row = line(&mut self.input, &mut 8192)?;
                     let size = url::split(&row, b';').0.trim_ascii();

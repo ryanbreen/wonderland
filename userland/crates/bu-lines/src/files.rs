@@ -1,4 +1,7 @@
-use super::{buffer, diagnostic, file, seen, Editor, Result, FILTER_FAILED, MODIFIED, WRITE};
+use super::{
+    buffer, buffers::Leaving, diagnostic, file, names, names::Pattern, seen, Editor, Result,
+    FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
+};
 use std::{
     ffi::OsStr,
     fs,
@@ -23,18 +26,45 @@ fn strip_crlf(data: &mut Vec<u8>) {
     data.truncate(end);
 }
 
+/// Whether the user can write a file. Nothing is written to find out.
+fn can_write(name: &[u8]) -> bool {
+    let path = Path::new(OsStr::from_bytes(name));
+    if !fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return true;
+    }
+    let refused = [
+        io::ErrorKind::PermissionDenied,
+        io::ErrorKind::ReadOnlyFilesystem,
+    ];
+    match fs::OpenOptions::new().write(true).open(path) {
+        Ok(_) => true,
+        Err(e) => !refused.contains(&e.kind()),
+    }
+}
+
 /// Why a file is not written: another program wrote it.
 pub(crate) const CHANGED: &str = "The file changed since it was read";
+const EXISTS: &str = "File exists";
+/// Why ed does not write a file: its text would be lost.
+const NOT_READ: &str = "The file was not read";
 
-/// What a file was when it was read or written last.
+/// What the file of a text's name was when all of the text was read from it, or was written
+/// to it as a whole. Only then, and while the file is still that, can the text replace it
+/// without !. Text that is added to a file, and a part of the text, change nothing here.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Disk {
-    /// It was not looked at.
+    /// It was not read yet, or nobody can look at it.
     #[default]
-    Unknown,
+    Unread,
+    /// The text came from elsewhere, and got the name later.
+    Foreign,
+    /// It is there, and could not be read. In ed the text has its name all the same.
+    Refused,
     Missing,
     /// Its device, its inode, its size, and when it was written.
     File([u64; 3], (i64, i64)),
+    /// The device and the inode of something else, such as a terminal.
+    Special([u64; 2]),
 }
 
 impl Disk {
@@ -44,8 +74,24 @@ impl Disk {
     pub(crate) fn now(name: &[u8]) -> Self {
         match fs::metadata(OsStr::from_bytes(name)) {
             Ok(m) if m.is_file() => Self::of(&m),
+            Ok(m) => Self::Special([m.dev(), m.ino()]),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Self::Missing,
-            _ => Self::Unknown,
+            Err(_) => Self::Unread,
+        }
+    }
+    /// What a file is that could not be read.
+    pub(crate) fn unreadable(name: &[u8]) -> Self {
+        match Self::now(name) {
+            Self::Missing => Self::Missing,
+            _ => Self::Refused,
+        }
+    }
+    /// Why the text cannot take the place of what is there now, if it cannot.
+    fn refusal(self, now: Self) -> Option<&'static str> {
+        match self {
+            Self::File(..) | Self::Special(_) if self == now => None,
+            Self::File(..) | Self::Special(_) => Some(CHANGED),
+            _ => Some(EXISTS),
         }
     }
 }
@@ -85,8 +131,8 @@ impl Editor {
     // interrupted command, even if the terminal can no longer print.
     pub(crate) fn hangup(&mut self, out: &mut dyn Write) -> u8 {
         let dirty = self.buffer.modified();
-        if self.options.ex && dirty {
-            let _ = self.preserve();
+        if self.options.ex {
+            let _ = self.preserve_all();
         }
         if dirty && !self.buffer.is_empty() {
             let bytes = self.buffer.bytes();
@@ -104,9 +150,12 @@ impl Editor {
         // POSIX ex exits unsuccessfully. GNU ed's hangup capture exits 0.
         u8::from(self.options.ex)
     }
-    fn checked(&self, name: &[u8]) -> Result<()> {
+    pub(crate) fn checked(&self, name: &[u8]) -> Result<()> {
         if name.is_empty() {
             return Err("No current filename");
+        }
+        if !self.options.ex && name.ends_with(b"/") && !name.starts_with(b"!") {
+            return Err(FOLDER);
         }
         // GNU ed(1), --unsafe-names. Shell operands are commands, not paths.
         if !self.options.ex
@@ -129,6 +178,26 @@ impl Editor {
     fn io_error(&self, name: &[u8], err: io::Error) {
         if !self.options.quiet && !self.options.ex {
             let _ = diagnostic(name, &bu_diag::file_error(&err));
+        }
+    }
+    /// Notice a file that cannot be written, for the warning that comes with the first
+    /// change of its text. What a command printed leaves the notice of the file before it.
+    pub(crate) fn notice(&mut self, name: &[u8], pipe: bool) {
+        if self.options.ex {
+            return;
+        }
+        let read_only = if pipe {
+            self.read_only.is_some()
+        } else {
+            Path::new(OsStr::from_bytes(name)).is_dir() || !can_write(name)
+        };
+        self.read_only = read_only.then(|| self.buffer.revision());
+    }
+    /// Say once that the changed text came from a file that cannot be written.
+    pub(crate) fn warn_read_only(&mut self) {
+        let changed = |revision: &mut u64| *revision != self.buffer.revision();
+        if self.read_only.take_if(changed).is_some() && !self.options.quiet {
+            let _ = diagnostic(&self.name, "warning: read-only file");
         }
     }
     fn count(&self, n: usize, out: &mut dyn Write) -> Result<()> {
@@ -216,6 +285,11 @@ impl Editor {
     // and repeated commands. No byte of a pathname enters the script.
     fn ex_shell(&mut self, cmd: &[u8]) -> Result<Command> {
         let mut script = Vec::new();
+        // Measured: the last command has the names that it had when it ran.
+        let mut names = match cmd.contains(&b'!') {
+            true => self.last_names.clone(),
+            false => Vec::new(),
+        };
         let mut quote = 0;
         let mut it = cmd.iter().copied().peekable();
         while let Some(b) = it.next() {
@@ -237,19 +311,22 @@ impl Editor {
                     script.push(b);
                 }
                 b'%' | b'#' => {
-                    let (name, var) = if b == b'%' {
-                        (&self.name, b"${EX_CURRENT}" as &[u8])
-                    } else {
-                        (&self.alternate, b"${EX_ALTERNATE}" as &[u8])
-                    };
-                    self.checked(name)?;
+                    let rest: Vec<u8> = it.clone().collect();
+                    let mut rest = &rest[..];
+                    let before = rest.len();
+                    let name = self.name_for(b, &mut rest)?;
+                    names.push(name);
+                    if let Some(last) = (before - rest.len()).checked_sub(1) {
+                        it.nth(last);
+                    }
+                    let var = format!("${{EX_NAME{}}}", names.len());
                     let delimiter = match quote {
                         b'"' => b"" as &[u8],
                         b'\'' => b"'\"",
                         _ => b"\"",
                     };
                     script.extend_from_slice(delimiter);
-                    script.extend_from_slice(var);
+                    script.extend_from_slice(var.as_bytes());
                     script.extend(delimiter.iter().rev());
                 }
                 b'!' => {
@@ -263,11 +340,11 @@ impl Editor {
         }
         self.last_shell = script;
         let mut command = Command::new(OsStr::from_bytes(self.value("shell")));
-        command
-            .arg("-c")
-            .arg(OsStr::from_bytes(&self.last_shell))
-            .env("EX_CURRENT", OsStr::from_bytes(&self.name))
-            .env("EX_ALTERNATE", OsStr::from_bytes(&self.alternate));
+        command.arg("-c").arg(OsStr::from_bytes(&self.last_shell));
+        for (at, name) in names.iter().enumerate() {
+            command.env(format!("EX_NAME{}", at + 1), OsStr::from_bytes(name));
+        }
+        self.last_names = names;
         Ok(command)
     }
     pub fn filter(&mut self, lo: usize, hi: usize, cmd: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -326,6 +403,10 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if let Some((lo, hi)) = range.filter(|_| self.options.ex) {
+            let (lo, hi) = match self.has_own_line() {
+                true => (1, 1),
+                false => (lo, hi),
+            };
             self.filter(lo, hi, cmd, out)?;
             self.note(hi - lo + 1, "filtered");
             return Ok(());
@@ -343,7 +424,7 @@ impl Editor {
         Ok(())
     }
     /// What a file or a command holds, and for a file of ex what to say about it.
-    fn read(
+    pub(crate) fn read(
         &mut self,
         name: &[u8],
         startup: bool,
@@ -364,27 +445,25 @@ impl Editor {
                 .map_err(|_| "Cannot open input pipe")?;
             child.stdout
         } else {
-            match fs::read(OsStr::from_bytes(name)) {
-                Ok(data) => data,
+            let mut data = Vec::new();
+            let mut opened = false;
+            let read = fs::File::open(OsStr::from_bytes(name)).and_then(|mut file| {
+                opened = true;
+                file.read_to_end(&mut data)
+            });
+            match read {
+                Ok(_) => data,
                 Err(e) => {
                     let missing = e.kind() == io::ErrorKind::NotFound;
-                    let folder = e.kind() == io::ErrorKind::IsADirectory;
                     self.io_error(name, e);
-                    if startup && missing && self.script_lines.is_none() {
-                        // GNU ed keeps the failure for h and H without
-                        // counting it against the exit status. A script
-                        // (regular-file standard input) ends instead.
-                        if self.options.ex {
-                            self.tell_new(name);
-                        } else {
-                            self.last_error = Some("Cannot open input file");
-                        }
+                    if startup && missing && self.options.ex {
+                        self.tell_new(name);
                         return Ok((Vec::new(), None));
                     }
-                    if folder && !self.options.ex {
-                        return Err("Cannot read input file");
+                    if opened && !self.options.ex {
+                        return Err(UNREADABLE);
                     }
-                    return Err(self.blame(name, "Cannot open input file"));
+                    return Err(self.blame(name, UNOPENED));
                 }
             }
         };
@@ -397,8 +476,13 @@ impl Editor {
         if self.options.strip_cr {
             strip_crlf(&mut data);
         }
-        self.count(data.len(), out)?;
+        if startup {
+            self.count(data.len(), out)?;
+        }
         let mut flags = String::new();
+        if startup && self.options.ex {
+            self.options.readonly |= !can_write(name);
+        }
         if self.options.readonly && startup {
             flags += " [readonly]";
         }
@@ -429,80 +513,139 @@ impl Editor {
         }
         Ok(data)
     }
-    pub(crate) fn load(&mut self, name: &[u8], data: &[u8]) {
-        if self.options.ex && self.name != name {
-            self.alternate = self.name.clone();
+    /// Give an empty text the one empty line that it has in ex. Returns whether it did.
+    pub(crate) fn has_own_line(&mut self) -> bool {
+        let empty = self.options.ex && self.buffer.is_empty();
+        if empty {
+            self.buffer.replace(0, 0, buffer::split(b"\n"));
         }
+        empty
+    }
+    pub(crate) fn load(&mut self, name: &[u8], data: &[u8]) {
         self.toggle = false;
         self.loaded = true;
         self.buffer.load(
             data,
             !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),
         );
-        self.renamed = false;
-        self.disk = Disk::Unknown;
-        if self.options.ex || !name.starts_with(b"!") {
+        self.disk = Disk::Unread;
+        if self.options.ex {
+            self.fasten();
+        } else if !name.starts_with(b"!") {
             self.name = name.to_vec()
         }
     }
     pub fn open(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
-        let pipe = !self.options.ex && name.starts_with(b"!");
+        if self.options.ex {
+            let how = Leaving {
+                force: true,
+                ..Default::default()
+            };
+            return self.visit(name, how, out);
+        }
+        let pipe = name.starts_with(b"!");
         // A change that comes while the file is read counts as one after it.
         let disk = Disk::now(name);
-        let (data, flags) = self.read(name, true, pipe, out)?;
+        let (data, _) = self.read(name, true, pipe, out)?;
         self.load(name, &data);
+        self.notice(name, pipe);
         self.disk = disk;
-        if let Some(flags) = flags {
-            self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
-        }
         Ok(())
     }
-    pub(crate) fn filename(&self, arg: &[u8]) -> Result<Vec<u8>> {
-        if !self.options.ex || !arg.iter().any(|b| b"%#\\~$".contains(b)) {
-            return Ok(arg.to_vec());
+    /// A file name as a command line takes it: the opposite of what filename does.
+    pub fn escaped(name: &[u8]) -> Vec<u8> {
+        let mut text = Vec::new();
+        for &b in name {
+            if b" \\%#$~|*?[".contains(&b) {
+                text.push(b'\\');
+            }
+            text.push(b);
         }
-        let mut name = Vec::new();
-        let mut arg = arg;
+        text
+    }
+    /// The one file that a command line names. A pattern that matches none is the name of a
+    /// new file.
+    pub(crate) fn filename(&self, arg: &[u8]) -> Result<Vec<u8>> {
+        let pattern = self.pattern_of(arg)?;
+        if pattern.wild.is_empty() {
+            return Ok(pattern.text);
+        }
+        let mut files = pattern.files();
+        self.checkpoint()?;
+        // Measured: one of a usual kind wins over any number of the others.
+        let usual = files.iter().filter(|name| !names::is_last(name)).count();
+        match (files.len(), usual) {
+            (0, _) => Ok(pattern.text),
+            (1, _) | (_, 1) => Ok(files.swap_remove(0)),
+            _ => Err("Too many file names"),
+        }
+    }
+    /// The files that a list of names stands for.
+    pub(crate) fn filenames(&self, args: &[u8]) -> Result<Vec<Vec<u8>>> {
+        let mut all = Vec::new();
+        let mut rest = args.trim_ascii();
+        while !rest.is_empty() {
+            // A backslash takes a blank into a name.
+            let mut end = 0;
+            while end < rest.len() && !rest[end].is_ascii_whitespace() {
+                end += 1 + usize::from(rest[end] == b'\\');
+            }
+            let (arg, more) = rest.split_at(end.min(rest.len()));
+            rest = more.trim_ascii_start();
+            let pattern = self.pattern_of(arg)?;
+            match pattern.wild.is_empty() {
+                true => all.push(pattern.text),
+                false => {
+                    let files = pattern.files();
+                    self.checkpoint()?;
+                    match files.is_empty() {
+                        true => all.push(pattern.text),
+                        false => all.extend(files),
+                    }
+                }
+            }
+        }
+        Ok(all)
+    }
+    fn pattern_of(&self, arg: &[u8]) -> Result<Pattern> {
+        let mut pattern = Pattern::default();
+        if !self.options.ex || !arg.iter().any(|b| b"%#\\~$*?[".contains(b)) {
+            pattern.text = arg.to_vec();
+            return Ok(pattern);
+        }
+        let name = &mut pattern.text;
+        let mut rest = arg;
         // Vim's reference manual, editing.txt: ~ is the home directory.
         if let Some(home) = std::env::var_os("HOME") {
             if arg == b"~" || arg.starts_with(b"~/") {
                 name.extend_from_slice(home.as_bytes());
-                arg = &arg[1..];
+                rest = &arg[1..];
             }
         }
-        let mut bytes = arg.iter().copied().peekable();
-        while let Some(b) = bytes.next() {
+        while let Some((&b, tail)) = rest.split_first() {
+            rest = tail;
             match b {
-                b'#' => {
-                    self.checked(&self.alternate)?;
-                    name.extend_from_slice(&self.alternate);
+                b'%' | b'#' => name.extend(self.name_for(b, &mut rest)?),
+                b'$' => match variable(&mut rest) {
+                    Some(value) => name.extend(value),
+                    None => name.push(b),
+                },
+                b'\\' if rest.first().is_some_and(|b| b"%# \\$~*?[".contains(b)) => {
+                    name.push(rest[0]);
+                    rest = &rest[1..];
                 }
-                b'%' => {
-                    self.checked(&self.name)?;
-                    name.extend_from_slice(&self.name);
-                }
-                b'$' => {
-                    let mut variable = Vec::new();
-                    while let Some(b) = bytes.next_if(|b| b.is_ascii_alphanumeric() || *b == b'_') {
-                        variable.push(b);
-                    }
-                    match std::env::var_os(OsStr::from_bytes(&variable)) {
-                        Some(value) if !variable.is_empty() => {
-                            name.extend_from_slice(value.as_bytes());
-                        }
-                        _ => {
-                            name.push(b);
-                            name.extend(variable);
-                        }
-                    }
-                }
-                b'\\' if matches!(bytes.peek(), Some(b'%' | b'#' | b' ' | b'\\' | b'$' | b'~')) => {
-                    name.push(bytes.next().unwrap());
+                b'*' | b'?' | b'[' => {
+                    pattern.wild.push(name.len());
+                    name.push(b);
                 }
                 _ => name.push(b),
             }
         }
-        Ok(name)
+        // Without its ] a [ stands for itself.
+        let text = &pattern.text;
+        let closes = |at: usize| text[at + 1..].iter().skip(1).any(|&b| b == b']');
+        pattern.wild.retain(|&at| text[at] != b'[' || closes(at));
+        Ok(pattern)
     }
     pub(crate) fn file_command(
         &mut self,
@@ -536,13 +679,19 @@ impl Editor {
                         "Invalid redirection"
                     });
                 }
-                self.renamed |= self.name != name;
-                self.name = name;
-                if self.options.ex && !self.options.script {
+                let foreign = self.name != name;
+                self.rename(name, false)?;
+                if foreign {
+                    self.disk = Disk::Foreign;
+                }
+                if self.ask {
+                    self.note = self.describe();
+                    return Ok(());
+                } else if self.silent() {
+                    return Ok(());
+                } else if self.options.ex {
                     out.write_all(self.describe().as_bytes())
                         .map_err(|_| WRITE)?;
-                } else if self.options.ex {
-                    out.write_all(&seen(&self.name)).map_err(|_| WRITE)?;
                 } else {
                     for &b in &self.name {
                         if b.is_ascii_control() {
@@ -554,27 +703,24 @@ impl Editor {
                 }
                 writeln!(out).map_err(|_| WRITE)?;
             }
+            b'e' | b'E' if self.options.ex => {
+                let how = Leaving {
+                    force,
+                    ..Default::default()
+                };
+                self.visit(&name, how, out)?;
+            }
             b'e' | b'E' => {
-                // POSIX ex Edit requires ! even after a previous warning.
-                // Only ed accepts a repeated command as confirmation.
-                if cmd == b'e'
-                    && !force
-                    && self.buffer.modified()
-                    && (self.options.ex || !self.warned)
-                {
+                // ed accepts a repeated command as confirmation.
+                if cmd == b'e' && self.buffer.modified() && !self.warned {
                     return Err(MODIFIED);
                 }
-                let pipe = pipe && !self.options.ex;
                 let disk = Disk::now(&name);
-                let (data, flags) = self.read(&name, self.options.ex, pipe, out)?;
+                let (data, _) = self.read(&name, false, pipe, out)?;
+                self.count(data.len(), out)?;
                 self.load(&name, &data);
+                self.notice(&name, pipe);
                 self.disk = disk;
-                if let Some(flags) = flags {
-                    self.tell_file(&name, &flags, (self.buffer.len(), data.len()), "");
-                }
-                if self.options.ex {
-                    self.buffer.focus(1);
-                }
             }
             b'r' => {
                 let at = range.map_or(
@@ -585,19 +731,45 @@ impl Editor {
                     },
                     |r| r.1,
                 );
+                // The file names the buffer of ed even if it cannot be read.
+                if !self.options.ex && self.name.is_empty() && !pipe {
+                    self.name = name.clone();
+                    self.disk = Disk::unreadable(&name);
+                }
                 let (data, flags) = self.read(&name, false, pipe, out)?;
+                if self.disk == Disk::Refused && self.name == name {
+                    self.disk = Disk::Unread;
+                }
                 let lines = buffer::split(&data);
                 if let Some(flags) = flags {
                     self.tell_file(&name, &flags, (lines.len(), data.len()), "");
                 }
+                let count = lines.len();
+                // Measured: ex takes a file into an empty text without the empty line.
+                let below = count > 0 && (pipe || self.ask) && self.has_own_line();
+                let at = usize::from(below && range.is_none()).max(at);
+                if self.ask {
+                    // Measured: undoing it goes to the line above it, or for a file to where
+                    // the cursor was, if that is there.
+                    let (row, col) = (self.buffer.dot, self.cursor);
+                    let place = if pipe { (at, 0) } else { (row, col) };
+                    self.buffer.place(place.0, place.1);
+                }
                 self.buffer.replace(at, 0, lines);
+                self.warn_read_only();
+                self.count(data.len(), out)?;
                 if self.ask && self.buffer.len() > at {
-                    self.went = Some((at + 1, None));
+                    // Measured: the output of a command leaves the cursor at its end.
+                    let row = if pipe { at + count } else { at + 1 };
+                    self.went = Some((row, None));
                 }
-                if self.name.is_empty() && !pipe {
-                    self.renamed = true;
+                if self.name.is_empty() && !pipe && !self.options.ex {
                     self.name = name
+                } else if !pipe {
+                    self.mention(&name);
                 }
+                // Measured: ex shows no line after the output of a command.
+                self.shown |= pipe;
             }
             _ => {
                 let (lo, hi) = range.unwrap_or((1, self.buffer.len()));
@@ -606,35 +778,41 @@ impl Editor {
                 }
                 let full = lo == 1 && hi == self.buffer.len();
                 let current = self.name == name;
-                // Whether the file is still what the text came from, or went to last. One
-                // that is gone can be written again.
-                let now = Disk::now(&name);
-                let fresh =
-                    !current || [Disk::Unknown, now].contains(&self.disk) || now == Disk::Missing;
+                // What is added to a file takes nothing from it.
+                let adds = self.options.ex && cmd == b'W';
                 if self.options.ex && !force && !pipe {
                     if self.options.readonly {
                         return Err("File is read-only");
                     }
-                    if path.try_exists().map_err(|_| "Cannot check output file")? {
-                        if (!current || self.renamed) && !self.flag("writeany") {
-                            return Err("File exists");
+                    let exists = path.try_exists().map_err(|_| "Cannot check output file")?;
+                    if exists && !adds {
+                        let refusal = match current {
+                            true => self.disk.refusal(Disk::now(&name)),
+                            false => Some(EXISTS),
+                        };
+                        if let Some(error) = refusal.filter(|_| !self.flag("writeany")) {
+                            return Err(error);
                         }
                         if !full {
                             return Err("Partial write requires !");
                         }
                     }
-                    if !fresh && !self.flag("writeany") {
-                        return Err(match self.disk {
-                            Disk::Missing => "File exists",
-                            _ => CHANGED,
-                        });
-                    }
+                }
+                if self.disk == Disk::Refused && current && cmd != b'W' && path.is_file() {
+                    return Err(NOT_READ);
+                }
+                if self.options.ex && !pipe && !current {
+                    self.not_loaded(&name)?;
                 }
                 let bytes = self.buffer.range(lo, hi);
                 let is_new = self.options.ex && !pipe && !path.exists();
                 if pipe {
-                    let mut child = self
-                        .shell(&name[1..], out)?
+                    let mut command = self.shell(&name[1..], out)?;
+                    if self.silent() {
+                        // Measured: what the command writes is a message here.
+                        command.stdout(Stdio::null());
+                    }
+                    let mut child = command
                         .stdin(Stdio::piped())
                         .spawn()
                         .map_err(|_| "Cannot open output pipe")?;
@@ -647,7 +825,8 @@ impl Editor {
                 } else {
                     let result = if cmd == b'W' {
                         fs::OpenOptions::new()
-                            .create(true)
+                            // Vim's reference manual, :w_a: the file has to be there.
+                            .create(force || !self.options.ex)
                             .append(true)
                             .open(path)
                             .and_then(|mut f| f.write_all(&bytes))
@@ -661,9 +840,7 @@ impl Editor {
                         self.io_error(&name, e);
                         self.blame(&name, "Cannot open output file")
                     })?;
-                    if full
-                        && (!self.options.ex || cmd != b'W' && (current || self.name.is_empty()))
-                    {
+                    if full && (!self.options.ex || !adds && (current || self.name.is_empty())) {
                         self.buffer.saved()
                     }
                     if self.options.ex {
@@ -672,23 +849,26 @@ impl Editor {
                         } else {
                             hi + 1 - lo
                         };
-                        let (flag, done) = match (is_new, cmd) {
-                            (true, _) => (" [New]", " written"),
-                            (_, b'W') => ("", " appended"),
-                            _ => ("", " written"),
-                        };
+                        let flag = if is_new { " [New]" } else { "" };
+                        let done = if adds { " appended" } else { " written" };
                         self.tell_file(&name, flag, (lines, bytes.len()), done);
                     }
-                    // Text that is added to a file that changed leaves it changed.
-                    let known = current && (fresh || cmd != b'W');
-                    if self.name.is_empty() || known {
+                    // Measured: a file that has other text too is not the one of this text.
+                    // Where Vim is compatible it is, but only :w! writes it.
+                    let adopts = self.name.is_empty()
+                        && (!self.options.ex || full && (!adds || self.compatible));
+                    if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                    } else if adopts {
+                        self.disk = Disk::Foreign;
                     }
-                    if self.name.is_empty() {
-                        self.name = name
-                    }
-                    if current {
-                        self.renamed = false
+                    if adopts {
+                        self.name = name;
+                        if self.options.ex {
+                            self.set_alternate(None);
+                        }
+                    } else if !current {
+                        self.mention(&name);
                     }
                 }
                 self.count(bytes.len(), out)?;

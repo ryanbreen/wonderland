@@ -1,1 +1,1 @@
-{prog}: bad.a: truncated archive member
+{prog}: bad.a: error reading a: file truncated

@@ -1,0 +1,479 @@
+//! The messages that wait for another attempt. Each has two files: df and its ID hold
+//! the message, and qf and its ID the envelope. The message counts from the moment that
+//! the second one has its name, and whoever works on it holds a lock on the first.
+use crate::{
+    address::{Found, Recipient},
+    relay::Reply,
+    saved::Saved,
+};
+use std::{
+    ffi::OsStr,
+    fs::{self, DirBuilder, File, OpenOptions},
+    io::{self, Read, Seek, Write},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::OsStrExt,
+            fs::{fchown, DirBuilderExt, MetadataExt, OpenOptionsExt},
+        },
+    },
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+pub const DIRECTORY: &str = "/var/spool/mqueue-client";
+const FIRST: &[u8] = b"Wonderland sendmail 1";
+/// The largest envelope. The recipients of a message fill a fourth of a MiB, and the
+/// lists that an alias includes can have more.
+pub const LIMIT: u64 = 8 << 20;
+/// The room that an envelope gets for the reason of a delay.
+const ROOM: usize = 16 << 10;
+
+/// Who has the message, while an alias waits that can lead to them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Had {
+    /// The addresses that it was sent to after the aliases.
+    pub ours: Vec<Vec<u8>>,
+    /// The recipients that a mail server of this host took. It has gone through the
+    /// aliases for them, so each stands for all that its alias leads to.
+    pub server: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Envelope {
+    pub id: String,
+    /// When the message came, in seconds since the epoch.
+    pub created: i64,
+    pub sender: Vec<u8>,
+    pub recipients: Vec<Recipient>,
+    pub had: Had,
+    /// -N, as RFC 3461 writes it.
+    pub notify: Option<String>,
+    /// -R: whether a report holds only the header.
+    pub headers: Option<bool>,
+    /// -V.
+    pub key: Vec<u8>,
+    /// The letter of -oe, or r for a report that goes to root if postmaster does not get it.
+    pub errors: u8,
+    /// Why the message is still here.
+    pub reason: String,
+}
+
+fn wrong(text: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, text)
+}
+
+impl Envelope {
+    /// The size that it can grow to when it is tried, and leads to `found`. Those take
+    /// the place of the recipients that led there, unless a mail server gets the message.
+    pub fn room(&self, found: &Found) -> usize {
+        let line = |to: &Recipient| {
+            let failed = to.failed.as_ref();
+            to.address.len() + 2 + failed.map_or(0, |r| r.to_string().len() + 2)
+        };
+        let old: usize = self.recipients.iter().map(line).sum();
+        let new: usize = found.iter().map(|(to, _)| line(to)).sum();
+        // The new reason comes in place of the old one too.
+        let rest = self.encode().len() - old - self.reason.len();
+        rest + old.max(new) + ROOM
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut line = |key: u8, value: &[u8]| {
+            out.push(key);
+            out.extend_from_slice(value);
+            out.push(b'\n');
+        };
+        line(FIRST[0], &FIRST[1..]);
+        line(b'T', self.created.to_string().as_bytes());
+        line(b'S', &self.sender);
+        for recipient in &self.recipients {
+            // It belongs to the recipient of the next line.
+            if let Some(reply) = &recipient.failed {
+                line(b'F', reply.to_string().as_bytes());
+            }
+            line(
+                if recipient.direct { b'D' } else { b'R' },
+                &recipient.address,
+            );
+        }
+        for address in &self.had.ours {
+            line(b'A', address);
+        }
+        for address in &self.had.server {
+            line(b'B', address);
+        }
+        if let Some(notify) = &self.notify {
+            line(b'N', notify.as_bytes());
+        }
+        if let Some(headers) = self.headers {
+            line(b'H', if headers { b"1" } else { b"0" });
+        }
+        line(b'V', &self.key);
+        line(b'E', &[self.errors]);
+        line(b'M', self.reason.replace(char::is_control, " ").as_bytes());
+        line(b'.', b"");
+        out
+    }
+
+    fn decode(id: &str, text: &[u8]) -> io::Result<Self> {
+        let mut lines = text.split(|&b| b == b'\n');
+        if lines.next() != Some(FIRST) {
+            return Err(wrong("the file of another mail program"));
+        }
+        let mut envelope = Self {
+            id: id.into(),
+            created: 0,
+            sender: Vec::new(),
+            recipients: Vec::new(),
+            had: Had::default(),
+            notify: None,
+            headers: None,
+            key: Vec::new(),
+            errors: b'p',
+            reason: String::new(),
+        };
+        let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
+        let mut failed = None;
+        for line in lines {
+            let Some((key, value)) = line.split_first() else {
+                break;
+            };
+            match key {
+                b'T' => {
+                    envelope.created = string(value).parse().map_err(|_| wrong("a wrong time"))?;
+                }
+                b'S' => envelope.sender = value.to_vec(),
+                b'R' | b'D' => envelope.recipients.push(Recipient {
+                    failed: failed.take(),
+                    ..Recipient::new(value.to_vec(), *key == b'D')
+                }),
+                b'F' => {
+                    let text = string(value);
+                    let (code, text) = text.split_once(' ').unwrap_or((&text, ""));
+                    let code = code.parse().map_err(|_| wrong("a wrong line"))?;
+                    failed = Some(Reply {
+                        code,
+                        text: text.replace(char::is_control, " "),
+                        remote: false,
+                    });
+                }
+                b'A' => envelope.had.ours.push(value.to_vec()),
+                b'B' => envelope.had.server.push(value.to_vec()),
+                b'N' => envelope.notify = Some(string(value)),
+                b'H' => envelope.headers = Some(value == b"1"),
+                b'V' => envelope.key = value.to_vec(),
+                b'E' => envelope.errors = value.first().copied().unwrap_or(b'p'),
+                // Whoever may write to the directory can write this, and mailq shows it.
+                b'M' => envelope.reason = string(value).replace(char::is_control, " "),
+                b'.' if value.is_empty() => return Ok(envelope),
+                _ => return Err(wrong("a wrong line")),
+            }
+        }
+        Err(wrong("the file has no end"))
+    }
+}
+
+/// Open a file that a user of the directory made, and nothing that a link leads to.
+fn open(path: &Path) -> io::Result<File> {
+    let flags = (bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)?;
+    let known = file.metadata()?;
+    if known.is_file() && known.nlink() == 1 {
+        Ok(file)
+    } else {
+        Err(wrong("not a plain file with one name"))
+    }
+}
+
+/// A queue ID as the original forms it: the time in base 60, two digits that differ for
+/// each ID of a process, and the process.
+pub fn id(seconds: i64) -> io::Result<String> {
+    static GIVEN: AtomicU32 = AtomicU32::new(0);
+    const DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx";
+    let digit = |n: i64| char::from(DIGITS[n.rem_euclid(60) as usize]);
+    let mut out = String::new();
+    let part = |format| -> io::Result<i64> {
+        crate::moment(seconds, format, true)?
+            .parse()
+            .map_err(|_| wrong("a wrong time"))
+    };
+    out.push(digit(part("%Y")? - 1900));
+    out.push(digit(part("%m")? - 1));
+    for format in ["%d", "%H", "%M", "%S"] {
+        out.push(digit(part(format)?));
+    }
+    let more = i64::from(GIVEN.fetch_add(1, Ordering::Relaxed));
+    out.extend([digit(more / 60), digit(more)]);
+    Ok(format!("{out}{:06}", std::process::id()))
+}
+
+pub struct Queue {
+    pub directory: PathBuf,
+}
+
+impl Queue {
+    fn path(&self, kind: &str, id: &str) -> PathBuf {
+        self.directory.join(format!("{kind}{id}"))
+    }
+
+    fn sync(&self) -> io::Result<()> {
+        File::open(&self.directory)?.sync_all()
+    }
+
+    /// Keep a message. After this it waits also when the system stops.
+    pub fn keep(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<()> {
+        if !self.directory.exists() && bu_sys::user_ids().1 == 0 {
+            DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(&self.directory)?;
+        }
+        let path = self.path("df", &envelope.id);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        let kept = message
+            .copy(&mut file, true)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| self.write(envelope));
+        if kept.is_err() {
+            let _ = fs::remove_file(path);
+        }
+        kept
+    }
+
+    /// Write the envelope, in place of an earlier one.
+    pub fn write(&self, envelope: &Envelope) -> io::Result<()> {
+        self.replace(self.begin(&envelope.id)?, envelope)
+    }
+
+    /// Make the file of a new envelope. It belongs to the user whose message it is, also
+    /// when root tries the messages of all users.
+    fn begin(&self, id: &str) -> io::Result<File> {
+        let part = self.path("tf", id);
+        let _ = fs::remove_file(&part);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&part)?;
+        let own = || {
+            let message = fs::symlink_metadata(self.path("df", id))?;
+            if message.uid() != file.metadata()?.uid() {
+                fchown(&file, Some(message.uid()), Some(message.gid()))?;
+            }
+            Ok(())
+        };
+        own().inspect_err(|_: &io::Error| self.forget(id))?;
+        Ok(file)
+    }
+
+    /// Take the room for a new envelope before a message is delivered. When the disk is
+    /// full or cannot be written, nobody can note who has the message, and each run of
+    /// the queue would send it again. The largest envelope that can follow has all of
+    /// `found`, in place of the aliases that led there.
+    pub fn reserve(&self, envelope: &Envelope, found: &Found) -> io::Result<File> {
+        let mut file = self.begin(&envelope.id)?;
+        let room = vec![b'\n'; envelope.room(found)];
+        file.write_all(&room)
+            .and_then(|()| file.sync_all())
+            .inspect_err(|_| self.forget(&envelope.id))?;
+        Ok(file)
+    }
+
+    /// Put an envelope into the file that `reserve` made, and that in the earlier one's place.
+    pub fn replace(&self, mut file: File, envelope: &Envelope) -> io::Result<()> {
+        let mut write = || {
+            let text = envelope.encode();
+            if text.len() as u64 > LIMIT {
+                return Err(wrong("too many recipients"));
+            }
+            file.rewind()?;
+            file.write_all(&text)?;
+            file.set_len(text.len() as u64)?;
+            file.sync_all()?;
+            let id = &envelope.id;
+            fs::rename(self.path("tf", id), self.path("qf", id))?;
+            self.sync()
+        };
+        write().inspect_err(|_| self.forget(&envelope.id))
+    }
+
+    /// Remove the file of an envelope that does not take the other's place.
+    fn forget(&self, id: &str) {
+        let _ = fs::remove_file(self.path("tf", id));
+    }
+
+    pub fn remove(&self, id: &str) -> io::Result<()> {
+        self.forget(id);
+        fs::remove_file(self.path("qf", id))?;
+        fs::remove_file(self.path("df", id))
+    }
+
+    /// The IDs of the messages, oldest first.
+    pub fn list(&self) -> io::Result<Vec<String>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(&self.directory)? {
+            let name = entry?.file_name();
+            let id = name.as_bytes().strip_prefix(b"qf").unwrap_or_default();
+            if !id.is_empty() && id.iter().all(u8::is_ascii_alphanumeric) {
+                found.push(String::from_utf8_lossy(id).into_owned());
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
+    pub fn envelope(&self, id: &str) -> io::Result<Envelope> {
+        Self::read(id, open(&self.path("qf", id))?)
+    }
+
+    fn read(id: &str, file: File) -> io::Result<Envelope> {
+        let mut text = Vec::new();
+        file.take(LIMIT).read_to_end(&mut text)?;
+        Envelope::decode(id, &text)
+    }
+
+    /// The size of the message, and whether somebody works on it.
+    pub fn state(&self, id: &str) -> io::Result<(u64, bool)> {
+        let file = open(&self.path("df", id))?;
+        let busy = bu_sys::lock_exclusive(file.as_fd())
+            .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock);
+        Ok((file.metadata()?.len(), busy))
+    }
+
+    /// Take a message to deliver it. There is none if somebody else has it, or had it.
+    pub fn take(&self, id: &str) -> io::Result<Option<(Envelope, Saved, File)>> {
+        let path = self.path("df", id);
+        let file = open(&path)?;
+        if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+            return if e.kind() == io::ErrorKind::WouldBlock {
+                Ok(None)
+            } else {
+                Err(e)
+            };
+        }
+        let control = match open(&self.path("qf", id)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            control => control?,
+        };
+        // Whoever made one of the files must have made the other.
+        if control.metadata()?.uid() != file.metadata()?.uid() {
+            return Err(wrong("its two files belong to different users"));
+        }
+        let message = Saved::open(file.try_clone()?)?;
+        Ok(Some((Self::read(id, control)?, message, file)))
+    }
+}
+
+/// Whether a text has the part that -qI, -qR, or -qS names.
+pub fn has(text: &[u8], part: &OsStr) -> bool {
+    let part = part.as_bytes();
+    part.is_empty()
+        || text
+            .windows(part.len())
+            .any(|w| w.eq_ignore_ascii_case(part))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::Place;
+
+    #[test]
+    fn an_envelope_survives_and_a_foreign_file_does_not() {
+        let directory = std::env::temp_dir().join(format!("sendmail-queue-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let queue = Queue {
+            directory: directory.clone(),
+        };
+        let to = |address: &str, direct| Recipient::new(address.into(), direct);
+        let failed = Recipient {
+            failed: Some(Reply::ours(554, "5.2.4 /a \"b\": no")),
+            ..to("two@b", true)
+        };
+        let envelope = Envelope {
+            id: id(1_798_170_731).unwrap(),
+            created: 1_798_170_731,
+            sender: b"me@here".to_vec(),
+            recipients: vec![to("one@a", false), failed, to("two@b", true)],
+            had: Had {
+                ours: vec![b"three@c".to_vec()],
+                server: vec![b"four".to_vec()],
+            },
+            notify: Some("NEVER".into()),
+            headers: Some(true),
+            key: b"k".to_vec(),
+            errors: b'm',
+            reason: "Connection refused\nX".into(),
+        };
+        // The time that the original's 6BP3qB stands for.
+        assert!(envelope.id.starts_with("6BP3qB0"), "{}", envelope.id);
+        let mut message = Saved::from(b"Subject: s\n\nbody\n").unwrap();
+        queue.keep(&envelope, &mut message).unwrap();
+        assert_eq!(queue.list().unwrap(), std::slice::from_ref(&envelope.id));
+        let (mut read, saved, held) = queue.take(&envelope.id).unwrap().unwrap();
+        assert_eq!(std::mem::take(&mut read.reason), "Connection refused X");
+        assert_eq!(
+            read,
+            Envelope {
+                reason: String::new(),
+                ..envelope.clone()
+            }
+        );
+        assert_eq!(saved.size, 17);
+        assert!(queue.take(&envelope.id).unwrap().is_none(), "taken twice");
+        // A list of an alias can be longer than all that was there before.
+        let member = |i| (to(&format!("member{i}@far.example"), true), Ok(Place::Away));
+        let found: Vec<_> = (0..5000).map(member).collect();
+        let file = queue.reserve(&envelope, &found).unwrap();
+        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 3);
+        read.recipients = found.into_iter().map(|(r, _)| r).collect();
+        read.reason = "Deferred".into();
+        assert!(file.metadata().unwrap().len() as usize >= read.encode().len());
+        queue.replace(file, &read).unwrap();
+        assert_eq!(queue.envelope(&envelope.id).unwrap(), read);
+        drop((saved, held));
+
+        fs::write(directory.join("qfX1"), "V8\nT1\n").unwrap();
+        fs::write(directory.join("dfX1"), "").unwrap();
+        assert!(queue.take("X1").is_err());
+        fs::hard_link(directory.join("dfX1"), directory.join("dfX2")).unwrap();
+        fs::write(directory.join("qfX2"), "").unwrap();
+        assert!(queue.take("X2").is_err());
+        queue.remove(&envelope.id).unwrap();
+        assert_eq!(queue.list().unwrap(), ["X1", "X2"]);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// What fits once goes on to fit, however often the relay is away.
+    #[test]
+    fn those_who_wait_count_once() {
+        let member = |i| Recipient::new(format!("{i:0>250}@far.example").into_bytes(), true);
+        let found: Found = (0..20_000).map(|i| (member(i), Ok(Place::Away))).collect();
+        let mut envelope = Envelope {
+            id: "X1".into(),
+            created: 1,
+            sender: b"me@here".to_vec(),
+            recipients: vec![Recipient::new(b"team".to_vec(), false)],
+            had: Had::default(),
+            notify: None,
+            headers: None,
+            key: Vec::new(),
+            errors: b'm',
+            reason: String::new(),
+        };
+        let first = envelope.room(&found);
+        assert!((5 << 20..LIMIT as usize).contains(&first), "{first}");
+        envelope.recipients = found.iter().map(|(to, _)| to.clone()).collect();
+        envelope.reason = "Deferred: Connection refused".into();
+        assert!((envelope.encode().len()..=first).contains(&envelope.room(&found)));
+    }
+}

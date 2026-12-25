@@ -1,0 +1,4 @@
+OPEN l.a
+DELETE a
+END
+SAVE

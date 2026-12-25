@@ -45,3 +45,44 @@ fn uneven_products_with_carries() {
     assert_eq!(a.mul(&b, 0), expected);
     assert_eq!(b.mul(&a, 0), expected);
 }
+
+#[test]
+fn limbs_at_their_bounds() {
+    // Numbers made of blocks that lead long division to its two corrections of an estimate.
+    let blocks = [
+        "000000000",
+        "999999999",
+        "000000001",
+        "500000000",
+        "499999999",
+        "999999998",
+    ];
+    let mut seed = 1usize;
+    let mut number = |size: usize| {
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff;
+            seed >> 16
+        };
+        n(&(0..size)
+            .map(|_| blocks[next() % blocks.len()])
+            .collect::<String>())
+    };
+    for size in 1..400 {
+        let (a, b) = (number(size % 7 + 2), number(size % 5 + 1));
+        if !b.is_zero() {
+            let (q, r) = a.div_rem(&b, 0).unwrap();
+            assert!(r < b);
+            assert_eq!(q.mul(&b, 0).add(&r), a);
+        }
+        // (a + b)^2 = a^2 + 2ab + b^2 on both sides of the size where products are split.
+        let (a, b) = (number(size / 3 + 1), number(size / 5 + 1));
+        let (sum, ab) = (a.add(&b), a.mul(&b, 0));
+        let square = sum.mul(&sum, 0);
+        assert_eq!(square, a.mul(&a, 0).add(&ab).add(&ab).add(&b.mul(&b, 0)));
+        assert_eq!(square.sqrt(0).unwrap(), sum);
+        assert_eq!(
+            square.rescale(7).to_string().parse::<Number>().unwrap(),
+            square
+        );
+    }
+}

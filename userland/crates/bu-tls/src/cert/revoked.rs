@@ -19,6 +19,11 @@ impl Revocations {
         }
         (!lists.is_empty()).then_some(Self(lists))
     }
+    #[cfg(test)]
+    pub(super) fn of(raw: Vec<u8>) -> Option<Self> {
+        List::parse(&raw)?;
+        Some(Self(vec![raw]))
+    }
     /// Whether the lists of `issuer` leave out this certificate, which it
     /// signed. A failure is one of the numbers of `path::text`.
     pub(super) fn check(

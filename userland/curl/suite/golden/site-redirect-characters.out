@@ -1,0 +1,8 @@
+GET /echo?a+b|c"d%c3%a9 HTTP/1.1
+Host: {loopback}:29416
+
+0 http://{loopback}:29416/echo?a+b|c"d%c3%a9
+a|b%20%c3%a9
+0 http://{loopback}:29416/files/a|b%20%c3%a9
+a{}^?c+d\
+0 http://{loopback}:29416/files/a{}^?c+d\

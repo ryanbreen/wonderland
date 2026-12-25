@@ -398,6 +398,38 @@ fn known_hosts() {
         let known = Known::read(rows.replace("{}", &line(0)).as_bytes());
         assert_eq!(known.check("h", 22, &raw(0)), Verdict::Revoked);
     }
+    // A line for a port takes the place of the one for all of them, and a host that a
+    // line excludes is not in it under its other name.
+    let rows = format!(
+        "[h]:2222 {0}\nh {1}\n*,!g {0}\n[p]:22 {0}\np {1}\n",
+        line(0),
+        line(1)
+    );
+    let known = Known::read(rows.as_bytes());
+    for (host, port, key, want) in [
+        ("h", 2222, 0, Verdict::Known),
+        ("h", 2222, 1, Verdict::Changed),
+        ("h", 22, 1, Verdict::Known),
+        ("g", 22, 0, Verdict::Unknown),
+        ("g", 2222, 0, Verdict::Unknown),
+        ("p", 22, 0, Verdict::Known),
+        ("p", 22, 1, Verdict::Known),
+    ] {
+        assert_eq!(known.check(host, port, &raw(key)), want, "{host}:{port}");
+    }
+    assert_eq!(known.kinds("h", 2222), [Kind::Ed25519]);
+    // A pattern that is like each port names none, so the line without one still counts.
+    for (hosts, bare) in [
+        ("*", Verdict::Known),
+        ("[h]:*", Verdict::Known),
+        ("[*]:2222", Verdict::Changed),
+        ("*,[h]:2222", Verdict::Changed),
+    ] {
+        let rows = format!("{hosts} {}\nh {}\n", line(0), line(1));
+        let known = Known::read(rows.as_bytes());
+        assert_eq!(known.check("h", 2222, &raw(0)), Verdict::Known, "{hosts}");
+        assert_eq!(known.check("h", 2222, &raw(1)), bare, "{hosts}");
+    }
     // A certificate is no plain key.
     let name = b"ssh-ed25519-cert-v01@openssh.com";
     let signed = [&(name.len() as u32).to_be_bytes()[..], name].concat();
@@ -468,7 +500,7 @@ fn files_over_sftp() {
     sftp.set(b"d/a", &set).unwrap();
     // What is known of an open file is not that of its path.
     let handle = sftp.open(b"d/a", sftp::READS, None).unwrap();
-    assert_eq!(sftp.known(&handle).unwrap().size, Some(6));
+    assert_eq!(sftp.known(&handle, b"").unwrap().0.size, Some(6));
     sftp.close(handle).unwrap();
     assert_eq!(sftp.stat(b"d/a", true).unwrap().mode, Some(0o100600));
     let handle = sftp.open_dir(b".").unwrap();
@@ -527,4 +559,106 @@ fn files_over_scp() {
     session.bye();
     drop(session);
     server.join().unwrap().unwrap();
+}
+
+/// Some servers tell about a path, but not about an open file.
+#[test]
+fn a_file_that_only_its_path_tells_about() {
+    let mut site = site();
+    site.handles = false;
+    let site = Arc::new(site);
+    let (stream, _) = reach(&site);
+    let mut sftp = sftp::Sftp::new(enter(stream, Offer::default())).unwrap();
+    let (file, known) = sftp.look(b"a", 0).unwrap();
+    assert!(file.guessed && known.size == Some(6));
+    file.close().unwrap();
+    let handle = sftp.open(b"a", sftp::READS, None).unwrap();
+    let (known, guessed) = sftp.known(&handle, b"a").unwrap();
+    assert!(guessed && known.size == Some(6));
+    sftp.close(handle).unwrap();
+    // The end that the path names can be another one than that of the open file.
+    for (now, ends) in [("other\n", true), ("longer\n", false), ("less\n", false)] {
+        *site.swap.lock().unwrap() = Some(now.into());
+        let (mut file, known) = sftp.look(b"a", 0).unwrap();
+        let size = known.size.unwrap();
+        assert_eq!((size, file.ends(size).unwrap()), (now.len() as u64, ends));
+        file.close().unwrap();
+        site.put(b"home/user/a", Node::File(b"hello\n".to_vec()), 0o644);
+    }
+}
+
+/// One that tells about an open file, but not how large it is.
+#[test]
+fn a_size_that_only_the_path_tells() {
+    let mut site = site();
+    site.open_sizes = false;
+    let site = Arc::new(site);
+    let (stream, _) = reach(&site);
+    let mut sftp = sftp::Sftp::new(enter(stream, Offer::default())).unwrap();
+    let handle = sftp.open(b"a", sftp::READS, None).unwrap();
+    let (known, guessed) = sftp.known(&handle, b"a").unwrap();
+    assert!(guessed && known.size == Some(6) && known.mode == Some(0o100644));
+}
+
+/// A server for one client, which does what it is told after the login.
+fn after_the_login(
+    does: impl FnOnce(&mut Transport<UnixStream>) -> super::Result<()> + Send + 'static,
+) -> super::Result<Session<UnixStream>> {
+    let (own, theirs) = UnixStream::pair().unwrap();
+    thread::spawn(move || {
+        let offer = Offer {
+            hosts: vec![Kind::Ed25519],
+            ..Offer::default()
+        };
+        let mut line = Transport::new(theirs, offer);
+        line.serves = true;
+        line.versions[1] = b"SSH-2.0-other".to_vec();
+        line.own = vec![Arc::new(known_key(Kind::Ed25519).unwrap())];
+        line.greet().unwrap();
+        line.exchange(None).unwrap();
+        // A client that has enough of it leaves.
+        let _ = does(&mut line);
+    });
+    let offer = Offer {
+        limit: 100_000,
+        ..Offer::default()
+    };
+    let mut login = Unproven::open(own, offer)?.accept();
+    login.begin(b"user")?;
+    Ok(login.enter().unwrap())
+}
+/// What a server says at the end goes to a terminal, in UTF-8.
+#[test]
+fn last_words() {
+    let left = after_the_login(|line| {
+        use super::wire::Put;
+        let mut message = vec![1, 0, 0, 0, 2];
+        message.string("caf\u{e9} \u{9b}31m\x1b[1m \u{85}".as_bytes());
+        line.send(&message)?;
+        line.flush()
+    });
+    let error = left.err().unwrap().to_string();
+    assert_eq!(error, "the server ended the session: caf\u{e9} ?31m?[1m ?");
+}
+/// A server that never answers with its lists cannot fill the memory with something
+/// else.
+#[test]
+fn new_keys_that_do_not_come() {
+    let mut session = after_the_login(|line| {
+        for reply in [&[6][..], &[52]] {
+            line.recv()?;
+            line.send(reply)?;
+            line.flush()?;
+        }
+        line.enter();
+        // The client says that it does not know this one, and new keys are due then.
+        let message = [200; 30_000];
+        loop {
+            line.say(&message)?;
+            line.flush()?;
+        }
+    })
+    .unwrap();
+    let error = session.subsystem("sftp").unwrap_err().to_string();
+    assert_eq!(error, "the server sent too much instead of its new keys");
 }

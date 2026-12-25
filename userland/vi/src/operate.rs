@@ -267,7 +267,9 @@ impl Visual {
     fn report(&mut self, rows: usize, what: &str) {
         if what == "deleted" && self.editor.buffer.is_empty() {
             self.say("--No lines in buffer--");
-        } else if rows > self.editor.num("report") {
+        } else if rows > self.editor.num("report")
+            && (what != "yanked" || self.register != Some(b'_'))
+        {
             self.say(match what {
                 "deleted" if rows == 1 => "1 line less".to_owned(),
                 "deleted" => format!("{rows} fewer lines"),
@@ -622,7 +624,16 @@ impl Visual {
     }
 
     pub(crate) fn select_again(&mut self) -> Result<()> {
-        let last = self.selected.ok_or("No selection to make again")?;
+        let mut last = self.selected.ok_or("No selection to make again")?;
+        let buffer = &self.editor.buffer;
+        let (Ok(from), Ok(to)) = (buffer.marked(b'<'), buffer.marked(b'>')) else {
+            return Err("No selection to make again");
+        };
+        // The lines may have moved since.
+        (last.anchor.row, last.pos.row) = match last.anchor.row <= last.pos.row {
+            true => (from.0, to.0),
+            false => (to.0, from.0),
+        };
         if self.anchor.is_some() {
             self.unselect();
         }
@@ -982,7 +993,7 @@ impl Visual {
         }
         let lines = lines || shape == Shape::Lines;
         let mut from = from;
-        if lines && anchor.row <= self.pos.row {
+        if lines && anchor.row <= self.pos.row && !self.repeating {
             from.col = 0;
         }
         match op {

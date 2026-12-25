@@ -38,6 +38,9 @@ says where the files of a locale are.
 %E before C, c, X, x, Y, or y asks for the era of the locale, and %O before a number
 for its own digits.
 .SH LIMITS
+A count with a sign can end in ago or hence right after a number or a zone, as in
+2024\-01\-10 16 +2 days ago. The original refuses that.
+.PP
 %^ and %# change the case of ASCII letters alone. The original also changes others in a
 locale of ISO 8859, but not in one of UTF\-8, and leaves an i as it is in Turkish.
 .PP

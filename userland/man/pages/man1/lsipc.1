@@ -1,18 +1,181 @@
 .TH LSIPC 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-lsipc \- show System V IPC resources
+lsipc \- list IPC objects and the limits on them
 .SH SYNOPSIS
-.B lsipc [\-m | \-q | \-s] [\-b] [\-n]
+.B lsipc
+[options]
 .SH DESCRIPTION
-Without a selection, summarize limits and usage for the three resource types.
-Use \-m for shared memory segments, \-q for message queues, or \-s for
-semaphore sets. The key, identifier, permissions, and owner precede the
-resource details. An empty table produces no output.
+List the System V or POSIX interprocess communication (IPC) objects of one
+kind. Without a kind, list the limits of the system on all kinds, and how much
+of each is in use. Operands are ignored.
 .PP
-Use \-b for exact byte counts and \-n to suppress column headings.
+POSIX objects are the files that Linux shows in /dev/shm and /dev/mqueue. A
+queue or a semaphore is listed when the caller may read it. As with util\-linux,
+everything in /dev/shm but the semaphores counts as shared memory, also a
+directory or a named pipe.
+.SH KINDS
+.TP
+\fB\-m\fR, \fB\-\-shmems\fR
+System V shared memory segments.
+.TP
+\fB\-M\fR, \fB\-\-posix\-shmems\fR
+POSIX shared memory objects.
+.TP
+\fB\-q\fR, \fB\-\-queues\fR
+System V message queues.
+.TP
+\fB\-Q\fR, \fB\-\-posix\-mqueues\fR
+POSIX message queues.
+.TP
+\fB\-s\fR, \fB\-\-semaphores\fR
+System V semaphore sets.
+.TP
+\fB\-S\fR, \fB\-\-posix\-semaphores\fR
+POSIX named semaphores.
+.TP
+\fB\-g\fR, \fB\-\-global\fR
+The limits, which is the default. With one of the kinds above, print only its limits.
+.SH OPTIONS
+.TP
+\fB\-i\fR, \fB\-\-id\fR \fIID\fR
+Show one System V object in full, with each value on a line of its own. For a semaphore set, show each semaphore too: its value, the processes that wait for more or for zero, and the last process to change it. A negative ID lists every object.
+.TP
+\fB\-N\fR, \fB\-\-name\fR \fINAME\fR
+Show one POSIX object in full. Give the name as the list shows it. A message queue's starts with a slash.
+.TP
+\fB\-b\fR, \fB\-\-bytes\fR
+Print sizes in bytes, not with a unit such as K or M.
+.TP
+\fB\-c\fR, \fB\-\-creator\fR
+Add the user and group IDs of the creator, and for a System V object, those of the owner.
+.TP
+\fB\-t\fR, \fB\-\-time\fR
+Add the times of a System V object.
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fILIST\fR
+Print these columns, named with commas between them. +LIST adds columns to the usual ones. Only one of \-c, \-o, and \-t can be given.
+.TP
+\fB\-P\fR, \fB\-\-numeric\-perms\fR
+Print the permissions as an octal number.
+.TP
+\fB\-\-time\-format\fR \fITYPE\fR
+Print times as short, full, or iso. A short time is the time of day today, the day in this year, or the day with its year. A list has short times unless this option is given, and a single object has full ones.
+.TP
+\fB\-l\fR, \fB\-\-list\fR
+Print a table, also with \-i or \-N.
+.TP
+\fB\-J\fR, \fB\-\-json\fR
+Print JSON.
+.TP
+\fB\-e\fR, \fB\-\-export\fR
+Print each object on a line, as NAME="value" pairs.
+.TP
+\fB\-n\fR, \fB\-\-newline\fR
+Print each NAME="value" pair on a line of its own.
+.TP
+\fB\-r\fR, \fB\-\-raw\fR
+Print the values without alignment.
+.TP
+\fB\-y\fR, \fB\-\-shell\fR
+Name the columns so that a shell takes them for variables: USE% becomes USE_PCT.
+.TP
+\fB\-\-noheadings\fR
+Leave out the headings.
+.TP
+\fB\-\-notruncate\fR
+Do not cut COMMAND where the terminal is too narrow.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Show a summary of the options and the columns, and exit.
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Show the version and exit.
+.SH COLUMNS
+.TP
+\fBKEY, ID\fR
+Of a System V object. The key is 0x00000000 for a private object, and for a segment that has been removed.
+.TP
+\fBNAME\fR
+Of a POSIX object.
+.TP
+\fBOWNER, PERMS\fR
+The owner's name, or the user ID when it has no name, and the permissions.
+.TP
+\fBCUID, CUSER, CGID, CGROUP\fR
+The user and the group of the creator, as numbers and as names. For a POSIX object, they are those of its file.
+.TP
+\fBUID, USER, GID, GROUP\fR
+The user and the group of the owner of a System V object.
+.TP
+\fBCTIME, MTIME\fR
+The last change to a System V object, and the last action on a POSIX object.
+.TP
+\fBSIZE\fR
+The size of a segment.
+.TP
+\fBNATTCH, ATTACH, DETACH\fR
+How many times a segment is attached, and when it was last attached and detached.
+.TP
+\fBSTATUS\fR
+.B dest
+when the segment goes with its last user, and
+.B locked
+when it stays in memory.
+.TP
+\fBCPID, COMMAND, LPID\fR
+The process that created a segment, its command line while it runs, and the last process to attach or detach it.
+.TP
+\fBUSEDBYTES, MSGS\fR
+What a queue holds.
+.TP
+\fBSEND, RECV, LSPID, LRPID\fR
+When a queue last took and gave a message, and the processes that did so.
+.TP
+\fBNSEMS, OTIME\fR
+How many semaphores a set has, and the time of the last operation.
+.TP
+\fBSVAL\fR
+The value of a POSIX semaphore.
+.TP
+\fBRESOURCE, DESCRIPTION, LIMIT, USED, USE%\fR
+A limit and its use. A dash stands for what the system does not count or publish.
+As with util\-linux, the use of MQUMNI counts the POSIX queues that the caller may
+read. For all queues of the system, ask as root.
+.SH EXIT STATUS
+0 on success, also when no object has the given ID or name, and 1 on an error.
+.SH DIFFERENCES
+These differ from util\-linux on purpose:
+.IP \(bu 3
+\-i is refused with POSIX objects, and \-N with System V objects. util\-linux
+then ignores the ID or the name and shows the first object.
+.IP \(bu 3
+Two different kinds are always refused, where util\-linux mixes some of them
+into one table.
+.IP \(bu 3
+\-o takes every column that the kind has. util\-linux refuses SIZE, USEDBYTES,
+MSGS, and SVAL for POSIX objects.
+.IP \(bu 3
+\-P applies to message queues too, for which util\-linux leaves PERMS empty.
+.IP \(bu 3
+CGID and CGROUP of a segment are the group of its creator. util\-linux shows
+the creator's user ID there.
+.IP \(bu 3
+SHMALL counts the pages that the kernel has set aside, also for the part of a
+page at the end of a segment.
+.IP \(bu 3
+A list without objects keeps its name in JSON.
+.IP \(bu 3
+\-S lists a semaphore that the caller may read but not write.
 .SH HOSTS
-On FreeBSD the objects come from kern.ipc in sysctl(3), and a segment's
-key that needs more than 32 bits is shown in full. macOS publishes no
-list of them, so lsipc fails.
+On FreeBSD the System V objects come from kern.ipc in sysctl(3), and a
+segment's key that needs more than 32 bits is shown in full. FreeBSD does not
+show POSIX objects as files, so lsipc cannot list them there. macOS publishes
+no list of either, so there lsipc fails for System V objects and for the
+limits, and says that it cannot open the directory of POSIX objects.
+.SH EXAMPLE
+.EX
+lsipc \-m \-o ID,SIZE,COMMAND
+lsipc \-s \-g
+.EE
 .SH SEE ALSO
-ipcs(1), msgctl(2), semctl(2), shmctl(2)
+ipcs(1), ipcmk(1), ipcrm(1), shm_overview(7), sem_overview(7), mq_overview(7), sysvipc(7)

@@ -5,7 +5,7 @@ use bu_flate::{Format, Stats, Work};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata, Permissions},
-    io::{self, BufReader, BufWriter, IsTerminal, Read, Write},
+    io::{self, BufRead, BufReader, BufWriter, IsTerminal, Read, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, PermissionsExt},
@@ -488,7 +488,15 @@ impl Run {
         // With -N the final basename is unknown until decoding. With -f
         // an existing output must survive corrupt data or a failed write.
         // Stage either operation in a sibling opened with create_new.
-        let staged = self.opts.force || (self.opts.decode && self.opts.name == Some(true));
+        let renames = self.opts.decode && self.opts.name == Some(true);
+        let mut replace = self.opts.force;
+        if !replace && !renames && fs::symlink_metadata(&dest).is_ok() {
+            if !self.may_replace(&dest) {
+                return Ok(());
+            }
+            replace = true;
+        }
+        let staged = replace || renames;
         let output = if staged {
             path.with_file_name(format!(".gzip-{}.tmp", std::process::id()))
         } else {
@@ -536,22 +544,28 @@ impl Run {
                 {
                     return Err(io::Error::other("input and output are the same file"));
                 }
-                if self.opts.force {
-                    fs::rename(output, &dest)?;
-                } else {
+                if !replace {
                     // Link publishes without clobbering even a dangling symlink.
-                    fs::hard_link(output, &dest)?;
-                    fs::remove_file(output)?;
+                    match fs::hard_link(output, &dest) {
+                        Ok(()) => fs::remove_file(output)?,
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                            if !self.may_replace(&dest) {
+                                return Ok(None);
+                            }
+                            replace = true;
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                if replace {
+                    fs::rename(output, &dest)?;
                 }
             }
-            Ok(conversion)
+            Ok(Some(conversion))
         })();
         let conversion = match result {
-            Ok(c) => c,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                self.exists(&dest);
-                return Ok(());
-            }
+            Ok(Some(c)) => c,
+            Ok(None) => return Ok(()),
             Err(e) => return Err(e),
         };
         guard.keep()?;
@@ -572,6 +586,28 @@ impl Run {
             fs::remove_file(path)?;
         }
         conversion.report(&self.opts, Some(path), Some(&dest))
+    }
+    /// Ask at a terminal whether to replace a file, and say so if it stays.
+    fn may_replace(&mut self, path: &Path) -> bool {
+        let input = io::stdin();
+        if !input.is_terminal() {
+            self.exists(path);
+            return false;
+        }
+        let ask = |text: &[u8]| bu_sys::stderr().and_then(|mut err| err.write_all(text));
+        let name = path.as_os_str().as_bytes();
+        let end = b" already exists; do you wish to overwrite (y or n)? ";
+        let _ = ask(&[b"gzip: ", name, end].concat());
+        let mut line = Vec::new();
+        let read = input.lock().read_until(b'\n', &mut line);
+        if read.is_ok() && matches!(line.first(), Some(b'y' | b'Y')) {
+            return true;
+        }
+        let _ = ask(b"\tnot overwritten\n");
+        if self.status == 0 {
+            self.status = 2;
+        }
+        false
     }
     fn exists(&mut self, path: &Path) {
         self.message(

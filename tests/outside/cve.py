@@ -189,20 +189,25 @@ unpack("cve-2007-4131-link-target", "a hard link names a target above the tree a
        status=2, source="gnu")
 unpack("cve-2006-6097-names-record", "an obsolete name table record asks for a link",
        tar(tar_member(b"names", b"Symlink ../outside to link\n", kind=b"N"),
-           tar_member(b"link/victim", BAIT)), dest=None, err=b"{prog}: unknown tar member type\n", status=2)
+           tar_member(b"link/victim", BAIT)),
+       dest={b"dest/link": D(), b"dest/link/victim": F(BAIT),
+             b"dest/names": F(b"Symlink ../outside to link\n")},
+       err=b"{prog}: names: Unknown file type 'N', extracted as normal file\n", source="gnu")
 unpack("cve-2006-0300-record-length", "an extended header record claims more bytes than it has",
-       tar(pax(b"99999999999999999999 path=../outside/victim\n"), PLAIN), err=b"{prog}: invalid archive number\n", status=2)
+       tar(pax(b"99999999999999999999 path=../outside/victim\n"), PLAIN), dest=ONE, source="gnu",
+       err=b"{prog}: Extended header length 99999999999999999999 is out of range\n" + FAILED, status=2)
 unpack("cve-2019-9923-sparse-map", "a sparse extended header has a map that is not a number list",
        tar(pax(pax_record(b"GNU.sparse.major", b"1") + pax_record(b"GNU.sparse.minor", b"0")
                + pax_record(b"GNU.sparse.realsize", b"4096")),
-           tar_member(b"sparse", b"x" * 512)), err=b"{prog}: sparse number too long\n", status=2)
+           tar_member(b"sparse", b"x" * 512)), err=b"{prog}: sparse: malformed sparse archive member\n" + FAILED, status=2)
 unpack("cve-2021-20193-long-name-size", "a long name record claims eight gigabytes",
        tar(tar_header(b"././@LongLink", 0o77777777777, kind=b"L")), err=b"{prog}: archive metadata too large\n", status=2)
 unpack("cve-2022-48303-blank-time", "an old header has only blanks in the time field",
        tar(tar_member(b"plain", b"kept\n", mtime=b" " * 12, magic=b"")), dest=ONE, err=b"", status=0)
 unpack("cve-2023-39804-attribute-name", "an extended attribute record has no attribute name",
        tar(pax(pax_record(b"SCHILY.xattr.", b"x") + pax_record(b"SCHILY.xattr", b"x")), PLAIN),
-       dest=ONE, argv=("-x", "--xattrs", "-f", "-", "-C", "dest"), err=b"", status=0)
+       dest=ONE, argv=("-x", "--xattrs", "-f", "-", "-C", "dest"),
+       err=b"{prog}: Ignoring unknown extended header keyword 'SCHILY.xattr'\n", status=0, source="gnu")
 unpack("cve-2005-2541-set-id", "a member carries the set-user-ID and set-group-ID bits",
        tar(tar_member(b"tool", b"#!\n", mode=0o6755)), dest={b"dest/tool": F(b"#!\n", 0o755)})
 unpack("cve-2007-4476-long-prefix", "a name consists of more than a thousand parent components",
@@ -630,7 +635,9 @@ edit("cve-2015-1196-link-patch", "a Git patch creates a link and then writes bel
      b"diff --git link link\nnew file mode 120000\n--- /dev/null\n+++ link\n@@ -0,0 +1 @@\n"
      b"+../outside\n\\ No newline at end of file\n" + changing(b"link/victim", b"link/victim",
                                                              b"diff --git link/victim link/victim\n"),
-     err=b"{prog}: **** unsupported Git file type or mode\n")
+     dest={b"dest/link": L(b"../outside")},
+     out=b"patching symbolic link link\nInvalid file name link/victim -- skipping patch\n"
+     + IGNORED + b"\n", status=1)
 edit("cve-2015-1396-existing-link", "a patch writes below a link that is already there",
      changing(b"link/victim", b"link/victim"), files={b"dest/link": L(b"../outside")},
      out=b"Invalid file name link/victim -- skipping patch\n" + IGNORED + b"\n",

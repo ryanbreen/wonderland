@@ -1,4 +1,0 @@
-# Each letter of `ulimit` takes its own limit.
-ulimit -n5; ulimit -n; ulimit -c 0 -n 4; ulimit -c; ulimit -n -c; ulimit -S -n 3; ulimit -Sn; ulimit -Hn
-for x in e i l q r x; do (ulimit -S$x 0; echo "$x $?"; ulimit -S$x); done; ulimit -f 7; ulimit -f; ulimit -l 7; ulimit -l; ulimit -p 5; echo $?
-ulimit -c x; echo $?

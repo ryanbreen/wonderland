@@ -1,0 +1,2 @@
+{prog}: Too many arguments
+Try '{prog} --help' or 'syslogd --usage' for more information.

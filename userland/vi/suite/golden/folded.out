@@ -1,0 +1,152 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 4 4 visible true
+1|first
+2|The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until
+3| noon. The quick brown fox jumps over the lazy dog, and then it sleeps in the su
+4|n until noon. The quick brown fox jumps over the lazy dog, and then it sleeps in
+5| the sun until noon.
+6|after
+7|        and more words than fit and still more of them here and still more of th
+8|em here and still more of them here and still more of them here
+9|@
+10|@
+11|@
+12|@
+13|@
+14|@
+15|@
+16|@
+17|@
+18|@
+19|@
+20|@
+21|@
+22|@
+23|@
+24|"doc" 6L, 3027B                                               2,164         Top
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 4 80 visible true
+1|first
+2|The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until
+3| noon. The quick brown fox jumps over the lazy dog, and then it sleeps in the su
+4|n until noon. The quick brown fox jumps over the lazy dog, and then it sleeps in
+5| the sun until noon.
+6|after
+7|        and more words than fit and still more of them here and still more of th
+8|em here and still more of them here and still more of them here
+9|@
+10|@
+11|@
+12|@
+13|@
+14|@
+15|@
+16|@
+17|@
+18|@
+19|@
+20|@
+21|@
+22|@
+23|@
+24|"doc" 6L, 3027B                                               2,240         Top
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 6 visible true
+1|The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until
+2| noon. The quick brown fox jumps over the lazy dog, and then it sleeps in the su
+3|n until noon. The quick brown fox jumps over the lazy dog, and then it sleeps in
+4| the sun until noon. The quick brown fox jumps over the lazy dog, and then it sl
+5|eeps in the sun until noon. The quick brown fox jumps over the lazy dog, and the
+6|n it sleeps in the sun until noon. The quick brown fox jumps over the lazy dog,
+7|and then it sleeps in the sun until noon. The quick brown fox jumps over the laz
+8|y dog, and then it sleeps in the sun until noon. The quick brown fox jumps over
+9|the lazy dog, and then it sleeps in the sun until noon. The quick brown fox jump
+10|s over the lazy dog, and then it sleeps in the sun until noon. The quick brown f
+11|ox jumps over the lazy dog, and then it sleeps in the sun until noon. The quick
+12|brown fox jumps over the lazy dog, and then it sleeps in the sun until noon. The
+13| quick brown fox jumps over the lazy dog, and then it sleeps in the sun until no
+14|on. The quick brown fox jumps over the lazy dog, and then it sleeps in the sun u
+15|ntil noon. The quick brown fox jumps over the lazy dog, and then it sleeps in th
+16|e sun until noon. The quick brown fox jumps over the lazy dog, and then it sleep
+17|s in the sun until noon. The quick brown fox jumps over the lazy dog, and then i
+18|t sleeps in the sun until noon. The quick brown fox jumps over the lazy dog, and
+19| then it sleeps in the sun until noon. The quick brown fox jumps over the lazy d
+20|og, and then it sleeps in the sun until noon. The quick brown fox jumps over the
+21| lazy dog, and then it sleeps in the sun until noon. The quick brown fox jumps o
+22|ver the lazy dog, and then it sleeps in the sun until noon. The quick brown fox
+23|jumps over the lazy dog, and then it sleeps in the sun until noon. The quick bro
+24|                                                              5,6           80%
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 1 visible true
+1|first
+2|The quick brown fox jumps over the lazy dog, and then it sleeps in the sun
+3|>>until noon. The quick brown fox jumps over the lazy dog, and then it sleeps
+4|>>in the sun until noon. The quick brown fox jumps over the lazy dog, and then
+5|>>it sleeps in the sun until noon.
+6|after
+7|        and more words than fit and still more of them here and still more of
+8|>>them here and still more of them here and still more of them here
+9|@
+10|@
+11|@
+12|@
+13|@
+14|@
+15|@
+16|@
+17|@
+18|@
+19|@
+20|@
+21|@
+22|@
+23|@
+24|:set lbr sbr=>>                                               1,1           Top
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 2 41 visible true
+2|nd then it sleeps in the sun until noon.
+5|nd then it sleeps in the sun until noon. The quick brown fox jumps over the lazy
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|~
+21|~
+22|~
+23|~
+24|:set nowrap                                                   2,261         All
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 5 visible true
+2|nd then it sleeps in the sun until noon.
+5|nd then it sleeps in the sun until noon. The quick brown fox jumps over the lazy
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|~
+21|~
+22|~
+23|~
+24|:qa!
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 1 visible true

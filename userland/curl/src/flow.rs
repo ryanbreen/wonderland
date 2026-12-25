@@ -1,7 +1,7 @@
 //! Standard input, a pipe, or a device as the body of an upload. Its bytes go
 //! out as they come, and only a file has them a second time.
 use super::{
-    body::{self, Place},
+    body::{self, Place, Saved},
     message, trace,
     transfer::{held, TIME, UNREAD},
     Error, Result,
@@ -12,6 +12,7 @@ use std::{
     fs::{File, Metadata},
     io::{self, Read, Seek, SeekFrom},
     os::fd::{AsFd, BorrowedFd},
+    path::Path,
     sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
@@ -46,8 +47,9 @@ struct State {
     /// Where the file is when the first request begins, and goes back to. What
     /// was read before, such as a password, belongs to someone else.
     start: u64,
-    /// What the file has from its start on, once an output takes its place.
-    saved: Option<io::Cursor<Vec<u8>>>,
+    /// What the file has from its start on, once an output takes its place, and how much of that
+    /// is read.
+    saved: Option<(Saved, u64)>,
     /// Some of it was read, so the source is not at its start.
     touched: bool,
     /// How many bytes were left out, and whether they count as they go out, as
@@ -67,9 +69,9 @@ struct State {
 
 /// The sources that are files, for `save`.
 static FILES: Mutex<Vec<Weak<Source>>> = Mutex::new(Vec::new());
-/// Take the bytes of a file that is about to lose them, or to get more, into
-/// memory, if some request still sends them.
-pub(crate) fn save(file: &Metadata) -> io::Result<()> {
+/// Keep the bytes of a file that is about to lose them, or to get more, if some request still
+/// sends them.
+pub(crate) fn save(path: &Path, file: &Metadata) -> io::Result<()> {
     let mut all = held(&FILES);
     all.retain(|own| own.strong_count() > 0);
     for own in all.iter().filter_map(Weak::upgrade) {
@@ -79,10 +81,9 @@ pub(crate) fn save(file: &Metadata) -> io::Result<()> {
         }
         let start = state.start;
         let place = (&own.file).stream_position()?;
-        let bytes = body::load(&own.file, start, file.len().saturating_sub(start))?;
-        let mut saved = io::Cursor::new(bytes);
-        saved.set_position(place.saturating_sub(start));
-        state.saved = Some(saved);
+        let size = file.len().saturating_sub(start);
+        let saved = Saved::new(&own.file, start, size, path)?;
+        state.saved = Some((saved, place.saturating_sub(start)));
     }
     Ok(())
 }
@@ -149,7 +150,10 @@ impl Flow {
         if state.touched {
             let first = SeekFrom::Start(state.start);
             let back = match &mut state.saved {
-                Some(saved) => saved.rewind().is_ok(),
+                Some((_, at)) => {
+                    *at = 0;
+                    true
+                }
                 None if self.source.place.is_some() => (&self.source.file).seek(first).is_ok(),
                 None => false,
             };
@@ -284,8 +288,10 @@ impl Source {
         Ok(got)
     }
     fn next(&self, state: &mut State, room: &mut [u8]) -> io::Result<usize> {
-        if let Some(saved) = &mut state.saved {
-            return saved.read(room);
+        if let Some((saved, at)) = &mut state.saved {
+            let got = saved.read(*at, room)?;
+            *at += got as u64;
+            return Ok(got);
         }
         loop {
             self.wait(state.end)?;

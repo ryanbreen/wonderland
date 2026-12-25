@@ -1,0 +1,64 @@
+telnet> Commands may be abbreviated.  Commands are:
+
+close   	close current connection
+logout  	forcibly logout remote user and close the connection
+display 	display operating parameters
+mode    	try to enter line or character mode ('mode ?' for more)
+open    	connect to a site
+quit    	exit telnet
+send    	transmit special characters ('send ?' for more)
+set     	set operating parameters ('set ?' for more)
+unset   	unset operating parameters ('unset ?' for more)
+status  	print status information
+toggle  	toggle operating parameters ('toggle ?' for more)
+slc     	change state of special characters ('slc ?' for more)
+auth    	turn on (off) authentication ('auth ?' for more)
+encrypt 	turn on (off) encryption ('encrypt ?' for more)
+z       	suspend telnet
+!       	invoke a subshell
+environ 	change environment variables ('environ ?' for more)
+?       	print help information
+telnet> connect to a site
+transmit special characters ('send ?' for more)
+close current connection
+telnet> ?Invalid help command bogus
+close current connection
+telnet> No connection.
+Escape character is '^]'.
+telnet> ?Invalid command
+telnet> ?Need to be connected first.
+telnet> ?Ambiguous command
+telnet> (to) usage: open [-4] [-6] [-l user] [-b addr] [-a] host-name [port]
+telnet> ?Need to be connected first.
+telnet> ?Need to be connected first.
+telnet> ?Need to be connected first.
+'send ?' for help
+telnet> Ambiguous send argument 'b'
+'send ?' for help.
+telnet> Unknown send argument 'bogus'
+'send ?' for help.
+telnet> need at least one argument for 'send' command
+'send ?' for help
+telnet> telnet> telnet> telnet> ?Need to be connected first.
+'mode ?' for help.
+telnet> 'mode' command requires an argument
+'mode ?' for help.
+telnet> telnet> telnet> telnet> telnet> Will send carriage returns as telnet <CR><LF>.
+Will map carriage return on output.
+Will send carriage returns as telnet <CR><NUL>.
+telnet> Format is 'set Name Value'
+'set ?' for help.
+telnet> telnet> telnet> Format is 'set togglename [on|off]'
+'set ?' for help.
+telnet> telnet> telnet> ?Unknown argument 'bogus'.
+telnet> ?Ambiguous argument 'c'.
+telnet> telnet> telnet> Special characters are remote values
+telnet> Special characters are remote default values
+telnet> Special characters are local values
+telnet> telnet> telnet> telnet> ?Need to be connected first.
+telnet> usage: open [-4] [-6] [-l user] [-b addr] [-a] host-name [port]
+telnet> usage: open [-4] [-6] [-l user] [-b addr] [-a] host-name [port]
+telnet> Port number 99999 is out of range.
+telnet> Deprecated usage - please use 'toggle crmod' in the future.
+Won't map carriage return on output.
+telnet> 

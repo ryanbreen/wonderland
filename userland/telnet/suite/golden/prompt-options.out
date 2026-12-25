@@ -1,0 +1,8 @@
+Telnet rlogin escape character is '^B'.
+telnet> escape          [off]
+will send login name and/or authentication information.
+rlogin          [^B]
+will turn on socket level debugging.
+will skip reading of ~/.telnetrc file.
+tracefile       "trace"
+telnet> 

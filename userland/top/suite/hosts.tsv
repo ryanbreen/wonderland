@@ -1,0 +1,6 @@
+settings	macos-unsupported	host lacks the facility
+settings	freebsd-unsupported	host lacks the facility
+settings-kept	macos-unsupported	host lacks the facility
+settings-kept	freebsd-unsupported	host lacks the facility
+inspect-shell	macos-unsupported	host lacks the facility
+inspect-shell	freebsd-unsupported	host lacks the facility

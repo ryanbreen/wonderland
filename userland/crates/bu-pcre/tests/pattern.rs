@@ -107,25 +107,53 @@ fn search_skips_preserve_later_matches() {
 
 #[test]
 fn budget_covers_search_assertions_and_empty_repeats() {
+    let many = "a".repeat(100) + "!";
     for (pattern, subject) in [
-        ("(a+)+$", "aaaaaaaaaaaaaaaaaaaa!"),
-        ("(?=(a+)+$)", "aaaaaaaaaaaaaaaaaaaa!"),
-        ("z", &"a".repeat(300)),
+        ("(a+)+$", many.as_str()),
+        ("(?=(a+)+$)", many.as_str()),
         ("(?:){500}", ""),
     ] {
         assert_eq!(
             Regex::new(pattern).unwrap().find_with_limit(subject, 100),
-            Err(Error::Limit)
+            Err(Error::Limit),
+            "{pattern}"
         );
     }
     assert_eq!(Regex::new("(?:a?)*b").unwrap().find("ab"), Ok(Some(0..2)));
+    // A record of any length can be searched once from end to end.
+    let long = "ab ".repeat(8_000_000);
+    for pattern in ["z", "az", r"\w+z", r"b\b.c"] {
+        assert_eq!(
+            Regex::new(pattern).unwrap().find(&long),
+            Ok(None),
+            "{pattern}"
+        );
+    }
+}
+
+// The budget holds for calls, which could go on forever at one place or grow without end.
+#[test]
+fn calls_end() {
+    for pattern in ["(?R)", "a|(?R)b", "((?1))", "(a?(?1)?b)", "(?:.(?R))|(?R)c"] {
+        assert_eq!(
+            Regex::new(pattern).unwrap().find("cb"),
+            Err(Error::Limit),
+            "{pattern}"
+        );
+    }
+    let deep = "(".repeat(50_000) + &")".repeat(50_000);
+    let nested = Regex::new(r"\((?R)*\)").unwrap();
+    assert_eq!(nested.find(&deep), Ok(Some(0..100_000)));
 }
 
 #[test]
 fn reject_invalid_patterns() {
     for p in [
         r"(?<=a+)b",
-        r"(?<=\R)x",
+        r"(?<=\X)x",
+        r"\p{Foo}",
+        "(?1)",
+        "(*CRLF)a",
         "[z-a]",
         "(a",
         r"\2(a)",
@@ -133,6 +161,9 @@ fn reject_invalid_patterns() {
         "(?<a>x)(?<a>y)",
         "a*?+",
         r"(?=\K)",
+        // A lookbehind that holds a group which contains itself.
+        r"(?<n>a(?<=\k<n>))",
+        "(?<=(?&a))(?<a>(?&b))(?<b>x(?&a)?)",
     ] {
         assert!(Regex::new(p).is_err(), "{p}");
     }

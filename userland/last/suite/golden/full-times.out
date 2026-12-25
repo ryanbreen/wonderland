@@ -1,0 +1,5 @@
+erin     pts/1        host.example.org Sun Jan 14 02:00:00 2024   gone - no logout
+reboot   system boot  6.1.0-test       Sun Jan 14 01:00:00 2024   still running
+dave     pts/1        host.example.org Sat Jan 13 02:00:00 2024 - crash                     (23:00)
+
+week begins Wed Jan 10 08:00:00 2024

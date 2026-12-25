@@ -75,7 +75,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("rdate", id) if id.starts_with("datagram") || id.starts_with("sntp") => CLOCK,
         ("tftp", "download") => 29358,
         ("tftp", "upload") => 29359,
-        ("telnet", "escape") => 29360,
+        ("telnet", "escape" | "startup" | "prompt-connected") => 29360,
+        ("telnet", "options") => 29488,
         ("ss", "bound" | "all" | "state") => 29361,
         // A bound socket gives fuser and lsof a holder in each of the three runners:
         // the peer driver in the reference container, breplay, and Breenix's btest.
@@ -92,7 +93,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("telnet", "end-of-input") => 29453,
         ("telnet", "hangup") => 29454,
         ("sendmail", "headers") => 29366,
-        ("sendmail", "keep") => 29367,
+        ("sendmail", "keep" | "envelope") => 29367,
         ("sendmail", "stop") => 29368,
         ("sendmail", "cron" | "cron-quiet") => 29455,
         ("ntpd", "clock" | "panic" | "ignored" | "minsane" | "foreground") => 29369,
@@ -306,7 +307,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -355,6 +356,7 @@ impl Peer {
                     29470..=29481 | 29483..=29486 => mail::serve(stream, &listener, &id),
                     29453 => clients::telnet_silent(stream),
                     29454 => clients::telnet_hangup(stream),
+                    29488 => clients::telnet_options(stream),
                     29366..=29368 => submission::smtp(stream, port),
                     29455 => submission::smtp_refusal(stream, id == "cron"),
                     29355 => {

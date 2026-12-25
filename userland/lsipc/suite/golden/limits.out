@@ -1,0 +1,16 @@
+RESOURCE DESCRIPTION
+MSGMNI   Number of System V message queues
+MSGMAX   Max size of System V message (bytes)
+MSGMNB   Default max size of System V queue (bytes)
+MQUMNI   Number of POSIX message queues
+MQUMAX   Max size of POSIX message (bytes)
+MQUMNB   Number of messages in POSIX message queue
+SHMMNI   Shared memory segments
+SHMALL   Shared memory pages
+SHMMAX   Max size of shared memory segment (bytes)
+SHMMIN   Min size of shared memory segment (bytes)
+SEMMNI   Number of semaphore identifiers
+SEMMNS   Total number of semaphores
+SEMMSL   Max semaphores per semaphore set.
+SEMOPM   Max number of operations per semop(2)
+SEMVMX   Semaphore max value

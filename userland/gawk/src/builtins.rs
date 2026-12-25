@@ -72,7 +72,7 @@ fn local(name: Option<String>) -> Zone {
 // Normalize overflowing months, days and times before applying the local
 // zone. Relative days are calendar days even across a daylight saving change.
 // A seventh number says whether the clock was in daylight saving time.
-fn mktime(s: &str, zone: &Zone) -> Option<i64> {
+fn mktime(s: &str, zone: &Zone, near: &mut i64) -> Option<i64> {
     let mut parts = s.split_whitespace();
     let mut next = || parts.next()?.parse::<i32>().ok().map(i64::from);
     let y = next()?;
@@ -91,7 +91,7 @@ fn mktime(s: &str, zone: &Zone) -> Option<i64> {
         sec % 60
     );
     let wall = Zone::utc().parse(&stamp, Timestamp::new(0, 0).ok()?).ok()?;
-    zone.told(wall.seconds(), dst).ok()
+    zone.told(wall.seconds(), dst, near).ok()
 }
 
 impl Vm {
@@ -691,8 +691,14 @@ impl Vm {
             }
             Builtin::Systime => Num(now() as f64),
             Builtin::Mktime => {
-                let zone = self.zone(second() != 0.);
-                Num(mktime(&syntax(&x.plain()), &zone).unwrap_or(-1) as f64)
+                let utc = second() != 0.;
+                let zone = self.zone(utc);
+                let mut near = if utc { 0 } else { self.offset.get() };
+                let time = mktime(&syntax(&x.plain()), &zone, &mut near);
+                if !utc {
+                    self.offset.set(near);
+                }
+                Num(time.unwrap_or(-1) as f64)
             }
             Builtin::Strftime => {
                 let default = b"%a %b %e %H:%M:%S %Z %Y";

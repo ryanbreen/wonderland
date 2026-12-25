@@ -1,7 +1,7 @@
 //! Output that has more than one line covers the text until a key is typed. Vim's reference
 //! manual, message.txt: more-prompt and hit-enter.
-use crate::display::PLAIN;
-use crate::edit::Visual;
+use crate::display::{clip, one_row, PLAIN};
+use crate::edit::{Cut, Visual};
 use bu_bytes::ByteSlice;
 use bu_screen::Key;
 
@@ -10,12 +10,27 @@ use bu_screen::Key;
 pub struct Pager {
     lines: Vec<Vec<u8>>,
     shown: usize,
+    /// The last key did nothing, so that the last row says which keys there are.
+    pub(crate) lost: bool,
 }
 
 impl Pager {
     pub fn new(lines: Vec<Vec<u8>>, rows: usize) -> Self {
         let shown = lines.len().min(rows.saturating_sub(1).max(1));
-        Self { lines, shown }
+        Self {
+            lines,
+            shown,
+            lost: false,
+        }
+    }
+
+    /// The last row of the screen.
+    pub(crate) fn prompt(&self) -> &'static str {
+        match () {
+            () if self.is_at_end() => crate::CONTINUE,
+            () if self.lost => MORE_KEYS,
+            () => "-- More --",
+        }
     }
 
     pub fn is_at_end(&self) -> bool {
@@ -24,16 +39,18 @@ impl Pager {
 
     /// The lines that show, over what the screen had: it moves up by as many as came, less
     /// the one on the message line.
-    pub fn screen(&self, text: &[Vec<u8>], rows: usize) -> Vec<Vec<u8>> {
+    pub fn screen(&self, text: &[Vec<u8>], rows: usize, cols: usize) -> Vec<Vec<u8>> {
         let room = rows.saturating_sub(1);
         let mut out: Vec<Vec<u8>> = Vec::with_capacity(rows);
         if self.lines.len() < room {
             let from = self.lines.len().min(text.len());
-            out.extend(text[from..].iter().take(room - self.lines.len()).cloned());
+            let left = text[from..].iter().take(room - self.lines.len());
+            out.extend(left.map(|row| clip(row, cols)));
         }
         out.resize(room.saturating_sub(self.lines.len()), Vec::new());
         let from = self.shown.saturating_sub(room);
-        out.extend(self.lines[from..self.shown].iter().cloned());
+        let lines = &self.lines[from..self.shown];
+        out.extend(lines.iter().map(|line| one_row(line, 0, cols)));
         out
     }
 
@@ -43,6 +60,8 @@ impl Pager {
         self.shown = (self.shown.saturating_add_signed(by)).clamp(least, self.lines.len());
     }
 }
+
+const MORE_KEYS: &str = "-- More -- SPACE/d/j: screen/page/line down, b/u/k: up, q: quit ";
 
 /// What a key does to the output.
 pub enum After {
@@ -58,6 +77,8 @@ impl Pager {
         let room = rows.saturating_sub(1).max(1);
         let (page, half) = (room as isize, (room / 2).max(1) as isize);
         let ended = self.is_at_end();
+        let fits = self.lines.len() <= room;
+        self.lost = false;
         let by = match key {
             Key::Byte(b'k') | Key::Up | Key::Backspace => -1,
             Key::Byte(b'u') => -half,
@@ -71,24 +92,80 @@ impl Pager {
             Key::Byte(b':') => return After::Command,
             Key::Byte(b'q' | 3) | Key::Escape if !ended => return After::Done,
             Key::Enter | Key::Byte(b' ' | 3) | Key::Escape => return After::Done,
-            // These are for more output, and there is none.
-            Key::Byte(b'd' | b'f') | Key::PageDown => return After::Stay,
+            // Measured: these are for more output after some of it has scrolled away.
+            Key::Byte(b'd' | b'f' | b'j') | Key::PageDown | Key::Down if !fits => {
+                return After::Stay
+            }
             _ if ended => return After::Command,
-            _ => return After::Stay,
+            _ => {
+                self.lost = true;
+                return After::Stay;
+            }
         };
-        if by < 0 && self.lines.len() <= room {
-            // All of it shows, so that this key is a command.
-            return After::Command;
-        }
         self.scroll(by, room);
         After::Stay
     }
 }
 
 impl Visual {
+    /// Whether a message loses a part where it is too long: what vi says of a file, and of
+    /// how many lines there are.
+    fn is_cut(&self) -> bool {
+        self.cut != Cut::Never
+            && self
+                .message
+                .first()
+                .is_some_and(|&b| b == b'"' || b.is_ascii_digit())
+    }
+
+    /// The columns that a message has before the ruler and the keys of a command.
+    fn message_room(&self, cols: usize) -> usize {
+        let ruler = if self.editor.flag("ruler") { 18 } else { 0 };
+        let keys = if self.editor.flag("showcmd") { 11 } else { 0 };
+        cols.saturating_sub(ruler + keys)
+    }
+
+    /// The message as it fits before the ruler and the keys of a command.
+    pub(crate) fn short_message(&self) -> std::borrow::Cow<'_, [u8]> {
+        let room = self.message_room(self.screen.1);
+        let width = PLAIN.width(&self.message);
+        if !self.is_cut() || width <= room || room == 0 {
+            return (&self.message[..]).into();
+        }
+        let from = |start| crate::display::one_row(&self.message, start, width);
+        if room < 4 || self.message[0] == b'"' && self.cut != Cut::Middle {
+            return [b"<", &from(width + 1 - room)[..]].concat().into();
+        }
+        crate::display::cut_middle(&self.message, room, (room - 2) / 2).into()
+    }
+
     /// Show a message that is too long for its line on several.
     pub(crate) fn fold_message(&mut self, (rows, cols): (usize, usize)) {
-        if !self.said || self.pager.is_some() || self.message.len() < cols {
+        let room = match self.cut {
+            Cut::Never => self.message_room(cols) + 1,
+            _ => cols,
+        };
+        if self.said && self.pager.is_none() && self.message.contains(&b'\n') {
+            let lines = std::mem::take(&mut self.message);
+            self.print(&lines, rows);
+            return;
+        }
+        // Measured: what a command says after more than one line of output comes below that,
+        // but the text is back for a command that says nothing, and for a file that is read.
+        let wrote = self.message.ends_with(b" written") || self.message.ends_with(b" appended");
+        let from_file = self.cut == Cut::Middle || self.message.starts_with(b"\"") && !wrote;
+        let echo = self.message.starts_with(b":") || self.message.is_empty();
+        let covered = self.covered.is_some() && !from_file && !echo;
+        if self.covered.is_some() && echo {
+            self.message.clear();
+        }
+        if !self.said || self.pager.is_some() || self.is_cut() && !covered {
+            return;
+        }
+        if self.editor.question().is_some() {
+            return;
+        }
+        if self.message.len() < room && !covered {
             return;
         }
         let (mut lines, mut line, mut column) = (Vec::new(), Vec::new(), 0);
@@ -101,7 +178,7 @@ impl Visual {
             line.extend_from_slice(&self.message[at..at + unit.width()]);
             column += cells;
         }
-        if lines.is_empty() {
+        if lines.is_empty() && column < room && !covered {
             return;
         }
         lines.push(line);
@@ -113,15 +190,25 @@ impl Visual {
         let text = text.strip_suffix(b"\n").unwrap_or(text);
         let mut lines: Vec<_> = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
         const TABLES: [&[u8]; 4] = [b"Type Name", b"mark line", b" jump line", b"change line"];
-        if TABLES.iter().any(|title| text.starts_with(title)) {
+        if std::mem::take(&mut self.editor.table)
+            || TABLES.iter().any(|title| text.starts_with(title))
+        {
             // A table comes under its command.
             lines.insert(0, self.message.clone());
         }
-        if let [line] = &lines[..] {
+        if let ([line], None) = (&lines[..], &self.covered) {
             let line = line.clone();
             self.say(line);
-        } else {
-            self.pager = Some(Pager::new(lines, rows));
+            self.cut = Cut::Never;
+            return;
         }
+        let long = lines.len() >= rows && !TABLES.iter().any(|title| text.starts_with(title));
+        if long {
+            // The command is above the output, out of sight until that moves back.
+            lines.insert(0, self.message.clone());
+        }
+        let mut pager = Pager::new(lines, rows);
+        pager.shown += usize::from(long);
+        self.pager = Some(pager);
     }
 }

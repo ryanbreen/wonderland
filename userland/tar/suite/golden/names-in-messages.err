@@ -1,0 +1,8 @@
+{prog}: x\ny: Cannot stat: No such file or directory
+{prog}: x\:y: Cannot stat: No such file or directory
+{prog}: x\ty: Cannot stat: No such file or directory
+{prog}: x\\y: Cannot stat: No such file or directory
+{prog}: x"y: Cannot stat: No such file or directory
+{prog}: x y: Cannot stat: No such file or directory
+{prog}: é: Cannot stat: No such file or directory
+{prog}: Exiting with failure status due to previous errors

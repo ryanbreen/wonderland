@@ -1,0 +1,3 @@
+(ulimit -n ""; echo $?; ulimit -Sn; ulimit -Hn)
+(ulimit -c ""; echo $?; ulimit -Sc; ulimit -Hc)
+(ulimit -n " "; echo $?)

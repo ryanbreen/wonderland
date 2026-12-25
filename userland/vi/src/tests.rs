@@ -4,7 +4,7 @@ use bu_screen::Key;
 #[test]
 fn insert_margin_and_line_erase_keep_preexisting_text() {
     let mut vi = edit(b"old ", b":set wm=2\rA");
-    vi.frame(5, 10, None);
+    vi.frame(5, 10);
     for b in b"ab cde" {
         vi.key(Key::Byte(*b), &mut io::sink());
     }
@@ -16,8 +16,8 @@ fn insert_margin_and_line_erase_keep_preexisting_text() {
 #[test]
 fn insert_shows_matching_delimiter_then_returns() {
     let mut vi = edit(b"(", b":set sm\rA)");
-    assert_eq!(vi.frame(5, 10, None).2, 1);
-    assert_eq!(vi.frame(5, 10, None).2, 3);
+    assert_eq!(vi.frame(5, 10).2, 1);
+    assert_eq!(vi.frame(5, 10).2, 3);
 }
 
 #[test]
@@ -94,7 +94,8 @@ fn filename_never_becomes_shell_syntax() {
     ed.open(name, &mut io::sink()).unwrap();
     ed.command(br#"r !printf '\%s' "%""#, &mut io::empty(), &mut io::sink())
         .unwrap();
-    assert_eq!(ed.buffer.line(1), Some(name.as_slice()));
+    // What is read goes below the one empty line of a new text.
+    assert_eq!(ed.buffer.line(2), Some(name.as_slice()));
 }
 
 fn edit(text: &[u8], keys: &[u8]) -> Visual {
@@ -141,10 +142,10 @@ fn a_search_is_shown_as_it_is_typed_though_its_match_starts_lines_below() {
     let mut vi = edit(b"int f()\n{\n\n  word\n}", b":set is hls\r");
     for b in br"/{\n\s*\zsword" {
         vi.key(Key::Byte(*b), &mut io::sink());
-        vi.frame(24, 80, None);
+        vi.frame(24, 80);
     }
     vi.key(Key::Enter, &mut io::sink());
-    vi.frame(24, 80, None);
+    vi.frame(24, 80);
     assert_eq!((vi.pos.row, vi.pos.col), (1, 0));
     let vi = edit(b"int f()\n{\n  word\n}", b"/{\\n\\s*\\zsword\r");
     assert_eq!((vi.pos.row, vi.pos.col), (3, 2));
@@ -156,7 +157,7 @@ fn a_look_behind_in_a_long_line_takes_no_time_for_each_byte_before_it() {
     let mut vi = edit(&text, br"/\(foo\)\@<!return" as &[u8]);
     let start = std::time::Instant::now();
     vi.key(Key::Enter, &mut io::sink());
-    vi.frame(24, 80, None);
+    vi.frame(24, 80);
     assert_eq!(vi.pos.col, 8);
     assert!(start.elapsed().as_secs() < 20);
 }
@@ -238,13 +239,13 @@ fn no_control_sequence_of_a_text_reaches_the_terminal() {
     for (text, shown) in [(text, "a<9b>2Jb<85>"), (b"a\x9b2J\xff", "a<9b>2J<ff>")] {
         for keys in [&b""[..], b":set list\r"] {
             let mut vi = edit(text, keys);
-            let (lines, ..) = vi.frame(5, 40, None);
+            let (lines, ..) = vi.frame(5, 40);
             assert_eq!(
                 lines[0].strip_suffix(b"$").unwrap_or(&lines[0]),
                 shown.as_bytes()
             );
             vi.message = text.to_vec();
-            assert!(vi.frame(5, 40, None).0[4].starts_with(shown.as_bytes()));
+            assert!(vi.frame(5, 40).0[4].starts_with(shown.as_bytes()));
         }
     }
 }
@@ -341,6 +342,74 @@ fn a_sourced_file_is_one_change_also_when_it_asks() {
     std::fs::remove_file(path).unwrap();
 }
 
+fn press(vi: &mut Visual, keys: &[u8]) {
+    for &b in keys {
+        let key = match b {
+            13 => Key::Enter,
+            27 => Key::Escape,
+            _ => Key::Byte(b),
+        };
+        vi.key(key, &mut io::sink());
+        vi.frame(24, 40);
+    }
+}
+
+#[test]
+fn windows_outlive_a_terminal_that_is_too_small_for_them() {
+    let mut vi = edit(b"one\ntwo\nthree", b"");
+    vi.frame(24, 40);
+    press(&mut vi, b":split\r:split\r:vsplit\r");
+    for (rows, cols) in [(5, 40), (3, 2), (1, 1), (2, 40)] {
+        vi.frame(rows, cols);
+        for key in b"j\x17K\x17w\x17sk" {
+            vi.key(Key::Byte(*key), &mut io::sink());
+            vi.frame(rows, cols);
+        }
+    }
+    vi.frame(24, 40);
+    press(&mut vi, b":qa!\r");
+    assert!(vi.editor.done());
+}
+
+#[test]
+fn a_long_line_can_get_shorter_in_another_window() {
+    let mut vi = edit(&b"word ".repeat(900), b"");
+    vi.frame(24, 40);
+    press(&mut vi, b"$:split\r0D\x17w");
+    assert_eq!(vi.editor.buffer.bytes(), b"\n");
+    press(&mut vi, b"u$\x17w0Dix\x0e\x1b\x17w");
+}
+
+#[test]
+fn a_window_that_closes_by_force_keeps_the_text() {
+    let mut vi = edit(b"one", b"");
+    vi.frame(24, 40);
+    press(&mut vi, b"Akept\x1b:new\rAmore\x1b:close!\r:q\r");
+    assert!(!vi.editor.done());
+    press(&mut vi, b":hide b 2\r");
+    assert_eq!(vi.editor.buffer.bytes(), b"more\n");
+}
+
+#[test]
+fn a_command_for_each_file_waits_for_the_answers() {
+    let mut vi = edit(b"old old", b":set hidden\r:e vi-no-file\riold\x1b");
+    press(&mut vi, b":bufdo %s/old/new/gc\rnyy");
+    assert_eq!(vi.editor.buffer.bytes(), b"new\n");
+    press(&mut vi, b":b 1\r");
+    assert_eq!(vi.editor.buffer.bytes(), b"old new\n");
+}
+
+#[test]
+fn a_very_long_word_is_completed_at_once() {
+    let mut vi = edit(&b"f".repeat(1 << 20), b"");
+    vi.frame(24, 80);
+    let start = std::time::Instant::now();
+    press(&mut vi, b"oword\x1boa\x0e\x1b");
+    press(&mut vi, b"of\x0e\x1b");
+    assert_eq!(vi.editor.buffer.line(4).map(<[u8]>::len), Some(1 << 20));
+    assert!(start.elapsed().as_secs() < 20);
+}
+
 // The table's fields, as tests/keys.py quotes them.
 fn unquote(field: &str) -> Vec<u8> {
     let mut out = Vec::new();
@@ -401,7 +470,7 @@ fn keys_match_vim() {
                 )
                 .unwrap();
         }
-        vi.frame(24, 80, None);
+        vi.frame(24, 80);
         vi.pos = crate::motion::Pos::new(line.parse().unwrap(), col.parse::<usize>().unwrap() - 1);
         for b in unquote(keys) {
             let key = match b {
@@ -411,7 +480,7 @@ fn keys_match_vim() {
                 _ => Key::Byte(b),
             };
             vi.key(key, &mut Vec::new());
-            vi.frame(24, 80, None);
+            vi.frame(24, 80);
         }
         let mut stored = Vec::new();
         if let Some((lines, shape)) = vi.editor.buffer.register(b'"') {
@@ -447,4 +516,79 @@ fn keys_match_vim() {
     }
     let _ = std::fs::remove_file(doc);
     assert_eq!(failed, 0, "of {total} rows");
+}
+
+/// Every case of tests/screens.tsv, which tests/screens.py records from Vim.
+#[test]
+fn screens_match_vim() {
+    let table = include_str!("../tests/screens.tsv");
+    let folder = std::env::temp_dir().join(format!("vi-screens-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    // The names on the status lines are relative. No other test uses the current folder.
+    std::env::set_current_dir(&folder).unwrap();
+    let (files, cases) = table.split_once("\n= ").unwrap();
+    for file in files.lines() {
+        let [_, name, text] = file.split('\t').collect::<Vec<_>>()[..] else {
+            panic!("bad file {file}");
+        };
+        std::fs::write(name, unquote(text)).unwrap();
+    }
+    let mut failed = 0;
+    for case in cases.split("\n= ") {
+        let mut lines = case.lines();
+        let head = lines.next().unwrap();
+        let mut fields = head.split('\t');
+        let mut ed = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        ed.open(fields.next().unwrap().as_bytes(), &mut io::sink())
+            .unwrap();
+        ed.buffer.focus(1);
+        let options = format!("set so=0 display= {}", fields.next().unwrap());
+        ed.command(options.as_bytes(), &mut io::empty(), &mut io::sink())
+            .unwrap();
+        let mut vi = Visual::new(ed);
+        let look = |vi: &mut Visual| {
+            let (mut rows, row, col) = vi.frame(16, 44);
+            rows.pop();
+            let plain = |row: Vec<u8>| {
+                let text = String::from_utf8(row).unwrap();
+                let mut parts = text.split("\x1b[");
+                let mut out = parts.next().unwrap().to_owned();
+                for part in parts {
+                    out += part.split_once('m').unwrap().1;
+                }
+                format!("|{}", out.trim_end())
+            };
+            let mut rows: Vec<_> = rows.into_iter().map(plain).collect();
+            rows.push(format!("@{row},{col}"));
+            rows
+        };
+        look(&mut vi);
+        for step in fields {
+            for b in unquote(step) {
+                let key = match b {
+                    27 => Key::Escape,
+                    13 => Key::Enter,
+                    127 => Key::Backspace,
+                    _ => Key::Byte(b),
+                };
+                vi.key(key, &mut Vec::new());
+            }
+            look(&mut vi);
+        }
+        let (got, wanted) = (look(&mut vi), lines.collect::<Vec<_>>());
+        if got != wanted {
+            failed += 1;
+            println!("= {head}");
+            for (got, wanted) in got.iter().zip(&wanted) {
+                let mark = if got == wanted { ' ' } else { '!' };
+                println!("{mark} {got:46} {wanted}");
+            }
+        }
+    }
+    std::env::set_current_dir("/").unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert_eq!(failed, 0);
 }

@@ -1,0 +1,10 @@
+erin     pts/1        host.example.org Sun Jan 14 02:00    gone - no logout
+reboot   system boot  6.1.0-test       Sun Jan 14 01:00   still running
+dave     pts/1        host.example.org Sat Jan 13 02:00 - crash  (23:00)
+reboot   system boot  6.1.0-test       Sat Jan 13 01:00   still running
+carol    pts/3        localhost        Fri Jan 12 13:00 - down   (11:00)
+bob      pts/2                         Wed Jan 10 10:00 - 12:30 (2+02:30)
+alice    pts/1        host.example.org Wed Jan 10 09:00 - 11:00  (02:00)
+reboot   system boot  6.1.0-test       Wed Jan 10 08:00 - 00:00 (2+16:00)
+
+week begins Wed Jan 10 08:00:00 2024

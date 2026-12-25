@@ -567,7 +567,10 @@ only the stack changes.
 .B \-v
 puts the text into a variable. %(FORMAT)T is a time as
 .BR date (1)
-writes it: \-1 is now, and \-2 the start of the shell.
+writes it: \-1 is now, and \-2 the start of the shell. A number with a point is a
+long double, as in
+.BR printf (1),
+and a double in POSIX mode.
 .TP
 .B read [\-ers] [\-a ARRAY] [\-d D] [\-i TEXT] [\-n N] [\-N N] [\-p TEXT] [\-t TIME] [\-u N]
 .B \-a

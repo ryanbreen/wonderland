@@ -650,6 +650,54 @@ mod tests {
         server.join().unwrap();
     }
 
+    /// All that the server sends is there when the transfer starts.
+    #[test]
+    fn damaged_packets() {
+        let joined = |packets: &[&[u8]]| -> Vec<u8> {
+            let sized = |packet: &&[u8]| [&[packet.len() as u8], *packet].concat();
+            packets.iter().flat_map(sized).collect()
+        };
+        let good = [
+            joined(&[
+                b"\0\x06tsize\x0015\0blksize\x008\0timeout\x002\0",
+                b"\0\x03\0\x01a\r\nb\r\0\r\n",
+                b"\0\x03\0\x01a\r\nb\r\0\r\n",
+                b"\0\x03\0\x02the end",
+            ]),
+            joined(&[b"\0\x03\0\x01short\r"]),
+            joined(&[b"\0\x05\0\x01File not found\0"]),
+        ];
+        let server = socket();
+        let to = server.local_addr().unwrap();
+        bu_damage::run("TFTP packets", 10_000, 1 << 16, &good, |bytes| {
+            let open = |_| {
+                let client = socket();
+                let mut rest = bytes;
+                while let Some((size, more)) = rest.split_first() {
+                    let (packet, more) = more.split_at(more.len().min(usize::from(*size)));
+                    server.send_to(packet, client.local_addr()?)?;
+                    rest = more;
+                }
+                server.send_to(b"\0\x05\0\0the end\0", client.local_addr()?)?;
+                Ok(client)
+            };
+            let terms = Terms {
+                block: 16,
+                wait: 2,
+                size: Some(0),
+                known: &|_| (),
+            };
+            let patience = Patience {
+                end: Some(Instant::now() + WAIT),
+                socket: Some(&open),
+                ..Patience::default()
+            };
+            let result = get(&[to], b"f", false, io::sink(), Some(terms), patience);
+            let late = |e: &io::Error| e.kind() == io::ErrorKind::TimedOut;
+            assert!(!result.is_err_and(|e| late(&e)));
+        });
+    }
+
     fn socket() -> UdpSocket {
         let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         socket.set_read_timeout(Some(WAIT)).unwrap();

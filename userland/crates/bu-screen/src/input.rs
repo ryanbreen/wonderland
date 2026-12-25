@@ -185,6 +185,11 @@ impl Terminal {
                 } else {
                     attrs.c_iflag |= screen::BRKINT;
                     attrs.c_lflag &= !(ECHOE | ECHOCTL);
+                    // ^O is a key of top. This terminal takes it to drop the output.
+                    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+                    {
+                        attrs.c_cc[screen::VDISCARD] = screen::DISABLED;
+                    }
                 }
             }
         }

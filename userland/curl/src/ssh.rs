@@ -41,6 +41,10 @@ const REVOKED: Error = (
 const UNSENT: Error = (25, "failed to send file");
 const UNSIZED: Error = (25, "SCP requires a known file size for upload");
 const UNRECEIVED: Error = (78, "Failed to recv file");
+const LINES: Error = (
+    3,
+    "A line end in the path of scp:// is not safe with each shell. Use sftp://",
+);
 const RANGELESS: Error = (
     33,
     "The server does not tell the size of the file, and this range needs it",
@@ -511,6 +515,10 @@ fn agent(this: &Try, login: &mut Login<Cable>) -> Result<()> {
 pub(crate) fn ssh(this: &mut Try, url: &Url, name: &str) -> Result<()> {
     /// The most sessions that wait for another transfer.
     const MOST: usize = 5;
+    if name == "scp" && decode(url.path()).contains(&b'\n') {
+        // No quotes keep all shells from taking what follows for another command.
+        return Err(LINES);
+    }
     let (mut kept, again) = found(this, url, name)?;
     this.info.reached = true;
     (this.info.remote, this.info.local) = kept.line.ends();
@@ -819,7 +827,8 @@ fn receive(this: &mut Try, mut piece: impl FnMut() -> Result<Vec<u8>>) -> Result
     let opts = this.opts;
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
-    let mut paced = Paced::new(counted, opts.size("limit-rate"), this.deadline);
+    let mut paced =
+        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
     let result = loop {
         let bytes = match piece() {
             Ok(bytes) if bytes.is_empty() => break Ok(()),
@@ -857,6 +866,7 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
         let text = format!("Offset ({offset}) was beyond file size ({size})");
         Err(message(36, text))
     };
+    let guessed = file.guessed;
     if let Some(text) = text {
         let Some(part) = range(text, size) else {
             // An empty file has no bytes to choose from.
@@ -877,10 +887,25 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     }
     // Without a size, no one knows whether there is as much as was asked for.
     let expected = most.filter(|_| size.is_some());
+    if let Some(size) = size.filter(|_| guessed) {
+        // The open file can be longer than the one that is at its path now, so what was
+        // asked for counts, and not where that one ends.
+        let plain = text.map(|text| range(text, None));
+        if let Some(None) = plain {
+            // This part is as far from the end as it says only if that is the end.
+            let ends = file.ends(size);
+            if !ends.map_err(halted)? {
+                return file.close().map_err(halted).and(Err(RANGELESS));
+            }
+        } else {
+            most = plain.flatten().and_then(|(_, most)| most);
+        }
+    }
     this.info.expected = expected;
     meter::expect(expected);
+    const WHOLE: &str = "File already completely downloaded";
     if most == Some(0) {
-        trace::info("File already completely downloaded");
+        trace::info(WHOLE);
         file.close().map_err(halted)?;
         this.sink.same()?;
         return this.sink.finish();
@@ -897,6 +922,10 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     {
         let text = format!("transfer closed with {left} bytes remaining to read");
         return Err(message(18, text));
+    }
+    if count == 0 && expected == Some(0) {
+        trace::info(WHOLE);
+        this.sink.same()?;
     }
     this.sink.finish()
 }
@@ -963,7 +992,8 @@ fn send(
     let own = Cell::new(None);
     let sending = |error| own.take().unwrap_or_else(|| sending(error));
     let out = Out(write, &own);
-    let mut paced = Paced::new(out, this.opts.size("limit-rate"), this.deadline);
+    let mut paced =
+        Paced::new(out, this.opts.size("limit-rate"), this.deadline).since(this.info.start);
     loop {
         if let Some(flow) = source.awaits() {
             paced.flush().map_err(sending)?;
@@ -1000,8 +1030,8 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
         How::Resume(offset) => offset,
         _ => 0,
     };
+    const WHAT: &str = "Could not learn how much of the upload the server has";
     if asks {
-        const WHAT: &str = "Could not learn how much of the upload the server has";
         // The rest goes behind what the server has. Starting over is only for a
         // file that is not there, as another one could lose what it has.
         offset = match sftp.stat(path, true) {
@@ -1047,13 +1077,25 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
     })?;
     let rest = if asks {
         // Another file can have come to this path since then.
-        let known = sftp.known(&handle).map_err(halted)?;
-        offset = known.size.unwrap_or(offset);
-        body.behind(offset)
+        let (known, guessed) = sftp.known(&handle, path).map_err(halted)?;
+        let no = |why| Err(message(LAYER.0, format!("{WHAT}: {why}")));
+        match known.size {
+            // The open file can be the one before or the one after.
+            Some(size) if guessed && size != offset => no("the file changed"),
+            None if offset > 0 => no("no size"),
+            size => {
+                offset = size.unwrap_or(0);
+                Ok(body.behind(offset))
+            }
+        }
     } else {
-        body.after(offset)
+        Ok(body.after(offset))
     };
-    rest.begin()?;
+    let rest = match rest.and_then(|rest| rest.begin().map(|()| rest)) {
+        Ok(rest) => rest,
+        // The session can go on without this file.
+        Err(error) => return sftp.close(handle).map_err(halted).and(Err(error)),
+    };
     let source = Cursor::new(rest);
     let mut file = sftp.upload(handle, offset);
     let result = send(this, line, source, &mut |bytes| {

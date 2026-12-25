@@ -268,19 +268,23 @@ impl Search {
                 continue;
             }
             if o.mode == 'P' {
-                let (left, right): (&[u8], &[u8]) = if o.exact {
-                    (br"\A(?:", br")\z")
-                } else if o.word {
+                let (left, right): (&[u8], &[u8]) = if o.word && !o.exact {
                     (br"(?<!\w)(?:", br")(?!\w)")
                 } else {
                     (b"", b"")
                 };
-                let flags: &[u8] = if o.fold { b"(?i)" } else { b"" };
-                let expr = [flags, left, raw, right].concat();
+                let options = bu_pcre::Options {
+                    charset: o.charset,
+                    icase: o.fold,
+                    whole: o.exact,
+                };
+                let expr = [left, raw, right].concat();
+                let re = bu_pcre::Regex::with_options(&expr, options).map_err(|e| e.to_string())?;
+                // The original tries an empty line first, before it reads a file.
+                re.is_match_bytes(b"")
+                    .map_err(|e| format!("(standard input): {e}"))?;
                 prefixes = None;
-                regex.push(Pattern::Perl(
-                    bu_pcre::Regex::in_charset(&expr, o.charset).map_err(|e| e.to_string())?,
-                ));
+                regex.push(Pattern::Perl(re));
                 continue;
             }
             if let Some(name) = raw.strip_prefix(b"[:").and_then(|r| r.strip_suffix(b":]")) {

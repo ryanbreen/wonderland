@@ -24,7 +24,7 @@ mod settings;
 mod shell;
 mod style;
 
-use bu_screen::{Decoder, Input, Key};
+use bu_screen::{Decoder, Event, Input, Key};
 use bu_sys::signal::{SIGHUP, SIGINT};
 use display::{Bottom, Display};
 use glyph::Ruler;
@@ -175,6 +175,57 @@ fn open_trouble(name: &OsStr, error: &io::Error) -> Vec<u8> {
     }
     msg
 }
+
+/// What came of opening a file.
+enum Opened {
+    File(InputFile),
+    Trouble(io::Error),
+    /// The key or the signal of someone who did not wait for its preprocessor.
+    Left(Input),
+}
+/// Wait until it is known what stands for a file. A q ends the wait. Other keys, and
+/// what follows them, are for the text. An interrupt is for the preprocessor.
+fn opened(
+    file: io::Result<InputFile>,
+    opt: &Options,
+    display: &mut Display,
+    decoder: &mut Decoder,
+) -> io::Result<Opened> {
+    let mut file = match file {
+        Ok(file) => file,
+        Err(e) => return Ok(Opened::Trouble(e)),
+    };
+    let mut typed = decoder.is_waiting();
+    loop {
+        match file.settled(Duration::from_millis(20)) {
+            Ok(true) => return Ok(Opened::File(file)),
+            Ok(false) => (),
+            Err(e) => return Ok(Opened::Trouble(e)),
+        }
+        let left = match display.tty.wait(Duration::ZERO)? {
+            Event::Key(key @ (b'q' | b'Q')) if !typed => Input::Key(Key::Byte(key)),
+            Event::Key(key) => {
+                decoder.push(&[key]);
+                typed = true;
+                continue;
+            }
+            Event::Signal(SIGINT) if !opt.quit_intr => continue,
+            Event::Signal(sig) => Input::Signal(sig),
+            Event::Eof => Input::Eof,
+            Event::Suspend if opt.closed.has(Feature::Stop) => {
+                display.enter()?;
+                continue;
+            }
+            Event::Suspend => {
+                display.suspend()?;
+                continue;
+            }
+            Event::Resize | Event::Timeout => continue,
+        };
+        return Ok(Opened::Left(left));
+    }
+}
+
 fn tag_trouble(error: &io::Error) -> &'static str {
     if error.kind() == io::ErrorKind::Other {
         "No such tag in tags file"
@@ -415,6 +466,8 @@ fn view(
     let mut skip = if startup { opt.start } else { 0 };
     let mut initial_pattern = startup && opt.pattern.is_some();
     let mut message = visit.message.take();
+    // What to say when Return takes the message away.
+    let mut behind = None;
     // A search or a line number that fails at the start shows no text.
     let mut nothing = false;
     let mut waiting_end = startup && opt.end;
@@ -426,7 +479,8 @@ fn view(
     let mut half = 0;
     let mut pending_keys = keys::Pending::default();
     if startup {
-        decoder.push(&opt.initial)
+        // What was typed before the text was there comes after it.
+        decoder.push_front(&opt.initial)
     }
     let mut header_start = 0;
     let mut body = 0;
@@ -450,6 +504,8 @@ fn view(
     let mut still = false;
     // The width of the screen, and the byte where a top row inside a line starts.
     let mut folded = None;
+    // The file that takes the place of the one that is followed.
+    let mut next: Option<InputFile> = None;
     loop {
         visit.at = top;
         if !first && !help && !opt.more {
@@ -465,9 +521,17 @@ fn view(
         let header_rows = opt.header.min(full.saturating_sub(1));
         let height = full - header_rows;
         let step = opt.step(rows.saturating_sub(header_rows), height);
-        let rotated = following && opt.follow_name && src.rotated(name);
-        if rotated {
-            *src = Source::new(InputFile::open(name, opt)?, opt)?;
+        if following && opt.follow_name && next.is_none() && src.rotated(name) {
+            next = Some(InputFile::open(name, opt)?);
+        }
+        let ready = match &mut next {
+            Some(input) => input.settled(Duration::ZERO)?,
+            None => false,
+        };
+        let replacement = next.take_if(|_| ready);
+        let rotated = replacement.is_some();
+        if let Some(input) = replacement {
+            *src = Source::new(input, opt)?;
             // A new descriptor already has its current size. An equal-length
             // rotation needs a redraw even when update sees no growth.
             changed = true;
@@ -911,6 +975,11 @@ fn view(
         if message.take().is_some() {
             changed = true;
             let onward = visit.onward.take();
+            let behind = behind.take();
+            if behind.is_some() && matches!(key, Key::Enter | Key::Byte(b' ')) {
+                message = behind;
+                continue;
+            }
             if key == Key::Enter {
                 match onward {
                     Some(true) if index + 1 < opt.files.len() => {
@@ -992,36 +1061,69 @@ fn view(
                         }
                         let before = opt.previous.as_deref();
                         let line = command::parts(&line, &here, before, true);
-                        let files = opt.examine(&command::text(&line));
-                        let Some(path) = files.first() else { continue };
-                        let listed = names::find(&opt.files, path).is_some();
-                        let input = match listed {
-                            true => None,
-                            false => Some(InputFile::examine(path, opt)),
+                        let mut files = opt.examine(&command::text(&line));
+                        if files.is_empty() {
+                            continue;
+                        }
+                        filename |= files.len() > 1;
+                        // One that is being read, or that is the only one, opens later.
+                        let known = |opt: &Options, file: &OsString| {
+                            names::find(&opt.files, file)
+                                .is_some_and(|at| at == index || files.len() == 1)
                         };
-                        let failed = input.as_ref().is_some_and(Result::is_err);
-                        let (place, new) = if failed && files.len() == 1 {
-                            (index, 0)
-                        } else {
-                            names::enlist(&mut opt.files, index, &files)
-                        };
+                        let mut input = None;
+                        let mut troubles = Vec::new();
+                        let mut there = Vec::new();
+                        for file in &files {
+                            // Nor does one open early that this would take text from.
+                            if !known(opt, file) && !input::read_once(file, opt) {
+                                match opened(InputFile::examine(file, opt), opt, display, decoder)?
+                                {
+                                    Opened::File(file) if there.is_empty() => input = Some(file),
+                                    Opened::File(_) => (),
+                                    Opened::Trouble(e) => {
+                                        troubles.push(open_trouble(file, &e));
+                                        continue;
+                                    }
+                                    Opened::Left(key) => {
+                                        pending_input = Some(key);
+                                        break;
+                                    }
+                                }
+                            }
+                            there.push(file.clone());
+                        }
+                        if pending_input.is_some() {
+                            continue;
+                        }
+                        files = there;
+                        filename |= !troubles.is_empty();
+                        if files.is_empty() {
+                            message = troubles.pop().and_then(say);
+                        }
+                        // The others are told before the first file is there.
+                        for trouble in troubles {
+                            let text = say(trouble).unwrap_or_default();
+                            display.say(&text)?;
+                            match decoder.read(&mut display.tty, Duration::MAX)? {
+                                Input::Eof => return Ok(Action::Quit),
+                                Input::Signal(sig) if sig != SIGINT => {
+                                    return Ok(Action::Signal(sig))
+                                }
+                                _ => (),
+                            }
+                        }
+                        let (place, new) = names::enlist(&mut opt.files, index, &files);
                         if new > 0 {
                             // The list is no longer the one of a tag.
                             opt.tag = None
                         }
-                        match input {
-                            None if place == index && new == 0 => filename |= files.len() > 1,
-                            None => return Ok(Action::File(place)),
-                            Some(Ok(input)) => return Ok(Action::Examine(place, input)),
-                            Some(Err(e)) => {
-                                message = say(open_trouble(path, &e));
-                                filename = true;
-                                if files.len() > 1 {
-                                    // Return goes on to the name behind it.
-                                    opt.files.remove(place);
-                                    visit.onward = Some(true)
-                                }
-                            }
+                        // The file on the screen stays as it is.
+                        if place != index {
+                            return Ok(match input {
+                                Some(input) => Action::Examine(place, input),
+                                None => Action::File(place),
+                            });
                         }
                         continue;
                     }
@@ -1160,11 +1262,13 @@ fn view(
                             // The last pattern, as n does it.
                             let last = || visit.last_search(opt);
                             if let Some(query) = search.take().or_else(last) {
+                                let mut query = query;
+                                query.refused = true;
                                 let again = query.again(mark == b'?', opt, &modifiers);
                                 let refused = again.is_none();
                                 *search = Some(again.unwrap_or(query));
                                 if refused {
-                                    message = say("Please re-enter search pattern");
+                                    message = say(REFUSED);
                                     number.clear();
                                     continue;
                                 }
@@ -1432,8 +1536,9 @@ fn view(
                                         message = say(MISSING);
                                         continue;
                                     }
-                                    match InputFile::examine(&file, opt) {
-                                        Ok(input) => {
+                                    let input = InputFile::examine(&file, opt);
+                                    match opened(input, opt, display, decoder)? {
+                                        Opened::File(input) => {
                                             visit.places.insert(file.clone(), Position::at(at));
                                             visit.marked = Some(low);
                                             opt.tag = None;
@@ -1441,10 +1546,11 @@ fn view(
                                             let to = names::enlist(&mut opt.files, index, file);
                                             return Ok(Action::Examine(to.0, input));
                                         }
-                                        Err(e) => {
+                                        Opened::Trouble(e) => {
                                             message = say(open_trouble(&file, &e));
                                             filename = true;
                                         }
+                                        Opened::Left(key) => pending_input = Some(key),
                                     }
                                     continue;
                                 }
@@ -1955,7 +2061,15 @@ fn view(
                     shell::run(display, opt, &command, b"", None)?;
                     // The editor can have replaced the file.
                     if src.rotated(&here) {
-                        *src = Source::new(InputFile::open(&here, opt)?, opt)?;
+                        let input = InputFile::open(&here, opt);
+                        match opened(input, opt, display, decoder)? {
+                            Opened::File(input) => *src = Source::new(input, opt)?,
+                            Opened::Trouble(e) => return Err(e),
+                            Opened::Left(key) => {
+                                pending_input = Some(key);
+                                continue;
+                            }
+                        }
                     } else {
                         src.reload();
                     }
@@ -2012,7 +2126,9 @@ fn view(
                     .as_ref()
                     .is_some_and(|query| query.across || query.begin && new_search);
             let full = page.edges(header_rows, height).1.is_some();
-            if !others && !full && start.is_some_and(|start| start >= src.len) && src.eof {
+            if search.as_ref().is_some_and(|query| query.refused) {
+                message = say(REFUSED)
+            } else if !others && !full && start.is_some_and(|start| start >= src.len) && src.eof {
                 message = say("Nothing to search")
             } else if let Some(mut query) = search.take() {
                 let layout = Layout {
@@ -2049,17 +2165,10 @@ fn view(
                         page: &page,
                         layout: &layout,
                         display: &mut *display,
+                        decoder: &mut *decoder,
+                        left: &mut pending_input,
                     };
-                    found = query.navigate(src, view, new_search, repeat.reverse, |display| {
-                        // Let the normal key loop handle signals and commands such as q.
-                        match decoder.read(&mut display.tty, Duration::MAX)? {
-                            Input::Key(Key::Enter) => Ok(true),
-                            input => {
-                                pending_input = Some(input);
-                                Ok(false)
-                            }
-                        }
-                    })?;
+                    found = query.navigate(src, view, new_search, repeat.reverse)?;
                     match found {
                         Some((file, pos)) if file == index => {
                             query.hit = Some(pos);
@@ -2078,12 +2187,15 @@ fn view(
                     }
                 }
                 query.across = alone;
-                if found.is_some() && query.wrapped.get() {
-                    message = if query.backwards ^ repeat.reverse {
-                        say("Search hit top; continuing at bottom")
-                    } else {
-                        say("Search hit bottom; continuing at top")
-                    }
+                let around = if !query.wrapped.get() {
+                    None
+                } else if query.backwards ^ repeat.reverse {
+                    say("Search hit top; continuing at bottom")
+                } else {
+                    say("Search hit bottom; continuing at top")
+                };
+                if found.is_some() && around.is_some() {
+                    message.clone_from(&around)
                 }
                 match found {
                     Some((file, pos)) if file != index => {
@@ -2107,6 +2219,7 @@ fn view(
                         top = before;
                         if editing.is_none() && pending_input.is_none() {
                             message = say("Pattern not found");
+                            behind = around;
                             // ESC-u has nothing to show.
                             query.cleared = cleared;
                         }
@@ -2161,6 +2274,8 @@ fn view(
 /// What less says to a command that LESSSECURE turned off.
 const MISSING: &str = "Command not available";
 const PART: &[u8] = b"Sub-pattern (1-5):";
+/// An empty pattern where the last one cannot be read as the command asks.
+const REFUSED: &str = "Please re-enter search pattern";
 
 /// Why there can be no log of the input.
 fn log_trouble(opt: &Options, src: &Source) -> Option<&'static str> {
@@ -2383,7 +2498,7 @@ fn pages(
             examined = None;
             src
         } else {
-            let opened = examined.take().map_or_else(
+            let input = examined.take().map_or_else(
                 || {
                     if !opt.more {
                         InputFile::examine(name, opt)
@@ -2393,7 +2508,20 @@ fn pages(
                 },
                 Ok,
             );
-            let mut input = match opened {
+            let input = match input {
+                Ok(input) if interactive && input.waits() => {
+                    let (display, decoder) = terminal(screen, opt)?;
+                    match opened(Ok(input), opt, display, decoder)? {
+                        Opened::File(file) => Ok(file),
+                        Opened::Trouble(e) => Err(e),
+                        Opened::Left(Input::Signal(SIGINT)) => return Ok(Ended::Status(2)),
+                        Opened::Left(Input::Signal(sig)) => return Ok(Ended::Signal(sig)),
+                        Opened::Left(_) => break,
+                    }
+                }
+                input => input.and_then(InputFile::settle),
+            };
+            let mut input = match input {
                 Ok(file) => file,
                 Err(e) if interactive && !opt.more => {
                     // The file leaves the list. The one before it comes back with
@@ -2431,15 +2559,7 @@ fn pages(
                     out.write_all(name.as_bytes())?;
                     writeln!(out, "\n::::::::::::::")?;
                 }
-                if let Err(e) = input.copy(&mut out) {
-                    // The preprocessor wrote no data and the file itself would not
-                    // open: report it as any other open failure (zstdless `missing`).
-                    let Some(input::Fallback(cause)) = e.get_ref().and_then(|x| x.downcast_ref())
-                    else {
-                        return Err(e);
-                    };
-                    report_open(mode, interactive, name, cause)?;
-                }
+                input.copy(&mut out)?;
                 out.flush()?;
                 if let Some(why) = opt.show_errors.then(|| input.trouble()).flatten() {
                     writeln!(io::stderr(), "{why}")?;

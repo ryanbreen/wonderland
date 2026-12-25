@@ -65,6 +65,9 @@
     {"id": "question", "argv": ["-o", "out", "a", "b"], "env": {"LC_ALL": "C"}, "fixture": "question", "tree": ["out"], "source": "manual"},
     {"id": "all-space-over-space-change", "argv": ["-W", "-b", "-w", "40", "-o", "out", "folder/", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "all-space-over-space-change", "tree": ["out"]},
     {"id": "merge-binary-in-folder", "argv": ["-o", "out", "folder", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-binary-in-folder", "tree": ["out"]},
-    {"id": "merge-binary-onto-folder", "argv": ["-o", "d", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-binary-onto-folder"}
+    {"id": "merge-binary-onto-folder", "argv": ["-o", "d", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-binary-onto-folder"},
+    {"id": "width-word", "argv": ["-w", "x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "width-word"},
+    {"id": "width-zero", "argv": ["-w", "0", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "width-zero"},
+    {"id": "tabsize-word", "argv": ["--tabsize=3x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tabsize-word"}
   ]
 }

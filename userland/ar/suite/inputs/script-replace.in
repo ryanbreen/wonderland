@@ -1,0 +1,5 @@
+OPEN l.a
+ADDMOD a b
+REPLACE a e.o
+DELETE b
+SAVE

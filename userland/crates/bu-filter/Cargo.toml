@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-regex = { path = "../bu-regex" }
+bu-table = { path = "../bu-table" }
 
 [lints]
 workspace = true

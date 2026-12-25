@@ -20,7 +20,7 @@ pub enum Staple {
     Broken,
 }
 impl Staple {
-    pub(super) fn answer(self) -> Vec<u8> {
+    pub(crate) fn answer(self) -> Vec<u8> {
         match self {
             Self::Later => return vec![48, 3, 10, 1, 3],
             Self::Broken => return b"no answer".to_vec(),

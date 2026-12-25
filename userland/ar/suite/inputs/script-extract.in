@@ -1,0 +1,4 @@
+OPEN l.a
+EXTRACT a b none
+VERBOSE
+EXTRACT a
