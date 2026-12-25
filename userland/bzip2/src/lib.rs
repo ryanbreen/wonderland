@@ -233,6 +233,16 @@ impl Options {
         input: impl Read,
         out: impl Write,
     ) -> Status {
+        let result = self.convert(source, input, out);
+        self.report(source, target, result)
+    }
+
+    fn convert(
+        &mut self,
+        source: Option<&[u8]>,
+        input: impl Read,
+        out: impl Write,
+    ) -> Result<bool, DecodeError> {
         let name = source.unwrap_or(b"(stdin)");
         if self.verbosity != 0 {
             let mut err = io::stderr().lock();
@@ -245,7 +255,7 @@ impl Options {
                 width = self.width.saturating_sub(name.len())
             );
         }
-        let result = if self.mode == Mode::Test {
+        if self.mode == Mode::Test {
             self.restore(input, io::sink())
         } else if self.mode == Mode::Decompress {
             // Do not flush the final partial buffer after a failed checksum.
@@ -265,7 +275,16 @@ impl Options {
             }
             .map(|_| false)
             .map_err(DecodeError::Io)
-        };
+        }
+    }
+
+    fn report(
+        &mut self,
+        source: Option<&[u8]>,
+        target: Option<&[u8]>,
+        result: Result<bool, DecodeError>,
+    ) -> Status {
+        let name = source.unwrap_or(b"(stdin)");
         if stop::stopped() {
             bu_sys::eprintln!();
             self.message(&[b"Control-C or similar caught, quitting."]);
@@ -592,6 +611,21 @@ impl Options {
         Ok(files)
     }
 
+    fn contradicts(&self) -> bool {
+        let both = self.mode == Mode::Test && self.stdout;
+        if both {
+            self.message(&[b"-c and -t cannot be used together."]);
+        }
+        both
+    }
+
+    /// What follows the last message of a test that failed.
+    fn advise(&self, status: u8) {
+        if self.mode == Mode::Test && !self.quiet && status == 2 {
+            bu_sys::eprintln!("\n{RECOVERY}");
+        }
+    }
+
     fn process(&mut self, argv: impl Iterator<Item = std::ffi::OsString>) -> u8 {
         let files = match self.arguments(argv) {
             Ok(files) => files,
@@ -603,8 +637,7 @@ impl Options {
             .max()
             .unwrap_or(0)
             .max(b"(stdin)".len());
-        if self.mode == Mode::Test && self.stdout {
-            self.message(&[b"-c and -t cannot be used together."]);
+        if self.contradicts() {
             return 1;
         }
         self.stdout |= self.name == "bzcat" && self.mode != Mode::Test;
@@ -721,11 +754,36 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::InvalidData, reason))
 }
 
-/// The level of a `bzip2` without arguments, for tar, which BZIP2 and BZIP can set. An
-/// exit status says that bzip2 refused them, and has said so.
-pub fn level() -> Result<u8, u8> {
+/// `bzip2`, or `bzip2 -d`, from a pipe, for tar, with the options in BZIP2 and BZIP. An
+/// exit status says that bzip2 has ended with a message, or has only shown its help.
+pub fn piped(decompress: bool, input: impl Read, output: impl Write) -> Result<io::Result<()>, u8> {
     let mut opts = Options::new("bzip2", "");
-    opts.arguments(std::iter::empty()).map(|_| opts.level)
+    let argv = ["bzip2", "-d"]
+        .into_iter()
+        .take(1 + usize::from(decompress));
+    let files = opts.arguments(argv.map(OsString::from))?;
+    if let Some(name) = files.first() {
+        // The original converts that file, and tar gets nothing from it.
+        opts.message(&[
+            name.as_bytes(),
+            b": tar takes no file name from BZIP2 or BZIP",
+        ]);
+        return Err(1);
+    }
+    if opts.contradicts() {
+        return Err(1);
+    }
+    let result = match opts.convert(None, input, output) {
+        Err(DecodeError::Io(e)) => return Ok(Err(e)),
+        result => result,
+    };
+    match opts.report(None, None, result).code() {
+        0 => Ok(Ok(())),
+        status => {
+            opts.advise(status);
+            Err(status)
+        }
+    }
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -740,8 +798,6 @@ pub fn run_with_args(
     bu_sys::restore_sigpipe();
     let mut opts = Options::new(name, version);
     let status = opts.process(argv);
-    if opts.mode == Mode::Test && !opts.quiet && status == 2 {
-        bu_sys::eprintln!("\n{RECOVERY}");
-    }
+    opts.advise(status);
     status.into()
 }

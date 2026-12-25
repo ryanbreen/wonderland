@@ -1238,6 +1238,9 @@
     {"id": "xz-variable-wrong", "argv": ["-tf", "wrong.gz"], "source": "gnu", "env": {"LC_ALL": "C", "XZ_OPT": "--frob"}, "fixture": "auto-xz"},
     {"id": "xz-large-window", "argv": ["-tJf", "-"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "gzip-variable", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "-9"}},
-    {"id": "gzip-variable-wrong", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "x"}}
+    {"id": "gzip-variable-wrong", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "x"}},
+    {"id": "gzip-variable-quiet", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "-q"}},
+    {"id": "bzip2-variable-verbose", "argv": ["-tjf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "BZIP2": "-ct", "BZIP": "-v"}},
+    {"id": "bzip2-variable-force", "argv": ["-tjf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"LC_ALL": "C", "BZIP2": "-f"}}
   ]
 }

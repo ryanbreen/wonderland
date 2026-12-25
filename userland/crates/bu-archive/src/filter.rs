@@ -80,7 +80,7 @@ impl Codec {
         match self {
             Gzip => accepted(gzip::compress(&mut r, &mut w))??,
             Zstd => accepted(zstd::compress(r, &mut w))??,
-            Bzip => bu_bzip2::encode(r, &mut w, accepted(bzip2::level())?)?,
+            Bzip => accepted(bzip2::piped(false, r, &mut w))??,
             Xz => accepted(xz::filter::compress("xz", r, &mut w))??,
             Lzma => accepted(xz::filter::compress("lzma", r, &mut w))??,
             Lzip => lzip::encode(r, &mut w)?,
@@ -93,7 +93,7 @@ impl Codec {
         let mut w = BufWriter::new(w);
         match self {
             Gzip => {
-                accepted(gzip::check_environment())?;
+                let quiet = accepted(gzip::quiet())?;
                 let stats = bu_flate::decode(
                     &mut r,
                     &mut w,
@@ -103,18 +103,19 @@ impl Codec {
                 .map_err(|e| decoder_error("\ngzip: stdin", e))?;
                 if stats.trailing {
                     w.flush()?;
-                    bu_sys::eprintln!("\ngzip: stdin: decompression OK, trailing garbage ignored");
+                    if !quiet {
+                        bu_sys::eprintln!(
+                            "\ngzip: stdin: decompression OK, trailing garbage ignored"
+                        );
+                    }
                     return Err(child_error(2));
                 }
             }
             Zstd => bu_zstd::decode(r, &mut w).map_err(zstd_error)?,
-            Bzip => {
-                let trailing = bu_bzip2::decode(r, &mut w, &mut bu_bzip2::Meter::default())
-                    .map_err(bzip_error)?;
-                if trailing {
-                    bu_sys::eprintln!("\nbzip2: (stdin): trailing garbage after EOF ignored");
-                }
-            }
+            Bzip => match bzip2::piped(true, r, &mut w) {
+                Err(0) => {} // It showed its help, and the archive is empty.
+                done => accepted(done)??,
+            },
             // These flags read through xz's format probe. A forced legacy
             // decoder could interpret a plain member name as a dictionary.
             Xz | Lzma => accepted(xz::filter::decompress(r, &mut w))??,
@@ -176,34 +177,6 @@ fn zstd_error(err: io::Error) -> io::Error {
     };
     bu_sys::eprintln!("/*stdin*\\ : {reason} ");
     child_error(1)
-}
-
-fn bzip_error(err: bu_bzip2::DecodeError) -> io::Error {
-    use bu_bzip2::DecodeError::*;
-    match err {
-        Io(err) => return err,
-        Limit => return bad("decoder step limit exceeded"),
-        Magic => bu_sys::eprintln!("bzip2: (stdin) is not a bzip2 file."),
-        Truncated | Corrupt => {
-            if matches!(err, Truncated) {
-                bu_sys::eprintln!(
-                    "\nbzip2: Compressed file ends unexpectedly;\n\
-                           \tperhaps it is corrupted?  *Possible* reason follows.\n\
-                           bzip2: Inappropriate ioctl for device"
-                );
-            } else {
-                bu_sys::eprintln!("\nbzip2: Data integrity error when decompressing.");
-            }
-            bu_sys::eprintln!(
-                "\tInput file = (stdin), output file = (stdout)\n\n\
-                       It is possible that the compressed file(s) have become corrupted.\n\
-                       You can use the -tvv option to test integrity of such files.\n\n\
-                       You can use the `bzip2recover' program to attempt to recover\n\
-                       data from undamaged sections of corrupted files.\n"
-            );
-        }
-    }
-    child_error(2)
 }
 
 // GNU tar manual §3.11. Only the explicit -I command is shell text.

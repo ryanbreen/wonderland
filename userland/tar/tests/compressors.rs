@@ -1,7 +1,10 @@
 //! tar compresses as gzip, bzip2, xz, and zstd do, so their variables reach it.
-use std::{fs, process::Command};
+use std::{
+    fs,
+    process::{Command, Output},
+};
 
-fn create(dir: &std::path::Path, variable: (&str, &str), args: &[&str]) -> (Vec<u8>, String) {
+fn run(dir: &std::path::Path, variable: (&str, &str), args: &[&str]) -> Output {
     let mut tar = Command::new(env!("CARGO_BIN_EXE_tar"));
     for name in ["GZIP", "BZIP2", "BZIP", "XZ_DEFAULTS", "XZ_OPT"] {
         tar.env_remove(name);
@@ -10,7 +13,11 @@ fn create(dir: &std::path::Path, variable: (&str, &str), args: &[&str]) -> (Vec<
         tar.env_remove(name);
     }
     tar.env(variable.0, variable.1).env("LC_ALL", "C");
-    let out = tar.current_dir(dir).args(args).output().unwrap();
+    tar.current_dir(dir).args(args).output().unwrap()
+}
+
+fn create(dir: &std::path::Path, variable: (&str, &str), args: &[&str]) -> (Vec<u8>, String) {
+    let out = run(dir, variable, args);
     let said = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.status.code(), Some(0), "{variable:?}: {said}");
     (out.stdout, said)
@@ -30,8 +37,28 @@ fn variables_choose_the_level() {
         assert_eq!(packed[8], mark, "GZIP={level}");
         assert!(said.starts_with("gzip: warning: GZIP environment variable is deprecated"));
     }
+    let (_, said) = create(&dir, ("GZIP", "-v"), &["-czf-", "-T", "/dev/null"]);
+    assert_eq!(said.lines().nth(1), Some(" 99.7%"));
     assert_eq!(make("BZIP2", "-1", "-j").0[..4], *b"BZh1");
     assert_eq!(make("BZIP", "-3", "-j").0[..4], *b"BZh3");
+    // A bzip2 that these keep from packing leaves an empty archive and a failure.
+    for (value, said) in [
+        ("-ct", "bzip2: -c and -t cannot be used together.\n"),
+        ("-d", "bzip2: (stdin) is not a bzip2 file.\n"),
+        (
+            "numbers",
+            "bzip2: numbers: tar takes no file name from BZIP2 or BZIP\n",
+        ),
+    ] {
+        let out = run(&dir, ("BZIP2", value), &["-cjf-", "numbers"]);
+        assert_eq!(
+            (out.status.code(), out.stdout.len()),
+            (Some(2), 0),
+            "{value}"
+        );
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.starts_with(said), "{value}: {err}");
+    }
     // The header of the block follows 12 bytes: its size, 0xc0 for two sizes that it gives,
     // the sizes, the filter 0x21 with one byte, and the dictionary, here 256 KiB and 64 MiB.
     for (level, dictionary) in [("-0", 12), ("-9", 28)] {

@@ -24,17 +24,17 @@ fn piped(args: &[&str]) -> Result<Options, u8> {
 /// `gzip` from a pipe, for tar.
 pub fn compress(input: &mut impl Read, output: &mut impl Write) -> Result<io::Result<()>, u8> {
     let opts = piped(&[])?;
-    let done = if opts.rsyncable {
-        bu_flate::encode_rsyncable(input, output, opts.level, None, 0)
-    } else {
-        bu_flate::encode(input, output, Format::Gzip, opts.level, None, 0)
+    let mut output = Count {
+        inner: output,
+        size: 0,
     };
-    Ok(done.map(|_| ()))
+    let done = pack(&opts, input, &mut output, None, 0);
+    Ok(done.and_then(|done| done.report(&opts, None, None)))
 }
 
-/// Say what `gzip -d` says of GZIP, for tar.
-pub fn check_environment() -> Result<(), u8> {
-    piped(&["-d"]).map(|_| ())
+/// Say what `gzip -d` says of GZIP, for tar, and whether GZIP asks for no warnings.
+pub fn quiet() -> Result<bool, u8> {
+    piped(&["-d"]).map(|opts| opts.quiet)
 }
 
 /// Comparisons strip the entire suffix, even for shortened tar names.
