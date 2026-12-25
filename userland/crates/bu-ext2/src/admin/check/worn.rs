@@ -1,0 +1,134 @@
+//! The list of the blocks that the device has damaged, which the first inode
+//! keeps so that no file gets them.
+use super::super::*;
+use super::mend::Part;
+use super::volume::Volume;
+use super::Event;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Blocks that cannot be read or written, for the list that the volume keeps.
+pub struct Damaged<'a> {
+    /// Those that are listed already stay.
+    pub more: bool,
+    /// Finds them. It is given the size of a block, and how many there are.
+    #[allow(clippy::type_complexity)]
+    pub find: Box<dyn FnMut(usize, usize) -> Result<Vec<usize>> + 'a>,
+}
+/// A list that takes the place of the old one when all is known that is in use.
+#[derive(Clone)]
+pub(super) struct Listed {
+    pub blocks: Vec<usize>,
+    /// The blocks that led to those of the old list.
+    old: Vec<Part>,
+}
+
+impl Volume<'_> {
+    /// Find out which blocks are damaged. The volume gets the list in the first
+    /// pass.
+    pub fn look_for_damaged(&mut self, damaged: &mut Damaged) -> Result<()> {
+        let inode = self.inode(1)?;
+        let sound = word(&inode, 0) == 0 && word(&inode, 26) == 0;
+        let old = if sound {
+            self.lead(1, &inode).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let (data, old): (Vec<_>, Vec<_>) = old.into_iter().partition(|part| part.first.is_some());
+        let before: BTreeSet<usize> = data
+            .iter()
+            .flat_map(|part| part.block..part.block + part.count)
+            .collect();
+        (self.tell)(&self.label, Event::Search)?;
+        let mut found = (damaged.find)(self.disk.size, self.disk.blocks)?;
+        if damaged.more {
+            found.extend(&before);
+        }
+        let mut seen = BTreeSet::new();
+        found.retain(|&block| seen.insert(block));
+        let mut needed = BTreeMap::new();
+        let mut blocks = Vec::new();
+        // The list has 32 bits for the number of a block.
+        let end = self.disk.blocks.min(1 << 32);
+        for block in found {
+            if !(self.disk.first..end).contains(&block) {
+                self.say(&format!("Bad block {block} out of range; ignored."))?;
+                continue;
+            }
+            let g = (block - self.disk.first) / self.disk.per;
+            if !needed.contains_key(&g) {
+                needed.insert(g, self.own(g));
+            }
+            if needed[&g].iter().any(|range| range.contains(&block)) {
+                self.say(&format!(
+                    "Block {block} is damaged, and the filesystem needs it, so it is not listed."
+                ))?;
+                continue;
+            }
+            blocks.push(block);
+        }
+        blocks.sort_unstable();
+        self.named("Updating bad block inode.")?;
+        for &block in &blocks {
+            if !before.contains(&block) {
+                self.adjust(block, true)?;
+            }
+        }
+        for &block in &before {
+            if blocks.binary_search(&block).is_err() {
+                self.adjust(block, false)?;
+            }
+        }
+        self.tally.modified = true;
+        self.listed = Some(Listed { blocks, old });
+        Ok(())
+    }
+    /// Claim what will be listed before any file can.
+    pub fn claim_damaged(&mut self) {
+        let Some(listed) = &self.listed else {
+            return;
+        };
+        for &block in &listed.blocks {
+            self.blocks.claim(block, 1, |_| {});
+        }
+        for part in &listed.old {
+            self.blocks.claim(part.block, part.count, |_| {});
+        }
+        self.census.bad = listed.blocks.len();
+    }
+    /// Have the first inode lead to the blocks, and to nothing else.
+    pub fn list_damaged(&mut self) -> Result<()> {
+        let Some(Listed { blocks, old }) = self.listed.take() else {
+            return Ok(());
+        };
+        let mut inode = self.inode(1)?;
+        inode[..128].fill(0);
+        for at in [8, 12, 16] {
+            put32(&mut inode, at, self.time);
+        }
+        let size = blocks.len() * self.disk.size;
+        put32(&mut inode, 4, size & 0xffff_ffff);
+        put32(&mut inode, 108, size >> 32);
+        self.stage_inode(1, inode)?;
+        let part = |(i, &block)| Part {
+            first: Some(i),
+            block,
+            count: 1,
+            unwritten: false,
+            leads: None,
+        };
+        let data: Vec<_> = blocks.iter().enumerate().map(part).collect();
+        let pool = old
+            .into_iter()
+            .filter(|part| !self.twice.has(part.block))
+            .collect();
+        self.near = self.disk.first;
+        // The counts change along with the bitmaps, which are as they were.
+        let taken = self.taken.len();
+        self.counted = true;
+        let left = self.remake(1, &data, pool, true);
+        let left = left.and_then(|left| left.into_iter().try_for_each(|at| self.release(at)));
+        self.counted = false;
+        self.doubtful |= self.taken.len() > taken;
+        left
+    }
+}

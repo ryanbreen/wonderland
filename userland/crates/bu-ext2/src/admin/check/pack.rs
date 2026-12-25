@@ -1,0 +1,339 @@
+//! Directories without the room that deleted names left, and files with trees of
+//! extents in the place of blocks of pointers. Both are written to free blocks,
+//! so that the old ones are whole until the inode leads to the new ones.
+use super::super::files::has_extents;
+use super::super::layout::*;
+use super::super::*;
+use super::folders::{entry, TAIL, TAIL_KIND};
+use super::inodes::EXTENT_MAP;
+use super::maps::{KIND, USED};
+use super::mend::Part;
+use super::volume::Volume;
+
+/// The flag of an inode that a directory has an index.
+const INDEX: usize = 0x1000;
+/// Where the pairs of an index begin, in its root and in a block below it.
+const ROOT: usize = 32;
+const NODE: usize = 8;
+
+/// An entry with its name, and without room behind it.
+struct Name {
+    n: usize,
+    kind: u8,
+    name: Vec<u8>,
+}
+impl Name {
+    fn len(&self) -> usize {
+        (8 + self.name.len()).next_multiple_of(4)
+    }
+}
+/// A block of an indexed directory: the least hash in it, and its names.
+struct Leaf {
+    hash: usize,
+    names: Vec<Name>,
+}
+fn length(names: &[Name]) -> usize {
+    names.iter().map(Name::len).sum()
+}
+/// The names in a block of entries. An entry of no inode is none.
+fn names(b: &[u8]) -> Vec<Name> {
+    let (mut names, mut at) = (Vec::new(), 0);
+    while let Some((n, length, len)) = entry(b, at) {
+        if n != 0 {
+            names.push(Name {
+                n,
+                kind: b[at + 7],
+                name: b[at + 8..at + 8 + len].to_vec(),
+            });
+        }
+        at += length;
+    }
+    names
+}
+/// Fill a block with entries. The last one takes the room that is left.
+fn page(names: &[Name], size: usize, sums: bool) -> Vec<u8> {
+    let mut b = vec![0; size];
+    let end = if sums { size - TAIL } else { size };
+    if sums {
+        put32(&mut b, end + 4, TAIL_KIND);
+    }
+    let mut at = 0;
+    for (i, name) in names.iter().enumerate() {
+        let length = if i + 1 == names.len() {
+            end - at
+        } else {
+            name.len()
+        };
+        put32(&mut b, at, name.n);
+        put(&mut b, at + 4, length & 0xffff);
+        b[at + 6] = name.name.len() as u8;
+        b[at + 7] = name.kind;
+        b[at + 8..at + 8 + name.name.len()].copy_from_slice(&name.name);
+        at += length;
+    }
+    if names.is_empty() {
+        put(&mut b, 4, end & 0xffff);
+    }
+    b
+}
+/// Lay entries into as few blocks as they need in this order.
+fn pages(names: &[Name], size: usize, sums: bool) -> Vec<Vec<u8>> {
+    let end = if sums { size - TAIL } else { size };
+    let (mut pages, mut from, mut used) = (Vec::new(), 0, 0);
+    for (i, name) in names.iter().enumerate() {
+        if used + name.len() > end {
+            pages.push(page(&names[from..i], size, sums));
+            (from, used) = (i, 0);
+        }
+        used += name.len();
+    }
+    pages.push(page(&names[from..], size, sums));
+    pages
+}
+/// Write the pairs of a hash and a block into a block of an index. The first
+/// hash has no room, and needs none.
+fn pairs(b: &mut [u8], at: usize, limit: usize, pairs: &[(usize, usize)]) {
+    b[at..].fill(0);
+    for (i, (hash, block)) in pairs.iter().enumerate() {
+        put32(b, at + 8 * i, *hash);
+        put32(b, at + 8 * i + 4, *block);
+    }
+    put(b, at, limit);
+    put(b, at + 2, pairs.len());
+}
+
+impl Volume<'_> {
+    /// Make every directory as short as its names allow.
+    pub fn pack_folders(&mut self) -> Result<()> {
+        for i in 0..self.folders.len() {
+            let n = self.folders[i].node;
+            // The room in /lost+found is there for a purpose.
+            if self.lost != Some(n) && !self.unsure.contains(&n) {
+                self.tell_apart(n)?;
+                self.pack_folder(n)?;
+            }
+        }
+        Ok(())
+    }
+    fn pack_folder(&mut self, n: usize) -> Result<()> {
+        let inode = self.inode(n)?;
+        let Some(blocks) = self.blocks_of(n, &inode).filter(|b| !b.is_empty()) else {
+            return Ok(());
+        };
+        let packed = if self.is_indexed(&inode) {
+            self.packed_index(n, &inode, &blocks)?
+        } else {
+            self.packed_list(&blocks)?
+        };
+        let Some((pages, indexed)) = packed else {
+            return Ok(());
+        };
+        let seed = self.seed(n, &inode);
+        if pages.len() == 1 && blocks.len() == 1 {
+            self.stage_page(blocks[0], pages.concat(), seed);
+            self.tally.modified = true;
+            return Ok(());
+        }
+        // Up to four blocks can lead to the new ones for every one of pointers.
+        if self.room() < pages.len() + pages.len() / (self.disk.size / 4) + 5 {
+            return Ok(());
+        }
+        let (data, pool): (Vec<_>, Vec<_>) = self
+            .lead(n, &inode)?
+            .into_iter()
+            .partition(|part| part.first.is_some());
+        for part in &data {
+            self.spared.claim(part.block, part.count, |_| {});
+        }
+        self.near = self.disk.span((n - 1) / self.disk.ipg).start;
+        let (mut new, count) = (Vec::new(), pages.len());
+        let mut pages = pages.into_iter();
+        let mut first = 0;
+        while first < count {
+            let found = if has_extents(&inode) {
+                self.fresh(count - first)?
+            } else {
+                self.fresh_low(count - first)?
+            };
+            new.push(Part {
+                first: Some(first),
+                block: found.start,
+                count: found.len(),
+                unwritten: false,
+                leads: None,
+            });
+            first += found.len();
+            for (at, page) in found.zip(&mut pages) {
+                self.stage_page(at, page, seed);
+            }
+        }
+        for left in self.remake(n, &new, pool, true)? {
+            self.release(left)?;
+        }
+        for at in data.iter().flat_map(|p| p.block..p.block + p.count) {
+            self.disk.staged.remove(&at);
+            self.release(at)?;
+        }
+        let size = count * self.disk.size;
+        self.edit_inode(n, |inode| {
+            put32(inode, 4, size & 0xffff_ffff);
+            put32(inode, 108, size >> 32);
+            if !indexed {
+                let flags = long(inode, 32) & !INDEX;
+                put32(inode, 32, flags);
+            }
+        })?;
+        self.tally.modified = true;
+        Ok(())
+    }
+    /// A directory without an index, with its names in the order of their inodes,
+    /// so that whoever asks about each file reads the inodes in one go. Nothing
+    /// means that it is like that.
+    fn packed_list(&mut self, blocks: &[usize]) -> Result<Option<(Vec<Vec<u8>>, bool)>> {
+        let mut all = Vec::new();
+        let mut before = Vec::new();
+        for &at in blocks {
+            before.push(self.block(at)?);
+            all.extend(names(&before[before.len() - 1]));
+        }
+        // The first two are the directory itself and the one above it.
+        if all.len() < 2 || all[0].name != b"." || all[1].name != b".." {
+            return Ok(None);
+        }
+        all[2..].sort_by_key(|name| name.n);
+        let pages = pages(&all, self.disk.size, self.disk.has_sums());
+        let end = self.disk.size - if self.disk.has_sums() { TAIL } else { 0 };
+        let same = pages.len() == before.len()
+            && pages.iter().zip(&before).all(|(a, b)| a[..end] == b[..end]);
+        Ok((!same).then_some((pages, false)))
+    }
+    /// An indexed directory, with neighbors in the order of the hashes in one block
+    /// where they fit, so that no hash has to be known. A fifth of each block stays
+    /// free for new names. Nothing means that no block is saved.
+    fn packed_index(
+        &mut self,
+        n: usize,
+        inode: &[u8],
+        blocks: &[usize],
+    ) -> Result<Option<(Vec<Vec<u8>>, bool)>> {
+        let (size, sums) = (self.disk.size, self.disk.has_sums());
+        let seed = self.seed(n, inode);
+        if self.index_flaw(n, seed, blocks)?.is_some() {
+            return Ok(None);
+        }
+        let root = self.block(blocks[0])?;
+        let mut leaves: Vec<Leaf> = Vec::new();
+        // The blocks that are left to read, the next one last.
+        let mut open = vec![(0, 0, root[30] as usize + 1)];
+        let most = (size - TAIL) * 4 / 5;
+        while let Some((hash, block, below)) = open.pop() {
+            let b = self.block(blocks[block])?;
+            if below > 0 {
+                let at = if block == 0 { ROOT } else { NODE };
+                for i in (0..word(&b, at + 2)).rev() {
+                    let own = if i == 0 { hash } else { long(&b, at + 8 * i) };
+                    let next = long(&b, at + 8 * i + 4) & 0x0fff_ffff;
+                    open.push((own, next, below - 1));
+                }
+                continue;
+            }
+            let more = names(&b);
+            match leaves.last_mut() {
+                Some(last) if length(&last.names) + length(&more) <= most => {
+                    last.names.extend(more)
+                }
+                _ => leaves.push(Leaf { hash, names: more }),
+            }
+        }
+        let mut dots = names(&root);
+        dots.truncate(2);
+        let count: usize = leaves.iter().map(|leaf| length(&leaf.names)).sum();
+        let end = if sums { size - TAIL } else { size };
+        if length(&dots) + count <= end {
+            // One block needs no index.
+            dots.extend(leaves.into_iter().flat_map(|leaf| leaf.names));
+            dots[2..].sort_by_key(|name| name.n);
+            return Ok(Some((pages(&dots, size, sums), false)));
+        }
+        let room = |at: usize| (size - at) / 8 - usize::from(sums);
+        let nodes = match leaves.len() {
+            count if count <= room(ROOT) => 0,
+            count => count.div_ceil(room(NODE)),
+        };
+        if nodes > room(ROOT) || 1 + nodes + leaves.len() >= blocks.len() {
+            return Ok(None);
+        }
+        let list: Vec<_> = leaves
+            .iter()
+            .enumerate()
+            .map(|(i, leaf)| (leaf.hash, 1 + nodes + i))
+            .collect();
+        let mut head = root.clone();
+        head[30] = u8::from(nodes > 0);
+        let mut made = Vec::new();
+        if nodes == 0 {
+            pairs(&mut head, ROOT, room(ROOT), &list);
+        } else {
+            let mut top = Vec::new();
+            for (i, part) in list.chunks(room(NODE)).enumerate() {
+                top.push((part[0].0, 1 + i));
+                let mut b = vec![0; size];
+                put(&mut b, 4, size & 0xffff);
+                pairs(&mut b, NODE, room(NODE), part);
+                made.push(b);
+            }
+            pairs(&mut head, ROOT, room(ROOT), &top);
+        }
+        let mut all = vec![head];
+        all.append(&mut made);
+        all.extend(leaves.iter().map(|leaf| page(&leaf.names, size, sums)));
+        Ok(Some((all, true)))
+    }
+
+    /// Give the files with blocks of pointers trees of extents.
+    pub fn convert_files(&mut self) -> Result<()> {
+        for g in 0..self.count() {
+            for i in 0..self.nodes.known(g) {
+                let n = g * self.disk.ipg + i + 1;
+                let state = self.nodes.state(n);
+                let usual = n == 2 || n >= self.first_inode();
+                if state & USED != 0
+                    && matches!(state & KIND, 1 | 2 | 7)
+                    && usual
+                    && self.orphan_file() != Some(n)
+                {
+                    self.convert_file(n)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn convert_file(&mut self, n: usize) -> Result<()> {
+        let mut inode = self.inode(n)?;
+        if has_extents(&inode) || self.disk.fast_link(&inode).is_some() {
+            return Ok(());
+        }
+        let (data, mut pool): (Vec<_>, Vec<_>) = self
+            .lead(n, &inode)?
+            .into_iter()
+            .partition(|part| part.first.is_some());
+        // Every node of the tree leads to more than eighty others.
+        if data.is_empty() || self.room() < data.len() / 40 + 5 {
+            return Ok(());
+        }
+        // The old inode leads to these until the new one is written.
+        pool.iter_mut().for_each(|part| part.leads = None);
+        let flags = long(&inode, 32) | EXTENT_MAP;
+        put32(&mut inode, 32, flags);
+        inode[40..100].fill(0);
+        self.stage_inode(n, inode)?;
+        self.near = self.disk.span((n - 1) / self.disk.ipg).start;
+        for left in self.remake(n, &data, pool, true)? {
+            self.release(left)?;
+        }
+        let features = self.disk.incompat() | EXTENTS;
+        put32(&mut self.disk.sb, 96, features);
+        self.tally.modified = true;
+        Ok(())
+    }
+}

@@ -98,6 +98,10 @@ impl Volume<'_> {
     /// Make the damaged lists of blocks again, and give each file blocks of its
     /// own.
     pub fn settle_blocks(&mut self) -> Result<()> {
+        if self.listed.is_some() && !self.tally.hidden {
+            self.list_damaged()?;
+            self.redo = true;
+        }
         for n in std::mem::take(&mut self.mend) {
             let parts = self.parts(n)?;
             let mut pool = Vec::new();
@@ -650,7 +654,7 @@ impl Volume<'_> {
     fn introduce(&mut self, n: usize, names: &BTreeMap<usize, String>) -> Result<String> {
         let name = match (n, names.get(&n)) {
             (_, Some(name)) => name,
-            (1, _) => return Ok("<The bad blocks inode> (inode #1)".into()),
+            (1, _) => "<The bad blocks inode>",
             (7, _) => "<The group descriptor inode>",
             (8, _) => "<The journal inode>",
             _ => "...",

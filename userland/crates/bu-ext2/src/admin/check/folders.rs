@@ -70,8 +70,12 @@ impl Volume<'_> {
         // order of the disk.
         let mut pages = std::mem::take(&mut self.pages);
         pages.sort_unstable_by_key(|page| (page.index != 0, page.block));
+        let (mut done, all) = (0, pages.iter().map(|page| page.count).sum());
+        self.step(0, all)?;
         for page in &pages {
             for i in 0..page.count {
+                done += 1;
+                self.step(done, all)?;
                 self.page(page.node, page.index + i, page.block + i)?;
             }
         }
@@ -195,7 +199,7 @@ impl Volume<'_> {
         }
         Some(runs)
     }
-    fn index_flaw(&mut self, n: usize, seed: u32, blocks: &[usize]) -> Result<Option<String>> {
+    pub fn index_flaw(&mut self, n: usize, seed: u32, blocks: &[usize]) -> Result<Option<String>> {
         let size = self.disk.size;
         let within = |text: &str| Some(format!("Problem in HTREE directory inode {n}: {text}"));
         let first = blocks.first().ok_or_else(bad)?;

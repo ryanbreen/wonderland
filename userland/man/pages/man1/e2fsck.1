@@ -2,23 +2,25 @@
 .SH NAME
 e2fsck \- check or repair an ext2, ext3, or ext4 file system
 .SH SYNOPSIS
-.B e2fsck [\-fvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] IMAGE
+.B e2fsck [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-l|\-L FILE] DEVICE
 .SH DESCRIPTION
 Check an ext2, ext3, or ext4 file system on a block device or in an image file.
+LABEL=NAME, UUID=ID, and the like name the device that has them.
 Without a repair mode, ask before each change. e2fsck, fsck.ext2, fsck.ext3, and
 fsck.ext4 are the same program, and read from the image what it is.
 .PP
 A volume that is marked clean is only reported, unless
 .B \-f
 is given, or it was mounted too often or too long ago since its last check.
-A question is answered with
+On a terminal a question is answered with one key:
 .B y
-and Enter,
+or Enter for yes,
 .B n
-and Enter, or
+for no, and
 .B a
-and Enter for yes to this question and to every later one. Enter alone is yes, and
-the end of the input is no.
+for yes to this question and to every later one. Control-C ends the check with
+status 32. Then nothing of what it found is written, and only a journal that was
+replayed before stays so. Questions need a terminal for the input and the output.
 .PP
 The repairs are written together at the end of the check. If the image has been
 mounted by then, it is not changed, and the status is 4. Copies of blocks and new lists
@@ -37,14 +39,78 @@ each size of blocks is tried. With it, the volume must have blocks of that size.
 Look for copies of the superblock with blocks of this many bytes alone. A size that
 no volume has is refused.
 .TP
+.B \-c
+Have badblocks(8) read every block of the device, and list those that are damaged in
+the first inode, so that no file gets them. A file that has one gets a block in its
+place, with what could be read. Given twice, badblocks writes to each block as well,
+and puts back what was there.
+.TP
+.BI \-C " FD"
+Write how far the check is to this descriptor, in lines with the number of the pass,
+what is done, how much there is, and the device. For 0 show a bar on the terminal
+instead. A minus sign before the number shows nothing until SIGUSR1 comes.
+.TP
+.B \-D
+Make each directory as short as its names allow. The names in a directory without an
+index are put in the order of their inodes, and in one with an index, neighboring
+blocks become one where their names fit.
+.TP
+.BI \-E " WORDS"
+Take these words, separated by commas:
+.RS
+.TP
+.B journal_only
+Replay the journal, and check no more
+.TP
+.B discard
+Tell the device after a check that found nothing to repair, or repaired all, which
+blocks are free
+.TP
+.B nodiscard
+Do not, which is the default
+.TP
+.B bmap2extent
+Give the files with blocks of pointers trees of extents
+.TP
+.B fixes_only
+Only repair. This cannot stand with
+.B \-D
+or bmap2extent.
+.TP
+.B ea_ver=2
+The version of attributes that every volume has by now
+.PP
+no_optimize_extents, inode_count_fullmap, no_inode_count_fullmap,
+readahead_kb=SIZE, unshare_blocks, and check_encoding change nothing: they choose how the
+original spends memory, turn off what this check does not do, or are for features whose
+volumes are refused.
+.RE
+.TP
 .B \-f
 Inspect even a clean file system
+.TP
+.B \-k
+With
+.BR \-c ,
+keep the damaged blocks that are listed already
+.TP
+.BI \-l " FILE"
+List the blocks of FILE as damaged too, with one number at the start of each line, as
+badblocks writes them for the size of the volume's blocks
+.TP
+.BI \-L " FILE"
+The same, and list no others
 .TP
 .B \-n
 Read only and decline repairs
 .TP
 .B \-p
 Apply safe repairs without questions, and stop at a problem that needs a decision
+.TP
+.B \-t
+At the end, show the most memory that the check had, the time that it took by the clock,
+in the program, and in the kernel, and how much was read and written. Given twice, show
+the same for each pass.
 .TP
 .B \-y
 Accept proposed repairs
@@ -229,6 +295,13 @@ The check was given up, and errors are left
 .TP
 .B 16
 The command line is wrong
+.TP
+.B 32
+The user ended the check
+.SH SIGNALS
+SIGUSR1 has a check show how far it is, as
+.B \-C
+says, and SIGUSR2 has it stop that. SIGINT and SIGTERM end the check as Control-C does.
 .SH ENVIRONMENT
 .TP
 .B E2FSCK_TIME
@@ -237,6 +310,8 @@ Seconds since 1970 to use as the time of the check
 .nf
 e2fsck \-fn backup.img
 e2fsck \-p /dev/sdb1
+e2fsck \-f \-C 0 LABEL=home
+e2fsck \-fck /dev/sdb1
 .fi
 .SH LIMITS
 A volume with a feature that this check does not know is refused, and nothing is
@@ -269,22 +344,25 @@ have blocks of attributes and the superblock says that there are none, its flag 
 again. The original clears the attributes.
 .PP
 The options
-.BR \-c ,
-.BR \-C ,
 .BR \-d ,
-.BR \-D ,
-.BR \-E ,
 .BR \-F ,
 .BR \-j ,
-.BR \-k ,
-.BR \-l ,
-.BR \-L ,
-.BR \-t ,
 and
 .B \-z
-are missing, and are refused: bad blocks are not looked for, progress is not shown,
-directories are not packed, and what is changed is not kept for e2undo(8). A question
-needs Enter behind its answer, which the original does without.
+are missing, and are refused: what is changed is not kept for e2undo(8). So are the words
+fragcheck, optimize_extents, and ea_ver=1 of
+.BR \-E .
+.PP
+A damaged block that the volume needs for itself, such as one of its maps, is told and not
+listed. The original lists it, and does not move what is in it either. The original also
+packs directories and trees of extents without being asked, when it finds a long directory
+without an index or a tree with more levels than it needs. This check leaves them, and
+.B \-D
+gives no index to a directory that has none.
+.PP
+The original counts its memory in another way, so the figures of
+.B \-t
+are not to be compared.
 .PP
 Whether a name lies in the right part of a directory's index is not checked, only
 the structure of the index, because the published format does not define the hash. So a
@@ -300,4 +378,4 @@ number than the original gives it, and the count of KiB written that the superbl
 keeps can differ by a few. A volume that the Hurd made is checked by the rules of
 Linux.
 .SH SEE ALSO
-fsck(1), mke2fs(1), dumpe2fs(8), tune2fs(8)
+fsck(1), mke2fs(1), badblocks(8), dumpe2fs(8), tune2fs(8)

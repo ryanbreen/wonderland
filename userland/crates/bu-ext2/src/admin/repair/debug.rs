@@ -515,7 +515,11 @@ fn options<'a>(name: &str, known: &str, rest: &[&'a [u8]]) -> Result<(String, Ve
             Some(letters) if !letters.is_empty() => {
                 for &c in letters {
                     if !known.as_bytes().contains(&c) {
-                        writeln!(bu_sys::messages(), "{name}: invalid option -- '{}'", show(&[c]))?;
+                        writeln!(
+                            bu_sys::messages(),
+                            "{name}: invalid option -- '{}'",
+                            show(&[c])
+                        )?;
                         return Err(usage());
                     }
                     set.push(c as char);
@@ -1012,7 +1016,11 @@ impl Session {
             }
             let mut entries = Vec::new();
             if let Err(e) = d.gather(f, dir, false, &mut entries) {
-                writeln!(bu_sys::messages(), "ncheck: directory <{dir}>: {}", reason(&e))?;
+                writeln!(
+                    bu_sys::messages(),
+                    "ncheck: directory <{dir}>: {}",
+                    reason(&e)
+                )?;
             }
             for e in entries {
                 if e.name == b"." || e.name == b".." {

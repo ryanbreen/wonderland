@@ -1,20 +1,35 @@
 #![forbid(unsafe_code)]
+mod asked;
+mod damaged;
+mod progress;
+mod usage;
+use asked::{Asked, Source};
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Error, ErrorKind, Result, Write},
     os::unix::ffi::OsStrExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
-const HELP: &str = "Usage: e2fsck [-fvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] IMAGE
-Check an ext2, ext3, or ext4 image. Without a repair mode, ask before changes.
+const HELP: &str = "Usage: e2fsck [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS]
+              [-l|-L FILE] DEVICE
+Check ext2, ext3, or ext4 on a device or in an image. Without a repair mode, ask
+before changes. LABEL=NAME and UUID=ID name a device as well.
   -b BLOCK Go by the copy of the superblock in this block
   -B SIZE  Look for a superblock with blocks of this size alone
+  -c       List the blocks that badblocks finds, with -cc by writing as well
+  -C FD    Write how far the check is to a descriptor, or for 0 show a bar
+  -D       Make directories as short as they can be
+  -E WORDS Take extended options, separated by commas
   -f       Inspect even a clean filesystem
+  -k       With -c, keep the damaged blocks that are listed already
+  -l FILE  Add the numbers in a file to the list of damaged blocks
+  -L FILE  Have the list hold these alone
   -n       Read only and decline repairs
   -p       Apply safe repairs without questions
+  -t       Show the time and the memory that it took, with -tt for each pass
   -y       Accept proposed repairs
   -v       Count the files by their types at the end
   -V       Show the version of the original that this check follows
@@ -31,6 +46,14 @@ const PASSES: [&str; 5] = [
 const OPTIONS: &[Spec] = &[
     Spec::new("b", Some('b'), Arg::Required),
     Spec::new("B", Some('B'), Arg::Required),
+    Spec::new("c", Some('c'), Arg::Flag),
+    Spec::new("C", Some('C'), Arg::Required),
+    Spec::new("D", Some('D'), Arg::Flag),
+    Spec::new("E", Some('E'), Arg::Required),
+    Spec::new("k", Some('k'), Arg::Flag),
+    Spec::new("l", Some('l'), Arg::Required),
+    Spec::new("L", Some('L'), Arg::Required),
+    Spec::new("t", Some('t'), Arg::Flag),
     Spec::new("f", Some('f'), Arg::Flag),
     Spec::new("n", Some('n'), Arg::Flag),
     Spec::new("p", Some('p'), Arg::Flag),
@@ -86,8 +109,10 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     }
 }
 
-use bu_ext2::{Event, Halt, Mode, Problem, Request};
-use std::io::{BufRead, IsTerminal};
+use bu_ext2::{Damaged, Event, Halt, Mode, Problem, Request};
+use progress::{Answer, Progress};
+use std::io::IsTerminal;
+use usage::Since;
 /// What the original says of a superblock that cannot be used.
 const NO_SUPERBLOCK: &str = "
 The superblock could not be read or does not describe a valid ext2/ext3/ext4
@@ -98,56 +123,42 @@ is corrupt, and you might try running e2fsck with an alternate superblock:
  or
     e2fsck -b 32768 <device>
 ";
-fn number(text: &str) -> Option<usize> {
-    let digits = text.bytes().all(|c| c.is_ascii_digit());
-    text.parse().ok().filter(|_| digits)
+/// The device that a word such as LABEL=home or UUID=... names, or the path that
+/// it is.
+fn located(word: &OsStr) -> Option<PathBuf> {
+    match bu_probe::tags::split(word) {
+        Some(("LABEL" | "UUID", _)) => bu_probe::tags::device(word),
+        _ => Some(word.into()),
+    }
 }
 fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result<u8> {
-    let (mut force, mut verbose) = (false, false);
-    let mut mode = Mode::Ask;
-    let (mut superblock, mut size) = (None, None);
-    for o in &p.options {
-        let new = match o.name {
-            "f" => {
-                force = true;
-                continue;
-            }
-            "v" => {
-                verbose = true;
-                continue;
-            }
-            "r" => continue,
-            "b" => {
-                let text = o.value.unwrap_or_default().to_string_lossy();
-                let Some(number) = number(&text) else {
-                    let mut err = bu_sys::messages().lock();
-                    writeln!(err, "\nInvalid non-numeric argument to -b (\"{text}\")\n")?;
-                    return Ok(1);
-                };
-                superblock = Some(number);
-                continue;
-            }
-            "B" => {
-                let text = o.value.unwrap_or_default().to_string_lossy();
-                let sizes = |n: &usize| n.is_power_of_two() && (1024..=1 << 16).contains(n);
-                size = Some(number(&text).filter(sizes).ok_or_else(|| {
-                    Error::other(format!("no filesystem has blocks of {text} bytes"))
-                })?);
-                continue;
-            }
-            "n" => Mode::Read,
-            "y" => Mode::Yes,
-            "p" | "a" => Mode::Preen,
-            _ => unreachable!(),
-        };
-        if mode != Mode::Ask && mode != new {
-            return Err(Error::other(
-                "Only one of the options -p/-a, -n or -y may be specified.",
-            ));
+    let asked = match Asked::read(p)? {
+        Ok(asked) => asked,
+        Err(status) => return Ok(status),
+    };
+    let mode = asked.mode;
+    let mut progress = match Progress::new(asked.progress) {
+        Ok(progress) => progress,
+        Err(e) => {
+            let mut err = bu_sys::messages().lock();
+            let (fd, e) = (asked.progress.unwrap_or(0).abs(), bu_diag::file_error(&e));
+            writeln!(err, "Error validating file descriptor {fd}: {e}")?;
+            writeln!(
+                err,
+                "{name}: Invalid completion information file descriptor"
+            )?;
+            return Ok(8);
         }
-        mode = new;
-    }
-    let path = p.operands[0];
+    };
+    let word = p.operands[0];
+    let Some(path) = located(word) else {
+        let mut err = bu_sys::messages().lock();
+        write!(err, "{name}: Unable to resolve '")?;
+        err.write_all(word.as_bytes())?;
+        writeln!(err, "'")?;
+        return Ok(8);
+    };
+    let path = path.as_os_str();
     // The version line comes before a file's failures only when it is in use.
     let used = bu_probe::in_use(Path::new(path)).ok().flatten();
     let banner = || -> Result<()> {
@@ -226,11 +237,41 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         out.write_all(then.as_bytes())
     };
     let mut all = mode == Mode::Yes;
+    let start = Since::now();
+    // The pass that runs, and when it began.
+    let mut running: Option<(u8, Since)> = None;
+    let each = asked.times > 1;
     let tell = |label: &[u8], event: Event| -> Result<bool> {
         let preen = mode == Mode::Preen;
+        if let Event::Progress(pass, done, all) = event {
+            progress::wanted()?;
+            let name = if label.is_empty() {
+                path.as_bytes()
+            } else {
+                label
+            };
+            if shown && name == label {
+                let name = bu_ext2::visible(label);
+                progress.at(out, name.as_bytes(), pass, done, all)?;
+            } else {
+                progress.at(out, name, pass, done, all)?;
+            }
+            return Ok(true);
+        }
+        progress.clear(out)?;
         let problem = match event {
             Event::Problem(problem) => problem,
+            Event::Progress(..) => return Ok(true),
+            Event::Search => {
+                out.flush()?;
+                return Ok(true);
+            }
             Event::Pass(n) => {
+                if each {
+                    if let Some((last, since)) = running.replace((n, Since::now())) {
+                        since.tell(out, &format!("Pass {last}: "))?;
+                    }
+                }
                 if !preen {
                     writeln!(out, "Pass {n}: Checking {}", PASSES[usize::from(n) - 1])?;
                 }
@@ -324,32 +365,75 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
             writeln!(out, "{question}? yes\n")?;
             return Ok(true);
         }
-        loop {
-            write!(out, "{question}<y>? ")?;
-            out.flush()?;
-            let mut line = String::new();
-            // Without an answer nothing is changed.
-            let end = io::stdin().lock().read_line(&mut line)? == 0;
-            match line.trim() {
-                _ if end => return Ok(false),
-                "" | "y" | "Y" => return Ok(true),
-                "n" | "N" => return Ok(false),
-                "a" => {
-                    all = true;
-                    return Ok(true);
-                }
-                _ => {}
+        write!(out, "{question}<y>? ")?;
+        out.flush()?;
+        let answer = progress::answer().inspect_err(|_| {
+            let _ = writeln!(out);
+        })?;
+        writeln!(
+            out,
+            "{}",
+            match answer {
+                Answer::Yes => "yes",
+                Answer::No => "no",
+                Answer::All => "yes to all",
             }
+        )?;
+        all = answer == Answer::All;
+        Ok(answer != Answer::No)
+    };
+    let held = f.try_clone()?;
+    let find = |source: Source| {
+        let held = &held;
+        move |size, blocks| {
+            let (found, what) = match &source {
+                Source::Test { write } => {
+                    let quiet = mode == Mode::Preen;
+                    let found = damaged::sought(path, held, size, blocks, *write, quiet);
+                    (found, format!("{name}: "))
+                }
+                Source::File(list) => {
+                    let found = damaged::listed(list).map_err(|e| {
+                        let (e, list) = (bu_diag::file_error(&e), list.to_string_lossy());
+                        Error::other(format!("{e} while trying to open {list}"))
+                    });
+                    (found, "read_bad_blocks_file: ".into())
+                }
+            };
+            found.map_err(|e| {
+                let _ = writeln!(bu_sys::messages(), "{what}{e}");
+                Error::other(Halt::Refused)
+            })
         }
     };
     let request = Request {
-        force,
-        mode,
-        time: now,
-        superblock,
-        size,
+        force: asked.force,
+        superblock: asked.superblock,
+        size: asked.size,
+        damaged: asked.damaged.clone().map(|source| Damaged {
+            more: asked.more,
+            find: Box::new(find(source)),
+        }),
+        replay: asked.extended.replay,
+        pack: asked.pack,
+        convert: asked.extended.convert,
+        discard: asked.extended.discard,
+        ..Request::new(mode, now)
     };
     let checked = bu_ext2::check(&mut f, request, tell);
+    progress.clear(out)?;
+    if let Some((last, since)) = running {
+        since.tell(out, &format!("Pass {last}: "))?;
+    }
+    let halted = match &checked {
+        Ok(r) => r.halted,
+        Err(e) => e.get_ref().and_then(|e| e.downcast_ref().copied()),
+    };
+    if halted == Some(Halt::Canceled) {
+        let label = checked.as_ref().map_or(&[][..], |r| &r.label);
+        named(out, label, ": e2fsck canceled.\n")?;
+        return Ok(32);
+    }
     let r = match checked {
         Ok(r) => r,
         Err(e) if e.kind() == ErrorKind::Unsupported => {
@@ -409,6 +493,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
             Some(12)
         }
     };
+    if r.skipped && asked.extended.replay && !asked.force {
+        return Ok(0);
+    }
     let stats = &r.stats;
     let loud = mode != Mode::Preen;
     if loud && r.modified && !r.skipped {
@@ -429,8 +516,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
     }
     let exit = if r.errors { 4 } else { u8::from(r.repaired) };
     let files = stats.inodes.saturating_sub(stats.unused);
-    if verbose && !r.skipped {
+    let times = |out: &mut _| match asked.times {
+        0 => Ok(()),
+        _ => start.tell(out, ""),
+    };
+    if asked.verbose && !r.skipped {
         census(out, &r)?;
+        times(out)?;
         return Ok(exit);
     }
     named(out, &r.label, ": ")?;
@@ -455,6 +547,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         Some(1) => writeln!(out, " (check after next mount)")?,
         Some(n) => writeln!(out, " (check in {n} mounts)")?,
         None => writeln!(out)?,
+    }
+    if !r.skipped {
+        times(out)?;
     }
     Ok(exit)
 }

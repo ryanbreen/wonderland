@@ -7,6 +7,7 @@ use super::copies::{load, Loaded, Source};
 use super::maps::{Blocks, Inodes, USED};
 use super::pages::Kept;
 use super::resize::Room;
+use super::worn::Listed;
 use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,6 +66,7 @@ pub(super) struct Before {
     remake_journal: bool,
     reseeded: bool,
     in_pieces: Option<usize>,
+    listed: Option<Listed>,
 }
 pub(super) struct Volume<'a> {
     pub f: &'a mut File,
@@ -87,6 +89,14 @@ pub(super) struct Volume<'a> {
     pub tally: Tally,
     /// How many KiB were written before the end.
     pub written: usize,
+    /// The check ends after the journal, unless that asks for more.
+    pub replay: bool,
+    /// Directories are made as short as they can be.
+    pub pack: bool,
+    /// Files get trees of extents.
+    pub convert: bool,
+    /// The list of damaged blocks that takes the place of the old one.
+    pub listed: Option<Listed>,
 
     pub blocks: Blocks,
     /// The blocks that more than one thing uses.
@@ -101,6 +111,8 @@ pub(super) struct Volume<'a> {
     pub counted: bool,
     /// The last pass that was begun, which is not said again.
     pub shown: u8,
+    /// The pass that runs.
+    pub now: u8,
     /// Where to look for free blocks next.
     pub near: usize,
     /// The blocks that were free and are taken by a repair.
@@ -181,6 +193,7 @@ impl<'a> Volume<'a> {
             redo: false,
             counted: false,
             shown: 0,
+            now: 0,
             near: disk.first,
             taken: Blocks::new(disk.first, disk.per, disk.count),
             doubtful: false,
@@ -221,6 +234,10 @@ impl<'a> Volume<'a> {
             copy,
             old,
             time: request.time,
+            replay: request.replay,
+            pack: request.pack,
+            convert: request.convert,
+            listed: None,
             mode: request.mode,
             tell,
             label,
@@ -290,6 +307,7 @@ impl<'a> Volume<'a> {
             remake_journal: self.remake_journal,
             reseeded: self.reseeded,
             in_pieces: self.in_pieces,
+            listed: self.listed.clone(),
         }
     }
     /// Go back to the repairs of a time when all blocks in use were not yet known,
@@ -312,6 +330,7 @@ impl<'a> Volume<'a> {
         self.remake_journal = before.remake_journal;
         self.reseeded = before.reseeded;
         self.in_pieces = before.in_pieces;
+        self.listed = before.listed.clone();
         self.forget_taken();
         for i in 0..self.learned.len() {
             match self.learned[i] {
@@ -527,11 +546,19 @@ impl<'a> Volume<'a> {
         (self.tell)(&self.label, Event::Settled(text, done)).map(|_| ())
     }
     pub fn pass(&mut self, n: u8) -> Result<()> {
+        self.now = n;
         if n <= self.shown {
             return Ok(());
         }
         self.shown = n;
         (self.tell)(&self.label, Event::Pass(n)).map(|_| ())
+    }
+    /// Say how much of the pass is done.
+    pub fn step(&mut self, done: usize, all: usize) -> Result<()> {
+        (self.tell)(&self.label, Event::Progress(self.now, done, all)).map(|_| ())
+    }
+    pub fn named(&mut self, text: &str) -> Result<()> {
+        (self.tell)(&self.label, Event::Named(text)).map(|_| ())
     }
     pub fn say(&mut self, text: &str) -> Result<()> {
         (self.tell)(&self.label, Event::Line(text)).map(|_| ())
@@ -663,6 +690,25 @@ impl<'a> Volume<'a> {
         self.stamp();
         self.write_superblock()?;
         self.f.sync_all()
+    }
+    /// Tell the device about the blocks that nothing uses, if a check found
+    /// nothing that it left. A device that does not want to know is no error.
+    pub fn discard(&mut self) -> Result<()> {
+        if self.looks() || self.tally.errors || self.tally.hidden {
+            return Ok(());
+        }
+        let size = self.disk.size;
+        let mut at = self.disk.first;
+        while let Some(run) = self.blocks.gap(at, self.disk.blocks, usize::MAX) {
+            if run.start < at || !crate::make::discard(self.f, run.start * size, run.len() * size) {
+                break;
+            }
+            at = run.end;
+            if at >= self.disk.blocks {
+                break;
+            }
+        }
+        Ok(())
     }
     /// Write blocks in their order, and wait until they are there. Those that follow
     /// each other are written at once.
