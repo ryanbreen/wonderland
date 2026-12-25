@@ -27,8 +27,9 @@ const NAMES: u64 = 64 << 20;
 /// The name of a file here.
 struct Local {
     name: Vec<u8>,
-    /// The user typed it, so `-` and `|COMMAND` are no files. What a pattern
-    /// finds is a file whatever its name is, because others can choose that.
+    /// It is a word of this command as the user typed it, so `-` and `|COMMAND`
+    /// are no files. A name that a pattern found, or that ftp made of another
+    /// one, is a file whatever it is, because others can choose that.
     typed: bool,
 }
 impl Local {
@@ -37,6 +38,9 @@ impl Local {
             name: name.to_vec(),
             typed: true,
         }
+    }
+    fn made(name: Vec<u8>) -> Self {
+        Self { name, typed: false }
     }
     fn is_file(&self) -> bool {
         !self.typed || self.name != b"-" && !self.name.starts_with(b"|")
@@ -54,7 +58,8 @@ enum Place {
 #[derive(Clone, Copy)]
 enum Start {
     New,
-    /// In a file that is there.
+    /// In a file that is there. What it has after this place stays until new
+    /// bytes replace it, or until the transfer is complete.
     At(u64),
     End,
     /// The server chose the name, so take no device, link, or place outside of
@@ -106,16 +111,19 @@ fn create(name: &[u8], start: Start, new: bool) -> io::Result<File> {
         Start::End => File::options().append(true).create(true).open(name),
         Start::At(place) => {
             let mut file = File::options().write(true).open(name)?;
-            // What is after the place is not of the file that comes.
-            let data = file.metadata()?;
-            if data.is_file() && data.len() > place {
-                file.set_len(place)?;
-            }
             file.seek(SeekFrom::Start(place))?;
             Ok(file)
         }
         Start::Chosen => chosen(Path::new(name), new),
     }
+}
+/// Take away what an old file has after the new bytes.
+fn cut(file: &mut File) -> io::Result<()> {
+    if file.metadata()?.is_file() {
+        let end = file.stream_position()?;
+        file.set_len(end)?;
+    }
+    Ok(())
 }
 /// Go from folder to folder, and follow no link on the way.
 fn chosen(name: &Path, new: bool) -> io::Result<File> {
@@ -371,7 +379,7 @@ impl Client {
             return vec![typed];
         }
         let names = names::local(word).into_iter();
-        names.map(|name| Local { name, typed: false }).collect()
+        names.map(Local::made).collect()
     }
     fn first(&self, word: &[u8]) -> Local {
         self.here(word).swap_remove(0)
@@ -439,6 +447,7 @@ impl Client {
             return Ok(());
         };
         let label = [b"local: ", &place.name()[..]].concat();
+        let resumes = matches!(place, Place::File(_, Start::At(_)));
         let mut sink = match place.open() {
             Ok(sink) => sink,
             Err(error) => {
@@ -465,15 +474,21 @@ impl Client {
         drop(from);
         if watch.check().is_err() {
             let error = self.stop("receive");
-            end(sink);
+            end(&mut sink);
             return Err(error);
         }
-        end(sink);
+        end(&mut sink);
         if let Err(error) = &result {
             complain(if net { b"data connection" } else { &label }, error);
         }
-        self.link()?.session.end()?;
+        let reply = self.link()?.session.end()?;
         result.map_err(|_| told())?;
+        if let (true, b'2', Sink::File(file)) = (resumes, reply[0], &mut sink) {
+            cut(file).map_err(|error| {
+                complain(&label, &error);
+                told()
+            })?;
+        }
         if self.set.verbose && matches!(verb, b"RETR") {
             report(time, count, "received")?;
         }
@@ -565,10 +580,7 @@ impl Client {
         let remote = args.words[1].clone();
         let (local, typed) = match args.get(2) {
             Some(typed) => (self.first(typed), typed),
-            None => (
-                Local::typed(&self.set.changes.arriving(&remote)),
-                &remote[..],
-            ),
+            None => (Local::made(self.set.changes.arriving(&remote)), &remote[..]),
         };
         let names = args.words.len() < 3 && local.name != typed;
         if self.proxied {
@@ -729,8 +741,9 @@ impl Client {
         }
     }
 
-    /// The names that patterns stand for on the server.
-    fn remote(&mut self, patterns: &[Vec<u8>]) -> io::Result<Vec<Vec<u8>>> {
+    /// The names that patterns stand for on the server. `sure` leaves out those
+    /// that could be of another file.
+    fn remote(&mut self, patterns: &[Vec<u8>], sure: bool) -> io::Result<Vec<Vec<u8>>> {
         if !self.set.glob {
             return Ok(patterns.to_vec());
         }
@@ -761,9 +774,15 @@ impl Client {
                     );
                     continue;
                 }
-                for name in list.split(|b| *b == b'\n').filter(|name| !name.is_empty()) {
-                    match names::listed(pattern, name) {
-                        Some(name) => names.push(name),
+                let lines = list.split(|b| *b == b'\n').filter(|name| !name.is_empty());
+                let alone = lines.clone().count() == 1;
+                for name in lines {
+                    match names::listed(pattern, name, alone) {
+                        Some(found) if found.sure || !sure => names.push(found.path),
+                        Some(_) => {
+                            let text = "not certain which file this is, so none is deleted";
+                            complain(name, &io::Error::other(text));
+                        }
                         None => {
                             let pattern = String::from_utf8_lossy(pattern);
                             let text = format!("not a name that {pattern} stands for");
@@ -799,12 +818,12 @@ impl Client {
                 if swap {
                     std::mem::swap(&mut self.main, &mut self.other);
                 }
-                let files = self.remote(patterns);
+                let files = self.remote(patterns, name == "mdelete");
                 if swap {
                     std::mem::swap(&mut self.main, &mut self.other);
                 }
                 let names = files?.into_iter();
-                names.map(|name| Local { name, typed: false }).collect()
+                names.map(Local::made).collect()
             }
         };
         for (at, file) in files.iter().enumerate() {
@@ -824,15 +843,11 @@ impl Client {
         match name {
             "mdelete" => self.command(b"DELE", Some(file)).map(|_| ()),
             "mget" => {
-                let local = self.set.changes.arriving(file);
+                let local = Local::made(self.set.changes.arriving(file));
                 if self.proxied {
-                    return self.relay(b"RETR", file, &local);
+                    return self.relay(b"RETR", file, &local.name);
                 }
-                let names = !self.set.ask || local != file;
-                let local = Local {
-                    name: local,
-                    typed: false,
-                };
+                let names = !self.set.ask || local.name != file;
                 self.fetch(file, &local, Start::Chosen, names)
             }
             _ => {
@@ -924,8 +939,8 @@ impl Client {
 }
 
 /// Close what the bytes went to, and wait for a command to end.
-fn end(sink: Sink) {
-    if let Sink::Command(mut child) = sink {
+fn end(sink: &mut Sink) {
+    if let Sink::Command(child) = sink {
         drop(child.stdin.take());
         let _ = child.wait();
     }
@@ -965,10 +980,10 @@ mod tests {
         assert!(root.join("in/sub/a.2").exists());
 
         fs::write("whole", "0123456789").unwrap();
-        create(b"whole", Start::At(2), false)
-            .unwrap()
-            .write_all(b"ab")
-            .unwrap();
+        let mut file = create(b"whole", Start::At(2), false).unwrap();
+        file.write_all(b"ab").unwrap();
+        assert_eq!(fs::read("whole").unwrap(), b"01ab456789");
+        cut(&mut file).unwrap();
         assert_eq!(fs::read("whole").unwrap(), b"01ab");
 
         // Only a word that the user typed can be a command.

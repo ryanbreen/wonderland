@@ -111,14 +111,17 @@ Get a file only if it changed after the local one.
 .TP
 .BI restart " OFFSET"
 Start the next get, put, or append at this byte of the file, which is there
-already. A get cuts the local file off there first. An offset after the end of
-the local file is an error.
+already. A get writes from there on. If the transfer is complete, the local file
+ends with the new bytes. Otherwise the old bytes that nothing replaced stay. An
+offset after the end of the local file is an error.
 .TP
 .BI mget " NAMES\fR, " mput " NAMES\fR, " mdelete " NAMES"
 Get, put, or delete each file that the names and patterns stand for. A
 directory of the server stands for the files in it, and a pattern only for the
-names that it fits. A question comes before each file, and n skips it. After the
-interrupt key, ftp asks whether to go on with the other files.
+names that it fits. mget does not tell capital letters from small ones there,
+because some servers do not, and mdelete does. A question comes before each file,
+and n skips it. After the interrupt key, ftp asks whether to go on with the
+other files.
 .SS Kinds of transfer
 .TP
 .B ascii
@@ -251,12 +254,19 @@ With mget and mdelete the server chooses the names. ftp skips each one that the
 pattern does not stand for, and hidden files unless the pattern has the dot. If
 the server does not finish the list, ftp takes no name from it.
 .PP
+Some servers leave the directory out of the names. ftp puts it back only if you
+typed one name without a pattern, and the list has other names than that one.
+For a pattern such as dir/*, it skips names without the directory. If the only
+name is yours with other capital letters, mget takes yours, and mdelete deletes
+nothing, because the name can be that of a file in a directory.
+.PP
 mget writes only to regular files below the current directory. It refuses names
 that begin with / or have .. in them, symbolic links, also for a directory in
 the name, devices, and files with several hard links.
 .PP
-Only a word that you type can be \- or a "|COMMAND". What a pattern finds here
-or on the server is a file, whatever its name is.
+Only a word that you type for the local file can be \- or a "|COMMAND". What a
+pattern finds here or on the server is a file, whatever its name is, and so is a
+name that ftp makes of the remote one, also with case, ntrans, nmap, or runique.
 .PP
 A data connection counts only if it comes from the server. In passive mode, and
 for a proxy transfer, only the port of the reply counts, and the address is that
@@ -276,12 +286,14 @@ empty file, and the second one an error.
 With ascii, restart counts the bytes of the local file as the server does its
 own, and not with two bytes for the end of each line.
 .IP \(bu 2
-"restart" before get leaves nothing of the old file after the new end. It counts
-for the next put or append also if the local file is not there. The original
-keeps the old bytes, and the offset for a later file.
+"restart" before get leaves nothing of the old file after the new end if the
+transfer is complete. It counts for the next put or append also if the local
+file is not there. The original keeps the old bytes, and the offset for a later
+file.
 .IP \(bu 2
-A file that a pattern finds here is never a command or standard input. There a
-name that begins with | runs, and \- reads standard input.
+A name that a pattern finds here, or that comes from the remote one, is never a
+command, standard input, or standard output. There a name that begins with |
+runs, and \- is one of the other two.
 .IP \(bu 2
 mget and mdelete skip what the pattern does not stand for, and add the directory
 that some servers leave out of the names.

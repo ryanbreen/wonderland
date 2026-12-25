@@ -274,52 +274,78 @@ pub fn is_free(name: &[u8]) -> bool {
     fs::symlink_metadata(OsStr::from_bytes(name)).is_err()
 }
 
-/// The path of a file that a server names in its list for a pattern. Nothing
-/// means that the user did not ask for it: the name has to fit the pattern, or
-/// to be in the folder that a text without `*`, `?`, and `[]` is. Some servers
-/// leave the folder out of the names.
-pub fn listed(pattern: &[u8], name: &[u8]) -> Option<Vec<u8>> {
-    braces(pattern)
-        .iter()
-        .find_map(|pattern| listed_for(pattern, name))
+/// A file that a server names in its list for a pattern.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    pub path: Vec<u8>,
+    /// The name stands for no other file. One that fits only without a look at
+    /// capital letters does not say which file it is: some servers do not tell
+    /// them from small ones, and on others it can be a file of a directory.
+    pub sure: bool,
 }
-fn listed_for(pattern: &[u8], name: &[u8]) -> Option<Vec<u8>> {
-    fn path(text: &[u8]) -> Vec<&[u8]> {
-        let parts = text.split(|b| *b == b'/');
-        parts.filter(|part| !matches!(*part, b"" | b".")).collect()
+/// The file that a name in a list stands for. `alone` tells that the list has no
+/// other name. Nothing means that the user did not ask for it.
+///
+/// A name that fits the pattern is the path as it is, and so is one in a
+/// directory that fits. Some servers leave the directory out of the names. It
+/// comes back only if the whole pattern is one plain word and the list is of a
+/// directory, which holds more than the word itself.
+pub fn listed(pattern: &[u8], name: &[u8], alone: bool) -> Option<Found> {
+    let texts = braces(pattern);
+    let (word, found) = (steps(pattern), steps(name));
+    let last = *found.last()?;
+    let bare = found.len() == 1 && !name.starts_with(b"/");
+    let plain = texts == [pattern] && !is_wild(pattern);
+    // `.` leaves nothing to put before a name.
+    if bare && plain && (!word.is_empty() || pattern.starts_with(b"/")) {
+        let own = word.last().filter(|_| alone && !pattern.ends_with(b"/"));
+        if let Some(own) = own.filter(|own| own.eq_ignore_ascii_case(last)) {
+            // The typed word is this file, or a directory, which no command
+            // here takes for a file.
+            return Some(Found {
+                path: pattern.to_vec(),
+                sure: *own == last,
+            });
+        }
+        let folder = pattern.strip_suffix(b"/").unwrap_or(pattern);
+        return (!is_hidden(last)).then(|| Found {
+            path: [folder, b"/", last].concat(),
+            sure: true,
+        });
     }
-    fn is_hidden(name: &[u8]) -> bool {
-        name.starts_with(b".")
-    }
+    let fits = |fold| texts.iter().any(|text| stands_for(text, name, fold));
+    fits(true).then(|| Found {
+        path: name.to_vec(),
+        sure: fits(false),
+    })
+}
+/// The parts of a path that say where it goes.
+fn steps(path: &[u8]) -> Vec<&[u8]> {
+    let parts = path.split(|b| *b == b'/');
+    parts.filter(|part| !matches!(*part, b"" | b".")).collect()
+}
+fn is_hidden(name: &[u8]) -> bool {
+    name.starts_with(b".")
+}
+/// Whether a pattern without braces stands for a path, or for the directory
+/// that it is in. `fold` takes capital letters for small ones.
+fn stands_for(pattern: &[u8], name: &[u8], fold: bool) -> bool {
     let fits = |pattern: &[u8], name: &[u8]| {
-        // Some servers do not tell capital letters from small ones.
         pattern == name
             || name != b".."
                 && (!is_hidden(name) || is_hidden(pattern))
-                && bu_walk::matches_bytes(pattern, name, true)
+                && bu_walk::matches_bytes(pattern, name, fold)
     };
-    let (wanted, found) = (path(pattern), path(name));
-    let last = *found.last()?;
-    let rooted = name.starts_with(b"/");
-    if rooted == pattern.starts_with(b"/")
-        && found.len() >= wanted.len()
+    let (wanted, found) = (steps(pattern), steps(name));
+    let inside = found.len() == wanted.len() + 1
+        && !is_wild(pattern)
+        && found.last().is_some_and(|last| !is_hidden(last));
+    name.starts_with(b"/") == pattern.starts_with(b"/")
+        && (found.len() == wanted.len() || inside)
         && wanted
             .iter()
             .zip(&found)
             .all(|(one, other)| fits(one, other))
-    {
-        let inside = found.len() == wanted.len() + 1 && !is_wild(pattern) && !is_hidden(last);
-        return (found.len() == wanted.len() || inside).then(|| name.to_vec());
-    }
-    if rooted || found.len() > 1 {
-        return None;
-    }
-    let folder = match pattern.iter().rposition(|b| *b == b'/') {
-        Some(at) if wanted.last().is_some_and(|part| fits(part, last)) => &pattern[..at],
-        _ if is_hidden(last) => return None,
-        _ => pattern.strip_suffix(b"/").unwrap_or(pattern),
-    };
-    (!is_wild(folder)).then(|| [folder, b"/", last].concat())
 }
 
 /// The text of a macro with its words in it: `$0` is its name, and `$1` the
@@ -423,7 +449,7 @@ mod tests {
             ("../*", "../b", Some("../b")),
             ("/pub/*", "/pub/a", Some("/pub/a")),
             ("{a,b}*", "bc", Some("bc")),
-            ("./a", "a", Some("a")),
+            ("./a", "a", Some("./a")),
             ("a b", "a b", Some("a b")),
             // The names in a folder, with it and without it.
             ("archive", "archive/report", Some("archive/report")),
@@ -435,17 +461,40 @@ mod tests {
             ("arch*", "report", None),
             (".", "report", Some("report")),
             ("old/arch/", "report", Some("old/arch/report")),
-            ("old/*.txt", "a.txt", Some("old/a.txt")),
-            ("old/*.txt", "a.c", None),
-            ("o*/*.txt", "a.txt", None),
+            ("old/arch/", "arch", Some("old/arch/arch")),
+            ("/", "report", Some("/report")),
             ("old/a", "a", Some("old/a")),
+            ("archive", "archive", Some("archive")),
+            // A bare name for a pattern gets no folder.
+            ("old/*.txt", "a.txt", None),
+            ("o*/*.txt", "a.txt", None),
+            ("old/{a,b}", "a", None),
+            ("{one,two}.txt", "one.txt", Some("one.txt")),
+            ("{one,two}.txt", "two.txt", Some("two.txt")),
+            ("{one,two}.txt", "six.txt", None),
+            ("{one,two}", "one/a", Some("one/a")),
         ] {
-            let found = listed(pattern.as_bytes(), name.as_bytes());
+            let found = listed(pattern.as_bytes(), name.as_bytes(), true);
             assert_eq!(
-                found.as_deref(),
+                found.as_ref().map(|found| &found.path[..]),
                 wanted.map(str::as_bytes),
                 "{pattern} {name}"
             );
+        }
+        // A capital letter decides what a bare name is, and so do other names.
+        for (pattern, name, alone, wanted, sure) in [
+            ("archive", "archive", true, "archive", true),
+            ("archive", "archive", false, "archive/archive", true),
+            ("archive", "ARCHIVE", true, "archive", false),
+            ("archive", "ARCHIVE", false, "archive/ARCHIVE", true),
+            ("arch*", "archive", true, "archive", true),
+            ("arch*", "ARCHIVE", false, "ARCHIVE", false),
+            ("{arch*,x}", "ARCHIVE", false, "ARCHIVE", false),
+            ("a/*", "A/b", true, "A/b", false),
+        ] {
+            let found = listed(pattern.as_bytes(), name.as_bytes(), alone);
+            let path = wanted.as_bytes().to_vec();
+            assert_eq!(found, Some(Found { path, sure }), "{pattern} {name}");
         }
     }
 
