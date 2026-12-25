@@ -208,6 +208,10 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         if ask.withheld && name == b"content-length" || !goes(&name, ask.trusted, ask.tunneled) {
             continue;
         }
+        // A server refuses a request with two of these (RFC 9112 section 3.2).
+        if name == b"host" && custom.contains(&name) {
+            continue;
+        }
         if empty {
             given.extend(key);
             given.extend(b":\r\n");

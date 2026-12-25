@@ -39,14 +39,16 @@ endif.
 .SH OPTIONS
 .TP
 .B \-i SOURCE, \-\-inputfile=SOURCE
-Read SOURCE. A dash or no option means the standard input.
+Read SOURCE. A name without a slash is looked for in the current directory, and
+then in the directories below. A dash or no option means the standard input.
 .TP
 .B \-f MAP, \-\-charmap=MAP
-Use a character map. A name without a slash is looked for in the directories
-below, and then among the character sets that are built in.
+Use a character map. A name without a slash is looked for in the current directory,
+in the directories below, and then among the character sets that are built in.
 .BR iconv (1)
-lists those. ISO\-2022\-JP, UTF\-16, and UTF\-32 cannot be the set of a locale. The
-default is ANSI_X3.4\-1968.
+lists those. The set of a locale cannot be one whose bytes for ASCII are other
+characters, such as EBCDIC, nor one with shifts or wide units, such as ISO\-2022\-JP,
+UTF\-7, UCS\-2, UTF\-16, and UTF\-32. The default is ANSI_X3.4\-1968.
 .TP
 .B \-u FILE, \-\-repertoire\-map=FILE
 Read the code points of symbolic names.

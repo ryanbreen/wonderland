@@ -246,6 +246,7 @@ pub(super) fn damaged(
     }
     let verb = match e.packing() {
         0 => "extract",
+        6 => "explode",
         8 | 9 => "inflate",
         12 => "bunzip",
         _ => "unpack",
@@ -331,47 +332,54 @@ pub(super) fn process(
             None => ready.push(f),
         }
     }
-    for f in ready {
-        let e = &f.entry;
-        if let Some(flaw) = &f.flaw {
-            talk.note(flaw)?;
-            continue;
-        }
-        for note in &f.notes {
-            talk.note(note)?;
-        }
-        let mut password = None;
-        if e.flags & crypt::ENCRYPTED != 0 {
-            match passwords.find(o.password.as_deref(), talk, r, e, archive)? {
-                Ok(good) => password = Some(good),
-                Err(Locked::Missing) => {
-                    skipping(talk, e, "unable to get password")?;
-                    talk.status = talk.status.max(5);
-                    continue;
-                }
-                Err(Locked::Wrong) => {
-                    count.locked += 1;
-                    if loud {
-                        skipping(talk, e, "incorrect password")?;
+    let unpack = || {
+        for f in ready {
+            let e = &f.entry;
+            if let Some(flaw) = &f.flaw {
+                talk.note(flaw)?;
+                continue;
+            }
+            for note in &f.notes {
+                talk.note(note)?;
+            }
+            let mut password = None;
+            if e.flags & crypt::ENCRYPTED != 0 {
+                match passwords.find(o.password.as_deref(), talk, r, e, archive)? {
+                    Ok(good) => password = Some(good),
+                    Err(Locked::Missing) => {
+                        skipping(talk, e, "unable to get password")?;
+                        talk.status = talk.status.max(5);
+                        continue;
                     }
-                    continue;
+                    Err(Locked::Wrong) => {
+                        count.locked += 1;
+                        if loud {
+                            skipping(talk, e, "incorrect password")?;
+                        }
+                        continue;
+                    }
                 }
             }
+            let data = &mut Data {
+                entry: e,
+                password: password.as_deref(),
+                work,
+            };
+            match &mut extraction {
+                Some(extraction) => extraction.member(o, talk, f, data, r, archive)?,
+                None if o.mode == Mode::Test => test(o, talk, f, data, r)?,
+                None => show(o, talk, data, r)?,
+            }
+            count.done += 1;
         }
-        let data = &mut Data {
-            entry: e,
-            password: password.as_deref(),
-            work,
-        };
-        match &mut extraction {
-            Some(extraction) => extraction.member(o, talk, f, data, r, archive)?,
-            None if o.mode == Mode::Test => test(o, talk, f, data, r)?,
-            None => show(o, talk, data, r)?,
-        }
-        count.done += 1;
-    }
+        Ok(())
+    };
+    let result = unpack();
     if let Some(extraction) = extraction {
-        extraction.finish(o, talk)?;
+        // What is out already gets its links and modes, also after q at a prompt.
+        extraction.finish(o, talk, result)?;
+    } else {
+        result?;
     }
     chosen.complain(talk)?;
     let missed = !chosen.unmatched[0].is_empty();

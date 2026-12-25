@@ -150,3 +150,31 @@ impl Block {
         })
     }
 }
+
+/// Have the kernel give a mounted ext2, ext3, or ext4 volume more blocks:
+/// EXT4_IOC_RESIZE_FS of the kernel's admin guide for ext4, on any file in it.
+#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
+pub fn grow_ext4(_: BorrowedFd<'_>, _: u64) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+#[cfg(any(target_os = "breenix", target_os = "linux"))]
+pub fn grow_ext4(file: BorrowedFd<'_>, blocks: u64) -> io::Result<()> {
+    // _IOW('f', 16, __u64)
+    const RESIZE_FS: usize = 0x4008_6610;
+    let fd = file.as_raw_fd();
+    let arg = &raw const blocks as usize;
+    #[cfg(target_os = "breenix")]
+    // SAFETY: the request reads the live, aligned number that it gets the address of.
+    return result(unsafe { raw::syscall3(nr::IOCTL, fd as u64, RESIZE_FS as u64, arg as u64) });
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" {
+            fn ioctl(fd: i32, request: usize, ...) -> i32;
+        }
+        // SAFETY: the request reads the live, aligned number that it gets the address of.
+        if unsafe { ioctl(fd, RESIZE_FS, arg) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}

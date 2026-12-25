@@ -160,6 +160,10 @@
     {"id": "kinds-sound-apple", "argv": ["--apple", "-f", "LIST"], "source": "gnu", "fixture": "sound"},
     {"id": "kinds-office-apple", "argv": ["--apple", "-f", "LIST"], "source": "gnu", "fixture": "office"},
     {"id": "kinds-languages-apple", "argv": ["--apple", "-f", "LIST"], "source": "gnu", "fixture": "languages"},
+    {"id": "kinds-more", "argv": ["-f", "LIST"], "source": "gnu", "fixture": "more"},
+    {"id": "kinds-more-mime", "argv": ["-i", "-f", "LIST"], "source": "gnu", "fixture": "more"},
+    {"id": "kinds-more-extension", "argv": ["--extension", "-f", "LIST"], "source": "gnu", "fixture": "more"},
+    {"id": "kinds-more-apple", "argv": ["--apple", "-f", "LIST"], "source": "gnu", "fixture": "more"},
     {"id": "exclude-cdf", "argv": ["-e", "cdf", "cut.doc", "hwp.hwp", "msi.msi", "msg.msg"], "source": "gnu", "fixture": "office"},
     {"id": "exclude-cdf-mime", "argv": ["-i", "-e", "cdf", "cut.doc", "hwp.hwp", "msi.msi", "msg.msg"], "source": "gnu", "fixture": "office"},
     {"id": "exclude-json", "argv": ["-e", "json", "json1", "json2"], "source": "gnu", "fixture": "languages"},
@@ -179,6 +183,8 @@
     {"id": "look-alikes-mime", "argv": ["-i", "page-strict", "page-function", "page-module", "page-comment", "page-ruby", "page-perl", "page-part", "template", "payload.zip", "props.zip", "types.docx", "loop.doc", "loop-inside.doc", "root-far.img"], "source": "gnu", "fixture": "look-alikes"},
     {"id": "limit-bytes-inside", "argv": ["-P", "bytes=512", "behind.zip", "far.zip", "far.doc"], "source": "gnu", "fixture": "past-the-limit"},
     {"id": "own-look-alikes", "argv": ["journal-none.img", "journal-none-unclean.img", "journal-none-ext2.img", "folder-word.zip", "folder-xl.zip", "record.ntfs", "long.tif", "b.tif", "e.tif"], "source": "manual", "fixture": "own-look-alikes"},
+    {"id": "own-more", "argv": ["-f", "LIST"], "source": "manual", "fixture": "own-more"},
+    {"id": "own-more-mime", "argv": ["-i", "-f", "LIST"], "source": "manual", "fixture": "own-more"},
     {"id": "own-uncompress-text", "argv": ["-z", "airports.csv", "square.txt", "bzhello.txt"], "source": "manual", "fixture": "own-look-alikes"}
   ]
 }

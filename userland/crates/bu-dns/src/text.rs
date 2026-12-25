@@ -1,7 +1,7 @@
 //! Records as text, in the columns and with the comments that dig prints, and
 //! the words for what a message says.
 use crate::wire::{
-    class_name, name_len, name_text, type_name, Message, Reader, Record, SOA, TSIG, TYPES,
+    class_name, name_len, shown_name, type_name, Message, Reader, Record, SOA, TSIG, TYPES,
 };
 use std::{
     fmt::Write,
@@ -21,6 +21,8 @@ pub struct Style {
     pub comments: Option<bool>,
     pub expand: bool,
     pub unknown: bool,
+    /// Whether names stand in their own letters.
+    pub letters: bool,
 }
 impl Default for Style {
     fn default() -> Self {
@@ -33,6 +35,7 @@ impl Default for Style {
             comments: None,
             expand: false,
             unknown: false,
+            letters: false,
         }
     }
 }
@@ -157,10 +160,10 @@ fn string(r: &mut Reader) -> Result<String> {
     let len = r.byte()?;
     Ok(quoted(r.take(len.into())?))
 }
-fn name(r: &mut Reader) -> Result<String> {
+fn name(r: &mut Reader, l: &Layout) -> Result<String> {
     let rest = &r.bytes[r.at..];
     let len = name_len(rest).ok_or("unexpected end of input")?;
-    Ok(name_text(r.take(len)?))
+    Ok(shown_name(r.take(len)?, l.style.letters))
 }
 fn v4(r: &mut Reader) -> Result<String> {
     Ok(Ipv4Addr::from_bits(r.long()?).to_string())
@@ -257,7 +260,7 @@ fn signature(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
     let covered = type_name(r.word()?);
     let (alg, labels, ttl) = (r.byte()?, r.byte()?, r.long()?);
     let (expires, signed, tag) = (stamp(r.long()?), stamp(r.long()?), r.word()?);
-    let signer = name(r)?;
+    let signer = name(r, l)?;
     let mut out = format!("{covered} {alg} {labels} {ttl}");
     let bytes = l.parts(&base64(r.rest()));
     // SIG is too old for +nocrypto.
@@ -275,7 +278,7 @@ fn signature(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
     Ok(out)
 }
 fn soa(r: &mut Reader, l: &Layout) -> Result<String> {
-    let mut out = name(r)? + " " + &name(r)?;
+    let mut out = name(r, l)? + " " + &name(r, l)?;
     if !l.multi() {
         for _ in 0..5 {
             let _ = write!(out, " {}", r.long()?);
@@ -369,8 +372,8 @@ fn prefixes(r: &mut Reader) -> Result<String> {
     Ok(out.join(" "))
 }
 /// A service's parameters (RFC 9460).
-fn service(r: &mut Reader) -> Result<String> {
-    let mut out = format!("{} {}", r.word()?, name(r)?);
+fn service(r: &mut Reader, l: &Layout) -> Result<String> {
+    let mut out = format!("{} {}", r.word()?, name(r, l)?);
     while r.at < r.bytes.len() {
         let (key, len) = (r.word()?, r.word()?);
         let mut v = Reader {
@@ -479,14 +482,14 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
                 0 => ".".into(),
                 1 => v4(r)?,
                 2 => v6(r, false)?,
-                3 => name(r)?,
+                3 => name(r, l)?,
                 _ => return Err("FORMERR"),
             };
             let key = l.parts(&base64(r.rest()));
             let (open, close) = if l.multi() { ("( ", " )") } else { ("", "") };
             format!("{open}{order} {gateway} {alg} {to}{}{key}{close}", l.gap())
         }
-        47 => name(r)? + &bitmap(r)?,
+        47 => name(r, l)? + &bitmap(r)?,
         49 => {
             let field = l.parts(&base64(r.bytes));
             r.rest();
@@ -522,7 +525,7 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
             let fields = format!("{} {} {}", r.long()?, r.byte()?, r.byte()?);
             l.long(&fields, &crypto(hex(r.rest())))
         }
-        64 | 65 => service(r)?,
+        64 | 65 => service(r, l)?,
         108 | 109 => {
             let bytes = r.take(if ty == 108 { 6 } else { 8 })?;
             bytes
@@ -532,7 +535,7 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
                 .join("-")
         }
         TSIG => {
-            let alg = name(r)?;
+            let alg = name(r, l)?;
             let time = u64::from(r.word()?) << 32 | u64::from(r.long()?);
             let (fudge, len) = (r.word()?, r.word()?);
             let mac = base64(r.take(len.into())?);
@@ -550,7 +553,7 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
             let mut out = format!("{alg} {tag}{}{key}", l.gap());
             while r.at < r.bytes.len() {
                 out += l.gap();
-                out += &name(r)?;
+                out += &name(r, l)?;
             }
             match l.multi() {
                 true => format!("( {out} )"),
@@ -576,7 +579,7 @@ fn known(ty: u16, data: &[u8], l: &Layout) -> Result<Option<String>> {
             b'1' => r.byte()?.to_string(),
             b'2' => r.word()?.to_string(),
             b'4' => r.long()?.to_string(),
-            b'n' => name(&mut r)?,
+            b'n' => name(&mut r, l)?,
             b'a' => v4(&mut r)?,
             b'A' => v6(&mut r, l.style.expand)?,
             b's' => string(&mut r)?,
@@ -695,7 +698,7 @@ pub fn question(name: &[u8], ty: u16, class: u16, style: &Style) -> String {
         column: 0,
     };
     let (class, ty) = type_text(ty, class, style);
-    line.put(&name_text(name));
+    line.put(&shown_name(name, style.letters));
     // The class stands here even when +noclass takes its column away.
     line.to(columns(style, if style.class { 1 } else { 0 }));
     line.put(&class);
@@ -710,7 +713,7 @@ pub fn record(r: &Record, l: &Layout) -> String {
         column: 0,
     };
     let (class, ty) = type_text(r.ty, r.class, style);
-    line.put(&name_text(&r.name));
+    line.put(&shown_name(&r.name, style.letters));
     if style.ttl {
         line.to(columns(style, 0));
         line.put(&match style.units {

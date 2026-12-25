@@ -205,11 +205,15 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("zless", _) => names.extend(["less", "gzip"]),
         ("xzless" | "lzless", _) => names.extend(["less", "xz"]),
         ("zmore" | "xzmore" | "lzmore", _) => names.push("more"),
+        ("psh", id) if id.starts_with("more-") => names.push("more"),
         ("man", "pager") => names.push("head"),
         ("man", id) if id.starts_with("less") => names.push("less"),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
         ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
+        // What --strip-program names in place of strip.
+        ("install", "strip") => names.push("cat"),
+        ("install", "strip-fails") => names.push("false"),
         ("watch", "change" | "diff") => names.push("touch"),
         ("watch", "key-interrupt" | "key-quit" | "key-suspend" | "key-terminate") => {
             names.push("cat")
@@ -289,6 +293,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "sparse"
             ),
             "dc" | "m4" => case.id == "shell",
+            "psh" => case.id == "more-shell",
             "ftp" => case.id == "alone",
             "ed" => matches!(
                 case.id.as_str(),
@@ -297,7 +302,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "gawk" => matches!(
                 case.id.as_str(),
                 "shell" | "shell-name" | "environment-for-children" | "environment-removed"
-                    | "environment-blank" | "environment-default-path"
+                    | "environment-blank" | "environment-default-path" | "environment-copied-path"
             ),
             "top" => case.id == "inspect-shell",
             "run-parts" => matches!(

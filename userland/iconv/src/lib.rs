@@ -44,12 +44,6 @@ Convert each FILE, or standard input for a dash or no operands.
   -V, --version           print the release
 ";
 
-fn bom(name: &str) -> bool {
-    ["UTF16", "UTF-16", "UTF32", "UTF-32"]
-        .iter()
-        .any(|s| s.eq_ignore_ascii_case(name))
-}
-
 /// How the bytes of one file ended.
 #[derive(Debug)]
 enum End {
@@ -82,8 +76,8 @@ impl Converter {
         Some(Self {
             from: Decoder::new(Charset::parse(from)?),
             to: Encoder::new(Charset::parse(name)?),
-            detect: bom(from),
-            mark: bom(name),
+            detect: charset::has_mark(from),
+            mark: charset::has_mark(name),
             discard: false,
             ignore: has("IGNORE"),
             translit: has("TRANSLIT").then(locale::replacements),
@@ -118,14 +112,8 @@ impl Converter {
             let end = left + count;
             let mut bytes = &buf[..end];
             if pos == 0 && self.detect && bytes.len() >= self.from.charset.unit_size() {
-                let width = self.from.charset.unit_size();
-                let starts = |set| Decoder::new(set).next(bytes) == Ok((Some('\u{feff}'), width));
                 // A file without a mark has the order of the one before it.
-                let orders = match width {
-                    2 => [Charset::Utf16(false), Charset::Utf16(true)],
-                    _ => [Charset::Utf32(false), Charset::Utf32(true)],
-                };
-                if let Some(order) = orders.into_iter().find(|&set| starts(set)) {
+                if let Some((order, width)) = self.from.charset.by_mark(bytes) {
                     self.from.charset = order;
                     bytes = &bytes[width..];
                     pos += width as u64;
@@ -135,6 +123,11 @@ impl Converter {
                 let mut width;
                 let before = self.from.clone();
                 let taken = match self.from.next(bytes) {
+                    Ok((Some(c), length))
+                        if length == bytes.len() && count > 0 && self.from.goes_on(c) =>
+                    {
+                        break;
+                    }
                     Ok((Some(c), length)) => {
                         width = length;
                         if self.mark {
@@ -297,8 +290,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if has("list") {
         return diag.finish(
             bu_diag::stdout(|out| {
-                for name in charset::names().chain(charset::aliases()) {
-                    writeln!(out, "{name}//")?;
+                let mut names: Vec<_> = charset::names().chain(charset::aliases()).collect();
+                names.sort_unstable();
+                // Those with a slash in them have one at their end already.
+                for name in names {
+                    let end = if name.ends_with('/') { "" } else { "//" };
+                    writeln!(out, "{name}{end}")?;
                 }
                 Ok(())
             }),
@@ -358,14 +355,18 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 End::Whole => (),
                 End::Short => {
                     failed = true;
-                    let text = "incomplete character or shift sequence at end of buffer";
-                    diag.error(text, 1);
+                    diag.error(CUT, 1);
                 }
                 End::Skipped(pos) => {
                     finish(&mut cv.to, out)?;
                     return Err(illegal(pos));
                 }
             }
+        }
+        // The next file could have gone on with a character of UTF-7.
+        if cv.from.is_cut() {
+            failed = true;
+            diag.error(CUT, 1);
         }
         finish(&mut cv.to, out)
     };
@@ -385,3 +386,4 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 const WRITING: &str = "conversion stopped due to problem in writing the output";
+const CUT: &str = "incomplete character or shift sequence at end of buffer";

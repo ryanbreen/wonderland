@@ -107,6 +107,44 @@ fn a_page_shows_the_page_it_names() {
     assert!(dir.stderr.is_empty());
 }
 
+/// A page from before UTF-8 is in the set that its language had, and not in Latin-1.
+#[test]
+fn an_old_page_is_in_the_set_of_its_language() {
+    let tree = Tree::new("old", &[]);
+    for (folder, word, text) in [
+        ("ja", "日本語", &b"\xc6\xfc\xcb\xdc\xb8\xec"[..]),
+        ("ko", "한국어", b"\xc7\xd1\xb1\xb9\xbe\xee"),
+        ("zh_CN", "中文", b"\xd6\xd0\xce\xc4"),
+        ("zh_TW", "中文", b"\xa4\xa4\xa4\xe5"),
+        ("pl", "jaźń", b"ja\xbc\xf1"),
+        ("ru", "Имя", b"\xe9\xcd\xd1"),
+        ("ru_RU.CP1251", "Имя", b"\xc8\xec\xff"),
+        ("de", "Größe", b"Gr\xf6\xdfe"),
+        ("vi", "tiếng Việt", b"ti\xd5ng Vi\xd6t"),
+    ] {
+        let page = [b".TH X 1\n.SH NAME\nx \\- ", text, b"\n"].concat();
+        let file = tree.0.join(folder).join("man1/x.1");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, page).unwrap();
+        let file = file.to_str().unwrap();
+        let source = tree.man(&["-R", "UTF-8", file]);
+        assert_eq!(
+            String::from_utf8(source.stdout).unwrap(),
+            format!(".TH X 1\n.SH NAME\nx \\- {word}\n")
+        );
+        let shown = tree.man(&["-E", "UTF-8", file]);
+        let shown = String::from_utf8(shown.stdout).unwrap();
+        assert!(
+            shown.contains(&format!("x - {word}\n")),
+            "{folder}: {shown}"
+        );
+    }
+    // The language of the folder counts, and not that of the reader.
+    let german = tree.0.join("de/man1/x.1");
+    let source = tree.man(&["-L", "ru", "-R", "UTF-8", german.to_str().unwrap()]);
+    assert!(String::from_utf8(source.stdout).unwrap().contains("Größe"));
+}
+
 #[test]
 fn a_page_without_text_is_a_failure() {
     let tree = Tree::new(

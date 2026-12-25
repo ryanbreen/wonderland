@@ -1,4 +1,4 @@
-//! APPNOTE §§4.4.4–5, 5.6, and 5.8. Each decoder sees only its member.
+//! APPNOTE §§4.4.4–5, 5.1, 5.3, 5.6, and 5.8. Each decoder sees only its member.
 //! Check output before handing each chunk to the destination.
 use super::*;
 use std::io::{BufReader, SeekFrom};
@@ -85,6 +85,17 @@ impl Member {
                 work.charge(self.size)?;
                 io::copy(&mut input, &mut dest)?;
             }
+            1 | 6 => {
+                let mut stream = BufReader::new(&mut input);
+                if self.packing() == 1 {
+                    legacy::unshrink(&mut stream, &mut dest, self.size, work)?;
+                } else {
+                    legacy::explode(&mut stream, &mut dest, self.size, self.flags, work)?;
+                }
+                if !stream.buffer().is_empty() {
+                    return Err(bad("incorrect compressed size"));
+                }
+            }
             8 => {
                 let mut stream = BufReader::new(&mut input);
                 let mut meter = bu_flate::Work::limited(work.left());
@@ -156,7 +167,10 @@ impl Member {
                 work.charge(meter.steps)?;
                 result?;
             }
-            _ => return Err(bad("invalid ZIP method")),
+            method => {
+                let text = format!("unsupported ZIP method {method}");
+                return Err(io::Error::new(io::ErrorKind::InvalidData, text));
+            }
         }
         input.finish()?;
         if raw.limit() != 0 || dest.left != 0 {

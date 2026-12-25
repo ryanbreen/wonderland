@@ -41,8 +41,12 @@ impl Translit {
         let file = match self {
             Self::File(file) => file,
             Self::BuiltIn { c_locale } => {
-                let known = transliterate(first, *c_locale).iter();
-                return encode(to, known.map(|&b| u32::from(b)), out).then_some(1);
+                let known = transliterate(first, *c_locale);
+                // The set may lack one of those characters too.
+                let mut texts = [known, b"?"].into_iter();
+                let is_written =
+                    texts.any(|text| encode(to, text.iter().map(|&b| u32::from(b)), out));
+                return is_written.then_some(1);
             }
         };
         let first = u32::from(first);

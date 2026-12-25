@@ -42,7 +42,8 @@ address that this host answers for.
 Add the entries of FILE, or of /etc/ethers. Each line has a host, its hardware
 address, and any words. Empty lines, and lines that begin with #, are skipped. A
 line that fails is named, the rest are still read, and the status stays 0. A word
-that is not one of those below ends the run.
+that is not one of those below ends the run with the number of its line and
+status 3.
 .TP
 .BR \-i ", " \-\-device " IFACE"
 Show or change the entries of one interface.

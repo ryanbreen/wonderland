@@ -405,7 +405,9 @@ impl Environment {
                 continue;
             };
             let key = key.text();
-            let default = matches!(value, Value::Whole { buf, .. }
+            // A copy of such a value in another element is a value like any other.
+            let default = DEFAULTS.iter().any(|(name, _)| name.as_bytes() == &*key)
+                && matches!(value, Value::Whole { buf, .. }
                 if self.defaults.iter().any(|d| Rc::ptr_eq(d, buf)));
             let named = !key.is_empty() && !key.contains(&b'=');
             let whole = !key.contains(&0) && !text.contains(&0);

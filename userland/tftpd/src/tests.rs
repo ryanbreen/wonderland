@@ -180,6 +180,35 @@ fn lost_data_is_retransmitted() {
     c.finish();
 }
 
+// RFC 1350 section 5. An error that strays here, or into a transfer, must
+// not start an exchange of errors.
+#[test]
+fn a_stray_error_gets_no_answer() {
+    use std::os::fd::AsFd;
+    let root = Export::new("stray");
+    let file = root.0.join("data");
+    fs::write(&file, b"x").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let mut c = Client::request(&root.0, &[], b"\0\x01data\0octet\0");
+    let listener = c.peer;
+    assert_eq!(c.receive(), b"\0\x03\0\x01x");
+    let other = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    for (packet, to) in [
+        (b"\0\x05\0\0gone\0", listener),
+        (b"\0\x09\0\0gone\0", listener),
+        (b"\0\x05\0\0gone\0", c.peer),
+    ] {
+        other.send_to(packet, to).unwrap();
+    }
+    assert!(!bu_sys::terminal::poll_inputs(&[other.as_fd()], 500).unwrap()[0]);
+    other.send_to(b"\0\x04\0\x01", c.peer).unwrap();
+    let mut buf = [0; 64];
+    let (n, _) = other.recv_from(&mut buf).unwrap();
+    assert_eq!(&buf[..n.min(4)], b"\0\x05\0\x05");
+    c.send(b"\0\x04\0\x01");
+    c.finish();
+}
+
 // RFC 1350 §4. Unanswered first packets must yield to a new TID.
 #[test]
 fn busy_listener_allows_retry() {

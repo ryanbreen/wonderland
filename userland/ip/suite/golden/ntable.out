@@ -1,0 +1,7 @@
+inet arp_cache 
+    dev test0 
+    refcnt 1 reachable 10408 base_reachable 20000 retrans 1000 
+    gc_stale 60000 delay_probe 5000 queue 7 
+    app_probes 0 ucast_probes 3 mcast_probes 3 
+    anycast_delay 1000 proxy_delay 800 proxy_queue 64 locktime 1000 
+

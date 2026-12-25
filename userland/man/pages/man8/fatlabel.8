@@ -43,6 +43,10 @@ and this works on the volume. A FAT32 volume whose boot sector has a number of e
 a root directory in front of the clusters is refused. A valid backup gets the same label and volume ID. fsck.fat(8) repairs the
 rest.
 .PP
+In the code pages of East Asia, the second byte of a character can be that of one of the
+signs that no label may have, such as U+C55E in page 1361 and U+8868 in page 932. Such a
+label is refused, as in the reference.
+.PP
 The label on the command line, and the one that is shown, are UTF\-8 in every
 locale. Characters that move the cursor, are not seen, or change the direction of the
 text are shown as \eooo, one for each byte.

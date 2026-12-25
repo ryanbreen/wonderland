@@ -12,6 +12,7 @@ workspace = true
 bu-brotli = { path = "../bu-brotli" }
 bu-flate = { path = "../bu-flate" }
 bu-hash = { path = "../bu-hash" }
+bu-idn = { path = "../bu-idn" }
 bu-sys = { path = "../bu-sys" }
 bu-zstd = { path = "../bu-zstd" }
 

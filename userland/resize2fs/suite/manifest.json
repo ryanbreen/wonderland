@@ -76,6 +76,9 @@
         "E2FSPROGS_FAKE_TIME": "1700000000",
         "TZ": "UTC"
       }
-    }
+    },
+    {"id": "grow", "argv": ["-p", "disk", "12M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
+    {"id": "unclean", "argv": ["disk", "1M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "unclean", "tree": ["disk"]},
+    {"id": "no-size", "argv": ["disk", "10x"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"}
   ]
 }

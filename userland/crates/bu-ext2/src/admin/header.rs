@@ -594,6 +594,29 @@ impl Disk {
         Ok(())
     }
 
+    /// The block that keeps two hosts from mounting at once, if there is one.
+    pub(super) fn protected(&self) -> Option<usize> {
+        let at = long(&self.sb, 0x168) | long(&self.sb, 0x16c) << 32;
+        Some(at).filter(|&at| at != 0 && self.incompat() & MMP != 0)
+    }
+    /// What it holds, or what is wrong with it.
+    pub(super) fn protector(
+        &self,
+        f: &mut File,
+        at: usize,
+    ) -> std::result::Result<Vec<u8>, String> {
+        let b = self.block(f, at).map_err(|e| match Fault::of(&e) {
+            Some(fault) => fault.to_string(),
+            None => "MMP: invalid block number".into(),
+        })?;
+        if self.verifies() && crc32c(self.seed, &b[..1020]) as usize != long(&b, 1020) {
+            return Err("MMP block checksum does not match".into());
+        }
+        if long(&b, 0) != 0x4d_4d50 {
+            return Err("MMP: invalid magic number".into());
+        }
+        Ok(b)
+    }
     /// Show the block that keeps two hosts from mounting at once. One that is
     /// damaged is reported, and what follows it is shown all the same.
     pub(super) fn protection(
@@ -602,33 +625,21 @@ impl Disk {
         out: &mut impl Write,
         path: &OsStr,
     ) -> Result<()> {
-        if self.incompat() & MMP == 0 {
+        let Some(at) = self.protected() else {
             return Ok(());
-        }
-        let at = long(&self.sb, 0x168) | long(&self.sb, 0x16c) << 32;
-        if at == 0 {
-            return Ok(());
-        }
-        let block = self.block(f, at);
-        let wrong = match &block {
-            Err(_) => Some("MMP: invalid block number"),
-            Ok(b) if self.verifies() && crc32c(self.seed, &b[..1020]) as usize != long(b, 1020) => {
-                Some("MMP block checksum does not match")
+        };
+        let b = match self.protector(f, at) {
+            Ok(block) => block,
+            Err(wrong) => {
+                out.flush()?;
+                let mut line =
+                    format!("dumpe2fs: {wrong} reading MMP block {at} from '").into_bytes();
+                line.extend_from_slice(path.as_bytes());
+                line.extend_from_slice(b"'\n\n");
+                return bu_sys::messages().write_all(&line);
             }
-            Ok(b) if long(b, 0) != 0x4d_4d50 => Some("MMP: invalid magic number"),
-            Ok(_) => None,
         };
-        let (None, Ok(b)) = (wrong, &block) else {
-            out.flush()?;
-            let mut line = format!(
-                "dumpe2fs: {} reading MMP block {at} from '",
-                wrong.unwrap_or_default()
-            )
-            .into_bytes();
-            line.extend_from_slice(path.as_bytes());
-            line.extend_from_slice(b"'\n\n");
-            return bu_sys::messages().write_all(&line);
-        };
+        let b = &b;
         let time = long(b, 8) | long(b, 12) << 32;
         writeln!(out, "MMP_block:")?;
         writeln!(out, "    mmp_magic: 0x{:x}", long(b, 0))?;

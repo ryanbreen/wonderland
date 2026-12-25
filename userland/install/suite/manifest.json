@@ -410,6 +410,9 @@
         "old"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "strip", "argv": ["-s", "--strip-program=cat", "src/f", "new"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["new"], "source": "gnu"},
+    {"id": "strip-fails", "argv": ["-s", "--strip-program=false", "src/f", "new"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "strip-without-s", "argv": ["-p", "--strip-program=cat", "src/f", "new"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

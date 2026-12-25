@@ -95,6 +95,7 @@ impl Nslookup {
     fn new() -> Self {
         let rules = Rules {
             comments: true,
+            resolver: true,
             ..Rules::new(53, 3)
         };
         let config = Resolver::load(rules.port);
@@ -133,7 +134,6 @@ impl Nslookup {
                 },
                 "type" | "ty" | "querytype" | "query" | "qu" | "q" => {
                     match wire::type_number(value) {
-                        Some(IXFR) => say("*** Query type IXFR is not available (dig has it)\n"),
                         Some(ty) => self.ty = Some((ty, value.into())),
                         None => say(&format!("unknown query type: {value}\n")),
                     }
@@ -225,7 +225,7 @@ impl Nslookup {
     }
     fn use_server(&mut self, name: &[u8]) -> Result<()> {
         match Family::ANY.resolve(name, self.rules.port) {
-            Ok(servers) => self.servers = servers,
+            Ok(servers) => (self.servers, self.rules.resolver) = (servers, false),
             Err(why) => return stop(1, why),
         }
         Ok(())
@@ -264,8 +264,9 @@ impl Nslookup {
             self.failed = true;
             return Ok(());
         };
-        if ty == Some(AXFR) {
-            let (whole, _) = ask::transfer(reply, |reply| {
+        if ty == Some(AXFR) || ty == Some(IXFR) && reply.rest.is_some() {
+            let since = (ty == Some(IXFR)).then_some(rules.serial);
+            let (whole, _) = ask::transfer(reply, since, |reply| {
                 let head = self.introduction(reply);
                 self.answer(reply, &names[at], head);
             });
@@ -341,7 +342,7 @@ impl Nslookup {
         // A transfer keeps its order.
         let records = match reply.rest {
             Some(_) => m.sections[0].iter().collect(),
-            None => wire::grouped(&m.sections[0]),
+            None => m.records(0),
         };
         for r in records {
             if matches!(r.ty, 1 | 28) {
@@ -462,9 +463,9 @@ fn debug(m: &Message) -> String {
         let _ = writeln!(out, "\t{}, type = {ty}, class = {class}", owner(&q.name));
     }
     let titles = ["ANSWERS", "AUTHORITY RECORDS", "ADDITIONAL RECORDS"];
-    for (title, records) in titles.iter().zip(&m.sections) {
+    for (section, title) in titles.iter().enumerate() {
         let _ = writeln!(out, "    {title}:");
-        for r in wire::grouped(records) {
+        for r in m.records(section) {
             let (name, field) = (owner(&r.name), field(r));
             let _ = writeln!(out, "    ->  {name}\n{field}\tttl = {}", r.ttl);
         }

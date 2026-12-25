@@ -22,6 +22,10 @@ These rows are manual:
   a ZIP file with a folder `word` or `xl` an Office file. It shows the size of an NTFS
   record without its sign. In a TIFF file it shows half of a 32-bit number, and
   the offsets of the values that are not in the entry itself.
+- `own-more`. The reference calls an Office file that `zip -r` packed again, or one with the
+  sizes of ZIP64, a plain ZIP file, and a ZIP64 file that holds only `word/notes.txt` a Word document. It shows
+  the bytes behind the first name in an IPA file as the name of the program. It does not look for a language in
+  the lines of EBCDIC text.
 - `own-uncompress-text`. The reference takes text that starts with `HKG`, `x^2`, or `BZh`
   for damaged zlib or bzip2 data.
 - `uncompress-compress`. The reference gives the answer for a `.Z` file twice.

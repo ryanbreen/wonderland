@@ -878,7 +878,7 @@ zstdcat	-	archive-roundtrip
 #total	echo	full 0/3	daily 0/3
 #total	ed	full 2/10	daily 2/2
 #total	env	full 0/12	daily 0/4
-#total	ex	full 2/12	daily 0/5
+#total	ex	full 2/13	daily 0/5
 #total	expand	full 1/3	daily 1/3
 #total	expr	full 0/17	daily 0/9
 #total	factor	full 1/2	daily 1/2
@@ -937,7 +937,7 @@ zstdcat	-	archive-roundtrip
 #total	tail	full 5/13	daily 2/7
 #total	tar	full 65/150	daily 16/18
 #total	tee	full 2/3	daily 2/2
-#total	telnet	full 0/15	daily 0/2
+#total	telnet	full 0/19	daily 0/2
 #total	tftp	full 1/1	daily 1/1
 #total	touch	full 6/10	daily 5/6
 #total	tr	full 4/4	daily 3/3
@@ -947,20 +947,20 @@ zstdcat	-	archive-roundtrip
 #total	uniq	full 10/12	daily 8/10
 #total	unlzma	full 1/51	daily 1/17
 #total	unxz	full 1/51	daily 1/17
-#total	unzip	full 4/6	daily 4/6
-#total	unzstd	full 2/83	daily 2/7
+#total	unzip	full 4/32	daily 4/6
+#total	unzstd	full 2/87	daily 2/7
 #total	uudecode	full 1/3	daily 0/1
 #total	uuencode	full 1/2	daily 1/1
 #total	wc	full 7/8	daily 6/6
 #total	wget	full 5/154	daily 4/11
-#total	whois	full 3/23	daily 3/4
+#total	whois	full 3/29	daily 3/4
 #total	xargs	full 10/16	daily 7/8
 #total	xz	full 5/51	daily 4/17
 #total	xzcat	full 0/51	daily 0/17
 #total	yes	full 0/1	daily 0/1
 #total	zcat	full 0/25	daily 0/16
-#total	zip	full 5/84	daily 3/8
+#total	zip	full 5/85	daily 3/8
 #total	zipinfo	full 1/15	daily 1/5
-#total	zstd	full 7/83	daily 6/9
-#total	zstdcat	full 0/83	daily 0/1
-#total	all 116 commands	full 726/2620	daily 398/724
+#total	zstd	full 7/87	daily 6/9
+#total	zstdcat	full 0/87	daily 0/1
+#total	all 116 commands	full 726/2670	daily 398/724

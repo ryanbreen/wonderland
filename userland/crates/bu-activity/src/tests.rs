@@ -381,6 +381,54 @@ fn a_counter_that_goes_back_does_not_bring_the_time_since_boot() {
         ],
         "{text}"
     );
+    // They go around several times in a day, and the averages are of all of it.
+    let late = |time: u64, ms: u64| with(time, "diskstats", &disk(900_000 + time, ms));
+    let records = [
+        late(10, 1000),
+        late(11, 3 << 30),
+        late(12, 500),
+        late(13, 3 << 30),
+        late(14, 700),
+    ];
+    let text = replay("sar", &["-d"], &records).unwrap();
+    // 2^33 - 300 milliseconds for 4 transfers.
+    assert_eq!(
+        rows(&text, "Average:"),
+        ["sda 1.00 4.00 0.00 0.00 4.00 2147483.57 2147483573.00 0.00"],
+        "{text}"
+    );
+    // The readings that -i leaves out still say that one went around, also where the next
+    // that it takes has more than the one before.
+    let records = [
+        late(10, 1000),
+        late(12, 3 << 30),
+        late(14, 500),
+        late(20, 2000),
+    ];
+    let text = replay("sar", &["-d", "-i", "10"], &records).unwrap();
+    // 2^32 + 1000 milliseconds for 10 transfers.
+    let expected = "sda 1.00 4.00 0.00 0.00 4.00 429496.83 429496829.60 0.00";
+    let found = rows(&text, "");
+    let found = found.iter().filter(|row| row.ends_with(expected));
+    assert_eq!(found.count(), 2, "{text}");
+    // So do those that -s and -e leave out, here in the middle of the day.
+    let hour = |n: u64, ms: u64| late(n * 3600, ms);
+    let records = [hour(1, 1000), hour(2, 3 << 30), hour(3, 500), hour(4, 2000)];
+    let text = replay(
+        "sadf",
+        &["-d", "-s", "04:00", "-e", "01:00", "--", "-d"],
+        &records,
+    );
+    let text = text.unwrap();
+    // 2^32 + 1000 milliseconds in three hours.
+    assert!(text.contains(";397.68;"), "{text}");
+    // The idle time of a system that has just begun goes back too.
+    let records = [
+        with(1, "stat", &stat("10 0 0 60 0")),
+        with(2, "stat", &stat("60 0 0 59 0")),
+    ];
+    let text = replay("sadf", &["-p", "--", "-u"], &records).unwrap();
+    assert!(text.contains("%user\t100.00"), "{text}");
     // So do the bytes of some interfaces.
     let net = |bytes: u64, packets: u64| format!("eth0: {bytes} {packets}{}\n", " 0".repeat(14));
     let records = [
@@ -507,9 +555,15 @@ fn the_summary_keeps_items_and_columns_apart() {
     assert_eq!(
         extremes,
         [
-            "sum 490.00 500.00|5 490.00 500.00",
-            "sum 700.00 700.00|5 700.00 700.00"
+            "sum 490.00 10.00 500.00|5 490.00 10.00 500.00",
+            "sum 700.00 10.00 700.00|5 700.00 10.00 700.00"
         ],
+        "{text}"
+    );
+    // Processor 0 did what it did before it went, in the whole time.
+    assert_eq!(
+        rows(&text, "Average:"),
+        ["sum 566.67 3.33 600.00", "5 566.67 3.33 600.00"],
         "{text}"
     );
 }
@@ -646,18 +700,223 @@ ram0             3.00     30.00     0.00   0.00    0.00    10.00    0.00      0.
     assert!(group.contains("\n all "), "{group}");
     assert!(group.trim_end().ends_with(" 28.39"), "{group}");
 }
+/// Settings as a file with `text` has them, and one without it.
+fn settings(dir: &Path, text: &str) -> daily::Settings {
+    let file = dir.join("sysstat");
+    fs::write(&file, text).unwrap();
+    daily::Settings::read(&file).unwrap()
+}
 #[test]
-fn summary_reports_errors_other_than_a_missing_file() {
-    let dir = scratch("sa2");
-    fs::write(dir.join("plain"), b"").unwrap();
-    let missing = dir.join("absent/sa01");
-    let unreadable = dir.join("plain/sa01");
-    let run = |path: &Path| {
-        let argv = vec![OsString::from("-f"), path.into()];
-        report::run("sa2", &Args::parse("sa2", argv).unwrap(), &mut vec![])
+fn the_settings_are_a_shell_script() {
+    let dir = scratch("settings");
+    let s = settings(
+        &dir,
+        "# Settings\nHISTORY=$((4 * 7))\nCOMPRESSAFTER=\"3\" ZIP=/bin/'my zip'\nBASE=/var\n\
+         SA_DIR=${BASE}/sa\nSADC_OPTIONS=\"-S DISK\"\nSADC_OPTIONS=\"$SADC_OPTIONS -S SNMP\"\n\
+         UMASK=u=rwx,go=\nYESTERDAY=no\nREPORTS=false\nexport TZ=UTC5\nS_TIME_DEF_TIME=UTC\necho hello\n",
+    );
+    assert_eq!((s.history, s.compress), (Some(28), Some(3)));
+    assert_eq!(s.zip, "/bin/my zip");
+    assert_eq!(s.dir.as_deref(), Some(Path::new("/var/sa")));
+    assert_eq!(s.options, ["-S", "DISK", "-S", "SNMP"]);
+    assert_eq!((s.umask, s.yesterday, s.reports), (0o077, false, false));
+    // Only what the file exports reaches the programs.
+    assert_eq!(s.exported[0].1, "UTC5");
+    assert_eq!(s.exported[1].1, "");
+    // An empty file is not the same as none.
+    assert!(settings(&dir, "").options.is_empty());
+    let none = daily::Settings::read(&dir.join("none")).unwrap();
+    assert_eq!(none.options, ["-S", "DISK"]);
+    assert_eq!(
+        (none.umask, none.yesterday, none.reports),
+        (0o022, true, true)
+    );
+    // HISTORY that is no number removes nothing.
+    assert_eq!(settings(&dir, "HISTORY=-1").history, None);
+    for text in ["exit 0", "UMASK=zz"] {
+        fs::write(dir.join("sysstat"), text).unwrap();
+        assert!(
+            daily::Settings::read(&dir.join("sysstat")).is_err(),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn sa1_gives_sadc_the_options_of_the_settings() {
+    let dir = scratch("sa1");
+    let line = |text: &str, args: &str| {
+        let args = args.split_whitespace().map(OsString::from).collect();
+        let (words, yesterday) = daily::collector(&settings(&dir, text), args);
+        let words: Vec<_> = words.iter().map(|word| word.to_str().unwrap()).collect();
+        format!("{}{}", words.join(" "), if yesterday { " <" } else { "" })
     };
-    assert!(run(&missing).is_ok());
-    assert!(run(&unreadable).is_err());
+    let (short, long) = ("SADC_OPTIONS='-S INT'", "HISTORY=29");
+    assert_eq!(line(short, ""), "-S INT -L 1 1");
+    assert_eq!(line(short, "60 2 -S IPV6"), "-S INT -L 60 2 -S IPV6");
+    assert_eq!(line(short, "--boot"), "-S INT -L");
+    assert_eq!(
+        line(short, "--sleep pre  suspend"),
+        "-S INT -L -C LINUX SLEEP MODE (pre suspend)"
+    );
+    assert_eq!(line(short, "--rotate"), "-S INT -L 1 1 <");
+    assert_eq!(line(short, "--rotate iso"), "-S INT -L -D 1 1 <");
+    // An option without the numbers marks a restart, as with Debian's.
+    assert_eq!(line(short, "--rotate -D"), "-S INT -L -D <");
+    assert_eq!(line(long, ""), "-L -D 1 1");
+    fs::remove_dir_all(dir).unwrap();
+}
+/// Files `age` hours old, in a folder, and in a folder of that.
+fn aged(dir: &Path, names: &str, age: u64) {
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    let time = SystemTime::now() - std::time::Duration::from_secs(age * 3600);
+    for name in names.split_whitespace() {
+        let file = fs::File::create(dir.join(name)).unwrap();
+        file.set_modified(time).unwrap();
+    }
+}
+/// The names of what is there, without the folder and the settings.
+fn names(dir: &Path) -> String {
+    let list = |dir: &Path| -> Vec<_> {
+        let names = fs::read_dir(dir)
+            .unwrap()
+            .map(|item| item.unwrap().file_name());
+        names.map(|name| name.into_string().unwrap()).collect()
+    };
+    let mut names = list(dir);
+    names.extend(
+        list(&dir.join("sub"))
+            .iter()
+            .map(|name| format!("sub/{name}")),
+    );
+    names.retain(|name| !matches!(name.as_str(), "sub" | "sysstat"));
+    names.sort();
+    names.join(" ")
+}
+/// The names and the ages are those that sa2 of sysstat 12.7.5 (Debian 13) removed and
+/// compressed, among them those of files that are not its own.
+#[test]
+fn old_files_go_as_with_the_reference() {
+    let dir = scratch("keep");
+    let ours = "sa01 sa02.xz sar03 sar04.gz sa20260101 sar20260102.bz2 sa123 sa06.Z sa07.lz \
+                sa09.lzo sa2026010 sub/sa13";
+    let others =
+        "foo sa05.bak sa08.zst sa0a sa1 sa11.foo.gz sa202601011 saXX sar1 sar20260103.xz.1 xsa01";
+    aged(&dir, &format!("{ours} {others}"), 20 * 24);
+    let all = names(&dir);
+    // Nothing goes when one of the settings is wrong.
+    for text in ["HISTORY=x\nCOMPRESSAFTER=1", "HISTORY=7\nCOMPRESSAFTER=x"] {
+        assert!(daily::keep(&dir, &settings(&dir, text)).is_err());
+        assert_eq!(names(&dir), all, "{text}");
+    }
+    daily::keep(&dir, &settings(&dir, "HISTORY=7")).unwrap();
+    assert_eq!(names(&dir), others);
+
+    // One day is 24 hours, and a part of a day does not count.
+    let dir = dir.join("sub");
+    for (at, age) in [71, 73, 95, 97, 167, 169, 191, 193].iter().enumerate() {
+        aged(&dir, &format!("sa0{at} sar0{at}.xz"), *age);
+    }
+    // This program for ZIP writes its operands to a file.
+    let zip = dir.join("sub/zip");
+    fs::write(
+        &zip,
+        "#!/bin/sh\nfor f; do echo \"${f##*/}\"; done > \"${0%/*}/list\"\n",
+    )
+    .unwrap();
+    let mode = <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
+    fs::set_permissions(&zip, mode).unwrap();
+    let text = format!("HISTORY=7\nCOMPRESSAFTER=3\nZIP={}", zip.display());
+    daily::keep(&dir, &settings(&dir, &text)).unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join("sub/list")).unwrap(),
+        "sa03\nsa04\nsa05\nsa06\n"
+    );
+    assert!(!names(&dir).contains('7'), "{}", names(&dir));
+    let e = daily::keep(
+        &dir,
+        &settings(&dir, "COMPRESSAFTER=3\nZIP=no-such-program"),
+    );
+    assert!(e.unwrap_err().to_string().contains("no-such-program"));
+    fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+#[test]
+fn a_damaged_file_does_not_replace_the_report_of_the_whole_day() {
+    let dir = scratch("sa2");
+    let mut bytes = b"BUSA\x01\0\0\x0019700110\0".to_vec();
+    for time in [777_600, 777_601, 777_602] {
+        one_cpu(time, time * 100).write(&mut bytes).unwrap();
+    }
+    let lines_of = |dir: &Path| {
+        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
+        ["sar10", "sar19700110"].map(|name| read(name).lines().count())
+    };
+    let run = |text: &str, args: &[&str]| {
+        let args = args.iter().map(OsString::from).collect();
+        let o = Args::parse("sa2", args).unwrap();
+        // The day after, at 12:00 UTC.
+        let result = daily::summarize(&o, &settings(&dir, text), &dir, 777_600 + 43_200 + 86_400);
+        result.map(|_| lines_of(&dir))
+    };
+    fs::create_dir(dir.join("sub")).unwrap();
+    // Nothing was kept on that day.
+    assert_eq!(run("", &[]).unwrap(), [0, 0]);
+    fs::write(dir.join("sa10"), &bytes).unwrap();
+    assert_eq!(run("REPORTS=false", &[]).unwrap(), [0, 0]);
+    assert_eq!(run("YESTERDAY=no", &[]).unwrap(), [0, 0]);
+    assert!(run("", &["-f", "sa10"]).is_err());
+    assert_eq!(run("", &[]).unwrap(), [6, 0]);
+    // The end of the file is lost.
+    fs::write(dir.join("sa10"), &bytes[..bytes.len() - 9]).unwrap();
+    assert!(run("", &[]).is_err());
+    assert_eq!(lines_of(&dir), [6, 0]);
+    // Without an older report, what is left is one.
+    fs::remove_file(dir.join("sar10")).unwrap();
+    assert!(run("", &[]).is_err());
+    assert_eq!(lines_of(&dir), [5, 0]);
+    fs::write(dir.join("sa19700110"), &bytes).unwrap();
+    assert_eq!(run("HISTORY=29", &["-1"]).unwrap(), [5, 6]);
+    // A file that cannot be read is not one that is missing.
+    fs::remove_file(dir.join("sa10")).unwrap();
+    fs::create_dir(dir.join("sa10")).unwrap();
+    assert!(run("", &[]).is_err());
+    assert!(!names(&dir).contains(".sar"), "{}", names(&dir));
+    fs::remove_dir_all(dir).unwrap();
+}
+/// One that is slow to read the counters for a new file, or for one of the month before, must
+/// not take away what another collector wrote meanwhile.
+#[test]
+fn two_collectors_can_begin_a_file_together() {
+    let dir = scratch("begin");
+    let now = 1_798_000_000;
+    let mut old = b"BUSA\x01\0\0\x0020261101\0".to_vec();
+    one_cpu(1, 100).write(&mut old).unwrap();
+    for (name, start) in [("new", &b""[..]), ("month", &old)] {
+        let path = dir.join(name);
+        fs::write(&path, start).unwrap();
+        let append = |time: u64, wait: u64, ready: &dyn Fn()| {
+            let o = Args::parse("sadc", vec!["1".into(), "1".into()]).unwrap();
+            history::append(&path, true, now, &o, 0, |_| {
+                ready();
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                Ok(one_cpu(time, time * 100))
+            })
+        };
+        std::thread::scope(|scope| {
+            let (ready, begun) = std::sync::mpsc::channel();
+            // Longer than a collector waits to add to a file that has its start.
+            let slow = scope.spawn(move || append(10, 1500, &|| ready.send(()).unwrap()));
+            begun.recv().unwrap();
+            append(20, 0, &|| ()).unwrap();
+            slow.join().unwrap().unwrap();
+        });
+        let mut samples = history::Samples::open(&path).unwrap();
+        let mut times = vec![];
+        while let Some(r) = samples.read().unwrap() {
+            times.push(r.time);
+        }
+        assert_eq!(times, [10, 20], "{name}");
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 #[test]
@@ -816,5 +1075,76 @@ fn pidstat_reports_a_process_that_shrinks_and_keeps_columns_apart() {
             "{text}"
         );
     }
+    fs::remove_dir_all(dir).unwrap();
+}
+/// What this program cannot read of a file of sysstat is an error or a warning, never a
+/// report of something else.
+#[test]
+fn a_file_of_sysstat_says_what_it_cannot_give() {
+    let json = fs::read_to_string("../../sar/suite/fixtures/sysstat.json").unwrap();
+    let hex = json.split("\"hex\": \"").nth(1).unwrap();
+    let hex = hex.split('"').next().unwrap();
+    let digits = hex.as_bytes().chunks(2);
+    let file: Vec<u8> = digits
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect();
+    let dir = scratch("sysstat");
+    let path = dir.join("day");
+    let report = |args: &[&str], change: &[(usize, u8)]| {
+        let mut file = file.clone();
+        for &(at, byte) in change {
+            file[at] = byte;
+        }
+        fs::write(&path, file).unwrap();
+        let args = args.iter().map(OsString::from);
+        let args = args.chain([path.clone().into()]).collect();
+        let mut out = Vec::new();
+        let o = args::Args::parse("sadf", args)?;
+        report::run("sadf", &o, &mut out)?;
+        Ok::<_, io::Error>(String::from_utf8(out).unwrap())
+    };
+    let whole = report(&["-H"], &[]).unwrap();
+    assert!(whole.contains("\n01: [8b] A_CPU "), "{whole}");
+    // Another order of bytes, another version of the format, a long of 4 bytes, and more
+    // after the records.
+    let start = 76;
+    for (change, why) in [
+        (vec![(0, 0xd5), (1, 0x96)], "order of bytes"),
+        (vec![(2, 0x71)], "another version"),
+        (vec![(start + 66, 4)], "32 bits"),
+        (vec![(start + 60, 1)], "not known"),
+    ] {
+        let error = report(&["-p"], &change).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    }
+    // The form of the second report, of -w, is a later one. The others are still there.
+    let table = start + 336;
+    let place = |id: usize| {
+        let mut ids = file[table..].chunks(36).map(|line| usize::from(line[0]));
+        ids.position(|n| n == id).unwrap()
+    };
+    let later = [(table + 36 + 4, 0x8c)];
+    let absent = report(&["-p"], &later).unwrap();
+    assert!(absent.contains("all\t%user\t"), "{absent}");
+    let samples = history::Samples::open(&path).unwrap();
+    let list: Vec<_> = activity::ACTIVITIES.iter().collect();
+    assert_eq!(samples.unknown(&list), ["tasks"]);
+    // A report is not made up from what another one of the same source has.
+    let later = |id: usize| [(table + 36 * place(id) + 4, 0x7f)];
+    let text = report(&["-p", "--", "-n", "DEV,EDEV"], &later(13)).unwrap();
+    assert!(text.contains("\trxpck/s\t"), "{text}");
+    assert!(!text.contains("\trxerr/s\t"), "{text}");
+    let text = report(&["-p", "--", "-d", "-b"], &later(6)).unwrap();
+    assert!(text.contains("\t%util\t"), "{text}");
+    assert!(!text.contains("\trtps\t"), "{text}");
+    // The swap space is in the report of the memory.
+    assert!(report(&["-p", "--", "-S"], &later(7)).is_err());
+    let samples = history::Samples::open(&path).unwrap();
+    assert_eq!(samples.unknown(&list), ["memory", "swap"]);
+    // Without the times of the processors the interrupts are still counted.
+    let interrupts = ["-p", "--", "-I", "SUM", "-P", "ALL"];
+    let whole = report(&interrupts, &[]).unwrap();
+    assert!(whole.contains("\tsum\t"), "{whole}");
+    assert_eq!(report(&interrupts, &later(1)).unwrap(), whole);
     fs::remove_dir_all(dir).unwrap();
 }

@@ -64,18 +64,21 @@ pub fn get_open(file: &File, default: bool) -> io::Result<Option<Vec<u8>>> {
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn value(mut get: impl FnMut(&mut [u8]) -> io::Result<usize>) -> io::Result<Option<Vec<u8>>> {
-    // One record per entry: 4 bytes of header and 8 per entry. Breenix keeps
-    // at most 511 entries; grow once if a Linux filesystem keeps more.
-    let mut buf = vec![0; 4 + 8 * 512];
+    // Most files have none, so ask for its length first, without a buffer. The list can
+    // be longer (ERANGE) or gone by the second call.
+    const ERANGE: i32 = 34;
+    let absent = |e: &io::Error| e.raw_os_error() == Some(ENODATA);
     loop {
-        match get(&mut buf) {
-            Ok(len) => {
-                buf.truncate(len);
-                return Ok(Some(buf));
-            }
-            Err(e) if e.raw_os_error() == Some(ENODATA) => return Ok(None),
-            Err(e) if e.raw_os_error() == Some(34) && buf.len() < 1 << 20 => buf.resize(buf.len() * 4, 0),
-            Err(e) => return Err(e),
+        let read = get(&mut []).and_then(|len| {
+            let mut buf = vec![0; len];
+            let len = get(&mut buf)?;
+            buf.truncate(len);
+            Ok(buf)
+        });
+        match read {
+            Err(e) if absent(&e) => return Ok(None),
+            Err(e) if e.raw_os_error() == Some(ERANGE) => continue,
+            read => return read.map(Some),
         }
     }
 }

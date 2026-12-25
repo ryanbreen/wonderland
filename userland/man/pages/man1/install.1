@@ -22,6 +22,10 @@ Set permissions, owner and group on the result.
 Skip equivalent files with -C or retain source times with -p. Lowercase -c
 accepts the usual copy behavior.
 .TP
+.B \-s, \-\-strip, \-\-strip\-program=PROGRAM
+Run strip(1) on each new file, or PROGRAM instead, with the file's name as its one
+argument. Install fails, and removes the new file, when the program does.
+.TP
 .B \-t DIR, \-T
 Use DIR as the destination directory or treat DEST as the exact output
 name.
@@ -37,9 +41,13 @@ Report each completed operation.
 Report each operation as -v does, and add how the contents were copied. This
 install copies with plain reads and writes, so that line always says no.
 .SH LIMITS
-The -C and -p options conflict. Wonderland sets no security labels.
+The -C option conflicts with -p and with -s. When strip fails and -b saved an earlier
+file, install puts that file back; the original leaves only the backup. Wonderland sets no security labels.
+With -s, the program works on the file's name. Afterward, install gives the owner and mode only to
+a regular file of its own user with no other name, and fails otherwise. That does not tell what somebody else
+put there meanwhile, so do not use -s in a directory that others can change.
 -Z has no effect and --context=LABEL gives a warning. --preserve-context also warns
-and is ignored. Stripping with -s is not offered.
+and is ignored.
 .SH EXAMPLE
 .EX
 install -D -m 644 guide share/doc/guide

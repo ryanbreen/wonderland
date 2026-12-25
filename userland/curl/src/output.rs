@@ -101,7 +101,9 @@ impl<'a> Sink<'a> {
     /// Whether a header without its body would replace what a file holds, or go behind a part
     /// of a body.
     pub(crate) fn harms(&self) -> bool {
-        let new = self.out.is_some() || matches!(self.how, How::New { .. });
+        // An earlier try leaves the file open, with the part that was there before.
+        let opened = self.out.is_some() && self.first == 0;
+        let new = opened || matches!(self.how, How::New { .. });
         let own = self.name.as_ref().filter(|_| !new);
         let own = own.and_then(|name| std::fs::metadata(name).ok());
         own.is_some_and(|own| own.is_file() && own.len() > 0)
@@ -154,11 +156,9 @@ impl<'a> Sink<'a> {
     }
     fn start(&mut self) -> io::Result<Out> {
         let Some(name) = &self.name else {
-            return Ok(Out::Other(if self.opts.lacks("buffer") {
-                Box::new(Direct)
-            } else {
-                Box::new(io::stdout())
-            }));
+            // Each write goes out at once, also without -N, so all that shares standard output
+            // stays in order.
+            return Ok(Out::Other(Box::new(bu_sys::DataOutput)));
         };
         directories(self.opts, name)?;
         let file = match self.how {
@@ -281,19 +281,6 @@ impl Write for Sink<'_> {
     }
 }
 
-/// Standard output without a buffer, for -N.
-struct Direct;
-impl Write for Direct {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let mut out = io::stdout();
-        let n = out.write(data)?;
-        out.flush().map(|()| n)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 /// Open a file, and empty it if it is there. A server can reply before it has
 /// all of a request, so what the request still takes from the file stays.
 fn create(name: &OsStr) -> io::Result<File> {
@@ -319,7 +306,8 @@ fn directories(opts: &Options, path: &OsStr) -> io::Result<()> {
 pub(crate) fn side(name: &[u8]) -> io::Result<Box<dyn Write + Send>> {
     use std::os::unix::ffi::OsStrExt;
     Ok(if name == b"-" {
-        Box::new(io::stdout())
+        bu_sys::stdout_ready()?;
+        Box::new(bu_sys::DataOutput)
     } else {
         Box::new(create(OsStr::from_bytes(name))?)
     })

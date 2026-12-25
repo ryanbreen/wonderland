@@ -1,0 +1,7 @@
+repacked.docx:      application/vnd.openxmlformats-officedocument.wordprocessingml.document; charset=binary
+repacked.xlsx:      application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; charset=binary
+wide.docx:          application/vnd.openxmlformats-officedocument.wordprocessingml.document; charset=binary
+wide-word.zip:      application/zip; charset=binary
+finder.ipa:         application/x-ios-app; charset=binary
+folder-payload.zip: application/zip; charset=binary
+ebcdic.json:        application/json; charset=ebcdic

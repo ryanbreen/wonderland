@@ -500,7 +500,7 @@ impl Updater<'_> {
             }
         };
         self.counts.pages += 1;
-        let parsed = whatis::manual(&encoding::text(&text, None));
+        let parsed = whatis::manual(&encoding::text(&text, None, encoding::of_folder(pages)));
         let Some(first) = parsed.entries.first() else {
             self.warn(
                 &path,
@@ -632,7 +632,7 @@ impl Updater<'_> {
             return;
         };
         self.counts.stray += 1;
-        let parsed = whatis::formatted(&encoding::text(&text, None));
+        let parsed = whatis::formatted(&encoding::text(&text, None, "ISO-8859-1"));
         let Some(first) = parsed.entries.first() else {
             self.warn(
                 &path,
