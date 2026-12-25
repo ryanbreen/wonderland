@@ -9,6 +9,7 @@ use crate::crc::{crc32c, group_sum, group_sum_16, inode_sum};
 use std::ops::Range;
 
 mod erase;
+pub(crate) use erase::discard;
 mod lifetime;
 mod space;
 pub use erase::{erase, Erased};

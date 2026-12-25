@@ -1,0 +1,115 @@
+debugfs: write data /new
+Allocated inode: 17
+debugfs: mkdir made
+debugfs: cd made
+debugfs: ln ../note same
+debugfs: write data inner
+Allocated inode: 19
+debugfs: symlink way ../note
+debugfs: mknod pipe p
+Allocated inode: 21
+debugfs: mknod tty c 4 64
+Allocated inode: 22
+debugfs: ls -l
+     18   40755 (2)      0      0    1024 14-Nov-2023 22:13 .
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 ..
+     16  100644 (1)      0      0       7 14-Nov-2023 22:13 same
+     19  100644 (1)      0      0    2692 14-Nov-2023 22:13 inner
+     20  120777 (7)      0      0       7 14-Nov-2023 22:13 way
+     21   10000 (5)      0      0       0 14-Nov-2023 22:13 pipe
+     22   20000 (3)      0      0       0 14-Nov-2023 22:13 tty
+
+debugfs: cd /
+debugfs: rm made/same
+
+debugfs: rm made/pipe
+
+debugfs: sif new mode 0100600
+debugfs: sif new mtime 20240102030405
+debugfs: sif made/inner uid 70000
+debugfs: sif new flags 0x80080
+debugfs: clri made/tty
+debugfs: rmdir many
+debugfs: rmdir empty
+
+debugfs: unlink made/tty
+debugfs: ls
+ 2  (12) .    2  (12) ..    11  (20) lost+found    12  (28) big   
+ 14  (12) many    16  (12) note    17  (12) new    18  (904) made   
+debugfs: stat new
+Inode: 17   Type: regular    Mode:  0600   Flags: 0x80080
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 2692
+File ACL: 0
+Links: 1   Blockcount: 6
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ atime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ mtime: 0x65937d25:00000000 -- Tue Jan  2 03:04:05 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x1d89da1a
+EXTENTS:
+(0-2):51-53
+debugfs: stat made
+Inode: 18   Type: directory    Mode:  0755   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 1024
+File ACL: 0
+Links: 2   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ atime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ mtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0xe73e03b0
+EXTENTS:
+(0):54
+debugfs: stats -h
+Filesystem volume name:   <none>
+Last mounted on:          <not available>
+Filesystem UUID:          11111111-2222-3333-4444-555555555555
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      ext_attr dir_index filetype extent 64bit flex_bg metadata_csum_seed sparse_super large_file huge_file dir_nlink extra_isize metadata_csum
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Continue
+Filesystem OS type:       Linux
+Inode count:              32
+Block count:              100
+Reserved block count:     5
+Overhead clusters:        13
+Free blocks:              44
+Free inodes:              13
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Group descriptor size:    64
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         32
+Inode blocks per group:   8
+Flex block group size:    16
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Fri Dec 25 10:10:16 2026
+Check interval:           0 (<none>)
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Default directory hash:   half_md4
+Directory Hash Seed:      11111111-2222-3333-4444-555555555556
+Checksum type:            crc32c
+Checksum:                 0xa246f625
+Checksum seed:            0x643dbf5b
+Expected Checksum:        0x89d2c1b3
+Directories:              4

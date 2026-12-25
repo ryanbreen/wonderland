@@ -193,7 +193,7 @@ fn found(f: &mut File, asked: Option<usize>) -> Result<Option<(Disk, usize)>> {
 }
 /// The descriptors of all groups, or the copies of them that a group holds. Those
 /// that follow each other are read at once.
-fn descriptors(f: &mut File, disk: &Disk, copy: Option<usize>) -> Result<Vec<u8>> {
+pub(super) fn descriptors(f: &mut File, disk: &Disk, copy: Option<usize>) -> Result<Vec<u8>> {
     let each = disk.size / disk.desc;
     let moved = |g: usize| {
         let at = disk.descriptor_offset(g);
@@ -225,7 +225,7 @@ fn descriptors(f: &mut File, disk: &Disk, copy: Option<usize>) -> Result<Vec<u8>
 }
 /// What descriptors place outside of the volume, or over something else that the
 /// volume needs.
-fn flaw(disk: &Disk, table: &[u8]) -> Option<&'static str> {
+pub(super) fn flaw(disk: &Disk, table: &[u8]) -> Option<&'static str> {
     let mut used = Blocks::new(disk.first, disk.per, disk.count);
     for g in 0..disk.count {
         let copies = disk.copies(g);

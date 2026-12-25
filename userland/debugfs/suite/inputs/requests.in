@@ -10,7 +10,7 @@ sif -l
 ssv
 ssv -l
 stats -z
-rm note
+zap_block note
 stat <0>
 testb 79 2
 sif note mode 0

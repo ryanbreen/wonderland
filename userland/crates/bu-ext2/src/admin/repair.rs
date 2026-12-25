@@ -72,7 +72,7 @@ pub(super) fn run(
         }
         Err(e) => return Err(e),
     };
-    let mut disk = if name == "debugfs" {
+    let disk = if name == "debugfs" {
         debug::open(&mut f, &p, path, out)?
     } else {
         Disk::load(&mut f)?
@@ -86,7 +86,7 @@ pub(super) fn run(
         return Err(bad());
     }
     match name {
-        "debugfs" if p.operands.len() == 1 => match debug::run(&mut disk, &mut f, &p, out)? {
+        "debugfs" if p.operands.len() == 1 => match debug::run(disk, &mut f, &p, out)? {
             0 => Ok(()),
             status => Err(reported(Vec::new(), status)),
         },
@@ -96,7 +96,7 @@ pub(super) fn run(
 }
 
 // Open without truncation until the actual descriptor has been checked for aliases.
-fn destination(src: &File, path: &OsStr, mode: u32) -> Result<File> {
+fn destination(sources: &[&File], path: &OsStr, mode: u32) -> Result<File> {
     let dest = match OpenOptions::new()
         .read(true)
         .write(true)
@@ -109,10 +109,12 @@ fn destination(src: &File, path: &OsStr, mode: u32) -> Result<File> {
         }
         other => other?,
     };
-    let a = src.metadata()?;
     let b = dest.metadata()?;
-    if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
-        return Err(Error::other("input and output are the same file"));
+    for src in sources {
+        let a = src.metadata()?;
+        if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
+            return Err(Error::other("input and output are the same file"));
+        }
     }
     Ok(dest)
 }
