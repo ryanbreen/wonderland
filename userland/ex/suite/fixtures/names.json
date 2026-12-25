@@ -1,0 +1,1 @@
+{"entries": [{"kind": "directory", "path": "sub"}, {"kind": "file", "path": "a.c", "text": "a c\n"}, {"kind": "file", "path": "a.h", "text": "a h\n"}, {"kind": "file", "path": "b.c", "text": "b c\n"}, {"kind": "file", "path": "my file", "text": "mine\n"}, {"kind": "file", "path": "sub/deep.c", "text": "deep\n"}]}

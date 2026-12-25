@@ -1,4 +1,5 @@
 //! Insert and replace mode, as Vim's reference manual describes them (insert.txt).
+use crate::complete::{Completion, Prefix};
 use crate::edit::{word, Result, Text, Visual, ESCAPE, NO_CHARACTER};
 use crate::motion::{blank, next, prev, Keys, Pos};
 use crate::operate::{MOST_TEXT, TOO_LONG};
@@ -34,6 +35,11 @@ pub struct Insertion {
     quote: Option<Quote>,
     /// Ctrl-R has asked for a register, or for one whose text goes in as it is.
     register: Option<bool>,
+    /// Ctrl-X has asked for a kind of completion.
+    pub(crate) prefix: Option<Prefix>,
+    pub(crate) completion: Option<Completion>,
+    /// Where the last completion ended.
+    pub(crate) completed: Option<Pos>,
 }
 
 /// Where a block's text goes on each of its lines.
@@ -115,6 +121,11 @@ impl Insertion {
     pub(crate) fn replacing(&self) -> bool {
         self.replace
     }
+    /// What the last characters of replace mode wrote over.
+    pub(crate) fn covered(&self, count: usize) -> Vec<u8> {
+        let from = self.replaced.len().saturating_sub(count);
+        self.replaced[from..].concat()
+    }
     /// Forget typed text that was erased.
     fn forget(&mut self, mut erased: &[u8]) {
         while !erased.is_empty() {
@@ -144,6 +155,10 @@ impl Visual {
             ..Insertion::default()
         };
         self.inserting = true;
+        if self.expansion > 0 && self.editor.flag("showmode") {
+            // The mode takes the message line, though it is gone before the screen shows it.
+            self.unsay();
+        }
     }
 
     /// Insert at the cursor's line, and with Escape in the other lines of a block.
@@ -301,6 +316,10 @@ impl Visual {
         if self.insertion.quoting() {
             return self.quoted_key(key, character);
         }
+        if self.completion_key(&key, character)? {
+            self.goal = None;
+            return Ok(());
+        }
         let p = self.pos;
         let line = self.line(p.row);
         match key {
@@ -353,12 +372,11 @@ impl Visual {
             Key::Byte(b @ (4 | 20)) => self.indent_line(b == 20)?,
             // Ctrl-] completes an abbreviation.
             Key::Byte(29) => self.abbreviate()?,
-            // Ctrl-G, Ctrl-K, Ctrl-N, Ctrl-P, Ctrl-X
-            Key::Byte(b @ (7 | 11 | 14 | 16 | 24)) => {
+            // Ctrl-G and Ctrl-K
+            Key::Byte(b @ (7 | 11)) => {
                 let what = match b {
                     7 => "Ctrl-G is not available in insert mode",
-                    11 => "Digraphs are not available; use Ctrl-V u and the character's number",
-                    _ => "Completion is not available",
+                    _ => "Digraphs are not available; use Ctrl-V u and the character's number",
                 };
                 return self.refuse(what);
             }
@@ -395,27 +413,44 @@ impl Visual {
                     Key::Home => 0,
                     _ => line.len(),
                 };
+                if col == p.col && matches!(key, Key::Left | Key::Right) {
+                    self.keys.pop();
+                    return Ok(());
+                }
                 self.pause();
                 self.pos.col = col;
                 self.insertion.start = self.pos;
                 self.goal = None;
             }
             Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
-                let columns = self.columns();
+                let rows = self.rows();
                 let goal = match self.goal {
                     Some(goal) => goal,
-                    None => columns.width(&line[..p.col]),
+                    None => rows.place(line, p.col).start,
                 };
-                self.pause();
-                let page = self.height.saturating_sub(2).max(1);
-                let row = match key {
-                    Key::Up => p.row.saturating_sub(1),
-                    Key::Down => p.row + 1,
-                    Key::PageUp => p.row.saturating_sub(page),
-                    _ => p.row + page,
+                let last = match key {
+                    Key::Up => 1,
+                    Key::Down => self.end(),
+                    Key::PageUp if self.top == 1 => p.row,
+                    _ => 0,
+                };
+                if p.row == last {
+                    self.keys.pop();
+                    return Ok(());
                 }
-                .clamp(1, self.end());
-                self.pos = Pos::new(row, columns.reach(self.line(row), goal).0);
+                self.pause();
+                let row = match key {
+                    Key::Up => p.row.saturating_sub(1).max(1),
+                    Key::Down => (p.row + 1).min(self.end()),
+                    Key::PageUp => self.scroll_screen(2, 1)?.row,
+                    _ => self.scroll_screen(6, 1)?.row,
+                };
+                let line = self.line(row);
+                let col = match rows.place(line, line.len()).start > goal {
+                    true => rows.at_column(line, goal),
+                    false => line.len(),
+                };
+                self.pos = Pos::new(row, col);
                 self.insertion.start = self.pos;
                 self.goal = Some(goal);
                 return Ok(());
@@ -427,7 +462,7 @@ impl Visual {
     }
 
     /// Say why a key does nothing, and stay in insert mode.
-    fn refuse(&mut self, why: &str) -> Result<()> {
+    pub(crate) fn refuse(&mut self, why: &str) -> Result<()> {
         self.say(why);
         self.alert = self.editor.flag("errorbells");
         Ok(())
@@ -660,7 +695,7 @@ impl Visual {
         }
     }
 
-    fn new_line(&mut self) -> Result<()> {
+    pub(crate) fn new_line(&mut self) -> Result<()> {
         let p = self.pos;
         let indented = std::mem::take(&mut self.insertion.indented);
         let kept = self.insertion.kept.take();
@@ -687,6 +722,25 @@ impl Visual {
         self.insertion.indented = !indent.is_empty();
         self.insertion.typed.push(b'\n');
         self.insertion.replaced.clear();
+        Ok(())
+    }
+
+    /// Type a text in place of the one before the cursor, as it is.
+    pub(crate) fn replace_before(&mut self, old: &[u8], new: &[u8]) -> Result<()> {
+        if self.insertion.replace {
+            for _ in old.units() {
+                self.backspace()?;
+            }
+        } else if !old.is_empty() {
+            let start = Pos::new(self.pos.row, self.pos.col - old.len());
+            self.erase(start, self.pos)?;
+            self.insertion.forget(old);
+            self.insertion.start = self.insertion.start.min(start);
+        }
+        if !new.is_empty() {
+            self.insertion.indented = false;
+            self.type_plain(new)?;
+        }
         Ok(())
     }
 
@@ -840,11 +894,14 @@ impl Visual {
     }
 
     /// Put the value of an abbreviation in the place of the word before the cursor.
-    fn abbreviate(&mut self) -> Result<()> {
+    pub(crate) fn abbreviate(&mut self) -> Result<()> {
         if self.editor.flag("paste") || self.insertion.replace {
             return Ok(());
         }
         let p = self.pos;
+        if self.insertion.completed == Some(p) {
+            return Ok(());
+        }
         let line = self.line(p.row);
         let limit = if self.insertion.start.row == p.row {
             self.insertion.start.col.min(p.col)

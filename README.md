@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **603,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **639,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 13,200 test cases.** For more than 12,000 of them, the expected output was
+- **More than 13,600 test cases.** For more than 12,500 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -157,10 +157,11 @@ Some of these names are large programs in their own right:
   passed 158, and `dash` passed 145.
 - **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
   name references, every parameter expansion, `[[ ]]` with regular expressions, extended
-  patterns, process substitution, coprocesses, and the traps for `ERR`, `DEBUG`, and
-  `RETURN`. At a prompt it reads `~/.bashrc` and `~/.inputrc`, edits lines with the keys of
-  Emacs or vi, keeps `~/.bash_history` and expands `!`, and completes words by the rules
-  of `complete`. The `compat` options and `enable -f` are missing.
+  patterns, process substitution, coprocesses, connections through `/dev/tcp`, a restricted
+  mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. At a prompt it reads `~/.bashrc` and
+  `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
+  expands `!`, and completes words by the rules of `complete`. The `compat` options and
+  `enable -f` are missing.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
   profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
@@ -176,24 +177,31 @@ Some of these names are large programs in their own right:
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
-  recovery of edits that were never saved. It reads the settings and key mappings in your
-  vimrc. It has no windows, folds, syntax colors, or Vim scripts, and some commands are
-  missing, such as `=` and the completion of words with Ctrl-N.
+  recovery of edits that were never saved. It splits the screen into windows, completes
+  words, lines, and file names, and reads the settings and key mappings in your vimrc. It has
+  no tab pages, folds, syntax colors, or Vim scripts, and some commands are missing, such as
+  `=`.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings. The keys that open links are missing.
+- **`top`** has the original's fields, colors, filters, and four windows, and each of the
+  two programs reads the settings file that the other writes. It has no display by memory
+  node.
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
 - **`dig`** traces a name from the root servers, transfers zones, and signs queries with
   TSIG keys. `host` can list a zone, too, and `nslookup` takes questions at a prompt.
+- **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
+  transfers between two servers. Its prompt has no line editing or history.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
   On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
-- **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and **`tune2fs`**
-  changes their settings. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents
-  included, and `debugfs` copies files and whole directories out of them. After a crash,
-  **`e2fsck`** replays the journal and repairs what is left.
+- **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and
+  **`tune2fs`** changes their settings. **`dumpe2fs`** and **`debugfs`** read them,
+  checksums and extents included, and `debugfs` copies files and whole directories out of
+  them. After a crash, **`e2fsck`** replays the journal and repairs what is left.
+  **`mkfs.fat`** and **`fsck.fat`** make and repair FAT12, FAT16, and FAT32 volumes.
 - **`file`** names office documents, pictures, sound, video, archives, disk images, databases,
   fonts, keys, compiled programs, and programming languages. A format that it does not know,
   such as a Mobipocket book, is only `data`. [docs/file-formats.md](docs/file-formats.md) lists
@@ -201,8 +209,8 @@ Some of these names are large programs in their own right:
 - **`localedef`** compiles all 509 locales of Debian's `locales` package to the same bytes
   as the original, apart from parts of `LC_CTYPE`, and **`locale`** answers from them. Other
   commands follow an installed locale, too: `date` and `ls` write its dates, `printf` writes
-  its decimal mark, and, on Linux, `sort` and `ls` use its order of text. On macOS and
-  FreeBSD, the order is that of the bytes. **`iconv`** converts Japanese, Chinese, and
+  its decimal mark, and `sort`, `ls`, and the shells use its order of text. On macOS and
+  FreeBSD, that takes [one more file](#build). **`iconv`** converts Japanese, Chinese, and
   Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
@@ -252,25 +260,26 @@ Wonderland is pre-release, and being on the list does not mean that every option
   with. Of the 607 names, second spellings included, 580 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,727 options
-  and modes for these commands. 5,107 of them, or 58.5%, are used by at least one test case.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,731 options
+  and modes for these commands. 5,190 of them, or 59.4%, are used by at least one test case.
   Of the 2,235 marked as being in daily use, 2,035 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
   `curl` has one for 258 of 269. But `e2fsck` has one for only 8 of 22, and `fdisk` for 8 of
   20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  and does not speak SMB or RTMP. `sudo`, `su`, and `login` check the yescrypt
-  password hashes that Debian makes only on Linux, with the system's libcrypt, and not in a
-  [static build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs
-  ext2, ext3, and ext4, but leaves some damage with a word and status 4, such as a block claimed
-  twice, and does not read a damaged superblock from its copy. `resize2fs` and `debugfs` change
-  only ext2. `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump`
-  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and
-  `ftpd` accept connections only on Breenix, where `sshd` takes only public-key logins and
-  forwards no ports. Elsewhere `sshd` checks its keys and its configuration, and `ftpd` its
-  command line. `sshd` knows every keyword of OpenSSH 10.0, but warns about settings that it
-  cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and `poweroff`
-  can stop or restart only Breenix, and refuse to on other systems. The manual pages in
+  does not speak SMB or RTMP, and takes a password-protected SSH key in OpenSSH's own format
+  only from the agent. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
+  makes only on Linux, with the system's libcrypt, and not in a [static
+  build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2, ext3,
+  and ext4, but leaves some damage with a word and status 4, such as a block claimed twice, and
+  does not read a damaged superblock from its copy. `resize2fs` and `debugfs` change only ext2.
+  `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
+  AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
+  connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.
+  Elsewhere `sshd` checks its keys and its configuration, and `ftpd` its command line. `sshd`
+  knows every keyword of OpenSSH 10.0, but warns about settings that it cannot carry out, or
+  refuses to start with them. `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart
+  only Breenix, and refuse to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
@@ -347,7 +356,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 688 workspace members.
+one, and `--workspace` builds the 690 workspace members.
 
 ### A static Linux binary
 
@@ -478,12 +487,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,678 cases. bcapture records the 12,595 marked
+The suites' manifests hold 13,697 cases. bcapture records the 12,614 marked
 `"source":"gnu"`, and the 1,083 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,108 rows, for 580 commands: 12,989 name a pinned reference
+ORACLE files hold 13,127 rows, for 580 commands: 13,008 name a pinned reference
 program (436 of them with a `manual:` note, for a case bcapture did not record), 103
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,678
+no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,697
 cases have no ORACLE row (609 of the 1,083 marked `manual`).
 <!-- goldens: end -->
 

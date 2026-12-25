@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 mod address;
 mod buffer;
+mod buffers;
 pub mod classes;
 mod columns;
 pub mod command_line;
@@ -16,10 +17,12 @@ mod interrupt;
 mod maps;
 mod messages;
 mod more;
+mod names;
 pub mod pattern;
 mod recovery;
 mod replace;
 mod settings;
+mod sources;
 mod startup;
 mod substitute;
 #[cfg(test)]
@@ -29,15 +32,17 @@ use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
+pub use buffers::Jump;
 pub use columns::Columns;
 pub use commands::is_substitution;
 pub use interrupt::{begin_work, end_work, interrupted};
-pub use maps::{Mapping, Typist, SPECIAL};
+pub use maps::{Mapping, Side, Size, Typist, WindowCommand, SPECIAL};
 pub use pattern::Pattern;
-pub use settings::ListChars;
+pub use settings::{ListChars, Local};
+pub use sources::{in_name, names_in, Reader};
 use std::{
     borrow::Cow,
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
@@ -48,6 +53,7 @@ const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
 const WRITE: &str = "Write error";
 const UNKNOWN: &str = "Unknown command";
+const EMPTY: &str = "Empty buffer";
 const NO_MATCH: &str = "No match";
 
 /// Vim shows U+0080 to U+009F, and a byte that is no character, as <9b>. A terminal could
@@ -113,9 +119,47 @@ pub struct Options {
 pub struct Editor {
     pub buffer: Buffer,
     terminal: Option<Rc<Terminal>>,
+    /// The rows and the columns of the terminal while vi has it.
+    rows: Option<usize>,
+    pub cols: Option<usize>,
     options: Options,
     name: Vec<u8>,
-    alternate: Vec<u8>,
+    /// The number of the file that is edited, the last number that was given to one, and
+    /// the number that # stands for, or 0.
+    number: usize,
+    last_number: usize,
+    other: usize,
+    /// Whether :ls leaves out the file that is edited.
+    unlisted: bool,
+    /// The other files that are open, by their numbers.
+    others: Vec<buffers::Other>,
+    /// Those that other windows show, and the number of the window that has the cursor.
+    pub elsewhere: Vec<usize>,
+    pub window: usize,
+    /// The lines where the window that has the cursor left other files, for :ls.
+    pub left_at: BTreeMap<usize, usize>,
+    /// The file had its place in another window, so that the screen scrolls there as from
+    /// its first line.
+    pub apart: bool,
+    /// Where the next window comes, as a command in front of the one that makes it says, and
+    /// whether it comes beside the other.
+    shape: (Side, bool),
+    /// Where the cursor goes when the text is there, and what else waits for the text.
+    place: Option<(usize, usize)>,
+    left: buffers::Left,
+    /// Where jumps in the window came from, and those of the other windows by their names.
+    pub jumps: Vec<Jump>,
+    pub window_jumps: BTreeMap<usize, Vec<Jump>>,
+    /// Whether a jump goes to another file now, which leaves no new one.
+    jumping: bool,
+    /// Whether the last file of the argument list was here, and for how many commands more
+    /// one that ends the editor does not fail though it was not.
+    all_seen: bool,
+    /// Where :cd - goes back to.
+    last_folder: Option<std::path::PathBuf>,
+    asked_more: usize,
+    /// Whether the last command printed a table, which comes under its command.
+    pub table: bool,
     arguments: Vec<Vec<u8>>,
     index: usize,
     settings: settings::Settings,
@@ -129,15 +173,23 @@ pub struct Editor {
     pub moved: bool,
     pub loaded: bool,
     pub went: Option<(usize, Option<usize>)>,
-    /// How many startup files are being read inside each other, while there are any.
-    starting: Option<usize>,
+    /// Whether the startup files are read now.
+    starting: bool,
+    /// Vim's option compatible, which -s and -u leave on: a sourced line that starts with a
+    /// backslash is a line of its own, and :w >> gives a text without a name one.
+    compatible: bool,
+    /// The files whose commands run, each named by the one before it, and the line of each.
+    sources: Vec<(Vec<u8>, usize)>,
+    /// The files and the line of the last error that was reported.
+    reported: Option<(Vec<u8>, usize)>,
+    /// Whether the commands of the command line run.
+    pub caller: bool,
     /// What :messages shows.
     pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
     recovering: bool,
     open_mode: bool,
-    renamed: bool,
-    /// The file of that name when it was read or written last.
+    /// Whether the text can replace the file of its name.
     disk: files::Disk,
     last_pattern: Vec<u8>,
     /// The last pattern in the form that searches, with what it was made from.
@@ -154,12 +206,15 @@ pub struct Editor {
     later: VecDeque<commands::Later>,
     /// How many matches a command has substituted, and on how many lines.
     substituted: (usize, usize),
+    /// The last shell command, and the names of files in it.
     last_shell: Vec<u8>,
+    last_names: Vec<Vec<u8>>,
     last_command: Vec<u8>,
     /// What a screen editor inserted last, for the list of the registers.
     pub last_insertion: Vec<u8>,
-    /// What the last error was about.
+    /// What the last error was about, and what the command had to say before it failed.
     detail: Vec<u8>,
+    ahead: String,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
     /// Whether the last command does not say how many lines came or went.
@@ -272,6 +327,35 @@ impl<R: BufRead> BufRead for Recorder<'_, R> {
     }
 }
 
+/// What a command reads. Measured: the text of :append is on the lines after it, and in a
+/// list of commands, such as those of :g or of a file, those are in the list. The answers to
+/// a substitution that asks always come from the user.
+struct Input<'a> {
+    list: Option<&'a mut dyn BufRead>,
+    answers: &'a mut dyn BufRead,
+}
+impl<'a> Input<'a> {
+    fn typed(answers: &'a mut dyn BufRead) -> Self {
+        Self {
+            list: None,
+            answers,
+        }
+    }
+    /// For the commands of a list.
+    fn within<'b>(&'b mut self, list: &'b mut dyn BufRead) -> Input<'b> {
+        Input {
+            list: Some(list),
+            answers: &mut *self.answers,
+        }
+    }
+    fn text(&mut self) -> &mut dyn BufRead {
+        match &mut self.list {
+            Some(list) => &mut **list,
+            None => &mut *self.answers,
+        }
+    }
+}
+
 fn read_line(input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
     let mut line = Vec::new();
     if input
@@ -300,11 +384,15 @@ fn command_line(input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
 
 impl Editor {
     pub fn new(options: Options) -> Self {
-        Self {
+        let mut editor = Self {
             prompt: options.prompt.is_some(),
+            number: 1,
+            last_number: 1,
             options,
             ..Default::default()
-        }
+        };
+        editor.settings.only_read = editor.options.readonly;
+        editor
     }
     /// Append the bytes that line sessions read to `file` (vim's -w and -W).
     pub fn record_input(&mut self, file: std::fs::File) {
@@ -342,6 +430,14 @@ impl Editor {
         input: &mut dyn BufRead,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.command_from(line, &mut Input::typed(input), out)
+    }
+    fn command_from(
+        &mut self,
+        line: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         self.grouped(|editor| editor.execute(line, input, out))
     }
     /// Run what is left of a command line whose substitution has its answers.
@@ -367,15 +463,15 @@ impl Editor {
     fn grouped(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let before = self.buffer.len();
         self.note.clear();
-        self.shown = false;
+        (self.shown, self.quiet) = (false, false);
         let result = run(self);
         self.finish_line();
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
-        if self.options.ex && after == 0 && before > 0 && self.note.is_empty() {
+        let quiet = std::mem::take(&mut self.quiet);
+        if self.ask && after == 0 && before > 0 && self.note.is_empty() && !quiet {
             self.note = "--No lines in buffer--".to_owned();
         }
-        let quiet = std::mem::take(&mut self.quiet);
         if self.note.is_empty() && !quiet && changed > self.num("report") {
             self.note = match (changed, after > before) {
                 (1, true) => "1 more line".to_owned(),
@@ -383,6 +479,10 @@ impl Editor {
                 (n, true) => format!("{n} more lines"),
                 (n, false) => format!("{n} fewer lines"),
             };
+        }
+        if result.is_err() && self.ask && self.note.starts_with('"') {
+            // The commands before the one that failed have something to say too.
+            self.ahead = std::mem::take(&mut self.note);
         }
         self.warned = matches!(result, Err(MODIFIED));
         result
@@ -409,6 +509,10 @@ impl Editor {
     /// What the last command did to many lines.
     pub fn take_note(&mut self) -> String {
         std::mem::take(&mut self.note)
+    }
+    /// ex -s writes what commands print and what options have, and nothing else.
+    pub(crate) fn silent(&self) -> bool {
+        self.options.ex && self.options.script
     }
     pub fn numbered(&self) -> bool {
         self.numbered
@@ -447,13 +551,20 @@ impl Editor {
                     self.diagnose(MODIFIED, out)?;
                     return Err("Unexpected end of file");
                 }
-                if self.options.ex && self.buffer.modified() {
+                if self.options.ex && self.any_modified() {
                     return Err("Unexpected end of file");
                 }
                 break;
             };
             let previous = self.buffer.revision();
-            if let Err(err) = self.command(&line, input, out) {
+            let file = self.number;
+            let blank = line.iter().all(|b| b" \t:".contains(b));
+            let result = if self.options.ex && blank {
+                self.next_line(out)
+            } else {
+                self.command(&line, input, out)
+            };
+            if let Err(err) = result {
                 self.checkpoint()?;
                 self.diagnose(err, out)?;
                 // A script in a file stops at its first error even under -l,
@@ -462,6 +573,13 @@ impl Editor {
                 if !self.options.ex && self.script_lines.is_some() {
                     return Err(err);
                 }
+            } else if self.options.ex
+                && self.buffer.is_empty()
+                && previous != self.buffer.revision()
+                && file == self.number
+            {
+                // Measured: a line that leaves no text ends like this, also in a script.
+                self.diagnose(EMPTY, out)?;
             } else if self.options.ex && !self.options.script {
                 let note = self.take_note();
                 let filtered = note.ends_with("filtered");
@@ -472,7 +590,9 @@ impl Editor {
                         out.write_all(&text).map_err(|_| WRITE)?;
                     }
                     let row = self.buffer.current();
-                    if self.flag("autoprint") && row != 0 && !filtered && !self.shown {
+                    // What was done to a file that was left says more than another's line.
+                    let left = file != self.number && !note.is_empty();
+                    if self.flag("autoprint") && row != 0 && !filtered && !self.shown && !left {
                         self.print(row, row, b'p', out)?;
                     }
                 }
@@ -483,6 +603,18 @@ impl Editor {
             }
         }
         Ok(())
+    }
+    /// An empty line at ex's prompt goes to the next line and shows it.
+    fn next_line(&mut self, out: &mut dyn Write) -> Result<()> {
+        let next = self.buffer.dot + 1;
+        if next > self.buffer.len() {
+            return Err("At the last line");
+        }
+        self.buffer.dot = next;
+        if self.silent() {
+            return Ok(());
+        }
+        self.print(next, next, b'p', out)
     }
     /// Run a command-line editor. GNU ed(1) distinguishes command errors
     /// (1) from an unexpected end of input on a modified buffer (2).
@@ -568,8 +700,8 @@ impl Editor {
                     break;
                 }
                 if self.diagnose(err, &mut out).is_err() {
-                    if self.options.ex && self.buffer.modified() {
-                        let _ = self.preserve();
+                    if self.options.ex && self.any_modified() {
+                        let _ = self.preserve_all();
                     }
                     return 1;
                 }
@@ -577,6 +709,12 @@ impl Editor {
                     return 1;
                 }
             }
+        }
+        if self.options.ex && !self.options.script && !self.quit && !self.visual {
+            let _ = writeln!(
+                out,
+                "Entering Ex mode.  Type \"visual\" to go to Normal mode."
+            );
         }
         let result = loop {
             let result = self.run(input, &mut out);
@@ -605,9 +743,9 @@ impl Editor {
                 _ => break result,
             }
         };
-        if result.is_err() && self.options.ex && self.buffer.modified() {
+        if result.is_err() && self.options.ex && self.any_modified() {
             // The commands ended before the text was saved.
-            let _ = self.preserve();
+            let _ = self.preserve_all();
         }
         if out.flush().is_err() {
             return 1;

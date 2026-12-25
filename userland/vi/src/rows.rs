@@ -1,0 +1,1048 @@
+//! Where the characters of a line are on the screen, and which lines the screen shows.
+//! Vim's reference manual, options.txt (wrap, linebreak, showbreak, display, and scrolloff)
+//! and scroll.txt.
+use crate::edit::{Result, Visual};
+use crate::motion::{blank, first, next, prev, Pos};
+use bu_bytes::{ByteSlice, Unit};
+use bu_lines::Columns;
+use std::rc::Rc;
+
+/// How the screen lays a line out. A line that is folded goes on for as many rows as it
+/// needs, and its columns count on from one row to the next.
+#[derive(PartialEq)]
+pub(crate) struct Rows {
+    pub columns: Columns,
+    /// The columns of a row that are for text.
+    pub width: usize,
+    pub wrap: bool,
+    /// Whether linebreak breaks a line after a byte.
+    breaks: Option<[bool; 256]>,
+    /// What showbreak puts at the start of the rows after the first, and its cells.
+    pub mark: Vec<u8>,
+    pub marked: usize,
+}
+
+/// The rows that a long line needs in a layout, with or without a mark at its end.
+pub(crate) struct Measured {
+    line: Rc<[u8]>,
+    rows: Rows,
+    ends: bool,
+    tall: usize,
+}
+
+/// Where one character is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Place {
+    /// Its offset in the line.
+    pub at: usize,
+    /// Its first column.
+    pub start: usize,
+    /// How many cells it has.
+    pub cells: usize,
+    /// The column after it, and after the blanks that linebreak adds.
+    pub end: usize,
+}
+
+fn is_plain(b: &u8) -> bool {
+    matches!(b, b' '..=b'~')
+}
+
+/// How many characters of one cell a text starts with.
+fn plain(text: &[u8]) -> usize {
+    const STEP: usize = 64;
+    let whole = text
+        .chunks_exact(STEP)
+        .take_while(|part| part.iter().fold(true, |all, b| all & is_plain(b)))
+        .count()
+        * STEP;
+    whole + text[whole..].iter().take_while(|b| is_plain(b)).count()
+}
+
+impl Rows {
+    /// The layout of text that is not in a file, on one row.
+    pub fn plain(width: usize) -> Self {
+        Self {
+            columns: crate::display::PLAIN,
+            width,
+            wrap: false,
+            breaks: None,
+            mark: Vec::new(),
+            marked: 0,
+        }
+    }
+
+    /// What fills the last cell of a row where a wide character does not fit.
+    pub fn filler(&self) -> &'static [u8] {
+        if self.breaks.is_some() {
+            b" "
+        } else {
+            b">"
+        }
+    }
+
+    /// Whether a line has nothing but its characters: no blanks or marks between them.
+    fn is_simple(&self) -> bool {
+        !self.wrap || self.breaks.is_none() && self.marked == 0
+    }
+
+    /// The place of each character from an offset on whose column is known.
+    fn places<'a>(
+        &'a self,
+        line: &'a [u8],
+        from: usize,
+        mut col: usize,
+    ) -> impl Iterator<Item = (Place, Unit)> + 'a {
+        let width = self.width.max(1);
+        let lead = self.breaks.as_ref().map_or(0, |breaks| {
+            let is_break = |b: &&u8| breaks[usize::from(**b)];
+            line.iter().take_while(is_break).count()
+        });
+        line[from..].unit_indices().map(move |(at, unit)| {
+            let at = from + at;
+            let start = self.start(col);
+            // Marks count for the places that a tab goes to, but not the one right before it.
+            let first = self.wrap && start > width && start % width == self.marked;
+            let marks = if first { self.marked } else { 0 };
+            let cells = self.columns.cells(unit, start - marks);
+            // A character that combines stays with the one before it.
+            let mut start = if cells == 0 { col } else { start };
+            let wide = cells == 2 && matches!(unit, Unit::Scalar(c) if !c.is_ascii());
+            if self.wrap && wide && start % width == width - 1 {
+                // It does not fit, and goes to the next row whole.
+                start += 1 + self.marked;
+            }
+            let mut end = start.saturating_add(cells);
+            if self.wrap && cells > 0 {
+                end += ((end - 1) / width - start / width) * self.marked;
+                end = self.broken(line, lead, at + unit.width(), (start, end));
+            }
+            col = end;
+            (
+                Place {
+                    at,
+                    start,
+                    cells,
+                    end,
+                },
+                unit,
+            )
+        })
+    }
+
+    /// Where a character goes after a column: past the mark at the start of a row.
+    fn start(&self, col: usize) -> usize {
+        let begins = self.wrap && col > 0 && col.is_multiple_of(self.width);
+        col + if begins { self.marked } else { 0 }
+    }
+
+    /// The end of a character's cells. With linebreak, the last character before a word that
+    /// does not fit in the row takes the rest of the row. The line starts with `lead` bytes
+    /// that can come before a word.
+    fn broken(
+        &self,
+        line: &[u8],
+        lead: usize,
+        after: usize,
+        (start, end): (usize, usize),
+    ) -> usize {
+        let Some(breaks) = &self.breaks else {
+            return end;
+        };
+        let is_break = |b: &u8| breaks[usize::from(*b)];
+        let ends = after > 0 && is_break(&line[after - 1]);
+        if !ends || line.get(after).is_none_or(is_break) || end.is_multiple_of(self.width) {
+            return end;
+        }
+        let row = (end.max(start + 1) - 1) / self.width;
+        let edge = (row + 1) * self.width;
+        if after <= lead {
+            // The first word stays where it is.
+            return end;
+        }
+        let (mut col, mut ended) = (end, false);
+        for (i, unit) in line[after..].unit_indices() {
+            // Measured: what comes after the word up to the next one has to fit as well.
+            let ends = is_break(&line[after + i]);
+            if ended && !ends {
+                break;
+            }
+            ended = ends;
+            col += self.columns.cells(unit, col);
+            if col > edge {
+                return edge;
+            }
+        }
+        end
+    }
+
+    /// Start from a place as far on as is simple to find: at a column or before it, and at
+    /// an offset or before it.
+    fn skip(&self, line: &[u8], col: usize, at: usize) -> usize {
+        if !self.is_simple() {
+            return 0;
+        }
+        plain(&line[..at.min(line.len()).min(col)]).saturating_sub(1)
+    }
+
+    /// The characters from the one before a column on.
+    pub fn from<'a>(
+        &'a self,
+        line: &'a [u8],
+        col: usize,
+    ) -> impl Iterator<Item = (Place, Unit)> + 'a {
+        let start = self.skip(line, col, usize::MAX);
+        self.places(line, start, start)
+    }
+
+    /// Where the character at an offset is, or the end of the line.
+    pub fn place(&self, line: &[u8], offset: usize) -> Place {
+        let start = self.skip(line, usize::MAX, offset);
+        let mut end = start;
+        for (place, _) in self.places(line, start, start) {
+            if place.at >= offset {
+                return place;
+            }
+            end = place.end;
+        }
+        let start = self.start(end);
+        Place {
+            at: line.len(),
+            start,
+            cells: 1,
+            end: start + 1,
+        }
+    }
+
+    /// The column where the cursor rests in command mode: the last cell of a tab, and the
+    /// first of any other character.
+    pub fn column(&self, line: &[u8], offset: usize) -> usize {
+        let place = self.place(line, offset);
+        let tab = line[place.at..].starts_with(b"\t") && !self.columns.list;
+        place.start + if tab { place.cells.max(1) - 1 } else { 0 }
+    }
+
+    /// The character at a column, or the last one.
+    pub fn at_column(&self, line: &[u8], goal: usize) -> usize {
+        let mut last = 0;
+        for (place, _) in self.from(line, goal) {
+            // A character that combines is part of the one before it.
+            if place.cells > 0 {
+                last = place.at;
+            }
+            if place.end > goal {
+                break;
+            }
+        }
+        last
+    }
+
+    /// The column after a line, with the mark that list puts there.
+    fn end(&self, line: &[u8], ends: bool) -> usize {
+        let start = self.skip(line, usize::MAX, usize::MAX);
+        let last = self.places(line, start, start).last();
+        last.map_or(0, |(place, _)| place.end) + usize::from(ends)
+    }
+}
+
+impl Visual {
+    /// The columns of the numbers beside the text.
+    pub(crate) fn number_width(&self) -> usize {
+        if !self.editor.numbered() && !self.editor.flag("relativenumber") {
+            return 0;
+        }
+        let least = self.editor.num("numberwidth");
+        let digits = self.end().to_string().len();
+        (digits + 1).max(least).min(self.width() - 1)
+    }
+
+    pub(crate) fn rows(&self) -> Rows {
+        let wrap = self.editor.flag("wrap");
+        let mark = self.editor.value("showbreak").to_vec();
+        let width = (self.width() - self.number_width()).max(1);
+        let marked = self.columns().width(&mark);
+        let marked = if wrap && marked < width { marked } else { 0 };
+        let breaks = self.editor.flag("linebreak").then(|| {
+            let mut breaks = [false; 256];
+            for &b in self.editor.value("breakat") {
+                breaks[usize::from(b)] = true;
+            }
+            breaks
+        });
+        Rows {
+            columns: self.columns(),
+            width,
+            wrap,
+            breaks,
+            mark,
+            marked,
+        }
+    }
+
+    /// How many rows the screen goes down for another first line, or up if it is negative.
+    pub(crate) fn rows_since(&self, top: usize) -> isize {
+        let (low, high) = (self.top.min(top), self.top.max(top));
+        let most = self.height + 1;
+        let mut rows = 0;
+        for row in low..high.min(low + most) {
+            rows += self.tall(row).min(most);
+        }
+        let rows = rows.min(most) as isize;
+        if self.top < top {
+            -rows
+        } else {
+            rows
+        }
+    }
+
+    /// How many rows a line has on the screen.
+    pub(crate) fn tall(&self, row: usize) -> usize {
+        if !self.editor.flag("wrap") {
+            return 1;
+        }
+        let rows = self.rows();
+        let ends = self.editor.flag("list") && self.list_chars().eol.is_some();
+        let measure = |line: &[u8]| rows.end(line, ends).max(1).div_ceil(rows.width);
+        // One key asks for this several times, and 1 MB takes 10 ms with linebreak.
+        const LONG: usize = 4096;
+        let line = self.editor.buffer.shared_line(row);
+        let Some(line) = line.filter(|line| line.len() >= LONG) else {
+            return measure(self.line(row));
+        };
+        let mut last = self.measured.borrow_mut();
+        let known = |m: &&Measured| Rc::ptr_eq(&m.line, line) && m.rows == rows && m.ends == ends;
+        if let Some(known) = last.as_ref().filter(known) {
+            return known.tall;
+        }
+        let tall = measure(line);
+        *last = Some(Measured {
+            line: line.clone(),
+            rows,
+            ends,
+            tall,
+        });
+        tall
+    }
+
+    /// The motions g0, g^, gm, and g$, which go to a place in the cursor's row, and gj and
+    /// gk, which go to another row.
+    pub(crate) fn move_in_rows(&mut self, key: u8, n: usize, operating: bool) -> Result<Pos> {
+        let rows = self.rows();
+        let mut p = self.pos;
+        let place = rows.place(self.line(p.row), p.col);
+        let (width, fold) = match rows.wrap {
+            true => (rows.width, place.start / rows.width),
+            false => (rows.width, 0),
+        };
+        let begin = match rows.wrap {
+            true => fold * width,
+            false => self.left,
+        };
+        let line = self.line(p.row);
+        match key {
+            b'0' | b'^' => {
+                p.col = rows.at_column(line, begin);
+                if fold > 0 && rows.place(line, p.col).start < begin {
+                    p.col = next(line, p.col);
+                }
+                if key == b'^' {
+                    let text = line[p.col..].iter().position(|b| !blank(b));
+                    p.col = text.map_or(prev(line, line.len()), |at| p.col + at);
+                }
+                return Ok(p);
+            }
+            b'm' => {
+                p.col = rows.at_column(line, begin + width / 2);
+                return Ok(p);
+            }
+            b'$' => {
+                let goal = begin + width - 1;
+                p.col = rows.at_column(line, goal);
+                // The last row can end before the window does.
+                self.goal = Some(goal.min(rows.place(line, p.col).end - 1));
+                return Ok(p);
+            }
+            _ => {}
+        }
+        let up = key == b'k';
+        let ends = self.goal == Some(usize::MAX);
+        let goal = self.goal.unwrap_or_else(|| rows.column(line, p.col));
+        let across = match ends {
+            true => width - 1,
+            false if fold > 0 => (goal % width).max(rows.marked),
+            false => goal % width,
+        };
+        let mut fold = fold;
+        let mut beyond = false;
+        let mut last = self.tall(p.row) - 1;
+        for step in 0..n {
+            if up && fold > 0 {
+                fold -= 1;
+            } else if !up && fold < last {
+                fold += 1;
+            } else {
+                let edge = if up { 1 } else { self.end() };
+                if p.row == edge {
+                    if step == 0 {
+                        return Err("No more lines");
+                    }
+                    beyond = true;
+                    break;
+                }
+                p.row = if up { p.row - 1 } else { p.row + 1 };
+                last = self.tall(p.row) - 1;
+                fold = if up { last } else { 0 };
+            }
+        }
+        let goal = fold * width + across;
+        let line = self.line(p.row);
+        p.col = rows.at_column(line, goal);
+        if self.anchor.is_some() && rows.place(line, line.len()).start <= goal {
+            // A selection takes the end of a shorter line too.
+            p.col = line.len();
+        }
+        self.goal = Some(if ends { usize::MAX } else { goal });
+        if beyond && operating {
+            // The cursor goes there, and the operator does nothing.
+            self.pos = p;
+            return Err("No more lines");
+        }
+        Ok(p)
+    }
+
+    /// The row of the screen where the cursor is in its line, from 0.
+    pub(crate) fn row_in_line(&self, here: Pos) -> usize {
+        let rows = self.rows();
+        match rows.wrap {
+            true => rows.place(self.line(here.row), here.col).start / rows.width,
+            false => 0,
+        }
+    }
+
+    /// Go down from a line over whole lines that have at most some rows together. Returns
+    /// the line after them.
+    fn over(&self, from: usize, room: usize) -> usize {
+        let (mut row, mut used) = (from, 0);
+        while row <= self.end() {
+            used += self.tall(row);
+            if used > room {
+                break;
+            }
+            row += 1;
+        }
+        row
+    }
+
+    /// Go up from a line over whole lines above it that have at most some rows together.
+    pub(crate) fn under(&self, from: usize, room: usize) -> usize {
+        let (mut row, mut used) = (from, 0);
+        while row > 1 {
+            used += self.tall(row - 1);
+            if used > room {
+                break;
+            }
+            row -= 1;
+        }
+        row
+    }
+
+    /// How many rows scrolloff keeps in view above and below the cursor.
+    fn around(&self) -> usize {
+        self.editor.num("scrolloff").min(self.height / 2)
+    }
+
+    /// The nearest line that the cursor can be on where the screen is now. The first line
+    /// and the last one need no others around them.
+    pub(crate) fn within(&self, row: usize) -> usize {
+        let (around, bottom) = (self.around(), self.bottom());
+        let (mut low, mut high) = (self.top, bottom);
+        let mut used = 0;
+        let above = around.min(self.height.saturating_sub(1) / 2);
+        while self.top > 1 && low < self.end() && used < above {
+            used += self.tall(low);
+            low += 1;
+        }
+        used = 0;
+        while bottom < self.end() && high > self.top && used < around {
+            used += self.tall(high);
+            high -= 1;
+        }
+        if low <= high {
+            return row.clamp(low, high);
+        }
+        // Not both fit: the first line that has the most rows on its shorter side.
+        let shorter = |row: usize| {
+            let below = self.between(row + 1, bottom + 1);
+            self.between(self.top, row).min(below)
+        };
+        let lines = (high..=low.min(bottom)).rev();
+        lines.max_by_key(|&row| shorter(row)).unwrap_or(bottom)
+    }
+
+    /// The line in the middle of those on the screen, by their rows.
+    pub(crate) fn middle(&self) -> usize {
+        let bottom = self.bottom();
+        let mut half = self.between(self.top, bottom + 1).saturating_sub(1) / 2;
+        let mut row = self.top;
+        while row < bottom && half >= self.tall(row) {
+            half -= self.tall(row);
+            row += 1;
+        }
+        row
+    }
+
+    /// The last line that the screen shows whole.
+    pub(crate) fn bottom(&self) -> usize {
+        (self.over(self.top, self.height) - 1).max(self.top)
+    }
+
+    /// The line at the top of the screen that puts another in the middle. Lines go around it
+    /// as long as they fit, on the side that has fewer rows.
+    fn centered(&self, row: usize, above_first: bool, end: usize, most: bool) -> usize {
+        let (mut low, mut high) = (row, row);
+        let (mut above, mut below) = (0, 0);
+        let mut used = self.tall(row);
+        loop {
+            let down = match above.cmp(&below) {
+                std::cmp::Ordering::Less => false,
+                std::cmp::Ordering::Equal => !above_first,
+                std::cmp::Ordering::Greater => true,
+            };
+            let down = low == 1 || down && high < end;
+            if down && high == end {
+                return low;
+            }
+            let next = if down { high + 1 } else { low - 1 };
+            let more = if next > self.end() {
+                1
+            } else {
+                self.tall(next)
+            };
+            used += more;
+            // Measured: after a long way, a last line that would fit on either side goes below.
+            if used + usize::from(most && !down && above == below) > self.height {
+                return low;
+            }
+            if down {
+                high += 1;
+                below += more;
+            } else {
+                low -= 1;
+                above += more;
+            }
+        }
+    }
+
+    /// Whether the window has room for the lines from `bottom` + 1 to `row`, and for as many
+    /// lines below `row`. If it does, the window moves no further than it must to show `row`.
+    fn reaches(&self, row: usize, bottom: usize) -> bool {
+        let mut used = self.tall(row);
+        for step in 1..row.saturating_sub(bottom) {
+            used += self.tall(row - step);
+            used += if row + step > self.end() {
+                1
+            } else {
+                self.tall(row + step)
+            };
+            if used > self.height {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Go up from a line until scrolloff has its rows above it, with as many lines below.
+    /// Returns the line, and whether all of them fit in the window.
+    fn upward(&self, row: usize) -> (usize, bool) {
+        let around = self.around();
+        let (mut low, mut high) = (row, row);
+        let (mut above, mut used) = (0, self.tall(row));
+        while above < around && low > 1 {
+            let more = self.tall(low - 1);
+            used += more;
+            above += more;
+            if used > self.height {
+                return (low, false);
+            }
+            low -= 1;
+            if above > around {
+                break;
+            }
+            if high < self.end() {
+                high += 1;
+                used += self.tall(high);
+            }
+            if used > self.height {
+                return (low, false);
+            }
+        }
+        (low, true)
+    }
+
+    /// The same for the rows below a line. Returns the last line.
+    fn downward(&self, row: usize) -> (usize, bool) {
+        let (mut low, mut high) = (row, row);
+        let (mut below, mut used) = (0, self.tall(row));
+        while below < self.around() && high < self.end() {
+            let more = self.tall(high + 1);
+            used += more;
+            if low > 1 {
+                low -= 1;
+                used += self.tall(low);
+            }
+            if used > self.height {
+                return (high, false);
+            }
+            below += more;
+            high += 1;
+        }
+        (high, true)
+    }
+
+    /// Lines around one in pairs, below it first, until that side has its rows. Returns the
+    /// first line, the last one, and whether they fit.
+    fn paired(&self, row: usize, around: usize) -> (usize, usize, bool) {
+        let (mut low, mut high) = (row, row);
+        let (mut below, mut used) = (0, self.tall(row));
+        while below < around && high < self.end() {
+            let more = self.tall(high + 1);
+            used += more;
+            below += more;
+            if used > self.height {
+                return (low, high, false);
+            }
+            if below >= around {
+                return (low, high + 1, true);
+            }
+            if low > 1 {
+                used += self.tall(low - 1);
+                if used > self.height {
+                    return (low, high, false);
+                }
+                low -= 1;
+            }
+            high += 1;
+        }
+        (low, high, true)
+    }
+
+    /// The first line of those around one in pairs, above it first.
+    fn raised(&self, row: usize) -> usize {
+        let around = self.around();
+        let (mut low, mut high) = (row, row);
+        let (mut above, mut used) = (0, self.tall(row));
+        while above < around && low > 1 {
+            let more = self.tall(low - 1);
+            used += more;
+            above += more;
+            if used > self.height {
+                break;
+            }
+            if above < around && high < self.end() {
+                high += 1;
+                used += self.tall(high);
+                if used > self.height {
+                    break;
+                }
+            }
+            low -= 1;
+        }
+        low
+    }
+
+    /// The rows from one line up to another, or a height that is too much.
+    pub(crate) fn between(&self, from: usize, to: usize) -> usize {
+        let lines = (from..to).take(self.height + 1);
+        lines.map(|row| self.tall(row)).sum()
+    }
+
+    /// Scroll as little as brings the cursor into view, or put it in the middle if it is
+    /// far away. Measured on lines of all heights: how far that is, where the middle is, and
+    /// what comes first when the lines around the cursor do not all fit.
+    pub(crate) fn follow(&mut self, here: Pos) {
+        let height = self.height.max(1);
+        let end = self.end();
+        self.top = self.top.clamp(1, end);
+        let around = self.around();
+        let tall = self.tall(here.row);
+        if tall > height {
+            // The line has the screen for itself, and scrolls in it.
+            let row = self.row_in_line(here);
+            if self.top != here.row {
+                (self.top, self.skip) = (here.row, 0);
+            }
+            // Measured: on the way down, the rows above the screen count twice for scrolloff.
+            let more = (row + around + 1).saturating_sub(height + 2 * self.skip);
+            let least = (row + 1).saturating_sub(height).max(self.skip + more);
+            self.skip = least
+                .min(
+                    row.saturating_sub(around)
+                        .max(row + 1 - height.min(row + 1)),
+                )
+                .min(tall - height);
+            return;
+        }
+        self.skip = 0;
+        if self.scrolled == Some((self.top, here.row)) || self.settled == Some(self.view(here.row))
+        {
+            return;
+        }
+        match std::mem::take(&mut self.middle) {
+            true => self.top = self.centered(here.row, false, end, false),
+            false => self.uncover(here),
+        }
+        self.settled = Some(self.view(here.row));
+    }
+
+    /// What decides which line is at the top of the screen.
+    fn view(&self, row: usize) -> [usize; 7] {
+        let rows = self.rows();
+        let revision = self.editor.buffer.revision() as usize;
+        let wrap = usize::from(rows.wrap);
+        let around = self.around();
+        [
+            self.top,
+            row,
+            revision,
+            self.height,
+            rows.width,
+            wrap,
+            around,
+        ]
+    }
+
+    /// Scroll to a line that does not have what scrolloff wants around it.
+    fn uncover(&mut self, here: Pos) {
+        let (height, end, around) = (self.height.max(1), self.end(), self.around());
+        let above = self.top > 1 && self.between(self.top, here.row) < around;
+        if here.row < self.top || above {
+            let (low, fits) = self.upward(here.row);
+            let far = (self.top + around).saturating_sub(here.row)
+                > (height / 2).saturating_sub(2).max(1);
+            self.top = match far || !fits {
+                true => self.centered(here.row, false, end, false),
+                false => low,
+            };
+            return;
+        }
+        // Measured: a scrolloff of more than half the window keeps the cursor in the middle.
+        let wanted = self.editor.num("scrolloff");
+        let middle = wanted > height / 2;
+        let around = match middle {
+            true => wanted,
+            false => around,
+        };
+        let below = self.between(here.row + 1, end + 1).min(around);
+        if self.between(self.top, here.row + 1) + below <= height {
+            return;
+        }
+        let (low, high, fits) = match middle {
+            true => self.paired(here.row, around),
+            false => {
+                let (high, fits) = self.downward(here.row);
+                (here.row, high, fits)
+            }
+        };
+        let bottom = self.over(self.top, height) - 1;
+        let hidden = self.between(bottom + 1, here.row);
+        let far = !self.reaches(here.row, bottom);
+        self.top = if middle && !fits {
+            low
+        } else if far {
+            let near = here.row - bottom - 1 <= height;
+            let most = if around > 0 {
+                hidden + around > height
+            } else {
+                !near
+            };
+            self.centered(here.row, around > 0 || near, end, most)
+        } else if fits {
+            self.under(high + 1, height).max(self.top).min(here.row)
+        } else if high <= bottom {
+            self.top
+        } else {
+            self.raised(here.row)
+        };
+    }
+
+    /// The commands after z. The count before z is a line, and the dispatcher takes the
+    /// size of the window that can follow it.
+    pub fn reposition(&mut self, key: u8, count: usize) -> Result<()> {
+        if matches!(key, b's' | b'e' | b'l' | b'h' | b'L' | b'H') {
+            self.shift_screen(key, count.max(1));
+            return Ok(());
+        }
+        self.follow(self.pos);
+        let height = self.height.max(1);
+        let mut row = match count {
+            0 => self.pos.row,
+            _ => count.min(self.end()),
+        };
+        match key {
+            10 | 13 | b't' => self.top = row,
+            // The rows after the last line count as lines too.
+            b'.' | b'z' => self.top = self.centered(row, false, usize::MAX, false),
+            b'-' | b'b' => self.top = self.under(self.downward(row).0 + 1, height),
+            b'+' => {
+                if count == 0 {
+                    row = (self.bottom() + 1).min(self.end());
+                }
+                self.top = row;
+            }
+            b'^' => {
+                // The line above the window, or above the one that ends with the count's line.
+                row = match count {
+                    0 => self.top.saturating_sub(1).max(1),
+                    _ => self.under(row + 1, height),
+                };
+                self.top = self.under(row + 1, height);
+            }
+            _ => return Err("Invalid z command"),
+        }
+        self.top = self.top.min(row);
+        self.scrolled = None;
+        let line = self.line(row);
+        let col = match key {
+            // These keep the column.
+            b't' | b'z' | b'b' if row == self.pos.row => self.pos.col,
+            b't' | b'z' | b'b' => {
+                let rows = self.rows();
+                let goal = rows.column(self.line(self.pos.row), self.pos.col);
+                rows.at_column(line, goal)
+            }
+            _ => first(line),
+        };
+        self.pos = Pos::new(row, col);
+        self.goal = None;
+        Ok(())
+    }
+
+    /// Move the text sideways, where lines are not folded.
+    fn shift_screen(&mut self, key: u8, n: usize) {
+        let rows = self.rows();
+        if rows.wrap {
+            return;
+        }
+        self.scroll_sideways(&rows, self.pos);
+        let line = self.line(self.pos.row);
+        let place = rows.place(line, self.pos.col);
+        let half = rows.width / 2;
+        let left = match key {
+            b's' => place.start,
+            b'e' => place.end.saturating_sub(rows.width),
+            b'l' => self.left + n,
+            b'h' => self.left.saturating_sub(n),
+            b'L' => self.left + n * half,
+            _ => self.left.saturating_sub(n * half),
+        };
+        // The cursor stays in view, and in its line.
+        let last = rows.place(line, prev(line, line.len())).start;
+        let left = left.min(last);
+        let col = if place.start < left {
+            let at = rows.at_column(line, left);
+            match rows.place(line, at).start < left {
+                true => next(line, at),
+                false => at,
+            }
+        } else if place.end > left + rows.width {
+            let at = rows.at_column(line, left + rows.width - 1);
+            match rows.place(line, at).end > left + rows.width {
+                true => prev(line, at),
+                false => at,
+            }
+        } else {
+            place.at
+        };
+        self.left = left;
+        if col != self.pos.col {
+            self.pos.col = col;
+            self.goal = None;
+        }
+    }
+
+    /// Where lines are not folded, scroll sideways to the cursor.
+    pub(crate) fn scroll_sideways(&mut self, rows: &Rows, here: Pos) {
+        let line = self.line(here.row);
+        let place = rows.place(line, here.col);
+        let tab = line[place.at..].starts_with(b"\t") && !rows.columns.list;
+        // The cursor is at the end of a tab, and at the start of any other character.
+        let start = match tab && !self.inserting {
+            true => place.end - 1,
+            false => place.start,
+        };
+        let end = place.end.max(start + 1).min(start + rows.width);
+        let step = self.editor.num("sidescroll");
+        let off = self
+            .editor
+            .num("sidescrolloff")
+            .min(rows.width.saturating_sub(1) / 2);
+        let left = if start < self.left + off {
+            self.left + off - start
+        } else if end + off > self.left + rows.width {
+            end + off - self.left - rows.width
+        } else {
+            return;
+        };
+        let forward = start >= self.left + off;
+        self.left = if step == 0 || left >= rows.width / 2 {
+            // Far away, or without sidescroll: the cursor goes to the middle.
+            start.saturating_sub(rows.width / 2)
+        } else if forward {
+            self.left + left.max(step)
+        } else {
+            self.left.saturating_sub(left.max(step))
+        };
+    }
+
+    // ASCII Ctrl-B/F (pages), D/U (scroll count), E/Y (lines).
+    pub(crate) fn scroll_screen(&mut self, key: u8, count: usize) -> Result<Pos> {
+        self.follow(self.pos);
+        let height = self.height.max(1);
+        let end = self.end();
+        let n = count.max(1);
+        let before = self.top;
+        let mut row = self.pos.row;
+        let mut page = 0;
+        match key {
+            5 | 25 => {
+                let top = match key {
+                    5 => self.top.saturating_add(n).min(end),
+                    _ => self.top.saturating_sub(n).max(1),
+                };
+                if top == self.top {
+                    return Err("No more lines");
+                }
+                let rows = self.rows();
+                let goal = self
+                    .goal
+                    .unwrap_or_else(|| rows.column(self.line(row), self.pos.col));
+                self.goal = Some(goal);
+                self.top = top;
+                let there = self.within(row);
+                self.scrolled = Some((top, there));
+                if there == row {
+                    return Ok(self.pos);
+                }
+                return Ok(Pos::new(there, rows.at_column(self.line(there), goal)));
+            }
+            4 | 21 => {
+                if row == if key == 4 { end } else { 1 } {
+                    return Err("No more lines");
+                }
+                if count != 0 {
+                    // The next Ctrl-D and Ctrl-U go as far.
+                    self.editor.command(
+                        format!("set scroll={}", count.min(height)).as_bytes(),
+                        &mut std::io::empty(),
+                        &mut std::io::sink(),
+                    )?;
+                }
+                let distance = self.distance();
+                if key == 4 {
+                    let there = self.over(self.top, distance).max(self.top + 1);
+                    let last = self.under(end + 1, height).max(self.top);
+                    self.top = there.min(last);
+                    // Measured: the cursor goes as many rows as the text, or all of them
+                    // where the text ends.
+                    let far = if there > last {
+                        distance
+                    } else {
+                        self.between(before, there)
+                    };
+                    row = self.over(row, far);
+                } else {
+                    let there = self.under(self.top, distance);
+                    self.top = there.min(self.top - 1).max(1);
+                    let far = match self.top {
+                        1 => distance,
+                        top => self.between(top, before),
+                    };
+                    let above = self.under(row, far);
+                    row = match self.between(above, row) < far {
+                        true => above.saturating_sub(1).max(1),
+                        false => above,
+                    };
+                }
+                row = row.clamp(1, end);
+                if self.around() > 0 {
+                    row = self.within(row);
+                    self.scrolled = Some((self.top, row));
+                }
+            }
+            _ => {
+                if self.top == if key == 6 { end } else { 1 } {
+                    return Err("No more lines");
+                }
+                if key == 6 {
+                    // From the last full page it goes to the last line.
+                    let last = self.bottom() == end;
+                    for _ in 0..n.min(end) {
+                        page = self.page(self.over(self.top, height) as isize, -1);
+                        self.top = self.over(self.top, page).max(self.top + 1).min(end);
+                    }
+                    if last {
+                        self.top = end;
+                    }
+                    row = self.top;
+                } else {
+                    // Measured: from past the last full page, the empty rows count too.
+                    let more = (self.top + 2).saturating_sub(end);
+                    for _ in 0..n.min(end) {
+                        page = self.page(self.top as isize - 1, 1) + more;
+                        self.top = self.under(self.top, page).min(self.top - 1).max(1);
+                    }
+                    row = self.bottom();
+                }
+                row = self.within(row);
+                self.scrolled = Some((self.top, row));
+            }
+        }
+        // Measured: folded lines keep the message on the screen on the way up, and on the
+        // way down if the distance ends inside one of them.
+        let folded = |row: usize| self.tall(row) > 1;
+        let stays = match key {
+            4 | 6 => {
+                let distance = match key {
+                    4 => self.distance(),
+                    _ => page,
+                };
+                folded(self.top)
+                    && self.over(before, distance) == self.top
+                    && self.rows_since(before) < distance as isize
+            }
+            _ => (self.top..before).any(folded),
+        };
+        self.said |= stays;
+        Ok(Pos::new(row, first(self.line(row))))
+    }
+
+    /// How many rows Ctrl-F and Ctrl-B go. Two lines of the old page stay in view, or one or
+    /// none where they are so tall that they would leave too little room. Measured: what
+    /// counts are the first line outside the page and the three lines after it, on the way
+    /// back into the page.
+    fn page(&self, outside: isize, way: isize) -> usize {
+        let height = self.editor.num("window").min(self.height.max(1));
+        let tall = |n: isize| match usize::try_from(outside + n * way) {
+            Ok(row) if (1..=self.end()).contains(&row) => self.tall(row),
+            _ => 0,
+        };
+        let [next, first, second, third] = [0, 1, 2, 3].map(tall);
+        let fit = |rows: usize| rows + 2 <= height;
+        let kept = if fit(next + first + second) && fit(first + second + third) {
+            2
+        } else if fit(next + first) && fit(first + second) {
+            1
+        } else {
+            0
+        };
+        height.saturating_sub(kept).max(1)
+    }
+
+    /// How far Ctrl-D and Ctrl-U go.
+    fn distance(&self) -> usize {
+        let height = self.height.max(1);
+        match self.editor.num("scroll") {
+            0 => (height / 2).max(1),
+            set => set.min(height),
+        }
+    }
+}

@@ -9,7 +9,8 @@ Each line is a rule, an alias, a Defaults entry, or an include. A backslash at t
 Every file and include directory has to belong to user 0, must not be writable by others, and may be writable by its group only if that is group 0. A file is limited to 1 MiB. If one is not so, sudo refuses everyone. MISTAKES below says what an error in a file does.
 .SH RULES
 .nf
-USERS HOSTS = [(RUNAS)] [OPTION=VALUE]... [TAG:]... COMMAND [, ...] [: HOSTS = ...]
+USERS HOSTS = [(RUNAS)] [OPTION=VALUE]... [TAG:]... COMMAND [, ...]
+    [: HOSTS = ...]
 .fi
 .PP
 When several rules match, the last one decides. So general rules come first, and exceptions follow them.

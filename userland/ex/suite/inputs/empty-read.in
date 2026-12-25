@@ -1,0 +1,10 @@
+%d
+r src
+%p
+%d
+0r src
+%p
+1,$d
+0pu
+%p
+q!

@@ -2,10 +2,13 @@
 use super::{
     address::number,
     buffer::Text,
+    buffers::{Deletion, Each, Leaving, List, Step},
     files,
-    maps::{self, MapCommand},
+    maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     pattern::Pattern,
-    seen, Editor, RegisterShape, Result, MODIFIED, WRITE,
+    seen,
+    settings::Scope,
+    Editor, Input, RegisterShape, Result, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{
@@ -47,6 +50,35 @@ pub(crate) enum More {
     First,
     Last,
     WriteNext,
+    /// Go to a buffer by its number or its name, or list them.
+    Buffer,
+    Step(Step),
+    Buffers,
+    AddBuffer,
+    DeleteBuffer(Deletion),
+    Hide,
+    /// Run a command in each file of a list.
+    Each(List),
+    View,
+    /// Make a window, for another file if there is an argument.
+    Split {
+        across: bool,
+        view: bool,
+    },
+    /// Make a window for a new text.
+    SplitNew {
+        across: bool,
+    },
+    SplitBuffer,
+    /// A command whose window comes at some place.
+    Placed(Place),
+    Beside,
+    Close,
+    Only,
+    Resize,
+    WindowKey,
+    EachWindow,
+    Set(Scope),
     Let,
     Messages,
     Directory,
@@ -55,11 +87,11 @@ pub(crate) enum More {
     Refused(&'static str),
 }
 
-const SCRIPT: &str = "Vim's script language is not here";
+pub(crate) const SCRIPT: &str = "Vim's script language is not here";
 const COLORS: &str = "Syntax colors are not here";
 const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
-const WINDOWS: &str = "There is one window here";
+const TABS: &str = "There are no tab pages here";
 
 /// A command's name, how short it can be, and what it is.
 const COMMANDS: &[(&str, usize, More)] = &[
@@ -81,6 +113,27 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("xall", 2, More::WriteQuitAll),
     ("qall", 2, More::QuitAll),
     ("quitall", 5, More::QuitAll),
+    ("buffer", 1, More::Buffer),
+    ("bnext", 2, More::Step(Step::Next)),
+    ("bprevious", 2, More::Step(Step::Previous)),
+    ("bNext", 2, More::Step(Step::Previous)),
+    ("bfirst", 2, More::Step(Step::First)),
+    ("brewind", 2, More::Step(Step::First)),
+    ("blast", 2, More::Step(Step::Last)),
+    ("bmodified", 2, More::Step(Step::Modified)),
+    ("buffers", 7, More::Buffers),
+    ("files", 5, More::Buffers),
+    ("ls", 2, More::Buffers),
+    ("badd", 3, More::AddBuffer),
+    ("bdelete", 2, More::DeleteBuffer(Deletion::Delete)),
+    ("bwipeout", 2, More::DeleteBuffer(Deletion::Wipe)),
+    ("bunload", 3, More::DeleteBuffer(Deletion::Unload)),
+    ("hide", 3, More::Hide),
+    ("bufdo", 5, More::Each(List::Buffers)),
+    ("argdo", 5, More::Each(List::Arguments)),
+    ("view", 3, More::View),
+    ("setlocal", 4, More::Set(Scope::Local)),
+    ("setglobal", 4, More::Set(Scope::Global)),
     ("update", 2, More::Update),
     ("saveas", 3, More::SaveAs),
     ("enew", 3, More::New),
@@ -130,19 +183,54 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("perl", 2, More::Refused(SCRIPT)),
     ("lua", 3, More::Refused(SCRIPT)),
     ("help", 1, More::Refused(HELP)),
-    ("split", 2, More::Refused(WINDOWS)),
-    ("vsplit", 2, More::Refused(WINDOWS)),
-    ("sview", 2, More::Refused(WINDOWS)),
-    ("new", 3, More::Refused(WINDOWS)),
-    ("vnew", 3, More::Refused(WINDOWS)),
-    ("tabnew", 6, More::Refused(WINDOWS)),
-    ("tabedit", 4, More::Refused(WINDOWS)),
-    ("tabnext", 4, More::Refused(WINDOWS)),
-    ("tabprevious", 4, More::Refused(WINDOWS)),
-    ("tabclose", 4, More::Refused(WINDOWS)),
-    ("wincmd", 4, More::Refused(WINDOWS)),
-    ("close", 3, More::Refused(WINDOWS)),
-    ("only", 2, More::Nothing),
+    (
+        "split",
+        2,
+        More::Split {
+            across: false,
+            view: false,
+        },
+    ),
+    (
+        "vsplit",
+        2,
+        More::Split {
+            across: true,
+            view: false,
+        },
+    ),
+    (
+        "sview",
+        2,
+        More::Split {
+            across: false,
+            view: true,
+        },
+    ),
+    ("new", 3, More::SplitNew { across: false }),
+    ("vnew", 3, More::SplitNew { across: true }),
+    ("sbuffer", 2, More::SplitBuffer),
+    ("vertical", 4, More::Beside),
+    ("aboveleft", 3, More::Placed(Place::Before)),
+    ("leftabove", 5, More::Placed(Place::Before)),
+    ("belowright", 3, More::Placed(Place::After)),
+    ("rightbelow", 6, More::Placed(Place::After)),
+    ("topleft", 2, More::Placed(Place::First)),
+    ("botright", 2, More::Placed(Place::Last)),
+    ("close", 3, More::Close),
+    ("only", 2, More::Only),
+    ("resize", 3, More::Resize),
+    ("wincmd", 4, More::WindowKey),
+    ("windo", 5, More::EachWindow),
+    ("tab", 3, More::Refused(TABS)),
+    ("tabnew", 6, More::Refused(TABS)),
+    ("tabedit", 4, More::Refused(TABS)),
+    ("tabnext", 4, More::Refused(TABS)),
+    ("tabprevious", 4, More::Refused(TABS)),
+    ("tabNext", 4, More::Refused(TABS)),
+    ("tabclose", 4, More::Refused(TABS)),
+    ("tabonly", 4, More::Refused(TABS)),
+    ("tabs", 4, More::Refused(TABS)),
 ];
 
 /// Read the name of one of these commands, and the ! after it.
@@ -175,10 +263,216 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     Some((found, bang))
 }
 
+/// What the numbers in front of a command are, if they are not those of lines.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Unit {
+    Count,
+    Buffer,
+    Argument,
+    Window,
+}
+
+/// One end of a range that is not one of lines: a number, . or $, with + and - after it, or
+/// nothing.
+#[derive(Clone, Copy)]
+struct End {
+    base: Option<Base>,
+    offset: isize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Base {
+    Number(usize),
+    Here,
+    Last,
+}
+
+impl End {
+    fn read(s: &mut &[u8]) -> Result<Self> {
+        let base = match s.first() {
+            Some(b'.') => Some(Base::Here),
+            Some(b'$') => Some(Base::Last),
+            _ => None,
+        };
+        *s = &s[usize::from(base.is_some())..];
+        let mut end = End { base, offset: 0 };
+        if base.is_none() {
+            end.base = number(s)?.map(Base::Number);
+        }
+        *s = s.trim_ascii_start();
+        while let Some(sign @ (b'+' | b'-')) = s.first() {
+            let sign = if *sign == b'+' { 1 } else { -1 };
+            *s = &s[1..];
+            let by = number(s)?.unwrap_or(1);
+            let by = isize::try_from(by).map_err(|_| ADDRESS)?;
+            end.offset = end.offset.saturating_add(sign * by);
+            end.base.get_or_insert(Base::Here);
+            *s = s.trim_ascii_start();
+        }
+        Ok(end)
+    }
+    fn number(self, here: usize, last: usize) -> usize {
+        let base = match self.base {
+            Some(Base::Number(number)) => number,
+            Some(Base::Last) => last,
+            _ => here,
+        };
+        base.saturating_add_signed(self.offset)
+    }
+}
+
+impl Editor {
+    /// Fail if a number names another window than the current one.
+    pub(crate) fn own_window(&self, range: Option<(usize, usize)>) -> Result<()> {
+        match range {
+            Some((_, at)) if at > self.elsewhere.len() + 1 => Err(ADDRESS),
+            Some((_, at)) if at.max(1) != self.window.max(1) => Err(ONE_WINDOW),
+            _ => Ok(()),
+        }
+    }
+
+    /// Read the numbers in front of a command that counts something else than lines, and leave
+    /// the command. Vim's reference manual, :argdo, :bufdo, :windo, and :buffer.
+    pub(crate) fn counted(&self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
+        let mut rest = *s;
+        let (mut low, mut high, mut any) = (None, None, false);
+        if let Some(tail) = rest.strip_prefix(b"%") {
+            (rest, any) = (tail, true);
+        } else {
+            let Ok(first) = End::read(&mut rest) else {
+                return Ok(None);
+            };
+            (low, high) = (Some(first), Some(first));
+            if let Some(tail) = rest.strip_prefix(b",") {
+                rest = tail.trim_ascii_start();
+                let Ok(second) = End::read(&mut rest) else {
+                    return Ok(None);
+                };
+                (high, any) = (Some(second), true);
+            }
+            any |= first.base.is_some();
+        }
+        rest = rest.trim_ascii_start();
+        let unit = command(&mut &rest[..]).and_then(|(what, _)| what.unit());
+        let Some(unit) = unit.filter(|_| any) else {
+            return Ok(None);
+        };
+        let (here, last) = match unit {
+            Unit::Count => {
+                let plain = |end: Option<End>| {
+                    end.is_some_and(|end| matches!(end.base, Some(Base::Number(_))))
+                };
+                if !plain(low) || !plain(high) {
+                    return Ok(None);
+                }
+                (0, 0)
+            }
+            Unit::Buffer => {
+                let others = self.others.iter().map(|other| other.number);
+                (self.number, others.fold(self.number, usize::max))
+            }
+            Unit::Argument => (self.index + 1, self.arguments.len()),
+            Unit::Window => (self.window.max(1), self.elsewhere.len() + 1),
+        };
+        let low = low.map_or(1, |end| end.number(here, last));
+        let high = high.map_or(last, |end| end.number(here, last));
+        if low > high && unit != Unit::Count {
+            return Err(ADDRESS);
+        }
+        *s = rest;
+        Ok(Some((low.min(high), low.max(high))))
+    }
+}
+
+/// The numbers from 1 up to the last one that a range names.
+fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> {
+    match range {
+        None => Ok((1, last)),
+        Some((_, high)) if high > last => Err(ADDRESS),
+        // Measured: 0 is the first one.
+        Some((low, high)) => Ok((low.max(1), high.max(1))),
+    }
+}
+
+const NO_RANGE: &str = "No range allowed";
+const ONE_WINDOW: &str = "Only the current window can be closed by its number";
+
 impl More {
+    /// What the numbers in front of the command are, if they are not those of lines.
+    fn unit(self) -> Option<Unit> {
+        match self {
+            More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer => Some(Unit::Buffer),
+            More::Each(List::Buffers) => Some(Unit::Buffer),
+            More::Each(List::Arguments) => Some(Unit::Argument),
+            More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
+            More::Step(_)
+            | More::Split { .. }
+            | More::SplitNew { .. }
+            | More::Placed(_)
+            | More::Beside
+            | More::Resize
+            | More::WindowKey => Some(Unit::Count),
+            _ => None,
+        }
+    }
+
+    /// Fail if the command does not take a range in front of it. Measured in Vim. `counted`
+    /// tells that it is not one of lines.
+    pub(crate) fn allow_range(self, counted: bool) -> Result<()> {
+        match self {
+            More::Map(_)
+            | More::Registers
+            | More::Marks
+            | More::DeleteMarks
+            | More::Earlier
+            | More::Later
+            | More::WriteAll
+            | More::WriteQuitAll
+            | More::QuitAll
+            | More::SaveAs
+            | More::New
+            | More::View
+            | More::Buffers
+            | More::AddBuffer
+            | More::Set(_)
+            | More::First
+            | More::Last
+            | More::Let
+            | More::Messages
+            | More::Directory
+            | More::Nothing => Err(NO_RANGE),
+            // A mark or a pattern names a line.
+            _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether what the command writes is only for a person who looks. Measured: Vim's ex -s
+    /// says nothing for these.
+    pub(crate) fn only_tells(self) -> bool {
+        matches!(
+            self,
+            More::Map(_)
+                | More::Registers
+                | More::Marks
+                | More::Buffers
+                | More::Messages
+                | More::Directory
+        )
+    }
+
     /// Whether a bar is a part of the command, and does not end it.
     pub(crate) fn takes_bars(self) -> bool {
-        matches!(self, More::Normal | More::Refused(SCRIPT))
+        matches!(
+            self,
+            More::Normal
+                | More::Refused(SCRIPT)
+                | More::Hide
+                | More::Each(_)
+                | More::EachWindow
+                | More::Placed(_)
+                | More::Beside
+        )
     }
 
     /// Where the command ends, if another follows after a bar.
@@ -349,6 +643,7 @@ impl Editor {
         bang: bool,
         range: Option<(usize, usize)>,
         args: &[u8],
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let args = if matches!(what, More::Normal) {
@@ -358,6 +653,12 @@ impl Editor {
         };
         let all = (1, self.buffer.len().max(1));
         let here = (self.buffer.dot.max(1), self.buffer.dot.max(1));
+        // With ! text that is not saved stays, and nothing is lost.
+        let buffer = Leaving {
+            write: true,
+            hide: bang && self.buffer.modified(),
+            ..Default::default()
+        };
         match what {
             More::Map(how) => {
                 // A bar in the keys has a backslash before it.
@@ -369,30 +670,47 @@ impl Editor {
             }
             More::Normal => return self.normal(range, args, bang, out),
             More::Sort => return self.sort(range.unwrap_or(all), args, bang),
-            More::Align(side) => return self.align(range.unwrap_or(here), side, args),
+            More::Align(side) => {
+                let row = self.buffer.dot;
+                self.align(range.unwrap_or(here), side, args)?;
+                if !self.ask {
+                    // Measured: without a screen the current line stays.
+                    self.went = None;
+                    self.buffer.focus(row);
+                }
+                return Ok(());
+            }
             More::Retab => return self.retab(range.unwrap_or(all), args, bang),
             More::Registers => return self.show_registers(args, out),
             More::Marks => return self.show_marks(args, out),
             More::DeleteMarks => return self.delete_marks(args, bang),
             More::Undo | More::Earlier | More::Later => {
-                if let Some(to) = self.undo_by(what, args)? {
-                    self.went = Some(to);
+                match self.undo_by(what, args) {
+                    Ok(None) => {}
+                    Ok(Some(to)) => self.went = Some(to),
+                    // Measured: that there is nothing to undo is no failure.
+                    Err(e @ (super::buffer::OLDEST | super::buffer::NEWEST)) if !self.ask => {
+                        self.note = String::from_utf8_lossy(&self.explain(e)).into();
+                    }
+                    Err(e) => return Err(e),
                 }
                 return Ok(());
             }
-            More::WriteAll => {
-                if self.buffer.modified() {
-                    self.file_command(b'w', None, b"", bang, out)?;
-                }
-            }
+            More::WriteAll => return self.write_all(bang, out),
             More::WriteQuitAll => {
-                if self.buffer.modified() {
-                    self.file_command(b'w', None, b"", bang, out)?;
+                self.write_all(bang, out)?;
+                self.quit = true;
+            }
+            More::QuitAll => {
+                if !bang && self.buffer.modified() {
+                    let name = self.name.clone();
+                    return Err(self.blame_file(&name));
+                }
+                if !bang {
+                    self.check_others(out)?;
                 }
                 self.quit = true;
             }
-            More::QuitAll if !bang && self.buffer.modified() => return Err(MODIFIED),
-            More::QuitAll => self.quit = true,
             More::Update => {
                 if self.buffer.modified() {
                     self.file_command(b'X', range, args, bang, out)?;
@@ -403,20 +721,183 @@ impl Editor {
                     return Err("Argument required");
                 }
                 let name = self.filename(args)?;
+                self.not_loaded(&name)?;
+                let own = self.name.clone();
                 self.file_command(b'X', None, args, bang, out)?;
-                if name != self.name {
-                    self.alternate = std::mem::replace(&mut self.name, name);
+                if name != self.name || own.is_empty() {
+                    self.rename(name, true)?;
                     self.buffer.saved();
-                    self.renamed = false;
                     self.disk = files::Disk::now(&self.name);
                 }
             }
             More::New => {
-                if !bang && self.buffer.modified() {
-                    return Err(MODIFIED);
-                }
-                self.load(b"", b"");
+                return self.new_buffer(Leaving {
+                    force: bang,
+                    ..Default::default()
+                });
             }
+            More::Buffer => {
+                // The argument can have a command in front of it.
+                let mut args = args;
+                let first = super::commands::first_command(&mut args)?;
+                let number = self.wanted_buffer(range.map(|r| r.1), args)?;
+                self.go_to_buffer(number, buffer, out)?;
+                return self.run_first(first, input, out);
+            }
+            More::Step(step) => {
+                let count = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
+                let number = self.step_to(step, count)?;
+                return self.go_to_buffer(number, buffer, out);
+            }
+            More::Buffers => return self.list_buffers(bang, args, out),
+            More::AddBuffer => return self.add_buffer(args),
+            More::DeleteBuffer(what) => return self.delete_buffers(what, bang, range, args, out),
+            More::Each(list) => {
+                let last = match list {
+                    List::Buffers => self.last_number,
+                    List::Arguments => self.arguments.len(),
+                };
+                let each = Each {
+                    list: Some(list),
+                    range: within(range, last)?,
+                    hide: bang || self.flag("hidden"),
+                    command: args.to_vec(),
+                };
+                return self.in_each(each, input, out);
+            }
+            More::Hide if args.is_empty() => {
+                // Closing the window hides its text.
+                self.own_window(range)?;
+                return self.close_window(false, true, out);
+            }
+            More::Close => {
+                self.own_window(range)?;
+                return self.close_window(bang, false, out);
+            }
+            More::Only => {
+                self.own_window(range)?;
+                self.window_command(WindowCommand::Only { force: bang }, out)?;
+            }
+            More::Split { across, view } => {
+                let from = self.number;
+                let (first, args) = self.make_window(across, range, args, out)?;
+                let own =
+                    !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
+                let result = match &args[..] {
+                    b"" => Ok(()),
+                    _ if own => {
+                        // Measured: a window that asks for its own file starts at the top.
+                        self.arrive_at((1, 0));
+                        self.note = self.describe();
+                        Ok(())
+                    }
+                    _ if view => self.more(More::View, false, None, &args, input, out),
+                    _ => self.file_command(b'e', None, &args, false, out),
+                };
+                if view && result.is_ok() {
+                    self.set_flag("readonly", true);
+                }
+                return self.settle_window(from, result, first, input, out);
+            }
+            More::SplitNew { across } => {
+                let from = self.number;
+                let (first, args) = self.make_window(across, range, args, out)?;
+                let how = Leaving {
+                    hide: true,
+                    ..Default::default()
+                };
+                let result = self.new_buffer(how).and_then(|()| match &args[..] {
+                    b"" => Ok(()),
+                    _ => self.file_command(b'e', None, &args, false, out),
+                });
+                return self.settle_window(from, result, first, input, out);
+            }
+            More::SplitBuffer => {
+                let mut args = args;
+                let first = super::commands::first_command(&mut args)?;
+                let number = self.wanted_buffer(range.map(|r| r.1), args)?;
+                let from = self.number;
+                self.make_window(false, None, b"", out)?;
+                let result = self.go_to_buffer(number, buffer, out);
+                return self.settle_window(from, result, first, input, out);
+            }
+            More::Beside | More::Placed(_) => {
+                if args.is_empty() {
+                    return Err("Argument required");
+                }
+                let before = self.shape;
+                match what {
+                    More::Placed(place) => self.shape.0 = place,
+                    _ => self.shape.1 = true,
+                }
+                let mut line = args.to_vec();
+                if let Some((_, count)) = range {
+                    line.splice(0..0, count.to_string().bytes());
+                }
+                let result = self.execute(&line, input, out);
+                self.shape = before;
+                return result;
+            }
+            More::Resize => {
+                let mut size = args;
+                let sign = match size.first() {
+                    Some(b'+') => 1,
+                    Some(b'-') => -1,
+                    _ => 0,
+                };
+                size = &size[usize::from(sign != 0)..];
+                let given = number(&mut size)?;
+                if !size.is_empty() {
+                    return Err("Invalid argument");
+                }
+                let size = match given.or(range.map(|r| r.1)) {
+                    None if sign == 0 => Size::Most,
+                    Some(size) if sign == 0 => Size::Exactly(size),
+                    size => Size::More(sign * size.unwrap_or(1) as isize),
+                };
+                let across = self.shape.1;
+                self.window_command(WindowCommand::Resize { across, size }, out)?;
+            }
+            More::WindowKey => {
+                let [key] = args else {
+                    return Err("Invalid argument");
+                };
+                let count = range.map(|r| r.1);
+                self.window_command(WindowCommand::Key { key: *key, count }, out)?;
+            }
+            More::EachWindow => {
+                let range = match range {
+                    // As many as there are when it gets there.
+                    None => (1, usize::MAX),
+                    range => within(range, self.elsewhere.len() + 1)?,
+                };
+                let each = Each {
+                    list: None,
+                    range,
+                    hide: self.flag("hidden"),
+                    command: args.to_vec(),
+                };
+                return self.in_each(each, input, out);
+            }
+            More::Hide => {
+                let hidden = self.flag("hidden");
+                self.set_flag("hidden", true);
+                let result = self.execute(args, input, out);
+                self.set_flag("hidden", hidden);
+                return result;
+            }
+            More::View => {
+                let mut args = args;
+                let first = super::commands::first_command(&mut args)?;
+                let own = self.filename(args).is_ok_and(|name| name == self.name);
+                let before = std::mem::replace(&mut self.settings.only_read, !own);
+                let result = self.file_command(b'e', None, args, bang, out);
+                self.settings.only_read = before;
+                result?;
+                self.set_flag("readonly", true);
+                return self.run_first(first, input, out);
+            }
+            More::Set(scope) => return self.set_options(scope, args, out),
             More::Previous => {
                 let back = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
                 let to = self
@@ -435,7 +916,8 @@ impl Editor {
             }
             More::WriteNext => {
                 self.file_command(b'X', None, args, bang, out)?;
-                return self.go_to_argument(self.index + 1, bang, out);
+                let count = range.map_or(1, |r| r.1);
+                return self.go_to_argument(self.index + count, bang, out);
             }
             More::Let => return self.let_leader(args),
             More::Messages => {
@@ -700,11 +1182,12 @@ impl Editor {
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');
         }
+        let alternate = self.alternate_name().to_vec();
         let others = [
             (b'.', &self.last_insertion),
             (b':', &self.last_command),
             (b'%', &self.name),
-            (b'#', &self.alternate),
+            (b'#', &alternate),
             (b'/', &self.last_pattern),
         ];
         for (name, value) in others {
@@ -727,10 +1210,15 @@ impl Editor {
             if !names.is_empty() && !names.contains(&name) {
                 continue;
             }
-            let Ok((row, col)) = self.buffer.marked(name) else {
-                continue;
+            let far = self.far_mark(name);
+            let ((row, col), line) = match (self.buffer.marked(name), &far) {
+                (Ok(place), _) => {
+                    let line = self.buffer.line(place.0).unwrap_or_default();
+                    (place, line.trim_ascii_start())
+                }
+                (_, Some((file, place))) => (*place, self.name_of(*file).unwrap_or_default()),
+                _ => continue,
             };
-            let line = self.buffer.line(row).unwrap_or_default().trim_ascii_start();
             let shown = super::without_controls(line);
             let end = shown.unit_indices().map(|(at, _)| at).nth(63);
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
@@ -773,6 +1261,7 @@ impl Editor {
                 return Err("Invalid argument");
             }
             self.buffer.forget_marks(|name| (from..=to).contains(&name));
+            self.forget_far_marks(|name| (from..=to).contains(&name));
             s = if to == from && rest.first() != Some(&b'-') {
                 rest
             } else {
@@ -839,14 +1328,8 @@ impl Editor {
             None => return Err("Cannot go beyond last file"),
         };
         let file = file.clone();
-        self.leave(force)?;
-        if self.recovering {
-            self.recover(&file, true)?;
-        } else {
-            self.open(&file, out)?;
-        }
-        self.index = index;
-        self.buffer.focus(1);
+        self.go_to_file(index, &file, force, out)?;
+        self.go_on_from(index);
         Ok(())
     }
 }

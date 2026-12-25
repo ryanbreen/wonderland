@@ -1,7 +1,7 @@
 //! What ex and vi read when they start: Vim's reference manual, starting.txt, and POSIX's
 //! Initialization in ex and vi. A line that this editor cannot use gives one warning, and
 //! the lines after it still run.
-use super::{recovery, seen, Editor, Result, WRITE};
+use super::{recovery, seen, Editor, Input, Result, WRITE};
 use std::{
     env,
     ffi::OsStr,
@@ -54,21 +54,49 @@ fn is(line: &[u8], names: &[&str]) -> bool {
     names.iter().any(|name| name.as_bytes() == word)
 }
 
-/// A file's lines, where one that starts with a backslash goes on with the one before it.
-/// Each comes with its number.
-fn logical_lines(text: &[u8]) -> Vec<(usize, Vec<u8>)> {
+/// Where the commands of a file print. What the last one said of a file waits here, and is
+/// lost when the next has something to say of one.
+struct Output<'a> {
+    kept: String,
+    out: &'a mut dyn Write,
+}
+
+impl Output<'_> {
+    fn release(&mut self) -> Result<()> {
+        self.write_all(b"").map_err(|_| WRITE)
+    }
+}
+
+impl Write for Output<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.write_all(bytes)?;
+        Ok(bytes.len())
+    }
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let kept = std::mem::take(&mut self.kept);
+        if !kept.is_empty() {
+            writeln!(self.out, "{kept}")?;
+        }
+        self.out.write_all(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.write_all(b"")?;
+        self.out.flush()
+    }
+}
+
+/// A file's lines from one of them on, each with its number. If `joined` is set, one that
+/// starts with a backslash goes on with the one before it.
+fn logical_lines(text: &[u8], first: usize, joined: bool) -> Vec<(usize, Vec<u8>)> {
     let mut lines: Vec<(usize, Vec<u8>)> = Vec::new();
-    for (i, line) in text
-        .strip_suffix(b"\n")
-        .unwrap_or(text)
-        .split(|&b| b == b'\n')
-        .enumerate()
-    {
+    let text = text.strip_suffix(b"\n").unwrap_or(text);
+    let numbered = (1..).zip(text.split(|&b| b == b'\n'));
+    for (number, line) in numbered.skip(first - 1) {
         let start = line.trim_ascii_start();
-        match lines.last_mut() {
+        match lines.last_mut().filter(|_| joined) {
             Some((_, last)) if start.starts_with(b"\\") => last.extend_from_slice(&start[1..]),
             Some(_) if start.starts_with(b"\"\\ ") => {}
-            _ => lines.push((i + 1, line.to_vec())),
+            _ => lines.push((number, line.to_vec())),
         }
     }
     lines
@@ -125,13 +153,15 @@ impl Editor {
     /// Run the startup files. `visual` keeps what is wrong with them for the screen, which
     /// has it in one line and in :messages.
     pub fn initialize(&mut self, visual: bool, out: &mut dyn Write) -> Result<()> {
+        self.compatible = self.options.script || self.options.startup.is_some();
         if !self.options.ex || self.options.script {
             return Ok(());
         }
         let mut wrong = Vec::new();
-        self.starting = Some(0);
+        self.starting = true;
         let result = self.startup_files(&mut wrong, out);
-        self.starting = None;
+        self.starting = false;
+        self.sources.clear();
         self.buffer.forget_changes();
         for line in &wrong {
             if visual {
@@ -201,7 +231,7 @@ impl Editor {
         }
         if !found {
             // Vim starts a user who has no file of his own with these.
-            let defaults = b"set incsearch nrformats=bin,hex scrolloff=5 showcmd\nnoremap Q gq";
+            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd\nnoremap Q gq";
             self.run_file(b"", defaults, wrong, out)?;
         }
         if !self.done() && self.flag("exrc") {
@@ -257,7 +287,7 @@ impl Editor {
         }
     }
 
-    /// Run the commands of a file, and collect what is wrong with it.
+    /// Run the commands of a startup file. Nobody is there yet to answer questions.
     fn run_file(
         &mut self,
         name: &[u8],
@@ -265,9 +295,35 @@ impl Editor {
         wrong: &mut Vec<Vec<u8>>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let lines = logical_lines(text);
+        let mut nobody = io::empty();
+        self.run_lines(name, text, wrong, &mut Input::typed(&mut nobody), out)
+    }
+
+    /// Run the commands of a file, and collect what is wrong with it.
+    fn run_lines(
+        &mut self,
+        name: &[u8],
+        text: &[u8],
+        wrong: &mut Vec<Vec<u8>>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut joined = !self.compatible;
+        let mut lines = logical_lines(text, 1, joined);
         let mut at = 0;
+        // Whether a command said something. How many lines came or went is only said first.
+        let mut told = false;
+        let out = &mut Output {
+            kept: String::new(),
+            out,
+        };
+        self.sources.push((name.to_vec(), 0));
         while at < lines.len() && !self.done() {
+            if joined == self.compatible {
+                // :set nocompatible counts from the next line on.
+                joined = !joined;
+                (lines, at) = (logical_lines(text, lines[at].0, joined), 0);
+            }
             let (number, line) = &lines[at];
             let mut count = block(&lines[at..]);
             if is(line, &["fini", "finis", "finish"]) {
@@ -275,20 +331,103 @@ impl Editor {
             }
             // Text for :append and the like is on the lines that follow.
             let rest = lines[at + 1..].iter().map(|(_, line)| line.as_slice());
-            let rest: Vec<u8> = rest.collect::<Vec<_>>().join(&b'\n');
-            let mut input = &rest[..];
+            let rest: Vec<u8> = rest.flat_map(|line| [line, b"\n"].concat()).collect();
+            let mut after = &rest[..];
+            if let Some(source) = self.sources.last_mut() {
+                source.1 = *number;
+            }
             let result = match self.sourced(line) {
-                Some(path) => self.source_startup(&path, wrong, out),
-                None => self.command(line, &mut input, out),
+                Some(path) => self.source_file(&path, wrong, input, out),
+                None => self.command_from(line, &mut input.within(&mut after), out),
             };
-            let taken = &rest[..rest.len() - input.len()];
+            let taken = &rest[..rest.len() - after.len()];
             count = count.max(1 + taken.iter().filter(|&&b| b == b'\n').count());
-            if let Err(error) = result {
-                self.checkpoint()?;
-                let place = format!(" line {number}: ");
-                wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
+            match result {
+                Err(error) => {
+                    self.checkpoint()?;
+                    if self.starting {
+                        let place = format!(" line {number}: ");
+                        wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
+                    } else {
+                        self.report(error, out)?;
+                    }
+                }
+                Ok(()) if !self.starting && !self.options.script => {
+                    // Measured: what is said of a file takes the place of what the last
+                    // command said of one.
+                    let note = self.take_note();
+                    if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
+                        if note.contains("\" ") && note.contains(" --") {
+                            // What :f says takes the place of nothing.
+                            out.release()?;
+                        }
+                        out.kept = note;
+                        told = true;
+                    } else if self.ask && note.contains(" substitution") {
+                        // Nothing is said of these, and what was said before stays.
+                        out.release()?;
+                        told = true;
+                    } else if !note.is_empty() && !(self.ask && told) {
+                        writeln!(out, "{note}").map_err(|_| WRITE)?;
+                        told = true;
+                    }
+                }
+                Ok(()) => (),
             }
             at += count;
+            if self.asking.is_some() {
+                let rest = lines[at.min(lines.len())..].iter();
+                let rest: Vec<_> = rest.map(|(_, line)| line.as_slice()).collect();
+                self.defer(&rest.join(&b'\n'));
+                break;
+            }
+        }
+        self.sources.pop();
+        out.release()
+    }
+
+    /// Say what is wrong with a line of a file whose commands run, and where it is.
+    fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if !self.ask {
+            return self.diagnose(error, out);
+        }
+        let error = self.explain(error);
+        let line = self.sources.last().map_or(0, |source| source.1);
+        let mut place = Vec::new();
+        for (i, (name, line)) in self.sources.iter().enumerate() {
+            place.extend_from_slice(name);
+            if i + 1 < self.sources.len() {
+                place.extend(format!("[{line}]..").bytes());
+            }
+        }
+        let mut lines = Vec::new();
+        let known = self.reported.as_ref().filter(|(old, _)| *old == place);
+        if known.is_none() {
+            let start = if self.caller {
+                "command line..script "
+            } else {
+                ""
+            };
+            lines.push(
+                [
+                    b"Error detected while processing ",
+                    start.as_bytes(),
+                    &place,
+                    b":",
+                ]
+                .concat(),
+            );
+        }
+        if known.is_none_or(|(_, old)| *old != line) {
+            lines.push(format!("line {line:4}:").into_bytes());
+        }
+        lines.push(error);
+        self.reported = Some((place, line));
+        for line in lines {
+            let mut text = seen(&line).into_owned();
+            self.messages.push(line);
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
         }
         Ok(())
     }
@@ -305,21 +444,26 @@ impl Editor {
             .ok()
     }
 
-    fn source_startup(
+    pub(crate) fn source_file(
         &mut self,
         path: &[u8],
         wrong: &mut Vec<Vec<u8>>,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let depth = self.starting.unwrap_or(0);
-        if depth >= DEPTH {
+        if self.sources.len() >= DEPTH {
             return Err("Files read each other too deeply");
         }
         let text = fs::read(OsStr::from_bytes(path)).map_err(|_| self.blame(path, NO_FILE))?;
-        self.starting = Some(depth + 1);
-        let result = self.run_file(path, &text, wrong, out);
-        self.starting = Some(depth);
-        result
+        if self.sources.is_empty() {
+            self.reported = None;
+        }
+        let whole = std::path::absolute(OsStr::from_bytes(path));
+        let name = match &whole {
+            Ok(whole) if !self.starting => whole.as_os_str().as_bytes(),
+            _ => path,
+        };
+        self.run_lines(name, &text, wrong, input, out)
     }
 }
 
@@ -336,6 +480,7 @@ mod tests {
             ..Default::default()
         });
         let mut wrong = Vec::new();
+        editor.starting = true;
         editor
             .run_file(b"rc", text, &mut wrong, &mut io::sink())
             .unwrap();
