@@ -585,3 +585,19 @@ fn bytes_after_any_input_of_a_shared_output_keep_every_input() {
         }
     }
 }
+
+/// lzop 1.04 loses the first of two files whose results have one name.
+#[test]
+fn an_output_never_replaces_the_only_copy_of_an_earlier_input() {
+    let dir = Dir::new("shared-name");
+    for (name, data) in [("a", b"one"), ("b", b"two")] {
+        fs::create_dir(dir.path(name)).unwrap();
+        dir.write(&format!("{name}/log"), data, 0o644);
+    }
+    fs::create_dir(dir.path("out")).unwrap();
+    let out = dir.lzop(&["-fU", "-pout", "a/log", "b/log"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(!dir.path("a/log").exists());
+    assert_eq!(fs::read(dir.path("b/log")).unwrap(), b"two");
+    assert_eq!(dir.lzop(&["-dc", "out/log.lzo"]).stdout, b"one");
+}

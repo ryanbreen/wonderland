@@ -5,7 +5,9 @@ gzip \- compress files or expand compressed data
 .B gzip
 .RI [ OPTION ]... " " [ FILE ]...
 .SH DESCRIPTION
-Compress each named file to a sibling with .gz appended. Save its
+Compress each named file to a sibling with .gz appended. If that name is too long,
+write .tgz in place of .tar, or shorten the parts between the dots, and show the
+new name. Save the original
 basename and modification time in the stream. With several inputs and
 .B \-c
 write a sequence of independent gzip members. The default level is 6.
@@ -22,7 +24,10 @@ For file output, refuse an existing destination unless forced. When standard inp
 is a terminal, ask first, and replace it if the answer begins with y. Keep the original
 until conversion succeeds. An error, or a signal such as that of Control\-C,
 removes what was written so far, but not a file that another program has put in
-its place. Preserve ordinary access permissions,
+its place. Damaged data or a failed output also ends the work, and the files after it
+stay as they are. After a wrong checksum, \-t and \-l go on with the next file, and
+after a wrong checksum of the header, every mode does. A .Z file
+that ends inside a code is damaged, which gzip 1.13 does not notice. Preserve ordinary access permissions,
 file times, and, as far as the caller may set them, the owner and group.
 .SH OPTIONS
 .TP
@@ -51,7 +56,8 @@ the totals follows.
 Decode without writing the contents. Check stored checksums where present.
 .TP
 .B \-n, \-\-no-name
-Omit the name and time when compressing. Ignore both when decoding.
+Omit the name and time when compressing. Ignore both when decoding. A name that is too
+long for the suffix is stored all the same.
 .TP
 .B \-m, \-M
 Omit or ignore only the time, or save and restore only the time. The last of \-n, \-N, \-m, and
@@ -65,6 +71,9 @@ Choose a search effort from 1 through 9. Higher levels search further for matche
 .TP
 .B \-f, \-\-force
 Permit replacement, inputs with multiple hard links, and terminal I/O.
+When two files would get the same name in one run, the first keeps it, and the second stays
+as it is, with a warning. gzip 1.13 loses the first. With \-k, no file is lost, and the
+second replaces it.
 When decoding to standard output, copy unrecognized data unchanged.
 Known formats still undergo integrity checks.
 .TP

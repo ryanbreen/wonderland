@@ -76,12 +76,12 @@ Follow symbolic links. This is the default if POSIXLY_CORRECT is set.
 Describe symbolic links themselves. This is the default otherwise.
 .TP
 .B \-z, \-\-uncompress
-Look inside gzip, compress, bzip2, lzip, LZMA, xz, zlib, and Zstandard files, and
+Look inside gzip, compress, bzip2, lzip, LZMA, xz, zlib, LZ4, and Zstandard files, and
 ZIP files that hold one file. Text that starts like zlib data is text, unless all of it
 decodes. Put the compression in parentheses. Only the first
-member of a stream counts. If a file other than a Zstandard one is damaged, what
+member of a stream counts. If a file other than a Zstandard or LZ4 one is damaged, what
 comes before the damage is described. The answer for a ZIP file with more files, for
-a Zstandard file that is damaged, and for one that needs a dictionary or a window of
+a Zstandard or LZ4 file that is damaged, and for a Zstandard one that needs a dictionary or a window of
 more than 128 MiB, is an ERROR.
 .TP
 .B \-Z, \-\-uncompress\-noreport

@@ -252,17 +252,13 @@ impl Search {
             None
         };
         let program = env::var_os("GREP").unwrap_or_default();
-        if self.kind.family().is_none() {
-            let mut cmd = Command::new(if program.is_empty() {
-                OsStr::new("grep")
-            } else {
-                &program
-            });
+        // The scripts of gzip, bzip2, and XZ Utils let GREP hold options too. Split them
+        // at white space, and start no shell. zstdgrep takes it for a name.
+        if self.kind == Kind::Zstd && !program.is_empty() {
+            let mut cmd = Command::new(program);
             cmd.args(mode);
             return cmd;
         }
-        // xzgrep(1): GREP stands for grep, grep -E, or grep -F, so it can hold
-        // options. Split them at white space, and start no shell.
         let mut words = program
             .as_bytes()
             .split(u8::is_ascii_whitespace)
@@ -271,6 +267,8 @@ impl Search {
         if let Some(first) = words.next() {
             let mut cmd = Command::new(first);
             cmd.args(words);
+            // Only bzgrep and xzgrep leave the choice of -E and -F to GREP.
+            cmd.args(mode.filter(|_| self.kind == Kind::Gzip));
             cmd
         } else {
             let mut cmd = Command::new("grep");
@@ -353,7 +351,12 @@ impl Search {
         if matches!(&decode, Err(e) if e.kind() != io::ErrorKind::BrokenPipe) {
             return Ok(2);
         }
-        self.status(status)
+        // What was found is found, but the files of a ZIP file that were not read can
+        // hold the pattern too.
+        match self.status(status) {
+            Ok(1) if matches!(decode, Ok(false)) => Ok(2),
+            status => status,
+        }
     }
 
     /// What grep's end says. Without a reader there is nothing more to do, which is an
