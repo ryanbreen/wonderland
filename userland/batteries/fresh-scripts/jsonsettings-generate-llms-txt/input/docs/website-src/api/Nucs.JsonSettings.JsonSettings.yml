@@ -1,0 +1,7 @@
+### YamlMime:ManagedReference
+uid: Nucs.JsonSettings.JsonSettings
+commentId: T:Nucs.JsonSettings.JsonSettings
+langs:
+- csharp
+- vb
+summary: "Abstract base class for hardcoded settings."

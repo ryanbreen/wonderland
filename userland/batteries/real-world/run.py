@@ -36,7 +36,8 @@ HERE = Path(__file__).resolve().parent
 USERLAND = HERE.parents[1]
 ROOT = USERLAND.parent
 CACHE = Path.home() / "Library/Caches/breenix-wonderland/real-scripts"
-FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof"]
+FRESH = HERE.parent / "fresh-scripts"  # These ask nothing of the network, so they have no recordings.
+FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof", FRESH]
 TARGET = "aarch64-unknown-linux-musl" if os.uname().machine in ("arm64", "aarch64") else "x86_64-unknown-linux-musl"
 NETWORK, PROXY, GUEST = "real-world", "198.18.77.2", "198.18.77.3"  # the range RFC 2544 sets aside for benchmarks
 BAR = 1.20
@@ -286,6 +287,9 @@ def busy(result, names):
 
 
 def recording_path(name, row):
+    if row["dir"].parent == FRESH:
+        (CACHE / "none.flows").touch()
+        return CACHE / "none.flows"
     kept = row["dir"] / "recording.flows"
     return kept if kept.exists() else CACHE / "recordings" / (name.replace("/", "-") + ".flows")
 
@@ -349,7 +353,7 @@ def compare(name, row, pairs, every):
     out = dict.fromkeys(RESULTS, "-") | {"script": name}
     path = recording_path(name, row)
     known = {r["script"]: r["sha256"] for r in table(HERE / "recordings.tsv")}
-    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name):
+    if row["dir"].parent != FRESH and (not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name)):
         print(f"{name}: no recording with the SHA-256 in recordings.tsv")
         return out | {"note": "no recording with the SHA-256 in recordings.tsv"}
     with Proxy(recording=path), Box() as box:
@@ -392,8 +396,12 @@ def committed(row):
     return not state.stdout
 
 
-def commands():
-    """Every command of ours, by the names the image's `bu` lists."""
+def commands(fresh=False):
+    """Every command of ours, by the names the image's `bu` lists. For FRESH scripts it is every program of
+    Debian's but the shells, so that their inventory does not say what we lack."""
+    if fresh:
+        names = docker("run", "--rm", "--network", "none", "real-world-test", "ls", "/usr/bin", text=True).split()
+        return [name for name in names if name not in ("bash", "dash", "sh")]
     return docker("run", "--rm", "--network", "none", "real-world-test", "cat",
                   "/usr/local/lib/real-world/names", text=True).split()
 
@@ -402,14 +410,13 @@ def compare_all(chosen, pairs):
     for name, row in chosen.items():
         if not committed(row):
             sys.exit(f"{name}: commit the script and its table before our program runs it")
-    every = commands()
     versions = docker("run", "--rm", "--network", "none", "real-world-test", "dpkg-query", "-W", "-f",
                       "${Package} ${Version}, ", "curl", "wget", text=True).strip(", ")
     commit = docker("image", "inspect", "real-world-test", "--format", '{{index .Config.Labels "wonderland"}}',
                     text=True).strip()
     rows = {r["script"]: r for r in table(HERE / "results.tsv")}
     for name, row in chosen.items():
-        rows[name] = compare(name, row, pairs, every)
+        rows[name] = compare(name, row, pairs, commands(row["dir"].parent == FRESH))
         write_table(HERE / "results.tsv", RESULTS, [rows[k] for k in sorted(rows) if k in scripts()],
                     f"# Written by run.py compare; README.md says what each column means.\n"
                     f"# Last run {datetime.date.today()}: Wonderland {commit[:12]} against Debian's {versions}.\n")
@@ -463,9 +470,8 @@ def main():
             for name, row in chosen.items():
                 record(name, row, args.allow_post)
         elif args.action == "check":
-            every = commands()
             for name, row in chosen.items():
-                check(name, row, every)
+                check(name, row, commands(row["dir"].parent == FRESH))
         else:
             compare_all(chosen, args.pairs)
 

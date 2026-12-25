@@ -1,0 +1,111 @@
+ecosystem,namespace,name,version,source
+npm, @servicetitan ,forge,0.5.4,feed-a
+"npm","@servicetitan","carto-react-kit","0.8.4","feed-a"
+"npm","@servicetitan","va-mfe-loader","1.1.4","feed-a"
+npm, @servicetitan ,schema-comparison,0.1.9,feed-a
+"npm","@or-sdk","event-manager","1.1.7","feed-a"
+"npm","@servicetitan","react-hooks","7.7.7","feed-a"
+npm, @ornikar ,babel-preset-react,6.1.11,feed-a
+"npm","@ornikar","eslint-plugin-ornikar","24.0.10","feed-a"
+"npm","@or-sdk","mcp-tools","0.5.2","feed-a"
+npm, @servicetitan ,toolbelt-shared-registry,1.14.6,feed-a
+"npm","@servicetitan","microfront-utils","1.4.4","feed-a"
+"npm","@servicetitan","cp-mfe-dev","1.115.3","feed-a"
+npm, @servicetitan ,hammer-token,3.1.5,feed-a
+"npm","@servicetitan","examples","1.2.8","feed-a"
+"npm","@or-sdk","agents","4.21.3","feed-a"
+npm, @onereach ,bandwidth-steps-voice-bxml,0.1.2,feed-a
+"npm","@ornikar","eslint-plugin-ornikar","24.0.5","feed-a"
+"npm","@onereach","si-divider","0.4.12","feed-a"
+npm, @servicetitan ,carto-charts-react,0.0.6,feed-a
+"npm","@servicetitan","hammer-icon","1.2.3","feed-a"
+"npm","@or-sdk","flows","2.7.9","feed-a"
+npm, @onereach ,si-a-button,0.0.4,feed-a
+"npm","@servicetitan","suppress-warnings","38.1.4","feed-a"
+"npm","@servicetitan","datadog-rum","38.1.5","feed-a"
+npm,  ,editable-contracts,0.0.13,feed-a
+"npm","@servicetitan","modularpayments-webfields","1.0.57","feed-a"
+"npm","@servicetitan","responsive","6.1.3","feed-a"
+npm, @ornikar ,eslint-config-babel,24.0.4,feed-a
+"npm","","verdaccio-okta-oauth","38.1.14","feed-a"
+"npm","","tslint-folder-schema","1.0.17","feed-a"
+npm, @servicetitan ,anvil2-ext-mwv,0.0.7,feed-a
+"npm","","pob-test-typescript-package-in-monorepo","4.2.2","feed-a"
+"npm","@or-sdk","library","0.5.6","feed-a"
+npm, @servicetitan ,eh-module-communication,0.2.6,feed-a
+"npm","@servicetitan","thoughtspot-theme","1.7.3","feed-a"
+"npm","@servicetitan","kendo-theme","0.0.33","feed-a"
+npm, @servicetitan ,microfront-tests,0.0.16,feed-a
+"npm","@servicetitan","tokens","12.9.1","feed-a"
+"npm","@servicetitan","document-title","2.4.4","feed-a"
+npm, @or-sdk ,account-settings,1.3.7,feed-a
+"npm","@servicetitan","acquisition-functions","5.22.2","feed-a"
+"npm","@servicetitan","tokens","12.9.3","feed-a"
+npm, @ornikar ,eslint-config-typescript-nestjs,24.0.9,feed-a
+"npm","@servicetitan","json-render-react","0.4.11","feed-a"
+"npm","@onereach","lambda-invocation","1.2.3","feed-a"
+npm, @servicetitan ,react-hooks,7.7.4,feed-a
+"npm","","native-frontend-orb","1.1.17","feed-a"
+"npm","@servicetitan","onboarding-ui","18.5.3","feed-a"
+npm, @qlik ,browserslist-config,3.0.2,feed-a
+"npm","@servicetitan","titan-chatbot-client","2.1.3","feed-a"
+"npm","@servicetitan","marketing-widgets","1.0.2","feed-a"
+npm, @servicetitan ,stylelint-config,38.1.1,feed-a
+"npm","@servicetitan","tokens","12.9.4","feed-a"
+"npm","@servicetitan","widget-platform","5.6.4","feed-a"
+npm, @ornikar ,eslint-config-babel-use,13.2.9,feed-a
+"npm","@servicetitan","microfront-utils","1.4.7","feed-a"
+"npm","@ornikar","eslint-config-typescript-nestjs","24.0.4","feed-a"
+npm, @ornikar ,prismic-components,0.0.5,feed-a
+"npm","@ornikar","storybook-config","12.1.5","feed-a"
+"npm","@ornikar","postcss-config","9.1.7","feed-a"
+npm,@example-0,made-up-0,1.0.0,feed-a
+PyPI,,made-up-0,0.0.1,feed-a
+npm,@example-1,made-up-1,1.1.0,feed-a
+npm,@example-2,made-up-2,1.2.0,feed-a
+npm,@example-3,made-up-3,1.3.0,feed-a
+npm,@example-0,made-up-4,1.4.0,feed-a
+npm,@example-1,made-up-5,1.5.0,feed-a
+rubygems,,made-up-5,0.5.1,feed-a
+npm,@example-2,made-up-6,1.6.0,feed-a
+npm,@example-3,made-up-7,1.7.0,feed-a
+npm,@example-0,made-up-8,1.8.0,feed-a
+npm,@example-1,made-up-9,1.9.0,feed-a
+npm,@example-2,made-up-10,1.10.0,feed-a
+composer,,made-up-10,0.10.1,feed-a
+npm,@example-3,made-up-11,1.11.0,feed-a
+npm,@example-0,made-up-12,1.12.0,feed-a
+npm,@example-1,made-up-13,1.13.0,feed-a
+npm,@example-2,made-up-14,1.14.0,feed-a
+npm,@example-3,made-up-15,1.15.0,feed-a
+PyPI,,made-up-15,0.15.1,feed-a
+npm,@example-0,made-up-16,1.16.0,feed-a
+npm,@example-1,made-up-17,1.17.0,feed-a
+npm,@example-2,made-up-18,1.18.0,feed-a
+npm,@example-3,made-up-19,1.19.0,feed-a
+npm,@example-0,made-up-20,1.20.0,feed-a
+rubygems,,made-up-20,0.20.1,feed-a
+npm,@example-1,made-up-21,1.21.0,feed-a
+npm,@example-2,made-up-22,1.22.0,feed-a
+npm,@example-3,made-up-23,1.23.0,feed-a
+npm,@example-0,made-up-24,1.24.0,feed-a
+npm,@example-1,made-up-25,1.25.0,feed-a
+composer,,made-up-25,0.25.1,feed-a
+npm,@example-2,made-up-26,1.26.0,feed-a
+npm,@example-3,made-up-27,1.27.0,feed-a
+npm,@example-0,made-up-28,1.28.0,feed-a
+npm,@example-1,made-up-29,1.29.0,feed-a
+npm,@example-2,made-up-30,1.30.0,feed-a
+PyPI,,made-up-30,0.30.1,feed-a
+npm,@example-3,made-up-31,1.31.0,feed-a
+npm,@example-0,made-up-32,1.32.0,feed-a
+npm,@example-1,made-up-33,1.33.0,feed-a
+npm,@example-2,made-up-34,1.34.0,feed-a
+npm,@example-3,made-up-35,1.35.0,feed-a
+rubygems,,made-up-35,0.35.1,feed-a
+npm,@example-0,made-up-36,1.36.0,feed-a
+npm,@example-1,made-up-37,1.37.0,feed-a
+npm,@example-2,made-up-38,1.38.0,feed-a
+npm,@example-3,made-up-39,1.39.0,feed-a
+npm,,without-a-version,,feed-a
+npm,,made-up-1,2.0.0,feed-a

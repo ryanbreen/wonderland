@@ -1,0 +1,7 @@
+### YamlMime:ManagedReference
+uid: Nucs.JsonSettings.SettingsBag
+commentId: T:Nucs.JsonSettings.SettingsBag
+langs:
+- csharp
+- vb
+summary: A dynamic settings object, whose values are read and written by key, by property, or through a dynamic object, and which needs no class of its own to load or to save a file.
