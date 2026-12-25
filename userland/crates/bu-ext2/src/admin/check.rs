@@ -32,6 +32,7 @@ pub(super) use copies::{load, Source};
 pub(super) use edit::Editor;
 pub(super) use inodes::kind as kind_of;
 pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
+use lost::places;
 pub(super) use resize::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
 use std::io::ErrorKind;
 use volume::{End, Volume};
@@ -433,6 +434,12 @@ pub fn check(
     })
 }
 
+/// What is known of the places that a descriptor leads to.
+enum Word {
+    Right,
+    Wrong(&'static str),
+    Nothing,
+}
 impl<'a> Volume<'a> {
     /// The whole check. The answer says whether the volume was clean and nothing
     /// asked for more.
@@ -642,17 +649,19 @@ impl<'a> Volume<'a> {
         for g in 0..self.count() {
             let group = self.group(g);
             let placed = self.is_placed(&group, g);
-            let how = if placed && group.expected != Some(group.sum) {
+            let word = if placed && group.expected != Some(group.sum) {
                 self.misled(g)?
             } else {
-                None
+                Word::Right
             };
-            if !placed || how.is_some() {
+            let unknown = matches!(word, Word::Nothing) && group.expected.is_some();
+            if !placed || unknown || matches!(word, Word::Wrong(_)) {
                 let found = match &mut found {
                     Some(found) => found,
                     None => found.insert(self.lost()?),
                 };
-                if let Some(&(places, _)) = found.get(&g) {
+                let other = found.get(&g).map(|&(places, _)| places);
+                if let Some(places) = other.filter(|&at| at != places(&group)) {
                     let text = format!(
                         "Group descriptor {g} is damaged.  Its bitmaps and inodes were found without it."
                     );
@@ -662,7 +671,7 @@ impl<'a> Volume<'a> {
                         continue;
                     }
                 }
-                if let Some(how) = how {
+                if let Word::Wrong(how) = word {
                     let text = format!("Group descriptor {g} is damaged, and {how}.");
                     self.give_up(Problem::new(text).line().relocate())?;
                 }
@@ -726,12 +735,12 @@ impl<'a> Volume<'a> {
         }
         Ok(settled)
     }
-    /// What shows that the descriptor of a group, which has no checksum or a wrong
-    /// one, leads to the wrong places. Its copies tell, or else the checksums of
+    /// Whether the descriptor of a group, which has no checksum or a wrong one,
+    /// leads to the right places. Its copies tell, or else the checksums of
     /// the inodes that lie there.
-    fn misled(&mut self, g: usize) -> Result<Option<&'static str>> {
+    fn misled(&mut self, g: usize) -> Result<Word> {
         if self.looks() {
-            return Ok(None);
+            return Ok(Word::Right);
         }
         let each = self.disk.size / self.disk.desc;
         let (i, leader) = (g / each, g - g % each);
@@ -741,7 +750,6 @@ impl<'a> Volume<'a> {
         } else {
             1..self.count()
         };
-        let places = |group: &Group| (group.block_map, group.inode_map, group.table);
         let group = self.group(g);
         let mut other = false;
         for at in groups {
@@ -765,15 +773,15 @@ impl<'a> Volume<'a> {
                 }
             };
             if sound && places(&copy) == places(&group) {
-                return Ok(None);
+                return Ok(Word::Right);
             }
             other |= sound;
         }
         if other {
-            return Ok(Some("names other bitmaps or inodes than its copy"));
+            return Ok(Word::Wrong("names other bitmaps or inodes than its copy"));
         }
         if !self.disk.has_sums() || !self.disk.places(g, group.table, self.disk.table) {
-            return Ok(None);
+            return Ok(Word::Nothing);
         }
         let table = self.run(group.table, self.disk.table)?;
         let inodes = table.chunks_exact(self.disk.inode_bytes());
@@ -784,11 +792,15 @@ impl<'a> Volume<'a> {
                 continue;
             }
             if inode_sum(self.disk.seed, g * self.disk.ipg + i + 1, inode) == stored_sum(inode) {
-                return Ok(None);
+                return Ok(Word::Right);
             }
             used += 1;
         }
-        Ok((used > 0).then_some("no inode lies where it says"))
+        Ok(if used > 0 {
+            Word::Wrong("no inode lies where it says")
+        } else {
+            Word::Nothing
+        })
     }
     /// A time that is still to come was set by a clock that was wrong.
     fn times(&mut self) -> Result<()> {

@@ -235,8 +235,12 @@ fn a_group_is_found_without_any_descriptor() {
         }
     };
     // All files have their inodes in the first group, and the next one is empty.
-    for (g, byte) in [(0, 0), (0, 0xa5), (1, 0), (2, 0xa5)] {
-        lose(&mut f, g, &[byte; 32]);
+    // The last one names the block after the right one for each.
+    let mut next = good[2 * BLOCK + 64..][..32].to_vec();
+    (0..3).for_each(|i| next[4 * i] += 1);
+    let lost = [(0, vec![0; 32]), (0, vec![0xa5; 32]), (1, vec![0; 32])];
+    for (g, bytes) in lost.into_iter().chain([(2, next)]) {
+        lose(&mut f, g, &bytes);
         assert!(repair(&mut f).unwrap().modified);
         assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
         let now = read(&mut f, 2 * BLOCK + g * 32, 12).unwrap();

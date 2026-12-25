@@ -5,7 +5,7 @@ use super::super::layout::*;
 use super::super::*;
 use super::copies::{is_sound, needs};
 use super::volume::Volume;
-use super::{inode_sum, stored_sum};
+use super::{inode_sum, stored_sum, Word};
 use crate::bit;
 use std::collections::BTreeMap;
 
@@ -15,7 +15,7 @@ pub(super) type Places = [usize; 3];
 /// How many descriptors on each side are asked.
 const NEAR: usize = 4;
 
-fn places(group: &Group) -> Places {
+pub(super) fn places(group: &Group) -> Places {
     [group.block_map, group.inode_map, group.table]
 }
 
@@ -31,7 +31,7 @@ impl Volume<'_> {
     pub fn lend(&mut self) -> Result<Option<[Vec<u8>; 2]>> {
         let group = self.group(0);
         if self.is_placed(&group, 0)
-            && (group.expected == Some(group.sum) || self.misled(0)?.is_none())
+            && (group.expected == Some(group.sum) || !matches!(self.misled(0)?, Word::Wrong(_)))
         {
             return Ok(None);
         }
