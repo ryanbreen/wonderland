@@ -4,7 +4,7 @@ use super::super::check::{kind_of, Editor};
 use super::super::files::*;
 use super::super::layout::*;
 use super::*;
-use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead;
 use std::os::unix::fs::{fchown, lchown, symlink, PermissionsExt};
 use std::time::Duration;
@@ -738,6 +738,27 @@ pub(super) fn open(
     Ok(disk)
 }
 
+/// How many blocks of a range a bitmap has as free, where a bit stands for `ratio`
+/// of them.
+fn clear(map: &[u8], blocks: std::ops::Range<usize>, ratio: usize) -> usize {
+    let (mut at, mut free) = (blocks.start, 0);
+    while at < blocks.end {
+        let i = at / ratio;
+        // Eight clusters at once, where they are all wanted.
+        let whole = i.is_multiple_of(8) && at.is_multiple_of(ratio) && at + 8 * ratio <= blocks.end;
+        let end = if whole { i + 8 } else { i + 1 } * ratio;
+        let end = end.min(blocks.end);
+        free += if whole {
+            map[i / 8].count_zeros() as usize * ratio
+        } else if bit(map, i) {
+            0
+        } else {
+            end - at
+        };
+        at = end;
+    }
+    free
+}
 /// What a request to copy a tree made so far.
 #[derive(Default)]
 struct Copied {
@@ -1193,6 +1214,8 @@ impl Session {
             _ => return Err(usage()),
         };
         self.mapped()?;
+        // The bitmaps of the groups that the files before had blocks in.
+        const MAPS: usize = 1024;
         let mut maps = BTreeMap::new();
         let mut found = Vec::new();
         d.each(f, ("lsdel", false), |f, n, inode| {
@@ -1204,17 +1227,24 @@ impl Session {
             // What comes before a damaged place still counts.
             let _ = d.walk(f, n, inode, &mut runs);
             let (mut all, mut free) = (0, 0);
-            for block in runs.iter().flat_map(|run| run.block..run.block + run.count) {
-                all += 1;
-                let Some(at) = block.checked_sub(d.first) else {
-                    continue;
-                };
-                let g = at / d.per;
-                if let Entry::Vacant(place) = maps.entry(g) {
-                    let group = d.group(f, g)?;
-                    place.insert(d.block_map(f, g, &group)?);
+            for run in &runs {
+                all += run.count;
+                let end = run.block + run.count;
+                let mut at = run.block.max(d.first);
+                while at < end {
+                    let g = (at - d.first) / d.per;
+                    let span = d.span(g);
+                    let stop = span.end.min(end);
+                    if !maps.contains_key(&g) {
+                        if maps.len() == MAPS {
+                            maps.clear();
+                        }
+                        let group = d.group(f, g)?;
+                        maps.insert(g, d.block_map(f, g, &group)?);
+                    }
+                    free += clear(&maps[&g], at - span.start..stop - span.start, d.ratio);
+                    at = stop;
                 }
-                free += usize::from(!bit(&maps[&g], at % d.per / d.ratio));
             }
             if all > 0 {
                 let line = format!(
@@ -1648,4 +1678,15 @@ fn a_journal_is_not_written_over_by_what_it_holds() {
         assert_eq!(fs::read(&log).unwrap(), [7; 4096]);
     }
     fs::remove_dir_all(top).unwrap();
+}
+
+#[test]
+fn free_blocks_are_counted_by_the_range() {
+    let mut map = vec![0b0000_0001, 0xff, 0, 0b1000_0000];
+    assert_eq!(clear(&map, 0..32, 1), 22);
+    assert_eq!(clear(&map, 3..27, 1), 16);
+    // Four blocks for each bit.
+    assert_eq!(clear(&map, 2..7, 4), 3);
+    map.fill(0);
+    assert_eq!(clear(&map, 3..100, 4), 97);
 }

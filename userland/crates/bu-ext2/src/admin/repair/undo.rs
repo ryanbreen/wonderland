@@ -24,14 +24,16 @@ pub(super) fn announce(log: &OsStr, disk: &OsStr, out: &mut impl Write) -> Resul
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     out.write_all(b"Overwriting existing filesystem; this can be undone using the command:\n")?;
-    let words = [
-        b"    e2undo ",
-        &quoted(log)[..],
-        b" ",
-        &quoted(disk),
-        b"\n\n",
-    ];
-    out.write_all(&words.concat())
+    out.write_all(&command(log, disk))?;
+    out.write_all(b"\n\n")
+}
+/// The command that brings the blocks in a log back to a disk.
+fn command(log: &OsStr, disk: &OsStr) -> Vec<u8> {
+    // A name must not pass for an option.
+    let dashed = [log, disk].iter().any(|w| w.as_bytes().starts_with(b"-"));
+    let end: &[u8] = if dashed { b"-- " } else { b"" };
+    let words = [b"    e2undo ", end, &quoted(log), b" ", &quoted(disk)];
+    words.concat()
 }
 /// A word as a shell takes it.
 fn quoted(word: &OsStr) -> Vec<u8> {
@@ -217,8 +219,13 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
 
 #[test]
 fn a_shell_takes_the_command_as_it_was_meant() {
-    let shown = |word: &str| String::from_utf8(quoted(OsStr::new(word))).unwrap();
-    assert_eq!(shown("/tmp/undo-1.e2undo"), "/tmp/undo-1.e2undo");
-    assert_eq!(shown("my disk"), "'my disk'");
-    assert_eq!(shown("it's;"), r"'it'\''s;'");
+    let shown = |log: &str, disk: &str| {
+        let line = command(OsStr::new(log), OsStr::new(disk));
+        String::from_utf8(line).unwrap().trim_start().to_owned()
+    };
+    let plain = shown("/tmp/undo-1.e2undo", "disk");
+    assert_eq!(plain, "e2undo /tmp/undo-1.e2undo disk");
+    let odd = shown("it's;", "my disk");
+    assert_eq!(odd, r"e2undo 'it'\''s;' 'my disk'");
+    assert_eq!(shown("-log", "disk"), "e2undo -- -log disk");
 }
