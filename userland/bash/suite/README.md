@@ -80,6 +80,30 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `%?text` is not ambiguous when two processes of one job have the text.
 - After `set -m` without a terminal, jobs still have their own process groups. The
   reference turns job control off when it starts so.
+- A trap for CHLD runs once for each child of the shell, but not for the children of its own
+  action. In the reference those count too, when the next command ends.
+- `bash -c` gives 2 for a syntax error inside `$( )`, and with `--posix` 1 for an error of an
+  expansion or an assignment, where the reference gives 127. `! { list; } > file` gives 0
+  when the file cannot be opened, and there the reference gives 1.
+- The line in a message about a redirection inside nested compound commands, and `LINENO`
+  inside a command substitution or a here-document of several lines, can be another one. A
+  message about an ambiguous redirect writes a command substitution as `$(...)`.
+- After a here-document without its end whose last byte is a backslash, as in the text of
+  `-c`, that byte is dropped. The reference writes it, and one more that is not in the text.
+- `unset "m[$k]"` works for a key with a `]`.
+- `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
+- `ulimit ""` is an error. The reference takes it as 0.
+- In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
+  `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
+- A command that `hash` remembers and that is gone is looked for again.
+- A locale that does not exist gives no warning.
+- `printf '%.50f'` has the digits of the 64-bit number, where the reference has one of more
+  bits.
+- `$BASH_SUBSHELL` in a simple command of a pipeline counts that command's own process.
+- `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.
+- `wait` with the ID of a process that `disown` took off the list, and that a signal ended,
+  gives the status of that signal.
+- Function calls can nest about 2,800 deep.
 
 At a terminal:
 
@@ -116,8 +140,20 @@ At a terminal:
   command, whose own specification counts.
 - A completion function that prints does so on a line of its own, below what was typed.
 - With `-o filenames`, a `$` in a name is always quoted.
-- A directory that is completed inside a quote leaves the quote open, and a pattern inside a
-  quote lists nothing.
+- A pattern inside a quote lists nothing. A quote that ended before the cursor stays when TAB
+  goes on, as in `"my dir"/fi`, for which the reference writes backslashes.
+- A completion function also runs on the later lines of a command, and inside backquotes.
+- A key for QUIT or TSTP with a trap runs its action after the next Enter.
+- After `kill` of a stopped job, the shell does not say once more that it has stopped.
+- `bind` refuses a line without a colon. The reference takes a part of it as a key.
+- After Ctrl-C at a prompt with a trap for INT, the next `read` starts with an empty line.
+- `exit` in the action of a trap at a prompt says `exit`, as elsewhere.
+- Ctrl-C in an incremental search leaves the line as the search showed it.
+- `C-x C-e` without an editor that runs keeps the line. A break in `${ }`, `[[ ]]`, or
+  `(( ))` is kept in the history, and so is a comment after a backslash.
+- A prompt with a command substitution that has no end stays as it is, with a message. The
+  reference runs what is there.
+- With `history-preserve-point`, a search that finds nothing leaves the cursor in its place.
 - The colors of a list come from the value that `LS_COLORS` has when it is shown. When part
   of it is not a color, the list has none, and there is no message. Endings match as in our
   `ls`, and a dangling link with `ln=target` has no color.

@@ -77,12 +77,7 @@ pub trait Host {
     }
     /// What follows the name of a directory, or nothing if the path is not
     /// one. `_typed` is whether the line has the whole name.
-    fn slash(
-        &mut self,
-        _path: &[u8],
-        _typed: bool,
-        _settings: &Settings,
-    ) -> Option<&'static [u8]> {
+    fn slash(&mut self, _path: &[u8], _typed: bool, _settings: &Settings) -> Option<&'static [u8]> {
         None
     }
     /// The character that shows what kind of file this is.
@@ -419,7 +414,10 @@ impl Editor {
             let own = functions(mode);
             let map = self.map_mut(mode);
             for (key, function) in before.iter().zip(own) {
-                if *key != 0 && !specials.contains(&Some(*key)) && map.get(&[*key]) == Some(&Binding::Run(function)) {
+                if *key != 0
+                    && !specials.contains(&Some(*key))
+                    && map.get(&[*key]) == Some(&Binding::Run(function))
+                {
                     map.bind(&[*key], Binding::Run(SelfInsert));
                 }
             }

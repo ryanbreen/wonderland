@@ -1,0 +1,2 @@
+{prog}: line 3: ulimit: pipe size: cannot modify limit: Invalid argument
+{prog}: line 4: ulimit: x: invalid number

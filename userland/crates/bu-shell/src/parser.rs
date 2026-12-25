@@ -1699,6 +1699,10 @@ impl<'a> Parser<'a> {
                     if self.input.failed.is_none() {
                         self.host.warn(last.max(pending.line), &message);
                         self.input.reopen();
+                    } else if self.input.is_stdin() {
+                        // Of the lines that such a key ends, only one in a
+                        // here-document does not count.
+                        self.input.line -= 1;
                     }
                     break;
                 };

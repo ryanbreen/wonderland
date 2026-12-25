@@ -9,6 +9,7 @@ use crate::{
     operations,
     parser::{is_name, Parser},
     pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
+    prompt::unprotected,
     quote,
     shell::{Flow, Opt, Shell, Value},
     toggles::Toggle,
@@ -438,6 +439,27 @@ impl Shell {
                 let prompt = self.expand_text(&word);
                 (self.status, self.substituted) = (status, substituted);
                 prompt
+            }
+            Err(error) if self.bash => {
+                let shown = unprotected(text);
+                let open = |b| {
+                    error
+                        .message
+                        .ends_with(&[b"matching `", &[b][..], b"'"].concat())
+                };
+                let message = if open(b'`') {
+                    let quote = shown.iter().rposition(|&b| b == b'`').unwrap_or(0);
+                    [b"bad substitution: no closing \"`\" in ", &shown[quote..]].concat()
+                } else if open(b'}') || open(b'"') {
+                    [&shown[..], b": bad substitution"].concat()
+                } else {
+                    [b"command substitution: ", &error.message[..]].concat()
+                };
+                self.error(&message);
+                let status = self.status;
+                let ends = self.abort();
+                self.status = status;
+                Err(ends)
             }
             Err(_) => Ok(text),
         }

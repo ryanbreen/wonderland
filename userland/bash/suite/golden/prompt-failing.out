@@ -1,0 +1,38 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 13 5 visible true
+1|$ PS1='${x:?gone} $ '
+2|bash: x: gone
+3|${x:?gone} $ PS1='$((1/0)) \w $ '; cd /
+4|bash: 1/0: division by 0 (error token is "0")
+5|$((1/0)) / $ PS1='${x
+6|> ' PS2='$(echo more)> '
+7|bash: ${x
+8|: bad substitution
+9|${x
+10|PS1='$(exit 3)[$?] '; false
+11|[3] echo $?
+12|1
+13|[3]
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 15 1 visible true
+1|$ PS1='${x:?gone} $ '
+2|bash: x: gone
+3|${x:?gone} $ PS1='$((1/0)) \w $ '; cd /
+4|bash: 1/0: division by 0 (error token is "0")
+5|$((1/0)) / $ PS1='${x
+6|> ' PS2='$(echo more)> '
+7|bash: ${x
+8|: bad substitution
+9|${x
+10|PS1='$(exit 3)[$?] '; false
+11|[3] echo $?
+12|1
+13|[3] exit 0
+14|exit

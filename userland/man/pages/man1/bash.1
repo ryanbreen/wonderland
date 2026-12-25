@@ -1049,11 +1049,7 @@ Commands:
 which reads a built-in from a file.
 .PP
 Options:
-the options of
-.B ulimit
-that
-.B "ulimit \-a"
-does not list; the
+the
 .B shopt
 options that begin with
 .BR compat ,
@@ -1071,13 +1067,7 @@ Different from bash:
 A keyboard macro keeps everything that was typed, also when it came faster than the
 shell read it.
 .IP \(bu 2
-After Ctrl\-Z in a list such as { sleep 5; echo done; }, the rest of the list does not run.
-.IP \(bu 2
-A pattern never matches a part of a character of several bytes.
-.IP \(bu 2
 In a pattern such as ${!NAME}, the ! never begins an expansion of the history.
-.IP \(bu 2
-In vi mode, a find such as 3fx, with fewer than three matches in the line, does nothing.
 .IP \(bu 2
 The rest of a paste after Ctrl\-C, Ctrl\-\e, or Ctrl\-Z never runs.
 .IP \(bu 2
@@ -1086,9 +1076,6 @@ puts in the line, also for M\-& and for the correction of C\-x s.
 .IP \(bu 2
 Lists of names, \ew, \eW, and the lines about jobs show the control characters of a name as
 ^X or in octal, so that a name cannot send commands to the terminal.
-.IP \(bu 2
-A name of a directory that TAB completes inside a quote leaves the quote open, so that
-the path can go on.
 .IP \(bu 2
 .BR complete ,
 .BR compgen ,
@@ -1129,6 +1116,12 @@ shows a command substitution as it was written.
 .IP \(bu 2
 .B "set +B"
 counts from the next line.
+.IP \(bu 2
+Function calls can nest about 2,800 deep. The original has no limit of its own.
+.IP \(bu 2
+A trap for CHLD does not run for the children of its own action.
+.IP \(bu 2
+A trap for QUIT or TSTP that a key sends at a prompt runs after the next Enter.
 .IP \(bu 2
 Several coprocesses can run at once without a warning.
 .IP \(bu 2

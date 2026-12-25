@@ -1,0 +1,2 @@
+top=$PWD; last() { read -r d; echo "${d##*/}"; }
+mkdir -p a/d; cd a/d; rmdir ../d; pwd | last; cd nosuch 2>/dev/null; echo $?; cd ..; echo $?; pwd | last; cd "$top"

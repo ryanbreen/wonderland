@@ -64,7 +64,7 @@ fn literal(out: &mut Bytes, text: &[u8]) {
 }
 
 /// Take back what kept text from its expansions.
-fn unprotected(text: Bytes) -> Bytes {
+pub fn unprotected(text: Bytes) -> Bytes {
     let mut plain = Vec::new();
     let mut bytes = text.into_iter().peekable();
     while let Some(b) = bytes.next() {

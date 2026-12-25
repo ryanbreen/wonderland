@@ -1,0 +1,14 @@
+# What a built-in writes before an error comes before the message.
+t() { "$@" > o 2>&1; show < o; }
+show() { while IFS= read -r l; do l=${l//$PWD/DIR}; echo "${l#*line +([0-9]): }"; done; }; shopt -s extglob
+alias g=1 h=2; t alias g nosuch h; f() { local PATH=.; hash -p ./c1 c1; hash -p ./c2 c2; hash -t c1 nosuch c2; }; t f; t kill -l 1 nosuch 2; t shopt nullglob nosuch dotglob; t history -p a '!zz' b
+sleep 1 & sleep 1 & f() { jobs %1 %9 %2; }; t f; kill %1 %2; wait 2> /dev/null
+# Text of a prompt that cannot be expanded stays as it is.
+P='\s ${x:?bad} $((1/0)) `if` $'; echo "${P@P}"; P='$((1/0)) z'; echo "${P@P}"; echo go
+# The status of a shell with -e that an expansion ends.
+for c in 'set -e; echo ${x?m}' 'echo ${x?m}' 'set -eu; echo $q' 'set -e; trap "echo t \$?" EXIT; echo ${x?m}'; do bash -c "$c"; echo "= $?"; done; bash -eu -c 'echo $q'; echo $?; bash -u -c 'echo $q'; echo $?
+# In posix mode the file of `.` has to be found, and `break` outside a loop is silent.
+bash --posix -c 'break; echo b; . nosuch; echo no'; echo $?; path=$PATH; unset PATH; nosuch; echo $?; PATH=$path
+# A sourced file that `set` its arguments, `local -`, and arrays that a trap leaves.
+echo 'set -- changed; shift $#; set -- c "d e"' > s; set -- m n; . ./s x; echo "$# $2"; . ./s; echo $#; g() { . ./s x; echo "$1"; }; g q; h() { local - a=1; local; }; h
+echo 'echo "$BASH_SOURCE"; return 3' > p/lib; PATH=p:$PATH; . lib; echo $?; (cd p; exec ./run) | show; (exec ./p) 2>&1 | show

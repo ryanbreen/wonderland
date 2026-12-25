@@ -569,7 +569,11 @@ impl Shell {
     pub fn run_traps(&mut self) -> Flow {
         // One that does not fit on the stack waits for an outer command.
         while !self.deep() {
-            let Some(number) = self.traps.take() else {
+            // The signal can come before the child can be waited for.
+            let ended = self.jobs.ends > 0
+                && !self.traps.busy.contains(&SIGCHLD)
+                && self.traps.actions.contains_key(&SIGCHLD);
+            let Some(number) = self.traps.take().or(ended.then_some(SIGCHLD)) else {
                 break;
             };
             let action = self.traps.actions.get(&number);
@@ -584,7 +588,8 @@ impl Shell {
                 continue;
             }
             match number {
-                SIGCHLD | SIGWINCH => {}
+                SIGCHLD => self.jobs.ends = 0,
+                SIGWINCH => {}
                 SIGINT if self.interactive => {
                     self.error_text(b"\n");
                     self.status = 128 + SIGINT;

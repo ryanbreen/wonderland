@@ -194,7 +194,7 @@ impl Editor {
             text.extend((!rest.starts_with(b"/")).then_some(b'/'));
             return text;
         }
-        let quote = matches.quote.filter(|q| !rest.starts_with(&[*q]));
+        let quote = matches.quote.filter(|_| rest.is_empty());
         let mut text: Vec<u8> = quote.into_iter().collect();
         if rest.is_empty() {
             text.extend(suffix);
@@ -259,15 +259,15 @@ impl Editor {
                     index: usize::MAX,
                     matches,
                 });
-                if self.settings.is(Switch::MenuCompleteDisplayPrefix) {
+                if how != OldMenuComplete && self.settings.is(Switch::MenuCompleteDisplayPrefix) {
                     if let Some(menu) = self.menu.clone() {
                         let text = self.shared(&menu.matches, &menu.old);
                         let text = self.quoted(&text, &menu.matches, host);
-                        if text != menu.old && text.len() >= menu.old.len() {
+                        if text.len() >= menu.old.len() {
                             self.put_match(&text, late);
-                            self.ring();
-                            return list.unwrap_or(Fine);
                         }
+                        self.ring();
+                        return list.unwrap_or(Fine);
                     }
                 }
                 let done = self.next_match(back, late, host);
@@ -289,7 +289,9 @@ impl Editor {
             // The cursor goes over the quote that ends the word.
             let quote = matches.quote.filter(|_| matches.suffix == b" ");
             let mut after = self.after_match(name, &matches, host);
-            if matches.quote.is_some_and(|q| after.first() == Some(&q) && after.len() > 1)
+            if matches
+                .quote
+                .is_some_and(|q| after.first() == Some(&q) && after.len() > 1)
                 && self.line.get(self.point) == matches.quote.as_ref()
             {
                 self.delete(self.point..self.point + 1);

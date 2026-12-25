@@ -1,0 +1,12 @@
+# Braces after a name, escapes in braces, and slices of what is not set.
+i=3; echo {a,b}$i{1,2} $i{a,b} "$i"{1,2} $1{0,1}; i1=X; echo $i{1,2}
+for s in '\x{41}' '\x{}' '\x{4g}' '\x{141}z' '\x{0}b'; do eval "printf '%q ' \$'$s|'"; done; echo
+unset x; echo "[${x:1/0}]"; x=; echo "[${x:1}]"; printf '%q ' "${none[@]}"; printf '%q|%5q|\n'
+# Bytes that are no characters match one by one.
+export LC_ALL=C.UTF-8; b=$'a\xffb\xc3'; echo ${#b}; [[ $b == a?b? ]] && echo each; echo "${b//[^a-z]/_}"; case $'\xe9' in ?) echo one;; esac
+# A subscript is expanded once, and a word that closes [[ begins no command.
+declare -A m=(['a b']=1 ['$k']=2); k='a b'; [[ -v m[$k] ]] && echo set; k='$k'; [[ -v m[$k] ]] && echo set; eval ']]'; echo $?
+# The pattern of GLOBIGNORE, white space that is no blank, and $_ after an assignment.
+> a; > b; > .c; GLOBIGNORE=a; echo *; unset GLOBIGNORE; echo *
+x=$'\r5 '; echo $((x)) 2>&1; : a b; x=5; echo "[$_]"; printf 'if true\r\nthen echo y\r\nfi\r\n' > crlf; bash crlf; echo $?
+x=$(printf 'a\0b'); echo $x; set -k; echo {01..05..2} v=1 b; set +k; set -ez 2>/dev/null; [[ $- == *e* ]]; echo $?

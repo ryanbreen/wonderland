@@ -116,6 +116,8 @@ impl Editor {
 
     pub(crate) fn move_history(&mut self, count: i64, history: &mut History) -> Done {
         let point = self.point;
+        // The end of a line is a place of its own.
+        let inside = point < self.line.len();
         let end = history.len();
         // The command after one that went is one step on.
         let on = i64::from(self.is_loose && count > 0);
@@ -125,7 +127,7 @@ impl Editor {
         self.switch(place, history);
         if self.mode == Mode::Command && moved {
             self.point = 0;
-        } else if self.settings.is(Switch::HistoryPreservePoint) && moved {
+        } else if self.settings.is(Switch::HistoryPreservePoint) && moved && inside {
             self.point = point.min(self.line.len());
         }
         // Without a history there is nothing before the line.

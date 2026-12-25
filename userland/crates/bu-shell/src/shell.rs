@@ -986,7 +986,7 @@ impl Shell {
     /// Tell the user at a prompt that the shell ends.
     pub fn say_exit(&self) {
         let ends = self.logged_out || self.traps.exits();
-        if self.bash && (self.starting || self.prompts || ends) {
+        if self.bash && (self.starting || self.prompts || ends || !self.scripts.is_empty()) {
             return;
         }
         let login = self.bash && self.toggles.is(Toggle::LoginShell);
