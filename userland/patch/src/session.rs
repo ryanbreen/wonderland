@@ -664,7 +664,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mut moved = None;
         let mut target = if let (Some(moves), Some([old, new])) = (moves, &names) {
             let mut link = false;
-            let mut take = |name: &Path| match relative(name, strip, true) {
+            let mut take = |name: &Path| match later.usable(relative(name, strip, true)) {
                 Ok(path) => Ok(Some(path)),
                 Err(Unusable::Link(path)) => {
                     link = true;
@@ -736,7 +736,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 if name == Path::new("/dev/null") {
                     continue;
                 }
-                match relative(name, strip, true) {
+                match later.usable(relative(name, strip, true)) {
                     Ok(path) => candidates.push(path),
                     Err(reason) => unusable.push(reason),
                 }
@@ -1362,8 +1362,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             };
             later.push(change, edits);
         }
-        // What follows has to find the link, so that no name leads through it.
-        if !waits || link {
+        if !waits {
             later.flush()?;
         }
     }

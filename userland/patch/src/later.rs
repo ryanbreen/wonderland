@@ -4,7 +4,7 @@
 //! first written under its own name, in a folder of ours beside its place. So it is the
 //! file system that says whether it can hold a name, and whether two names are one.
 use crate::files::{id, id_of, is_numbered, numbered, unlisted, Files, Id};
-use crate::headers::Kind;
+use crate::headers::{Kind, Unusable};
 use crate::write::{contents, own_name, stage, text_of, Look};
 use crate::{invalid, GARBAGE};
 use bu_opt::Parsed;
@@ -280,6 +280,9 @@ pub(crate) struct Keeper<'a> {
     /// The files whose first text has been seen to.
     saved: HashMap<PathBuf, Saved>,
     waiting: Vec<Backup>,
+    /// The links that the caller's -B leads through, each with the folder in the working
+    /// directory that it led to at the start.
+    chosen: HashMap<PathBuf, PathBuf>,
 }
 enum Saved {
     /// No backups are wanted.
@@ -297,7 +300,18 @@ struct Backup {
 }
 impl<'a> Keeper<'a> {
     pub fn new(options: &'a Parsed<'a>, plan: bu_copy::Backup, quoting: bu_quote::Style) -> Self {
+        // Without the slash at its end, which would follow the link.
+        let prefix = crate::session::value(options, "prefix");
+        let prefix = prefix.map(|text| Path::new(text).components().as_path());
+        let here = fs::canonicalize(".").ok();
+        let links = prefix.into_iter().flat_map(Path::ancestors);
+        let chosen = links.filter(|dir| dir.is_symlink()).filter_map(|link| {
+            let to = fs::canonicalize(link).ok()?;
+            to.starts_with(here.as_ref()?)
+                .then(|| (link.to_owned(), to))
+        });
         Self {
+            chosen: chosen.collect(),
             options,
             plan,
             quoting,
@@ -305,6 +319,25 @@ impl<'a> Keeper<'a> {
             saved: HashMap::new(),
             waiting: vec![],
         }
+    }
+    /// Whether `path`, a place for a backup of `target`, leads through a symbolic link that
+    /// this patch, or an earlier one, can have made. That is one in the working directory,
+    /// unless the caller chose it.
+    fn through_link(&self, path: &Path, target: &Path) -> io::Result<bool> {
+        for link in path.ancestors().skip(1).filter(|dir| dir.is_symlink()) {
+            let there = |to: &PathBuf| fs::canonicalize(link).is_ok_and(|now| now == *to);
+            if self.chosen.get(link).is_some_and(there)
+                || target.ancestors().skip(1).any(|dir| dir == link)
+            {
+                continue;
+            }
+            // One whose directory is not known counts as a link in this one.
+            let here = fs::canonicalize(".")?;
+            if fs::canonicalize(folder(link)).map_or(true, |dir| dir.starts_with(here)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     /// Where to keep the old contents of `target`.
     fn place(&self, target: &Path) -> io::Result<Option<PathBuf>> {
@@ -409,6 +442,8 @@ pub(crate) struct Later<'a> {
     changes: Vec<Change>,
     /// The names that the changes make a file of.
     made: HashSet<PathBuf>,
+    /// The symbolic links among them.
+    links: HashSet<PathBuf>,
     /// The names that go.
     gone: HashSet<PathBuf>,
     /// The files that change under their own names.
@@ -426,11 +461,25 @@ impl Later<'_> {
         if !matches!(change.what, What::Remove) {
             self.made.insert(change.target.clone());
         }
+        if matches!(&change.what, What::Write { look, .. } if look.link) {
+            self.links.insert(change.target.clone());
+        }
         self.gone.extend(change.gone().cloned());
         if edits {
             self.edited.insert(change.target.clone());
         }
         self.changes.push(change);
+    }
+    /// Refuse a name that leads through a link that waits. If the file system has the name of
+    /// the link in another spelling, the folder that the name needs is in the link's way.
+    pub fn usable(&self, name: Result<PathBuf, Unusable>) -> Result<PathBuf, Unusable> {
+        name.and_then(|path| {
+            let through = path.ancestors().skip(1).any(|dir| self.links.contains(dir));
+            if through {
+                return Err(Unusable::Link(path));
+            }
+            Ok(path)
+        })
     }
     /// Whether a change that waits makes `path`, or removes a file in its way.
     pub fn needed(&self, path: &Path) -> bool {
@@ -453,7 +502,8 @@ impl Later<'_> {
     /// Make the changes and the backups, or none of them.
     pub fn flush(&mut self) -> io::Result<()> {
         let changes = std::mem::take(&mut self.changes);
-        for names in [&mut self.made, &mut self.gone, &mut self.edited] {
+        let Self { made, links, .. } = self;
+        for names in [made, links, &mut self.gone, &mut self.edited] {
             names.clear();
         }
         self.ids.clear();
@@ -520,8 +570,11 @@ fn make(
         })?;
     }
     let mut backups = vec![];
-    for backup in keeper.waiting.drain(..) {
+    for backup in std::mem::take(&mut keeper.waiting) {
         let Backup { target, path, .. } = backup;
+        if keeper.through_link(&path, &target)? {
+            return Err(unmade(&path, io::ErrorKind::CrossesDevices.into()));
+        }
         let mut names = numbered(&target)?;
         let mut path = path;
         // The name can be that of a file of the patch, or of one that these changes make.

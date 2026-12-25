@@ -165,6 +165,12 @@ A symbolic link in the place of a backup or a reject file
 It is an error, unless the backup is a link itself. GNU patch replaces the link, but gives
 the same error for \-r.
 .TP
+A symbolic link on the way to a backup
+With \-B, \-Y, or \-z, no backup goes through a link in the working directory, which this patch
+or an earlier one can have made. It is an error with status 2, and the file does not change.
+A link in the text of \-B itself may lead to another folder in the working directory. GNU
+patch follows any link that stays in it, and with a whole path in \-B one that leaves it.
+.TP
 A numbered backup in a directory that cannot be listed
 It gets the first number that is free. GNU patch writes it over the backup with number 1.
 .TP

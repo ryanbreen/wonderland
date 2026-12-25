@@ -771,7 +771,7 @@ fn links_of_a_git_patch() {
     let mode = "index 1..2 120000\n";
     let delta = rename("l", "m")
         + mode
-        + "diff --git a/n b/n\nnew file mode 120000\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+out\n"
+        + "diff --git a/n b/n\nnew file mode 120000\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+out\n\\ No newline at end of file\n"
         + &rename("f", "n/f");
     let (status, text) = tree.patch(&delta, &[]);
     assert_eq!(status, Some(1), "{text}");
@@ -782,4 +782,51 @@ fn links_of_a_git_patch() {
     );
     assert_eq!(fs::read_dir(tree.0.join("out")).unwrap().count(), 0);
     assert_eq!(fs::read_to_string(tree.0.join("f")).unwrap(), "1\n");
+}
+
+/// A Git patch that makes a symbolic link.
+fn link(name: &str, to: &str) -> String {
+    let head = format!("diff --git a/{name} b/{name}\nnew file mode 120000\n--- /dev/null\n");
+    format!("{head}+++ b/{name}\n@@ -0,0 +1 @@\n+{to}\n\\ No newline at end of file\n")
+}
+#[test]
+fn a_backup_does_not_go_through_a_link() {
+    let tree = Tree::new("backup-link", &[("w/a", "1\n"), ("out/f", "precious\n")]);
+    let work = tree.0.join("w").canonicalize().unwrap();
+    let whole = format!("{}/.pc/", work.display());
+    let new = "diff --git a/x/f b/x/f\nnew file mode 100644\n--- /dev/null\n+++ b/x/f\n";
+    let delta = link(".pc/x", "../../out") + new + "@@ -0,0 +1 @@\n+other\n";
+    let later = rename("a", "b") + &delta;
+    // GNU patch follows the link when the prefix is a whole path.
+    for prefix in [["-B", ".pc/"], ["-B", &whole]] {
+        for delta in [&delta, &later] {
+            let args = [&["-d", "w", "-b"], &prefix[..]].concat();
+            let (status, text) = tree.patch(delta, &args);
+            assert_eq!(status, Some(2), "{text}");
+            assert_eq!(
+                fs::read_to_string(tree.0.join("out/f")).unwrap(),
+                "precious\n"
+            );
+            assert!(!work.join("x").exists() && work.join("a").exists());
+            let _ = fs::remove_dir_all(work.join(".pc"));
+        }
+    }
+    // The prefix of -Y can have a folder too.
+    let delta = link("d", "../out") + &change("a", "1", "2");
+    let (status, text) = tree.patch(&delta, &["-d", "w", "-b", "-Y", "d/"]);
+    assert_eq!(status, Some(2), "{text}");
+    assert_eq!(fs::read_dir(tree.0.join("out")).unwrap().count(), 1);
+    // The caller's -B leads through a link, but not to where the patch moves it.
+    std::os::unix::fs::symlink(".", work.join("l")).unwrap();
+    let moves = "diff --git a/l b/l\nindex 1..2 120000\n--- a/l\n+++ b/l\n@@ -1 +1 @@\n-.\n";
+    let end = "\\ No newline at end of file\n";
+    let delta = format!("{moves}{end}+../out\n{end}") + &change("a", "1", "2");
+    let (status, text) = tree.patch(&delta, &["-d", "w", "-b", "-B", "l/kept."]);
+    assert_eq!(status, Some(2), "{text}");
+    assert_eq!(fs::read_dir(tree.0.join("out")).unwrap().count(), 1);
+    // A link outside of the working folder is the caller's.
+    std::os::unix::fs::symlink("out", tree.0.join("kept")).unwrap();
+    let (status, text) = tree.patch(&change("a", "1", "2"), &["-d", "w", "-b", "-B", "../kept/"]);
+    assert_eq!(status, Some(0), "{text}");
+    assert_eq!(fs::read_to_string(tree.0.join("out/a")).unwrap(), "1\n");
 }

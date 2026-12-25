@@ -115,10 +115,9 @@ pub(crate) fn text_of(path: &Path, kind: Kind) -> io::Result<Vec<u8>> {
 /// Write a new file that a rename can put in its place.
 pub(crate) fn stage(path: &Path, bytes: &[u8], look: Look) -> io::Result<()> {
     if look.link {
-        let to = bytes.strip_suffix(b"\n").unwrap_or(bytes);
         // On systems that give links a mode, it is that of every link on the others.
         let mask = bu_sys::replace_umask(0);
-        let made = std::os::unix::fs::symlink(OsStr::from_bytes(to), path);
+        let made = std::os::unix::fs::symlink(OsStr::from_bytes(bytes), path);
         bu_sys::replace_umask(mask);
         return made;
     }
