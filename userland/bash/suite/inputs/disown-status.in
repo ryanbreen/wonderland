@@ -1,0 +1,6 @@
+# A process that `disown` took off the list keeps its status.
+(sleep 0.1; exit 3) & p=$!; disown; wait $p; echo $?; wait $p; echo $?
+(sleep 0.1; exit 4) & p=$!; disown; sleep 0.3; jobs; wait -p v $p; echo $? $([ "$v" = "$p" ] && echo v)
+(exit 5) & p=$!; sleep 0.1; disown; wait $p; echo $?
+sleep 0.2 | (exit 6) & p=$!; sleep 0.1; disown; wait $p; echo $?
+sleep 0.2 & p=$!; disown; (wait $p 2> /dev/null; echo $?); wait $p; echo $?

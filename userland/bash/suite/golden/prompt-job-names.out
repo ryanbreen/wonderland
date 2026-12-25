@@ -1,0 +1,70 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 4 1 visible true
+1|$ { sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null & } 2>/dev/null
+2|$ %1
+3|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 9 3 visible true
+1|$ { sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null & } 2>/dev/null
+2|$ %1
+3|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+4|^Z
+5|[1]+  Stopped                 sleep 100 < /dev/null 2> /dev/null | cat &> /dev/n
+6|ull
+7|$ %sleep &
+8|[1]+ sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null &
+9|$
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 11 1 visible true
+1|$ { sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null & } 2>/dev/null
+2|$ %1
+3|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+4|^Z
+5|[1]+  Stopped                 sleep 100 < /dev/null 2> /dev/null | cat &> /dev/n
+6|ull
+7|$ %sleep &
+8|[1]+ sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null &
+9|$ %%
+10|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 13 3 visible true
+1|$ { sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null & } 2>/dev/null
+2|$ %1
+3|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+4|^Z
+5|[1]+  Stopped                 sleep 100 < /dev/null 2> /dev/null | cat &> /dev/n
+6|ull
+7|$ %sleep &
+8|[1]+ sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null &
+9|$ %%
+10|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+11|^C
+12|$ set -o pipefail; { (exit 3) | cat & } 2>/dev/null
+13|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 19 1 visible true
+1|$ { sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null & } 2>/dev/null
+2|$ %1
+3|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+4|^Z
+5|[1]+  Stopped                 sleep 100 < /dev/null 2> /dev/null | cat &> /dev/n
+6|ull
+7|$ %sleep &
+8|[1]+ sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null &
+9|$ %%
+10|sleep 100 < /dev/null 2> /dev/null | cat &> /dev/null
+11|^C
+12|$ set -o pipefail; { (exit 3) | cat & } 2>/dev/null
+13|$ wait $!; echo $?
+14|[1]+  Done                    ( exit 3 ) | cat
+15|3
+16|$ disown -a; jobs
+17|$ exit 0
+18|exit

@@ -106,7 +106,8 @@ impl Editor {
             // The end of the line, and the history.
             AcceptLine => self.accept(history),
             OperateAndGetNext => {
-                let next = (self.place < history.len()).then_some(self.place + 1);
+                let next = self.place + usize::from(!self.is_loose);
+                let next = (self.place < history.len()).then_some(next);
                 let done = self.accept(history);
                 // The line that runs pushes the oldest one out of a history
                 // that is full.

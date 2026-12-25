@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {"path": "dir", "kind": "directory", "mode": "0755"},
+    {"path": "with space", "kind": "directory", "mode": "0755"},
+    {"path": "f1", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "f2", "kind": "file", "text": "", "mode": "0755"},
+    {"path": "foo", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "dir/x", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "with space/y", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "inrc", "kind": "file", "text": "set colored-stats on\nset colored-completion-prefix on\n", "mode": "0644"},
+    {"path": "fl", "kind": "symlink", "target": "f1"},
+    {"path": "fd", "kind": "directory", "mode": "0777"}
+  ]
+}

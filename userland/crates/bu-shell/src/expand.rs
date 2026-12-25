@@ -37,6 +37,23 @@ impl Text {
     pub fn is_quoted(&self, index: usize) -> bool {
         self.flags[index] & QUOTED != 0
     }
+    /// Add text, which has no meaning in a pattern if it is `quoted`.
+    pub fn add(&mut self, bytes: &[u8], quoted: bool) {
+        self.extend(bytes, if quoted { QUOTED } else { 0 });
+    }
+    /// A pattern in which only a backslash quotes.
+    pub fn pattern(text: &[u8]) -> Self {
+        let mut own = Self::default();
+        let mut quoted = false;
+        for &b in text {
+            if !quoted && b == b'\\' {
+                quoted = true;
+            } else {
+                own.add(&[b], std::mem::take(&mut quoted));
+            }
+        }
+        own
+    }
     fn push(&mut self, byte: u8, flags: u8) {
         self.bytes.push(byte);
         self.flags.push(flags);
@@ -244,6 +261,11 @@ impl Shell {
     /// Expand a command word into fields, with field splitting and pathname
     /// expansion.
     pub fn expand_fields(&mut self, word: &Word, fields: &mut Vec<Bytes>) -> Flow {
+        self.expand_into(word, fields, true)
+    }
+
+    /// The same, with pathname expansion only if `files` is set.
+    pub fn expand_into(&mut self, word: &Word, fields: &mut Vec<Bytes>, files: bool) -> Flow {
         if let [Part::Lit(text)] = &word.0[..] {
             let special = text.iter().any(|b| b"*?[+@!".contains(b));
             // The name of `[` is the commonest word that has one of these.
@@ -257,13 +279,13 @@ impl Shell {
             return Ok(());
         }
         if word.0.iter().any(|part| matches!(part, Part::Brace(_))) {
-            return braces::expand(word, |parts| self.word_fields(parts, fields));
+            return braces::expand(word, |parts| self.word_fields(parts, fields, files));
         }
-        self.word_fields(&word.0.iter().collect::<Vec<_>>(), fields)
+        self.word_fields(&word.0.iter().collect::<Vec<_>>(), fields, files)
     }
 
     /// Expand the parts of a word without braces.
-    fn word_fields(&mut self, parts: &[&Part], fields: &mut Vec<Bytes>) -> Flow {
+    fn word_fields(&mut self, parts: &[&Part], fields: &mut Vec<Bytes>, files: bool) -> Flow {
         let mut out = Output::new(true);
         for part in parts {
             self.part(part, 0, &mut out)?;
@@ -283,7 +305,7 @@ impl Shell {
         for field in split {
             let field = field.without_marks();
             let groups = self.toggles.is(Toggle::ExtGlob);
-            if !self.option(Opt::NoGlob) && pattern::is_active(&field, groups) {
+            if files && !self.option(Opt::NoGlob) && pattern::is_active(&field, groups) {
                 let found = self.found_paths(&field);
                 if !found.is_empty() {
                     fields.extend(found);
@@ -411,13 +433,11 @@ impl Shell {
                 }
             }
             Part::Tilde(user) => {
-                let home = match &user[..] {
-                    b"" => self.home(),
-                    b"+" if self.bash => self.value(b"PWD"),
-                    b"-" if self.bash => self.value(b"OLDPWD"),
-                    _ => bu_sys::shell::home_directory(user),
-                };
-                match home {
+                // In bash the prefix ends at a colon too.
+                let end = user.iter().position(|&b| b == b':');
+                let end = end.filter(|_| self.bash).unwrap_or(user.len());
+                let (user, rest) = user.split_at(end);
+                match self.tilde(user) {
                     Some(home) => {
                         out.text.extend(&home, QUOTED);
                         if home.is_empty() {
@@ -429,6 +449,7 @@ impl Shell {
                         out.text.extend(user, flags);
                     }
                 }
+                out.text.extend(rest, flags);
             }
             Part::Double(parts) => {
                 let before = (out.fields.len(), out.text.bytes.len());

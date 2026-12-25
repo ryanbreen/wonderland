@@ -1,0 +1,23 @@
+shopt -s extglob; n() { local l; while IFS= read -r l; do l=${l//$0/bash}; l=${l/pid +([0-9])/pid N}; echo "${l/wait: +([0-9]):/wait: N:}"; done; }; {
+wait -n; echo "1 $?"
+(sleep 0.2; exit 3) & (sleep 0.05; exit 4) & 
+wait -n; echo "2 $?"; wait -n; echo "3 $?"; wait -n; echo "4 $?"
+(sleep 0.05; exit 4) & a=$!; (sleep 0.1; exit 5) & b=$!
+wait -n -p v; echo "5 $? $([ "$v" = $a ] && echo a)"; wait -n -p v $b; echo "6 $? $([ "$v" = $b ] && echo b)"
+wait -n -p v; echo "7 $? <${v-unset}>"
+v=x; wait -p v; echo "8 $? <${v-unset}>"
+(exit 6) & c=$!; wait -p v $c; echo "9 $? $([ "$v" = $c ] && echo c)"
+v=x; wait -p v 99999; echo "10 $? <${v-unset}>" 2>&1
+wait -n 99999; echo "11 $?"
+wait -n %7; echo "12 $?"
+(exit 7) & d=$!; sleep 0.1; wait -n; echo "13 $?"; wait -n $d; echo "14 $?"; wait $d; echo "15 $?"
+(exit 8) & d=$!; sleep 0.1; wait -n $d; echo "16 $?"; wait -n $d; echo "17 $?"
+(exit 1) & (exit 2) & sleep 0.1; wait -n; echo "18 $?"; wait -n; echo "19 $?"; wait -n; echo "20 $?"
+wait -f; echo "21 $?"; (exit 9) & wait -f $!; echo "22 $?"
+wait -x; echo "23 $?"; wait -p; echo "24 $?"; wait -p 1x $!; echo "25 $?"; wait -n -p 'a[1]' ; echo "26 $? ${#a[*]}"
+sleep 0.05 & x=$!; wait -np 'arr[2]' $x; echo "27 $? $([ "${arr[2]}" = $x ] && echo x)"
+readonly ro=1; (exit 3) & wait -n -p ro; echo "28 $? $ro"
+(sleep 0.1; exit 1) & p1=$!; (sleep 0.05; exit 2) & p2=$!; (exit 3) & p3=$!; wait -n $p1 $p2; echo "29 $?"; wait -n $p1 $p2; echo "30 $?";  wait -n; echo "31 $?"; wait -n; echo "32 $?"
+wait -n $p1 xx; echo "33 $?"; wait -n abc; echo "34 $?"; wait -p q 1; echo "35 $? ${q-u}"
+for i in 1 2 3 4 5 6; do (sleep 0.0$i; exit $i) & done; while wait -n; s=$?; [ $s != 127 ]; do echo "s$s"; done
+} 2>&1 | n

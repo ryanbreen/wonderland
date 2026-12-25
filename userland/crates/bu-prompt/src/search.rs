@@ -82,12 +82,14 @@ impl Editor {
     /// Store the line that shows with its changes, and load another one of
     /// the history, or the new line after the last.
     pub(crate) fn switch(&mut self, place: usize, history: &mut History) {
-        if place == self.place {
+        if place == self.place && !self.is_loose {
             return;
         }
         let line = std::mem::take(&mut self.line);
-        let changes = std::mem::take(&mut self.changes);
+        let mut changes = std::mem::take(&mut self.changes);
         match history.get_mut(self.place) {
+            // Its command is not in the history any more.
+            _ if std::mem::take(&mut self.is_loose) => changes.clear(),
             Some(entry) => {
                 if entry.text != line {
                     let old = std::mem::replace(&mut entry.text, line);
@@ -115,9 +117,11 @@ impl Editor {
     pub(crate) fn move_history(&mut self, count: i64, history: &mut History) -> Done {
         let point = self.point;
         let end = history.len();
-        let wanted = self.place as i64 + count;
+        // The command after one that went is one step on.
+        let on = i64::from(self.is_loose && count > 0);
+        let wanted = self.place as i64 + count - on;
         let place = wanted.clamp(0, end as i64) as usize;
-        let moved = place != self.place;
+        let moved = place != self.place || self.is_loose;
         self.switch(place, history);
         if self.mode == Mode::Command && moved {
             self.point = 0;
@@ -141,7 +145,7 @@ impl Editor {
         }
         let everything = self.settings.is(Switch::RevertAllAtNewline);
         for place in 0..history.len() {
-            let here = place == self.place || everything;
+            let here = place == self.place && !self.is_loose || everything;
             if let Some(entry) = history.get_mut(place).filter(|_| here) {
                 if let Some(old) = entry.original.take() {
                     entry.text = old;

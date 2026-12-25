@@ -1,0 +1,6 @@
+enable -n; enable -n kill let; echo $?; enable -n; type -t kill let; enable -a > a; while read -r l; do [[ $l == *-n* ]] && echo "$l"; done < a; enable kill; type -t kill
+enable nope; echo $?; enable -n nope; echo $?; enable -s; mapfile -t a < <(enable -as); echo ${#a[@]}; enable -z; echo $?; enable -d echo; echo $?; enable -ps
+enable -n echo; builtin echo hi; echo() { printf 'function %s\n' "$1"; }; echo a; enable echo; unset -f echo; enable -n kill; kill -0 $$; echo $?; enable -n cd; cd /; echo $?; enable cd
+enable -n enable; enable cd; echo $?; builtin enable enable; echo $?
+help zz >/dev/null 2>&1; echo $?; help -z >/dev/null 2>&1; echo $?; help cd >/dev/null; echo $?; help -d cd zz >/dev/null 2>&1; echo $?; help 'e*' >/dev/null; echo $?
+help -s pwd; help -s true; cd --help >/dev/null; echo $?; popd --help > /dev/null; echo $?

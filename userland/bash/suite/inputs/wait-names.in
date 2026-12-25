@@ -1,0 +1,12 @@
+exec 3< <(sleep 0.05; exit 7); a=$!; wait -n; echo $?; wait $a; echo $?
+sleep 0.05 | sleep 0.1 & l=$!; wait -p v %1; echo $? $([ "$v" = "$l" ] && echo last); sleep 0.05 | sleep 0.1 & l=$!; p=$(jobs -p %1);  wait -n -p v %1; echo $? $([ "$v" = "$l" ] && echo last)$([ "$v" = "$p" ] && echo first)
+(exit 2) & a=$!; (exit 3) & b=$!; wait -p v $a $b; echo $? $([ "$v" = "$b" ] && echo b); (exit 2) & a=$!; wait -p v $a 99999; echo $? "${v-u}"; (exit 2) & a=$!; wait -p v 99999 $a; echo $? $([ "$v" = "$a" ] && echo a)
+trap 'echo usr1' USR1; (sleep 0.1; kill -USR1 $$) & sleep 0.3 & wait -n $!; kill -l $? ; wait
+v=1; wait -n -p v; echo ${v-u}; 
+f() { local z; (exit 4) & wait -n -p z; echo "${z:+in}"; }; f; echo "${z-u}"
+(exit 1) & wait -fn; echo $?; (exit 1) & wait -fnp v; echo $?;  (exit 1) & wait -n -- $!; echo $?;(exit 2) & wait -n % ; echo $?;(exit 2) & wait -n %% %1 ; echo $?
+(exit 2) & (sleep 0.1; exit 3) & wait -n %2 %1; echo $?;wait -n %2 %1; echo $?; wait
+set -m; for w in '-p r $p' '-p r %%' '-np r' '-np r $p' '-np r %%'; do (sleep 0.05; exit 4) | (sleep 0.1; exit 5) & p=$!; r=; eval "wait $w"; echo $? $([ "$r" = "$p" ] && echo last); done; set +m
+x=(one two three); i=0; sleep 0.05 & wait -p 'x[i++]' $!; echo $? $i $([ "${x[0]}" = "$!" ] && echo x) "${x[@]:1}"; wait -p 'x[i++]' 99999; echo $? $i "${x[@]:1}"; wait -np 'x[2]'; echo $? "${x[@]:1}"
+readonly -a y=(original); wait -np 'y[0]'; echo $? "${y[@]}"; sleep 0.05 & wait -p 'y[0]' $!; echo $? "${y[@]}"
+v=1; sleep 0.4 & a=$!; (sleep 0.1; kill -USR1 $$) & wait -p v $a; echo $(($? > 128)) "${v-u}"; wait

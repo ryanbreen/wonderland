@@ -1,0 +1,58 @@
+0
+enable -n kill
+enable -n let
+file
+enable -n kill
+enable -n let
+builtin
+1
+1
+enable .
+enable :
+enable break
+enable continue
+enable eval
+enable exec
+enable exit
+enable export
+enable readonly
+enable return
+enable set
+enable shift
+enable source
+enable times
+enable trap
+enable unset
+16
+2
+1
+enable .
+enable :
+enable break
+enable continue
+enable eval
+enable exec
+enable exit
+enable export
+enable readonly
+enable return
+enable set
+enable shift
+enable source
+enable times
+enable trap
+enable unset
+function a
+0
+127
+127
+1
+1
+2
+0
+0
+0
+pwd: pwd [-LP]
+true: true
+2
+2
