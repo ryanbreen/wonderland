@@ -1097,7 +1097,10 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         }
         bytes = &lines;
     }
-    let flow = body.flow().filter(|_| flows).map(|flow| flow.after(offset));
+    let flow = body.flow().filter(|_| flows).map(|flow| match asks {
+        true => flow.behind(offset),
+        false => flow.after(offset),
+    });
     let flow = flow.map(|flow| if ascii { flow.text() } else { flow });
     let begun = flow.as_ref().map_or(Ok(()), Flow::begin);
     begun.map_err(|error| match error.0 {
@@ -1522,8 +1525,9 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
             _ => 512,
         },
         wait,
-        // No one knows how long something is that is read as it goes out.
-        size: body.known().filter(|_| put).unwrap_or(0),
+        // No one knows how long something is that is read as it goes out, and a
+        // server could hold a wrong size against it.
+        size: if put { body.known() } else { Some(0) },
         // For an upload, the server says the size that it got.
         known: &|size| {
             if !put {

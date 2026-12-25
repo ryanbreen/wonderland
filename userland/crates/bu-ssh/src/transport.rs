@@ -49,6 +49,8 @@ pub struct Offer {
     pub hosts: Vec<Kind>,
     /// Whether to ask for compression, which a server need not have.
     pub packed: bool,
+    /// The ways to compress, if so.
+    pub(crate) packings: &'static [&'static str],
     pub(crate) exchanges: Vec<&'static str>,
     pub(crate) ciphers: Vec<&'static str>,
     pub(crate) macs: Vec<&'static str>,
@@ -60,6 +62,7 @@ impl Default for Offer {
         Self {
             hosts: Kind::ALL.to_vec(),
             packed: false,
+            packings: &["zlib@openssh.com", "zlib", "none"],
             exchanges: EXCHANGES.to_vec(),
             ciphers: cipher::ciphers(),
             macs: MACS.to_vec(),
@@ -335,10 +338,17 @@ impl<S: Read + Write> Transport<S> {
         self.send(&message)
     }
     /// The user is logged in, which is when one kind of compression begins.
+    /// The other kind goes on as it is: only new keys start its streams again.
     pub(crate) fn enter(&mut self) {
         self.inside = true;
-        self.pack();
+        if self.packed[0] == Packed::Late {
+            self.packs = Some(Packer::new());
+        }
+        if self.packed[1] == Packed::Late {
+            self.unpacks = Some(Unpacker::new());
+        }
     }
+    /// Start the compression that is on again, as new keys do.
     fn pack(&mut self) {
         let on = |way| way == Packed::Now || way == Packed::Late && self.inside;
         self.packs = on(self.packed[0]).then(Packer::new);
@@ -382,7 +392,7 @@ impl<S: Read + Write> Transport<S> {
     }
     fn packings(&self) -> &'static [&'static str] {
         match self.offer.packed {
-            true => &["zlib@openssh.com", "zlib", "none"],
+            true => self.offer.packings,
             false => &["none"],
         }
     }

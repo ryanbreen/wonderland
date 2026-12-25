@@ -51,6 +51,10 @@ pub struct Site {
     /// The directory after the login, without a slash in front.
     pub home: Vec<u8>,
     pub disk: Mutex<Disk>,
+    /// Whether the server tells about a path, and not only about an open file.
+    pub paths: bool,
+    /// Whether it tells the sizes of files.
+    pub sizes: bool,
     pub offer: fn() -> Offer,
 }
 impl Site {
@@ -64,6 +68,8 @@ impl Site {
             methods: "publickey,password,keyboard-interactive",
             home: b"home/user".to_vec(),
             disk: Mutex::default(),
+            paths: true,
+            sizes: true,
             offer: Offer::default,
         };
         for dir in [&b""[..], b"home", b"home/user"] {
@@ -539,13 +545,22 @@ impl<'a> Files<'a> {
                 let there = self.dirs.remove(&handle).is_some() || there;
                 Said::Status(if there { 0 } else { FAILED })
             }
-            STAT | LSTAT => {
+            STAT | LSTAT if !site.paths => Said::Status(3),
+            STAT | LSTAT | FSTAT => {
                 let path = match kind {
                     STAT => whole(&disk),
-                    _ => site.path(first),
+                    LSTAT => site.path(first),
+                    _ => match self.open.get(&number(first)) {
+                        Some((path, _)) => path.clone(),
+                        None => return Ok(Said::Status(FAILED)),
+                    },
                 };
                 match disk.get(&path) {
-                    Some(item) => Said::Known(attributes(item)),
+                    Some(item) => {
+                        let mut known = attributes(item);
+                        known.size = known.size.filter(|_| site.sizes);
+                        Said::Known(known)
+                    }
                     None => Said::Status(GONE),
                 }
             }

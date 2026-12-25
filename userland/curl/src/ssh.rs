@@ -41,6 +41,10 @@ const REVOKED: Error = (
 const UNSENT: Error = (25, "failed to send file");
 const UNSIZED: Error = (25, "SCP requires a known file size for upload");
 const UNRECEIVED: Error = (78, "Failed to recv file");
+const RANGELESS: Error = (
+    33,
+    "The server does not tell the size of the file, and this range needs it",
+);
 
 /// What a session is used for.
 enum Talk {
@@ -785,8 +789,9 @@ fn header(this: &mut Try, text: &[u8]) -> Result<()> {
 }
 
 /// The first byte of -r, and how many follow, if there is an end. The original
-/// takes what it can read and makes no error of the rest.
-fn range(text: &[u8], size: u64) -> (u64, u64) {
+/// takes what it can read and makes no error of the rest. None if this needs a size
+/// that no one knows.
+fn range(text: &[u8], size: Option<u64>) -> Option<(u64, Option<u64>)> {
     let number = |text: &[u8]| {
         let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
         std::str::from_utf8(&text[..digits])
@@ -797,12 +802,15 @@ fn range(text: &[u8], size: u64) -> (u64, u64) {
     let (first, last) = split(text, b'-');
     match (number(first), number(last)) {
         (None, last) => {
+            let size = size?;
             let count = last.unwrap_or(size.saturating_sub(1)).min(size);
-            (size - count, count)
+            Some((size - count, Some(count)))
         }
         (Some(first), last) => {
-            let last = last.unwrap_or(u64::MAX).min(size.saturating_sub(1));
-            (first, (last + 1).saturating_sub(first))
+            let whole = size.map(|size| size.saturating_sub(1));
+            let last = last.into_iter().chain(whole).min();
+            let count = last.map(|last| last.saturating_add(1).saturating_sub(first));
+            Some((first, count))
         }
     }
 }
@@ -832,50 +840,59 @@ fn receive(this: &mut Try, mut piece: impl FnMut() -> Result<Vec<u8>>) -> Result
 }
 fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     const WHAT: &str = "Could not open remote file for reading";
-    let (handle, known) = sftp.look(path).map_err(|error| refused(WHAT, error))?;
-    this.info.modified = known
-        .and_then(|known| known.times)
-        .map(|(_, time)| time.into());
-    // A size of 0 can also stand for one that the server does not know.
-    let size = known.and_then(|known| known.size).filter(|size| *size > 0);
-    let (mut from, mut most) = (0, size);
     let offset = match this.sink.how {
         How::Resume(offset) => offset,
         _ => 0,
     };
+    let text = this.opts.get("range");
+    let begin = text.and_then(|text| range(text, None));
+    let begin = begin.map_or(offset, |(first, _)| first);
+    let looked = sftp.look(path, begin);
+    let (mut file, known) = looked.map_err(|error| refused(WHAT, error))?;
+    this.info.modified = known.times.map(|(_, time)| time.into());
+    // A size of 0 can also stand for one that the server does not know.
+    let size = known.size.filter(|size| *size > 0);
+    let (mut from, mut most) = (0, size);
     let beyond = |offset, size| {
         let text = format!("Offset ({offset}) was beyond file size ({size})");
         Err(message(36, text))
     };
-    if let Some(size) = size {
-        if let Some(text) = this.opts.get("range") {
-            let (first, count) = range(text, size);
-            if first > size {
-                return sftp.close(handle).map_err(halted).and(beyond(first, size));
-            }
-            (from, most) = (first, Some(count));
-        } else if offset > 0 {
-            if offset > size {
-                return sftp.close(handle).map_err(halted).and(beyond(offset, size));
-            }
-            (from, most) = (offset, Some(size - offset));
-        }
+    if let Some(text) = text {
+        let Some(part) = range(text, size) else {
+            // An empty file has no bytes to choose from.
+            file.choose(0, Some(1)).map_err(halted)?;
+            let bytes = file.piece().map_err(halted)?;
+            file.close().map_err(halted)?;
+            return match bytes.is_empty() {
+                true => this.sink.finish(),
+                false => Err(RANGELESS),
+            };
+        };
+        (from, most) = part;
     } else if offset > 0 {
-        from = offset;
+        (from, most) = (offset, size.map(|size| size.saturating_sub(offset)));
     }
-    this.info.expected = most;
-    meter::expect(most);
+    if let Some(size) = size.filter(|size| from > *size) {
+        return file.close().map_err(halted).and(beyond(from, size));
+    }
+    // Without a size, no one knows whether there is as much as was asked for.
+    let expected = most.filter(|_| size.is_some());
+    this.info.expected = expected;
+    meter::expect(expected);
     if most == Some(0) {
         trace::info("File already completely downloaded");
-        sftp.close(handle).map_err(halted)?;
+        file.close().map_err(halted)?;
         this.sink.same()?;
         return this.sink.finish();
     }
-    let mut file = sftp.download(handle, from, most);
+    file.choose(from, most).map_err(halted)?;
     let count = receive(this, || file.piece().map_err(halted))?;
     file.close().map_err(halted)?;
-    if let Some(left) = most
-        .and_then(|most| most.checked_sub(count))
+    if known.size == Some(0) && count == 0 && offset > 0 {
+        return beyond(offset, 0);
+    }
+    if let Some(left) = expected
+        .and_then(|all| all.checked_sub(count))
         .filter(|left| *left > 0)
     {
         let text = format!("transfer closed with {left} bytes remaining to read");
@@ -984,11 +1001,15 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
         _ => 0,
     };
     if asks {
-        // The rest goes behind what the server has.
+        const WHAT: &str = "Could not learn how much of the upload the server has";
+        // The rest goes behind what the server has. Starting over is only for a
+        // file that is not there, as another one could lose what it has.
         offset = match sftp.stat(path, true) {
-            Ok(known) => known.size.unwrap_or(0),
-            Err(sftp::Error::Ssh(error)) => return Err(broken(error)),
-            Err(_) => 0,
+            Ok(known) => known
+                .size
+                .ok_or_else(|| message(LAYER.0, format!("{WHAT}: no size")))?,
+            Err(sftp::Error::Status(sftp::MISSING)) => 0,
+            Err(error) => return Err(refused(WHAT, error)),
         };
         if offset > 0 && body.known().is_some_and(|size| size <= offset) {
             trace::info("File already completely uploaded");
@@ -996,7 +1017,7 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
         }
     }
     let how = sftp::WRITES
-        | match (opts.has("append"), offset) {
+        | match (opts.has("append") || asks && offset == 0, offset) {
             (true, _) => sftp::CREATES | sftp::APPENDS,
             (_, 0) => sftp::CREATES | sftp::EMPTIES,
             // As in the original, the rest goes to the end, wherever that is.
@@ -1024,8 +1045,16 @@ fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]
             message(status(code), text)
         }
     })?;
-    body.begin()?;
-    let source = Cursor::new(body.after(offset));
+    let rest = if asks {
+        // Another file can have come to this path since then.
+        let known = sftp.known(&handle).map_err(halted)?;
+        offset = known.size.unwrap_or(offset);
+        body.behind(offset)
+    } else {
+        body.after(offset)
+    };
+    rest.begin()?;
+    let source = Cursor::new(rest);
     let mut file = sftp.upload(handle, offset);
     let result = send(this, line, source, &mut |bytes| {
         let done = match bytes {
@@ -1121,6 +1150,14 @@ fn ranges() {
         ("5-1", (5, 0)),
         ("x", (1, 5)),
     ] {
-        assert_eq!(range(text.as_bytes(), 6), want, "{text}");
+        let want = Some((want.0, Some(want.1)));
+        assert_eq!(range(text.as_bytes(), Some(6)), want, "{text}");
+    }
+    for (text, want) in [
+        ("3-99", Some((3, Some(97)))),
+        ("9-", Some((9, None))),
+        ("-2", None),
+    ] {
+        assert_eq!(range(text.as_bytes(), None), want, "{text}");
     }
 }

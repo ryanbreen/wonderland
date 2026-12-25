@@ -246,6 +246,13 @@ impl Body {
             size: self.size - count,
         }
     }
+    /// What follows this many bytes at a server, which has them as they went out.
+    pub(crate) fn behind(&self, count: u64) -> Self {
+        match self.flow() {
+            Some(flow) => Self::flowing(flow.behind(count)),
+            None => self.after(count),
+        }
+    }
     /// Whether bytes are not in memory.
     pub(crate) fn lies(&self) -> bool {
         !matches!(self.source, Source::Held(_))

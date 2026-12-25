@@ -28,6 +28,8 @@ pub(crate) struct Flow {
     source: Arc<Source>,
     /// How many bytes -C leaves out.
     skip: u64,
+    /// Whether those count as they go out, and not as the source has them.
+    sent: bool,
     /// Whether each end of a line goes out as CR LF.
     text: bool,
 }
@@ -48,8 +50,9 @@ struct State {
     saved: Option<io::Cursor<Vec<u8>>>,
     /// Some of it was read, so the source is not at its start.
     touched: bool,
-    /// How many bytes were left out, as long as none came after them.
-    begun: Option<u64>,
+    /// How many bytes were left out, and whether they count as they go out, as
+    /// long as none came after them.
+    begun: Option<(u64, bool)>,
     /// How many bytes went out.
     at: u64,
     /// The end is reached.
@@ -102,6 +105,7 @@ impl Flow {
         Self {
             source,
             skip: 0,
+            sent: false,
             text: false,
         }
     }
@@ -110,6 +114,13 @@ impl Flow {
         Self {
             skip: self.skip + count,
             ..self.clone()
+        }
+    }
+    /// The same source behind these bytes, which a server has as they went out.
+    pub(crate) fn behind(&self, count: u64) -> Self {
+        Self {
+            sent: true,
+            ..self.after(count)
         }
     }
     /// The same source as text.
@@ -131,14 +142,15 @@ impl Flow {
     /// Get ready for a request that begins with the first byte.
     pub(crate) fn begin(&self) -> Result<()> {
         let mut state = held(&self.source.state);
-        if state.whole.is_some() || state.begun == Some(self.skip) {
+        let start = (self.skip, self.sent && self.text);
+        if state.whole.is_some() || state.begun == Some(start) {
             return Ok(());
         }
         if state.touched {
-            let start = SeekFrom::Start(state.start);
+            let first = SeekFrom::Start(state.start);
             let back = match &mut state.saved {
                 Some(saved) => saved.rewind().is_ok(),
-                None if self.source.place.is_some() => (&self.source.file).seek(start).is_ok(),
+                None if self.source.place.is_some() => (&self.source.file).seek(first).is_ok(),
                 None => false,
             };
             if !back {
@@ -159,7 +171,10 @@ impl Flow {
         let mut left = self.skip;
         while left > 0 {
             let most = left.min(MOST as u64) as usize;
-            let got = self.source.take(&mut state, &mut room[..most]);
+            let got = match self.sent {
+                true => self.next(&mut state, &mut room[..most]),
+                false => self.source.take(&mut state, &mut room[..most]),
+            };
             match got.map_err(own)? {
                 0 => break,
                 got => left -= got as u64,
@@ -171,7 +186,7 @@ impl Flow {
             trace::info(&format!("Unable to resume from offset {}", self.skip));
             return Err(message(26, text));
         }
-        state.begun = Some(self.skip);
+        state.begun = Some(start);
         Ok(())
     }
     /// Whether some of it is gone, and it cannot start again.
@@ -225,6 +240,9 @@ impl Flow {
             state.rest = lines(&room[..got], &mut state.last);
         }
         let count = state.rest.len().min(room.len());
+        if count > 0 {
+            state.begun = None;
+        }
         room[..count].copy_from_slice(&state.rest[..count]);
         state.rest.drain(..count);
         Ok(count)
@@ -402,6 +420,28 @@ fn a_source_that_fails_has_no_end() {
     flow.limit(None);
     assert!(later.spent());
     assert_eq!(status(later.begin()), Err(65));
+
+    // A server has the first bytes as they went out, where a line can have one
+    // more, or end in the middle of its end.
+    let path = std::env::temp_dir().join(format!("curl-behind-{}", std::process::id()));
+    std::fs::write(&path, "a\nbc").unwrap();
+    let flow = Flow::new(File::open(&path).unwrap());
+    std::fs::remove_file(&path).unwrap();
+    for (count, want) in [(3, &b"bc"[..]), (2, b"\nbc"), (1, b"\r\nbc"), (5, b"")] {
+        for flow in [flow.text().behind(count), flow.behind(count).text()] {
+            for _ in 0..2 {
+                flow.begin().unwrap();
+                let (mut all, mut room) = (Vec::<u8>::new(), [0; 9]);
+                while let got @ 1.. = flow.read(all.len() as u64, &mut room).unwrap() {
+                    all.extend(&room[..got]);
+                }
+                assert_eq!(all, want, "{count}");
+            }
+        }
+    }
+    assert_eq!(status(flow.text().behind(6).begin()), Err(26));
+    assert_eq!(status(flow.behind(3).begin()), Ok(()));
+    assert_eq!(flow.behind(3).whole(), Ok(b"c".to_vec()));
 
     // One from which nothing came is as good as new.
     let (out, mut input) = io::pipe().unwrap();

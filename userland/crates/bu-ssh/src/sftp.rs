@@ -20,6 +20,7 @@ pub(crate) mod number {
     pub(crate) const READ: u8 = 5;
     pub(crate) const WRITE: u8 = 6;
     pub(crate) const LSTAT: u8 = 7;
+    pub(crate) const FSTAT: u8 = 8;
     pub(crate) const SETSTAT: u8 = 9;
     pub(crate) const OPENDIR: u8 = 11;
     pub(crate) const READDIR: u8 = 12;
@@ -316,8 +317,8 @@ impl<S: Read + Write> Sftp<S> {
         self.answer(id)
     }
 
-    fn opening(&mut self, path: &[u8], how: u32, mode: Option<u32>) -> Result<u32> {
-        self.send(OPEN, |message| {
+    pub fn open(&mut self, path: &[u8], how: u32, mode: Option<u32>) -> Result<Handle> {
+        let answer = self.ask(OPEN, |message| {
             message.string(path);
             message.number(how);
             let attributes = Attributes {
@@ -325,25 +326,22 @@ impl<S: Read + Write> Sftp<S> {
                 ..Attributes::default()
             };
             attributes.write(message);
-        })
-    }
-    pub fn open(&mut self, path: &[u8], how: u32, mode: Option<u32>) -> Result<Handle> {
-        let id = self.opening(path, how, mode)?;
-        let handle = self.answer(id)?.of(HANDLE)?.string()?.to_vec();
+        })?;
+        let handle = answer.of(HANDLE)?.string()?.to_vec();
         Ok(Handle(handle))
     }
-    /// Open a file for reading, and learn what is known of it at the same time.
-    pub fn look(&mut self, path: &[u8]) -> Result<(Handle, Option<Attributes>)> {
-        let id = self.opening(path, READS, None)?;
-        let other = self.send(STAT, |message| message.string(path))?;
-        let answer = self.answer(id)?;
-        let known = self.answer(other)?;
-        let handle = answer.of(HANDLE)?.string()?.to_vec();
-        let known = match known.of(ATTRS) {
-            Ok(mut fields) => Some(Attributes::read(&mut fields)?),
-            Err(_) => None,
-        };
-        Ok((Handle(handle), known))
+    /// What the server tells about an open file, which can be nothing. Its path can
+    /// lead to another file by now.
+    pub fn known(&mut self, handle: &Handle) -> Result<Attributes> {
+        let id = self.send(FSTAT, |message| message.string(&handle.0))?;
+        self.told(id)
+    }
+    fn told(&mut self, id: u32) -> Result<Attributes> {
+        match self.answer(id)?.of(ATTRS) {
+            Ok(mut fields) => Ok(Attributes::read(&mut fields)?),
+            Err(Error::Status(_)) => Ok(Attributes::default()),
+            Err(error) => Err(error),
+        }
     }
     pub fn open_dir(&mut self, path: &[u8]) -> Result<Handle> {
         let answer = self.ask(OPENDIR, |message| message.string(path))?;
@@ -440,17 +438,23 @@ impl<S: Read + Write> Sftp<S> {
         numbers.collect()
     }
 
-    /// Read a file from here on, up to `size` bytes, or to its end.
-    pub fn download(&mut self, handle: Handle, from: u64, size: Option<u64>) -> Download<'_, S> {
-        Download {
+    /// Open a file, and learn what is known of it. The first bytes from here on are
+    /// on their way then, so that a small file takes no longer for it.
+    pub fn look(&mut self, path: &[u8], from: u64) -> Result<(Download<'_, S>, Attributes)> {
+        let handle = self.open(path, READS, None)?;
+        let id = self.send(FSTAT, |message| message.string(&handle.0))?;
+        let mut file = Download {
             sftp: self,
             handle,
             next: from,
-            left: size,
+            left: None,
             asked: VecDeque::new(),
             ahead: 1,
             over: false,
-        }
+        };
+        file.request(from, PIECE, false)?;
+        let known = file.sftp.told(id)?;
+        Ok((file, known))
     }
     /// Write a file from here on.
     pub fn upload(&mut self, handle: Handle, from: u64) -> Upload<'_, S> {
@@ -511,6 +515,28 @@ impl<S: Read + Write> Download<'_, S> {
         }
         Ok(())
     }
+    /// Read from here on, up to `size` bytes, or to the end. This comes ahead of the
+    /// first piece.
+    pub fn choose(&mut self, from: u64, size: Option<u64>) -> Result<()> {
+        let first = size.map_or(PIECE, |size| size.min(PIECE as u64) as usize);
+        (self.next, self.left) = (from, size);
+        match self.asked.front_mut() {
+            Some((_, place, asked)) if *place == from && first > 0 => {
+                *asked = first;
+                self.next += first as u64;
+                self.left = size.map(|size| size - first as u64);
+                Ok(())
+            }
+            _ => self.drain(),
+        }
+    }
+    /// Wait for what is on its way, for which no one has a use.
+    fn drain(&mut self) -> Result<()> {
+        while let Some((id, ..)) = self.asked.pop_front() {
+            self.sftp.answer(id)?;
+        }
+        Ok(())
+    }
     /// The next bytes, or none at the end.
     pub fn piece(&mut self) -> Result<Vec<u8>> {
         if !self.over {
@@ -534,9 +560,11 @@ impl<S: Read + Write> Download<'_, S> {
             }
             let mut bytes = answer.of(DATA)?;
             let bytes = bytes.string()?;
-            if bytes.is_empty() || bytes.len() > size {
+            if bytes.is_empty() || bytes.len() > PIECE {
                 return Err(WRONG.into());
             }
+            // The first request can have been for more than what was chosen.
+            let bytes = &bytes[..bytes.len().min(size)];
             if bytes.len() < size {
                 // The rest of a short answer comes ahead of what follows it.
                 self.request(from + bytes.len() as u64, size - bytes.len(), true)?;
@@ -547,9 +575,7 @@ impl<S: Read + Write> Download<'_, S> {
     }
     /// Leave what is on its way, and close the file.
     pub fn close(mut self) -> Result<()> {
-        while let Some((id, ..)) = self.asked.pop_front() {
-            self.sftp.answer(id)?;
-        }
+        self.drain()?;
         self.sftp.close(self.handle)
     }
 }

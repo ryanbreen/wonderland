@@ -4,7 +4,9 @@ use super::{
     fixture::{known_key, serve, Node, Site},
     host::{self, Kind},
     kex::EXCHANGES,
-    key, scp, sftp, Agent, Error, Key, Known, Method, Offer, Session, Shut, Unproven, Verdict,
+    key, scp, sftp,
+    transport::Transport,
+    Agent, Error, Key, Known, Method, Offer, Session, Shut, Unproven, Verdict,
 };
 use std::{
     io::{self, Read, Write},
@@ -71,8 +73,16 @@ fn enter<S: Read + Write>(stream: S, offer: Offer) -> Session<S> {
     login.enter().unwrap()
 }
 fn whole<S: Read + Write>(sftp: &mut sftp::Sftp<S>, path: &[u8], size: Option<u64>) -> Vec<u8> {
-    let handle = sftp.open(path, sftp::READS, None).unwrap();
-    let mut file = sftp.download(handle, 0, size);
+    part(sftp, path, 0, size)
+}
+fn part<S: Read + Write>(
+    sftp: &mut sftp::Sftp<S>,
+    path: &[u8],
+    from: u64,
+    size: Option<u64>,
+) -> Vec<u8> {
+    let (mut file, _) = sftp.look(path, 0).unwrap();
+    file.choose(from, size).unwrap();
     let mut all = Vec::new();
     loop {
         let bytes = file.piece().unwrap();
@@ -136,6 +146,9 @@ fn each_way_to_agree() {
         file.close().unwrap();
         assert!(whole(&mut sftp, b"b", None) == bytes);
         assert!(whole(&mut sftp, b"b", Some(100_001)) == bytes[..100_001]);
+        assert!(whole(&mut sftp, b"b", Some(3)) == bytes[..3]);
+        assert!(whole(&mut sftp, b"b", Some(0)).is_empty());
+        assert!(part(&mut sftp, b"b", 70_000, None) == bytes[70_000..]);
         let rounds = sftp.session().line.rounds;
         assert_eq!(rounds > 4, often, "{rounds}");
         sftp.bye();
@@ -391,6 +404,44 @@ fn known_hosts() {
     assert!(key::plain(&raw(0)) && !key::plain(&signed));
 }
 
+/// Compression that begins with the keys goes on after the login. The server here
+/// does nothing at that time, as RFC 4253 (section 6.2) has it.
+#[test]
+fn compression_lasts_through_the_login() {
+    let offer = || Offer {
+        packed: true,
+        packings: &["zlib"],
+        hosts: vec![Kind::Ed25519],
+        ..Offer::default()
+    };
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let server = thread::spawn(move || {
+        let mut line = Transport::new(theirs, offer());
+        line.serves = true;
+        line.versions[1] = b"SSH-2.0-other".to_vec();
+        line.own = vec![Arc::new(known_key(Kind::Ed25519).unwrap())];
+        line.greet().unwrap();
+        line.exchange(None).unwrap();
+        for _ in 0..4 {
+            let message = line.recv().unwrap();
+            line.send(&message).unwrap();
+            line.flush().unwrap();
+        }
+    });
+    let mut line = Transport::new(own, offer());
+    line.greet().unwrap();
+    line.exchange(None).unwrap();
+    let message = [&[100][..], &b"the same words ".repeat(20)].concat();
+    for nth in 0..4 {
+        if nth == 2 {
+            line.enter();
+        }
+        line.send(&message).unwrap();
+        assert_eq!(line.recv().unwrap(), message);
+    }
+    server.join().unwrap();
+}
+
 #[test]
 fn files_over_sftp() {
     let site = Arc::new(site());
@@ -415,6 +466,10 @@ fn files_over_sftp() {
         ..sftp::Attributes::default()
     };
     sftp.set(b"d/a", &set).unwrap();
+    // What is known of an open file is not that of its path.
+    let handle = sftp.open(b"d/a", sftp::READS, None).unwrap();
+    assert_eq!(sftp.known(&handle).unwrap().size, Some(6));
+    sftp.close(handle).unwrap();
     assert_eq!(sftp.stat(b"d/a", true).unwrap().mode, Some(0o100600));
     let handle = sftp.open_dir(b".").unwrap();
     let mut names = Vec::new();

@@ -210,7 +210,8 @@ After a redirect or a request for a login, a server needs the body again. A file
 a password that the command read from it before. What came through a pipe is gone,
 and the transfer ends with status 65. A second try with
 .B \-\-retry
-needs it too, unless nothing came yet. After a redirect with status 303, which asks for a page, no server can tell where
+needs it too, unless nothing came yet. A TFTP server is not told a size that nobody knows, where the original names a size
+of 0. After a redirect with status 303, which asks for a page, no server can tell where
 .B "\-C \-"
 goes on, and the status is 33.
 .TP
@@ -229,7 +230,8 @@ A body of more than a megabyte asks first, and so does one with an
 .B \-A, \-\-user\-agent STRING, \-e, \-\-referer URL, \-r, \-\-range RANGE
 Set the user agent, referring URL, or byte range. After ;auto, the referring URL
 follows the redirects. Over FTP and SFTP, a range that ends beyond the file gives what
-there is, and one that starts beyond it ends with status 36. A listing over FTP has no start to choose, as
+there is, and one that starts beyond it ends with status 36. When an SFTP server does not tell the size of the file, A\-B and A\- give
+what there is from A on, and \-N ends with status 33. The original gives the whole file then, whatever the range. A listing over FTP has no start to choose, as
 in the original: A\-B gives as many bytes as that range holds, \-N gives N, and A\- gives everything,
 each time from the first byte on. A listing over SFTP and a transfer with scp take no range at all.
 .TP
@@ -1385,8 +1387,12 @@ umask, when opening the output file.
 .B \-C, \-\-continue-at OFFSET
 Skip OFFSET bytes of the source, and append the rest to the output. With a
 dash, resume a download from the length of the local file, and an upload over FTP or SFTP from the length of
-the file on the server. An upload that is there in whole sends nothing, and one to a server that names
-no length starts over. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
+the file on the server. An upload that is there in whole sends nothing, and one to an FTP server that names
+no length starts over. Over SFTP, only a file that is not there starts over. When the server does not tell the length, or refuses to, the
+status is 79 or 9, and the file there keeps what it has, where the original empties it first. With
+.BR \-\-crlf ,
+the length counts the bytes as they went out, with both bytes at the end of a line. The original takes it for a place in the
+input, and leaves out a part of that. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
 with status 18. When standard input or a pipe ends before OFFSET, the status is 26, or 31 over FTP. With
 .BR \-B ,
 that length does not tell how many lines the server has, as some servers keep the end of a line as two
