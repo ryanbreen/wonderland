@@ -363,6 +363,7 @@ fn each_substitution_of_a_line_has_its_own_count() {
 #[test]
 fn a_unique_sort_keeps_lines_that_differ_in_their_bytes() {
     with_file("sort", b"\xff\nB\n\xfe\nb\n\xff\n", |e, _| {
+        run(e, "e ++bin").unwrap();
         run(e, "sort iu").unwrap();
         assert_eq!(e.buffer.bytes(), b"B\n\xfe\n\xff\n");
     });
@@ -398,6 +399,7 @@ fn every_state_of_the_text_can_be_reached_from_every_other() {
         ex: true,
         ..Options::default()
     });
+    e.buffer.levels = Some(isize::MAX);
     e.buffer.load(b"one\ntwo\n", false);
     let mut states = vec![e.buffer.bytes()];
     let mut parents = vec![0];
@@ -874,12 +876,104 @@ fn a_file_with_carriage_returns_keeps_them_and_so_does_its_copy() {
         run(e, "w!").unwrap();
         assert!(e.take_note().ends_with("\" [dos] 2L, 11B written"));
         assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo!\r\n");
+        run(e, "set fenc=latin1 bomb noeol").unwrap();
+        e.preserve().unwrap();
+        run(e, "e!").unwrap();
+        e.recover(name, false).unwrap();
+        assert_eq!(e.value("fenc"), b"latin1");
+        assert!(e.flag("bomb") && !e.flag("eol"));
+        run(e, "e! | w!").unwrap();
         // The format alone is a change to save.
         run(e, "set ff=unix").unwrap();
         assert_eq!(run(e, "q"), Err(MODIFIED));
         run(e, "w").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"one\ntwo!\n");
     });
+}
+
+#[test]
+fn a_file_gets_its_end_its_mark_and_its_encoding_back() {
+    // Measured, except where a character does not fit: Vim writes another one then.
+    for (file, commands, said, written) in [
+        (&b"a\nb"[..], &[][..], "[noeol] 2L, 3B", &b"a\nb\n"[..]),
+        (b"a\nb", &["set nofixeol"], "[noeol] 2L, 3B", b"a\nb"),
+        (b"a\nb", &["set bin"], "[noeol] 2L, 3B", b"a\nb"),
+        (b"a\r\nb\r\n", &["e ++bin"], "2L, 6B", b"a\r\nb\r\n"),
+        (b"\xe9\n", &[], "[converted] 1L, 3B", b"\xe9\n"),
+        (
+            b"\xe9\r\n",
+            &["set ff=unix"],
+            "[converted][dos] 1L, 4B",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["set fenc=utf-8"],
+            "[converted] 1L, 3B",
+            b"\xc3\xa9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["s/$/\u{20ac}/"],
+            "[converted] 1L, 3B",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\xa4\n",
+            &["e ++enc=latin9"],
+            "[converted] 1L, 6B",
+            b"\xe9\xa4\n",
+        ),
+        (
+            b"\xff\xfea\0\n\0",
+            &[],
+            "[converted] 1L, 4B",
+            b"\xff\xfea\0\n\0",
+        ),
+        (b"\xef\xbb\xbfa\n", &[], "1L, 5B", b"\xef\xbb\xbfa\n"),
+        (b"\xef\xbb\xbfa\n", &["set nobomb"], "1L, 5B", b"a\n"),
+        (
+            b"\xe9\n",
+            &["set fencs=utf-8", "e"],
+            "[ILLEGAL BYTE in line 1] 1L, 2B",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["e ++enc=utf-8 ++bad=X"],
+            "[ILLEGAL BYTE in line 1] 1L, 2B",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["e ++enc=utf-8 ++bad=drop", "set noro"],
+            "[ILLEGAL BYTE in line 1] 1L, 1B",
+            b"\n",
+        ),
+    ] {
+        with_file("form", file, |e, dir| {
+            let mut note = e.take_note();
+            for command in commands {
+                run(e, command).unwrap();
+                let new = e.take_note();
+                note = if command.starts_with('e') { new } else { note };
+            }
+            assert!(
+                note.ends_with(&format!("doc\" {said}")),
+                "{note} {commands:?}"
+            );
+            let result = run(e, "w");
+            // Text that lacks some of the file is only read, until somebody says otherwise.
+            let refused = ["\u{20ac}", "bad=X"]
+                .iter()
+                .any(|s| commands.concat().contains(s));
+            assert_eq!(result.is_err(), refused, "{commands:?}");
+            assert_eq!(fs::read(dir.join("doc")).unwrap(), written, "{commands:?}");
+            // Reading all of it again makes it a file to write.
+            run(e, "e!").unwrap();
+            assert!(!e.readonly());
+        });
+    }
 }
 
 #[test]
@@ -948,5 +1042,377 @@ fn every_name_is_one_word_of_a_command() {
         assert!(!b"+>!".contains(&escaped[0]), "{name}");
         let read = e.filename(commands::trimmed(&escaped));
         assert_eq!(read, Ok(name.as_bytes().to_vec()));
+    }
+}
+
+#[test]
+fn undo_keeps_as_many_changes_as_undolevels_says() {
+    // Each digit is a change that adds it to the line, u and r undo and redo, a number in
+    // brackets goes to that state, and - goes back in time. All measured in Vim.
+    const RUNS: &[(&str, &str, &str)] = &[
+        ("2", "1234uuuu", ".1"),
+        ("2", "1234[0]", ".1"),
+        ("2", "1234[2]", ".12"),
+        ("0", "12u", ".1"),
+        ("0", "12uu", ".12"),
+        ("0", "12ur", ".1"),
+        // A state on another branch is as far as with any other value.
+        ("1000", "1u23=0[1]", ".1"),
+        ("1000", "1u23=0[0]", "."),
+        ("1000", "1u23=0[1][3]", ".23"),
+        ("-1", "12uu", ".12"),
+        // The other branch from the start goes first, and as a whole.
+        ("3", "123uu4uuuu", "."),
+        ("3", "123uu45--", ".123"),
+        ("2", "1u2u3---", "."),
+    ];
+    for (levels, keys, text) in RUNS {
+        let mut e = Editor::new(Options {
+            ex: true,
+            ..Options::default()
+        });
+        e.ask = true;
+        e.load(b"doc", b".\n", Default::default());
+        let mut run = |command: &str| {
+            let _ = e.command(command.as_bytes(), &mut io::empty(), &mut io::sink());
+        };
+        run(&format!("set undolevels={levels}"));
+        let mut rest = keys.chars();
+        while let Some(key) = rest.next() {
+            match key {
+                'u' => run("undo"),
+                'r' => run("redo"),
+                '=' => run(&format!("set undolevels={}", rest.next().unwrap())),
+                '-' => run("earlier 1"),
+                '[' => run(&format!(
+                    "undo {}",
+                    rest.by_ref().take_while(|&c| c != ']').collect::<String>()
+                )),
+                _ => run(&format!("s/$/{key}/")),
+            }
+        }
+        let now = String::from_utf8(e.buffer.bytes()).unwrap();
+        assert_eq!(now.trim_end(), *text, "undolevels={levels} {keys}");
+    }
+}
+
+/// Gives the answers of a list, one after the other, and keeps the questions.
+struct Script {
+    answers: std::cell::RefCell<Vec<u8>>,
+    asked: std::cell::RefCell<Vec<u8>>,
+}
+
+impl Asks for Script {
+    fn ask(&self, _: &[u8], _: &Opener) -> Answer {
+        Answer::Edit
+    }
+    fn choose(&self, question: &[u8], _: &str, letters: &[u8]) -> Option<u8> {
+        self.asked.borrow_mut().extend(question);
+        let answer = self.answers.borrow_mut().remove(0);
+        assert!(answer == b'E' || letters.contains(&answer));
+        Some(answer).filter(|answer| *answer != b'E')
+    }
+}
+
+#[test]
+fn a_question_decides_what_happens_to_unsaved_text() {
+    // Measured in Vim: a command, the answers with E for Escape, what is asked about, the file
+    // that has the cursor or - after the editor has ended, and what the files a and b hold.
+    const RUNS: &[(&str, &str, &str, &str, &str)] = &[
+        ("e @/b", "y", "a", "b", "Xa b"),
+        ("e @/b", "n", "a", "b", "a b"),
+        ("e @/b", "E", "a", "a", "a b"),
+        ("qa", "y", "a", "-", "Xa b"),
+        ("qa", "n", "a", "-", "a b"),
+        ("qa", "E", "a", "a", "a b"),
+        ("w @/b", "y", "b", "a", "a Xa"),
+        ("w @/b", "n", "b", "a", "a b"),
+        ("hide e @/b | s/^/X/ | qa", "yy", "ba", "-", "Xa Xb"),
+        ("hide e @/b | s/^/X/ | qa", "nn", "ba", "-", "a b"),
+        ("hide e @/b | s/^/X/ | qa", "nE", "ba", "a", "a b"),
+        ("hide e @/b | s/^/X/ | qa", "a", "b", "-", "Xa Xb"),
+        ("hide e @/b | s/^/X/ | qa", "d", "b", "-", "a b"),
+        // Save All leaves out a file whose changes were not wanted.
+        (
+            "hide e @/b | s/^/X/ | hide e @/c | s/^/X/ | qa",
+            "na",
+            "ca",
+            "-",
+            "Xa Xb c",
+        ),
+    ];
+    for (command, answers, asked, at, texts) in RUNS {
+        with_file("questions", b"", |e, dir| {
+            for name in ["a", "b", "c"] {
+                fs::write(dir.join(name), format!("{name}\n")).unwrap();
+            }
+            let script = std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(answers.as_bytes().to_vec()),
+                asked: Default::default(),
+            });
+            e.asker = Some(script.clone());
+            e.ask = true;
+            let folder = dir.to_str().unwrap();
+            for line in ["set confirm", "e @/a", "s/^/X/", command] {
+                let _ = run(e, line.replace('@', folder));
+            }
+            let questions = script.asked.borrow();
+            let questions = String::from_utf8_lossy(&questions);
+            let names: String = questions
+                .split(&format!("{folder}/"))
+                .skip(1)
+                .filter_map(|rest| rest.chars().next())
+                .collect();
+            let name = match e.quit {
+                true => "-".to_owned(),
+                false => String::from_utf8_lossy(&e.name[folder.len() + 1..]).into_owned(),
+            };
+            let read = |name| fs::read_to_string(dir.join(name)).unwrap();
+            let mut held = format!("{} {}", read("a").trim_end(), read("b").trim_end());
+            if command.contains("@/c") {
+                held += &format!(" {}", read("c").trim_end());
+            }
+            assert_eq!(
+                (&names[..], &name[..], &held[..]),
+                (*asked, *at, *texts),
+                "{command} {answers}"
+            );
+        });
+    }
+}
+
+#[test]
+fn a_backup_is_a_file_of_its_own() {
+    with_file("backup", b"old\n", |e, dir| {
+        fs::write(dir.join("other"), "other\n").unwrap();
+        fs::create_dir(dir.join("held")).unwrap();
+        // The copy takes the place of a link and leaves the file that it leads to.
+        std::os::unix::fs::symlink(dir.join("other"), dir.join("doc~")).unwrap();
+        run(e, "set backup backupskip=").unwrap();
+        run(e, "s/old/new/").unwrap();
+        run(e, "w").unwrap();
+        let read = |name: &str| {
+            fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+        };
+        assert_eq!(
+            (&read("doc~")[..], &read("other")[..]),
+            ("old\n", "other\n")
+        );
+        let held = dir.join("held").display().to_string();
+        run(e, format!("set backupdir={held}// backupext=.old")).unwrap();
+        run(e, "w").unwrap();
+        let name = dir.join("doc").display().to_string().replace('/', "%");
+        assert_eq!(read(&format!("held/{name}.old")), "new\n");
+        // Without a backup nothing is written.
+        run(e, "s/new/newer/").unwrap();
+        run(e, format!("set backupdir={}", dir.join("none").display())).unwrap();
+        assert_eq!(run(e, "w"), Err(confirm::NO_BACKUP));
+        assert_eq!(read("doc"), "new\n");
+        run(e, "set backupskip=doc").unwrap();
+        run(e, "w").unwrap();
+        assert_eq!(read("doc"), "newer\n");
+        // Nobody becomes the owner by running the copy.
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.join("doc"), fs::Permissions::from_mode(0o6750)).unwrap();
+        run(e, "set backupskip= backupdir=. backupext=~").unwrap();
+        run(e, "w").unwrap();
+        let mode = fs::metadata(dir.join("doc~")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o750);
+    });
+}
+
+#[test]
+fn a_command_gives_back_what_it_leaves_alone_in_every_encoding() {
+    with_file("filtered", b"caf\xe9\n", |e, dir| {
+        let path = dir.join("doc");
+        for (list, file) in [
+            ("latin1", &b"caf\xe9\n"[..]),
+            ("ucs-bom,utf-8,latin1", b"caf\xe9\n"),
+            ("utf-16le,utf-8", b"c\0\xe9\0\n\0"),
+            ("latin1", b"\xc3\xa9\n"),
+        ] {
+            fs::write(&path, file).unwrap();
+            run(e, format!("set fencs={list}")).unwrap();
+            run(e, "e!").unwrap();
+            run(e, "%!cat").unwrap();
+            run(e, "w").unwrap();
+            assert_eq!(fs::read(&path).unwrap(), file, "{list}");
+        }
+        // What is no UTF-8 is still converted.
+        run(e, "r !printf 'x\\351\\n'").unwrap();
+        assert_eq!(e.buffer.line(2), Some("x\u{e9}".as_bytes()));
+    });
+}
+
+#[test]
+fn a_file_is_read_by_its_own_options() {
+    let wide = b"\xff\xfeh\0\n\0";
+    for before in ["e ++bin @/data", "e @/data | setl bin", "enew | setl bin"] {
+        with_file("own-options", b"x\n", |e, dir| {
+            let folder = dir.display().to_string();
+            fs::write(dir.join("data"), "data\n").unwrap();
+            fs::write(dir.join("wide"), wide).unwrap();
+            run(e, before.replace('@', &folder)).unwrap();
+            run(e, format!("e {folder}/wide")).unwrap();
+            assert_eq!(e.buffer.bytes(), b"h\n", "{before}");
+            assert!(!e.flag("binary"));
+            run(e, "w").unwrap();
+            assert_eq!(fs::read(dir.join("wide")).unwrap(), wide);
+            // Measured: the mark of a file does not go into the middle of another one.
+            run(e, format!("w >> {folder}/data")).unwrap();
+            assert_eq!(fs::read(dir.join("data")).unwrap(), b"data\nh\0\n\0");
+        });
+    }
+}
+
+/// Measured in ex without a screen, where another u undoes the undo.
+#[test]
+fn u_turns_around_without_undolevels() {
+    with_file("turns", b"a\n", |e, _| {
+        run(e, "set undolevels=0").unwrap();
+        run(e, "s/a/b/").unwrap();
+        for text in [&b"a\n"[..], b"b\n", b"a\n", b"b\n"] {
+            run(e, "u").unwrap();
+            assert_eq!(e.buffer.bytes(), text);
+        }
+        run(e, "u").unwrap();
+        let _ = run(e, "redo");
+        assert_eq!(e.buffer.bytes(), b"a\n");
+    });
+}
+
+#[test]
+fn find_looks_below_folders_as_deep_as_the_path_says() {
+    with_file("deep", b"", |e, dir| {
+        fs::create_dir_all(dir.join("one/two/three")).unwrap();
+        for name in ["top", "one/first", "one/two/second", "one/two/three/third"] {
+            fs::write(dir.join(name), "").unwrap();
+        }
+        // A link to a folder above must not make the search endless.
+        std::os::unix::fs::symlink(dir, dir.join("one/again")).unwrap();
+        for (path, name, found) in [
+            ("@/**", "third", true),
+            ("@/**", "top", true),
+            ("@/**2", "second", true),
+            ("@/**2", "third", false),
+            ("@/*", "first", true),
+            ("@/*", "second", false),
+            ("@/one/**", "third", true),
+        ] {
+            run(
+                e,
+                format!("set path={}", path.replace('@', dir.to_str().unwrap())),
+            )
+            .unwrap();
+            assert_eq!(
+                run(e, format!("find {name}")).is_ok(),
+                found,
+                "{path} {name}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_mapping_of_one_file_hides_the_one_for_all() {
+    with_file("own-maps", b"", |e, _| {
+        run(e, "nmap x P").unwrap();
+        run(e, "nmap <buffer> x dd").unwrap();
+        assert_eq!(
+            printed(e, "nmap x"),
+            "n  x            @dd\nn  x             P\n"
+        );
+        for (line, error) in [
+            ("nmap <unique> x yy", maps::KNOWN_KEYS),
+            ("nmap <buffer> <unique> x yy", maps::KNOWN_KEYS),
+        ] {
+            assert_eq!(run(e, line), Err(error), "{line}");
+        }
+        run(e, "nunmap <buffer> x").unwrap();
+        assert_eq!(
+            run(e, "nmap <buffer> <unique> x yy"),
+            Err(maps::GLOBAL_KEYS)
+        );
+        assert_eq!(printed(e, "nmap <buffer>"), "No mapping found\n");
+        assert_eq!(printed(e, "nmap x"), "n  x             P\n");
+    });
+}
+
+#[test]
+fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    for (line, message) in [
+        ("set nosuch", "E518: Unknown option: nosuch"),
+        ("set foldenable", "Folds are not here"),
+        ("set background=dark", "Syntax colors are not here"),
+        ("set loadplugins", "Plug-ins and file types are not here"),
+        (
+            "set makeprg=ninja",
+            "E519: Option not supported: makeprg=ninja",
+        ),
+        (
+            "set mouse=a",
+            "This option has one value here, and it cannot change: mouse=a",
+        ),
+        (
+            "set shortmess=y",
+            "E539: Illegal character <y>: shortmess=y",
+        ),
+        ("set matchpairs=ab", "E474: Invalid argument: matchpairs=ab"),
+    ] {
+        let error = run(&mut e, line).unwrap_err();
+        let said = e.explain(error);
+        assert_eq!(String::from_utf8_lossy(&said), message);
+    }
+    // The one value that an option has can be set.
+    run(&mut e, "set mouse= nomodeline nospell").unwrap();
+}
+
+#[test]
+fn text_from_a_pipe_has_no_name_and_is_not_saved() {
+    with_file("piped", b"old\n", |e, _| {
+        run(e, "enew").unwrap();
+        e.open_input(b"one\r\ntwo\r\n".to_vec());
+        assert_eq!(e.buffer.len(), 2);
+        assert!(e.current_name().is_empty() && e.buffer.modified());
+        assert_eq!(run(e, "q"), Err(super::MODIFIED));
+        assert_eq!(run(e, "w"), Err("No current filename"));
+        assert_eq!(printed(e, "set ff?"), "  fileformat=dos\n");
+        run(e, "1d").unwrap();
+        run(e, "undo").unwrap();
+        assert!(e.buffer.modified());
+    });
+}
+
+/// The lines between the first and the last one go at once, and it must not show.
+#[test]
+fn deleting_with_global_leaves_what_single_deletions_do() {
+    let text: String = (1..=40).map(|n| format!("{n}\n")).collect();
+    for (pattern, command) in [("g/[1-4]$/", "d"), ("v/7/", "delete"), ("g/./", "d")] {
+        // A second command on the line keeps the deletions apart.
+        let results = [command.to_owned(), format!("{command}|nohlsearch")].map(|command| {
+            let mut result = Vec::new();
+            with_file("global-deletions", text.as_bytes(), |e, _| {
+                for (name, row) in [(b'a', 3), (b'b', 17), (b'<', 12), (b'>', 24)] {
+                    e.buffer.mark(name, row, 0).unwrap();
+                }
+                run(e, format!("{pattern}{command}")).unwrap();
+                for undo in ["", "undo", "redo"] {
+                    run(e, undo).unwrap();
+                    let marks = b"ab<>.[]".map(|name| e.buffer.marked(name).ok());
+                    result.push((
+                        e.buffer.range(1, e.buffer.len()),
+                        e.buffer.dot,
+                        format!("{marks:?}"),
+                        printed(e, "reg 123456789"),
+                    ));
+                }
+            });
+            result
+        });
+        assert_eq!(results[0], results[1], "{pattern}{command}");
     }
 }

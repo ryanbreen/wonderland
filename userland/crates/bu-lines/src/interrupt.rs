@@ -40,6 +40,16 @@ pub fn end_work() -> bool {
     matches!(WORK.replace(Work::None), Work::Long)
 }
 
+/// Read keys in the middle of the work. `run` gets whether the work changed the modes.
+pub fn rest<T>(run: impl FnOnce(bool) -> T) -> T {
+    let work = WORK.replace(Work::None);
+    let result = run(matches!(work, Work::Long));
+    if !matches!(work, Work::None) {
+        begin_work();
+    }
+    result
+}
+
 /// Whether a signal asks the editor to stop what it does.
 pub fn interrupted() -> bool {
     if matches!(WORK.get(), Work::Short(end) if end <= Instant::now()) {

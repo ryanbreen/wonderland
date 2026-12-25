@@ -1071,3 +1071,32 @@ one 1\nx\ntwo 2\n	$j\x01jx
 soap\nmilk\nbread\n	cgnoat\x1b/zz\rcgn
 c\na\nb	:sort\r:sort\rux
 \ta\n b\nc	:left\r:left\rux
+one\ntwo\nthree\nfour\nfive\n	:1,3normal dd\rx
+one\ntwo\nthree\nfour\nfive\n	:1,3normal Oy\ru
+one\ntwo\nthree\nfour\nfive\n	:normal Vj\rd
+漢b\n	gRx\u0301y\x08\x1b
+漢\n	gRx\u0301\x0fx\x08\x08\x1b
+a\tb\n	gRx\u0301y\x1b
+one two\nthree\n\nfour\n	$llx	ww=b,s,l,h
+one two\nthree\n\nfour\n	jhhx	ww=b,s,l,h
+one two\nthree\n\nfour\n	$5\x20x3\x08ix\x1b
+one two\nthree\n\nfour\n	$dljhdh	ww=l,h
+one two\nthree\n\nfour\n	$vlld	ww=l
+one two\nthree\n\nfour\n	$~~~	ww+=~
+one two\nthree\n\nfour\n	$lhx	ww=
+one two\nthree\n\nfour\n	~wx	top
+one two\nthree\n\nfour\n	~~g~iw	top
+  one two\n three\n\n    four\n	5lGx	nosol
+  one two\n three\n\n    four\n	5l:4\rx	nosol
+  one two\n three\n\n    four\n	$ddp>>x	nosol
+  one two\n three\n\n    four\n	6lyypx\x06x	nosol
+f(a <b <c>> d)\n	%f<%x	mps+=<:>
+f(a <b <c>> d)\n	fci(\x1b0f<d%	mps=<:>
+f=a; g=(b;c);\n	%x	mps+==:;
+a b\n	:nn <buffer> x dd\ryyp:nn x P\rx
+a b\n	:nn <buffer> x dd\ryyp:nun <buffer> x\rx
+ab cd\nefghij\nk\n	A1\x07u2\x07j3\x07k4\x1buu
+ab cd\n	3ia\x07ub\x1bu
+ab cd\nef\n	A x\x07uy\x1bj.
+\ta\tb\n	l:set et|ret\rx
+a\nb\na\nb\nc\na\nc\n	:g/a/d _\rp:g/b/d\ruP

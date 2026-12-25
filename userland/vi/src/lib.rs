@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 mod cindent;
 mod complete;
+mod console;
 mod count;
 mod digraph;
 mod display;
@@ -20,6 +21,7 @@ mod places;
 mod prompt;
 mod reindent;
 mod rows;
+mod status;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -27,16 +29,17 @@ mod windows;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
 use bu_opt::{Arg, OptionValue, Spec};
-use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal};
+use bu_screen::{Decoder, Input, Key};
 use bu_sys::signal::{SIGINT, SIGQUIT};
+use console::{Console, ExOutput};
 use edit::Visual;
 use pager::After;
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
-    time::Duration,
+    rc::Rc,
 };
 use windows::Opening;
 
@@ -52,16 +55,25 @@ view starts read-only. Use :w! for an explicit write.
   -S FILE      run the commands in FILE once the first file is open
   -r           recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
+  -e           start in ex, where -s suppresses prompts and notices (vi, view)
+  -i NONE      keep no history of commands between sessions, which is always so
+  -b           read and write files as they are, without a newline that is missing
+               at the end, line ends of other systems, or encodings
+  -n           keep no copy of unsaved text for -r
+  -N           take the lines of the -u file as those of the other startup files
+  -m           do not write files, until the option write is set
+  -M           the same, and do not change text, until modifiable is set
   -R           require an explicit override to write the current file
   -s           suppress prompts and notices (ex)
   -s SCRIPT    read typed keys from SCRIPT first (vi, view)
   -u FILE      read FILE at the start and no other startup file; NONE reads none
-  -v           start in screen mode (ex)
+  -v           start in screen mode, as vi does
   -w ROWS      set the scrolling window
   -w FILE      append typed keys to FILE
   -W FILE      write typed keys to FILE
   --help       show this guide
   --version    identify this build
+The file - is the text that comes through a pipe (vi, view). In ex, - is -s.
 ";
 // Vim reads -s as a script of typed keys in screen mode and as silent mode in ex.
 macro_rules! options {
@@ -76,6 +88,15 @@ macro_rules! options {
             // Vim has no long spelling for -w.
             Spec::short_value("window", 'w'),
             Spec::short_only("visual", 'v'),
+            Spec::short_only("binary", 'b'),
+            Spec::short_only("line", 'e'),
+            Spec::short_only("nocopy", 'n'),
+            Spec::short_only("usual", 'N'),
+            // There is no connection to an X server.
+            Spec::short_only("local", 'X'),
+            Spec::short_value("history", 'i'),
+            Spec::short_only("unwritten", 'm'),
+            Spec::short_only("unchanged", 'M'),
             Spec::short_only("recover", 'r'),
             Spec::new("tag", Some('t'), Arg::Required),
             Spec::new("help", None, Arg::Flag),
@@ -93,6 +114,34 @@ const VI_OPTIONS: &[Spec] = options!(
 );
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("vi", env!("CARGO_PKG_VERSION"), argv)
+}
+
+/// Whether -e comes before any -s, which is another option in line mode.
+fn has_line_mode(args: &[OsString]) -> bool {
+    let mut args = args.iter().map(|word| word.as_bytes());
+    while let Some(word) = args.next().filter(|&word| word != b"--") {
+        let Some(letters) = word
+            .strip_prefix(b"-")
+            .filter(|rest| !rest.starts_with(b"-"))
+        else {
+            continue;
+        };
+        for (at, letter) in letters.iter().enumerate() {
+            match letter {
+                b'e' => return true,
+                b's' => return false,
+                b'o' | b'O' | b'p' => break,
+                b'W' | b'u' | b'c' | b'S' | b'w' | b't' | b'i' => {
+                    if at + 1 == letters.len() {
+                        args.next();
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 type Words<'a> = (Vec<OptionValue<'a>>, Vec<&'a OsStr>);
@@ -124,6 +173,10 @@ fn words<'a>(table: &[Spec], args: &'a [OsString]) -> Result<Words<'a>, OsString
                     _ => OsStr::from_bytes(command),
                 }),
             }),
+            None if word == "-" => options.push(OptionValue {
+                name: "input",
+                value: Some(word),
+            }),
             None => files.push(word),
         }
         rest = &rest[at + 1..];
@@ -137,14 +190,16 @@ pub fn run_with_args(
 ) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let diag = Diagnostics(name);
-    let mut visual = name != "ex";
+    let args: Vec<_> = argv.skip(1).collect();
+    let line_mode = name == "ex" || has_line_mode(&args);
+    let mut visual = !line_mode;
+    let mut input = false;
     let mut silent = false;
     let mut recover = false;
     let mut tag = None;
     let mut keys = Vec::new();
     let mut record = None;
-    let args: Vec<_> = argv.skip(1).collect();
-    let table = if name == "ex" { EX_OPTIONS } else { VI_OPTIONS };
+    let table = if line_mode { EX_OPTIONS } else { VI_OPTIONS };
     let (options, files) = match words(table, &args) {
         Ok(words) => words,
         Err(err) => return diag.usage_os(&err, 1),
@@ -156,6 +211,7 @@ pub fn run_with_args(
         ..Default::default()
     };
     let mut initial = Vec::new();
+    let mut settings = Vec::new();
     let mut windows = None;
     for opt in options {
         // A script file name must be its own argument, and a session records
@@ -187,19 +243,31 @@ pub fn run_with_args(
         }
         match opt.name {
             "help" => {
-                let flags = if name == "ex" {
-                    "[-s|-v] "
+                let flags = if line_mode {
+                    "[-s|-|-v] "
                 } else {
                     "[-s SCRIPT] [-o[N]|-O[N]|-p[N]] "
                 };
                 return diag.help(
-                    &format!("Usage: {name} [-rR] {flags}[-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...]\n{HELP}"),
+                    &format!("Usage: {name} [-bemMnNrRX] {flags}[-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
                     0,
                 );
             }
             "version" => return diag.version(version, 0),
             "readonly" => opts.readonly = true,
+            "binary" => settings.push("set binary"),
+            "unwritten" => settings.push("set nowrite"),
+            "unchanged" => settings.push("set nowrite nomodifiable"),
             "silent" => silent = true,
+            "input" if line_mode => silent = true,
+            "input" if input => return too_many(&diag, "-"),
+            "input" => input = true,
+            "line" => visual = false,
+            "nocopy" => settings.push("set noswapfile"),
+            "usual" => opts.usual = true,
+            "local" => {}
+            "history" if opt.value == Some(OsStr::new("NONE")) => {}
+            "history" => return diag.error("-i takes only NONE: no history is kept", 1),
             "startup" => opts.startup = opt.value.map(OsStr::to_owned),
             "scriptin" => {
                 let path = opt.value.unwrap();
@@ -256,8 +324,7 @@ pub fn run_with_args(
                     count => windows = Some((how, count.flatten())),
                 }
             }
-            "visual" if name == "ex" => visual = true,
-            "visual" => return diag.error("-v is an ex option", 1),
+            "visual" => visual = true,
             "recover" => recover = true,
             "tag" if tag.is_none() => tag = opt.value,
             "tag" => return diag.error("Only one -t tag is allowed", 1),
@@ -265,6 +332,9 @@ pub fn run_with_args(
         }
     }
 
+    if let Some(file) = files.first().filter(|_| input) {
+        return too_many(&diag, file);
+    }
     // Text that is not saved is kept when nobody reads the output any more.
     if let Err(e) = bu_sys::ignore_sigpipe() {
         return diag.error(e, 1);
@@ -289,6 +359,11 @@ pub fn run_with_args(
     if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
     }
+    for setting in settings {
+        if let Err(e) = editor.command(setting.as_bytes(), &mut io::empty(), &mut io::sink()) {
+            return diag.error(e, 1);
+        }
+    }
     if list {
         // A startup file can name the folders of the copies.
         return match editor.list_recovery(&mut io::stdout()) {
@@ -302,10 +377,18 @@ pub fn run_with_args(
     let warning = editor.take_note();
     // A file starts at its first line on the screen, and at its last one without it.
     editor.ask = visual;
+    let console = Rc::new(Console::new(keys, record));
+    if visual {
+        editor.asker = Some(console.clone());
+    }
+    editor.opening = true;
     if let Some(tag) = tag {
         // This comes first, because without it the first file of the list is opened next.
         if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut io::sink()) {
-            return diag.error(e, 1);
+            return match console.end(e) {
+                Some(status) => status,
+                None => diag.error(e, 1),
+            };
         }
     }
     editor.arguments(
@@ -319,8 +402,22 @@ pub fn run_with_args(
             editor.open(file.as_bytes(), &mut io::sink())
         };
         if let Err(e) = result {
-            return diag.operand(file, e);
+            return match console.end(e) {
+                Some(status) => status,
+                None => diag.operand(file, e),
+            };
         }
+    }
+    if input {
+        if io::stdin().is_terminal() {
+            let wait = format!("{name}: Reading the text from the terminal, up to Ctrl-D\n");
+            let _ = io::stdout().write_all(wait.as_bytes());
+        }
+        let mut data = Vec::new();
+        if let Err(e) = io::stdin().lock().read_to_end(&mut data) {
+            return diag.error(bu_diag::file_error(&e), 1);
+        }
+        editor.open_input(data);
     }
     if script {
         editor.typist = Some(Box::new(Visual::typist()));
@@ -335,7 +432,11 @@ pub fn run_with_args(
     let mut note = vi.editor.take_note();
     if let Some((how, count)) = windows {
         let files: Vec<_> = files.iter().map(|s| s.as_bytes().to_vec()).collect();
-        if let Err(e) = vi.open_windows(how, count, &files) {
+        let opened = vi.open_windows(how, count, &files);
+        if vi.editor.aborted {
+            return console.end(bu_lines::REFUSED).unwrap_or(ExitCode::FAILURE);
+        }
+        if let Err(e) = opened {
             note = String::from_utf8_lossy(&vi.editor.explain(e)).into();
         } else if !matches!(how, Opening::Pages) && !vi.message.is_empty() {
             note = String::from_utf8_lossy(&vi.message).into();
@@ -353,11 +454,12 @@ pub fn run_with_args(
         }
     }
     if visual {
-        vi.begin_session(
+        vi.start(
             note.into_bytes(),
             std::mem::take(&mut initial),
             tag.is_none(),
         );
+        vi.editor.opened();
     }
     while !vi.editor.done() {
         if !visual {
@@ -377,7 +479,8 @@ pub fn run_with_args(
             vi.editor.ask = true;
             vi.sync();
         }
-        let result = screen(&mut vi, &mut keys, record.as_ref());
+        let result = screen(&mut vi, &console);
+        console.close();
         if !matches!(result, Ok(None)) && vi.editor.any_modified() {
             if let Err(e) = vi.editor.preserve_all() {
                 let _ = writeln!(io::stderr(), "{e}");
@@ -386,54 +489,17 @@ pub fn run_with_args(
         match result {
             Ok(Some(sig)) => {
                 vi.editor.unmark();
-                // Both RAII guards have restored the tty and signal actions.
-                let _ = io::stderr().write_all(b"\r\n");
-                if let Err(e) = bu_sys::process::kill(std::process::id() as i32, sig) {
-                    return diag.error(e, 1);
-                }
-                return ExitCode::FAILURE;
+                return console::die(sig);
             }
             Ok(None) => visual = false,
             Err(e) => return diag.error(e, 1),
         }
     }
-    u8::from(vi.notices.refused).into()
-}
-
-// bu-lines flushes ex output before starting a shell, including read and
-// write pipes. Drop the alternate screen at that boundary and retain the
-// signal handlers while the child uses the original terminal settings.
-type Display = Screen<io::BufWriter<io::StdoutLock<'static>>>;
-struct ExOutput<'a> {
-    text: Vec<u8>,
-    screen: &'a mut Option<Display>,
-    tty: &'a Terminal,
-}
-
-impl Write for ExOutput<'_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.text.write(bytes)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        if self.screen.take().is_some() {
-            self.tty.restore()?;
-            let mut stdout = io::stdout().lock();
-            stdout.write_all(b"\r\n")?;
-            stdout.write_all(&std::mem::take(&mut self.text))?;
-            stdout.flush()?;
-        }
-        Ok(())
-    }
+    ExitCode::SUCCESS
 }
 
 /// What Vim asks for after output that covers the text.
 const CONTINUE: &str = "Press ENTER or type command to continue";
-
-fn enter() -> io::Result<Display> {
-    let mut screen = Screen::new(io::BufWriter::new(io::stdout().lock()), false)?;
-    screen.bracketed_paste(true)?;
-    Ok(screen)
-}
 
 fn acknowledge() -> io::Result<()> {
     let mut stdout = io::stdout().lock();
@@ -441,37 +507,24 @@ fn acknowledge() -> io::Result<()> {
     stdout.flush()
 }
 
-fn resume() -> io::Result<Display> {
-    // The primary screen remembers its cursor across alternate-screen visits.
-    io::stdout().write_all(b"\r\n")?;
-    enter()
-}
-
-fn screen(
-    vi: &mut Visual,
-    keys: &mut Vec<u8>,
-    record: Option<&std::fs::File>,
-) -> io::Result<Option<i32>> {
-    let mut tty = Terminal::open_in(InputMode::Editor)?;
-    let mut screen = Some(enter()?);
-    let mut decoder = Decoder::default();
-    // Keys read from a -s script come before the terminal's.
-    if !keys.is_empty() {
-        decoder.push(&std::mem::take(keys));
-    }
+fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
+    let mut ring = false;
     vi.line_mode = false;
-    // What ex opened has a question only now.
-    vi.meet(Some(vi.origin_of_command()));
     vi.editor.keep_copy();
     while !vi.editor.done() && !vi.line_mode {
+        let mut own = console.parts()?;
+        let parts = &mut *own;
+        if let Some(signal) = parts.signal {
+            return Ok(Some(signal));
+        }
         // What the commands of the command line said.
         let unseen = std::mem::take(&mut vi.unseen);
         if !unseen.is_empty() {
-            vi.print(&unseen, tty.size().0);
+            vi.print(&unseen, parts.tty.size().0);
         }
-        if let Some(active) = &mut screen {
-            let (rows, cols) = tty.size();
+        if let Some(active) = &mut parts.screen {
+            let (rows, cols) = parts.tty.size();
             bu_lines::begin_work();
             let (mut lines, row, col) = vi.frame(rows, cols);
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {
@@ -486,46 +539,54 @@ fn screen(
             } else {
                 previous.clear();
             }
-            if std::mem::take(&mut vi.alert) {
+            ring |= std::mem::take(&mut vi.alert);
+            if ring && !vi.editor.flag("visualbell") {
                 active.bell();
             }
             if bu_lines::end_work() {
-                tty.raw()?;
+                parts.tty.raw()?;
             }
             active.draw_at(rows, cols, &lines, row, col)?;
+            if ring && vi.editor.flag("visualbell") && !vi.editor.value("t_vb").is_empty() {
+                console::flash()?;
+            }
+            ring = false;
+            parts.drawn = lines;
+            parts.title.set(vi.title())?;
         }
-        match read_input(&mut decoder, &mut tty, record, vi.patience())? {
+        match console.input(parts, vi.patience(), vi.key_patience())? {
             // A mapping that could have been longer runs without another key.
             input @ (Input::Key(_) | Input::Timeout) => {
                 let key = match input {
                     Input::Key(key) => Some(key),
                     _ => None,
                 };
-                if screen.is_none() {
+                if key.is_none() && vi.matched {
+                    // The cursor comes back from the match that it showed.
+                    continue;
+                }
+                if parts.screen.is_none() {
                     // A command that ran in the terminal is done, and so is what it said.
-                    screen = Some(resume()?);
+                    parts.resume()?;
                     vi.unsay();
-                    // A question that nobody has seen yet takes no key.
-                    if vi.notices.asks()
-                        || matches!(
-                            key,
-                            Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
-                        )
-                    {
+                    if matches!(
+                        key,
+                        Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
+                    ) {
                         continue;
                     }
                 }
+                let (rows, cols) = parts.tty.size();
                 if let Some((pager, key)) = vi.pager.as_mut().zip(key.as_ref()) {
-                    match pager.key(key, tty.size().0) {
+                    match pager.key(key, rows) {
                         After::Stay => continue,
                         done => {
-                            if key == &Key::Byte(b':') && !vi.notices.asks() {
-                                let (rows, cols) = tty.size();
+                            if key == &Key::Byte(b':') {
                                 vi.covered = Some(pager.screen(&vi.drawn, rows, cols));
                             }
                             vi.pager = None;
                             vi.unsay();
-                            if matches!(done, After::Done) || vi.notices.asks() {
+                            if matches!(done, After::Done) {
                                 continue;
                             }
                         }
@@ -533,33 +594,32 @@ fn screen(
                 }
                 if key == Some(Key::Byte(26)) && vi.idle() {
                     // Ctrl-Z reaches the editor as a key.
-                    if let Some(active) = &mut screen {
-                        active.suspend(&tty, true)?;
-                    }
+                    parts.suspend()?;
                     continue;
                 }
+                drop(own);
                 let revision = (vi.editor.buffer.modified(), vi.editor.buffer.revision());
                 let mut out = ExOutput {
                     text: Vec::new(),
-                    screen: &mut screen,
-                    tty: &tty,
+                    console,
                 };
                 bu_lines::begin_work();
-                let from = vi.origin_of_command();
                 match key {
                     Some(key) => vi.key(key, &mut out),
                     None => vi.give_up(&mut out),
                 }
-                if bu_lines::end_work() && out.screen.is_some() {
-                    tty.raw()?;
+                let worked = bu_lines::end_work();
+                let mut own = console.parts()?;
+                let parts = &mut *own;
+                if worked && parts.screen.is_some() {
+                    parts.tty.raw()?;
                 }
-                vi.meet(Some(from));
                 // What the command said counts more, such as why it did not write the file.
                 if let Some(e) = vi.editor.keep_copy().filter(|_| !vi.said) {
                     vi.say(e);
                 }
                 if vi.redraw || vi.editor.flag("redraw") {
-                    if let Some(active) = &mut out.screen {
+                    if let Some(active) = &mut parts.screen {
                         active.invalidate();
                     }
                     vi.redraw = false;
@@ -569,57 +629,56 @@ fn screen(
                         vi.message.extend_from_slice(b": ");
                         vi.message.extend_from_slice(line);
                     }
-                } else if out.screen.is_some() && !out.text.is_empty() {
+                } else if parts.screen.is_some() && !out.text.is_empty() {
                     let mut text = std::mem::take(&mut out.text);
                     if std::mem::take(&mut vi.noted) && !vi.editor.table {
                         text.extend_from_slice(&vi.message);
                     }
-                    vi.print(&text, tty.size().0);
+                    vi.print(&text, rows);
                 }
                 let left = std::mem::take(&mut out.text);
-                vi.fold_message(tty.size());
+                vi.fold_message((rows, cols));
                 let changed = revision.1 != vi.editor.buffer.revision();
                 if !revision.0 && changed && !vi.said && vi.editor.readonly() {
                     vi.say("W10: Warning: Changing a readonly file");
                 }
-                if screen.is_none() {
+                if parts.screen.is_none() && std::mem::take(&mut vi.editor.hushed) {
+                    parts.tty.raw()?;
+                    parts.resume()?;
+                } else if parts.screen.is_none() {
                     // POSIX vi: leave child output visible until acknowledged.
                     if left != b"!\n" {
                         io::stdout().write_all(&left)?;
                     }
                     io::stdout().write_all(b"\n")?;
-                    tty.raw()?;
+                    parts.tty.raw()?;
                     acknowledge()?;
                 }
             }
             Input::Signal(SIGINT | SIGQUIT) => {
                 // POSIX ex Asynchronous Events. Finish text input like Escape,
                 // otherwise alert and abandon the partially entered command.
-                tty.raw()?;
-                decoder = Decoder::default();
-                if let Some(active) = &mut screen {
+                parts.tty.raw()?;
+                parts.decoder = Decoder::default();
+                if let Some(active) = &mut parts.screen {
                     active.invalidate();
                     // What it interrupted has said so.
                     if vi.inserting || vi.message != b"Interrupted" {
-                        if !vi.inserting {
-                            active.bell();
-                        }
+                        ring = !vi.inserting;
+                        drop(own);
                         vi.key(Key::Byte(3), &mut io::sink());
                     }
                 } else {
-                    screen = Some(resume()?);
+                    parts.resume()?;
                 }
             }
             Input::Signal(sig) => return Ok(Some(sig)),
             Input::Resize => {
-                if let Some(active) = &mut screen {
+                if let Some(active) = &mut parts.screen {
                     active.invalidate();
                 }
             }
-            Input::Suspend => match &mut screen {
-                Some(active) => active.suspend(&tty, true)?,
-                None => tty.suspend()?,
-            },
+            Input::Suspend => parts.suspend()?,
             Input::Eof => return Err(io::Error::other("terminal input closed")),
         }
     }
@@ -639,6 +698,13 @@ fn joined<'a>(
     })
 }
 
+fn too_many(diag: &Diagnostics, file: impl AsRef<OsStr>) -> ExitCode {
+    let mut reason = b"too many files with -: \"".to_vec();
+    reason.extend_from_slice(file.as_ref().as_bytes());
+    reason.push(b'"');
+    diag.usage_os(OsStr::from_bytes(&reason), 1)
+}
+
 // Vim names a script file it cannot open in the quoted form, with status 2.
 fn refuse(prefix: &[u8], path: &std::ffi::OsStr) -> ExitCode {
     let mut text = prefix.to_vec();
@@ -646,46 +712,4 @@ fn refuse(prefix: &[u8], path: &std::ffi::OsStr) -> ExitCode {
     text.extend_from_slice(b"\"\n");
     let _ = io::stderr().write_all(&text);
     ExitCode::from(2)
-}
-
-// With -w FILE or -W FILE, each byte read from the terminal is also written
-// to the script output before it is decoded. The 50 ms Escape wait matches
-// Decoder::read.
-fn read_input(
-    decoder: &mut Decoder,
-    tty: &mut Terminal,
-    record: Option<&std::fs::File>,
-    limit: Duration,
-) -> io::Result<Input> {
-    let Some(mut file) = record else {
-        return decoder.read_distinct_lf(tty, limit);
-    };
-    let mut expired = false;
-    loop {
-        if let Some(key) = decoder.take_distinct_lf(expired) {
-            return Ok(Input::Key(key));
-        }
-        let wait = if decoder.is_waiting() {
-            Duration::from_millis(50)
-        } else {
-            limit
-        };
-        match tty.wait(wait)? {
-            Event::Key(b) => {
-                file.write_all(&[b])?;
-                decoder.push(&[b]);
-                expired = false;
-            }
-            Event::Timeout if !decoder.is_waiting() => return Ok(Input::Timeout),
-            Event::Timeout => expired = true,
-            Event::Resize => return Ok(Input::Resize),
-            Event::Suspend => return Ok(Input::Suspend),
-            Event::Signal(n) => return Ok(Input::Signal(n)),
-            Event::Eof => {
-                return Ok(decoder
-                    .take_distinct_lf(true)
-                    .map_or(Input::Eof, Input::Key))
-            }
-        }
-    }
 }

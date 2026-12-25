@@ -3,7 +3,7 @@
 ex \- edit text with line commands
 .SH SYNOPSIS
 .B ex
-[\-R] [\-s | \-v] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
+[\-nNR] [\-s | \- | \-v] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
 .br
 .B ex \-r
 [FILE]
@@ -23,6 +23,10 @@ Run COMMAND once the first file is open. +LINE goes to that line, and + alone to
 Several of them run in the order in which they are given. One can have several lines, and the text for append comes from
 those, never from the input.
 .TP
+.B \-b, \-m, \-M
+Read and write files as they are, write no file, or neither write a file nor change text. The options binary, write, and
+modifiable do so too.
+.TP
 .B \-r
 Recover the edits of FILE that were saved when the editor or the system stopped. Without
 FILE, list the edits that can be recovered.
@@ -30,10 +34,14 @@ FILE, list the edits that can be recovered.
 .B \-R
 Start read-only. Only w! writes the file.
 .TP
-.B \-s
-Leave out prompts and notices, for a script. Input that is not a terminal does the same. Then only
+.B \-s, \-
+Leave out prompts and notices, for a script. A lone \- does so too. Input that is not a terminal does the same. Then only
 p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and
 w !COMMAND would show is left out.
+.TP
+.B \-n, \-N, \-e, \-X, \-i NONE
+What they do in
+.BR vi (1).
 .TP
 .BI \-t " TAG"
 Open the file that defines TAG, and go to the definition.
@@ -69,7 +77,7 @@ dot. The first of them can come after a bar, as in a|TEXT. With ! they turn auto
 .TP
 .B d[elete], y[ank], pu[t], co[py], t, m[ove], j[oin], >, <
 Delete lines, copy them to a register, put a register below a line or above it with !, copy and move
-lines to below another, join them, and shift them.
+lines to below another, join them, and shift them. After :d, _ leaves the registers as they are, as in g/PATTERN/d _.
 .TP
 .B s[ubstitute]/PATTERN/TEXT/FLAGS, &, ~
 Replace the first match on each line. The flags are g for all matches, c to ask before each, i and I to
@@ -94,9 +102,9 @@ z^ prints those before that, z. puts it in the middle, and z= does so and draws 
 .TP
 .B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
 Open, read, and write files, and leave. ++ff=dos, ++ff=unix, or ++ff=mac in front of a name says how the lines of the file
-end, which LINE ENDS in
+end, ++enc=NAME what its encoding is, and ++bin that nothing is to be converted, which LINE ENDS and ENCODINGS in
 .BR vi (1)
-explains. With \-s or \-u ex looks for no format until set nocompatible or set ffs=unix,dos. r !COMMAND reads from a command, and w !COMMAND writes to one,
+explain. With \-s or \-u ex looks for no format until set nocompatible or set ffs=unix,dos. r !COMMAND reads from a command, and w !COMMAND writes to one,
 which saves nothing. w >>FILE adds to a file that exists, and w! >>FILE makes one too. wq and x do not leave while the file being edited lacks
 changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another
 program made to the file too. A text without a name takes the one of a file that it is written to, except with >>. With \-s
@@ -151,6 +159,9 @@ List the registers, the marks, and the messages, delete marks, and show the dire
 .TP
 .B wa[ll], qa[ll], wqa[ll], xa[ll], up[date], sav[eas], ene[w]
 Save, leave, do both, save if something changed, save under a new name, and start an empty text.
+.TP
+.B sil[ent] COMMAND
+Run a command without what it prints, and with ! without its errors too, after which the rest goes on.
 .TP
 .B !, sh[ell], su[spend]
 Run a command, or pass a range of lines through it, start a shell, and stop the editor.
@@ -208,8 +219,9 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 0 if all went well, and 1 if a command failed or left a text without lines. 2 if a file for \-s, \-w, or \-W cannot be opened.
 .SH LIMITS
 Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for
-windows and tab pages, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes backwards is refused. sort takes no l. In a file name {a,b} is plain
-text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The LIMITS of
+windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes backwards is refused. sort takes no l. In a file name {a,b} is plain
+text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The
+option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The LIMITS of
 .BR vi (1)
 apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as <9b>, where Vim sends
 them as they are. To a file or a pipe it writes them unchanged.

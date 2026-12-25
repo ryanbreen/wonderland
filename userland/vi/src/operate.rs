@@ -112,7 +112,15 @@ impl Visual {
             self.sized = None;
             return Ok(());
         };
-        self.goal = None;
+        if op != b'y' {
+            self.editor.modifiable()?;
+        }
+        // Without startofline the column is the same after whole lines go or move.
+        if shape == Shape::Lines && matches!(op, b'd' | b'<' | b'>') {
+            self.landing(self.pos.row);
+        } else {
+            self.goal = None;
+        }
         let (from, mut to) = (self.pos.min(dest), self.pos.max(dest));
         match force {
             Some(Shape::Block) => {
@@ -271,7 +279,7 @@ impl Visual {
         } else {
             self.editor.buffer.edit(from.row - 1, rows, vec![])?;
             self.pos.row = from.row.min(self.end());
-            self.pos.col = first(self.line(self.pos.row));
+            self.pos.col = self.landing(self.pos.row);
         }
         if op == b'c' {
             self.begin(1, false);
@@ -382,7 +390,7 @@ impl Visual {
         for _ in 0..times.min(MAX_COUNT) {
             self.editor.shift(from.row, last, right)?;
         }
-        self.pos = Pos::new(from.row, first(self.line(from.row)));
+        self.pos = Pos::new(from.row, self.landing(from.row));
         self.changed = Some(Pos::new(from.row, 0));
         let rows = last - from.row + 1;
         self.report_shift(rows, if right { '>' } else { '<' }, times);

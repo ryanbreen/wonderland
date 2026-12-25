@@ -392,17 +392,11 @@ pub(crate) enum Later {
     Global(Vec<u64>, Vec<u8>),
     /// The command that came with a file's name.
     First(Vec<u8>),
-    Keys(Keys),
     /// The keys of :normal, whether they are mapped, and the lines where they were not typed.
-    Normal(Vec<u8>, bool, Vec<u64>),
-}
-
-/// The keys of a mapping, a register, or :normal that were not typed yet.
-pub struct Keys {
-    pub bytes: Vec<u8>,
-    pub mapped: bool,
-    /// Those of :normal end here, and with them a command that is not complete.
-    pub ends: bool,
+    Normal(Vec<u8>, bool, (usize, usize)),
+    /// The rest of a file of commands: the text of the file, the line where it goes on, and
+    /// the files that named it, with its own at the end.
+    Script(Vec<u8>, usize, Vec<(Vec<u8>, usize)>),
 }
 
 impl Later {
@@ -431,36 +425,9 @@ impl Editor {
         }
         Ok(())
     }
-    /// Whether the commands that come next wait for an answer: to a substitution, or to the
-    /// question about a file that another editor has open.
-    pub fn waits(&mut self) -> bool {
-        self.asking.is_some() || self.is_met()
-    }
-    /// Forget what waits for the answers.
-    pub fn drop_rest(&mut self) {
-        self.later.clear();
-    }
-    /// Keep keys for when there is an answer.
-    pub fn defer_keys(&mut self, keys: Keys) {
-        if !keys.bytes.is_empty() || keys.ends {
-            self.later.push_back(Later::Keys(keys));
-        }
-    }
-    /// Forget the keys that wait, and what comes after them, up to the end of a :normal.
-    pub fn drop_keys(&mut self) {
-        let ends = |step: &Later| matches!(step, Later::Keys(Keys { ends: true, .. }));
-        let end = self.later.iter().position(ends);
-        self.later.drain(..end.unwrap_or(self.later.len()));
-    }
-    /// The keys that come next, if it is not a command that does.
-    pub fn next_keys(&mut self) -> Option<Keys> {
-        match self.later.pop_front()? {
-            Later::Keys(keys) => Some(keys),
-            other => {
-                self.later.push_front(other);
-                None
-            }
-        }
+    /// Whether the commands that come next wait for the answers to a substitution.
+    pub fn waits(&self) -> bool {
+        self.asking.is_some()
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {
@@ -493,9 +460,15 @@ impl Editor {
             }
             Later::Global(ids, text) => self.over_lines(ids, (b'g', None), &text, &mut input, out),
             Later::First(command) => self.run_first(Some(command), &mut input, out),
-            Later::Normal(keys, mapped, ids) => self.type_in_lines(&keys, mapped, ids, out),
-            // Only the screen can type them.
-            Later::Keys(_) => Ok(()),
+            Later::Normal(keys, mapped, rows) => self.type_in_lines(&keys, mapped, rows, out),
+            Later::Script(text, line, mut sources) => {
+                let name = sources.pop().unwrap_or_default().0;
+                let before = std::mem::replace(&mut self.sources, sources);
+                let result = self.run_lines(&name, &text, line, &mut Vec::new(), &mut input, out);
+                self.sources = before;
+                self.quiet = true;
+                result
+            }
         }
     }
     /// Run the command that came with a file's name.
@@ -512,7 +485,7 @@ impl Editor {
             self.later.push_back(Later::First(command));
             return Ok(());
         }
-        self.forced = None;
+        self.forced = Default::default();
         let note = self.take_note();
         let before = (self.buffer.dot, self.went.take());
         if self.ask && command.iter().all(u8::is_ascii_digit) {
@@ -546,23 +519,34 @@ impl Editor {
     fn leave_text(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
         let shown = self.elsewhere.contains(&self.number);
         let modified = !force && self.buffer.modified() && !shown;
-        if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
-            return Err(MODIFIED);
+        let mut settled = false;
+        if modified && self.flag("autowriteall") && !self.name.is_empty() {
+            self.save(out)?;
+            settled = true;
+        } else if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
+            settled = self.asks_to_save(out)?;
+            if !settled {
+                return Err(MODIFIED);
+            }
         }
+        // What nobody wants to save goes without another question.
+        let force = force || settled;
         let close = WindowCommand::Close { force, hide: false };
         if self.window_command(close, out)? {
             return Ok(());
         }
-        if !force {
+        if !force || settled {
             self.check_arguments()?;
         }
-        if modified && self.options.ex {
+        if modified && !settled && self.options.ex && !self.asks_to_save(out)? {
             // Hidden text stays when a window closes, but not when the editor ends.
             let name = self.name.clone();
             return Err(self.blame_file(&name));
         }
         // Text that is not to be saved does not go with the text of other files.
-        self.check_others(out)?;
+        if self.unsaved().is_empty() || !self.asks_to_save_all(false, out)? {
+            self.check_others(out)?;
+        }
         self.quit = true;
         Ok(())
     }
@@ -788,6 +772,25 @@ impl Editor {
         }
         result.map(|()| print)
     }
+    /// The lines that :put takes from a register.
+    fn lines_of(&self, name: u8) -> Result<Vec<Text>> {
+        let (text, none) = match name {
+            b'_' => return Ok(vec![Text::from(&b""[..])]),
+            b'%' => (&self.name, "No current filename"),
+            b':' => (&self.last_command, "No previous command line"),
+            b'.' => (&self.last_insertion, "No inserted text yet"),
+            b'/' => (&self.last_pattern, "No previous regular expression"),
+            _ => {
+                let found = self.buffer.register(name);
+                let found = found.map(|(data, _)| data.to_vec());
+                return found.ok_or("Nothing in the register");
+            }
+        };
+        match text.is_empty() {
+            true => Err(none),
+            false => Ok(text.split(|&b| b == b'\n').map(Text::from).collect()),
+        }
+    }
     /// Put lines in the place of others as a whole. A mark stays on its row, but for :g the
     /// old lines are gone.
     pub(crate) fn rework(&mut self, lo: usize, hi: usize, lines: Vec<Text>) {
@@ -811,6 +814,13 @@ impl Editor {
             let mut previous = Vec::new();
             let mut hint = 1;
             let mut ids = ids.into_iter();
+            let word = s.trim_ascii();
+            // As in d _, which leaves the registers alone.
+            let bare = word.strip_suffix(b"_").filter(|_| self.options.ex);
+            let (word, keeps) = (bare.unwrap_or(word).trim_ascii(), bare.is_none());
+            let deletes = kind.is_ascii_lowercase()
+                && !word.is_empty()
+                && (word == b"d" || self.options.ex && b"delete".starts_with(word));
             while let Some(id) = ids.next() {
                 self.checkpoint()?;
                 if self.passed.contains(&id) {
@@ -845,6 +855,14 @@ impl Editor {
                 }
                 if self.quit || self.cut {
                     break;
+                }
+                if deletes && ids.len() > 1 {
+                    // The lines between the first and the last one go at once, because each
+                    // that goes alone moves all the lines after it.
+                    let last = ids.next_back();
+                    self.buffer
+                        .remove_lines(ids.as_slice(), hint, self.options.ex && keeps);
+                    ids = Vec::from_iter(last).into_iter();
                 }
             }
             Ok(())
@@ -894,7 +912,7 @@ impl Editor {
                     self.note = earlier;
                 }
             }
-            self.forced = None;
+            self.forced = Default::default();
             if self.options.ex && !self.ask {
                 // Only a screen has more to do for the place.
                 if let Some((row, _)) = self.went.take() {
@@ -1022,6 +1040,9 @@ impl Editor {
         if cmd == b'#' && !ex {
             return Ok(());
         }
+        if b"aicdxjmtrs&~<>uR".contains(&cmd) || cmd == b'!' && range.is_some() {
+            self.modifiable()?;
+        }
         if ex && range.is_some() && b"FIePRLSHKJV@T".contains(&cmd) {
             return Err(more::NO_RANGE);
         }
@@ -1084,12 +1105,18 @@ impl Editor {
         let mut reg = None;
         if ex && matches!(cmd, b'd' | b'y' | b'x' | b'p' | b'n' | b'l' | b'j' | b'c') {
             s = s.trim_ascii_start();
-            if matches!(cmd, b'd' | b'y' | b'x')
-                && s.first()
-                    .is_some_and(|b| b.is_ascii_alphabetic() || cmd == b'x' && b.is_ascii_digit())
-            {
-                reg = Some(take(&mut s)?);
-                s = s.trim_ascii_start();
+            let known = |b: &u8| match b {
+                b'0'..=b'9' | b'%' | b':' | b'.' | b'/' => cmd == b'x',
+                b => b.is_ascii_alphabetic() || matches!(b, b'_' | b'-'),
+            };
+            if matches!(cmd, b'd' | b'y' | b'x') {
+                if s.first().is_some_and(known) {
+                    reg = Some(take(&mut s)?);
+                    s = s.trim_ascii_start();
+                } else if s.starts_with(b"\"") {
+                    // It is the unnamed register, or a comment, which comes to the same.
+                    s = &[];
+                }
             }
             if let Some(n) = number(&mut s)? {
                 if n == 0 {
@@ -1227,11 +1254,7 @@ impl Editor {
                     // pu! puts above the line.
                     hi = hi.saturating_sub(1);
                 }
-                let data = self
-                    .buffer
-                    .register(reg.unwrap_or(b'"'))
-                    .map(|(data, _)| data.to_vec());
-                let data = data.ok_or("Nothing in the register");
+                let data = self.lines_of(reg.unwrap_or(b'"'));
                 let data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
                 if self.has_own_line() && range.is_none() && !force {
                     hi = 1;
@@ -1313,15 +1336,17 @@ impl Editor {
                 // The engine's undo and redo operations remain independent.
                 // The screen has the whole history.
                 let ex = ex && !self.ask;
+                // With undolevels=0 the engine's undo turns around by itself.
+                let own = self.buffer.levels == Some(0);
                 // Measured: in ex redo goes on in the direction of the last undo.
                 if self.in_global {
                     // Only ed. Measured: what is undone is all that g did, and the lines that
                     // it has not reached get no turn.
                     self.side = Some(self.buffer.flip(self.side.take(), self.started)?);
                     self.cut = true;
-                } else if ex && cmd == b'R' && self.toggle {
+                } else if ex && cmd == b'R' && self.toggle && !own {
                     self.undone(crate::Buffer::undo)?;
-                } else if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle {
+                } else if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle && !own {
                     self.undone(crate::Buffer::redo)?;
                     self.toggle = false;
                 } else {
