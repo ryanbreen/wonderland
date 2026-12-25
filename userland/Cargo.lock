@@ -4002,6 +4002,7 @@ name = "hwclock"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
  "bu-opt",
  "bu-sys",
  "bu-time",
