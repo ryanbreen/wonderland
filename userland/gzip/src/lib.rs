@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 use bu_flate::{Format, Rest, Stats, Work};
 use std::{
+    collections::HashSet,
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata, Permissions},
     io::{self, BufRead, BufReader, BufWriter, IsTerminal, Read, Write},
@@ -17,7 +18,7 @@ use std::{
 mod filter;
 mod options;
 use bu_time::{Timestamp, Zone};
-pub use filter::{comparison_base, filter, page, report, Input};
+pub use filter::{comparison_base, filter, page, report, Drain, Input};
 use options::Options;
 use std::time::{Duration, SystemTime};
 
@@ -117,10 +118,6 @@ impl Conversion {
         if opts.list {
             return Ok(());
         }
-        if let Some(p) = path {
-            err.write_all(p.as_os_str().as_bytes())?;
-            err.write_all(b":\t")?;
-        }
         if opts.test {
             return err.write_all(b" OK\n");
         }
@@ -205,6 +202,16 @@ struct Run {
     work: Work,
     totals: Totals,
     status: u8,
+    /// A ZIP file had more files than the first, which was all that was read.
+    partial: bool,
+    /// Whether the name of the output is not the whole name of the input.
+    shortened: bool,
+    /// Say so in spite of -q.
+    names_rest: bool,
+    /// Damaged data or a failed output ends the work.
+    broken: bool,
+    /// The outputs whose inputs are gone, by device and inode.
+    only: HashSet<(u64, u64)>,
 }
 impl Run {
     fn message(&mut self, name: &OsStr, reason: &str, status: u8, newline: bool) {
@@ -223,16 +230,17 @@ impl Run {
             let _ = writeln!(err, "{reason}");
         }
     }
-    fn error(&mut self, name: &OsStr, e: io::Error) {
+    /// `path` is `None` for standard input.
+    fn error(&mut self, path: Option<&Path>, e: io::Error) {
         self.status = 1;
+        let name = path.map_or("stdin".as_ref(), Path::as_os_str);
         match e.downcast::<Unwritten>() {
             // The output is at fault, and with -c that is no file.
             Ok(Unwritten(e)) => {
                 let _ = bu_sys::stderr().and_then(|mut err| writeln!(err));
-                let target = self
-                    .opts
-                    .target(Path::new(name))
-                    .filter(|_| !self.opts.stdout);
+                let path = path.filter(|_| !self.opts.stdout);
+                let target = path.and_then(|path| self.opts.target(path));
+                self.broken = true;
                 Self::report_error(
                     target.as_deref().map_or("stdout".as_ref(), Path::as_os_str),
                     e,
@@ -273,6 +281,23 @@ impl Run {
         writeln!(out, "{colon} {reason}")
     }
 
+    /// An error in the data. After a wrong sum, a test or a list goes on.
+    fn damaged(&mut self, e: io::Error) -> io::Error {
+        let (kind, text) = (e.kind(), e.to_string());
+        let looks = self.opts.test || self.opts.list;
+        let sum = text.ends_with("crc error") || text.ends_with("length error");
+        let refused = text.ends_with(" -- not supported") || text == "header checksum error";
+        self.broken = match kind {
+            io::ErrorKind::UnexpectedEof => true,
+            io::ErrorKind::InvalidData => !(refused || looks && sum),
+            _ => false,
+        };
+        if text == "corrupt input." && !(looks || self.opts.stdout) {
+            return io::Error::new(kind, "corrupt input. Use zcat to recover some data.");
+        }
+        e
+    }
+
     fn convert(
         &mut self,
         input: impl Read,
@@ -284,10 +309,17 @@ impl Run {
             inner: Destination(output),
             size: 0,
         };
+        let shown = path.filter(|_| self.opts.verbose && !self.opts.list);
+        let name = || {
+            if let (Some(p), Ok(mut err)) = (shown, bu_sys::stderr()) {
+                let _ = err.write_all(&[p.as_os_str().as_bytes(), b":\t"].concat());
+            }
+        };
         if !self.opts.decode {
+            name();
             let name = path
                 .and_then(Path::file_name)
-                .filter(|_| self.opts.name != Some(false))
+                .filter(|_| self.opts.name != Some(false) || self.shortened)
                 .map(OsStrExt::as_bytes);
             let time = meta
                 .filter(|_| self.opts.time != Some(false))
@@ -325,7 +357,7 @@ impl Run {
         let force_copy = self.opts.force && (self.opts.stdout || path.is_none()) && !self.opts.list;
         if let Err(e) = counted.read_exact(&mut magic) {
             if !force_copy || e.kind() != io::ErrorKind::UnexpectedEof {
-                return Err(e);
+                return Err(self.damaged(e));
             }
             out.write_all(&magic[..counted.size as usize])?;
             return Ok(Conversion {
@@ -335,11 +367,24 @@ impl Run {
                 lzw: false,
             });
         }
-        let mut reader = BufReader::with_capacity(65536, magic.as_slice().chain(&mut counted));
+        let mut head = magic.to_vec();
+        if magic == [31, 139] {
+            counted.by_ref().take(1).read_to_end(&mut head)?;
+        }
+        // A refusal of the format does not follow the name.
+        if match magic {
+            [31, 139] => head.get(2) == Some(&8),
+            [31, 157] | [b'P', b'K'] => true,
+            _ => force_copy,
+        } {
+            name();
+        }
+        let mut reader = BufReader::with_capacity(65536, head.as_slice().chain(&mut counted));
         let stats = match magic {
             [31, 139] => {
                 let mut info =
-                    bu_flate::decode(&mut reader, &mut *out, Format::Gzip, &mut self.work)?;
+                    bu_flate::decode(&mut reader, &mut *out, Format::Gzip, &mut self.work)
+                        .map_err(|e| self.damaged(e))?;
                 info.header = if info.members == 1 {
                     info.header + 8
                 } else {
@@ -351,7 +396,8 @@ impl Run {
             // and Library of Congress FDD000531 (LZW and SCO LZH).
             [31, 157] => {
                 let mut buf = BufWriter::new(&mut *out);
-                bu_lzw::decode(&mut reader, &mut buf, |n| self.work.charge(n))?;
+                bu_lzw::decode(&mut reader, &mut buf, |n| self.work.charge(n))
+                    .map_err(|e| self.damaged(e))?;
                 buf.flush()?;
                 Stats {
                     size: buf.get_ref().size,
@@ -362,7 +408,14 @@ impl Run {
             [31, 30 | 31] => return Err(io::Error::other("pack format is unsupported")),
             [31, 160] => return Err(io::Error::other("SCO compress -H format is unsupported")),
             [b'P', b'K'] => {
-                let (stats, rest) = bu_flate::unzip(&mut reader, out, &mut self.work)?;
+                // Only the end of the first entry tells whether there are more, so a
+                // search reads on after grep has seen enough.
+                let result = if self.names_rest {
+                    bu_flate::unzip(&mut reader, &mut Drain::new(&mut *out), &mut self.work)
+                } else {
+                    bu_flate::unzip(&mut reader, out, &mut self.work)
+                };
+                let (stats, rest) = result.map_err(|e| self.damaged(e))?;
                 // A file on disk has to stand for all of the archive.
                 if rest != Rest::Nothing && !self.opts.stdout && path.is_some() {
                     let reason = match rest {
@@ -372,12 +425,16 @@ impl Run {
                     return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
                 }
                 if rest == Rest::Entries {
+                    self.partial = true;
+                    let quiet = self.opts.quiet && !self.names_rest;
+                    let quiet = std::mem::replace(&mut self.opts.quiet, quiet);
                     self.message(
                         path.map_or(OsStr::new("stdin"), Path::as_os_str),
                         " has more than one entry--rest ignored",
                         2,
                         false,
                     );
+                    self.opts.quiet = quiet;
                 }
                 stats
             }
@@ -530,6 +587,17 @@ impl Run {
         if !same(&input.metadata()?, meta) {
             return Err(io::Error::other("input changed"));
         }
+        let long = |e: io::Error| e.kind() == io::ErrorKind::InvalidFilename;
+        self.shortened = !self.opts.decode && fs::symlink_metadata(&dest).is_err_and(long);
+        if self.shortened {
+            dest = self.opts.shortened(path).unwrap_or(dest);
+            if !self.opts.verbose && (self.opts.force || fs::symlink_metadata(&dest).is_err()) {
+                let mut message = name.to_owned();
+                message.push(" compressed to ");
+                message.push(&dest);
+                self.message(&message, "", 0, false);
+            }
+        }
         // With -N the final basename is unknown until decoding. With -f
         // an existing output must survive corrupt data or a failed write.
         // Stage either operation in a sibling opened with create_new.
@@ -607,6 +675,14 @@ impl Run {
                     }
                 }
                 if replace {
+                    // gzip 1.13 loses the earlier file here.
+                    let old = fs::symlink_metadata(&dest);
+                    if self.opts.force && old.is_ok_and(|m| self.only.contains(&id(&m))) {
+                        let name = dest.as_os_str();
+                        let reason = " already exists, made from an earlier file;\tnot overwritten";
+                        self.message(name, reason, 2, self.opts.verbose);
+                        return Ok(None);
+                    }
                     fs::rename(output, &dest)?;
                 }
             }
@@ -633,6 +709,7 @@ impl Run {
                 return Err(io::Error::other("input changed"));
             }
             fs::remove_file(path)?;
+            self.only.insert(id(&created));
         }
         conversion.report(&self.opts, Some(path), Some(&dest))
     }
@@ -697,15 +774,21 @@ impl Run {
         (path, meta)
     }
     fn operand(&mut self, path: &Path) {
+        if self.broken {
+            return;
+        }
         let (path, meta) = self.resolve(path);
         if let Err(e) = meta.and_then(|m| self.file(&path, &m)) {
-            self.error(path.as_os_str(), e)
+            self.error(Some(&path), e)
         }
     }
 }
 
+fn id(m: &Metadata) -> (u64, u64) {
+    (m.dev(), m.ino())
+}
 fn same(a: &Metadata, b: &Metadata) -> bool {
-    a.dev() == b.dev() && a.ino() == b.ino()
+    id(a) == id(b)
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -729,9 +812,17 @@ pub fn run_with_args(
         work: Work::default(),
         totals: Totals::default(),
         status: 0,
+        partial: false,
+        shortened: false,
+        names_rest: false,
+        broken: false,
+        only: HashSet::new(),
     };
     let several = files.len() > 1;
     for file in files {
+        if state.broken {
+            break;
+        }
         if file == "-" {
             let input = bu_sys::stdin().and_then(|stdin| {
                 if state.opts.decode && !state.opts.force && stdin.is_terminal() {
@@ -742,19 +833,20 @@ pub fn run_with_args(
                 state.filter(stdin, None, meta.as_ref())
             });
             if let Err(e) = input {
-                state.error(OsStr::new("stdin"), e)
+                state.error(None, e)
             }
         } else {
             state.operand(Path::new(&file))
         }
     }
     let t = &state.totals;
-    if several && t.files > 0 && !state.opts.quiet {
+    if several && t.files > 0 && !state.opts.quiet && !state.broken {
         if state.opts.verbose {
             let _ = bu_sys::Stdout.write_all(b"                            ");
         }
         if let Err(e) = Totals::line(t.compressed, t.plain, t.overhead, OsStr::new("(totals)")) {
-            state.error(OsStr::new("stdout"), e)
+            state.status = 1;
+            Run::report_error("stdout".as_ref(), e)
         }
     }
     ExitCode::from(state.status)

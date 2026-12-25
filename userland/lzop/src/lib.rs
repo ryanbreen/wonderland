@@ -5,7 +5,7 @@ mod list;
 mod options;
 mod output;
 
-use bu_diag::file_error;
+use bu_diag::{file_error, write_reason};
 use bu_lzo::{After, Error, Header, Packer, Reader, Sums, Work, MULTIPART};
 use list::Totals;
 use options::{Mode, Names, Options, Warnings};
@@ -93,7 +93,8 @@ struct Run {
     meta: Attributes,
     /// Inputs to remove once their output is complete.
     done: Vec<(PathBuf, Id)>,
-    /// The files that the operands name. Output must not replace them.
+    /// The files that the operands name, and with -U those made from them, which are
+    /// then the only copies. Output must not replace them.
     inputs: HashSet<Id>,
     /// An input of the current output had other bytes after its last member.
     /// They could be a lost member, so no file is replaced or removed.
@@ -172,7 +173,9 @@ impl Run {
             Failure::Input(e) => self.error(name, &e.to_string()),
             Failure::Output(e) => {
                 self.stop = true;
-                self.error(target, &file_error(e));
+                self.status = Status::Failure;
+                let reason = write_reason(e).unwrap_or_else(|| file_error(e));
+                print(&[b"lzop: ", reason.as_bytes(), b": ", target, b"\n"]);
             }
         }
     }
@@ -248,7 +251,7 @@ impl Run {
                 self.error(source.name(), verb);
             }
             Err(Refusal::Input(_)) => {
-                self.error(bytes(target), "is another input file; not overwritten");
+                self.error(bytes(target), "is another input or output; not overwritten");
             }
             Err(Refusal::Io(e)) => self.refused(target, &e),
         }
@@ -417,6 +420,9 @@ impl Run {
             waiting.iter_mut().for_each(Finished::keep_existing);
         }
         let Err(errors) = output::publish(&waiting) else {
+            if self.opts.unlink {
+                self.inputs.extend(waiting.iter().map(|file| file.id));
+            }
             return true;
         };
         for (target, e) in errors {

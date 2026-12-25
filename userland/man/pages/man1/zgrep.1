@@ -39,9 +39,11 @@ Recursive search, directory actions, inclusion and exclusion filters,
 and NUL modes are unsupported. Use \-\- before a pattern starting with a dash.
 .SH ENVIRONMENT
 .B GREP
-selects the search executable.
+selects the search executable. It can hold options, separated by white space.
 .SH EXIT STATUS
-Return 0 for a match, 1 for no matches, or 2 for an error.
+Return 0 for a match, 1 for no matches, or 2 for an error. Of a ZIP file with
+several entries only the first is searched, with a warning. No match in it is then
+an error, where the reference says nothing and returns 1.
 .SH EXAMPLE
 .EX
 zgrep -n '^error' log.gz

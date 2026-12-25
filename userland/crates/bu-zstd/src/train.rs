@@ -277,14 +277,26 @@ fn parted<'a>(samples: &[&'a [u8]], split: usize) -> [Vec<&'a [u8]>; 2] {
     [learn, judge]
 }
 
+impl Training {
+    /// The samples to train on, and those to judge the results by.
+    fn parts<'a>(&self, samples: &[&'a [u8]]) -> [Vec<&'a [u8]>; 2] {
+        // As with the reference, one choice of k and d needs no judges.
+        let split = match (self.k, self.d) {
+            (Some(_), Some(_)) => 100,
+            _ => self.split.min(100),
+        };
+        parted(samples, split)
+    }
+}
+
+/// How many bytes of the samples a dictionary is made from.
+pub fn learned(samples: &[&[u8]], t: &Training) -> usize {
+    t.parts(samples)[0].iter().map(|s| s.len()).sum()
+}
+
 /// Train a dictionary. None means that the settings leave nothing to try.
 pub fn train(samples: &[&[u8]], t: &Training) -> Result<Option<Trained>> {
-    // As with the reference, one choice of k and d needs no judges.
-    let split = match (t.k, t.d) {
-        (Some(_), Some(_)) => 100,
-        _ => t.split.min(100),
-    };
-    let [learn, judge] = parted(samples, split);
+    let [learn, judge] = t.parts(samples);
     let judge = some(if judge.is_empty() { samples } else { &judge });
     let lengths = match t.k {
         Some(k) => vec![k],

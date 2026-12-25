@@ -7,6 +7,7 @@ mod verbose;
 use bu_bzip2::{decode, decode_small, encode, DecodeError, Meter};
 use bu_diag::file_error;
 use std::{
+    collections::HashSet,
     env,
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata, OpenOptions},
@@ -52,6 +53,8 @@ struct Options {
     mode: Mode,
     force: bool,
     quiet: bool,
+    /// Reading or writing failed, which ends the work.
+    broken: bool,
     verbosity: u8,
     width: usize,
     stdout: bool,
@@ -59,6 +62,8 @@ struct Options {
     small: bool,
     level: u8,
     meter: Meter,
+    /// The outputs whose inputs are gone, by device and inode.
+    only: HashSet<(u64, u64)>,
 }
 
 const HELP: &str = "[-cdfkqstzvLV1-9] [--] [FILE ...]
@@ -249,8 +254,16 @@ impl Options {
         match result {
             Ok(tail) => {
                 if tail && !self.quiet && !(self.force && self.mode == Mode::Decompress) {
-                    bu_sys::eprintln!();
-                    self.message(&[name, b": trailing garbage after EOF ignored"]);
+                    const REASON: &[u8] = b"trailing garbage after EOF ignored";
+                    if self.mode != Mode::Test {
+                        bu_sys::eprintln!();
+                    }
+                    if self.mode == Mode::Test && self.verbosity != 0 {
+                        let _ = io::stderr().lock().write_all(REASON);
+                        bu_sys::eprintln!();
+                    } else {
+                        self.message(&[name, b": ", REASON]);
+                    }
                 }
                 if self.verbosity != 0 {
                     match self.mode {
@@ -262,26 +275,22 @@ impl Options {
                 Status::Success
             }
             Err(DecodeError::Io(e)) => {
-                let target = target.unwrap_or(b"(stdout)");
+                self.broken = true;
                 bu_sys::eprintln!();
-                self.message(&[
-                    b"I/O or other error, bailing out.  Possible reason follows.\n",
-                    self.name.as_bytes(),
-                    b": ",
-                    file_error(&e).as_bytes(),
-                    b"\n\tInput file = ",
-                    name,
-                    b", output file = ",
-                    target,
-                ]);
-                if target != b"(stdout)" {
-                    self.message(&[b"Deleting output file ", target, b", if it exists."]);
+                self.message(&[b"I/O or other error, bailing out.  Possible reason follows."]);
+                self.message(&[file_error(&e).as_bytes()]);
+                if !self.quiet {
+                    let mut err = io::stderr().lock();
+                    let output = target.unwrap_or(b"(stdout)");
+                    for part in [b"\tInput file = ", name, b", output file = ", output, b"\n"] {
+                        let _ = err.write_all(part);
+                    }
+                    drop(err);
+                    if let Some(target) = target {
+                        self.message(&[b"Deleting output file ", target, b", if it exists."]);
+                    }
                 }
                 Status::FileError
-            }
-            Err(DecodeError::Randomised) => {
-                self.message(&[b"randomised blocks are unsupported"]);
-                Status::Invalid
             }
             Err(DecodeError::Magic) if self.mode != Mode::Test => {
                 if self.verbosity != 0 {
@@ -375,6 +384,17 @@ impl Options {
         if !self.force && fs::symlink_metadata(&dest).is_ok() {
             return self.create_error(target, io::ErrorKind::AlreadyExists.into());
         }
+        // Without -k, the new file stands for the packed one. With it, both have to stay.
+        if self.keep && fs::symlink_metadata(&dest).is_ok_and(|old| same(&old, &meta)) {
+            self.message(&[name, b": input and output are the same file"]);
+            return Status::FileError;
+        }
+        // bzip2 1.0.8 loses the earlier file here.
+        let old = fs::symlink_metadata(&dest);
+        if !self.keep && old.is_ok_and(|old| self.only.contains(&id(&old))) {
+            self.message(&[target, b" is made from an earlier file; not overwritten"]);
+            return Status::FileError;
+        }
         let mut temp = dest.with_file_name(format!(".bzip2-{}", std::process::id()));
         if temp == dest {
             temp.set_extension("tmp");
@@ -393,15 +413,11 @@ impl Options {
         }
         // Rename replaces the directory entry itself, including symlinks.
         // Leave any old destination intact until the new file is complete.
-        let publish = if self.force {
-            fs::rename(guard.path(), &dest)
-        } else {
-            fs::hard_link(guard.path(), &dest)
-        };
-        if let Err(e) = publish {
+        let place = |name| bu_sys::Entry { parent: None, name };
+        let publish = place(guard.path()).publish(&place(&dest), self.force);
+        if let Err(e) = publish.and_then(|()| guard.keep()) {
             return self.create_error(target, e);
         }
-        drop(guard);
         if !self.keep {
             let there = fs::symlink_metadata(path).is_ok_and(|now| same(&now, &entry));
             if !there || !same_file(&dest, &out) {
@@ -412,6 +428,7 @@ impl Options {
                 self.message(&[name, b": ", file_error(&e).as_bytes()]);
                 return Status::FileError;
             }
+            self.only.extend(out.metadata().map(|m| id(&m)));
         }
         status
     }
@@ -573,7 +590,7 @@ impl Options {
         for (i, file) in files.iter().enumerate() {
             status = status.max(self.file(Path::new(file)));
             let stopped = stop::stopped();
-            if status == Status::Fatal || stopped {
+            if status == Status::Fatal || self.broken || stopped {
                 let remaining = files.len() - i - 1;
                 if remaining != 0 && !self.quiet {
                     self.message(&[b"WARNING: some files have not been processed:"]);
@@ -593,8 +610,11 @@ impl Options {
     }
 }
 
+fn id(m: &Metadata) -> (u64, u64) {
+    (m.dev(), m.ino())
+}
 fn same(a: &Metadata, b: &Metadata) -> bool {
-    a.dev() == b.dev() && a.ino() == b.ino()
+    id(a) == id(b)
 }
 
 fn same_file(path: &Path, file: &File) -> bool {
@@ -639,6 +659,7 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
         mode: Mode::Decompress,
         force: true,
         quiet: true,
+        broken: false,
         verbosity: 0,
         width: 0,
         stdout: true,
@@ -646,6 +667,7 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
         small: false,
         level: 9,
         meter: Meter::default(),
+        only: HashSet::new(),
     };
     let mut out = io::BufWriter::new(output);
     let result = opts.restore(input, &mut out);
@@ -658,7 +680,6 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
         Err(DecodeError::Truncated) => "Compressed file ends unexpectedly",
         Err(DecodeError::Corrupt) => "Data integrity error when decompressing",
         Err(DecodeError::Magic) => "not a bzip2 file",
-        Err(DecodeError::Randomised) => "randomised blocks are unsupported",
         Err(DecodeError::Limit) => "decoder work limit exceeded",
     };
     Err(io::Error::new(io::ErrorKind::InvalidData, reason))
@@ -684,6 +705,7 @@ pub fn run_with_args(
         },
         force: false,
         quiet: false,
+        broken: false,
         verbosity: 0,
         width: 0,
         stdout: false,
@@ -691,6 +713,7 @@ pub fn run_with_args(
         small: false,
         level: 9,
         meter: Meter::default(),
+        only: HashSet::new(),
     };
     let status = opts.process(argv);
     if opts.mode == Mode::Test && !opts.quiet && status == 2 {

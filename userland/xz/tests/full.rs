@@ -157,6 +157,18 @@ fn force_keeps_the_old_file_when_nothing_can_be_converted() {
         assert_eq!(std::fs::read(input).unwrap(), b"input", "{args:?}");
         std::fs::remove_file(old).unwrap();
     }
+    // What ends too early, or needs too much memory, shows that only on the way.
+    std::fs::write(&data, vec![b'x'; 9 << 20]).unwrap();
+    assert!(xz(&["-0f", &data], &[]).status.success());
+    let packed = std::fs::read(&archive).unwrap();
+    for (input, args) in [(&packed[..packed.len() - 20], &["-df"][..]), (&packed, &["-dfM100KiB"])] {
+        std::fs::write(&data, b"old").unwrap();
+        std::fs::write(&archive, input).unwrap();
+        let result = xz(&[args, &[&archive]].concat(), &[]);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        assert_eq!(std::fs::read(&data).unwrap(), b"old", "{args:?}");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2, "{args:?}");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -179,4 +191,22 @@ fn force_does_not_remove_source_through_link() {
     std::fs::remove_dir_all(root).unwrap();
     assert_eq!(result.status.code(), Some(1));
     assert_eq!(bytes.unwrap(), b"invalid");
+}
+
+/// XZ Utils 5.8.1 loses the first of two files whose results have one name.
+#[test]
+fn an_output_never_replaces_an_earlier_one() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("xz-shared-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("x.xz"), xz(&["-c"], b"one").stdout).unwrap();
+    fs::write(dir.join("x.lzma"), xz(&["-cFlzma"], b"two").stdout).unwrap();
+    fs::write(dir.join("x"), b"old").unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_xz"));
+    let out = cmd.current_dir(&dir).args(["-df", "x.xz", "x.lzma"]).output().unwrap();
+    let result = (fs::read(dir.join("x")).unwrap(), dir.join("x.lzma").exists());
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stderr.starts_with(b"xz: x: Made from an earlier file"), "{out:?}");
+    assert_eq!(result, (b"one".to_vec(), true));
 }

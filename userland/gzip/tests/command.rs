@@ -113,3 +113,78 @@ fn a_signal_removes_the_partial_output() {
     assert_eq!(status.signal(), Some(bu_sys::signal::SIGTERM));
     assert_eq!(left, 1);
 }
+
+#[test]
+fn a_closed_output_ends_the_work() {
+    let out = Command::new("sh")
+        .args(["-c", "exec \"$0\" -c Cargo.toml Cargo.toml >&-"])
+        .arg(env!("CARGO_BIN_EXE_gzip"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(text.matches("Bad file descriptor").count(), 1);
+    assert!(text.contains("stdout: "));
+}
+
+/// gzip 1.13 loses the first of two files whose results have one name.
+#[test]
+fn an_output_never_replaces_an_earlier_one() {
+    let dir = std::env::temp_dir().join(format!("gzip-shared-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_gzip"));
+        cmd.current_dir(&dir).args(args).output().unwrap()
+    };
+    let start = "a".repeat(243);
+    let long = [1, 2].map(|n| format!("{start}-part{n}.txt"));
+    let short = format!("{start}-part.txt.gz");
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+    for (text, name) in ["one", "two"].into_iter().zip(&long) {
+        write(name, text);
+    }
+    let kept = run(&["-kf", &long[0], &long[1]]);
+    assert!(kept.status.success(), "{kept:?}");
+    let first = run(&["-f", &long[0], &long[1]]);
+    assert_eq!(first.status.code(), Some(2), "{first:?}");
+    assert!(String::from_utf8_lossy(&first.stderr).ends_with("not overwritten\n"));
+    assert_eq!(run(&["-dc", &short]).stdout, b"one");
+    assert_eq!(fs::read(dir.join(&long[1])).unwrap(), b"two");
+    // The run before made this one, so -f replaces it.
+    assert!(run(&["-f", &long[1]]).status.success());
+    assert_eq!(run(&["-dc", &short]).stdout, b"two");
+
+    // Two suffixes, and two files with the same name inside.
+    for (text, name) in [("one", "x.gz"), ("two", "x.z")] {
+        write("x", text);
+        assert!(run(&["-N", "x"]).status.success());
+        fs::rename(dir.join("x.gz"), dir.join(format!("{name}.new"))).unwrap();
+    }
+    for args in ["-df", "-dfN"] {
+        for name in ["x.gz", "x.z"] {
+            fs::copy(dir.join(format!("{name}.new")), dir.join(name)).unwrap();
+        }
+        let out = run(&[args, "x.gz", "x.z"]);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert_eq!(fs::read(dir.join("x")).unwrap(), b"one");
+        assert!(dir.join("x.z").exists());
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_wrong_header_checksum_does_not_end_the_work() {
+    let dir = std::env::temp_dir().join(format!("gzip-header-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("bad.gz"), b"\x1f\x8b\x08\x02\0\0\0\0\0\x03\0\0").unwrap();
+    fs::copy("Cargo.toml", dir.join("good")).unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_gzip"));
+        cmd.current_dir(&dir).args(args).output().unwrap()
+    };
+    assert!(run(&["good"]).status.success());
+    let out = run(&["-tv", "bad.gz", "good.gz"]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stderr.ends_with(b"good.gz:\t OK\n"), "{out:?}");
+}

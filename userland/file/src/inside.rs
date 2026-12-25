@@ -1,9 +1,11 @@
 //! Expand the start of a compressed file, for -z and -Z.
-use bu_zstd::Fault;
 use std::{
     cell::Cell,
     io::{self, Write},
 };
+
+/// Several files have no one answer.
+pub const SEVERAL: &str = "zip: has more than one entry";
 
 /// Keeps the first bytes of the first member, and then fails to stop the decoder.
 struct Start<'a> {
@@ -26,10 +28,25 @@ impl Write for Start<'_> {
     }
 }
 
+/// The longest end of a ZIP file: its last record, with a comment (APPNOTE 4.3.16).
+pub const ZIP_END: usize = 22 + 0xffff;
+
+/// Whether the last record of a ZIP file counts more than one file. The files
+/// themselves can be too far apart for `unpack` to meet the second one.
+pub fn several(end: &[u8]) -> bool {
+    let record = |r: &&[u8]| {
+        r.starts_with(b"PK\x05\x06")
+            && r.len() >= 22
+            && r.len() - 22 == usize::from(u16::from_le_bytes([r[20], r[21]]))
+    };
+    let mut records = (0..end.len()).rev().map(|at| &end[at..]).filter(record);
+    records.next().is_some_and(|r| r[10] > 1 || r[11] != 0)
+}
+
 /// Gives the contents if these bytes are compressed. A damaged file still gives
 /// the part before the damage, and it fails only without one. Later members can
 /// hold something else, so only the first one counts, as in the reference.
-/// Zstandard is the exception to both.
+/// Zstandard and LZ4 are the exceptions to both.
 pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
     let ended = Cell::new(false);
     let mut out = Start {
@@ -99,9 +116,9 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
         [b'P', b'K', 3, 4, ..] => {
             let mut work = bu_flate::Work::default();
             match bu_flate::unzip(&mut &head[..], &mut out, &mut work) {
-                // Several files have no one answer, and some methods no decoder.
+                // Some methods have no decoder.
                 Ok((_, bu_flate::Rest::Entries)) => {
-                    return Some(Err("zip: has more than one entry".into()));
+                    return Some(Err(SEVERAL.into()));
                 }
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                     let reason = e.to_string();
@@ -111,21 +128,27 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
                 result => ("zip", result.map(drop).map_err(reason)),
             }
         }
-        [0x28, 0xb5, 0x2f, 0xfd, ..] => {
+        [0x28, 0xb5, 0x2f, 0xfd, ..] | [0x04, 0x22, 0x4d, 0x18, ..] => {
             // Unlike the others, the reference gives no part of a damaged file,
             // and it reads the later frames too.
-            let result = bu_zstd::decode(head, &mut out);
+            let lz4 = head[0] == 4;
+            let result = match lz4 {
+                true => bu_lz4::decode_all(&mut &head[..], &mut out),
+                false => bu_zstd::decode(head, &mut out),
+            };
             // A file longer than the limit arrives here without its end. The
             // cut can fall into the mark of the next frame, too.
             let marked = (1..4).any(|n| head.ends_with(&head[..n]));
-            let ends = |e| match bu_zstd::fault_of(e) {
-                Some(Fault::Trailing) => marked,
-                fault => fault == Some(Fault::Truncated),
+            let ends = |e| match (bu_zstd::fault_of(e), bu_lz4::fault_of(e)) {
+                (Some(bu_zstd::Fault::Trailing), _) | (_, Some(bu_lz4::Fault::Foreign)) => marked,
+                (Some(bu_zstd::Fault::Truncated), _) => true,
+                (_, Some(bu_lz4::Fault::Truncated | bu_lz4::Fault::Skipped)) => true,
+                _ => false,
             };
             let cut = head.len() >= limit && !out.bytes.is_empty();
             return Some(match result {
                 Err(e) if out.bytes.len() < limit && !(cut && ends(&e)) => {
-                    Err(format!("zstd: {e}"))
+                    Err(format!("{}: {e}", if lz4 { "lz4" } else { "zstd" }))
                 }
                 _ => Ok(out.bytes),
             });
@@ -136,6 +159,22 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
         Err(reason) if out.bytes.is_empty() && !ended.get() => Err(format!("{library}: {reason}")),
         _ => Ok(out.bytes),
     })
+}
+
+#[test]
+fn the_end_of_a_zip_file_counts_its_files() {
+    let end = |files: u16, comment: &[u8]| {
+        let mut end = b"PK\x05\x06\0\0\0\0".to_vec();
+        end.extend([files.to_le_bytes(), files.to_le_bytes()].concat());
+        end.extend([0; 8]);
+        end.extend((comment.len() as u16).to_le_bytes());
+        end.extend(comment);
+        end
+    };
+    assert!(!several(&end(1, b"")) && !several(b"PK\x03\x04"));
+    assert!(several(&end(2, b"")) && several(&end(256, b"")));
+    // A comment can look like a record that ends too early.
+    assert!(!several(&end(1, &end(2, b"more")[..25])));
 }
 
 #[test]
@@ -163,6 +202,17 @@ fn text_that_starts_like_zlib_is_text() {
     }
     // Damage in something else is still an error.
     assert!(unpack(b"HK\x07\0\x01\x02", 64).unwrap().is_err());
+}
+
+/// The reference runs lz4 for this, and takes no part of a damaged file either.
+#[test]
+fn an_lz4_file_is_whole_or_an_error() {
+    // Made by lz4 1.10.0 from "words\n".
+    let packed = b"\x04\x22\x4d\x18\x64\x40\xa7\x06\0\0\x80words\n\0\0\0\0\x22\x21\x54\xb2";
+    assert_eq!(unpack(packed, 64), Some(Ok(b"words\n".to_vec())));
+    let short = &packed[..packed.len() - 1];
+    assert_eq!(unpack(short, 64), Some(Err("lz4: unfinished stream".into())));
+    assert_eq!(unpack(short, short.len()), Some(Ok(b"words\n".to_vec())));
 }
 
 #[test]
