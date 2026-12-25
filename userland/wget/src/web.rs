@@ -482,8 +482,6 @@ struct Fetch<'j, 'w, 'a> {
     tries: u64,
     /// The server gave no header alone, so the request is a GET.
     whole: bool,
-    /// The size of the file by the last reply that sent some of it.
-    size: Option<u64>,
     /// The log says already that the server gives no time.
     timeless: bool,
     links: Option<Links>,
@@ -535,7 +533,6 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         hops: 0,
         tries: 0,
         whole: false,
-        size: None,
         timeless: false,
         links: None,
         text: None,
@@ -755,11 +752,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         if status == 416 && ask.offset > 0 {
             input.skip(reply.head);
-            let here = self.target.offset;
-            if self.size.is_some_and(|size| size != here) {
-                return Err(target::changed());
-            }
-            self.target.same(Some(here), [None, None], true)?;
+            self.target
+                .same(Some(self.target.offset), [None, None], true)?;
             return self.complete(None);
         }
         let fine = matches!(status, 200..=300);
@@ -1070,7 +1064,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let start = if partial { had } else { 0 };
         let (rest, whole) = if partial {
             let field = reply.header(b"Content-Range").unwrap_or_default();
-            let (size, whole) = range(field, had, self.size)?;
+            let (size, whole) = range(field, had)?;
             if length.is_some_and(|n| n != size) {
                 return Err(io::Error::other("invalid partial content length"));
             }
@@ -1081,7 +1075,6 @@ impl<'a> Fetch<'_, '_, 'a> {
         let marks = [&b"ETag"[..], b"Last-Modified"].map(|name| reply.header(name));
         let size = whole.filter(|_| !opt.ignore_length);
         self.target.same(size, marks, partial)?;
-        self.size = size;
         let field = reply.header(b"Last-Modified");
         let time = field.and_then(http_date);
         if let (Some(local), Some(time), false) = (self.target.modified, time, partial) {

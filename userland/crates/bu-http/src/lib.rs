@@ -147,12 +147,28 @@ impl Cut {
 pub enum Malformed {
     /// The first line is not one of HTTP/1.
     Start,
+    /// It names a version that no HTTP has.
+    Version,
+    /// It names this later version, which nobody asked for.
+    Later(char),
+    /// Its status is below 100.
+    Status,
+    /// The status of an interim reply goes on where it has to end.
+    Tail,
+    /// A line of the header is too long.
+    Long,
+    /// The header, of at least this many bytes, is too large.
+    Large(usize),
     /// A line of the header has no colon.
     Colon,
     /// A line holds a null character.
     Null,
     /// The length of the body is not a number, or there are two of them.
     Length,
+    /// This byte stands where the length of a chunk has to.
+    Size(u8),
+    /// A chunk does not end where its length says.
+    Chunk,
 }
 impl std::error::Error for Malformed {}
 impl std::fmt::Display for Malformed {
@@ -170,6 +186,84 @@ impl From<Malformed> for io::Error {
     fn from(own: Malformed) -> Self {
         Self::new(io::ErrorKind::InvalidData, own)
     }
+}
+/// How long a line of a header can be with its end, and how large the header, where the user
+/// asked for the reply.
+const LINE: u64 = 102_399;
+pub const HEADER: usize = 307_200;
+/// The version, the status, and the reason of a first line as careless servers write it: a
+/// version of HTTP/2 or 3 or in small letters for one of HTTP/1.0, a tab for a blank, and no
+/// blank behind the status.
+fn careless(first: &[u8]) -> Result<(&'static str, u16, &[u8]), Malformed> {
+    let end = first.iter().position(|b| matches!(b, b' ' | b'\t'));
+    let (name, rest) = first.split_at(end.unwrap_or(first.len()));
+    let version = match name {
+        b"HTTP/1.1" => "1.1",
+        b"HTTP/1.0" => "1",
+        b"HTTP/2" | b"HTTP/3" => return Err(Malformed::Later(name[5] as char)),
+        _ if name.starts_with(b"HTTP/2.") || name.starts_with(b"HTTP/3.") => "1",
+        _ if name.starts_with(b"HTTP/1") => return Err(Malformed::Start),
+        _ if name.starts_with(b"HTTP/") => return Err(Malformed::Version),
+        _ if name.to_ascii_uppercase().starts_with(b"HTTP/") => "1",
+        _ => return Err(Malformed::Start),
+    };
+    let rest = rest.get(1..).unwrap_or_default();
+    let digits = rest
+        .get(..3)
+        .filter(|own| own.iter().all(u8::is_ascii_digit));
+    let digits = digits.and_then(|own| std::str::from_utf8(own).ok()?.parse().ok());
+    let status = digits.ok_or(Malformed::Start)?;
+    let blank = rest.get(3).is_none_or(|b| matches!(b, b' ' | b'\t'));
+    match status {
+        0..100 => Err(Malformed::Status),
+        100..200 if !blank => Err(Malformed::Tail),
+        _ => Ok((
+            version,
+            status,
+            &rest[3 + usize::from(blank && rest.len() > 3)..],
+        )),
+    }
+}
+/// Whether a line of a header is the first one of a reply, however its server writes it.
+pub fn starts(line: &[u8]) -> bool {
+    line.get(..5)
+        .is_some_and(|own| own.eq_ignore_ascii_case(b"HTTP/"))
+}
+/// The version and the status of a reply that arrives in parts, by the rules of `read_switch`,
+/// or None while they are not all there.
+pub fn arrived(text: &[u8]) -> Option<Result<(&'static str, u16), Malformed>> {
+    let known = text.len().min(5);
+    if !text[..known].eq_ignore_ascii_case(&b"HTTP/"[..known]) {
+        return Some(Err(Malformed::Start));
+    }
+    let end = text.iter().position(|b| *b == b'\n');
+    let row = &text[..end.unwrap_or(text.len())];
+    let row = row.strip_suffix(b"\r").unwrap_or(row);
+    // What is behind the three digits counts too.
+    let blank = row.iter().position(|b| matches!(b, b' ' | b'\t'));
+    let whole = end.is_some() || blank.is_some_and(|at| row.len() > at + 4);
+    whole.then(|| careless(row).map(|(version, status, _)| (version, status)))
+}
+/// The same of a first line as the standard has it.
+fn exact(first: &[u8], form: Form) -> Result<(&'static str, u16, &[u8]), Malformed> {
+    let old = form == Form::One;
+    let (name, rest) = url::split(first, b' ');
+    let version = match name {
+        b"HTTP/3" if form == Form::Three => "3",
+        b"HTTP/2" if form == Form::Two => "2",
+        b"HTTP/1.1" if old => "1.1",
+        b"HTTP/1.0" if old => "1",
+        _ => return Err(Malformed::Start),
+    };
+    if rest.len() < 3 || rest.get(3).is_some_and(|b| *b != 32) {
+        return Err(Malformed::Start);
+    }
+    let status = number(&rest[..3], 10).map_err(|_| Malformed::Start)? as u16;
+    // Some servers refuse with a status of their own, such as 999.
+    if status < 100 || status == 101 {
+        return Err(Malformed::Start);
+    }
+    Ok((version, status, rest.get(4..).unwrap_or_default()))
 }
 fn line(input: &mut impl BufRead, budget: &mut u64) -> io::Result<Vec<u8>> {
     Ok(ended(input, budget)?.0)
@@ -316,30 +410,31 @@ impl Response {
         mut display: impl FnMut(&[u8], &[u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
         let old = matches!(form, Form::One | Form::Switch);
-        let mut budget = 65536;
+        let (mut budget, mut size) = (65536, 0);
+        let mut next = |input: &mut _| {
+            if form != Form::Switch {
+                return ended(input, &mut budget);
+            }
+            let mut left = LINE;
+            let row = ended(input, &mut left);
+            size += (LINE - left) as usize;
+            match row {
+                Err(_) if left == 0 => Err(Malformed::Long.into()),
+                Ok(_) if size > HEADER => Err(Malformed::Large(size).into()),
+                row => row,
+            }
+        };
         loop {
-            let (first, end) = ended(input, &mut budget)?;
-            let (name, rest) = url::split(&first, b' ');
-            let version = match name {
-                b"HTTP/3" if form == Form::Three => "3",
-                b"HTTP/2" if form == Form::Two => "2",
-                b"HTTP/1.1" if old => "1.1",
-                b"HTTP/1.0" if old => "1",
-                _ => return Err(Malformed::Start.into()),
+            let (first, end) = next(input)?;
+            let (version, status, reason) = match form {
+                Form::Switch => careless(&first)?,
+                _ => exact(&first, form)?,
             };
-            if rest.len() < 3 || rest.get(3).is_some_and(|b| *b != 32) {
-                return Err(Malformed::Start.into());
-            }
-            let status = number(&rest[..3], 10).map_err(|_| Malformed::Start)? as u16;
             let switched = status == 101;
-            // Some servers refuse with a status of their own, such as 999.
-            if status < 100 || switched && form != Form::Switch {
-                return Err(Malformed::Start.into());
-            }
             display(&first, end)?;
             let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
             loop {
-                let (row, end) = ended(input, &mut budget)?;
+                let (row, end) = next(input)?;
                 if row.is_empty() {
                     display(&row, end)?;
                     break;
@@ -428,7 +523,7 @@ impl Response {
                 lasts: lasts && !both && !matches!(framing, Framing::Close),
                 version,
                 status,
-                reason: rest.get(4..).unwrap_or_default().to_vec(),
+                reason: reason.to_vec(),
                 trailer: Rc::default(),
                 fields,
                 framing,
@@ -669,8 +764,11 @@ impl<R: BufRead> Body<R> {
                 State::Done => return Ok(Some(0)),
                 State::Counted(0) if !self.chunked => self.state = State::Done,
                 State::Counted(0) => {
-                    if !line(&mut self.input, &mut 2)?.is_empty() {
-                        return Err(bad());
+                    let mut left = 2;
+                    match line(&mut self.input, &mut left) {
+                        Ok(row) if row.is_empty() => {}
+                        Err(e) if left > 0 => return Err(e),
+                        _ => return Err(Malformed::Chunk.into()),
                     }
                     self.state = State::Size;
                 }
@@ -678,6 +776,9 @@ impl<R: BufRead> Body<R> {
                 State::Size => {
                     let row = line(&mut self.input, &mut 8192)?;
                     let size = url::split(&row, b';').0.trim_ascii();
+                    if let Some(byte) = row.first().filter(|b| !b.is_ascii_hexdigit()) {
+                        return Err(Malformed::Size(*byte).into());
+                    }
                     self.state = match number(size, 16)? {
                         0 => {
                             let mut budget = 65536;

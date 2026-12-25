@@ -328,7 +328,7 @@ fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<Tc
     };
     let refusal = e.get_ref().and_then(|e| e.downcast_ref::<Refusal>());
     Err(fail(match refusal {
-        Some(Refusal::Login) => "nc: authentication method negotiation failed".into(),
+        Some(Refusal::Login(_)) => "nc: authentication method negotiation failed".into(),
         Some(Refusal::Status(code)) => format!(
             "nc: connection failed, SOCKSv{version} error: {}",
             refused(version, *code)

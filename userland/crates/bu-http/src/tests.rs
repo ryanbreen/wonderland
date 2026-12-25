@@ -181,6 +181,51 @@ fn replies_of_careless_servers() {
 }
 
 #[test]
+fn first_lines_and_large_headers() {
+    let read = |head: &str| {
+        let wire = format!("{head}\r\nContent-Length: 2\r\n\r\n");
+        Response::read_switch(&mut wire.as_bytes(), false, &mut Vec::new())
+    };
+    for (first, version, status, reason) in [
+        ("HTTP/1.1 200OK", "1.1", 200, "OK"),
+        ("HTTP/1.1\t200\tOK", "1.1", 200, "OK"),
+        ("HTTP/1.0 2000 OK", "1", 200, "0 OK"),
+        ("HTTP/2.0 404 No", "1", 404, "No"),
+        ("http/1.1 503", "1", 503, ""),
+    ] {
+        let reply = read(first).unwrap();
+        assert_eq!((reply.version, reply.status), (version, status), "{first}");
+        assert_eq!(reply.reason, reason.as_bytes());
+        assert_eq!(reply.lasts(), version == "1.1");
+    }
+    let row = |size| format!("HTTP/1.1 200 OK\r\nX: {}", "a".repeat(size));
+    assert!(read(&row(102_394)).is_ok());
+    let rows = |last| {
+        let row = format!("X: {}\r\n", "a".repeat(995));
+        format!(
+            "HTTP/1.1 200 OK\r\n{}X: {}",
+            row.repeat(300),
+            "a".repeat(last)
+        )
+    };
+    assert!(read(&rows(7157)).is_ok());
+    for (head, wrong) in [
+        ("HTTP/1.2 200 OK".into(), Malformed::Start),
+        ("HTTP/1.1  200 OK".into(), Malformed::Start),
+        ("HTTX/1.1 200 OK".into(), Malformed::Start),
+        ("HTTP/4 200 OK".into(), Malformed::Version),
+        ("HTTP/2 200 OK".into(), Malformed::Later('2')),
+        ("HTTP/1.1 099 Low".into(), Malformed::Status),
+        ("HTTP/1.1 100x".into(), Malformed::Tail),
+        (row(102_395), Malformed::Long),
+        (rows(7158), Malformed::Large(307_201)),
+    ] {
+        let error = read(&head).err().unwrap();
+        assert_eq!(Malformed::of(&error), Some(wrong), "{wrong:?}");
+    }
+}
+
+#[test]
 fn requests_reject_added_lines() {
     use super::Request;
     assert!(Request::new(b"GET", b"h", b"/a b").is_err());

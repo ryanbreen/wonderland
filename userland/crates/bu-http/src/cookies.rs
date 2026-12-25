@@ -63,14 +63,14 @@ fn below(host: &[u8], domain: &[u8]) -> bool {
             .is_some_and(|rest| rest.ends_with(b"."))
 }
 /// Whether unrelated sites are likely to share this domain, as they do co.uk
-/// and com.au. RFC 6265 section 5.3 calls it a public suffix.
+/// and com.au, or com alone. RFC 6265 section 5.3 calls it a public suffix.
 fn shared(domain: &[u8]) -> bool {
     const COMMON: [&[u8]; 15] = [
         b"ac", b"co", b"com", b"edu", b"go", b"gob", b"gov", b"ltd", b"me", b"mil", b"ne", b"net",
         b"or", b"org", b"plc",
     ];
     let (second, top) = split(domain, b'.');
-    top.len() == 2 && COMMON.contains(&second)
+    top.len() == 2 && COMMON.contains(&second) || top.is_empty() && !local(domain)
 }
 /// RFC 6265 section 5.1.4.
 fn covers(scope: &[u8], path: &[u8]) -> bool {
@@ -465,6 +465,8 @@ mod tests {
         jar.load(b".co.uk\tTRUE\t/\tFALSE\t0\tc\t3\n", 1000);
         assert_eq!(sent(&jar, "http://site.co.uk/"), "b=2");
         assert_eq!(sent(&jar, "http://other.co.uk/"), "");
+        jar.load(b".test\tTRUE\t/\tFALSE\t0\td\t4\n", 1000);
+        assert_eq!(sent(&jar, "http://a.test/"), "");
     }
 
     #[test]
