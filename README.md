@@ -6,7 +6,7 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **742,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **746,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 14,500 test cases.** For more than 13,300 of them, the expected output was
   recorded by running the real tool.
@@ -209,10 +209,10 @@ Some of these names are large programs in their own right:
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
-  included, on disks and in image files. They refuse a change to the extended partition that
-  would lose the logical ones in it, and use the good copy of a GPT when the other is
-  damaged. On Linux, `mount` mounts a disk image through a loop device that it sets up
-  itself.
+  included, on disks and in image files. While the extended partition has logical ones in it,
+  they refuse to move it, to make it an ordinary one, or to cut off a logical one. When one
+  copy of a GPT is damaged, they use the other. On Linux, `mount` mounts a disk image through
+  a loop device that it sets up itself.
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
   smaller. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included.
