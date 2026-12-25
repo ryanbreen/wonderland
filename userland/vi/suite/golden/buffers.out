@@ -1,12 +1,12 @@
 before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
 during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
 during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
-screen 24x80 cursor 24 4 visible true
-1|Znne
-2|two
-3|one more
-4|four
-5|one
+screen 24x80 cursor 1 1 visible true
+1|two
+2|one more
+3|four
+4|~
+5|~
 6|~
 7|~
 8|~
@@ -25,6 +25,88 @@ screen 24x80 cursor 24 4 visible true
 21|~
 22|~
 23|~
-24|:q!
+24|E37: No write since last change (add ! to override)           1,1           All
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 40 visible true
+1|~
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|~
+21|:ls
+22|  1 #h + "doc"                          line 1
+23|  2 %a   "other"                        line 1
+24|Press ENTER or type command to continue
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 40 visible true
+1|~
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|~
+21|~
+22|E37: No write since last change
+23|E162: No write since last change for buffer "doc"
+24|Press ENTER or type command to continue
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 5 visible true
+1|two
+2|one more
+3|four
+4|~
+5|~
+6|~
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|~
+21|~
+22|~
+23|~
+24|:qa!
 after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
-screen 24x80 cursor 1 1 visible true
+screen 24x80 cursor 2 1 visible true
+1|2 files to edit

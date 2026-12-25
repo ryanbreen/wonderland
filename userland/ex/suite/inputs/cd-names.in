@@ -1,0 +1,17 @@
+s/$/ kept/
+hide edit b.c
+cd sub
+wall
+e deep.c
+s/$/ too/
+w
+e a.c
+a
+new
+.
+w
+cd ..
+b 1
+s/$/ twice/
+w
+q!

@@ -942,3 +942,10 @@ foo\nfoo\nfoo\nfoo	:1s/foo/bar/c|2d|undo\ry
 foo\nfoo\nfoo\nfoo	:1s/foo/bar/c|2d\ryu
 foo\nfoo\nfoo\nfoo	:1s/foo/bar/|2d|undo\r
 foo\nfoo\nfoo\nfoo	:1s/foo/bar/c|2d|undo\rn
+abcdef\nq\n  xy\nabcdef	qaxjxq1Gu2@au
+abcdef\nq\n  xy\nabcdef	qaxxq@au
+abcdef\nq\n  xy\nabcdef	:map ;a xxAz<Esc>\r;au:unmap ;a\r
+abcdef\nq\n  xy\nabcdef	yG``x
+abcdef\nq\n  xy\nabcdef	d/xy\r``x
+abcdef\nq\n  xy\nabcdef	jVjy1G2jddgvd
+abcdef\nq\n  xy\nabcdef	Vjj\x1b1GddgvrZ

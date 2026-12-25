@@ -1,0 +1,6 @@
+r !echo %:t in %:h
+e! b.c
+r !!
+r !echo '%' "#:t" !
+%p
+q!

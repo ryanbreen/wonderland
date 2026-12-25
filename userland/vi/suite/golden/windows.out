@@ -1,0 +1,111 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 52 visible true
+1|secondline                              |secondline
+2|~                                       |~
+3|~                                       |~
+4|~                                       |~
+5|~                                       |~
+6|~                                       |~
+7|~                                       |~
+8|~                                       |~
+9|~                                       |~
+10|~                                       |~
+11|~                                       |~
+12|other [+]             1,1            All other [+]            1,11           All
+13|one
+14|two
+15|one more
+16|four
+17|~
+18|~
+19|~
+20|~
+21|~
+22|~
+23|doc                                                           1,1            All
+24|-- INSERT --
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 52 visible true
+1|secondline                              |secondline
+2|~                                       |~
+3|~                                       |~
+4|~                                       |~
+5|~                                       |~
+6|~                                       |~
+7|~                                       |~
+8|~                                       |~
+9|~                                       |~
+10|~                                       |~
+11|~                                       |~
+12|other [+]             1,1            All other [+]            1,11           All
+13|one
+14|two
+15|one more
+16|four
+17|~
+18|~
+19|~
+20|~
+21|~
+22|~
+23|doc                                                           1,1            All
+24|-- INSERT --
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 40 visible true
+1|~
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|other [+]                                                     1,10           All
+10|two
+11|one more
+12|four
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|doc [+]                                                       1,1            All
+21|:ls
+22|  1 %a + "doc"                          line 1
+23|  2 #a + "other"                        line 1
+24|Press ENTER or type command to continue
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 5 visible true
+1|secondline
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|~
+10|~
+11|~
+12|other [+]                                                     1,10           All
+13|two
+14|one more
+15|four
+16|~
+17|~
+18|~
+19|~
+20|~
+21|~
+22|~
+23|doc [+]                                                       1,1            All
+24|:qa!
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 1 visible true

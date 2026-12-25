@@ -1,0 +1,2459 @@
+file	f	f1 text\nf2 text\nf3 text\nf4 text\nf5 text\nf6 text\nf7 text\nf8 text\nf9 text\nf10 text\nf11 text\nf12 text\nf13 text\nf14 text\nf15 text\nf16 text\nf17 text\nf18 text\nf19 text\nf20 text\nf21 text\nf22 text\nf23 text\nf24 text\nf25 text\nf26 text\nf27 text\nf28 text\nf29 text\nf30 text\nf31 text\nf32 text\nf33 text\nf34 text\nf35 text\nf36 text\nf37 text\nf38 text\nf39 text\nf40 text\nf41 text\nf42 text\nf43 text\nf44 text\nf45 text\nf46 text\nf47 text\nf48 text\nf49 text\nf50 text\nf51 text\nf52 text\nf53 text\nf54 text\nf55 text\nf56 text\nf57 text\nf58 text\nf59 text\nf60 text\n
+file	g	g1 other text\ng2 other text\ng3 other text\ng4 other text\ng5 other text\ng6 other text\ng7 other text\ng8 other text\ng9 other text\ng10 other text\ng11 other text\ng12 other text\ng13 other text\ng14 other text\ng15 other text\ng16 other text\ng17 other text\ng18 other text\ng19 other text\ng20 other text\ng21 other text\ng22 other text\ng23 other text\ng24 other text\ng25 other text\ng26 other text\ng27 other text\ng28 other text\ng29 other text\ng30 other text\n
+file	h	one\ntwo\n
+file	long	short\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\n\n\tafter a tab The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nx\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nlast\n
+file	wide	a世界世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世\né\né\néxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界界\nend\n
+file	prose	p1 some words some words some words some words some words some words some words\np2 some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np3 some words some words some words some words some words\np4 some words some words some words some words some words some words some words some words some words some words some words some words\np5 some words some words some words\np6 some words some words some words some words some words some words some words some words some words some words\np7 some words\np8 some words some words some words some words some words some words some words some words\np9 some words some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np10 some words some words some words some words some words some words\np11 some words some words some words some words some words some words some words some words some words some words some words some words some words\np12 some words some words some words some words\np13 some words some words some words some words some words some words some words some words some words some words some words\np14 some words some words\np15 some words some words some words some words some words some words some words some words some words\np16\np17 some words some words some words some words some words some words some words\np18 some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np19 some words some words some words some words some words\np20 some words some words some words some words some words some words some words some words some words some words some words some words\np21 some words some words some words\np22 some words some words some words some words some words some words some words some words some words some words\np23 some words\np24 some words some words some words some words some words some words some words some words\np25 some words some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np26 some words some words some words some words some words some words\np27 some words some words some words some words some words some words some words some words some words some words some words some words some words\np28 some words some words some words some words\np29 some words some words some words some words some words some words some words some words some words some words some words\np30 some words some words\np31 some words some words some words some words some words some words some words some words some words\np32\np33 some words some words some words some words some words some words some words\np34 some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np35 some words some words some words some words some words\np36 some words some words some words some words some words some words some words some words some words some words some words some words\np37 some words some words some words\np38 some words some words some words some words some words some words some words some words some words some words\np39 some words\n
+file	a name that is long.txt	x\n
+file	words	alpha beta alphabet\nalphonse gamma\nal\nbeta alpine\nallow alpha\n
+file	more	alps aloe\nalarm alpha\nAlto\n
+file	code.c	#include "code.h"\nint count;\nco\n
+file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
+= long		jgj
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,1
+= long		j$
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,42
+= long		jg$
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@2,44
+= long		3jw2gj
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@7,9
+= long		5j
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+@1,1
+= long	lbr	jgj
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@3,1
+= long	lbr	j$
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@4,5
+= long	lbr	jg$
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@2,40
+= long	lbr	3jw2gj
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@8,9
+= long	lbr	5j
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.The quick brown fox jumps over the
+|lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+@1,1
+= long	nowrap	jgj
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,1
+= long	nowrap	j$
+|
+| in the sun until noon.
+|
+|, and then it sleeps in the sun until noon.
+|
+| in the sun until noon.The quick brown fox j
+|
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,23
+= long	nowrap	jg$
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,44
+= long	nowrap	3jw2gj
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,9
+= long	nowrap	5j
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,1
+= long	sbr=>>	jgj
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,3
+= long	sbr=>>	j$
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,44
+= long	sbr=>>	jg$
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@2,44
+= long	sbr=>>	3jw2gj
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@7,9
+= long	sbr=>>	5j
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|>>The quick brown fox jumps over the lazy do
+|>>g, and then it sleeps in the sun until noo
+|>>n.The quick brown fox jumps over the lazy
+|>>dog, and then it sleeps in the sun until n
+|>>oon.The quick brown fox jumps over the laz
+|>>y dog, and then it sleeps in the sun until
+|>> noon.The quick brown fox jumps over the l
+|>>azy dog, and then it sleeps in the sun unt
+|>>il noon.The quick brown fox jumps over the
+|>> lazy dog, and then it sleeps in the sun u
+|>>ntil noon.The quick brown fox jumps over t
+|>>he lazy dog, and then it sleeps in the sun
+|>> until noon.The quick brown fox jumps over
+@1,1
+= long	nu	jgj
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@3,5
+= long	nu	j$
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@4,10
+= long	nu	jg$
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@2,44
+= long	nu	3jw2gj
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@8,13
+= long	nu	5j
+|  6 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.The quick brown fox jumps over the
+|     lazy dog, and then it sleeps in the sun
+|     until noon.The quick brown fox jumps ov
+|    er the lazy dog, and then it sleeps in t
+|    he sun until noon.The quick brown fox ju
+|    mps over the lazy dog, and then it sleep
+|    s in the sun until noon.The quick brown
+|    fox jumps over the lazy dog, and then it
+|     sleeps in the sun until noon.The quick
+|    brown fox jumps over the lazy dog, and t
+|    hen it sleeps in the sun until noon.The
+|    quick brown fox jumps over the lazy dog,
+|     and then it sleeps in the sun until noo
+@1,5
+= long	list	jgj
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,1
+= long	list	j$
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,42
+= long	list	jg$
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@2,44
+= long	list	3jw2gj
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@7,3
+= long	list	5j
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+@1,1
+= long	lbr sbr=+++ nu	5jg$
+|  6 The quick brown fox jumps over the lazy
+|    +++dog, and then it sleeps in the sun
+|    +++until noon.The quick brown fox jumps
+|    +++over the lazy dog, and then it
+|    +++sleeps in the sun until noon.The
+|    +++quick brown fox jumps over the lazy
+|    +++dog, and then it sleeps in the sun
+|    +++until noon.The quick brown fox jumps
+|    +++over the lazy dog, and then it
+|    +++sleeps in the sun until noon.The
+|    +++quick brown fox jumps over the lazy
+|    +++dog, and then it sleeps in the sun
+|    +++until noon.The quick brown fox jumps
+|    +++over the lazy dog, and then it
+|    +++sleeps in the sun until noon.The
+@1,44
+= long	so=3	5j
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+@1,1
+= long	display=lastline	gg
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, an@@@
+@1,1
+= long	display=truncate	gg
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|@@@
+@1,1
+= long		6G	100l	\x05\x05
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,4
+= long		6G$
+|<<<then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+|leeps in the sun until noon.The quick brown
+|fox jumps over the lazy dog, and then it sle
+|eps in the sun until noon.
+@15,26
+= long		6G$	gk	g0
+|<<<then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+|leeps in the sun until noon.The quick brown
+|fox jumps over the lazy dog, and then it sle
+|eps in the sun until noon.
+@14,1
+= wide		$
+|a世界世世世世世世世世世世世世世世世世世世世>
+|世世世世世世世世世世世世世世世世世世世世世
+|é
+|é
+|éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界
+|界
+|end
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,41
+= wide		4G$
+|a世界世世世世世世世世世世世世世世世世世世世>
+|世世世世世世世世世世世世世世世世世世世世世
+|é
+|é
+|éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界
+|界
+|end
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,1
+= wide	nowrap	40l
+|世世世世世世世世世世世世世世
+|
+|
+|
+|
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,23
+= f	ls=2	:e co*.h\r
+|#ifndef CODE_H
+|int compute(int column);
+|#endif
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|code.h                    1,1            All
+@1,1
+= f	ls=2	:e code.c\r	:sp %:r.h\r
+|#ifndef CODE_H
+|int compute(int column);
+|#endif
+|~
+|~
+|~
+|~
+|code.h                    1,1            All
+|#include "code.h"
+|int count;
+|co
+|~
+|~
+|~
+|code.c                    1,1            All
+@1,1
+= f	ls=2	:e code.c\r	:e f\r	:sp #\r	:sp #<.h\r
+|
+|~
+|~
+|~
+|f.h                       0,0-1          All
+|#include "code.h"
+|int count;
+|co
+|~
+|code.c                    1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f                         1,1            Top
+@1,1
+= f	ls=2	:args code.*\r	:n\r
+|#ifndef CODE_H
+|int compute(int column);
+|#endif
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|code.h                    1,1            All
+@1,1
+= f	ls=2	:n wor* [gh]\r	:la\r	:N\r
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g10 other text
+|g11 other text
+|g12 other text
+|g13 other text
+|g14 other text
+|g                         1,1            Top
+@1,1
+= f		:sp\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f                         1,1            Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f		:vs\r
+|f1 text               |f1 text
+|f2 text               |f2 text
+|f3 text               |f3 text
+|f4 text               |f4 text
+|f5 text               |f5 text
+|f6 text               |f6 text
+|f7 text               |f7 text
+|f8 text               |f8 text
+|f9 text               |f9 text
+|f10 text              |f10 text
+|f11 text              |f11 text
+|f12 text              |f12 text
+|f13 text              |f13 text
+|f14 text              |f14 text
+|f          1,1     Top f          1,1    Top
+@1,1
+= f		:sp g\r	5j	dd
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g7 other text
+|g8 other text
+|g [+]                     6,1            Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@6,1
+= f		:vs g\r	12G	\x17l
+|g1 other text         |f1 text
+|g2 other text         |f2 text
+|g3 other text         |f3 text
+|g4 other text         |f4 text
+|g5 other text         |f5 text
+|g6 other text         |f6 text
+|g7 other text         |f7 text
+|g8 other text         |f8 text
+|g9 other text         |f9 text
+|g10 other text        |f10 text
+|g11 other text        |f11 text
+|g12 other text        |f12 text
+|g13 other text        |f13 text
+|g14 other text        |f14 text
+|g          12,1    Top f          1,1    Top
+@1,24
+= f		:new\r	iabc\e
+|abc
+|~
+|~
+|~
+|~
+|~
+|~
+|[No Name] [+]             1,3            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,3
+= f		:vnew\r	:q\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+|f15 text
+@1,1
+= f	sb spr	:sp g\r	:vs h\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+|g1 other text        |one
+|g2 other text        |two
+|g3 other text        |~
+|g4 other text        |~
+|g5 other text        |~
+|g6 other text        |~
+|g7 other text        |~
+|g          1,1    Top h          1,1     All
+@8,23
+= f	so=3	30G	:sp\r	\x17j
+|f27 text
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           49%
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           50%
+@11,1
+= f	so=3	30G	:sp\r	:sp\r	\x17j
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f                         30,1           50%
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f                         30,1           50%
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f                         30,1           50%
+@7,1
+= f	noea	30G	:sp\r	:sp\r	\x17c
+|f27 text
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           49%
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           50%
+@4,1
+= f		10G	:sp\r	5\x17+	\x17p
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+|f                         10,1            4%
+|f10 text
+|f                         10,1           15%
+@14,1
+= f		10G	:sp\r	:res 3\r
+|f9 text
+|f10 text
+|f11 text
+|f                         10,1           14%
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f                         10,1            6%
+@2,1
+= f		:sp\r	:vs\r	\x17_	\x17|
+|f1 text                                   |f
+|f2 text                                   |1
+|f3 text                                   |
+|f4 text                                   |t
+|f5 text                                   |e
+|f6 text                                   |x
+|f7 text                                   |t
+|f8 text                                   |@
+|f9 text                                   |@
+|f10 text                                  |@
+|f11 text                                  |@
+|f12 text                                  |@
+|f                       1,1            Top <
+|f1 text
+|f                         1,1            Top
+@1,1
+= f		:sp\r	:vs\r	10\x17<	\x17=
+|f1 text               |f1 text
+|f2 text               |f2 text
+|f3 text               |f3 text
+|f4 text               |f4 text
+|f5 text               |f5 text
+|f6 text               |f6 text
+|f7 text               |f7 text
+|f          1,1     Top f          1,1    Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f		:vs g\r	:sp h\r	\x17l	\x17K
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f                         1,1            Top
+|one
+|two
+|~
+|~
+|h                         1,1            All
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g                         1,1            Top
+@1,1
+= f		:vs g\r	:sp h\r	\x17J
+|g1 other text         |f1 text
+|g2 other text         |f2 text
+|g3 other text         |f3 text
+|g4 other text         |f4 text
+|g5 other text         |f5 text
+|g6 other text         |f6 text
+|g          1,1     Top f          1,1    Top
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+@8,1
+= f		:vs g\r	:sp h\r	\x17H
+|one                 |g1 other te|f1 text
+|two                 |xt         |f2 text
+|~                   |g2 other te|f3 text
+|~                   |xt         |f4 text
+|~                   |g3 other te|f5 text
+|~                   |xt         |f6 text
+|~                   |g4 other te|f7 text
+|~                   |xt         |f8 text
+|~                   |g5 other te|f9 text
+|~                   |xt         |f10 text
+|~                   |g6 other te|f11 text
+|~                   |xt         |f12 text
+|~                   |g7 other te|f13 text
+|~                   |xt         |f14 text
+|h         1,1    All g     1,1   f     1,1
+@1,1
+= f		:sp g\r	:sp h\r	\x17r	\x17x
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f                         1,1            Top
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g                         1,1            Top
+|one
+|two
+|~
+|~
+|h                         1,1            All
+@6,1
+= f		:sp g\r	:sp h\r	\x17b	\x17k	\x17q
+|one
+|two
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f                         1,1            Top
+@8,1
+= f		:sp g\r	:sp h\r	\x17o
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,1
+= f		:sp g\r	dd	:sp h\r	:only\r
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g [+]                     1,1            Top
+@1,1
+= f		:sp g\r	:sp h\r	:bd g\r
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f	ls=2	:set ro\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+|f [RO]                    1,1            Top
+@1,1
+= f	ls=0	:sp h\r
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+@1,1
+= f	noru	:vs a\\ name\\ that\\ is\\ long.txt\r
+|x                     |f1 text
+|~                     |f2 text
+|~                     |f3 text
+|~                     |f4 text
+|~                     |f5 text
+|~                     |f6 text
+|~                     |f7 text
+|~                     |f8 text
+|~                     |f9 text
+|~                     |f10 text
+|~                     |f11 text
+|~                     |f12 text
+|~                     |f13 text
+|~                     |f14 text
+|<ame that is long.txt  f
+@1,1
+= f		:vs a\\ name\\ that\\ is\\ long.txt\r
+|x                     |f1 text
+|~                     |f2 text
+|~                     |f3 text
+|~                     |f4 text
+|~                     |f5 text
+|~                     |f6 text
+|~                     |f7 text
+|~                     |f8 text
+|~                     |f9 text
+|~                     |f10 text
+|~                     |f11 text
+|~                     |f12 text
+|~                     |f13 text
+|~                     |f14 text
+|< long.txt 1,1     All f          1,1    Top
+@1,1
+= f		:12vs g\r	9G
+|g3 other tex|f1 text
+|t           |f2 text
+|g4 other tex|f3 text
+|t           |f4 text
+|g5 other tex|f5 text
+|t           |f6 text
+|g6 other tex|f7 text
+|t           |f8 text
+|g7 other tex|f9 text
+|t           |f10 text
+|g8 other tex|f11 text
+|t           |f12 text
+|g9 other tex|f13 text
+|t           |f14 text
+|g     9,1    f               1,1         Top
+@13,1
+= f		:5vs g\r
+|g1 ot|f1 text
+|her t|f2 text
+|ext  |f3 text
+|g2 ot|f4 text
+|her t|f5 text
+|ext  |f6 text
+|g3 ot|f7 text
+|her t|f8 text
+|ext  |f9 text
+|g4 ot|f10 text
+|her t|f11 text
+|ext  |f12 text
+|@    |f13 text
+|@    |f14 text
+|g  1, f                   1,1            Top
+@1,1
+= f		:bo sp g\r	:to vs h\r
+|one                   |f1 text
+|two                   |f2 text
+|~                     |f3 text
+|~                     |f4 text
+|~                     |f5 text
+|~                     |f6 text
+|~                     |f          1,1    Top
+|~                     |g1 other text
+|~                     |g2 other text
+|~                     |g3 other text
+|~                     |g4 other text
+|~                     |g5 other text
+|~                     |g6 other text
+|~                     |g7 other text
+|h          1,1     All g          1,1    Top
+@1,1
+= f		:vert sb f\r	:e g\r
+|g1 other text         |f1 text
+|g2 other text         |f2 text
+|g3 other text         |f3 text
+|g4 other text         |f4 text
+|g5 other text         |f5 text
+|g6 other text         |f6 text
+|g7 other text         |f7 text
+|g8 other text         |f8 text
+|g9 other text         |f9 text
+|g10 other text        |f10 text
+|g11 other text        |f11 text
+|g12 other text        |f12 text
+|g13 other text        |f13 text
+|g14 other text        |f14 text
+|g          1,1     Top f          1,1    Top
+@1,1
+= f		:sp\r	5Gdd	\x17j	G
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f6 text
+|f7 text
+|f8 text
+|f [+]                     5,1            Top
+|f55 text
+|f56 text
+|f57 text
+|f58 text
+|f59 text
+|f60 text
+|f [+]                     59,1           Bot
+@14,1
+= f		20G	:sp\r	ggOnew\e
+|new
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f [+]                     1,3            Top
+|f15 text
+|f16 text
+|f17 text
+|f18 text
+|f19 text
+|f20 text
+|f [+]                     21,1           27%
+@1,3
+= f		:vs\r	:windo set nu\r
+|  1 f1 text           |  1 f1 text
+|  2 f2 text           |  2 f2 text
+|  3 f3 text           |  3 f3 text
+|  4 f4 text           |  4 f4 text
+|  5 f5 text           |  5 f5 text
+|  6 f6 text           |  6 f6 text
+|  7 f7 text           |  7 f7 text
+|  8 f8 text           |  8 f8 text
+|  9 f9 text           |  9 f9 text
+| 10 f10 text          | 10 f10 text
+| 11 f11 text          | 11 f11 text
+| 12 f12 text          | 12 f12 text
+| 13 f13 text          | 13 f13 text
+| 14 f14 text          | 14 f14 text
+|f          1,1     Top f          1,1    Top
+@1,28
+= f		:vs\r	:set nowrap\r	3zl	\x17l
+|text                  |f1 text
+|text                  |f2 text
+|text                  |f3 text
+|text                  |f4 text
+|text                  |f5 text
+|text                  |f6 text
+|text                  |f7 text
+|text                  |f8 text
+|text                  |f9 text
+| text                 |f10 text
+| text                 |f11 text
+| text                 |f12 text
+| text                 |f13 text
+| text                 |f14 text
+|f          1,4     Top f          1,1    Top
+@1,24
+= f		:sp g\r	9GmA	\x17j	'A
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g                         9,1             8%
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g                         9,1            12%
+@14,1
+= f		:e g\r	9G	\x17^	\x17\x17
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f                         1,1            Top
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g10 other text
+|g11 other text
+|g                         9,1            20%
+@12,1
+= f		\x17s	\x17v	\x17n	\x17c	\x17t
+|f1 text               |f1 text
+|f2 text               |f2 text
+|f3 text               |f3 text
+|f4 text               |f4 text
+|f5 text               |f5 text
+|f6 text               |f6 text
+|f7 text               |f7 text
+|f          1,1     Top f          1,1    Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f		:sp g\r	:hide\r	:sb g\r
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g                         1,1            Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= long		:vs\r	j$
+|short                 |short
+|The quick brown fox ju|The quick brown fox j
+|mps over the lazy dog,|umps over the lazy do
+| and then it sleeps in|g, and then it sleeps
+| the sun until noon.  | in the sun until noo
+|                      |n.
+|        after a tab Th|
+|e quick brown fox jump|        after a tab T
+|s over the lazy dog, a|he quick brown fox ju
+|nd then it sleeps in t|mps over the lazy dog
+|he sun until noon.    |, and then it sleeps
+|x                     |in the sun until noon
+|@                     |.
+|@                     |x
+|long       2,86    Top long       1,1    Top
+@5,20
+= prose	so=5	12G	:vs\r
+|p10 some words some wo|p10 some words some w
+|rds some words some wo|ords some words some
+|rds some words some wo|words some words some
+|rds                   | words
+|p11 some words some wo|p11 some words some w
+|rds some words some wo|ords some words some
+|rds some words some wo|words some words some
+|rds some words some wo| words some words som
+|rds some words some wo|e words some words so
+|rds some words some wo|me words some words s
+|rds some words        |ome words some words
+|p12 some words some wo|p12 some words some w
+|rds some words some wo|ords some words some
+|rds                   |words
+|prose      12,1    25% prose      12,1   25%
+@12,1
+= prose	so=5	12G	:vs\r	\x17c
+|p10 some words some words some words some wo
+|rds some words some words
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@7,1
+= prose		12G5l	:sp prose\r	\x17j
+|p1 some words some words some words some wor
+|ds some words some words some words
+|p2 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|@
+|prose                     1,1            Top
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|prose                     12,6           30%
+@9,6
+= prose		12G5l	:sp g\r
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g                         1,1            Top
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|prose                     12,6           30%
+@1,1
+= prose		\x06
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@1,1
+= prose		\x06	\x06
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@1,1
+= prose		\x06	\x06	\x06
+|p16
+|p17 some words some words some words some wo
+|rds some words some words some words
+|p18 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|@
+@1,1
+= prose		30G	\x02
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@14,1
+= prose		30G	\x02	\x02
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|p22 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p23 some words
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|@
+@12,1
+= prose		\x04
+|p3 some words some words some words some wor
+|ds some words
+|p4 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p5 some words some words some words
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|@
+@1,1
+= prose		\x04	\x04
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@1,1
+= prose		9G	\x04	\x04
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@5,1
+= prose		30G	\x15
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@3,1
+= prose		30G	\x15	\x15
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@1,1
+= prose		30Gzt	\x15
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p32
+|p33 some words some words some words some wo
+|rds some words some words some words
+|@
+|@
+|@
+@1,1
+= prose	so=5	\x06
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@5,1
+= prose	so=5	\x06	\x06
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@7,1
+= prose	so=5	\x06	\x06	\x06
+|p16
+|p17 some words some words some words some wo
+|rds some words some words some words
+|p18 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|@
+@8,1
+= prose	so=5	30G	\x02
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@8,1
+= prose	so=5	30G	\x02	\x02
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|p22 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p23 some words
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|@
+@7,1
+= prose	so=5	\x04
+|p3 some words some words some words some wor
+|ds some words
+|p4 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p5 some words some words some words
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|@
+@7,1
+= prose	so=5	\x04	\x04
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@5,1
+= prose	so=5	9G	\x04	\x04
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@7,1
+= prose	so=5	30G	\x15
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@7,1
+= prose	so=5	30G	\x15	\x15
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@8,1
+= prose	so=5	30Gzt	\x15
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@7,1
+= words		3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words		3GA\x0e\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allow
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words		3GA\x10
+|alpha beta alphabet
+|alphonse gamma
+|alphonse
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,9
+= words		3GA\x0e\x10
+|alpha beta alphabet
+|alphonse gamma
+|al
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,3
+= words		3GA\x0e\x7f\x7f
+|alpha beta alphabet
+|alphonse gamma
+|alpi
+|alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5
+= words		3GA\x0e\x0e\x0e\x7f\x7fh
+|alpha beta alphabet
+|alphonse gamma
+|alph
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5
+= words		3GA\x0e\x05
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,3
+= words		Gohi \x0e
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|hi alpha
+|~  alpha
+|~  beta
+|~  alphabet
+|~  alphonse
+|~  gamma
+|~  al
+|~  alpine
+|~  allow
+|~  hi
+@6,9
+= words		3GAlo\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allow
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words		2G0ial\x0e
+|alpha beta alphabet
+|alphonsealphonse gamma
+|alphonse
+|al
+|alpine
+|allow
+|alpha
+|alphabet
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,9
+= words		1GRal\x10
+|alpha beta alphabet
+|alphabet
+|alphonse
+|al
+|alpine
+|allow
+|alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,6
+= words		3GA\x18\x0e\x18\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine allow
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,13
+= words		Goal\x18\x0c
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|allow alpha
+|alpha beta alphabet
+|alphonse gamma
+|al
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+@6,12
+= words		3GA\x18\x0c\x18\x0c
+|alpha beta alphabet
+|alphonse gamma
+|alphonse gamma
+|alphonse gamma
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@4,15
+= words		Go./cod\x18\x06
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|./code.c
+|./code.c
+|./code.h
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,9
+= words		Goco\x18\x06\x0e
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|code.h
+|code.c
+|code.h
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,7
+= words	cot=menuone,noselect	3GAlo\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allo
+|allow
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5
+= words	cot=longest,menu	1GOalph\x0e
+|alph
+|alpha          abet
+|alphabet
+|alphonse
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,5
+= words	cot=menu,noinsert	3GA\x0e\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allow
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words	cot=	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words	ph=3	3GA\x0e\x0e\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpha
+|allow
+|alpha
+|alphabet
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words	ph=3	3GA\x10
+|alpha beta alphabet
+|alphonse gamma
+|alphonse
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,9
+= words	pw=30	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words	ic	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words	nu	3GA\x0e\x0e
+|  1 alpha beta alphabet
+|  2 alphonse gamma
+|  3 allow
+|  4 alpine
+|  5 allow
+|~   alpha
+|~   alphabet
+|~   alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,10
+= words		:bad more\r	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|alps     more
+|aloe     more
+|alarm    more
+|~
+|~
+|~
+|~
+@3,7
+= words		:bad more\r	3GA\x10\x10
+|alpha beta alphabet
+|alphonse gamma
+|alphabet
+|alps     more
+|aloe     more
+|alarm    more
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+@3,9
+= words	cpt=w noru	:sp more\r	\x17j3GA\x0e
+|alps aloe
+|alarm alpha
+|Alto
+|~
+|~
+|~
+|alps  more
+|aloe  more
+|alarm more     abet
+|alpha more
+|alps
+|beta alpine
+|allow alpha
+|~
+|words [+]
+@11,5
+= words	noru	:vs\r	\x17l3GA\x0e
+|alpha beta alphabet   |alpha beta alphabet
+|alphonse gamma        |alphonse gamma
+|alpine                |alpine
+|beta alpine            alpine
+|allow alpha            allow
+|~                      alpha
+|~                      alphabet
+|~                      alphonse
+|~                     |~
+|~                     |~
+|~                     |~
+|~                     |~
+|~                     |~
+|~                     |~
+|words [+]              words [+]
+@3,30
+= long		2GAsle\x0e
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.sl
+|eeps
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@4,5
+= long		GoThe quick brown fox jumps over the jum\x0e
+|last
+|The quick brown fox jumps over the jumps
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,41
+= f		6GA \x18\x10
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text text
+|f7 text f59
+|f8 text f60
+|f9 text f1
+|f10 tex f2
+|f11 tex f3
+|f12 tex f4
+|f13 tex f5
+|f14 tex f6
+|f15 tex text
+@6,13
+= f		60GAf\x0e
+|f46 text
+|f47 text
+|f48 text
+|f49 text
+|f50 text
+|f51 text
+|f52 text
+|f53 text
+|f54 text
+|f55 text
+|f56 text
+|f57 text
+|f58 text
+|f59 text
+|f60 textf
+@15,10
+= code.c		GA\x0e
+|#include "code.h"
+|int count;
+|code
+|code
+|count
+|compute code.h
+|column  code.h
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5

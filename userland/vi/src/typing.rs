@@ -1,8 +1,8 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
-use crate::edit::{word, Result, Visual, ESCAPE, MAX_COUNT};
+use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::{first, Pos};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Typist};
+use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
 use std::{any::Any, io, time::Duration};
 
@@ -18,20 +18,71 @@ impl Visual {
             self.feed(key, out);
             return;
         }
-        self.said = false;
-        let before = (self.mode(), self.editor.buffer.len(), self.asking);
+        (self.said, self.typed, self.noted) = (false, false, false);
+        if let Some(view) = self.previewed.take() {
+            (self.top, self.skip) = view;
+        }
+        let before = self.look();
         self.feed(key, out);
         self.settle_message(before);
     }
 
+    fn look(&self) -> Look {
+        let bottom = self.bottom();
+        Look {
+            mode: self.mode(),
+            asking: self.asking,
+            window: (self.windows.current, self.height, self.cols),
+            made: self.editor.buffer.made(),
+            windows: self.windows.count(),
+            top: self.top,
+            end: self.end(),
+            after: self.end().saturating_sub(bottom),
+            rows: self.between(self.top, bottom + 1),
+        }
+    }
+
     /// Clear the message line where the screen would lose it: when the mode that it shows
-    /// is another, when lines come or go, and when the text moves up or down.
-    fn settle_message(&mut self, before: (String, usize, Option<u8>)) {
-        let now = (self.mode(), self.editor.buffer.len(), self.asking);
-        let top = self.top;
+    /// is another, when the text below gets higher or lower, and when all of it moves up or
+    /// down.
+    fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
-        let scrolled = (1..self.height).contains(&top.abs_diff(self.top));
-        if !self.said && (before != now || scrolled) {
+        let window = (self.windows.current, self.height, self.cols);
+        if before.windows != self.windows.count() {
+            return;
+        }
+        if before.window != window && self.windows.are_many() {
+            if before.window.0 == window.0 {
+                return;
+            }
+            // Another window has the cursor, which may have to scroll for it.
+            if !self.said && self.top != self.windows.entered {
+                self.message.clear();
+            }
+            return;
+        }
+        let last = self.end().checked_sub(before.after);
+        let rows = last.map(|last| self.between(before.top, last + 1));
+        let at_end = before.after == 0
+            && before.made != self.editor.buffer.made()
+            && self.editor.buffer.ends_changed();
+        let same = before.mode == self.mode()
+            && before.asking == self.asking
+            && (rows == Some(before.rows) || at_end);
+        // Measured: how far it can move, which is less for the way up.
+        let height = self.height as isize;
+        let moved = self.rows_since(before.top);
+        let scrolled = moved != 0 && (3 - height..height).contains(&moved);
+        // Measured: what :r says goes when the lines below it move on the screen, but not
+        // when all of them do.
+        let read = self.cut == Cut::Middle && self.said && {
+            let new = self.end().saturating_sub(before.end);
+            let above = self.pos.row.saturating_sub(1);
+            let room = (before.top + self.height).saturating_sub(above + 1);
+            let moves = (1..room.saturating_sub(1)).contains(&new);
+            self.top != before.top || moves && (1..before.end).contains(&above)
+        };
+        if !self.said && (!same || scrolled) || self.typed && scrolled || read {
             self.message.clear();
         }
     }
@@ -85,8 +136,8 @@ impl Visual {
             self.settle(true, out);
             return;
         }
-        self.said = false;
-        let before = (self.mode(), self.editor.buffer.len(), self.asking);
+        (self.said, self.typed, self.noted) = (false, false, false);
+        let before = self.look();
         self.settle(true, out);
         self.settle_message(before);
     }
@@ -155,6 +206,12 @@ impl Visual {
             return;
         }
         let literal = std::mem::replace(&mut self.literal, !mapped);
+        // Vim's help, undo-blocks: one undo takes back what one typed command did, however
+        // many changes the command made.
+        let typed = self.expansion == 0 && !self.editor.buffer.is_held();
+        if typed {
+            self.editor.buffer.hold(true);
+        }
         self.expansion += 1;
         'expand: for _ in 0..count {
             if bu_lines::interrupted() {
@@ -171,6 +228,12 @@ impl Visual {
         }
         self.expansion -= 1;
         self.literal = literal;
+        if typed {
+            self.editor.buffer.hold(false);
+            if !self.inserting {
+                self.editor.buffer.finish();
+            }
+        }
     }
 }
 
@@ -210,6 +273,15 @@ impl Typist for Visual {
         std::mem::swap(&mut self.editor, editor);
     }
 
+    fn window(
+        &mut self,
+        editor: &mut Editor,
+        command: WindowCommand,
+        out: &mut dyn io::Write,
+    ) -> Result<bool> {
+        self.serve(editor, command, out)
+    }
+
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
@@ -222,6 +294,7 @@ impl Visual {
         &mut self,
         run: impl FnOnce(&mut Editor) -> Result<()>,
     ) -> Result<()> {
+        self.number_window();
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         editor.typed = false;
@@ -236,6 +309,16 @@ impl Visual {
         }
         self.editor = editor;
         result
+    }
+
+    /// Read command lines without the screen, whose windows wait.
+    pub(crate) fn line_session(&mut self, initial: &[Vec<u8>]) -> u8 {
+        let mut status = 1;
+        let _ = self.run_command(|editor| {
+            status = editor.session(None, initial);
+            Ok(())
+        });
+        status
     }
 
     /// Put what the word before the cursor is short for on the command line.
