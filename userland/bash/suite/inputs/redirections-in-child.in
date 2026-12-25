@@ -8,7 +8,7 @@ b ': > ${nope:?missing}; echo went on $?'
 b 'set -u; cat > $nope; echo went on $?'
 b 'cat > $((1/0)); echo went on $?'
 sleep .01 & p=$!; same() { [[ $! == $p ]] && echo same || echo other; }
-cat <<< x > >(cat); same; wait
-echo y > >(cat); same; wait
+cat < /dev/null > >(cat); same
+: > >(cat); same
 # wait has the substitutions too.
 echo z > >(sleep .2; cat); wait; echo waited

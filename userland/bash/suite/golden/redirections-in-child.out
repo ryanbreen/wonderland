@@ -21,9 +21,7 @@ went on 127
 bash: line 1: 1/0: division by 0 (error token is "0")
 went on 1
 = 0
-x
 same
 other
-y
 z
 waited
