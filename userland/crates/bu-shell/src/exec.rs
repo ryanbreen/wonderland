@@ -185,8 +185,8 @@ impl Shell {
                         // `command` excuses an error of `eval` or `.`, but not
                         // one in the commands that they run.
                         Err(Unwind::Abort) => return Err(Unwind::Fatal),
-                        // The status is that of the error.
-                        Err(Unwind::Discard) => {}
+                        // The status is that of the error. A subshell ends.
+                        Err(Unwind::Discard) if self.subshells == 0 => {}
                         result => result?,
                     }
                     if self.option(Opt::OneCommand) && label.is_empty() {
@@ -471,7 +471,12 @@ impl Shell {
         if let Some(standard) = pipeline.timed {
             let start = self.start_clock();
             let result = self.answer(pipeline, false);
-            self.stop_clock(start, standard);
+            // In POSIX mode `time` alone tells the times of the shell so far.
+            if !self.lenient() && !standard && pipeline.is_empty() {
+                self.show_own_times();
+            } else {
+                self.stop_clock(start, standard);
+            }
             return result;
         }
         self.answer(pipeline, tail)

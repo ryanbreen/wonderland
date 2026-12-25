@@ -2,3 +2,4 @@ while getopts ab:c o -a -b x -c -d y; do echo "$o $OPTARG $OPTIND"; done; echo $
 getopts; echo $?; getopts a 1x -a; echo $?; getopts -x; echo $?
 OPTERR=0; OPTIND=1; getopts a o -z; echo "$? $o"
 OPTERR=0; getopts a o -z; echo $? $o; getopts a: o -a; echo $? $o; OPTERR=1; OPTIND=1; getopts a: o -a; echo $? $o "$OPTARG"
+readonly r; OPTIND=1; getopts a r -a; echo $? $OPTIND; getopts a r -a; echo $?

@@ -217,6 +217,20 @@ pub struct Pipeline {
     pub text: Rc<[u8]>,
 }
 
+impl Pipeline {
+    /// Whether nothing follows `time` or `!`.
+    pub fn is_empty(&self) -> bool {
+        match &self.commands[..] {
+            [Command {
+                kind: Kind::Simple(simple),
+                redirects,
+                ..
+            }] => simple.words.is_empty() && simple.assignments.is_empty() && redirects.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Command {
     pub line: usize,

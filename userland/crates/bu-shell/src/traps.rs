@@ -737,6 +737,7 @@ impl Shell {
         self.line = line;
         self.trap_answer = self.status;
         match result {
+            Err(Unwind::Discard) if self.subshells > 0 => result,
             // An error of the action's syntax is written, and no more.
             Ok(()) | Err(Unwind::Abort | Unwind::Discard | Unwind::Restart) => {
                 self.status = status;

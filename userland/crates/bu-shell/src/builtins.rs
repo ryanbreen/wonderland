@@ -17,7 +17,7 @@ use crate::{
     traps, umask,
     variables::Item,
 };
-use bu_diag::{file_error, NOT_FOUND, TROUBLE};
+use bu_diag::{file_error, FAILURE, NOT_FOUND, TROUBLE};
 use bu_fmt::escape;
 use bu_sys::{
     errno::EBADF,
@@ -1374,6 +1374,11 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     let index: Bytes = index.to_string().into();
+    let failed = if shell.bash && status > 0 {
+        FAILURE
+    } else {
+        TROUBLE
+    };
     let mut set = shell.try_assign(b"OPTIND", index.clone())?;
     shell.getopts = (index, offset);
     match argument {
@@ -1389,9 +1394,11 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     // A name that cannot be set is an error, and the option is still used up.
-    set &= shell.check_name("getopts", name) && shell.try_assign(name, found)?;
-    let failed = if shell.lenient() { 1 } else { TROUBLE.into() };
-    Ok(if set { status } else { failed })
+    if !shell.check_name("getopts", name) {
+        return Ok(if shell.bash { FAILURE } else { TROUBLE }.into());
+    }
+    set &= shell.try_assign(name, found)?;
+    Ok(if set { status } else { failed.into() })
 }
 
 /// What `read` was asked for.
