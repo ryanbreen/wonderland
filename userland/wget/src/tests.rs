@@ -61,6 +61,16 @@ fn uppercase_is_for_the_path_and_not_for_the_host() {
         let found: Vec<_> = found.iter().map(|name| name.to_string_lossy()).collect();
         assert_eq!(found, names);
     }
+    // The type of a transfer over FTP names no other file.
+    let (opt, _) = Options::parse([OsString::from("x")].into_iter()).unwrap();
+    for (url, name) in [
+        (&b"ftp://a/f;type=i"[..], "f"),
+        (b"ftp://a/;type=d", "index.html"),
+        (b"ftp://a/f;type=a.txt", "f;type=a.txt"),
+        (b"http://a/f;type=i", "f;type=i"),
+    ] {
+        assert_eq!(opt.file_name(&Url::parse(url).unwrap()), name);
+    }
 }
 #[test]
 fn timestamps() {

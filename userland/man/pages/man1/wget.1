@@ -331,6 +331,8 @@ with other names. When the server has a newer one, the download fails and change
 nothing, unless
 .B \-\-unlink
 is there to put a file of its own in that place. GNU wget writes through the link.
+A file from an FTP server takes the place of a link in either case, and what the link
+leads to stays, as in GNU wget.
 .TP
 .BI "\-\-user=" NAME ", \-\-password=" WORD
 Log in to HTTP and FTP servers with this name and password.
@@ -506,7 +508,9 @@ the server name. Scan href, src, and CSS url() references.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
 What came already is not asked for again, also when a redirect led to it.
 A reply without a media type counts as an HTML page.
-For FTP, walk Unix-style listings.
+For FTP, walk listings in the form of ls \-l or of Windows. Any other form, such as that
+of VMS, OS/400, or EPLF, is an error with status 8. An entry whose name has a slash is
+left out.
 .IP
 When a page shares its name with a directory, as /docs and /docs/intro do,
 store the page as docs/index.html. If the download already stored another
@@ -606,7 +610,9 @@ End an HTML comment as SGML does, where each \-\- starts or ends one inside
 <! and >. Without it a comment ends at the first \-\->.
 .TP
 .B \-\-follow\-ftp
-Follow links from HTML pages to FTP servers.
+Follow links from HTML pages to FTP servers, also those of other hosts, unless
+.B \-D
+or another option rules them out.
 .TP
 .B \-\-delete\-after
 Remove each file once it is complete and its links are known. It has a name of
@@ -659,7 +665,8 @@ Let the FTP server open the data connection.
 .TP
 .B \-\-no\-glob
 Take *, ?, and [ in an FTP file name as they are. Otherwise they stand for the
-files of the directory that match.
+files of the directory that match. A question mark is a part of the name in a URL of
+FTP, which has no query.
 .TP
 .B \-\-no\-remove\-listing
 Keep the listing of each FTP directory as .listing.
@@ -671,9 +678,18 @@ listing it is not retrieved. A file that
 .B \-nc
 keeps takes none, where GNU wget asks for it first.
 .TP
+.B \-\-no\-retr\-symlinks
+Make the symbolic links that a listing of an FTP server has, in a recursive run or for a
+pattern, and do not get what they lead to. A server can name any file of this system in
+one, so take care with what opens them later. This program never writes through them.
+Neither
+.B \-\-spider
+nor
+.B \-\-delete\-after
+makes any.
+.TP
 .B \-\-retr\-symlinks
-Get the files that links on an FTP server lead to. A recursive run otherwise
-makes the same links here.
+Get the files that links on an FTP server lead to, which is how a run begins.
 .TP
 .B \-\-ftps\-implicit
 For an ftps:// URL, begin with TLS at once, on port 990 unless the URL has
@@ -917,6 +933,12 @@ keeps does not get the time that the server has for it, and
 .B \-\-spider
 finds a file in the first directory of a server too.
 .PP
+A file that a listing has and that the server
+does not send gives a run with
+.B \-r
+or a pattern status 8, unless it is a link that leads nowhere. GNU wget calls that
+a success. The login of an FTP URL goes to the proxy that fetches it.
+.PP
 There is no login with Negotiate. A server that offers nothing that is known here
 gets no answer, and the run ends with status 6, as in GNU wget.
 .PP
@@ -960,7 +982,8 @@ own name too, where a link to it opens robots.txt after GNU wget. A symbolic lin
 refused unless
 .B \-\-unlink
 is given, except for the file of
-.BR \-O .
+.B \-O
+and one from an FTP server.
 .PP
 Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309
 asks, and not the first, and # starts a comment anywhere. The rules say nothing about

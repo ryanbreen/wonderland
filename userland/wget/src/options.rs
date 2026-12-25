@@ -86,7 +86,7 @@ const TABLE: &[(&str, &str, Kind, &str)] = &[
     ("ftps-fallback-to-ftp", "", Flag, "ftpsfallbacktoftp"),
     ("ftps-implicit", "", Flag, "ftpsimplicit"),
     ("ftps-resume-ssl", "", Flag, "ftpsresumessl"),
-    ("glob", "g", Flag, "glob"),
+    ("glob", "", Flag, "glob"),
     ("header", "", Value, "header"),
     ("help", "h", Fixed(""), "help"),
     ("host-directories", "", Flag, "addhostdir"),

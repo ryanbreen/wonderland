@@ -2469,6 +2469,24 @@
       }
     },
     {
+      "id": "ftp-walk-regex",
+      "argv": [
+        "-q",
+        "-r",
+        "-nH",
+        "--reject-regex=/sub",
+        "ftp://127.0.0.1:29435/dir/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dir",
+        "dir/b.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "ftp-pattern",
       "argv": [
         "-q",

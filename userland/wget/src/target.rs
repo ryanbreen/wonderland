@@ -501,7 +501,12 @@ impl Target {
                     }
                     let own = entry(&self.parent, &self.name).open_read(true, false);
                     self.compare(opt, own.ok())?;
-                    return Err(barred());
+                    if !url.scheme.is_ftp() {
+                        return Err(barred());
+                    }
+                    // A file of an FTP server takes the place of the link.
+                    self.offset = self.lead;
+                    return Ok(());
                 }
                 Err(e) => return Err(e),
             }
@@ -752,7 +757,8 @@ impl Target {
     /// --unlink and --backups, unless the reply goes on with that one.
     fn make(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         let opt = job.opt;
-        let stays = append && opt.resume || self.written || opt.backups == 0 && !opt.unlink;
+        let unlink = opt.unlink || url.scheme.is_ftp() && self.linked();
+        let stays = append && opt.resume || self.written || opt.backups == 0 && !unlink;
         if self.ready && self.file.is_some() && stays {
             return Ok(());
         }
@@ -761,8 +767,9 @@ impl Target {
             self.locate(job, url)?;
         }
         if !stays && self.suffix.is_empty() {
-            let old = self.file.take().is_some() || opt.replaces() && self.linked();
-            if opt.unlink && opt.backups == 0 && old {
+            let replaces = opt.replaces() || self.fixed;
+            let old = self.file.take().is_some() || replaces && self.linked();
+            if unlink && opt.backups == 0 && old {
                 entry(&self.parent, &self.name).remove(false)?;
             }
         }
@@ -798,6 +805,65 @@ impl Target {
                 Err(e) => return Err(e),
             }
         }
+        Ok(())
+    }
+    /// Make a symbolic link of this name, for --no-retr-symlinks. Nothing that this
+    /// program writes goes through one.
+    pub fn link(&mut self, job: &mut Job<'_>, url: &Url, to: &[u8]) -> Result<()> {
+        let opt = job.opt;
+        let quoted = |name: &OsStr| bu_quote::locale(name).to_string();
+        if opt.checks() || opt.delete || to.is_empty() {
+            let name = quoted(self.shown(opt).as_ref());
+            opt.say(format_args!("Skipping symlink {name}.\n"));
+            return Ok(());
+        }
+        if opt.no_clobber && self.exists() {
+            let name = quoted(self.shown(opt).as_ref());
+            opt.say(format_args!("File {name} already there; not retrieving.\n"));
+            return Ok(());
+        }
+        self.file = None;
+        self.foreign = None;
+        self.enter(job, url)?;
+        let to = OsStr::from_bytes(to);
+        let old = entry(&self.parent, &self.name).status();
+        let old = old.ok().map(|about| about.is_symlink());
+        let same = old == Some(true) && {
+            let own = entry(&self.parent, &self.name).read_link(to.len() + 1)?;
+            own == to.as_bytes()
+        };
+        if old.is_some() && !same && !opt.replaces() {
+            self.name = self.free(&self.name)?;
+        }
+        let name = quoted(opt.placed(&self.dirs, &self.name).as_ref());
+        let what = if same {
+            "Already have correct"
+        } else {
+            "Creating"
+        };
+        opt.say(format_args!("{what} symlink {name} -> {}\n", quoted(to)));
+        if same {
+            opt.say(format_args!("\n"));
+            return Ok(());
+        }
+        let place = entry(&self.parent, &self.name);
+        let made = if old.is_some() && opt.replaces() {
+            // The old file stays until there is a link to take its place.
+            let free = self.free(&self.name)?;
+            let next = entry(&self.parent, &free);
+            next.symlink(to).and_then(|()| {
+                let moved = next.rename(&place);
+                moved.inspect_err(|_| drop(next.remove(false)))
+            })
+        } else {
+            place.symlink(to)
+        };
+        made.map_err(|error| {
+            opt.note(format_args!("symlink: {}\n\n", bu_inet::reason(&error)));
+            told(3)
+        })?;
+        opt.say(format_args!("\n"));
+        job.saved.replaced(opt, &self.dirs, &self.name);
         Ok(())
     }
     /// Move the file with this name, and those with a number after it, one

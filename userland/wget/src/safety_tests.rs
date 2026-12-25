@@ -301,6 +301,11 @@ fn a_part_is_as_long_as_the_server_said() {
 /// parts, of `none` nothing does, and `empty` has no bytes. `shrinks` loses all
 /// of its bytes after the first try, and the server sends no part of it.
 fn files() -> (SocketAddr, mpsc::Receiver<String>) {
+    server(|_| None)
+}
+/// The same server with other answers of its own to what a client said so far: a reply,
+/// or what comes over a data connection.
+fn server(own: fn(&str) -> Option<&'static str>) -> (SocketAddr, mpsc::Receiver<String>) {
     let (done, said) = mpsc::channel();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let origin = listener.local_addr().unwrap();
@@ -324,6 +329,10 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
                     "150 file\r\n226 done"
                 };
                 let reply = match &seen[start..start + 4] {
+                    _ if own(&seen).is_some() => match own(&seen).unwrap() {
+                        reply if reply.as_bytes()[3] == b' ' => reply,
+                        text => send(text),
+                    },
                     "USER" => "331 word",
                     "PASS" => "230 in",
                     "PWD\r" => "257 \"/\"",
@@ -603,6 +612,89 @@ fn names_of_a_directory_are_no_syntax() {
         assert!(said.contains(&format!("RETR {name}\r\n")), "{said}");
         assert_eq!(place.read(name), "file");
     }
+}
+
+/// What the server says to the last command, for a directory with these rows.
+fn listed(said: &str, rows: &'static str) -> Option<&'static str> {
+    let last = said.lines().last().unwrap();
+    last.starts_with("LIST").then_some(rows)
+}
+#[test]
+fn a_walk_over_ftp_takes_what_the_options_ask_for() {
+    const ROWS: &str = "-rw-r--r-- 1 0 0 4 Jan 01 2025 one\r\n\
+                        -rw-r--r-- 1 0 0 4 Jan 01 2025 two\r\n\
+                        -rw-r--r-- 1 0 0 4 Jan 01 2025 ../up\r\n\
+                        -rw-r--r-- 1 0 0 4 Jan 01 2025 dir/in\r\n";
+    let (origin, _) = server(|said| listed(said, ROWS));
+    for (option, wanted) in [
+        ("--accept-regex=/t", &["two"][..]),
+        ("--reject-regex=/t", &["one"]),
+        ("-l2", &["one", "two"]),
+    ] {
+        let place = Place::new("regex");
+        let dir = format!("-P{}", place.path(""));
+        let url = format!("ftp://{origin}/");
+        assert_eq!(wget(&["-qr", "-nH", "-T4", option, &dir, &url]), 0);
+        assert_eq!(place.names(), wanted, "{option}");
+    }
+}
+#[test]
+fn a_server_of_ftp_that_is_busy_gets_another_try() {
+    let (origin, server) = server(|said| said.contains("RETR").then_some("450 busy"));
+    let place = Place::new("busy");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/f");
+    let args = ["-q", "-t2", "-T4", "--waitretry=0", &dir, &url];
+    assert_eq!(wget(&args), 4);
+    for _ in 0..2 {
+        let said = server.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(said.ends_with("RETR f\r\n"), "{said}");
+    }
+    assert!(place.names().is_empty());
+}
+#[test]
+fn a_proxy_gets_the_login_of_a_url_of_ftp() {
+    let site = Site::new(|line, _| text(line));
+    let place = Place::new("proxied");
+    let proxy = format!("-eftp_proxy=http://{}/", site.origin);
+    let file = format!("-O{}", place.path("f"));
+    assert_eq!(wget(&["-q", &proxy, &file, "ftp://u:p@h.test/f"]), 0);
+    assert_eq!(place.read("f"), "GET ftp://u:p@h.test/f");
+}
+#[test]
+fn an_older_reply_without_a_size_replaces_no_file() {
+    let site = Site::new(|_, _| {
+        let date = "Last-Modified: Wed, 01 Jan 2020 00:00:00 GMT\r\nConnection: close";
+        format!("HTTP/1.1 200 OK\r\n{date}\r\n\r\nnew")
+    });
+    let place = Place::new("sizeless");
+    place.put("f", "mine");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("http://{}/f", site.origin);
+    assert_eq!(wget(&["-qN", &dir, &url]), 0);
+    assert_eq!(place.read("f"), "mine");
+}
+#[test]
+fn a_link_over_ftp_is_made_or_followed_and_never_written_through() {
+    const ROWS: &str = "lrwxrwxrwx 1 0 0 3 Jan 01 2025 link -> own\r\n";
+    let (origin, _) = server(|said| listed(said, ROWS));
+    let place = Place::new("links");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/");
+    let link = PathBuf::from(place.path("link"));
+    place.put("own", "mine");
+    for _ in 0..2 {
+        let args = ["-qr", "-nH", "-T4", "--no-retr-symlinks", &dir, &url];
+        assert_eq!(wget(&args), 0);
+        assert_eq!(std::fs::read_link(&link).unwrap(), PathBuf::from("own"));
+    }
+    // The file of the server takes the place of the link.
+    assert_eq!(wget(&["-qr", "-nH", "-T4", &dir, &url]), 0);
+    assert!(!link.is_symlink());
+    assert_eq!(
+        (place.read("link"), place.read("own")),
+        ("file".into(), "mine".into())
+    );
 }
 
 #[test]

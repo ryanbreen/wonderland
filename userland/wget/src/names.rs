@@ -183,7 +183,14 @@ impl Options {
     }
     /// The name of the file for a URL.
     pub fn file_name(&self, url: &Url) -> OsString {
-        let mut name = match &url.path()[url.dir().len()..] {
+        let mut raw = &url.path()[url.dir().len()..];
+        // A proxy gets the type of a transfer, and the file does not.
+        if let (true, Some((start, kind))) = (url.scheme.is_ftp(), raw.split_last_chunk::<7>()) {
+            if kind[..6].eq_ignore_ascii_case(b";type=") {
+                raw = start;
+            }
+        }
+        let mut name = match raw {
             b"" => self.names.page.clone().unwrap_or(b"index.html".to_vec()),
             raw => self.names.escape(&url::decode(raw)),
         };

@@ -134,10 +134,13 @@ fn request(
     ask: &Ask,
 ) -> Result<Request> {
     let place = place(url);
+    // Only the proxy can log in to a server of FTP.
+    let login_there = url.login.as_ref().filter(|_| url.scheme.is_ftp());
     let whole = match proxy.filter(|_| url.scheme != Scheme::Https) {
         Some(_) => [
             scheme(url).as_bytes(),
             b"://",
+            &login_there.map_or(Vec::new(), |login| [login, &b"@"[..]].concat()),
             place.as_bytes(),
             &url.target,
         ]
@@ -1052,7 +1055,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         let time = field.and_then(http_date);
         if let (Some(local), Some(time), false) = (self.target.modified, time, partial) {
             let fine = fine && !self.want.rules;
-            if fine && local >= time && length.is_some() && self.target.size(opt) == length {
+            let same = length.is_none() || self.target.size(opt) == length;
+            if fine && local >= time && same {
                 let name = bu_quote::locale(self.target.shown(opt));
                 opt.say(format_args!(
                     "Server ignored If-Modified-Since header for file {name}.\n\

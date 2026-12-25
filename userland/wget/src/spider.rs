@@ -102,30 +102,22 @@ impl Walk {
         // other unwanted pages can still lead to wanted files.
         let useful =
             || last(url).is_empty() || wants(opt, url) || leads(url) && self.reads(opt, depth + 1);
-        let home = url.host == self.root.host;
-        let regex = |pattern: &Option<Pattern>, wanted: bool| match pattern {
-            Some(pattern) => pattern.fits(show(url).as_bytes()) == wanted,
-            None => true,
-        };
+        // --follow-ftp is about other servers, so where these are does not matter.
+        let outward = ftp && !self.root.scheme.is_ftp();
+        let home = url.host == self.root.host || outward;
         [
             ("BLACKLIST", self.visited(url)),
             ("NOTHTTPS", opt.https_only && url.scheme != Scheme::Https),
-            (
-                "NONHTTP",
-                ftp && !opt.follow_ftp && !self.root.scheme.is_ftp(),
-            ),
-            ("ABSOLUTE", opt.relative && !relative),
+            ("NONHTTP", outward && !opt.follow_ftp),
+            ("ABSOLUTE", opt.relative && !relative && !outward),
             ("DOMAIN", !resides(opt, url)),
             // What a page needs can be anywhere on its host.
             (
                 "PARENT",
-                opt.no_parent && self.above(url) && !(opt.requisites && mark.inline),
+                opt.no_parent && self.above(url) && !(opt.requisites && mark.inline) && !outward,
             ),
             ("LIST", !inside(opt, url)),
-            (
-                "REGEX",
-                !regex(&opt.accept_regex, true) || !regex(&opt.reject_regex, false),
-            ),
+            ("REGEX", !matches(opt, url)),
             ("RULES", !useful()),
             ("SPANNEDHOST", !home && !opt.span),
         ]
@@ -309,6 +301,14 @@ impl Pattern {
     }
 }
 
+/// Whether --accept-regex and --reject-regex let the walk have a URL.
+pub(super) fn matches(opt: &Options, url: &Url) -> bool {
+    let regex = |pattern: &Option<Pattern>, wanted: bool| match pattern {
+        Some(pattern) => pattern.fits(show(url).as_bytes()) == wanted,
+        None => true,
+    };
+    regex(&opt.accept_regex, true) && regex(&opt.reject_regex, false)
+}
 /// Whether -D and --exclude-domains let the walk go to a host.
 fn resides(opt: &Options, url: &Url) -> bool {
     let host = |domain: &Vec<u8>| {

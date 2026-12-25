@@ -261,7 +261,8 @@ fn ftp_login_refusal_has_its_own_status() {
     // The replies to USER, PASS, SYST, PWD, TYPE, and CWD.
     for (replies, code) in [
         (&["331 word", "530 no"][..], 6),
-        (&["530 no"], 6),
+        // This server can let the next connection in.
+        (&["530 no"], 4),
         (&["331 word", "332 account"], 6),
         (
             &[
@@ -1556,6 +1557,10 @@ fn names_for_accept_and_directories() {
         (&[], "http://b.test/", false),
         (&["-H"], "http://b.test/", true),
         (&["-H"], "ftp://b.test/", false),
+        // --follow-ftp goes to any server of FTP that no other option rules out.
+        (&["--follow-ftp"], "ftp://b.test/", true),
+        (&["--follow-ftp", "-Da.test"], "ftp://b.test/", false),
+        (&["--follow-ftp", "-A.png"], "ftp://b.test/x.jpg", false),
         (&["-HDa.test"], "http://b.a.test/", true),
         (&["-HDa.test"], "http://ba.test/", false),
         (&["-H", "--exclude-domains=b.test"], "http://b.test/", false),
