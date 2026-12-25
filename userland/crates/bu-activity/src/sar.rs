@@ -10,6 +10,8 @@ use source::{processors, Live, Source};
 struct Total {
     kind: &'static str,
     row: Row,
+    /// The names of the columns. Those of the interrupts change with the processors.
+    columns: Vec<String>,
     sums: Vec<f64>,
     least: Vec<f64>,
     most: Vec<f64>,
@@ -27,7 +29,7 @@ pub(super) struct Text<'a> {
 }
 /// Whether a column is what the counters gained, which has an average over the whole time.
 /// The others are of one moment, and have the mean of the readings.
-fn rate(kind: &str, column: &str) -> bool {
+pub(super) fn rate(kind: &str, column: &str) -> bool {
     let named = [
         "%ifutil", "%scpu", "%sio", "%fio", "%smem", "%fmem", "cap/min",
     ];
@@ -135,13 +137,14 @@ impl<'a> Text<'a> {
             }
             "usb-devices" => {
                 let (maker, device) = row.usb_names();
+                let (maker, device) = (clean(maker), clean(device));
                 let gap = b" ".repeat(23_usize.saturating_sub(maker.len()));
-                look.paint(w, Ink::Number, &[b" ", maker, &gap].concat())?;
-                return look.paint(w, Ink::Number, &[b" ", device, b"\n"].concat());
+                look.paint(w, Ink::Number, &[b" ", &maker[..], &gap].concat())?;
+                return look.paint(w, Ink::Number, &[b" ", &device[..], b"\n"].concat());
             }
-            _ if moved => look.paint(w, Ink::Item, &[b" ", &tail[..]].concat())?,
+            _ if moved => look.paint(w, Ink::Item, &[b" ", &clean(tail)[..]].concat())?,
             _ if !table.tail.is_empty() => {
-                return look.paint(w, Ink::Item, &[b" ", &tail[..], b"\n"].concat());
+                return look.paint(w, Ink::Item, &[b" ", &clean(tail)[..], b"\n"].concat());
             }
             _ => (),
         }
@@ -211,28 +214,49 @@ impl<'a> Text<'a> {
             self.heading(w, times[0], table)?;
             self.lines = 0;
         }
-        for row in &table.rows {
+        let usb = table.activity.kind == "usb-devices";
+        for (at, row) in table.rows.iter().enumerate() {
             self.row(w, times[1], table, row, false)?;
             self.lines += 1;
-            self.add(table.activity.kind, row);
+            // Two USB devices can be alike in all that is known of them.
+            let alike = |other: &&Row| {
+                (&other.label, &other.tail, &other.values) == (&row.label, &row.tail, &row.values)
+            };
+            let before = &table.rows[..if usb { at } else { 0 }];
+            self.add(table, row, before.iter().filter(alike).count());
         }
         Ok(())
     }
-    fn add(&mut self, kind: &'static str, row: &Row) {
+    /// Adds a reading of an item, which comes after `before` others that are like it.
+    fn add(&mut self, table: &Table, row: &Row, before: usize) {
+        let kind = table.activity.kind;
         let same = |t: &&mut Total| {
             t.kind == kind
                 && t.row.label == row.label
-                && (!t.row.label.is_empty() || t.row.tail == row.tail)
+                && match kind {
+                    // Its state changes, and it stays the same battery.
+                    "battery" => true,
+                    // Its label is only that of its bus.
+                    "usb-devices" => t.row.tail == row.tail && t.row.values == row.values,
+                    _ => t.row.tail == row.tail,
+                }
         };
-        match self.totals.iter_mut().find(same) {
+        let columns = table.columns.split_whitespace();
+        match self.totals.iter_mut().filter(same).nth(before) {
             Some(total) => {
-                for (i, &n) in row.values.iter().enumerate() {
-                    if i == total.sums.len() {
+                for (at, (name, &n)) in columns.zip(&row.values).enumerate() {
+                    let i = match total.columns.get(at) {
+                        Some(own) if own == name => Some(at),
+                        _ => total.columns.iter().position(|own| own == name),
+                    };
+                    let i = i.unwrap_or_else(|| {
                         // The interrupts of a processor that came.
+                        total.columns.push(name.into());
                         total.sums.push(0.);
                         total.least.push(n);
                         total.most.push(n);
-                    }
+                        total.sums.len() - 1
+                    });
                     total.sums[i] += n;
                     total.least[i] = total.least[i].min(n);
                     total.most[i] = total.most[i].max(n);
@@ -247,6 +271,7 @@ impl<'a> Text<'a> {
                     values: row.values.clone(),
                     tail: row.tail.clone(),
                 },
+                columns: columns.map(String::from).collect(),
                 sums: row.values.clone(),
                 least: row.values.clone(),
                 most: row.values.clone(),
@@ -263,6 +288,14 @@ impl<'a> Text<'a> {
         }
         let columns = table.columns.clone();
         for total in self.totals.iter().filter(|total| total.kind == kind) {
+            if lasting(kind) {
+                table.rows.push(Row {
+                    label: total.row.label.clone(),
+                    values: total.row.values.clone(),
+                    tail: total.row.tail.clone(),
+                });
+                continue;
+            }
             let same = |row: &&mut Row| row.label == total.row.label && row.tail == total.row.tail;
             let found = match table.activity.tail {
                 // The state of a battery changes, and the battery stays.
@@ -280,12 +313,6 @@ impl<'a> Text<'a> {
                         *value = (sum * 1e6).round() / 1e6 / f64::from(total.count);
                     }
                 }
-            } else if lasting(kind) {
-                table.rows.push(Row {
-                    label: total.row.label.clone(),
-                    values: total.row.values.clone(),
-                    tail: total.row.tail.clone(),
-                });
             }
         }
         let name = if lasting(kind) {
@@ -308,9 +335,13 @@ impl<'a> Text<'a> {
             self.heading(w, "Summary:", &table)?;
             if let Some(total) = self.totals.iter().find(same) {
                 for (name, values) in [("Minimum:", &total.least), ("Maximum:", &total.most)] {
+                    let value = |column: &str| {
+                        let at = total.columns.iter().position(|own| own == column);
+                        at.map_or(f64::NAN, |at| values[at])
+                    };
                     let row = Row {
                         label: row.label.clone(),
-                        values: values.clone(),
+                        values: columns.split_whitespace().map(value).collect(),
                         tail: row.tail.clone(),
                     };
                     self.row(w, name, &table, &row, true)?;
@@ -411,8 +442,7 @@ pub(super) fn report(
     let system = first.system().map_or_else(live_system, Ok)?;
     header(
         w,
-        &text.look,
-        first.time,
+        &text.look.date(first.time)?,
         processors(source.proc())?,
         &system,
     )?;

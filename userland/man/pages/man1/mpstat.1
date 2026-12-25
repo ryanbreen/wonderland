@@ -60,6 +60,12 @@ ISO makes the date YYYY-MM-DD.
 .SH LIMITS
 A processor whose guest time grew by more than its user time shows 0 for user time.
 .PP
+The idle time and the time that a processor waited for a disk can go back a little,
+which shows 0. A processor that went and came back counts from zero.
+.PP
+Some containers have files of interrupts with nothing in them. \-A then leaves those
+reports out, and asking for one of them is an error.
+.PP
 With \-H and \-I CPU, a processor that was added after the start has a line from the
 next interval on.
 .SH HOSTS

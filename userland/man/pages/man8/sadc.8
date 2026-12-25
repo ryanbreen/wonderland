@@ -23,6 +23,8 @@ Wonderland files begin with BUSA, a format version, the creation
 date, and a selection mask. Lengths delimit each sample and its
 byte fields. Use sar or sadf from this distribution to read them.
 Upstream sysstat binary files use a different encoding.
+A sample that cannot be written whole, as on a full disk, is taken
+out again and is an error, so later samples stay readable.
 .SH ENVIRONMENT
 SA_DIR selects the daily log directory in place of /var/log/sysstat. S_TIME_DEF_TIME=UTC selects UTC for daily names.
 .SH SEE ALSO

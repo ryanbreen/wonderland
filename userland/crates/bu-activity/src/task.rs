@@ -265,7 +265,8 @@ impl View {
             let comm = stat.comm.clone();
             if own {
                 let key = (pid, None, stat.field(22).unwrap_or(0));
-                tasks.insert(key, self.task(p, pid, None, &stat, &status, uid));
+                let task = self.task(p, pid, None, &stat, &status, uid);
+                tasks.extend(task.map(|task| (key, task)));
             }
             if !self.o.threads {
                 continue;
@@ -281,7 +282,10 @@ impl View {
                 let status = status.ok().map(|data| fields(&data));
                 let key = (pid, Some(tid), stat.field(22).unwrap_or(0));
                 let status = status.unwrap_or_default();
-                let mut task = self.task(p, pid, Some(tid), &stat, &status, uid);
+                let task = self.task(p, pid, Some(tid), &stat, &status, uid);
+                let Some(mut task) = task else {
+                    continue;
+                };
                 task.owner = (!own).then(|| comm.clone());
                 tasks.insert(key, task);
             }
@@ -309,6 +313,8 @@ impl View {
             tasks,
         })
     }
+    /// A task with its counters. One whose stack we may not look at has no size to report,
+    /// and is in no report beside that of the stacks.
     fn task(
         &self,
         p: &Proc,
@@ -317,7 +323,7 @@ impl View {
         stat: &Stat,
         status: &Fields,
         uid: u32,
-    ) -> Task {
+    ) -> Option<Task> {
         let folder = match tid {
             None => pid.to_string(),
             Some(tid) => format!("{pid}/task/{tid}"),
@@ -356,7 +362,7 @@ impl View {
             }
         }
         if self.o.has(b's') {
-            let data = read("smaps").unwrap_or_default();
+            let data = read("smaps").ok()?;
             let mut stack = lines(&data).skip_while(|line| !line.ends_with(b"[stack]"));
             stack.next();
             for line in stack.take_while(|line| line[0].is_ascii_uppercase()) {
@@ -403,7 +409,7 @@ impl View {
         if name.is_empty() {
             name = stat.comm.clone();
         }
-        Task {
+        Some(Task {
             counters,
             forced: value(status, b"nonvoluntary_ctxt_switches"),
             gauges,
@@ -415,7 +421,7 @@ impl View {
             owner: None,
             io,
             wait,
-        }
+        })
     }
     /// The reports of one interval. The averages are those of all `readings`.
     fn print(
@@ -482,7 +488,15 @@ impl View {
                 let before = old.and_then(|old| old.tasks.get(key));
                 let zero = Counters::default();
                 let past = before.map_or(&zero, |task| &task.counters);
-                let change = std::array::from_fn(|i| task.counters[i].saturating_sub(past[i]));
+                let mut change: Counters =
+                    std::array::from_fn(|i| task.counters[i].saturating_sub(past[i]));
+                // What we could not see before is not of this interval.
+                let [io, wait] = task.seen(before);
+                for (seen, counters) in [(io, &[Read, Written, Cancelled][..]), (wait, &[Wait])] {
+                    for &counter in counters.iter().filter(|_| !seen) {
+                        change[counter as usize] = 0;
+                    }
+                }
                 let show = o.pids.is_some()
                     || !o.run.is_empty()
                     || table
@@ -512,15 +526,14 @@ impl View {
                     None => look.paint(w, Ink::Item, format!(" {pid:>9}").as_bytes())?,
                 }
                 for &(report, child) in &table {
-                    let forced = before.map_or(0, |task| task.forced);
-                    let task = Some((task, task.forced.saturating_sub(forced)));
+                    let task = Some((task, before));
                     for cell in self.cells(report, child, &change, task, span, averages) {
                         cell.show(w, look)?;
                     }
                 }
-                let mut name = task.name.clone();
+                let mut name = clean(&task.name);
                 if let Some(owner) = &task.owner {
-                    let owner = [b"  (", &owner[..], b")"].concat();
+                    let owner = [b"  (", &clean(owner)[..], b")"].concat();
                     look.paint(w, Ink::Number, &owner)?;
                     name.splice(0..0, *b"__");
                 } else if tid.is_some() {
@@ -539,13 +552,14 @@ impl View {
         }
         w.flush()
     }
-    /// The columns of a report, without a task for its heading.
+    /// The columns of a report, without a task for its heading. The task comes with its
+    /// older reading.
     fn cells(
         &self,
         report: u8,
         child: bool,
         change: &Counters,
-        task: Option<(&Task, u64)>,
+        task: Option<(&Task, Option<&Task>)>,
         [dt, work]: [f64; 2],
         averages: Option<u32>,
     ) -> Vec<Cell> {
@@ -626,7 +640,7 @@ impl View {
                     share("%wait", 7, count(Wait) / dt),
                     share("%CPU", 7, (count(User) + count(System)) / work),
                 ];
-                if task.is_some_and(|(task, _)| !task.wait) {
+                if task.is_some_and(|(task, before)| !task.seen(before)[1]) {
                     cells[3].text = "-".into();
                 }
                 // A task can have run on several processors.
@@ -655,7 +669,7 @@ impl View {
                 ] {
                     let n = count(counter) / 1024. / dt;
                     cells.push(match task {
-                        Some((task, _)) if !task.io => {
+                        Some((task, before)) if !task.seen(before)[0] => {
                             Cell::new(heading, 9, Kind::Number, -1., format!("{:.dec$}", -1.))
                         }
                         _ if o.human => Cell::new(heading, 9, Kind::Number, n, human(n, dec)),
@@ -665,10 +679,16 @@ impl View {
                 cells.push(whole("iodelay", 7, count(Delay) / readings));
                 cells
             }
-            b'w' => vec![
-                rate("cswch/s", count(Switches)),
-                rate("nvcswch/s", task.map_or(0., |(_, forced)| forced as f64)),
-            ],
+            b'w' => {
+                let forced = task.map_or(0, |(task, before)| {
+                    let before = before.map_or(0, |task| task.forced);
+                    task.forced.saturating_sub(before)
+                });
+                vec![
+                    rate("cswch/s", count(Switches)),
+                    rate("nvcswch/s", forced as f64),
+                ]
+            }
             b'v' => vec![whole("threads", 7, gauges[4]), whole("fd-nr", 7, gauges[5])],
             _ => {
                 let [priority, policy] = task.map_or([0; 2], |(task, _)| task.policy);
@@ -691,6 +711,13 @@ impl View {
     }
 }
 impl Task {
+    /// Whether the transfers and the time that it waited were there to see in both readings.
+    fn seen(&self, before: Option<&Self>) -> [bool; 2] {
+        [
+            self.io && before.is_none_or(|task| task.io),
+            self.wait && before.is_none_or(|task| task.wait),
+        ]
+    }
     /// Whether a report has something to say about the task.
     fn active(&self, report: u8, child: bool, change: &Counters, before: Option<&Task>) -> bool {
         let any = |list: &[Counter]| list.iter().any(|&c| change[c as usize] > 0);
@@ -806,14 +833,18 @@ pub(super) fn run(args: Vec<OsString>, w: &mut impl Write) -> Result<u8> {
             );
             return Ok(4);
         }
-        // Without an interval there is no time in which it did something.
-        let child = source
-            .child()
-            .filter(|_| view.o.numbers.first().is_some_and(|&n| n > 0));
-        *view.pids.borrow_mut() = Some(child.into_iter().collect());
+        // It is in the report together with those of -p. With ALL no list is needed.
+        let mut pids = view.pids.borrow_mut();
+        if view.o.pids.is_none() {
+            *pids = Some(BTreeSet::new());
+        }
+        if let Some(pids) = &mut *pids {
+            pids.extend(source.child());
+        }
     }
-    report(&view, &mut source, w)?;
-    source.finish()
+    let reported = report(&view, &mut source, w);
+    let status = source.finish();
+    reported.and(status)
 }
 pub(super) fn report(view: &View, source: &mut dyn Source, w: &mut impl Write) -> Result<()> {
     let (o, look) = (&view.o, &view.look);
@@ -822,13 +853,16 @@ pub(super) fn report(view: &View, source: &mut dyn Source, w: &mut impl Write) -
         false => stamp(time, "%T"),
     };
     let first = view.read(source, None)?;
-    header(w, look, first.time, view.cpus, &live_system()?)?;
-    if o.numbers.first().is_none_or(|&n| n == 0) {
+    header(w, &look.date(first.time)?, view.cpus, &live_system()?)?;
+    // Without an interval, the program's whole run is one.
+    let whole = o.numbers.first().is_none_or(|&n| n == 0);
+    if whole && o.run.is_empty() {
         let time = clock(first.time)?;
         return view.print(w, &first, None, [&time, &time], None, true);
     }
     w.flush()?;
-    let count = o.numbers.get(1).copied().unwrap_or(u32::MAX);
+    let count = o.numbers.get(1).copied();
+    let count = count.unwrap_or(if whole { 1 } else { u32::MAX });
     // One process in one report needs its heading only once.
     let single = !o.run.is_empty() || o.pids.as_ref().is_some_and(|pids| pids.len() == 1);
     let repeated = o.reports.iter().collect::<BTreeSet<_>>().len() > 1 && !o.line

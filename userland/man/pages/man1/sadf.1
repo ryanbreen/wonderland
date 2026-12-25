@@ -35,14 +35,16 @@ One JSON document with the host and each sample's reports.
 The same as an XML document.
 .TP
 .B \-J
-A JSON object on each line for each report of each sample. This format is an addition.
+A JSON object on each line for each report of each sample, and for each restart and,
+with \-C, each comment, whose type is event. This format is an addition.
 .SH OPTIONS
 .TP
 .B \-C
 Include the comments of the file.
 .TP
 .B \-H
-With a format, print only what it says about the file, and no samples.
+With \-j or \-x, print only what the document says about the file, and no samples.
+\-d and \-p have nothing to say about it, and print the same with \-H as without.
 .TP
 .B \-T
 Give times as the local time here, not as UTC.
@@ -60,7 +62,8 @@ Report these processors, as in sar.
 Report only these disks, file systems, interfaces, or interrupts.
 .TP
 .B \-s [TIME], \-e [TIME]
-Start or end at a time, as in sar.
+Start or end at a time, as in sar. A time of day is in UTC, or with \-T or \-t in the
+time zone that these give.
 .TP
 .B \-V, \-\-help
 Print the version, or a summary of the options.
@@ -77,12 +80,18 @@ program is an error that names it.
 .PP
 These options of the original are refused with an error: \-c, which converts the files
 of older versions, \-g and its \-O, which draw SVG pictures, \-l, which exports to a
-PCP archive, \-r, which prints raw counters, and \-H without a format.
+PCP archive, \-r, which prints raw counters, and \-H without a format. \-H with \-J is
+an error too.
 .PP
 \-d puts the names of the USB report's columns in the order of its values. The original
 has the maker and the product first in the heading and last in the values.
 .PP
-A comment keeps its characters. In JSON and XML those that have a meaning there are
+In JSON and XML the characters of comments and names that have a meaning there are
 escaped, where the original writes them as they are and the document may not be valid.
+Bytes that are not UTF\-8 become the replacement character. \-d and \-p have a ? in
+place of each control character.
+.PP
+Where a file is damaged or ends within a sample, sadf prints what comes before that, ends
+the document, and then reports an error.
 .SH SEE ALSO
 sar(1), sa1(8), sa2(8), sadc(8)

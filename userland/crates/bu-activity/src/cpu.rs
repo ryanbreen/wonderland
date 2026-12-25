@@ -184,9 +184,10 @@ struct Interrupts {
 }
 impl Interrupts {
     fn read(p: &Proc, file: &str) -> Result<Self> {
-        let data = p.read(file).map_err(|_| missing(p, file))?;
+        // Some containers have the file with nothing in it.
+        let data = p.read(file).unwrap_or_default();
         let mut rows = lines(&data);
-        let ids = words(rows.next().ok_or_else(invalid)?)
+        let ids = words(rows.next().ok_or_else(|| missing(p, file))?)
             .map(|word| parse(word.strip_prefix(b"CPU").ok_or_else(invalid)?))
             .collect::<Result<Vec<u32>>>()?;
         let mut table = Self::default();
@@ -227,12 +228,17 @@ pub(super) struct Work {
     total: f64,
 }
 impl Work {
-    pub fn between(old: &Ticks, now: &Ticks) -> Self {
+    /// `dt` is the time between the two, in seconds.
+    pub fn between(old: &Ticks, now: &Ticks, dt: f64) -> Self {
         let mut old = *old;
+        // The idle time of a processor that went and came back counts from zero, and cannot
+        // be longer than the interval. The two readings are not of quite the same moments.
+        let idle = now[3] as f64 + now[4] as f64;
+        let again = now[3] < old[3] && idle <= dt * 110. + 10.;
         for i in [3, 4] {
-            // The kernel can take back idle time. It then counts from zero.
+            // The kernel also takes back a little of what it counted, which is no change.
             if now[i] < old[i] {
-                old[i] = 0;
+                old[i] = if again { 0 } else { now[i] };
             }
         }
         let parts = std::array::from_fn(|i| now[i] as f64 - old[i] as f64);
@@ -291,6 +297,8 @@ struct View {
     look: Look,
     cpus: Chosen,
     nodes: Chosen,
+    /// Whether each processor has a row in the report of -I SUM.
+    single: bool,
     /// The processors there at the start.
     count: u32,
     places: BTreeMap<u32, Place>,
@@ -313,8 +321,8 @@ impl View {
         if o.every {
             o.nodes &= last.is_some();
             o.sum &= p.system_stat()?.iter().any(|(name, _)| name == b"intr");
-            o.hard &= p.read("interrupts").is_ok();
-            o.soft &= p.read("softirqs").is_ok();
+            o.hard &= Interrupts::read(p, "interrupts").is_ok();
+            o.soft &= Interrupts::read(p, "softirqs").is_ok();
         }
         if o.nodes && last.is_none() {
             return Err(missing(p, "NUMA nodes"));
@@ -324,12 +332,14 @@ impl View {
             cpus.add(list, count)?;
         }
         cpus.sum |= o.cpus.is_none();
+        let single = o.sum && (cpus.every || !cpus.ids.is_empty());
         let mut nodes = Chosen::default();
         for list in o.node.iter().flatten() {
             nodes.add(list, last.map_or(0, |n| n + 1))?;
         }
         nodes.sum |= o.node.is_none();
         Ok(Self {
+            single: single && (o.hard || o.soft || !o.every),
             o,
             look,
             cpus,
@@ -372,8 +382,6 @@ impl View {
             true => Interrupts::read(p, file),
             false => Ok(Interrupts::default()),
         };
-        // The sums of the processors are of soft interrupts where those are read.
-        let single = self.o.sum && (self.cpus.every || !self.cpus.ids.is_empty());
         Ok(Reading {
             time: source.now()?,
             count: if self.o.hotplug {
@@ -385,7 +393,8 @@ impl View {
             online,
             known,
             interrupts: interrupts.unwrap_or(0),
-            hard: read(self.o.hard || single && !self.o.soft, "interrupts")?,
+            // The sums of the processors are of soft interrupts where those are read.
+            hard: read(self.o.hard || self.single && !self.o.soft, "interrupts")?,
             soft: read(self.o.soft, "softirqs")?,
         })
     }
@@ -393,6 +402,7 @@ impl View {
     /// processors that were not there at the first.
     fn report(&self, old: Option<&Reading>, now: &Reading, average: bool) -> Report {
         let zero = [0; 10];
+        let dt = span(now.ticks, old.map_or(0, |old| old.ticks));
         let mut work = BTreeMap::new();
         for (&id, ticks) in &now.known {
             let before = match old {
@@ -401,10 +411,8 @@ impl View {
             };
             if let Some(before) = before {
                 let on = now.online.contains_key(&id);
-                work.insert(
-                    id,
-                    (on, Work::between(before, if on { ticks } else { before })),
-                );
+                let ticks = if on { ticks } else { before };
+                work.insert(id, (on, Work::between(before, ticks, dt)));
             }
         }
         let total = |member: &dyn Fn(u32) -> bool| {
@@ -445,7 +453,6 @@ impl View {
             };
             nodes.push((Some(node), total(&inside)));
         }
-        let dt = span(now.ticks, old.map_or(0, |old| old.ticks));
         let since = old.map_or(0, |old| old.interrupts);
         let mut sum = Vec::new();
         let mut rate = |id, n: u64| sum.push((id, n as f64 / dt));
@@ -670,7 +677,7 @@ pub(super) fn report(
     if o.json {
         json_start(w, &look.date(first.time)?, view.count as usize, &system)?;
     } else {
-        header(w, look, first.time, view.count as usize, &system)?;
+        header(w, &look.date(first.time)?, view.count as usize, &system)?;
     }
     if !live {
         let r = view.report(None, &first, false);

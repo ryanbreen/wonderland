@@ -285,14 +285,7 @@ fn replay_reports_the_recording_system() {
         [&b"Linux"[..], b"h\xff", b"6.1", b"aarch64"].map(<[u8]>::to_vec)
     );
     let mut out = vec![];
-    header(
-        &mut out,
-        &look::Look::default(),
-        0,
-        2,
-        &decoded.system().unwrap(),
-    )
-    .unwrap();
+    header(&mut out, "", 2, &decoded.system().unwrap()).unwrap();
     assert!(out.starts_with(b"Linux 6.1 (h\xff) \t"));
     sample
         .fields
@@ -311,6 +304,16 @@ fn scratch(name: &str) -> PathBuf {
 }
 /// The report `name` prints for an activity file holding `records`.
 fn replay(name: &str, args: &[&str], records: &[history::Record]) -> Result<String> {
+    let (text, result) = replay_with(name, args, records, b"")?;
+    result.map(|_| text)
+}
+/// The same with `rest` after the records, and how the run ended.
+fn replay_with(
+    name: &str,
+    args: &[&str],
+    records: &[history::Record],
+    rest: &[u8],
+) -> Result<(String, Result<u8>)> {
     let dir = scratch(&format!("{name}-{}", args.join("")));
     let path = dir.join("sa01");
     let mut bytes = b"BUSA\x01\0\0\0".to_vec();
@@ -318,6 +321,7 @@ fn replay(name: &str, args: &[&str], records: &[history::Record]) -> Result<Stri
     for r in records {
         r.write(&mut bytes)?;
     }
+    bytes.extend(rest);
     fs::write(&path, bytes)?;
     let mut argv: Vec<OsString> = args.iter().map(OsString::from).collect();
     if name == "sadf" {
@@ -328,7 +332,206 @@ fn replay(name: &str, args: &[&str], records: &[history::Record]) -> Result<Stri
     let mut out = vec![];
     let result = report::run(name, &Args::parse(name, argv)?, &mut out);
     fs::remove_dir_all(dir)?;
-    result.map(|_| String::from_utf8_lossy(&out).into_owned())
+    Ok((String::from_utf8_lossy(&out).into_owned(), result))
+}
+/// `one_cpu` with a file more.
+fn with(time: u64, source: &str, text: &str) -> history::Record {
+    let mut r = one_cpu(time, time * 100);
+    r.fields.insert(source.into(), text.into());
+    r
+}
+/// The words of the lines of `text` that start with `start`.
+fn rows(text: &str, start: &str) -> Vec<String> {
+    let lines = text.lines().filter_map(|line| line.strip_prefix(start));
+    lines
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+#[test]
+fn a_counter_that_goes_back_does_not_bring_the_time_since_boot() {
+    // iowait goes back alone, and then the processor comes back with new counters.
+    let stat = |line: &str| format!("cpu {line}\ncpu0 {line}\n");
+    let records = [
+        with(10, "stat", &stat("100 0 0 900000 5000")),
+        with(11, "stat", &stat("150 0 0 900050 4998")),
+        with(12, "stat", &stat("180 0 0 60 10")),
+    ];
+    let text = replay("sadf", &["-p", "--", "-u"], &records).unwrap();
+    let shares = ["%user", "%iowait", "%idle"].map(|name| {
+        let lines = text.lines().filter(|line| line.contains(name));
+        let last = lines.filter_map(|line| line.rsplit('\t').next());
+        last.collect::<Vec<_>>().join(" ")
+    });
+    assert_eq!(shares, ["50.00 30.00", "0.00 10.00", "50.00 60.00"]);
+
+    // The milliseconds of a disk have 32 bits.
+    let disk = |n: u64, ms: u64| format!("8 0 sda {n} 0 {} {ms} 0 0 0 0 0 0 {ms}\n", n * 8);
+    let records = [
+        with(10, "diskstats", &disk(900_000, (1 << 32) - 40)),
+        with(11, "diskstats", &disk(900_010, 60)),
+        // Another disk took its place.
+        with(12, "diskstats", &disk(5, 20)),
+    ];
+    let text = replay("sadf", &["-d", "--", "-d"], &records).unwrap();
+    assert_eq!(
+        rows(&text, "h;1;1970-01-01 "),
+        [
+            "00:00:11 UTC;sda;10.00;40.00;0.00;0.00;4.00;0.10;10.00;0.00",
+            "00:00:12 UTC;sda;5.00;20.00;0.00;0.00;4.00;0.02;4.00;0.00"
+        ],
+        "{text}"
+    );
+    // So do the bytes of some interfaces.
+    let net = |bytes: u64, packets: u64| format!("eth0: {bytes} {packets}{}\n", " 0".repeat(14));
+    let records = [
+        with(10, "net/dev", &net((1 << 32) - 1024, 700_000)),
+        with(11, "net/dev", &net(1024, 700_002)),
+    ];
+    let text = replay("sar", &["-n", "DEV"], &records).unwrap();
+    assert!(
+        text.contains(" eth0      2.00      0.00      2.00      0.00 "),
+        "{text}"
+    );
+}
+#[test]
+fn a_file_that_the_first_sample_lacks_gives_no_rate() {
+    let records = [
+        one_cpu(10, 1000),
+        with(11, "vmstat", "pgpgin 500000\npgfault 900000\n"),
+        with(12, "vmstat", "pgpgin 500007\npgfault 900003\n"),
+    ];
+    let text = replay("sadf", &["-d", "--", "-B"], &records).unwrap();
+    let lines: Vec<_> = text.lines().skip(1).collect();
+    assert!(lines[0].ends_with(" UTC;;;;;;;;;;"), "{text}");
+    assert!(lines[1].contains(" UTC;7.00;;3.00;"), "{text}");
+}
+#[test]
+fn a_file_that_starts_with_a_comment_names_the_system_that_wrote_it() {
+    // As older versions wrote it, without the system.
+    let mut first = history::Record::new(5);
+    let comment = b"a \"b\" \x1b[2J \xff".to_vec();
+    first.fields.insert(b"comment".to_vec(), comment);
+    let records = [
+        first,
+        one_cpu(10, 1000),
+        one_cpu(11, 1100),
+        restart(20, b"1"),
+    ];
+    let text = replay("sadf", &["-j", "-C"], &records).unwrap();
+    assert!(text.contains("\"nodename\": \"h\""), "{text}");
+    assert!(text.contains("\"number-of-cpus\": 1"), "{text}");
+    assert!(
+        text.contains("\"com\": \"a \\\"b\\\" \\u001b[2J \u{fffd}\""),
+        "{text}"
+    );
+    let text = replay("sadf", &["-p", "-C"], &records).unwrap();
+    // One command must not reach the terminal, and other bytes stay.
+    assert!(
+        text.starts_with("h\t-1\t1970-01-01 00:00:05 UTC\tCOM a \"b\" ?[2J \u{fffd}\n"),
+        "{text}"
+    );
+    let text = replay("sadf", &["-J", "-C"], &records).unwrap();
+    let events: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("\"event\""))
+        .collect();
+    let start = "{\"timestamp\":\"1970-01-01 00:00:";
+    assert_eq!(
+        events,
+        [
+            format!(
+                "{start}05\",\"type\":\"event\",\"name\":\"a \\\"b\\\" \\u001b[2J \u{fffd}\"}}"
+            ),
+            format!("{start}20\",\"type\":\"event\",\"name\":\"LINUX RESTART\"}}"),
+        ]
+    );
+    assert!(replay("sadf", &["-J", "-H"], &records).is_err());
+}
+#[test]
+fn the_times_of_s_and_e_are_those_that_the_report_shows() {
+    let records = [0, 1, 2, 3].map(|hour| with(hour * 3600 + 1, "offset", "7200"));
+    let shown = |args: &[&str]| {
+        let text = replay("sadf", &[&["-j"], args].concat(), &records).unwrap();
+        text.matches("\"interval\"").count()
+    };
+    assert_eq!(shown(&["-s", "03:00"]), 0);
+    assert_eq!(shown(&["-t", "-s", "03:00"]), 2);
+    assert_eq!(shown(&["-t", "-e", "03:30"]), 1);
+}
+#[test]
+fn a_damaged_file_shows_what_comes_before_the_damage() {
+    let mut torn = vec![];
+    one_cpu(12, 1200).write(&mut torn).unwrap();
+    torn.pop();
+    let good = [one_cpu(10, 1000), one_cpu(11, 1100)];
+    for (name, args) in [("sar", ["-u"]), ("sadf", ["-p"]), ("sadf", ["-j"])] {
+        let whole = replay(name, &args, &good).unwrap();
+        let (text, result) = replay_with(name, &args, &good, &torn).unwrap();
+        assert_eq!(text, whole, "{name}");
+        assert!(result.is_err(), "{name}");
+    }
+    // A name for each place of a table that is nearly all places, from a small file.
+    let head: String = (0..2000).map(|n| format!(" CPU{n}")).collect();
+    let table = format!("{head}\n{}", "1: 1\n".repeat(2000));
+    let records = [
+        with(10, "interrupts", &table),
+        with(11, "interrupts", &table),
+    ];
+    assert!(replay("sar", &["-I"], &records).is_err());
+}
+#[test]
+fn the_summary_keeps_items_and_columns_apart() {
+    // Two devices on one bus, and two that are alike.
+    let usb = "1\t0951\t1666\t100\tA\tStick\n1\t046d\tc077\t98\tB\tMouse\n\
+               1\t046d\tc077\t98\tB\tMouse\n";
+    let records = [10, 11, 12].map(|time| with(time, "usb", usb));
+    let text = replay("sar", &["-m", "USB"], &records).unwrap();
+    assert_eq!(
+        rows(&text, "Summary:"),
+        [
+            "1 951 1666 100 A Stick",
+            "1 46d c077 98 B Mouse",
+            "1 46d c077 98 B Mouse"
+        ],
+        "{text}"
+    );
+    // The columns move when processor 0 goes off line.
+    let records = [
+        with(10, "interrupts", "  CPU0 CPU1\n 5: 100 1000\n"),
+        with(11, "interrupts", "  CPU0 CPU1\n 5: 110 1500\n"),
+        with(12, "interrupts", "  CPU1\n 5: 2100\n"),
+        with(13, "interrupts", "  CPU1\n 5: 2800\n"),
+    ];
+    let text = replay("sar", &["-x", "-I", "ALL", "-P", "ALL"], &records).unwrap();
+    let extremes = ["Minimum:", "Maximum:"].map(|name| rows(&text, name).join("|"));
+    assert_eq!(
+        extremes,
+        [
+            "sum 490.00 500.00|5 490.00 500.00",
+            "sum 700.00 700.00|5 700.00 700.00"
+        ],
+        "{text}"
+    );
+}
+#[test]
+fn mpstat_reports_everything_where_there_is_no_table_of_interrupts() {
+    let (dir, folders) = unpack("tables");
+    for empty in [true, false] {
+        for file in ["interrupts", "softirqs"] {
+            for folder in &folders {
+                let path = folder.join("proc").join(file);
+                if empty {
+                    fs::write(path, "").unwrap();
+                } else {
+                    fs::remove_file(path).unwrap();
+                }
+            }
+        }
+        let text = show("mpstat -A 1 1", &folders).unwrap();
+        assert!(text.contains("intr/s\n"), "{text}");
+        assert!(show("mpstat -I SUM -P ALL 1 1", &folders).is_err());
+    }
+    fs::remove_dir_all(dir).unwrap();
 }
 fn system(r: &mut history::Record) {
     r.fields

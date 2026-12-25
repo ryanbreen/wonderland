@@ -124,7 +124,8 @@ Name a new daily file saYYYYMMDD rather than saDD.
 .TP
 .B \-s [TIME], \-e [TIME]
 Start or end at a time of a file, HH:MM, HH:MM:SS, or ten digits for the seconds since
-1970. Without a TIME they are 08:00 and 18:00.
+1970. Without a TIME they are 08:00 and 18:00. A time of day is one that the report
+shows, so with \-t it is in the time zone of the file.
 .TP
 .B \-i SECONDS
 Use the samples of a file that are at least this far apart.
@@ -168,8 +169,22 @@ counts every device but the partitions.
 The columns of ICMP and EICMP follow the names in /proc/net/snmp. Where the kernel has
 newer counters among them, the original shows other counters under some names.
 .PP
-A counter that went back shows 0 for the interval. A disk or an interface that went
-back was replaced, and counts from zero.
+A counter that went back shows 0 for the interval, but a disk or an interface whose
+transfers and amounts both went back was replaced, and counts from zero. So does a
+processor whose idle time went back to less than the interval. A counter of a disk or an
+interface that passed the end of its 32 bits goes on from there. In these cases the
+original can show what was counted since the start of the system as if it were of one
+interval.
+.PP
+A report whose counters the sample before did not have shows a \- for what they gained.
+.PP
+A name that a device, a file, or a comment brought has a ? in place of each control
+character, so that it cannot change the terminal.
+.PP
+Where a file is damaged, or ends within a sample because the disk was full, sar shows
+what comes before that, and then an error. A sample that does not fit on the disk is
+taken out again, so that later ones can follow. A table of interrupts that names many more
+processors than it counts is damage too.
 .SH HOSTS
 A report that a system has no counters for is an error that names the report. If other
 reports remain, sar shows those, and \-A and the keyword ALL leave such reports out. A

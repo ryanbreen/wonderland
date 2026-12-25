@@ -25,7 +25,12 @@ const CPUS: &[u8] = b"cpus";
 pub(super) const PHYSICAL: &[u8] = b"physical";
 
 #[derive(Debug)]
-pub(super) struct FileError(PathBuf, bool);
+pub(super) enum FileError {
+    Missing(PathBuf),
+    Invalid(PathBuf),
+    /// The file ends within a record.
+    Torn,
+}
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("activity file error")
@@ -34,23 +39,34 @@ impl fmt::Display for FileError {
 impl std::error::Error for FileError {}
 impl FileError {
     pub(super) fn print(&self) -> ExitCode {
-        let mut err = io::stderr().lock();
-        let _ = err.write_all(if self.1 {
-            b"Invalid system activity file: "
-        } else {
-            b"Cannot open "
-        });
-        let _ = err.write_all(self.0.as_os_str().as_bytes());
-        let _ = err.write_all(if self.1 {
-            b"\n"
-        } else {
-            b": No such file or directory\n"
-        });
-        ExitCode::from(if self.1 { 3 } else { 2 })
+        let (start, path, end, status) = match self {
+            Self::Missing(path) => ("Cannot open ", Some(path), ": No such file or directory", 2),
+            Self::Invalid(path) => ("Invalid system activity file: ", Some(path), "", 3),
+            Self::Torn => ("End of system activity file unexpected", None, "", 2),
+        };
+        let path = path.map_or(&b""[..], |path| path.as_os_str().as_bytes());
+        let line = [start.as_bytes(), path, end.as_bytes(), b"\n"].concat();
+        let _ = io::stderr().lock().write_all(&line);
+        ExitCode::from(status)
     }
 }
 fn failure(path: &Path, corrupt: bool) -> io::Error {
-    io::Error::other(FileError(path.into(), corrupt))
+    io::Error::other(match corrupt {
+        true => FileError::Invalid(path.into()),
+        false => FileError::Missing(path.into()),
+    })
+}
+/// Whether a table of interrupts has far more places than counters. A line has one for each
+/// processor, but for a few such as ERR, and no system has more than some thousands. The
+/// report has all places, so a small file with many would take any amount of memory.
+fn sparse(table: &[u8]) -> bool {
+    let mut rows = lines(table);
+    let cpus = rows.next().map_or(0, |head| words(head).count());
+    let short = |row: &&[u8]| {
+        let counts = words(row).skip(1).take(cpus);
+        counts.filter(|n| parse::<u64>(n).is_ok()).count() < cpus
+    };
+    cpus > 8192 || rows.filter(short).count() > 8
 }
 #[derive(Clone)]
 pub(super) struct Record {
@@ -140,6 +156,18 @@ impl Record {
             .insert(CPUS.to_vec(), cpus.to_string().into_bytes());
         Ok(rec)
     }
+    /// Takes what this record does not say of its system from another of the same file.
+    pub fn complete(&mut self, other: &Self, cpus: Option<usize>) {
+        for key in [SYSTEM, OFFSET, ZONE] {
+            if let (false, Some(value)) = (self.fields.contains_key(key), other.fields.get(key)) {
+                self.fields.insert(key.to_vec(), value.clone());
+            }
+        }
+        if let (None, Some(cpus)) = (self.fields.get(CPUS), cpus) {
+            self.fields
+                .insert(CPUS.to_vec(), cpus.to_string().into_bytes());
+        }
+    }
     /// The sources of the reports that hold `flags` of sadc -S, and of those that need none.
     fn sources(flags: u8) -> BTreeSet<&'static str> {
         let kept = |source: &&str| {
@@ -222,18 +250,22 @@ impl Record {
         if r.read(&mut size[..1])? == 0 {
             return Ok(None);
         }
-        r.read_exact(&mut size[1..])?;
+        let torn = |e: io::Error| match e.kind() {
+            io::ErrorKind::UnexpectedEof => io::Error::other(FileError::Torn),
+            _ => e,
+        };
+        r.read_exact(&mut size[1..]).map_err(torn)?;
         let n = u32::from_le_bytes(size) as usize;
         if !(8..=LIMIT).contains(&n) {
             return Err(invalid());
         }
         let mut buf = vec![0; n];
-        r.read_exact(&mut buf)?;
+        r.read_exact(&mut buf).map_err(torn)?;
         let mut s = &buf[..];
         let mut rec = Self::new(u64::from_le_bytes(take(&mut s)?));
         while !s.is_empty() {
             let k = take::<1>(&mut s)?[0] as usize;
-            let v = u32::from_le_bytes(take(&mut s)?) as usize;
+            let v = u32::from_le_bytes(take(&mut s).map_err(|_| invalid())?) as usize;
             if k == 0 || k + v > s.len() {
                 return Err(invalid());
             }
@@ -245,6 +277,14 @@ impl Record {
                 return Err(invalid());
             }
             s = &s[k + v..]
+        }
+        // A sample has a time since boot, and every record a time that a clock can show.
+        if !rec.is_restart() && !rec.fields.contains_key(b"comment".as_slice()) {
+            rec.uptime()?;
+        }
+        export::at(rec.time, "%T")?;
+        if sparse(rec.get(b"interrupts")) {
+            return Err(invalid());
         }
         Ok(Some(rec))
     }
@@ -352,7 +392,25 @@ pub(super) fn append(
     if replace {
         file.set_len(0)?
     }
-    file.write_all(&bytes)?;
+    let start = file.metadata()?.len();
+    let mut done = 0;
+    while done < bytes.len() {
+        let e = match file.write(&bytes[done..]) {
+            Ok(0) => io::ErrorKind::WriteZero.into(),
+            Ok(n) => {
+                done += n;
+                continue;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => e,
+        };
+        // A part of a record, such as a full disk leaves, would hide all that follow it. If
+        // another program has written meanwhile, the end is not ours to cut.
+        if done > 0 && file.metadata()?.len() == start + done as u64 {
+            file.set_len(start)?;
+        }
+        return Err(e);
+    }
     if o.has(b'f') {
         file.sync_data()?
     }
@@ -404,8 +462,8 @@ pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
             else {
                 return Record::restart(now);
             };
-            let mut rec = Record::new(now);
-            rec.place()?;
+            // A file may begin with a comment, which then says whose file it is.
+            let mut rec = Record::restart(now)?;
             rec.fields.insert(b"comment".to_vec(), v.to_vec());
             Ok(rec)
         };

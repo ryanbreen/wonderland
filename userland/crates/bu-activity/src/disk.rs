@@ -580,7 +580,7 @@ pub(super) fn report(
             if o.json {
                 json_start(w, &look.date(time)?, cpus, &system)?
             } else {
-                header(w, look, time, cpus, &system)?
+                header(w, &look.date(time)?, cpus, &system)?
             }
         }
         if i > 0 || !skip {
@@ -675,7 +675,7 @@ impl Report<'_> {
             for (name, disk, devices) in rows {
                 let values = columns(o, disk, self.dt, self.unit, *devices);
                 if !o.pretty {
-                    let mut name = name.clone();
+                    let mut name = clean(name);
                     name.resize(name.len().max(13), b' ');
                     look.paint(w, Ink::Item, &name)?;
                 }
@@ -688,7 +688,7 @@ impl Report<'_> {
                     look.value(w, color, column.value, &column.text(o, self.scale))?;
                 }
                 if o.pretty {
-                    look.paint(w, Ink::Item, &[b" ", &name[..]].concat())?;
+                    look.paint(w, Ink::Item, &[b" ", &clean(name)[..]].concat())?;
                 }
                 writeln!(w)?;
             }

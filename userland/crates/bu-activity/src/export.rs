@@ -79,7 +79,7 @@ pub(super) fn database(
     for (name, text) in before {
         let all = name == "CPU" && text == b"all";
         let text = if all { b"-1" } else { text };
-        w.write_all(&[b";", text].concat())?;
+        w.write_all(&[b";", &clean(text)[..]].concat())?;
     }
     for (column, &value) in table.columns.split_whitespace().zip(&row.values) {
         write!(w, ";")?;
@@ -89,7 +89,7 @@ pub(super) fn database(
         }
     }
     for (_, text) in after {
-        w.write_all(&[b";", text].concat())?;
+        w.write_all(&[b";", &clean(text)[..]].concat())?;
     }
     Ok(())
 }
@@ -113,22 +113,24 @@ pub(super) fn pattern(
         "BUS" => "bus",
         _ => "",
     };
-    let start = [start, prefix.as_bytes(), name, b"\t"].concat();
+    let start = [start, prefix.as_bytes(), &clean(name), b"\t"].concat();
+    let mut line = |column: &str, text: &[u8]| {
+        w.write_all(&[&start, column.as_bytes(), b"\t", text, b"\n"].concat())
+    };
     for (column, text) in before.iter().skip(1) {
-        w.write_all(&[&start, column.as_bytes(), b"\t", text, b"\n"].concat())?;
+        line(column, &clean(text))?;
     }
     for (column, &value) in table.columns.split_whitespace().zip(&row.values) {
         if !value.is_nan() {
-            w.write_all(&start)?;
             let column = match column.strip_prefix("CPU") {
                 Some(cpu) => format!("cpu{cpu}"),
                 None => column.into(),
             };
-            writeln!(w, "{column}\t{}", number(column.as_str(), value, dec))?;
+            line(&column, number(&column, value, dec).as_bytes())?;
         }
     }
     for (column, text) in after {
-        w.write_all(&[&start, column.as_bytes(), b"\t", text, b"\n"].concat())?;
+        line(column, &clean(text))?;
     }
     Ok(())
 }
@@ -204,20 +206,20 @@ impl Fields {
 }
 /// A text in XML, which cannot hold these characters as they are.
 fn marked(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for &b in text {
-        match b {
-            b'&' => out.extend(b"&amp;"),
-            b'<' => out.extend(b"&lt;"),
-            b'>' => out.extend(b"&gt;"),
-            b'"' => out.extend(b"&quot;"),
-            // XML 1.0 has no other control characters.
-            b'\t' | b'\n' | b'\r' => out.extend(format!("&#{b};").bytes()),
-            0..=31 => out.push(b'?'),
-            _ => out.push(b),
+    let mut out = String::new();
+    for c in String::from_utf8_lossy(text).chars() {
+        match c {
+            '&' => out += "&amp;",
+            '<' => out += "&lt;",
+            '>' => out += "&gt;",
+            '"' => out += "&quot;",
+            // XML 1.0 has no other control characters below the space.
+            '\t' | '\n' | '\r' | '\x7f'..='\u{9f}' => out += &format!("&#{};", c as u32),
+            '\0'..='\x1f' => out.push('?'),
+            _ => out.push(c),
         }
     }
-    out
+    out.into_bytes()
 }
 /// The name of a column in JSON and XML.
 fn field(kind: &str, column: &str, json: bool) -> String {
@@ -352,7 +354,8 @@ fn row_fields(table: &Table, shape: Option<&Shape>, row: &Row, json: bool, dec: 
     if let (Some(shape), Some((_, name))) = (shape, before.first()) {
         let id = shape.id[usize::from(!json)];
         // A name that JSON has as a number.
-        match shape.number && json && parse::<u64>(name).is_ok() {
+        let plain = parse::<u64>(name).is_ok_and(|n| n.to_string().as_bytes() == *name);
+        match shape.number && json && plain {
             true => fields.raw(id, name),
             false => fields.text(id, name),
         }
@@ -385,7 +388,8 @@ fn transfers(table: &Table, row: &Row, json: bool, dec: usize) -> Block {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.as_str())
     };
-    let total = find("tps").unwrap_or_default();
+    // The system may not count them.
+    let total = find("tps");
     let mut parts = Vec::new();
     for (group, names) in [
         ("io-reads", ["rtps", "bread"]),
@@ -407,15 +411,14 @@ fn transfers(table: &Table, row: &Row, json: bool, dec: usize) -> Block {
         }
     }
     if json {
-        let mut text = format!("\"io\": {{\"tps\": {total}").into_bytes();
-        for part in parts {
-            text.extend(b", ");
-            text.extend(part.open);
-        }
-        text.push(b'}');
-        return Block::line(text);
+        let total = total.map(|total| format!("\"tps\": {total}").into_bytes());
+        let parts = parts.into_iter().map(|part| part.open);
+        let list: Vec<_> = total.into_iter().chain(parts).collect();
+        return object("io", &list.join(&b", "[..]));
     }
-    parts.insert(0, Block::line(format!("<tps>{total}</tps>")));
+    if let Some(total) = total {
+        parts.insert(0, Block::line(format!("<tps>{total}</tps>")));
+    }
     Block::around("<io per=\"second\">", parts, "</io>")
 }
 /// The interrupts, where XML has an element for each count.

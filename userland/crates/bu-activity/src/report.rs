@@ -35,11 +35,15 @@ impl<'a, W: Write> Printer<'a, W> {
         }
         self.recorded.clone().map_or_else(live_system, Ok)
     }
+    /// The time of a record in the zone where it was taken.
+    fn local(&self, r: &Record, form: &str) -> Result<String> {
+        at(r.time.saturating_add_signed(r.offset().unwrap_or(0)), form)
+    }
     /// The time of a record in the zone that -T, -t, or -U asks for.
     fn moment(&self, r: &Record) -> Result<Moment> {
         let text = |form| {
             if self.options.has(b't') {
-                at(r.time.saturating_add_signed(r.offset().unwrap_or(0)), form)
+                self.local(r, form)
             } else if self.format == 0 || self.options.has(b'T') {
                 stamp(r.time, form)
             } else {
@@ -69,9 +73,10 @@ impl<'a, W: Write> Printer<'a, W> {
     /// The host, the interval, and the time, which start a line of -d or -p.
     fn lead(&mut self, r: &Record, interval: &str) -> Result<Vec<u8>> {
         let [_, host, _, _] = self.system(r)?;
-        let time = self.clock(r)?;
+        let time = clean(self.clock(r)?.as_bytes());
         let sep = if self.format == b'd' { ";" } else { "\t" };
-        Ok([&host, format!("{sep}{interval}{sep}{time}").as_bytes()].concat())
+        let middle = format!("{sep}{interval}{sep}");
+        Ok([&clean(&host), middle.as_bytes(), &time].concat())
     }
     /// A restart or comment line among the rows of a text or database report.
     fn note(&mut self, r: &Record, text: &[u8], ink: Ink) -> Result<()> {
@@ -155,6 +160,16 @@ impl<'a, W: Write> Printer<'a, W> {
         }
         Ok(())
     }
+    /// A line of JSON for a restart or a comment, for -J.
+    fn event(&mut self, r: &Record, name: &[u8]) -> Result<()> {
+        let time = self.clock(r)?;
+        write!(
+            self.w,
+            "{{\"timestamp\":\"{time}\",\"type\":\"event\",\"name\":\""
+        )?;
+        self.w.write_all(&quoted(name))?;
+        writeln!(self.w, "\"}}")
+    }
     /// A line of JSON for each row of an interval, for -J.
     fn objects(&mut self, r: &Record, tables: &[Table]) -> Result<()> {
         let time = self.clock(r)?;
@@ -184,10 +199,13 @@ impl<'a, W: Write> Printer<'a, W> {
         w.flush()
     }
 }
+/// The day that -1, -2, and so on ask for.
+fn day(o: &Args, now: u64) -> Result<u64> {
+    now.checked_sub(u64::from(o.days.unwrap_or(0)) * 86400)
+        .ok_or_else(bad)
+}
 fn source(o: &Args, now: u64) -> Result<PathBuf> {
-    let now = now
-        .checked_sub(u64::from(o.days.unwrap_or(0)) * 86400)
-        .ok_or_else(bad)?;
+    let now = day(o, now)?;
     let path = o
         .value(b'f')
         .map(|v| PathBuf::from(OsStr::from_bytes(v)))
@@ -297,10 +315,10 @@ fn flush(
     segment.clear();
     Ok(())
 }
-/// Whether -s and -e take a record. A time of day before that of -s is of the next day.
-fn chosen(o: &Args, time: u64) -> Result<bool> {
+/// Whether -s and -e take a record of the `time` that the report shows as `clock`. A time of
+/// day before that of -s is of the next day.
+fn chosen(o: &Args, time: u64, clock: &str) -> Result<bool> {
     const EPOCH: u64 = 1_000_000_000;
-    let clock = stamp(time, "%T")?;
     let day = clock.split(':').try_fold(0, |sum, part| {
         Ok::<_, io::Error>(sum * 60 + parse::<u64>(part.as_bytes())?)
     })?;
@@ -323,8 +341,59 @@ fn chosen(o: &Args, time: u64) -> Result<bool> {
         (start, end) => start.is_none_or(after) && end.is_none_or(before),
     })
 }
+/// The records of a file, up to its end or to the first that is damaged.
+struct Records {
+    file: fs::File,
+    ahead: VecDeque<Record>,
+    failed: Option<io::Error>,
+}
+impl Records {
+    fn open(path: &Path) -> Result<Self> {
+        let mut records = Self {
+            file: history::open(path)?,
+            ahead: VecDeque::new(),
+            failed: None,
+        };
+        // Older comments and restarts do not say which system they are from.
+        while let Some(r) = records.read() {
+            let named = r.system().is_some() || r.fields.contains_key(b"stat".as_slice());
+            records.ahead.push_back(r);
+            if named {
+                break;
+            }
+        }
+        if let [first, .., named] = records.ahead.make_contiguous() {
+            first.complete(named, count(named));
+        }
+        Ok(records)
+    }
+    fn read(&mut self) -> Option<Record> {
+        if self.failed.is_some() {
+            return None;
+        }
+        Record::read(&mut self.file).unwrap_or_else(|e| {
+            self.failed = Some(e);
+            None
+        })
+    }
+}
+impl Iterator for Records {
+    type Item = Record;
+    fn next(&mut self) -> Option<Record> {
+        self.ahead.pop_front().or_else(|| self.read())
+    }
+}
+/// How many processors a record says that its system has.
+fn count(r: &Record) -> Option<usize> {
+    r.cpus().or(Some(cpus(r)).filter(|&n| n > 0))
+}
 fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Result<()> {
-    let mut file = history::open(path)?;
+    let mut records = Records::open(path)?;
+    if records.ahead.is_empty() {
+        if let Some(e) = records.failed {
+            return Err(e);
+        }
+    }
     let mut prev: Option<Record> = None;
     let mut baseline: Option<Record> = None;
     let mut remaining = o.numbers.get(1).copied().unwrap_or(u32::MAX);
@@ -342,15 +411,15 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
     let document = matches!(printer.format, b'j' | b'x');
     // -H is the start of the document alone.
     let statistics = !o.has(b'H');
-    while let Some(mut r) = Record::read(&mut file)? {
+    for mut r in records.by_ref() {
         let restarted = r.is_restart();
+        // A comment without -C comes first in some files, and says which system it is.
+        printer.system(&r)?;
+        let chosen = chosen(o, r.time, &printer.moment(&r)?.clock)?;
         if document {
-            let count = if restarted {
-                r.cpus()
-            } else {
-                Some(cpus(&r)).filter(|n| *n > 0)
-            };
-            printer.document.start(printer.w, &r, count, statistics)?;
+            printer
+                .document
+                .start(printer.w, &r, count(&r), statistics)?;
             if !statistics {
                 return printer.document.finish(printer.w, false, false);
             }
@@ -374,7 +443,7 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
                     if let Some(old) = restart.take() {
                         printer.restart(&old, old.cpus())?
                     }
-                    restart = Some(r);
+                    restart = chosen.then_some(r);
                     baseline = None;
                     prev = None;
                     continue;
@@ -382,16 +451,24 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
                 baseline = None;
                 prev = None
             }
+            if !chosen {
+                continue;
+            }
             if document && restarted {
                 let time = printer.moment(&r)?;
                 printer.document.restart(&time, r.cpus());
-            } else if !restarted && o.has(b'C') {
+            } else if restarted {
+                printer.event(&r, b"LINUX RESTART")?;
+            } else if o.has(b'C') {
                 let text = r.get(b"comment").to_vec();
                 if grouped {
-                    segment.push(Entry::Comment(r, [b"COM ".as_slice(), &text].concat()));
+                    let text = [b"COM ".as_slice(), &clean(&text)].concat();
+                    segment.push(Entry::Comment(r, text));
                 } else if document {
                     let time = printer.moment(&r)?;
                     printer.document.comment(&time, &text);
+                } else {
+                    printer.event(&r, &text)?;
                 }
             }
             continue;
@@ -401,7 +478,7 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
         if let Some(old) = restart.take() {
             printer.restart(&old, old.cpus().or(Some(count)))?
         }
-        if !chosen(o, r.time)? {
+        if !chosen {
             continue;
         }
         if let Some(ref old) = prev {
@@ -491,7 +568,8 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
             .document
             .finish(printer.w, statistics, o.has(b'C'))?;
     }
-    Ok(())
+    // What comes before the damage is in the report.
+    records.failed.map_or(Ok(()), Err)
 }
 /// The text report's system line, once, before its first row or restart.
 fn heading(
@@ -502,7 +580,12 @@ fn heading(
 ) -> Result<()> {
     if !*headed && printer.format == 0 {
         let system = printer.system(r)?;
-        header(printer.w, &printer.text.look, r.time, cpus, &system)?;
+        let look = &printer.text.look;
+        let date = match printer.options.has(b't') {
+            true => printer.local(r, look.form())?,
+            false => look.date(r.time)?,
+        };
+        header(printer.w, &date, cpus, &system)?;
         *headed = true
     }
     Ok(())
@@ -515,9 +598,14 @@ fn summarize(o: &Args, path: &Path, now: u64) -> Result<()> {
     }
     let dir = history::dir();
     let mut buf = vec![];
-    playback(o, path, &mut Printer::new(&mut buf, 0, o))?;
+    // What a damaged file has before the damage is worth a report too.
+    let played = playback(o, path, &mut Printer::new(&mut buf, 0, o));
+    if played.is_err() && buf.is_empty() {
+        return played;
+    }
     let long = path.file_name().is_some_and(|s| s.as_bytes().len() == 10);
-    let report = dir.join(stamp(now, if long { "sar%Y%m%d" } else { "sar%d" })?);
+    let form = if long { "sar%Y%m%d" } else { "sar%d" };
+    let report = dir.join(stamp(day(o, now)?, form)?);
     let tmp = dir.join(format!(".sar-{}", std::process::id()));
     let mut file = fs::OpenOptions::new()
         .create_new(true)
@@ -553,7 +641,7 @@ fn summarize(o: &Args, path: &Path, now: u64) -> Result<()> {
             fs::remove_file(entry.path())?
         }
     }
-    Ok(())
+    played
 }
 pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
     let now = seconds()?;

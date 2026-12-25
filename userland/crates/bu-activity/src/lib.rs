@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 use bu_proc::Proc;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     env,
     ffi::{OsStr, OsString},
     fs,
@@ -80,37 +80,56 @@ fn live_system() -> Result<System> {
 /// The system line. It names the CPU count only when one is known.
 fn header(
     w: &mut impl Write,
-    look: &look::Look,
-    time: u64,
+    date: &str,
     count: impl Into<Option<usize>>,
     system: &System,
 ) -> Result<()> {
-    let [os, host, release, arch] = system;
+    let [os, host, release, arch] = system.each_ref().map(|name| clean(name));
     for part in [os, release] {
-        w.write_all(part)?;
+        w.write_all(&part)?;
         write!(w, " ")?
     }
     write!(w, "(")?;
-    w.write_all(host)?;
-    write!(w, ") \t{} \t_", look.date(time)?)?;
-    w.write_all(arch)?;
+    w.write_all(&host)?;
+    write!(w, ") \t{date} \t_")?;
+    w.write_all(&arch)?;
     write!(w, "_")?;
     if let Some(count) = count.into() {
         write!(w, "\t({count} CPU)")?
     }
     writeln!(w)
 }
-/// A name in a JSON string, which cannot hold a quote, a backslash, or a control as it is.
-fn quoted(name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for &b in name {
-        match b {
-            b'"' | b'\\' => out.extend([b'\\', b]),
-            0..=31 => out.extend(format!("\\u{b:04x}").bytes()),
-            _ => out.push(b),
-        }
+/// A name for a line of text, with a question mark for each control character. Processes,
+/// USB devices, and data files bring names that others chose, and those must neither reach
+/// the terminal as commands nor start a line of their own.
+fn clean(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(name.len());
+    for chunk in name.utf8_chunks() {
+        let valid = chunk.valid().chars();
+        out.extend(
+            valid
+                .map(|c| if c.is_control() { '?' } else { c })
+                .collect::<String>()
+                .bytes(),
+        );
+        // Some terminals also take the bytes from 128 to 159 for control characters.
+        let other = |&b: &u8| if b < 160 { b'?' } else { b };
+        out.extend(chunk.invalid().iter().map(other));
     }
     out
+}
+/// A name in a JSON string, which cannot hold a quote, a backslash, a control, or a byte
+/// that is not UTF-8 as it is.
+fn quoted(name: &[u8]) -> Vec<u8> {
+    let mut out = String::new();
+    for c in String::from_utf8_lossy(name).chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_control() => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out.into_bytes()
 }
 /// The start of the JSON reports of iostat and mpstat, up to the first reading.
 fn json_start(w: &mut impl Write, date: &str, cpus: usize, system: &System) -> Result<()> {

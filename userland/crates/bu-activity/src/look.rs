@@ -68,7 +68,15 @@ impl Look {
         codes
     }
     pub fn date(&self, time: u64) -> Result<String> {
-        stamp(time, if self.iso { "%Y-%m-%d" } else { "%m/%d/%y" })
+        stamp(time, self.form())
+    }
+    /// The form of a date.
+    pub fn form(&self) -> &'static str {
+        if self.iso {
+            "%Y-%m-%d"
+        } else {
+            "%m/%d/%y"
+        }
     }
     pub fn paint(&self, w: &mut impl Write, ink: Ink, text: &[u8]) -> Result<()> {
         let code = self.codes.as_ref().map_or("", |codes| &codes[ink as usize]);
@@ -85,6 +93,7 @@ impl Look {
     }
     /// The name of an item, at the right of a column of `width` with a space before it.
     pub fn item(&self, w: &mut impl Write, width: usize, name: &[u8]) -> Result<()> {
+        let name = clean(name);
         let mut text = vec![b' '; width.saturating_sub(name.len()).max(1)];
         text.extend(name);
         self.paint(w, Ink::Item, &text)

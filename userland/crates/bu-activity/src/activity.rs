@@ -525,7 +525,8 @@ fn counters(data: &[u8]) -> Map {
         .collect()
 }
 fn number(text: Option<&&[u8]>) -> f64 {
-    text.and_then(|text| parse(text).ok()).unwrap_or(f64::NAN)
+    let value = text.and_then(|text| parse(text).ok());
+    value.filter(|n: &f64| n.is_finite()).unwrap_or(f64::NAN)
 }
 /// A sensor's value in units, and where it is between its limits.
 fn scaled(line: &[&[u8]]) -> Vec<f64> {
@@ -545,7 +546,7 @@ pub(super) struct Interval<'a> {
 impl Interval<'_> {
     pub fn table(&self, activity: &'static Activity) -> Table {
         let choice = self.choice;
-        let columns = match activity.kind {
+        let columns: Cow<str> = match activity.kind {
             "CPU" if choice.all_cpu => {
                 "%usr %nice %sys %iowait %steal %irq %soft %guest %gnice %idle".into()
             }
@@ -562,6 +563,22 @@ impl Interval<'_> {
             }
             _ => activity.columns.into(),
         };
+        let mut rows = (activity.rows)(self);
+        // A file that the older reading does not have says nothing about what the counters
+        // gained since then. The disks that are hardware and the speeds are no counters.
+        let mut counted = activity.sources.iter().filter(|source| {
+            let there = |record: &Record| record.fields.contains_key(source.as_bytes());
+            !matches!(**source, "physical" | "net/speed") && there(self.now) && !there(self.old)
+        });
+        if !self.since_boot() && counted.next().is_some() {
+            for row in &mut rows {
+                for (column, value) in columns.split_whitespace().zip(&mut row.values) {
+                    if sar::rate(activity.kind, column) {
+                        *value = f64::NAN;
+                    }
+                }
+            }
+        }
         Table {
             activity,
             columns,
@@ -569,8 +586,19 @@ impl Interval<'_> {
                 "filesystems" if choice.mounts => "MOUNTPOINT",
                 _ => activity.tail,
             },
-            rows: (activity.rows)(self),
+            rows,
         }
+    }
+    /// Whether there is no older reading, and all counters are from zero.
+    fn since_boot(&self) -> bool {
+        self.old.fields.is_empty()
+    }
+    /// What a counter gained in a second. One that only the new reading has is not a number.
+    fn gained(&self, now: Option<u64>, old: Option<u64>) -> f64 {
+        let old = old.or(self.since_boot().then_some(0));
+        now.zip(old).map_or(f64::NAN, |(now, old)| {
+            now.saturating_sub(old) as f64 / self.dt
+        })
     }
     fn maps(&self, source: &str) -> [Map; 2] {
         [self.now, self.old].map(|record| counters(record.get(source.as_bytes())))
@@ -592,11 +620,9 @@ impl Interval<'_> {
                         .into_iter()
                         .collect(),
                 };
-                (!found.is_empty()).then(|| found.iter().sum::<u64>())
+                found.into_iter().reduce(u64::saturating_add)
             });
-            now.map_or(f64::NAN, |now| {
-                now.saturating_sub(old.unwrap_or(0)) as f64 / self.dt
-            })
+            self.gained(now, old)
         };
         vec![Row::new(b"", names.iter().map(rate).collect())]
     }
@@ -620,9 +646,8 @@ impl Interval<'_> {
         };
         let [now, old] = [self.now, self.old].map(read);
         let rate = |name: &str| {
-            let old = old.get(name.as_bytes()).copied().unwrap_or(0);
-            now.get(name.as_bytes())
-                .map_or(f64::NAN, |now| now.saturating_sub(old) as f64 / self.dt)
+            let [now, old] = [&now, &old].map(|map| map.get(name.as_bytes()).copied());
+            self.gained(now, old)
         };
         vec![Row::new(b"", names.split(' ').map(rate).collect())]
     }
@@ -725,9 +750,9 @@ impl Interval<'_> {
             }
             let old = old.iter().find(|(key, _)| *key == name);
             // An interface that went and came back counts from zero.
-            let old = old.filter(|(_, old)| now.iter().zip(old).all(|(now, old)| now >= old));
+            let old = old.filter(|(_, old)| !restarted(&now, old, &[(0, 1), (8, 9)]));
             let before = |n: usize| old.and_then(|(_, old)| old.get(n)).copied().unwrap_or(0);
-            let rate = |n: usize| now[n].saturating_sub(before(n)) as f64 / self.dt;
+            let rate = |n: usize| growth(now[n], before(n)) as f64 / self.dt;
             let row = Row::new(name, values(&rate));
             if !self.choice.busy || row.values.iter().any(|&n| n > 0.) {
                 rows.push(row);
@@ -748,11 +773,11 @@ impl Interval<'_> {
             columns.push(("all".to_owned(), None));
         }
         for (i, name) in now.iter().enumerate() {
-            let before = match old.is_empty() {
+            let before = match old.is_empty() || old.get(i) == Some(name) {
                 true => Some(i),
                 false => old.iter().position(|old| old == name),
             };
-            let shown = |id| self.choice.cpu(id);
+            let shown = |id: &[u8]| parse::<u32>(id).is_ok() && self.choice.cpu(id);
             if let Some(before) = before.filter(|_| name.strip_prefix(b"CPU").is_some_and(shown)) {
                 let name = String::from_utf8_lossy(name).into_owned();
                 columns.push((name, Some([i, before])));
@@ -760,6 +785,21 @@ impl Interval<'_> {
         }
         columns
     }
+}
+/// Whether a device was replaced, which starts all of its counters over. `pairs` are the
+/// places of counters that only grow together, such as the bytes and the packets that an
+/// interface sent. One that wraps goes back alone.
+fn restarted(now: &[u64], old: &[u64], pairs: &[(usize, usize)]) -> bool {
+    let back = |n: usize| now[n] < old[n];
+    pairs.iter().any(|&(a, b)| back(a) && back(b))
+}
+/// What a counter gained, where the kernel or a driver may keep only 32 bits of it, as the
+/// kernel's iostats documentation says of the times of a disk.
+fn growth(now: u64, old: u64) -> u64 {
+    const HALF: u64 = 1 << 31;
+    let wrapped = now < HALF && (HALF..HALF * 2).contains(&old);
+    let now = if wrapped { now + HALF * 2 } else { now };
+    now.saturating_sub(old)
 }
 /// The interfaces with their counters, a name being all before the last colon.
 fn net(record: &Record) -> Vec<(&[u8], Vec<u64>)> {
@@ -832,7 +872,7 @@ fn processors(i: &Interval) -> Vec<Row> {
         // A processor that came in this interval has no line yet.
         let zero = start.then_some(&[0; 10]);
         if let Some(before) = old.get(&id).or(zero) {
-            let work = Work::between(before, ticks);
+            let work = Work::between(before, ticks, i.dt);
             if id.is_some() {
                 sum.add(&work);
             }
@@ -929,10 +969,11 @@ fn disk_table(i: &Interval) -> Vec<(Vec<u8>, Disk, Disk)> {
             let now: Vec<u64> = fields.map_while(|n| parse(n).ok()).collect();
             let now: Disk = array(&now);
             let before = old.get(name).copied().unwrap_or_default();
-            // So does a device, whose field 8 is not a counter.
-            let again = (0..now.len()).any(|n| n != 8 && now[n] < before[n]);
+            // The transfers and the sectors that were read, written, and discarded.
+            let again = restarted(&now, &before, &[(0, 2), (4, 6), (11, 13)]);
             let before = if again { Disk::default() } else { before };
-            Some((name.to_vec(), now, delta(now, before)))
+            let gained = std::array::from_fn(|n| growth(now[n], before[n]));
+            Some((name.to_vec(), now, gained))
         })
         .collect()
 }
@@ -950,12 +991,12 @@ fn transfers(i: &Interval) -> Vec<Row> {
         };
         if real {
             let [reads, writes, discards] = [d[0], d[4], d[11]];
-            let all = reads + writes + discards;
-            let counts = [all, reads, writes, discards, d[2], d[6], d[13]];
+            let counts = [reads, writes, discards, d[2], d[6], d[13]].map(|n| n as f64);
+            let all = counts[..3].iter().sum();
             total
                 .iter_mut()
-                .zip(counts)
-                .for_each(|(sum, n)| *sum += n as f64 / i.dt);
+                .zip([all].into_iter().chain(counts))
+                .for_each(|(sum, n)| *sum += n / i.dt);
         }
     }
     vec![Row::new(b"", total.to_vec())]
@@ -974,7 +1015,7 @@ fn disk_devices(i: &Interval) -> Vec<Row> {
         let name = shown.as_ref().unwrap_or(name);
         let listed = i.choice.devices.as_ref().is_none_or(|list| list.has(name));
         // A device that has done nothing since the start is left out.
-        let used = now[0] + now[4] + now[11] > 0;
+        let used = [0, 4, 11].iter().any(|&n| now[n] > 0);
         let [tps, read, written, discarded] = rates(d, i.dt, 2.);
         if !listed || !used || part || i.choice.busy && tps == 0. {
             continue;
@@ -988,7 +1029,7 @@ fn disk_devices(i: &Interval) -> Vec<Row> {
                 discarded,
                 ratio(read + written + discarded, tps),
                 d[10] as f64 / i.dt / 1000.,
-                ratio((d[3] + d[7] + d[14]) as f64, tps * i.dt),
+                ratio(d[3] as f64 + d[7] as f64 + d[14] as f64, tps * i.dt),
                 d[9] as f64 / i.dt / 10.,
             ],
         ));
@@ -1188,7 +1229,7 @@ fn calls(
     };
     let sum = |list: &[(&str, usize)]| {
         let change = |item| count(now, item).saturating_sub(count(old, item));
-        list.iter().map(change).sum::<u64>() as f64 / i.dt
+        list.iter().map(|item| change(item) as f64).sum::<f64>() / i.dt
     };
     let mut values: Vec<_> = first.iter().map(|list| sum(list)).collect();
     values.extend(more.iter().map(|list| sum(list)));
@@ -1229,12 +1270,12 @@ fn softnet(i: &Interval) -> Vec<Row> {
 }
 fn filesystems(i: &Interval) -> Vec<Row> {
     let mut rows = i.items("filesystems", |_, now, _| {
-        let name = if i.choice.mounts { now[1] } else { now[0] };
+        let name = now.get(usize::from(i.choice.mounts)).copied();
         let [blocks, free, available, files, spare] = [2, 3, 4, 5, 6].map(|n| number(now.get(n)));
         let used = blocks - free;
         let mb = |n: f64| n / 1024. / 1024.;
         Row::tailed(
-            name,
+            name.unwrap_or_default(),
             vec![
                 mb(free),
                 mb(used),

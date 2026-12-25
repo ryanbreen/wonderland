@@ -85,8 +85,9 @@ impl Args {
         {
             return Err(bad());
         }
-        if name == "sadf" && o.has(b'H') && o.format.is_none() {
-            return Err(io::Error::other("-H needs a format, such as -j"));
+        // The objects of -J have nothing that is about the file.
+        if name == "sadf" && o.has(b'H') && matches!(o.format, None | Some(b'J')) {
+            return Err(io::Error::other("-H needs a format such as -j or -x"));
         }
         let saved = o.has(b'f') || o.days.is_some() || o.numbers.is_empty();
         o.choice.live = name == "sar" && !saved;

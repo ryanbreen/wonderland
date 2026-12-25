@@ -71,16 +71,23 @@ impl Source for Live {
     }
     fn next(&mut self) -> Result<bool> {
         self.due += self.interval;
+        // Without an interval, the reading comes when the program has ended.
+        let whole = self.interval.is_zero() && self.child.is_some();
         loop {
             if self.interrupted() {
                 return Ok(false);
             }
             if let Some(child) = &mut self.child {
                 if child.try_wait()?.is_some() {
-                    return Ok(false);
+                    return Ok(whole);
                 }
             }
-            let left = self.due.saturating_duration_since(Instant::now());
+            let left = if whole {
+                // The program can end just before the wait begins.
+                Duration::from_secs(1)
+            } else {
+                self.due.saturating_duration_since(Instant::now())
+            };
             if left.is_zero() {
                 // Readings keep their pace, except after a stop.
                 if self.due.elapsed() > self.interval {

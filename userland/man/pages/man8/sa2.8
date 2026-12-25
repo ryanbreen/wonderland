@@ -2,14 +2,18 @@
 .SH NAME
 sa2 \- write a daily activity summary
 .SH SYNOPSIS
-.B sa2 [REPORTS]
+.B sa2 [\-DAYS] [REPORTS]
 .SH DESCRIPTION
 Read today's Wonderland activity data and save a report in the same
 daily log directory. Short dates produce sarDD and long dates produce
 sarYYYYMMDD. Use sar report selectors such as \-u for CPU usage,
 \-r for memory, or \-A for all available reports.
 .PP
-The new report replaces the old one after successful generation.
+With \-1 read the data of yesterday, with \-2 those of the day before, and so on. The
+report has the date of that day.
+.PP
+The new report replaces the old one after successful generation. From a
+damaged file it has what comes before the damage, and sa2 reports an error.
 HISTORY sets how many days of reports to keep. The default is seven.
 Cleanup applies to regular daily report files.
 .SH ENVIRONMENT
