@@ -50,6 +50,16 @@ pub fn is_divided(root: &Path, major: u64, minor: u64) -> bool {
     any(&dir, &|p| p.join("partition").exists()) || any(&dir.join("holders"), &|_| true)
 }
 
+/// The partitions that the kernel has of a disk, each with its start and its size in bytes.
+pub fn partitions(root: &Path, major: u64, minor: u64) -> Option<Vec<(u32, [u64; 2])>> {
+    let all = std::fs::read_dir(sysfs(root, major, minor)).ok()?;
+    let one = |dir: &Path| {
+        let bytes = |name| Some(number(dir, name)? * 512);
+        Some((number(dir, "partition")? as u32, [bytes("start")?, bytes("size")?]))
+    };
+    Some(all.flatten().filter_map(|e| one(&e.path())).collect())
+}
+
 /// The table entry of the partition with this device number, or `None` when
 /// it is not a partition or its table cannot be read.
 pub fn entry(root: &Path, major: u64, minor: u64) -> Option<Entry> {

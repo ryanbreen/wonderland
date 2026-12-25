@@ -728,11 +728,38 @@ impl Client {
         }
     }
 
-    /// The names that patterns stand for on the server. `sure` leaves out those
-    /// that could be of another file.
-    fn remote(&mut self, patterns: &[Vec<u8>], sure: bool) -> io::Result<Vec<Vec<u8>>> {
+    /// The home on the server that `~` or `~NAME` stands for. Only the server knows it, so
+    /// this goes there and comes back. The path has no slash at its end, so that of the root
+    /// is empty.
+    fn home(&mut self, user: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        let Some(here) = names::quoted(&self.quietly(b"PWD", None)?) else {
+            return Ok(None);
+        };
+        if self.quietly(b"CWD", Some(user))?[0] != b'2' {
+            return Ok(None);
+        }
+        let home = names::quoted(&self.quietly(b"PWD", None)?);
+        let back = self.command(b"CWD", Some(&here));
+        if !back.as_ref().is_ok_and(|reply| reply[0] == b'2') {
+            // Each relative name, also one of a later command, would mean a file of the home.
+            self.leave();
+            back?;
+            let here = String::from_utf8_lossy(&here).escape_debug().to_string();
+            let text = format!("cannot go back to {here} on the server, so the connection ends");
+            return Err(io::Error::other(text));
+        }
+        Ok(home.map(|mut home| {
+            let end = home.iter().rposition(|b| *b != b'/').map_or(0, |at| at + 1);
+            home.truncate(end);
+            home
+        }))
+    }
+    /// The names that patterns stand for on the server, each with the one that the file gets
+    /// here. `sure` leaves out those that could be of another file.
+    fn remote(&mut self, patterns: &[Vec<u8>], sure: bool) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        let same = |name: Vec<u8>| (name.clone(), name);
         if !self.set.glob {
-            return Ok(patterns.to_vec());
+            return Ok(patterns.iter().cloned().map(same).collect());
         }
         let verbose = std::mem::replace(&mut self.set.verbose, false);
         let mut lists = || {
@@ -763,9 +790,32 @@ impl Client {
                 }
                 let lines = list.split(|b| *b == b'\n').filter(|name| !name.is_empty());
                 let alone = lines.clone().count() == 1;
+                // A server that puts a home in the place of `~` answers with whole paths.
+                let user = names::tilde(pattern).filter(|_| list.starts_with(b"/"));
+                let home = match user {
+                    Some(user) => self.home(user)?.map(|home| {
+                        let whole = [&home, &pattern[user.len()..]].concat();
+                        let whole = if whole.is_empty() {
+                            b"/".to_vec()
+                        } else {
+                            whole
+                        };
+                        (home, whole)
+                    }),
+                    None => None,
+                };
+                let wanted = home.as_ref().map_or(pattern, |(_, whole)| whole);
                 for name in lines {
-                    match names::listed(pattern, name, alone) {
-                        Some(found) if found.sure || !sure => names.push(found.path),
+                    match names::listed(wanted, name, alone) {
+                        Some(found) if found.sure || !sure => {
+                            let below = home.as_ref().and_then(|(home, _)| {
+                                let below = found.path.strip_prefix(&home[..])?;
+                                let start = below.iter().position(|b| *b != b'/')?;
+                                (start > 0).then(|| &below[start..])
+                            });
+                            let here = below.unwrap_or(&found.path).to_vec();
+                            names.push((found.path, here));
+                        }
                         Some(_) => {
                             let text = "not certain which file this is, so none is deleted";
                             complain(name, &io::Error::other(text));
@@ -800,7 +850,10 @@ impl Client {
         // those that `mget` takes to the second one.
         let swap = self.proxied && name == "mget";
         let files: Vec<_> = match name {
-            "mput" if !self.proxied => patterns.iter().flat_map(|word| self.here(word)).collect(),
+            "mput" if !self.proxied => {
+                let files = patterns.iter().flat_map(|word| self.here(word));
+                files.map(|file| (file.name.clone(), file)).collect()
+            }
             _ => {
                 if swap {
                     std::mem::swap(&mut self.main, &mut self.other);
@@ -810,17 +863,19 @@ impl Client {
                     std::mem::swap(&mut self.main, &mut self.other);
                 }
                 let names = files?.into_iter();
-                names.map(Local::made).collect()
+                names
+                    .map(|(name, here)| (name, Local::made(here)))
+                    .collect()
             }
         };
-        for (at, file) in files.iter().enumerate() {
-            let result = self.one(name, file);
+        for (at, (file, local)) in files.iter().enumerate() {
+            let result = self.one(name, file, local);
             self.resume(name, result, at + 1 < files.len())?;
         }
         Ok(())
     }
-    fn one(&mut self, name: &str, local: &Local) -> io::Result<()> {
-        let file = &local.name[..];
+    /// One file of them, by its name where it is and its name here.
+    fn one(&mut self, name: &str, file: &[u8], local: &Local) -> io::Result<()> {
         if self.set.ask {
             let question = [name.as_bytes(), b" ", file, b"? "].concat();
             if no(&self.input.ask(&question)?) {
@@ -830,7 +885,7 @@ impl Client {
         match name {
             "mdelete" => self.command(b"DELE", Some(file)).map(|_| ()),
             "mget" => {
-                let local = Local::made(self.set.changes.arriving(file));
+                let local = Local::made(self.set.changes.arriving(&local.name));
                 if self.proxied {
                     return self.relay(b"RETR", file, &local.name);
                 }

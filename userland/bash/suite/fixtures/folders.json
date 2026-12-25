@@ -5,6 +5,7 @@
     {"path": "real/deep/in", "kind": "directory", "mode": "0755"},
     {"path": "real/deep/f", "kind": "file", "text": "", "mode": "0644"},
     {"path": "x", "kind": "directory", "mode": "0755"},
+    {"path": "real/to", "kind": "symlink", "target": "../x"},
     {"path": "x/y", "kind": "directory", "mode": "0755"},
     {"path": "x/f", "kind": "file", "text": "", "mode": "0644"}
   ]

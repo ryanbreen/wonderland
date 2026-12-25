@@ -1,0 +1,8 @@
+Archive:  z.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+        8  2037-12-31 12:00   earlier
+        6  2038-01-20 12:00   later
+        7  2099-06-01 12:00   latest
+---------                     -------
+       21                     3 files

@@ -160,7 +160,7 @@ pub fn file(path: &[u8]) -> Result<Key, String> {
         let at = words.iter().position(|w| w == word)?;
         words.get(at + 1).cloned()
     };
-    let field = |word: &str| after(word).ok_or_else(|| format!("no {word} in it"));
+    let field = |word: &str| after(word).ok_or_else(|| "not found".to_owned());
     let (name, algorithm, secret) = (field("key")?, field("algorithm")?, field("secret")?);
     Key::new(&name, &algorithm, &secret).map_err(Into::into)
 }
@@ -218,6 +218,10 @@ impl<'a> Check<'a> {
             false => times.to_vec(),
         };
         let want = self.key.mac(&[&before, &self.unsigned, &message, &after]);
+        // A server that does not take the key signs nothing.
+        if mac.is_empty() && rest[2..4] != [0, 0] {
+            return Err("tsig indicates error");
+        }
         if mac.len() < 10.max(want.len() / 2) || want.get(..mac.len()) != Some(mac) {
             return Err(failed);
         }

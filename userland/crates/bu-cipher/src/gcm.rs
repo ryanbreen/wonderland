@@ -5,7 +5,7 @@
 //! the coefficient of x^i. Where the processor has no instruction for the
 //! products, ordinary ones stand in for them, so nothing here looks a secret up
 //! in a table or branches on one.
-use super::aes::Aes;
+use super::{aes::Aes, ct_eq};
 
 pub struct Gcm {
     aes: Aes,
@@ -33,12 +33,35 @@ impl Gcm {
         self.aes.encrypt_block(block);
     }
 
-    /// Encrypt or decrypt, which are the same.
-    pub fn xor(&self, nonce: &[u8; 12], data: &mut [u8]) {
-        // The first block of the stream is for the tag.
+    /// Encrypt data. The result is the tag of that, and of what goes with it.
+    pub fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
         if let Some(keys) = self.aes.own() {
-            return keys.counter(nonce, 2, data);
+            return keys.seal(&self.powers, nonce, aad, data);
         }
+        self.xor(nonce, data);
+        self.tag(nonce, aad, data)
+    }
+
+    /// Decrypt data that has this tag. If it has another one, nothing of it is left.
+    pub fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8], tag: &[u8]) -> bool {
+        let own = match self.aes.own() {
+            Some(keys) => keys.open(&self.powers, nonce, aad, data),
+            None => {
+                let own = self.tag(nonce, aad, data);
+                self.xor(nonce, data);
+                own
+            }
+        };
+        let good = ct_eq(&own, tag);
+        if !good {
+            data.fill(0);
+        }
+        good
+    }
+
+    /// Encrypt or decrypt, which are the same.
+    fn xor(&self, nonce: &[u8; 12], data: &mut [u8]) {
+        // The first block of the stream is for the tag.
         for (i, chunk) in data.chunks_mut(64).enumerate() {
             let mut blocks = [[0; 16]; 4];
             for (j, b) in blocks.iter_mut().enumerate() {
@@ -53,7 +76,7 @@ impl Gcm {
     }
 
     /// The tag of what is encrypted, and of what goes with it.
-    pub fn tag(&self, nonce: &[u8; 12], aad: &[u8], data: &[u8]) -> [u8; 16] {
+    fn tag(&self, nonce: &[u8; 12], aad: &[u8], data: &[u8]) -> [u8; 16] {
         let mut state = 0;
         for part in [aad, data] {
             let (blocks, rest) = part.as_chunks::<16>();
@@ -76,9 +99,6 @@ impl Gcm {
     }
 
     fn digest(&self, state: u128, blocks: &[[u8; 16]]) -> u128 {
-        if let Some(keys) = self.aes.own() {
-            return keys.digest(&self.powers, state, blocks);
-        }
         blocks.iter().fold(state, |state, block| {
             dot(state ^ u128::from_be_bytes(*block), self.powers[0])
         })
@@ -272,11 +292,15 @@ mod tests {
             let nonce = bytes(nonce).try_into().unwrap();
             for gcm in sides(&bytes(key)[..size]) {
                 let mut data = bytes(plain);
-                gcm.xor(&nonce, &mut data);
+                let (aad, tag) = (bytes(aad), bytes(tag));
+                assert_eq!(gcm.seal(&nonce, &aad, &mut data)[..], tag);
                 assert_eq!(data, bytes(secret));
-                assert_eq!(gcm.tag(&nonce, &bytes(aad), &data)[..], bytes(tag));
-                gcm.xor(&nonce, &mut data);
+                let mut other = data.clone();
+                assert!(gcm.open(&nonce, &aad, &mut data, &tag));
                 assert_eq!(data, bytes(plain));
+                // Nothing comes out with another tag.
+                assert!(!gcm.open(&nonce, &aad, &mut other, &[0; 16]));
+                assert_eq!(other, vec![0; plain.len() / 2]);
             }
         }
     }
@@ -292,7 +316,7 @@ mod tests {
         };
         for round in 0..400usize {
             let size = match round {
-                0..300 => round,
+                0..=300 => round,
                 _ => usize::from(u16::from_le_bytes(random(2).try_into().unwrap())) % 20000,
             };
             let key = random([16, 24, 32][round % 3]);
@@ -300,8 +324,10 @@ mod tests {
             let (aad, plain) = (random(round % 37), random(size));
             let made = sides(&key).map(|gcm| {
                 let mut data = plain.clone();
-                gcm.xor(&nonce, &mut data);
-                let tag = gcm.tag(&nonce, &aad, &data);
+                let tag = gcm.seal(&nonce, &aad, &mut data);
+                let mut back = data.clone();
+                assert!(gcm.open(&nonce, &aad, &mut back, &tag));
+                assert_eq!(back, plain);
                 (data, tag)
             });
             assert_eq!(made[0], made[1], "{size} {key:?}");

@@ -165,8 +165,14 @@ pub enum Malformed {
     Null,
     /// The length of the body is not a number, or there are two of them.
     Length,
+    /// The header has more fields than `ROWS`.
+    Rows,
     /// This byte stands where the length of a chunk has to.
     Size(u8),
+    /// The length of a chunk has more than 16 digits.
+    Digits,
+    /// A line after the last chunk has no colon.
+    Trailer,
     /// A chunk does not end where its length says.
     Chunk,
 }
@@ -191,6 +197,8 @@ impl From<Malformed> for io::Error {
 /// asked for the reply.
 const LINE: u64 = 102_399;
 pub const HEADER: usize = 307_200;
+/// How many fields it can have, with those of interim replies.
+pub const ROWS: usize = 5000;
 /// The version, the status, and the reason of a first line as careless servers write it: a
 /// version of HTTP/2 or 3 or in small letters for one of HTTP/1.0, a tab for a blank, and no
 /// blank behind the status.
@@ -366,8 +374,9 @@ impl Response {
         })
     }
     /// Like read_raw, but status 101 is a reply, after which the server speaks
-    /// another protocol, and a reply can have other transfer codings than chunks,
-    /// which `copy_decoded` undoes. The headers keep the ends of their lines.
+    /// another protocol until the connection ends, and a reply can have other transfer
+    /// codings than chunks, which `copy_decoded` undoes. The headers keep the ends of
+    /// their lines.
     pub fn read_switch(
         input: &mut impl BufRead,
         head: bool,
@@ -410,7 +419,7 @@ impl Response {
         mut display: impl FnMut(&[u8], &[u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
         let old = matches!(form, Form::One | Form::Switch);
-        let (mut budget, mut size) = (65536, 0);
+        let (mut budget, mut size, mut rows) = (65536, 0, 0);
         let mut next = |input: &mut _| {
             if form != Form::Switch {
                 return ended(input, &mut budget);
@@ -454,7 +463,13 @@ impl Response {
                         value.extend(row.trim_ascii());
                     }
                     _ => match field(&row) {
-                        Ok((key, value)) => fields.push((key.to_vec(), value.to_vec())),
+                        Ok(_) if form == Form::Switch && rows == ROWS => {
+                            return Err(Malformed::Rows.into());
+                        }
+                        Ok((key, value)) => {
+                            fields.push((key.to_vec(), value.to_vec()));
+                            rows += 1;
+                        }
                         // wget reads on after a line that is no field.
                         Err(_) if form == Form::One => {}
                         Err(e) => return Err(e),
@@ -499,8 +514,11 @@ impl Response {
             if status < 200 && !switched {
                 continue;
             }
-            let framing = if head || matches!(status, 101 | 204 | 304) {
+            let framing = if head || matches!(status, 204 | 304) {
                 Framing::Empty
+            } else if switched {
+                // What the other protocol sends has none of the framing of HTTP.
+                Framing::Close
             } else if let Some(chunked) = transfer {
                 match chunked {
                     true => Framing::Chunked,
@@ -519,8 +537,10 @@ impl Response {
                 words.any(|own| own.trim_ascii().eq_ignore_ascii_case(word))
             };
             let lasts = !says(b"close") && (version != "1" || says(b"keep-alive"));
+            // Status 101 has no body in HTTP, so its end is not that of the connection.
+            let ends = matches!(framing, Framing::Close) && status != 101;
             return Ok(Self {
-                lasts: lasts && !both && !matches!(framing, Framing::Close),
+                lasts: lasts && !both && !ends,
                 version,
                 status,
                 reason: reason.to_vec(),
@@ -779,6 +799,9 @@ impl<R: BufRead> Body<R> {
                     if let Some(byte) = row.first().filter(|b| !b.is_ascii_hexdigit()) {
                         return Err(Malformed::Size(*byte).into());
                     }
+                    if size.len() > 16 {
+                        return Err(Malformed::Digits.into());
+                    }
                     self.state = match number(size, 16)? {
                         0 => {
                             let mut budget = 65536;
@@ -787,7 +810,7 @@ impl<R: BufRead> Body<R> {
                                 if row.is_empty() {
                                     break;
                                 }
-                                field(&row)?;
+                                field(&row).map_err(|_| Malformed::Trailer)?;
                                 let mut trailer = self.trailer.borrow_mut();
                                 trailer.extend(row);
                                 trailer.extend(b"\r\n");

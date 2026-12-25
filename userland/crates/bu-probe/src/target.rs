@@ -128,6 +128,54 @@ pub fn reread(file: &File) -> io::Result<Option<io::Result<()>>> {
     Ok(None)
 }
 
+/// What the kernel did not do with a partition of this number, and why.
+pub type Refused = (bu_sys::storage::Partition, u32, io::Error);
+
+/// Give the kernel the partitions of a disk one by one, each a number with a start and a
+/// size in bytes, for a disk that it does not read again: one with a partition in use, or
+/// a loop device without a scan. A partition that is as it was stays untouched, and one in
+/// use can only get another size. The result says what the kernel refused to do.
+pub fn update(file: &File, wanted: &[(u32, [u64; 2])]) -> io::Result<Vec<Refused>> {
+    use bu_sys::storage::{partition, Partition};
+    const ENXIO: i32 = 6;
+    let (major, minor) = bu_mount::device(file.metadata()?.rdev());
+    let known = crate::entry::partitions(Path::new("/"), major, minor);
+    let last = |all: &[(u32, [u64; 2])]| all.iter().map(|&(n, _)| n).max().unwrap_or(0);
+    // Without a list, the kernel is asked about every number.
+    let last = last(wanted).max(known.as_deref().map_or(128, last));
+    let find = |all: &[(u32, [u64; 2])], n| all.iter().find(|p| p.0 == n).map(|p| p.1);
+    let mut refused = Vec::new();
+    let mut changed = Vec::new();
+    // All that goes makes room first.
+    for n in 1..=last {
+        let new = find(wanted, n);
+        let old = known.as_deref().map(|all| find(all, n));
+        if old == Some(new) {
+            continue;
+        }
+        let gone = match old {
+            Some(None) => Ok(()),
+            _ => partition(file, Partition::Delete, n as i32, 0, 0),
+        };
+        match gone {
+            Err(e) if e.raw_os_error() == Some(EBUSY) => match new {
+                Some(new) if old.flatten().is_none_or(|old| old[0] == new[0]) => {
+                    changed.push((n, new, Partition::Resize))
+                }
+                _ => refused.push((Partition::Delete, n, e)),
+            },
+            Err(e) if e.raw_os_error() != Some(ENXIO) => refused.push((Partition::Delete, n, e)),
+            _ => changed.extend(new.map(|new| (n, new, Partition::Add))),
+        }
+    }
+    for (n, [start, size], how) in changed {
+        if let Err(e) = partition(file, how, n as i32, start as i64, size as i64) {
+            refused.push((how, n, e))
+        }
+    }
+    Ok(refused)
+}
+
 /// Whether this is a block device with partitions or mappings on it, which a
 /// file system over the whole of it would destroy.
 pub fn is_divided(file: &File) -> io::Result<bool> {

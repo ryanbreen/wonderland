@@ -870,9 +870,9 @@ impl Words<'_> {
         let start = open.unwrap_or(word.place.start).max(word.place.start);
         if word.is_simple() && line[start..].starts_with(b"$") && !line[..start].ends_with(b"\\") {
             let found = word.variables(shell);
-            // In single quotes the word can be the name of a file as well.
-            let single = matches!(word.place.quote, Some((b'\'', _)));
-            if !single || some(found.clone()).is_some() {
+            // Outside double quotes the word can be the name of a file as well.
+            let double = matches!(word.place.quote, Some((b'"', _)));
+            if double || some(found.clone()).is_some() {
                 return found;
             }
         }

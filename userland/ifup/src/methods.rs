@@ -197,6 +197,7 @@ pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
                     let all = match (&broadcast[..], mask) {
                         // Both addresses of such a network are hosts' (RFC 3021).
                         (b"+", 0xffff_fffe) => u32::MAX,
+                        (b"-", 0xffff_fffe) => 0,
                         (b"+", _) => ip | !mask,
                         _ => ip & mask,
                     };
@@ -752,6 +753,7 @@ mod tests {
             ("192.0.2.5", &[], "192.0.2.5/255.255.255.0 broadcast 192.0.2.255"),
             ("10.0.0.1", &[], "10.0.0.1/255.0.0.0 broadcast 10.255.255.255"),
             ("192.0.2.5/31", &[], "192.0.2.5/255.255.255.254 broadcast 255.255.255.255"),
+            ("192.0.2.5/31", &[("broadcast", "-")], "192.0.2.5/255.255.255.254 broadcast 0.0.0.0"),
             ("192.0.2.5/32", &[], "192.0.2.5/255.255.255.255 broadcast 192.0.2.5"),
             ("192.0.2.5/24", &[("broadcast", "-")], "192.0.2.5/255.255.255.0 broadcast 192.0.2.0"),
             ("192.0.2.5/25", &[("netmask", "24")], "192.0.2.5/24 broadcast +"),

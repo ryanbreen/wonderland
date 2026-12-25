@@ -3,7 +3,10 @@
 mod options;
 mod relay;
 
-use bu_inet::socks::{self, Place, Refusal};
+use bu_inet::{
+    socks::{self, Place, Refusal},
+    Family,
+};
 use bu_sys::socket::{self, Kind, Setting};
 use options::{limited, usage, Options, Proxy, Request};
 use relay::Packets;
@@ -128,7 +131,11 @@ fn ports(operands: &[Vec<u8>], services: &[u8], proto: &[u8]) -> Result<Vec<u16>
     for text in operands {
         if let Some(port) = lookup_service(services, text, proto) {
             list.push(port);
-        } else if let Some(dash) = text.iter().position(|b| *b == b'-').filter(|&at| at > 0) {
+        } else if let Some(dash) = text
+            .iter()
+            .position(|b| *b == b'-')
+            .filter(|_| text[0].is_ascii_digit())
+        {
             let (low, high) = (port_number(&text[..dash])?, port_number(&text[dash + 1..])?);
             list.extend(low.min(high)..=low.max(high));
         } else {
@@ -173,19 +180,13 @@ fn resolve(
     if o.numeric && bu_inet::parse_ip(host).is_none() && !host.contains(&b':') {
         return Err(UNKNOWN);
     }
-    let mut list = bu_inet::endpoints(host, port).map_err(|e| {
-        // No name server answered. Each C library has its own words for that.
-        let text = bu_diag::file_error(&e);
-        if text.contains("Try again") || text.contains("Temporary failure") {
-            "Temporary failure in name resolution"
-        } else {
-            UNKNOWN
-        }
-    })?;
-    list.retain(|a| !(o.four && a.is_ipv6() || o.six && a.is_ipv4()));
-    if list.is_empty() {
-        return Err("Address family for hostname not supported");
-    }
+    let family = match (o.four, o.six) {
+        (true, _) => Family::V4,
+        (_, true) => Family::V6,
+        _ => Family::Any,
+    };
+    let found = bu_inet::endpoints_of(host, port, family);
+    let mut list = found.map_err(|e| bu_inet::lookup_reason(&e))?;
     // The hosts file has no order of preference, and IPv6 comes first in it.
     if list.iter().all(|a| a.ip().is_loopback()) {
         list.sort_by_key(SocketAddr::is_ipv4);
@@ -393,11 +394,13 @@ fn failed(host: &[u8], to: SocketAddr, e: &io::Error, o: &Options) -> Failure {
         return Failure::default();
     }
     let proto = if o.udp { "udp" } else { "tcp" };
-    let rest = format!(
-        " port {} ({proto}) failed: {}",
-        to.port(),
-        bu_inet::reason(e)
-    );
+    // The time of -w ends a try that is still on its way, and the system's
+    // own limit is a failure.
+    let why = match (e.kind(), e.raw_os_error()) {
+        (io::ErrorKind::TimedOut, None) => "timed out: Operation now in progress".into(),
+        _ => format!("failed: {}", bu_inet::reason(e)),
+    };
+    let rest = format!(" port {} ({proto}) {why}", to.port());
     let label = peer_label(host, to.ip());
     fail([b"nc: connect to ", &label[..], rest.as_bytes()].concat())
 }
@@ -488,7 +491,10 @@ fn client(o: &Options) -> Result<()> {
             good = answers(&socket, o.timeout.unwrap_or(Duration::from_secs(3)));
         }
         if good && (o.zero || o.verbose && !o.udp) {
-            let service = service_name(&services, port, proto);
+            let service = match o.numeric {
+                true => b"*".to_vec(),
+                false => service_name(&services, port, proto),
+            };
             report(
                 &[
                     b"Connection to ",
@@ -766,6 +772,7 @@ mod tests {
             ("1-70000", "nc: port number too large: 70000"),
             ("18080-", "nc: port number invalid: "),
             ("abc", "nc: port number invalid: abc"),
+            ("http-alt-3", "nc: port number invalid: http-alt-3"),
         ] {
             let e = ports(&words(&["18080", operand]), services, b"tcp").unwrap_err();
             assert_eq!(e.text, text.as_bytes(), "{operand}");

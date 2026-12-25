@@ -1,0 +1,24 @@
+1: lo: <> mtu 1500 
+    link/loopback 
+    dummy 
+5: x0: <> mtu 1500 
+    link/none 
+    xfrm if_id 0x2a 
+6: x1: <> mtu 1500 
+    link/none 
+    xfrm external 
+7: h0: <> mtu 1500 
+    link/ether 
+    hsr slave1 x0 slave2 x1 interlink lo sequence 64511 supervision 01:15:4e:00:01:2d proto 1 
+8: n0: <> mtu 1500 
+    link/ether 
+    netkit mode l3 type primary policy forward peer policy blackhole scrub default peer scrub none 
+9: n1: <> mtu 1500 
+    link/ether 
+    netkit mode l2 type peer policy UNKNOWN peer policy blackhole scrub none peer scrub default 
+11: n2: <> mtu 1500 
+    link/ether 
+    netkit mode UNKNOWN type primary policy UNKNOWN peer policy forward scrub UNKNOWN peer scrub UNKNOWN 
+10: c0: <> mtu 1500 
+    link/can 
+    vxcan 

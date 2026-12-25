@@ -307,7 +307,6 @@ mod imp {
         fn tcgetpgrp(fd: i32) -> i32;
         fn tcsetpgrp(fd: i32, group: i32) -> i32;
         fn poll(fds: *mut PollFd, count: Count, timeout: i32) -> i32;
-        fn close(fd: i32) -> i32;
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     extern "C" {
@@ -497,7 +496,26 @@ mod imp {
                 return Err(error);
             }
         }
+        // FreeBSD's /dev/fd lists only the first three without fdescfs(4).
+        #[cfg(target_os = "freebsd")]
+        {
+            extern "C" {
+                fn closefrom(lowest: i32);
+            }
+            // SAFETY: closefrom(2) takes one integer and has no result.
+            unsafe { closefrom(lowest as i32) };
+            Ok(())
+        }
         // Without close_range(2), close what the descriptor directory lists.
+        #[cfg(not(target_os = "freebsd"))]
+        close_listed(lowest)
+    }
+
+    #[cfg(not(target_os = "freebsd"))]
+    fn close_listed(lowest: u32) -> io::Result<()> {
+        extern "C" {
+            fn close(fd: i32) -> i32;
+        }
         let listing = if cfg!(target_os = "linux") {
             "/proc/self/fd"
         } else {

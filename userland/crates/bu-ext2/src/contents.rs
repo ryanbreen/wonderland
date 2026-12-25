@@ -1,19 +1,60 @@
 //! What a device holds that has no ext2, ext3, or ext4, or that one replaces.
 use std::{
-    io::{self, Result, Write},
-    os::unix::ffi::OsStrExt,
+    fs::File,
+    io::{self, Read, Result, Seek, SeekFrom, Write},
+    os::unix::{ffi::OsStrExt, fs::FileExt},
 };
 
-/// Say what the device holds, and tell whether it holds anything known.
+/// A device from a byte on, read as if it were all of it.
+struct Rest<'a> {
+    file: &'a File,
+    start: u64,
+    len: u64,
+    at: u64,
+}
+impl Read for Rest<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+        let len = self.file.read_at(buffer, self.start + self.at)?;
+        self.at += len as u64;
+        Ok(len)
+    }
+}
+impl Seek for Rest<'_> {
+    fn seek(&mut self, to: SeekFrom) -> Result<u64> {
+        let at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => self.len.checked_add_signed(by),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+        };
+        self.at = at.ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
+}
+
+/// Say what the device holds from a byte on, and tell whether it is anything known.
 pub fn contents(
     out: &mut impl Write,
-    file: &mut std::fs::File,
+    file: &mut File,
+    start: usize,
     path: &std::ffi::OsStr,
 ) -> Result<bool> {
-    let found = bu_probe::probe(file)?;
+    let start = start as u64;
+    let Some(len) = bu_probe::size(file)?.checked_sub(start) else {
+        return Ok(false);
+    };
+    let found = bu_probe::probe(&mut Rest {
+        file,
+        start,
+        len,
+        at: 0,
+    })?;
     let volume = match found.iter().find(|s| !s.partition) {
         Some(s) => Some((s.kind, s.label.as_slice())),
-        None => unread(file)?.map(|kind| (kind, &b""[..])),
+        None => unread(file, start)?.map(|kind| (kind, &b""[..])),
+    };
+    let place = match start {
+        0 => String::new(),
+        start => format!(" at byte {start}"),
     };
     let path = path.as_bytes();
     if let Some((kind, label)) = volume {
@@ -22,8 +63,8 @@ pub fn contents(
         if !label.is_empty() {
             write!(out, " labelled '{}'", crate::spelled(label))?;
         }
-        writeln!(out)?;
-        if matches!(kind, b"ext2" | b"ext3" | b"ext4") {
+        writeln!(out, "{place}")?;
+        if start == 0 && matches!(kind, b"ext2" | b"ext3" | b"ext4") {
             // One that is damaged has nothing to say about that.
             if let Ok(history) = crate::history(file) {
                 writeln!(out, "\t{history}")?;
@@ -32,20 +73,20 @@ pub fn contents(
     } else if let Some(s) = found.first() {
         let kind = if s.kind == "dos" { "dos" } else { "gpt" };
         let what = format!("Found a {kind} partition table in ");
-        bu_sys::messages().write_all(&[what.as_bytes(), path, b"\n"].concat())?;
+        let line = [what.as_bytes(), path, place.as_bytes(), b"\n"];
+        bu_sys::messages().write_all(&line.concat())?;
     }
     Ok(volume.is_some() || !found.is_empty())
 }
 
 /// The kinds that `bu_probe` does not read, by their magic numbers alone, which is
 /// enough to ask before they are lost.
-fn unread(file: &std::fs::File) -> Result<Option<&'static str>> {
-    use std::os::unix::fs::FileExt;
+fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
     // ZFS keeps its uberblocks from 128 KiB up to 256 KiB.
     let mut start = vec![0; 256 << 10];
     let mut length = 0;
     while length < start.len() {
-        match file.read_at(&mut start[length..], length as u64) {
+        match file.read_at(&mut start[length..], from + length as u64) {
             Ok(0) => break,
             Ok(n) => length += n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -116,11 +157,31 @@ mod tests {
         ] {
             let mut image = vec![0; at + bytes.len() + 100];
             std::fs::write(&path, &image).unwrap();
-            assert_eq!(unread(&std::fs::File::open(&path).unwrap()).unwrap(), None);
+            assert_eq!(unread(&File::open(&path).unwrap(), 0).unwrap(), None);
             image[at..at + bytes.len()].copy_from_slice(bytes);
             std::fs::write(&path, &image).unwrap();
-            let found = unread(&std::fs::File::open(&path).unwrap()).unwrap();
+            let found = unread(&File::open(&path).unwrap(), 0).unwrap();
             assert_eq!(found, Some(kind));
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn what_starts_at_an_offset_is_found() {
+        let path = std::env::temp_dir().join(format!("bu-ext2-offset-{}", std::process::id()));
+        let mut image = vec![0; 1 << 20];
+        image[(256 << 10) + 1080..][..2].copy_from_slice(&[0x53, 0xef]);
+        std::fs::write(&path, &image).unwrap();
+        let mut file = File::open(&path).unwrap();
+        for (start, line) in [
+            (0, ""),
+            (256 << 10, "a contains a ext2 file system at byte 262144\n"),
+            (2 << 20, ""),
+        ] {
+            let mut out = Vec::new();
+            let known = contents(&mut out, &mut file, start, "a".as_ref()).unwrap();
+            assert_eq!(String::from_utf8(out).unwrap(), line);
+            assert_eq!(known, !line.is_empty());
         }
         std::fs::remove_file(path).unwrap();
     }

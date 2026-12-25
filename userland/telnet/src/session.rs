@@ -90,6 +90,9 @@ pub struct Session {
     held: bool,
     /// A file had a carriage return, and what comes after it decides what it is.
     half: bool,
+    /// The last key was a carriage return that went out as a whole end of a line, so a line
+    /// feed is the rest of it.
+    whole: bool,
     /// How the terminal is. A request of ours alone does not change it, so a server that says
     /// nothing about options still gets lines.
     current: Mode,
@@ -98,7 +101,7 @@ pub struct Session {
     pub changed: bool,
     /// For the server.
     pub out: Vec<u8>,
-    /// Where a mark that overtakes the rest ends in it.
+    /// Where the marks that overtake the rest begin in it.
     pub urgent: Vec<usize>,
     pub kind: Vec<u8>,
     pub speed: u32,
@@ -127,6 +130,7 @@ impl Session {
             line_start: true,
             held: false,
             half: false,
+            whole: false,
             current: Mode::default(),
             fresh: true,
             changed: true,
@@ -168,6 +172,7 @@ impl Session {
         self.line_start = true;
         self.held = false;
         self.half = false;
+        self.whole = false;
         self.keys.restore();
         self.refresh();
         self.fresh = true;
@@ -286,7 +291,7 @@ impl Session {
     /// The data mark, ahead of the text that the server has not read yet (RFC 854).
     pub fn synch(&mut self) -> io::Result<()> {
         self.command(DM)?;
-        self.urgent.push(self.out.len());
+        self.urgent.push(self.out.len() - 2);
         Ok(())
     }
     pub fn quit_key(&mut self) -> io::Result<()> {
@@ -614,6 +619,9 @@ impl Session {
         if self.half && !bytes.is_empty() {
             self.half = false;
             at = self.end_line(bytes.first());
+        } else if self.whole && !bytes.is_empty() {
+            self.whole = false;
+            at = usize::from(bytes[0] == b'\n');
         }
         while let Some(&byte) = bytes.get(at) {
             let rest = &bytes[at..];
@@ -658,7 +666,14 @@ impl Session {
             let binary = self.options.our(BINARY).want;
             match byte {
                 b'\n' if mode.edit && !binary => self.out.extend(b"\r\n"),
-                b'\r' if !binary && file && at == bytes.len() => self.half = true,
+                b'\r' if !binary && file && at == bytes.len() => {
+                    // CR LF either way needs no wait for the next key.
+                    self.whole = self.toggles.newline;
+                    self.half = !self.whole;
+                    if self.whole {
+                        self.end_line(None);
+                    }
+                }
                 b'\r' if !binary => at += self.end_line(bytes.get(at).filter(|_| file)),
                 _ => self.quote(&[byte]),
             }

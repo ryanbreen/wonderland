@@ -1,4 +1,4 @@
-use bu_ext2::{Format, Medium};
+use bu_ext2::{Format, Ground};
 use std::{
     fs::{self, File},
     os::unix::fs::PermissionsExt,
@@ -27,7 +27,7 @@ fn badblocks_ends_with_the_check() {
         ..Format::default()
     };
     let plan = format.plan().unwrap();
-    plan.write(&mut f, Medium::Fresh).unwrap();
+    plan.write(Ground::fresh(&mut f)).unwrap();
     let before = fs::read(&disk).unwrap();
     let path = std::env::var("PATH").unwrap();
     let mut check = Command::new(env!("CARGO_BIN_EXE_e2fsck"))

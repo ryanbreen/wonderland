@@ -266,7 +266,10 @@ impl Ip<'_> {
     /// One link and its addresses.
     fn address_row(&mut self, l: &Link, wanted: &Wanted, mine: &[&Address]) -> Result<Row> {
         let mut row = self.out.row();
-        if wanted.label.is_none() || self.opt.brief || self.opt.json {
+        let single = self.opt.oneline && !self.opt.brief;
+        if single {
+            // Only JSON comes here: its addresses name their link instead.
+        } else if wanted.label.is_none() || self.opt.brief || self.opt.json {
             self.link_heading(&mut row, l, false)?;
             let hardware = matches!(self.opt.family, 0 | LINK | BRIDGE) || self.opt.details;
             if !self.opt.brief && hardware && wanted.to.is_none() {
@@ -284,10 +287,19 @@ impl Ip<'_> {
             if !row.text.is_empty() {
                 row.text("\n")
             }
-            json.push(self.address_fields(&mut row, a)?)
+            let fields = self.address_fields(&mut row, a)?;
+            json.push(match fields {
+                Json::Object(fields) if single => {
+                    let name = self.link_name(a.index)?;
+                    let mut all = vec![("index", a.index.into()), ("dev", name.into())];
+                    all.extend(fields);
+                    Json::Object(all)
+                }
+                fields => fields,
+            })
         }
         row.put("addr_info", Json::Array(json));
-        if !self.opt.brief {
+        if !self.opt.brief && !single {
             self.link_stats(&mut row, l)?
         }
         Ok(row)

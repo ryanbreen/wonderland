@@ -138,6 +138,8 @@ Regular:
 and
 .BR wait .
 .PP
+An assignment before the call of a function is for that call. When the function exports the
+variable or makes it read-only, the value stays after the call.
 In a function,
 .B local NAME=VALUE
 keeps a variable to the function, and

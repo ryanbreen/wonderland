@@ -97,18 +97,15 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
         _ if address == b"default" => (Ipv4Addr::UNSPECIFIED, kind != b"-host"),
         Some(ip) => (ip, kind == b"-net"),
         None if kind == b"-host" => (
-            n.host_v4(address).ok_or_else(|| unknown(address, "Unknown host"))?,
+            n.host_v4(address).map_err(|_| unknown(address, UNKNOWN_HOST))?,
             false,
         ),
         None => match network()? {
             Some(ip) => (ip, true),
-            None => {
-                let why = "Host name lookup failure";
-                (
-                    n.host_v4(address).ok_or_else(|| unknown(address, why))?,
-                    kind == b"-net",
-                )
-            }
+            None => (
+                n.host_v4(address).map_err(|why| unknown(address, why))?,
+                kind == b"-net",
+            ),
         },
     };
     let mut given = mask.is_some();
@@ -131,7 +128,7 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
                         "{value}: cannot use a NETWORK as gateway!"
                     )));
                 }
-                let ip = n.host_v4(value).ok_or_else(|| unknown(value, "Unknown host"))?;
+                let ip = n.host_v4(value).map_err(|_| unknown(value, UNKNOWN_HOST))?;
                 once(&mut gateway, word, ip)?
             }
             b"netmask" if given => return Err(mistake("the netmask is given twice")),
@@ -195,7 +192,11 @@ fn no_device() -> std::io::Error {
     std::io::Error::from_raw_os_error(19)
 }
 
-fn host6(n: &Net, word: &[u8]) -> Result<Ipv6Addr> {
+/// The address of a destination. One that is not there has a status of its own.
+fn target6(n: &Net, word: &[u8]) -> Result<Ipv6Addr> {
+    host6(n, word).map_err(|why| refuse([word, b": ", why.as_bytes(), b"\n"].concat(), 1))
+}
+fn host6(n: &Net, word: &[u8]) -> std::result::Result<Ipv6Addr, &'static str> {
     let v6 = |ip: IpAddr| match ip {
         IpAddr::V6(ip) => Some(ip),
         IpAddr::V4(_) => None,
@@ -204,12 +205,9 @@ fn host6(n: &Net, word: &[u8]) -> Result<Ipv6Addr> {
     let found = match bu_inet::parse_ip(word) {
         Some(ip) => vec![ip],
         None if number => vec![],
-        None => n.host_addresses(word),
+        None => n.look_up(word, bu_inet::Family::V6)?,
     };
-    found
-        .into_iter()
-        .find_map(v6)
-        .ok_or_else(|| unknown(word, "Unknown host"))
+    found.into_iter().find_map(v6).ok_or(UNKNOWN_HOST)
 }
 fn change6(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
     let (&target, rest) = words
@@ -219,11 +217,11 @@ fn change6(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
     let address = parts.next().unwrap_or_default();
     let (to, length) = match parts.next() {
         None if address == b"default" => (Ipv6Addr::UNSPECIFIED, 0),
-        None => (host6(n, address)?, 128),
+        None => (target6(n, address)?, 128),
         Some(length) => {
             let length = num(length).ok().filter(|l| *l <= 128);
             let why = "the length of a prefix is a number up to 128";
-            (host6(n, address)?, length.ok_or_else(|| mistake(why))?)
+            (target6(n, address)?, length.ok_or_else(|| mistake(why))?)
         }
     };
     let (mut gateway, mut metric, mut dev, mut flags) = (None, None, None, 0);
@@ -232,7 +230,11 @@ fn change6(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
         match word {
             b"mod" => flags |= MODIFIED,
             b"dyn" => flags |= DYNAMIC,
-            b"gw" | b"gateway" => once(&mut gateway, word, host6(n, rest.value(word)?)?)?,
+            b"gw" | b"gateway" => {
+                let value = rest.value(word)?;
+                let ip = host6(n, value).map_err(|why| unknown(value, why))?;
+                once(&mut gateway, word, ip)?
+            }
             b"metric" => once(&mut metric, word, rest.number(word, i32::MAX as u32)?)?,
             _ => once(&mut dev, b"dev", rest.device(word)?)?,
         }

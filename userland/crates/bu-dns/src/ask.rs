@@ -1,7 +1,7 @@
 //! Name servers and plain questions to them, for host and nslookup. dig has
 //! questions of its own and shares the servers.
 use crate::{
-    talk::{self, place, say, Stream},
+    talk::{self, place, say, Asked, Stream},
     text,
     wire::{self, Message, Record, NS},
 };
@@ -67,13 +67,19 @@ impl Family {
         } else {
             name
         };
-        // No name server knows a name with other letters than those of ASCII.
-        let why: &[u8] = if host.is_ascii() {
-            b"failure"
-        } else {
-            b"not found"
+        // An address of the other family is for `acceptable` to tell about.
+        let family = match (self.v4, self.v6) {
+            _ if bu_inet::numeric(host, port).is_some() => bu_inet::Family::Any,
+            (true, false) => bu_inet::Family::V4,
+            (false, true) => bu_inet::Family::V6,
+            _ => bu_inet::Family::Any,
         };
-        let mut found = bu_inet::endpoints(host, port).map_err(|_| bad(why))?;
+        let found = bu_inet::endpoints_of(host, port, family);
+        let mut found = found.map_err(|e| {
+            // No name server knows a name with other letters than those of ASCII.
+            let known = bu_inet::lookup_reason(&e) == bu_inet::NO_ADDRESS || !host.is_ascii();
+            bad(if known { b"not found" } else { b"failure" })
+        })?;
         found.sort_by_key(|a| *a != SocketAddr::new(Ipv6Addr::LOCALHOST.into(), port));
         let mut servers: Vec<Server> = Vec::new();
         for address in found {
@@ -194,6 +200,10 @@ pub struct Rules {
     pub comments: bool,
     /// Whether to name each question.
     pub trying: bool,
+    /// Whether the caller tells that no server answered.
+    pub quiet: bool,
+    /// Whether the standard error hears about each step.
+    pub steps: bool,
 }
 pub struct Reply {
     pub message: Message,
@@ -207,6 +217,8 @@ pub struct Reply {
 enum Failure {
     Setup(io::Error),
     Talk(io::Error),
+    /// The reply is about something else, and all is told.
+    Other,
 }
 impl Rules {
     pub fn new(port: u16, tries: u32) -> Self {
@@ -222,6 +234,21 @@ impl Rules {
             resolver: false,
             comments: false,
             trying: false,
+            quiet: false,
+            steps: false,
+        }
+    }
+    /// Tell about a step, for a person who wonders where the time goes.
+    fn step(&self, text: impl FnOnce() -> String) {
+        if self.steps {
+            bu_sys::eprintln!("{}", text());
+        }
+    }
+    fn limit(&self, tcp: bool) -> Option<Duration> {
+        match self.wait {
+            Wait::Usual => Some(Duration::from_secs(if tcp { 10 } else { 5 })),
+            Wait::Seconds(n) => Some(Duration::from_secs(n.max(1))),
+            Wait::Forever => None,
         }
     }
     fn query(&self, name: &[u8], ty: u16) -> Vec<u8> {
@@ -238,26 +265,40 @@ impl Rules {
     fn exchange(
         &self,
         q: &[u8],
+        asked: Asked,
         to: SocketAddr,
         tcp: bool,
     ) -> Result<(Vec<u8>, Option<Stream>), Failure> {
-        let limit = match self.wait {
-            Wait::Usual => Some(Duration::from_secs(if tcp { 10 } else { 5 })),
-            Wait::Seconds(n) => Some(Duration::from_secs(n.max(1))),
-            Wait::Forever => None,
-        };
+        let limit = self.limit(tcp);
+        // A reply that cannot be read is told about as it is.
+        let fits = |m: &Message| m.broken.is_some() || asked.answered(m);
         if !tcp {
             let socket = bu_inet::udp(to, limit).map_err(Failure::Setup)?;
             socket.connect(to).map_err(Failure::Setup)?;
             socket.send(q).map_err(Failure::Talk)?;
             let id = u16::from_be_bytes([q[0], q[1]]);
-            let bytes = talk::receive(&socket, id, limit).map_err(Failure::Talk)?;
+            let fits = |m: &Message| talk::same_opcode(m, 0) && fits(m);
+            let bytes = talk::receive(&socket, id, limit, fits).map_err(Failure::Talk)?;
             return Ok((bytes, None));
         }
         let mut s = Stream(bu_inet::connect(to, limit).map_err(Failure::Setup)?);
         s.send(q).map_err(Failure::Talk)?;
-        let bytes = s.message().map_err(Failure::Talk)?;
-        Ok((bytes, Some(s)))
+        let mut bytes = s.message().map_err(Failure::Talk)?;
+        let id = u16::from_be_bytes([q[0], q[1]]);
+        let start = Instant::now();
+        while talk::replies(id, &bytes) && !talk::same_opcode(&Message::read(&bytes), 0) {
+            if limit.is_some_and(|limit| start.elapsed() > limit) {
+                return Err(Failure::Talk(io::ErrorKind::TimedOut.into()));
+            }
+            bytes = s.message().map_err(Failure::Talk)?;
+        }
+        if Message::read(&bytes).id != id {
+            return Err(Failure::Other);
+        }
+        match fits(&Message::read(&bytes)) {
+            true => Ok((bytes, Some(s))),
+            false => Err(Failure::Other),
+        }
     }
     /// Ask the servers in turn, and show what goes wrong on the way. `text`
     /// is the name as the user gave it. Without a reply, all is told.
@@ -268,24 +309,56 @@ impl Rules {
                 say(&format!("Trying \"{}\"\n", wire::undotted(&name)));
             }
         };
+        let none = || {
+            if !self.quiet {
+                say(";; no servers could be reached\n");
+            }
+        };
+        let asked = Asked(Some((name, ty, self.class)));
         trying();
         let last = servers.len().saturating_sub(1);
         let mut tries = self.tries;
+        // After a reply that was cut short, the next servers hear over TCP too.
+        let mut tcp = self.tcp || ty == wire::AXFR;
         for (at, server) in servers.iter().enumerate() {
             let to = server.at(self.port);
-            let mut tcp = self.tcp || ty == wire::AXFR;
             // The tries are for all the servers, and each gets at least one.
             let mut again = true;
             while again {
                 tries = tries.saturating_sub(1);
                 again = tries > 0;
+                let q = self.query(name, ty);
+                self.step(|| {
+                    let by = if tcp { "TCP" } else { "UDP" };
+                    let limit = self.limit(tcp).map(|limit| limit.as_secs());
+                    let limit = limit.map_or("no limit".into(), |s| format!("{s} s"));
+                    format!(
+                        "asking {} for {} {} {} over {by}: {} bytes, {limit}, {tries} tries left",
+                        place(to),
+                        wire::name_text(name),
+                        wire::class_name(self.class),
+                        wire::type_name(ty),
+                        q.len()
+                    )
+                });
                 let start = Instant::now();
-                let (bytes, rest) = match self.exchange(&self.query(name, ty), to, tcp) {
+                let result = self.exchange(&q, asked, to, tcp);
+                self.step(|| {
+                    let time = start.elapsed().as_millis();
+                    let what = match &result {
+                        Ok((bytes, _)) => format!("a reply of {} bytes", bytes.len()),
+                        Err(Failure::Setup(_)) => "no connection".into(),
+                        Err(Failure::Talk(_)) => "no reply".into(),
+                        Err(Failure::Other) => "a reply to another question".into(),
+                    };
+                    format!("{what} from {} after {time} ms", place(to))
+                });
+                let (bytes, rest) = match result {
                     Ok(got) => got,
                     Err(Failure::Setup(e)) => {
                         say(&talk::unreachable(to, tcp, text, &e));
                         if again || at == last {
-                            say(";; no servers could be reached\n");
+                            none();
                             if !again {
                                 return None;
                             }
@@ -296,12 +369,13 @@ impl Rules {
                         say(&talk::trouble(to, &e));
                         continue;
                     }
+                    Err(Failure::Other) => return None,
                 };
                 let message = Message::read(&bytes);
                 // A reply that stops inside a record is bad even when it says that
                 // it is cut short: unlike dig, the originals do not ask over TCP then.
-                if let Some(why) = message.broken {
-                    say(&text::packet(&bytes, why));
+                if let Some(fault) = message.broken {
+                    say(&text::packet(&bytes, fault.why));
                     return None;
                 }
                 if message.flags & 0x200 != 0 && !tcp {
@@ -345,7 +419,7 @@ impl Rules {
                 });
             }
         }
-        say(";; no servers could be reached\n");
+        none();
         None
     }
     /// Ask for one name after another until one exists, and give the last
@@ -360,6 +434,9 @@ impl Rules {
     ) -> Option<(Reply, usize)> {
         let given = &names.last()?.text;
         for (at, name) in names.iter().enumerate() {
+            if names.len() > 1 {
+                self.step(|| format!("name {} of {}: {}", at + 1, names.len(), name.text));
+            }
             let reply = self.ask(servers, &name.wire, given, ty)?;
             if reply.message.rcode() != 3 || at + 1 == names.len() {
                 return Some((reply, at));
@@ -468,8 +545,8 @@ pub fn transfer(
             Ok(bytes) => {
                 reply.size = bytes.len();
                 reply.message = Message::read(&bytes);
-                if let Some(why) = reply.message.broken {
-                    say(&text::packet(&bytes, why));
+                if let Some(fault) = reply.message.broken {
+                    say(&text::packet(&bytes, fault.why));
                     break false;
                 }
             }
@@ -481,6 +558,17 @@ pub fn transfer(
     };
     reply.elapsed = start.elapsed();
     (whole, reply)
+}
+/// What resolv.conf(5) says, or that it is broken.
+pub fn configured(port: u16) -> Result<crate::Resolver, &'static str> {
+    let mut config = crate::Resolver::load(port);
+    if config.broken {
+        return Err("parse of /etc/resolv.conf failed");
+    }
+    // Nothing waits for no time or asks no times.
+    config.timeout = config.timeout.filter(|n| *n > 0);
+    config.attempts = config.attempts.filter(|n| *n > 0);
+    Ok(config)
 }
 /// The resolver's servers, or this host when it has none.
 pub fn resolver(config: &crate::Resolver, port: u16, family: Family) -> Vec<Server> {

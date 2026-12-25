@@ -912,8 +912,6 @@ pub(crate) fn resolve(
         Family::V6 => (false, true),
         _ => (true, true),
     };
-    // The system tells the addresses of both kinds, and the server only what it is asked.
-    let kinds = server.map_or((true, true), |_| needs);
     let known = shared.names().get(&place).cloned();
     let known = known
         .filter(|known| known.covers(needs))
@@ -927,9 +925,11 @@ pub(crate) fn resolve(
             Some(known) => known,
             None => {
                 let (found, missed) = match server {
-                    Some(server) => doh::lookup(opts, shared, server, (name, port), kinds, end)?,
+                    Some(server) => doh::lookup(opts, shared, server, (name, port), needs, end)?,
                     None => {
-                        let found = doh::within(name, port, end).ok_or(TIME)?;
+                        // No way leads to a literal address of the other kind, but it is one.
+                        let kind = if literal { Family::Any } else { family(opts) };
+                        let found = doh::within(name, port, kind, end).ok_or(TIME)?;
                         (found.map_err(|_| dns)?, <_>::default())
                     }
                 };
@@ -938,7 +938,7 @@ pub(crate) fn resolve(
                 }
                 let addresses = found.clone();
                 let known = Found {
-                    kinds,
+                    kinds: needs,
                     missed,
                     addresses,
                 };
@@ -2396,14 +2396,18 @@ impl Line {
                     own.set(soon.into_iter().chain(end).min());
                     let answer = consent(input, &mut early);
                     own.set(end);
-                    match answer {
-                        Ok(Consent::Given) => {
-                            for line in early.split_inclusive(|b| *b == b'\n') {
-                                trace::answered(line);
-                            }
-                            headers.append(&mut early);
-                            info.told = headers.len();
+                    // The replies that are whole are over, whatever comes next.
+                    let rest = early.split_off(behind(&early));
+                    if !early.is_empty() {
+                        for line in early.split_inclusive(|b| *b == b'\n') {
+                            trace::answered(line);
                         }
+                        headers.append(&mut early);
+                        info.told = headers.len();
+                    }
+                    early = rest;
+                    match answer {
+                        Ok(Consent::Given) => {}
                         Ok(Consent::Refused) => agreed = false,
                         Ok(Consent::Endless) => {
                             let text = "A value or data field grew larger than allowed";
@@ -2486,7 +2490,10 @@ impl Line {
                     };
                     (Again::No, error)
                 })?;
-                if reply.status != 101 || self.switches {
+                let asks = |line: &[u8]| line.eq_ignore_ascii_case(b"Upgrade: h2c\r");
+                let asked = || request.split(|b| *b == b'\n').any(asks);
+                // One that nobody asked for is a reply like any other.
+                if reply.status != 101 || self.switches || !asked() {
                     if !agreed && !(200..300).contains(&reply.status) {
                         let status = reply.status;
                         trace::info(&format!(
@@ -2519,11 +2526,6 @@ impl Line {
         trace::info("Received 101, Switching to HTTP/2");
         let first = headers.len();
         // The server took the Upgrade, and the reply comes over HTTP/2.
-        let wrong = (56, "the server changed to an unknown protocol");
-        let asks = |line: &[u8]| line.eq_ignore_ascii_case(b"Upgrade: h2c\r");
-        if !request.split(|b| *b == b'\n').any(asks) {
-            return Err((Again::No, wrong));
-        }
         self.connection.duplex(false).map_err(no)?;
         let empty: Wire = Box::new(self.connection.clone());
         let old = Talk::One(BufReader::new(empty));
@@ -3031,22 +3033,37 @@ enum Consent {
     /// The header is longer than any that makes sense.
     Endless,
 }
-/// Read a reply before the final one, as its parts arrive. After an error,
-/// `early` has the part that came.
+/// Read the replies before the final one, as their parts arrive. Only 100 (Continue) says that
+/// the body can come: 103 (RFC 8297) and the others are on the way to an answer. After an
+/// error, `early` has the part that came.
 fn consent(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Consent> {
     const MOST: usize = 65536;
-    while !over(early) {
+    let mut given = false;
+    loop {
+        let begun = behind(early);
+        let between = begun == early.len();
+        if between && given {
+            return Ok(Consent::Given);
+        }
         let waiting = input.fill_buf()?;
         if waiting.is_empty() {
-            return match early.is_empty() {
+            return match between {
                 // The next read tells that the connection is over.
-                true => Ok(Consent::Given),
+                true if early.is_empty() => Ok(Consent::Given),
+                true => Ok(Consent::Refused),
                 false => Err(io::ErrorKind::UnexpectedEof.into()),
             };
         }
-        match bu_http::arrived(&first(early, waiting)) {
+        let row = first(&early[begun..], waiting);
+        match bu_http::arrived(&row) {
+            None => {}
+            Some(Ok((_, status @ (100 | 102..200)))) => given = status == 100,
             // As in the reference, a tail behind the status does not matter here.
-            None | Some(Ok((_, 100 | 102..200)) | Err(Malformed::Tail)) => {}
+            Some(Err(Malformed::Tail)) => {
+                let blank = row.iter().position(u8::is_ascii_whitespace);
+                let status = row[blank.unwrap_or(0)..].trim_ascii_start();
+                given = status.starts_with(b"100");
+            }
             Some(_) => return Ok(Consent::Refused),
         }
         let end = waiting.iter().position(|b| *b == b'\n');
@@ -3057,7 +3074,6 @@ fn consent(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Consent>
             return Ok(Consent::Endless);
         }
     }
-    Ok(Consent::Given)
 }
 /// Whether a header is whole. Its lines can end in a line feed alone.
 fn over(header: &[u8]) -> bool {
@@ -3267,6 +3283,13 @@ fn odd_replies_before_the_final_one_count() {
             assert_eq!(told(&text, most), (true, Some(true)), "{text}");
             let text = [&*next("103"), &go, &fine].concat();
             assert_eq!(told(&text, most), (true, Some(false)), "{text}");
+            // No other reply before the final one lets the body go.
+            for other in ["102", "103"] {
+                for (last, ends) in [(&no, true), (&fine, false)] {
+                    let text = [&*next(other), last].concat();
+                    assert_eq!(told(&text, most), (false, Some(ends)), "{text}");
+                }
+            }
             assert_eq!(told(&no, most), (false, Some(true)), "{no}");
             let other = next("101");
             assert_eq!(told(&other, most), (false, Some(false)), "{other}");

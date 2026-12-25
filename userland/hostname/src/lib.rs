@@ -109,10 +109,7 @@ fn interface_addresses() -> io::Result<Vec<IpAddr>> {
 }
 
 /// The name of each address that has one, each ending with a space as Debian's do.
-fn names(
-    addresses: &[IpAddr],
-    name_of: impl Fn(IpAddr) -> Option<Vec<u8>>,
-) -> Vec<u8> {
+fn names(addresses: &[IpAddr], name_of: impl Fn(IpAddr) -> Option<Vec<u8>>) -> Vec<u8> {
     let mut out = Vec::new();
     for name in addresses.iter().filter_map(|&address| name_of(address)) {
         out.extend(name);
@@ -159,7 +156,12 @@ fn execute(
                 .lock()
                 .write_all(&[b"Setting hostname to ", value.as_slice(), b"\n"].concat())?;
         }
-        return bu_sys::set_hostname(&value);
+        return bu_sys::set_hostname(&value).map_err(|e| match e.kind() {
+            io::ErrorKind::PermissionDenied => {
+                io::Error::other("you must be root to change the host name")
+            }
+            _ => e,
+        });
     }
     let fields = bu_sys::system_fields()?;
     let node = fields[1].as_bytes();

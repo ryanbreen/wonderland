@@ -1,4 +1,5 @@
 //! The steps for one interface, and the record of what is configured.
+use crate::pattern::fits;
 use crate::{
     config::{reason, say, Config, Mapping, Stanza},
     methods::{complete, vlan, Action, Client, Job, Native},
@@ -72,6 +73,8 @@ pub struct Runner<'a> {
     pub cmd: &'a str,
     pub up: bool,
     pub dry: bool,
+    /// Whether to show the commands and record nothing, but run them all the same.
+    pub blind: bool,
     pub verbose: bool,
     pub force: bool,
     pub ignore: bool,
@@ -124,7 +127,7 @@ impl Runner<'_> {
         say(self.cmd, parts);
     }
     fn trace(&self, line: &[u8]) {
-        if self.dry || self.verbose {
+        if self.dry || self.blind || self.verbose {
             let _ = io::stderr().lock().write_all(&[line, b"\n"].concat());
         }
     }
@@ -745,7 +748,9 @@ impl Runner<'_> {
     }
     /// Write what is recorded for an interface.
     pub fn show_state(&self, dev: &[u8], out: &mut dyn Write) -> Result<bool> {
-        let own = Some(dev).filter(|d| plain(d)).and_then(|d| self.recorded(self.marker(d)));
+        let own = Some(dev)
+            .filter(|d| plain(d))
+            .and_then(|d| self.recorded(self.marker(d)));
         let Some(logical) = own.and_then(|data| first(&data)) else {
             return Ok(false);
         };
@@ -795,7 +800,7 @@ impl Runner<'_> {
                 self.say(&[b"could not bring up parent interface ", parent]);
                 return false;
             }
-            if !self.dry {
+            if !(self.dry || self.blind) {
                 above = self.lock(parent);
                 if above.is_none() {
                     return false;
@@ -811,7 +816,7 @@ impl Runner<'_> {
         worked
     }
     fn locked(&mut self, dev: &[u8], given: Option<&[u8]>, named: bool) -> bool {
-        let marker = match self.dry {
+        let marker = match self.dry || self.blind {
             true => None,
             false => match self.lock(dev) {
                 Some(file) => Some(file),
@@ -883,6 +888,10 @@ impl Runner<'_> {
             return false;
         }
         let worked = self.stanzas(dev, &logical, &stanzas);
+        // One that is up already has most of this, and stays as it is.
+        if !worked && self.up && state.is_some() {
+            return true;
+        }
         if !worked && self.up {
             self.say(&[b"failed to bring up ", &logical]);
             self.save(marker.as_ref(), dev, None);
@@ -954,7 +963,7 @@ impl Runner<'_> {
         }
         let matches = |dev: &Vec<u8>| {
             let file = match key {
-                b"" => return glob(value, dev),
+                b"" => return fits(value, dev),
                 b"mac" => b"address",
                 _ => key,
             };
@@ -962,7 +971,7 @@ impl Runner<'_> {
             let path = path
                 .join(OsStr::from_bytes(dev))
                 .join(OsStr::from_bytes(file));
-            optional(path).is_ok_and(|text| !text.is_empty() && glob(value, text.trim_ascii()))
+            optional(path).is_ok_and(|text| !text.is_empty() && fits(value, text.trim_ascii()))
         };
         let found = self.present().into_iter().filter(matches);
         let found = found.map(|dev| (dev, logical.clone()));
@@ -1021,6 +1030,7 @@ mod tests {
             cmd: "ifup",
             up: true,
             dry: false,
+            blind: false,
             verbose: false,
             force: false,
             ignore: false,

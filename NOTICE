@@ -183,4 +183,4 @@ Breenix's revisions as test data
 
 userland/crates/bu-diff/tests/data/history.tar.xz holds 600 pairs of Rust files from
 the history of Breenix (https://github.com/ryanbreen/breenix), which has the same
-author. Breenix has another license. These copies are offered under this repository's.
+author and the same two licenses. They apply to these copies too.

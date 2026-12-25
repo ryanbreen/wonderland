@@ -259,6 +259,27 @@ fn a_connection_that_ended_takes_no_transfer() {
 }
 
 #[test]
+fn a_connection_of_another_protocol_takes_no_transfer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut first = listener.accept().unwrap().0;
+        let reply = b"HTTP/1.1 101 Go\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
+        first.write_all(reply).unwrap();
+        // The first connection stays open.
+        answer(listener.accept().unwrap().0);
+    });
+    let own = ["-m", "1", "-H", "Upgrade: websocket", "-I", "-X", "GET"];
+    let done = curl(&[&own[..], &[&url, &url]].concat());
+    assert_eq!(done.status.code(), Some(0), "{done:?}");
+    assert!(
+        String::from_utf8_lossy(&done.stdout).contains("200 OK"),
+        "{done:?}"
+    );
+    peer.join().unwrap();
+}
+
+#[test]
 fn an_upload_does_not_wait_for_a_server_that_waits() {
     let (url, peer) = echo();
     let body: Vec<u8> = (0..LARGE).map(|n| (n / 999) as u8).collect();

@@ -7,6 +7,7 @@ use line::{passed, reason, Way};
 use progress::{speed, Meter};
 use std::{
     cell::Cell,
+    collections::HashSet,
     fmt::Arguments,
     sync::{Arc, Mutex, PoisonError},
 };
@@ -134,12 +135,71 @@ fn windows(line: &[u8]) -> Option<Item> {
         kind,
     })
 }
+/// Read a listing of OpenVMS: `NAME.TYPE;VERSION  size  day-month-year time  [owner]  (protection)`.
+/// A long name has the rest of its columns on the next line. Only the newest version
+/// of a file, which comes first, can be had by a name without one.
+fn versions(text: &[u8]) -> Vec<Item> {
+    let mut found = Vec::<Item>::new();
+    let mut open = false;
+    let mut seen = HashSet::new();
+    for line in text.split(|b| *b == b'\n') {
+        let mut words = line
+            .split(u8::is_ascii_whitespace)
+            .filter(|word| !word.is_empty());
+        let name = words.clone().next().and_then(|word| {
+            let end = word.iter().rposition(|b| *b == b';')?;
+            let (name, version) = (&word[..end], &word[end + 1..]);
+            let whole = !version.is_empty() && version.iter().all(u8::is_ascii_digit);
+            (whole && !name.is_empty()).then_some(name)
+        });
+        if let Some(name) = name {
+            // It can look like a date.
+            words.next();
+            let dir = name.len().checked_sub(4).filter(|&at| at > 0);
+            let dir = dir.filter(|&at| name[at..].eq_ignore_ascii_case(b".DIR"));
+            let (kind, mode) = match dir {
+                Some(_) => (Kind::Directory, 0o755),
+                None => (Kind::File, 0o644),
+            };
+            let name = name[..dir.unwrap_or(name.len())].to_vec();
+            open = seen.insert((name.clone(), dir.is_some()));
+            if !open {
+                continue;
+            }
+            let (size, time) = (None, None);
+            found.push(Item {
+                name,
+                kind,
+                size,
+                time,
+                mode,
+            });
+        }
+        let Some(item) = found.last_mut().filter(|item| open && item.time.is_none()) else {
+            continue;
+        };
+        let date = words.find(|word| word.iter().filter(|b| **b == b'-').count() == 2);
+        let (Some(date), Some(clock)) = (date, words.next()) else {
+            continue;
+        };
+        let date = String::from_utf8_lossy(date).replace('-', " ");
+        let text = format!("{date} {}", String::from_utf8_lossy(clock));
+        item.time = bu_http::date::parse(text.as_bytes()).and_then(instant);
+    }
+    found
+}
 /// The lines of a listing, or none if it has a form that is not known.
 fn items(text: &[u8]) -> Option<Vec<Item>> {
+    let found = versions(text);
+    if !found.is_empty() {
+        return Some(found);
+    }
     let lines = || text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
     let items = text.split(|b| *b == b'\n').filter_map(item);
     let items = Vec::from_iter(items);
-    let known = |line: &[u8]| line.is_empty() || line.starts_with(b"total ");
+    // The last two are of OpenVMS.
+    let marks: [&[u8]; 3] = [b"total ", b"Directory ", b"Total of 0 "];
+    let known = |line: &[u8]| line.is_empty() || marks.iter().any(|mark| line.starts_with(mark));
     (!items.is_empty() || lines().all(known)).then_some(items)
 }
 /// The URL of something in the directory of another one.
@@ -356,6 +416,8 @@ struct Session<'a> {
     odd: bool,
     /// What LIST gets.
     all: &'static [u8],
+    /// The server runs OpenVMS, where a directory is DISK:[NAME.NAME].
+    vms: bool,
     /// The directory that the login led to, and the one it is in now.
     home: Vec<u8>,
     here: Option<Vec<u8>>,
@@ -388,6 +450,7 @@ impl<'a> Session<'a> {
             private: false,
             odd: false,
             all: b"-a",
+            vms: false,
             home: b"/".to_vec(),
             here: None,
         };
@@ -442,7 +505,12 @@ impl<'a> Session<'a> {
         }
         own.step(format_args!("==> SYST ... "));
         let system = own.send("SYST", b"")?;
-        own.odd = !system.windows(4).any(|w| w.eq_ignore_ascii_case(b"unix"));
+        let mut names = system.split(|b| !b.is_ascii_alphanumeric());
+        own.vms = names.nth(1).is_some_and(|w| w.eq_ignore_ascii_case(b"vms"));
+        own.odd = !own.vms && !system.windows(4).any(|w| w.eq_ignore_ascii_case(b"unix"));
+        if own.vms {
+            own.all = b"";
+        }
         own.step(format_args!("done.    ==> PWD ... "));
         let answer = own.send("PWD", b"")?;
         let quoted = answer.split(|b| *b == b'"').nth(1);
@@ -610,6 +678,8 @@ impl<'a> Session<'a> {
         let own = dir.strip_suffix(b"/").unwrap_or(dir);
         let dir = match own {
             b"" => self.home.clone(),
+            // A name with a slash would not fit after the one of the home.
+            dir if self.vms => dir.to_vec(),
             dir if dir.starts_with(b"/") || self.home == b"/" => {
                 [b"/", dir.strip_prefix(b"/").unwrap_or(dir)].concat()
             }
@@ -630,18 +700,30 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let shown = log::plain(&dir);
-        self.step(format_args!("==> CWD (1) {shown} ... "));
-        let answer = self.send("CWD", &dir)?;
-        if !answer.starts_with(b"2") {
-            if !answer.starts_with(b"5") {
-                return Err(self.broken());
+        let mut steps = vec![(1, dir.clone())];
+        if self.vms {
+            if !dir.starts_with(b"/") && dir != self.home {
+                steps.insert(0, (0, self.home.clone()));
             }
-            let name = bu_quote::locale(OsStr::from_bytes(own));
-            self.opt.say(format_args!("\n"));
-            self.opt.note(format_args!("No such directory {name}.\n\n"));
-            return Err(told(8));
+            // After a path of names with slashes, this leads back to names of OpenVMS.
+            if dir.contains(&b'/') {
+                steps.push((2, b"[]".to_vec()));
+            }
         }
-        self.step(format_args!("done.\n"));
+        for (number, step) in steps {
+            self.step(format_args!("==> CWD ({number}) {shown} ... "));
+            let answer = self.send("CWD", &step)?;
+            if !answer.starts_with(b"2") {
+                if !answer.starts_with(b"5") {
+                    return Err(self.broken());
+                }
+                let name = bu_quote::locale(OsStr::from_bytes(own));
+                self.opt.say(format_args!("\n"));
+                self.opt.note(format_args!("No such directory {name}.\n\n"));
+                return Err(told(8));
+            }
+            self.step(format_args!("done.\n"));
+        }
         self.here = Some(dir);
         Ok(())
     }
@@ -1676,5 +1758,28 @@ fn listing_lines() {
         assert!(read(&line).is_none_or(|item| !proper(&item)), "{name}");
     }
     assert!(items(b"").is_some_and(|items| items.is_empty()));
+    // Of OpenVMS: an older version, a long name, one like a date, a directory, and a file without rights.
+    let found = items(
+        b"\r\nDirectory DISK$USER:[ANON]\r\n\r\n\
+        LOGIN.COM;3    2/4   1-JAN-2025 00:00:00  [ANON,FTP]  (RWED,RWED,RE,)\r\n\
+        LOGIN.COM;2    2/4   1-JAN-2024 00:00:00  [ANON,FTP]  (RWED,RWED,RE,)\r\n\
+        A_RATHER_LONG_NAME.DAT;1\r\n          12   1-JAN-2025 00:00  [ANON]  (RWED,,,)\r\n\
+        A-B-C.TXT;1    2/4   1-JAN-2025 00:00:00  [ANON,FTP]  (RWED,RWED,RE,)\r\n\
+        SUB.DIR;1      1/1   1-JAN-2025 00:00:00  [ANON,FTP]  (RWE,RWE,RE,)\r\n\
+        SECRET.LIS;1   %RMS-E-PRV, insufficient privilege\r\n\r\nTotal of 5 files, 6/12 blocks.\r\n",
+    );
+    let found = found.unwrap();
+    let rows = found.iter().map(|item| {
+        let dir = item.kind == Kind::Directory;
+        (&item.name[..], dir, item.time.is_some_and(|at| at == start))
+    });
+    let expected: [(&[u8], bool, bool); 5] = [
+        (b"LOGIN.COM", false, true),
+        (b"A_RATHER_LONG_NAME.DAT", false, true),
+        (b"A-B-C.TXT", false, true),
+        (b"SUB", true, true),
+        (b"SECRET.LIS", false, false),
+    ];
+    assert_eq!(Vec::from_iter(rows), expected);
     assert!(items(b"+i8388621.48594,m825718503,r,s280,\tdjb.html\r\n").is_none());
 }

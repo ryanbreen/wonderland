@@ -16,12 +16,16 @@ pub mod timestamp;
 pub use session::{Kind, Message, Session, What};
 
 pub fn destination(host: &OsStr) -> io::Result<Ipv4Addr> {
-    crate::endpoints(host.as_encoded_bytes(), 0)?
-        .into_iter()
-        .find_map(|a| match a {
-            SocketAddr::V4(v) => Some(*v.ip()),
-            _ => None,
-        })
+    named(host).map(|(_, ip)| ip)
+}
+/// The canonical name of a host, and its first IPv4 address.
+pub fn named(host: &OsStr) -> io::Result<(Vec<u8>, Ipv4Addr)> {
+    let (name, found) = crate::named_endpoints(host.as_encoded_bytes(), 0, crate::Family::V4)?;
+    let ip = found.iter().find_map(|a| match a {
+        SocketAddr::V4(v) => Some(*v.ip()),
+        _ => None,
+    });
+    ip.map(|ip| (name, ip))
         .ok_or_else(|| io::Error::other("no IPv4 address"))
 }
 

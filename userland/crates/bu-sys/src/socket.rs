@@ -284,6 +284,66 @@ fn checked(result: i32) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether the next read of a stream with urgent data gets what came ahead of them. Such a
+/// read stops where the urgent data begin. Breenix has no urgent data.
+pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
+    #[cfg(target_os = "breenix")]
+    {
+        let _ = fd;
+        Ok(false)
+    }
+    #[cfg(not(target_os = "breenix"))]
+    {
+        // SAFETY: the signatures follow select(2) and ioctl(2).
+        unsafe extern "C" {
+            fn select(
+                count: i32,
+                read: *mut [u32; 32],
+                write: *mut [u32; 32],
+                except: *mut [u32; 32],
+                time: *const [i64; 2],
+            ) -> i32;
+            #[cfg(target_os = "linux")]
+            fn ioctl(fd: i32, request: usize, ...) -> i32;
+            #[cfg(not(target_os = "linux"))]
+            fn ioctl(fd: i32, request: u64, ...) -> i32;
+        }
+        // poll(2) of macOS says nothing about urgent data. An fd_set has 1024 bits, and on a
+        // machine that puts the low byte first, its words can have any size.
+        let number = fd.as_raw_fd();
+        let (mut set, bit) = ([0u32; 32], 1 << (number % 32));
+        let Some(word) = usize::try_from(number / 32).ok().and_then(|at| set.get_mut(at)) else {
+            return Ok(false);
+        };
+        *word = bit;
+        // SAFETY: the call reads the time of zero, and reads and writes the set, whose size is
+        // that of an fd_set. The number is below its number of bits. Std has no select.
+        let count = unsafe {
+            select(
+                number + 1,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut set,
+                &[0; 2],
+            )
+        };
+        checked(count)?;
+        if count == 0 {
+            return Ok(false);
+        }
+        // SIOCATMARK of sockatmark(3), which FreeBSD and macOS number alike.
+        let request = if cfg!(target_os = "linux") {
+            0x8905
+        } else {
+            0x4004_7307
+        };
+        let mut there = 0i32;
+        // SAFETY: the request writes one int, which outlives the call. Std has no sockatmark.
+        checked(unsafe { ioctl(fd.as_raw_fd(), request, &mut there as *mut i32) })?;
+        Ok(there == 0)
+    }
+}
+
 // SAFETY: the signature follows send(2).
 unsafe extern "C" {
     fn send(fd: i32, buf: *const u8, len: usize, flags: i32) -> isize;

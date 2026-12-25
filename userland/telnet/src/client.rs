@@ -7,9 +7,12 @@ use crate::{
     session::{Session, Wish},
     terminal::{say, settings, Event, Input, Signals},
 };
+use bu_inet::{lookup_reason, Family};
 use bu_sys::{
     signal::{kill, sigaction, Sigaction, SIGINT, SIGQUIT, SIGTSTP},
-    socket::{create, send_urgent, set, set_bytes, set_local, set_remote, Kind, Setting},
+    socket::{
+        ahead_of_urgent, create, send_urgent, set, set_bytes, set_local, set_remote, Kind, Setting,
+    },
 };
 use std::{
     io::{self, Read, Write},
@@ -73,15 +76,6 @@ enum End {
     Signal(i32),
 }
 
-/// The text of an error, as the C library of the reference has it.
-fn lookup(error: &io::Error) -> &'static str {
-    let text = bu_diag::file_error(error);
-    match text.contains("Try again") || text.contains("Temporary failure") {
-        true => "Temporary failure in name resolution",
-        false => "Name or service not known",
-    }
-}
-
 impl Client {
     pub fn connected(&self) -> bool {
         self.link.is_some()
@@ -120,40 +114,38 @@ impl Client {
                 return self.failed(host, word, "Servname not supported for ai_socktype");
             }
         };
-        let mut addresses = match bu_inet::endpoints(host, port) {
+        let family = match self.way.four {
+            Some(true) => Family::V4,
+            Some(false) => Family::V6,
+            None => Family::Any,
+        };
+        let mut addresses = match bu_inet::endpoints_of(host, port, family) {
             Ok(addresses) => addresses,
-            Err(e) => return self.failed(host, word, lookup(&e)),
+            Err(e) => return self.failed(host, word, lookup_reason(&e)),
         };
         // A name for this machine itself means IPv6 first, whichever way the file has them.
         let own = |address: &SocketAddr| address.ip() == Ipv6Addr::LOCALHOST;
         addresses.sort_by_key(|address| !own(address));
-        let four = self.way.four;
-        let wanted = |address: &SocketAddr| four.is_none_or(|four| address.is_ipv4() == four);
-        let family = "Address family for hostname not supported";
         // The name of this machine can have an address of each kind.
         let mut locals = Vec::new();
         if let Some(name) = &self.way.local {
-            let found = bu_inet::endpoints(name, 0).map_err(|e| lookup(&e));
-            let reason = match found {
-                Ok(found) => {
-                    locals.extend(found.into_iter().filter(wanted));
-                    family
+            let found = bu_inet::endpoints_of(name, 0, family).map_err(|e| lookup_reason(&e));
+            match found {
+                Ok(found) => locals.extend(found),
+                Err(reason) => {
+                    let reason = reason.as_bytes();
+                    say(&[b"Could not resolve ", &name[..], b": ", reason, b"\n"].concat())?;
+                    return Ok(Next::Stay);
                 }
-                Err(reason) => reason,
-            };
-            if locals.is_empty() {
-                let reason = reason.as_bytes();
-                say(&[b"Could not resolve ", &name[..], b": ", reason, b"\n"].concat())?;
-                return Ok(Next::Stay);
             }
         }
         let from = |address: &SocketAddr| {
             let same = |local: &&SocketAddr| local.is_ipv4() == address.is_ipv4();
             locals.iter().find(same).copied()
         };
-        addresses.retain(|to| wanted(to) && (locals.is_empty() || from(to).is_some()));
+        addresses.retain(|to| locals.is_empty() || from(to).is_some());
         if addresses.is_empty() {
-            return self.failed(host, word, family);
+            return self.failed(host, word, "Address family for hostname not supported");
         }
         let Some(stream) = self.connect(&addresses, from)? else {
             return Ok(Next::Stay);
@@ -255,10 +247,10 @@ impl Client {
                 .set_write_timeout(Some(Duration::from_secs(1)))?;
         }
         while !session.out.is_empty() {
-            // The mark is two bytes, and only the last one hurries.
-            let next = session.urgent.first().copied();
-            let sent = match next.map(|end| end - 2) {
-                Some(0) => send_urgent(link.stream.as_fd(), &session.out[..2]).map(|()| 2),
+            // The mark is two bytes. The first one goes as urgent, so that the urgent pointer
+            // of TCP names the second one, the last byte that hurries (RFC 1122, 4.2.2.4).
+            let sent = match session.urgent.first().copied() {
+                Some(0) => send_urgent(link.stream.as_fd(), &session.out[..1]).map(|()| 1),
                 limit => (&link.stream).write(&session.out[..limit.unwrap_or(session.out.len())]),
             };
             let count = match sent {
@@ -274,8 +266,8 @@ impl Client {
                 Err(e) => return Err(e),
             };
             let gone: Vec<_> = session.out.drain(..count).collect();
-            session.urgent.retain(|&end| end > count);
-            session.urgent.iter_mut().for_each(|end| *end -= count);
+            session.urgent.retain(|&start| start >= count);
+            session.urgent.iter_mut().for_each(|start| *start -= count);
             if session.trace.network {
                 session.trace.dump('>', &gone)?;
             }
@@ -304,7 +296,8 @@ impl Client {
                     End::Lost => {
                         self.link = None;
                         bu_sys::stdout().flush()?;
-                        return bu_sys::messages().write_all(b"Connection closed by foreign host.\n");
+                        return bu_sys::messages()
+                            .write_all(b"Connection closed by foreign host.\n");
                     }
                     End::Signal(signal) => {
                         self.link = None;
@@ -397,6 +390,8 @@ impl Client {
         let Some(link) = &mut self.link else {
             return Ok(Some(End::Lost));
         };
+        // A server that hurries a mark says that no text ahead of it matters (RFC 854).
+        let stale = ahead_of_urgent(link.stream.as_fd())?;
         let count = match link.stream.read(bytes) {
             Err(e)
                 if matches!(
@@ -413,7 +408,10 @@ impl Client {
         if self.session.trace.network {
             self.session.trace.dump('<', &bytes[..count])?;
         }
-        let text = self.session.receive(&bytes[..count])?;
+        let mut text = self.session.receive(&bytes[..count])?;
+        if stale {
+            text.clear();
+        }
         // The echo goes off before a question for a password shows.
         if !self.settle() {
             return Ok(Some(End::Lost));

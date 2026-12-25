@@ -124,10 +124,10 @@ impl Extraction {
         // into nothing, so they go first.
         let keep = |b: &u8| o.controls || !b.is_ascii_control();
         let kept: Vec<u8> = name.iter().copied().filter(keep).collect();
-        let told = talk.shown(name);
+        let told = |talk: &Talk| talk.shown(name);
         let nameless = !directory && (kept.is_empty() || kept.ends_with(b"/"));
         if name.starts_with(b"/") {
-            let text = [b"warning:  stripped absolute path spec from ", &told[..], b"\n"];
+            let text = [b"warning:  stripped absolute path spec from ", &told(talk)[..], b"\n"];
             talk.note(&Note(text.concat(), 1))?;
         }
         let mut parts: Vec<&[u8]> = Vec::new();
@@ -158,7 +158,7 @@ impl Extraction {
         let mapped = parts.join(&b'/');
         if nameless || mapped.is_empty() || mapped.ends_with(b"/") {
             if !directory {
-                let text = [b"mapname:  conversion of ", &told[..], b" failed\n"];
+                let text = [b"mapname:  conversion of ", &told(talk)[..], b" failed\n"];
                 talk.note(&Note(text.concat(), 2))?;
             }
             return Ok(None);

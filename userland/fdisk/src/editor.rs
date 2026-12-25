@@ -6,9 +6,14 @@ use bu_part::{types, units, Partition, Table};
 use bu_sys::{
     handlers::caught,
     signal::{sigaction, Sigaction, SIGINT},
+    storage::Partition as Change,
     terminal::{cc, iflag, lflag, TCSANOW},
 };
-use sfdisk::{change, View};
+use sfdisk::{
+    change,
+    wipe::{Found, Manner},
+    View,
+};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -121,8 +126,8 @@ pub struct Editor<'a, W: Write> {
     view: View<'a>,
     /// The label on the disk, which a new one of the other kind replaces.
     label: Option<bool>,
-    /// Signatures of something other than a table.
-    stale: Vec<bu_probe::Signature>,
+    /// What else the disk and its new partitions hold.
+    found: Found,
 }
 
 const MAIN: &str = "
@@ -206,9 +211,10 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
         Some(rest) => ('+', rest),
         None => match answer.strip_prefix('-') {
             Some(rest) => ('-', rest),
-            None => return answer.parse().ok(),
+            None => return sfdisk::decimal(answer)?.parse().ok(),
         },
     };
+    let rest = &sfdisk::decimal(rest)?;
     if let Ok(n) = rest.parse::<usize>() {
         return match sign {
             '+' => start.checked_add(n),
@@ -217,12 +223,23 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
     }
     let n = usize::try_from(units::parse(rest)?.div_ceil(512)).ok()?;
     // The first sector after the partition.
-    let exact = match sign {
-        '+' => start.checked_add(n)?,
-        _ => (end + 1).checked_sub(n)?,
+    let grain = t.grain();
+    if sign == '-' {
+        let exact = end.checked_sub(n)?;
+        let most = start + sfdisk::whole(t, start, end) - 1;
+        let near = match (exact + grain / 2) / grain * grain {
+            near if near > most => most / grain * grain,
+            near => near,
+        };
+        return if near > start { near } else { exact + 1 }.checked_sub(1);
+    }
+    let exact = start.checked_add(n)?;
+    let near = (exact + grain / 2) / grain * grain;
+    let next = match t.gpt {
+        false => start + sfdisk::rounded(t, start, n),
+        true if near > start => near,
+        true => exact,
     };
-    let near = (exact + t.grain() / 2) / t.grain() * t.grain();
-    let next = if near > start { near } else { exact };
     // Rounding must not turn the size of the free area into one too large.
     let next = if exact <= end + 1 {
         next.min(end + 1)
@@ -275,6 +292,7 @@ fn list_types(gpt: bool, out: &mut impl Write) -> Result<()> {
             ("uefi", "EF"),
             ("raid", "FD"),
             ("lvm", "8E"),
+            ("linuxex", "85"),
         ]
     };
     writeln!(out, "\nAliases:")?;
@@ -309,16 +327,15 @@ impl<'a, W: Write> Editor<'a, W> {
         file: &'a mut File,
         table: Option<Table>,
         view: View<'a>,
+        manner: Manner,
     ) -> Result<Self> {
         let bytes = bu_probe::size(file)? as usize;
         let label = table.as_ref().map(|t| t.gpt);
-        let mut stale = Vec::new();
-        if label.is_none() {
-            stale = bu_probe::probe(file)?;
-            stale.retain(|s| !s.partition);
-        }
+        let tty = Console::enter()?;
+        let terminal = tty.0.is_some();
+        let found = Found::new(file, table.as_ref(), Manner { terminal, ..manner })?;
         Ok(Self {
-            tty: Console::enter()?,
+            tty,
             table: match table {
                 Some(t) => t,
                 None => Table::new(bytes / 512, false)?,
@@ -331,7 +348,7 @@ impl<'a, W: Write> Editor<'a, W> {
             bytes,
             view,
             label,
-            stale,
+            found,
         })
     }
 
@@ -419,23 +436,28 @@ impl<'a, W: Write> Editor<'a, W> {
         let free: Vec<_> = (1..=self.table.slots.len())
             .filter(|i| self.table.slots[i - 1].is_none())
             .collect();
-        let extended = self.table.parts().filter(|(_, p)| p.extended()).count();
+        let extended = usize::from(self.table.extended().is_some());
         let gpt = self.table.gpt;
         let Some(&next) = free.first() else {
-            let text = match (gpt, extended) {
-                (true, _) => "All partition entries are in use.",
-                (_, 0) => {
-                    "To create more partitions, first replace a primary with an extended partition."
+            match (gpt, extended) {
+                (true, _) => self.say("All partition entries are in use.")?,
+                (_, 0) => self.say(
+                    "To create more partitions, first replace a primary with an extended partition.",
+                )?,
+                _ => {
+                    self.say("All primary partitions are in use.")?;
+                    return self.create_logical();
                 }
-                _ => "All primary partitions are in use, and logical ones can't be made here.",
-            };
-            self.say(text)?;
+            }
             return Ok(());
         };
         let mut kind = "";
         if !gpt {
             if sfdisk::gaps(&self.table).is_empty() {
                 self.say("All space for primary partitions is in use.")?;
+                if extended > 0 {
+                    return self.create_logical();
+                }
                 return Ok(());
             }
             let primary = 4 - free.len() - extended;
@@ -443,16 +465,16 @@ impl<'a, W: Write> Editor<'a, W> {
                 "   p   primary ({primary} primary, {extended} extended, {} free)\n",
                 free.len()
             );
-            if extended == 0 {
-                menu += "   e   extended (container for logical partitions)\n"
-            }
+            menu += match extended {
+                0 => "   e   extended (container for logical partitions)\n",
+                _ => "   l   logical (numbered from 5)\n",
+            };
             let default = if free.len() == 1 && extended == 0 {
                 "e"
             } else {
                 "p"
             };
             menu += &format!("Select (default {default}): ");
-            self.lead()?;
             writeln!(self.out, "Partition type")?;
             self.asked = 1;
             loop {
@@ -467,9 +489,9 @@ impl<'a, W: Write> Editor<'a, W> {
                 match answer {
                     "p" => {}
                     "e" if extended == 0 => kind = "5",
-                    "l" => {
-                        self.warn("Logical partitions can't be made here.")?;
-                        continue;
+                    "l" if extended > 0 => {
+                        self.lead()?;
+                        return self.create_logical();
                     }
                     _ => {
                         self.warn(RANGE)?;
@@ -485,23 +507,56 @@ impl<'a, W: Write> Editor<'a, W> {
         } else {
             self.choose(&free, next)?
         };
-        let Ok((usual, _)) = sfdisk::space(&self.table) else {
-            return self.refuse("No enough free sectors available.");
+        let kind = match kind {
+            "" => sfdisk::kind(gpt, "")?,
+            kind => kind.into(),
         };
-        let gaps = sfdisk::gaps(&self.table);
-        let low = gaps.first().map_or(usual, |gap| gap.0);
-        let high = self.table.last;
-        let taken: Vec<_> = self.table.parts().map(|(_, p)| (p.start, p.size)).collect();
+        self.place(number - 1, kind)
+    }
+
+    /// Add a logical partition, which gets the next number.
+    fn create_logical(&mut self) -> Step<()> {
+        if let Err(e) = self.table.room_for_another() {
+            return self.refuse(&e.to_string());
+        }
+        let i = self.table.slots.len();
+        writeln!(self.out, "Adding logical partition {}", i + 1)?;
+        self.asked = 0;
+        self.place(i, sfdisk::kind(false, "")?)
+    }
+
+    /// Ask where the new partition in slot I goes, and make it.
+    fn place(&mut self, i: usize, kind: String) -> Step<()> {
+        let logical = self.table.is_logical(i);
+        let Some(usual) = sfdisk::place(&self.table, 1, logical) else {
+            return self.refuse(sfdisk::full(&self.table));
+        };
+        let (low, high) = match self.table.extended() {
+            Some((_, outer)) if logical => (usual, outer.last().min(self.table.last)),
+            _ => {
+                // The first free sector, aligned or not.
+                let mut first = self.table.first.max(self.table.grain());
+                let main = self.table.parts().filter(|(i, _)| self.table.gpt || *i <= 4);
+                let mut used: Vec<_> = main.map(|(_, p)| (p.start, p.last())).collect();
+                used.sort_unstable();
+                for (start, last) in used {
+                    if (start..=last).contains(&first) {
+                        first = last + 1
+                    }
+                }
+                (first.min(usual), self.table.last)
+            }
+        };
         let text = format!("First sector ({low}-{high}, default {usual}): ");
-        let start = self.number(&text, usual, |n| {
-            (low..=high).contains(&n) && taken.iter().all(|&(at, size)| n < at || n >= at + size)
-        })?;
-        let end = taken
-            .iter()
-            .filter(|(at, _)| *at > start)
-            .map(|(at, _)| at - 1)
-            .min()
-            .unwrap_or(high);
+        let start = loop {
+            let answer = self.ask(&text)?;
+            match answer.parse() {
+                _ if answer.is_empty() => break usual,
+                Ok(n) if n >= low && sfdisk::is_free(&self.table, n, logical) => break n,
+                _ => self.warn(RANGE)?,
+            }
+        };
+        let end = self.table.limit(start, logical) - 1;
         let default = start + sfdisk::whole(&self.table, start, end) - 1;
         let text = format!(
             "Last sector, +/-sectors or +/-size{{K,M,G,T,P}} ({start}-{end}, default {default}): "
@@ -514,28 +569,54 @@ impl<'a, W: Write> Editor<'a, W> {
             match last_sector(&self.table, &answer, start, end) {
                 Some(n) if (start..=end).contains(&n) => break n,
                 // A size that is none is asked for again without a word.
-                None if answer
-                    .strip_prefix(['+', '-'])
-                    .is_some_and(|size| units::parse(size).is_none()) => {}
+                None if answer.strip_prefix(['+', '-']).is_some_and(|size| {
+                    sfdisk::decimal(size).is_none_or(|size| units::parse(&size).is_none())
+                }) => {}
                 _ => self.warn(RANGE)?,
             }
         };
         let new = Partition {
             start,
             size: last - start + 1,
-            kind: match kind {
-                "" => sfdisk::kind(gpt, "")?,
-                kind => kind.into(),
-            },
+            kind,
             uuid: bu_part::random()?,
             name: String::new(),
             boot: false,
             attributes: 0,
             entry: None,
         };
-        let text = change::added(gpt, number, &new);
-        self.change(number - 1, new)?;
+        let text = change::added(self.table.gpt, i + 1, &new);
+        let changed = self.changed;
+        if logical {
+            self.table.add_logical(new)?;
+            self.changed = true;
+        } else {
+            self.change(i, new)?;
+        }
         self.say(&text)?;
+        let (tty, asked) = (&self.tty, &mut self.asked);
+        let answer = self.found.partition(self.out, &self.table, i + 1, |out, text| loop {
+            write!(out, "{text}")?;
+            *asked += 1;
+            match tty.line(out)?.to_ascii_lowercase().as_str() {
+                "y" | "yes" => return Ok(true),
+                "n" | "no" => return Ok(false),
+                _ => {}
+            }
+        });
+        match answer {
+            Ok(stays) => self.asked += usize::from(stays),
+            // Ctrl-C or Ctrl-D: the command changes nothing.
+            Err(e) => {
+                self.table.remove(i);
+                self.changed = changed;
+                if e.kind() == io::ErrorKind::UnexpectedEof {
+                    writeln!(self.out)?;
+                    self.say(&format!("Partition {} was not created.", i + 1))?;
+                }
+                return Err(e.into());
+            }
+        }
         Ok(())
     }
 
@@ -569,6 +650,11 @@ impl<'a, W: Write> Editor<'a, W> {
             self.say(&format!("Type of partition {} is unchanged: {was}.", i + 1))?;
             return Ok(());
         };
+        if let Err(e) = self.table.retype(i, &code) {
+            self.warn(&e.to_string())?;
+            self.say(&format!("Type of partition {} is unchanged: {was}.", i + 1))?;
+            return Ok(());
+        }
         let now = sfdisk::description(gpt, &code);
         new.kind = code;
         self.change(i, new)?;
@@ -579,14 +665,8 @@ impl<'a, W: Write> Editor<'a, W> {
     fn resize(&mut self) -> Step<()> {
         let i = self.select()?;
         let mut new = self.part(i)?.clone();
-        let end = self
-            .table
-            .parts()
-            .filter(|(_, p)| p.start > new.start)
-            .map(|(_, p)| p.start - 1)
-            .min()
-            .unwrap_or(self.table.last);
-        let most = end - new.start + 1;
+        let limit = self.table.limit(new.start, self.table.is_logical(i));
+        let most = limit - new.start;
         let answer = match self.ask(&format!(
             "\nNew <size>{{K,M,G,T,P}} in bytes or <size>S in sectors (default {}): ",
             sfdisk::human(most * 512, false)
@@ -598,10 +678,13 @@ impl<'a, W: Write> Editor<'a, W> {
             answer => answer?,
         };
         let text = answer.strip_prefix('+').unwrap_or(&answer);
-        let size = match text.strip_suffix(['S', 's']) {
-            _ if text.is_empty() => Some(most),
+        let size = |text: &String| match text.strip_suffix(['S', 's']) {
             Some(sectors) => sectors.parse().ok(),
             None => units::parse(text).map(|n| n.div_ceil(512) as usize),
+        };
+        let size = match text {
+            "" => Some(most),
+            text => sfdisk::decimal(text).as_ref().and_then(size),
         };
         let Some(size) = size.filter(|n| (1..=most).contains(n)) else {
             self.warn("Invalid size")?;
@@ -659,30 +742,13 @@ impl<'a, W: Write> Editor<'a, W> {
         Ok(())
     }
 
-    /// Tell what else the disk seems to hold. As in the reference, a write
-    /// erases the signatures only when a user at a terminal has seen this.
-    fn warn_stale(&mut self) -> Result<()> {
-        let kinds: Vec<_> = self.stale.iter().map(|s| s.kind).collect();
-        for kind in kinds {
-            if self.tty.0.is_some() {
-                self.warn(&removed(kind))?
-            } else {
-                self.warn(&format!("The device contains '{kind}' signature and it may remain on the device. It is recommended to wipe the device with wipefs(8), in order to avoid possible collisions."))?
-            }
-        }
-        self.asked = 0;
-        Ok(())
-    }
     /// A new, empty table.
     fn label(&mut self, gpt: bool) -> Step<()> {
         self.table = Table::new(self.bytes / 512, gpt)?;
         self.changed = true;
         let text = change::created(&self.table);
         self.say(text.trim_end())?;
-        self.warn_stale()?;
-        if let Some(old) = self.label.filter(|&old| old != gpt) {
-            self.warn(&removed(if old { "gpt" } else { "dos" }))?
-        }
+        self.asked = self.found.label(self.out, &mut self.table)?;
         Ok(())
     }
 
@@ -714,6 +780,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 out: &mut io::sink(),
                 quiet: true,
                 terminal: false,
+                found: &mut Found::default(),
             },
         );
         match done.map(|done| done.and_then(|d| d.table)) {
@@ -736,6 +803,7 @@ impl<'a, W: Write> Editor<'a, W> {
             text.push('\n')
         }
         self.say(&(text + "Script successfully applied."))?;
+        self.found.label(self.out, &mut self.table)?;
         Ok(())
     }
 
@@ -777,13 +845,9 @@ impl<'a, W: Write> Editor<'a, W> {
             }
             "p" => self.print(true)?,
             "f" => {
-                let starts: Vec<_> = self.table.parts().map(|(_, p)| p.start).collect();
-                if starts.is_sorted() {
+                if !self.table.reorder() {
                     self.say("Nothing to do. Ordering is correct already.")?;
                 } else {
-                    self.table
-                        .slots
-                        .sort_by_key(|p| p.as_ref().map_or(usize::MAX, |p| p.start));
                     self.changed = true;
                     self.say("Partitions order fixed.")?
                 }
@@ -812,6 +876,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 let mut new = self.part(i)?.clone();
                 let old = std::mem::replace(&mut new.name, name.clone());
                 self.change(i, new)?;
+                let (old, name) = (sfdisk::plain(&old), sfdisk::plain(&name));
                 self.say(&format!("Partition name changed from '{old}' to '{name}'."))?
             }
             "u" if gpt => {
@@ -844,6 +909,7 @@ impl<'a, W: Write> Editor<'a, W> {
             ..self.view
         };
         sfdisk::list(self.out, self.path, self.bytes, Some(&self.table), view)?;
+        self.found.list(self.out, &self.table)?;
         Ok(())
     }
 
@@ -876,7 +942,7 @@ impl<'a, W: Write> Editor<'a, W> {
             "n" => self.create()?,
             "d" => {
                 let i = self.select()?;
-                self.table.slots[i] = None;
+                self.table.remove(i);
                 self.changed = true;
                 self.say(&format!("Partition {} has been deleted.", i + 1))?
             }
@@ -894,7 +960,7 @@ impl<'a, W: Write> Editor<'a, W> {
             "i" => self.details()?,
             "F" => {
                 self.lead()?;
-                sfdisk::free(self.out, &self.table, self.path, self.view.bytes)?
+                sfdisk::free(self.out, &self.table, self.path, self.view)?
             }
             "l" => list_types(gpt, self.out)?,
             "I" => self.load_script()?,
@@ -908,14 +974,27 @@ impl<'a, W: Write> Editor<'a, W> {
         // A table that cannot be written must not cost a file system its
         // signature.
         self.table.check(self.file)?;
-        if self.tty.0.is_some() {
-            for s in &self.stale {
-                bu_probe::erase(self.file, s)?
-            }
-        }
+        self.found.remove(&self.table)?;
         self.table.save(self.file)?;
         self.say("The partition table has been altered.")?;
-        if let Some(result) = bu_probe::reread(self.file)? {
+        let result = bu_probe::reread(self.file)?;
+        if matches!(&result, Some(Err(e)) if e.kind() == io::ErrorKind::ResourceBusy) {
+            // With a partition in use, only the others can change, but for its size.
+            let refused = self.table.inform(self.file)?;
+            for (how, n, e) in &refused {
+                let how = match how {
+                    Change::Add => format!("add partition {n} to"),
+                    Change::Delete => format!("remove partition {n} from"),
+                    Change::Resize => format!("resize partition {n} in"),
+                };
+                self.out.flush()?;
+                writeln!(bu_sys::messages(), "Failed to {how} system: {}", bu_diag::file_error(e))?;
+            }
+            if !refused.is_empty() {
+                writeln!(self.out, "\nThe kernel still uses the old partitions. The new table will be used at the next reboot. ")?;
+            }
+            writeln!(self.out, "Syncing disks.")?;
+        } else if let Some(result) = result {
             writeln!(self.out, "Calling ioctl() to re-read partition table.")?;
             if let Err(e) = result {
                 self.out.flush()?;
@@ -945,13 +1024,14 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     pub fn run(mut self) -> Result<u8> {
+        self.asked = self.found.warn(self.out, None, false)?;
         if self.label.is_none() {
             writeln!(
                 self.out,
                 "Device does not contain a recognized partition table."
             )?;
             write!(self.out, "{}", change::created(&self.table))?;
-            self.warn_stale()?
+            self.asked = 0;
         }
         let mut expert = false;
         loop {
@@ -1012,18 +1092,15 @@ fn switched(what: &str, i: usize, on: bool) -> String {
     let state = if on { "enabled" } else { "disabled" };
     format!("The {what} on partition {} is {state} now.", i + 1)
 }
-fn removed(kind: &str) -> String {
-    format!("The device contains '{kind}' signature and it will be removed by a write command.")
-}
-
 pub fn edit(
     file: &mut File,
     path: &OsStr,
     table: Option<Table>,
     view: View<'_>,
+    manner: Manner,
     out: &mut impl Write,
 ) -> Result<u8> {
-    Editor::new(out, path.as_bytes(), file, table, view)?.run()
+    Editor::new(out, path.as_bytes(), file, table, view, manner)?.run()
 }
 
 #[test]
@@ -1044,6 +1121,8 @@ fn last_sectors_follow_the_reference() {
     assert_eq!(last("-4M", 51200), Some(122879));
     assert_eq!(last("60000", 51200), Some(60000));
     assert_eq!(last("+zz", 51200), None);
-    // The reference makes one sector of this.
-    assert_eq!(last("+3K", 51200), Some(51205));
+    // One sector more than asked for, as in sfdisk.
+    assert_eq!(last("+3K", 51200), Some(51206));
+    // More is left behind the partition than asked for, and not less.
+    assert_eq!(last("-3K", 51200), Some(129023));
 }

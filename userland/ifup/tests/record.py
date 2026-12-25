@@ -97,6 +97,13 @@ class Record(unittest.TestCase):
         status, _ = self.stop(self.start(IFUP, text, "t0"), signal.SIGTERM)
         self.assertEqual((status, self.state()), (0, ["t0=t0"]))
 
+    def test_a_failure_leaves_an_interface_configured_that_was(self):
+        up, down = "iface t0 inet manual\n", "iface t0 inet manual\n up false\n up echo more\n"
+        self.assertEqual(self.go(IFUP, down, "--force", "t0"), (1, "ifup: failed to bring up t0\n"))
+        self.assertEqual(self.go(IFUP, up, "t0"), (0, ""))
+        self.assertEqual(self.go(IFUP, down, "--force", "t0"), (0, ""))
+        self.assertEqual(self.state(), ["t0=t0"])
+
     def test_a_signal_stops_ifdown(self):
         text = "iface t0 inet manual\n down echo ready; sleep 0.5\n post-down echo more\niface t1 inet manual\n"
         self.go(IFUP, text, "t0", "t1")

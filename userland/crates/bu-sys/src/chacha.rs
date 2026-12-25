@@ -44,10 +44,18 @@ macro_rules! shared {
             mixed::<7, 25, L>(state, c, d, b);
         }
 
-        /// Add the stream to L groups of four blocks.
+        /// Add the stream to L groups of four blocks. `each` gets the parts of `before`
+        /// or, without that, of the groups as they were, a few blocks at a time between
+        /// the rounds.
         #[inline]
         #[target_feature(enable = $features)]
-        fn some<const L: usize>(input: &[u32; 16], first: u32, groups: &mut [[u8; 256]]) {
+        fn some<const L: usize>(
+            input: &[u32; 16],
+            first: u32,
+            before: Option<&[[u8; 256]]>,
+            groups: &mut [[u8; 256]],
+            each: &mut impl FnMut(&[[u8; 16]]),
+        ) {
             let mut start = [[words([0; 4]); L]; 16];
             for (slot, word) in start.iter_mut().zip(input) {
                 *slot = [words([*word; 4]); L];
@@ -57,7 +65,12 @@ macro_rules! shared {
                 *slot = words([0, 1, 2, 3].map(|i| base.wrapping_add(i)));
             }
             let mut state = start;
+            let text = before.unwrap_or(groups).as_flattened().as_chunks::<16>().0;
+            let mut parts = text.chunks(text.len().div_ceil(10).max(1));
             for _ in 0..10 {
+                if let Some(part) = parts.next() {
+                    each(part);
+                }
                 // Not a loop, so that the state stays in registers.
                 quarter(&mut state, 0, 4, 8, 12);
                 quarter(&mut state, 1, 5, 9, 13);
@@ -85,17 +98,32 @@ macro_rules! shared {
 
         #[inline]
         #[target_feature(enable = $features)]
-        pub(super) fn groups(input: &[u32; 16], data: &mut [[u8; 256]]) {
-            let mut count = input[12];
-            for groups in data.chunks_mut(WIDE) {
-                if groups.len() == WIDE {
-                    some::<WIDE>(input, count, groups);
+        pub(super) fn groups(
+            input: &[u32; 16],
+            data: &mut [[u8; 256]],
+            order: Order,
+            each: &mut impl FnMut(&[[u8; 16]]),
+        ) {
+            let mut at = 0;
+            // What went out last, and `each` has not had.
+            let mut late = 0;
+            while at < data.len() {
+                let wide = if data.len() - at < WIDE { 1 } else { WIDE };
+                let (done, rest) = data.split_at_mut(at);
+                let before = match order {
+                    Order::Before => None,
+                    Order::After => Some(&done[at - late..]),
+                };
+                let first = input[12].wrapping_add(4 * at as u32);
+                if wide == WIDE {
+                    some::<WIDE>(input, first, before, &mut rest[..WIDE], each);
                 } else {
-                    for (i, group) in groups.chunks_mut(1).enumerate() {
-                        some::<1>(input, count.wrapping_add(4 * i as u32), group);
-                    }
+                    some::<1>(input, first, before, &mut rest[..1], each);
                 }
-                count = count.wrapping_add(4 * groups.len() as u32);
+                (at, late) = (at + wide, wide);
+            }
+            if order == Order::After {
+                each(data[at - late..].as_flattened().as_chunks().0);
             }
         }
     };
@@ -103,6 +131,7 @@ macro_rules! shared {
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 mod own {
+    use super::Order;
     use core::arch::aarch64::*;
 
     type V = uint32x4_t;
@@ -143,6 +172,11 @@ mod own {
         if LEFT == 16 {
             return vreinterpretq_u32_u16(vrev32q_u16(vreinterpretq_u16_u32(x)));
         }
+        if LEFT == 8 {
+            const ORDER: u128 = 0x0e0d_0c0f_0a09_080b_0605_0407_0201_0003;
+            let order = vreinterpretq_u8_u32(from(ORDER));
+            return vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(x), order));
+        }
         vsriq_n_u32::<RIGHT>(vshlq_n_u32::<LEFT>(x), x)
     }
     /// Rows from columns.
@@ -165,6 +199,7 @@ mod own {
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod own {
+    use super::Order;
     use core::arch::x86_64::*;
 
     type V = __m128i;
@@ -221,11 +256,25 @@ mod own {
     }
 }
 
+/// When a hash over what is encrypted gets it: from the data as it comes, or from
+/// what goes out.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Order {
+    Before,
+    After,
+}
+
 /// Add the key stream to groups of four blocks. `input` is the state of RFC 8439
-/// section 2.3 for the first block. Without vector instructions this changes
-/// nothing and says so.
+/// section 2.3 for the first block. `each` gets all that is encrypted, in order, a few
+/// blocks at a time: ordinary arithmetic on them runs beside that of the vectors.
+/// Without vector instructions this changes nothing and says so.
 #[inline]
-pub fn groups(input: &[u32; 16], data: &mut [[u8; 256]]) -> bool {
+pub fn groups(
+    input: &[u32; 16],
+    data: &mut [[u8; 256]],
+    order: Order,
+    mut each: impl FnMut(&[[u8; 16]]),
+) -> bool {
     #[cfg(any(
         all(target_arch = "aarch64", target_feature = "neon"),
         all(target_arch = "x86_64", target_feature = "sse2")
@@ -235,7 +284,7 @@ pub fn groups(input: &[u32; 16], data: &mut [[u8; 256]]) -> bool {
         // that the whole program is compiled for, as the conditions here say.
         // Core has no safe way to reach these instructions, and the compiler
         // does not find them in plain loops.
-        unsafe { own::groups(input, data) };
+        unsafe { own::groups(input, data, order, &mut each) };
         true
     }
     #[cfg(not(any(
@@ -243,7 +292,7 @@ pub fn groups(input: &[u32; 16], data: &mut [[u8; 256]]) -> bool {
         all(target_arch = "x86_64", target_feature = "sse2")
     )))]
     {
-        let _ = (input, data);
+        let _ = (input, data, order, &mut each);
         false
     }
 }

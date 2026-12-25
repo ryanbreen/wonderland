@@ -288,17 +288,29 @@ fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
 }
 /// A personal table: five fields or an @ name, and then the command.
 pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
-    table(data, false, true)
+    table(data, false, Check::Whole)
+}
+/// A personal table that somebody installs. The reference also refuses one with an
+/// address in MAILTO or MAILFROM that no mail would go to.
+pub fn check(data: &[u8]) -> io::Result<()> {
+    table(data, false, Check::Addresses).map(drop)
 }
 /// /etc/crontab and /etc/cron.d, whose lines name an account before the command.
 pub fn parse_system(data: &[u8]) -> io::Result<Vec<Job>> {
-    table(data, true, true)
+    table(data, true, Check::Whole)
 }
 /// The entries of a table that may have mistakes, without the lines that have them.
 pub fn valid(data: &[u8], system: bool) -> io::Result<Vec<Job>> {
-    table(data, system, false)
+    table(data, system, Check::Nothing)
 }
-fn table(data: &[u8], system: bool, strict: bool) -> io::Result<Vec<Job>> {
+#[derive(Clone, Copy, PartialEq)]
+enum Check {
+    Nothing,
+    Whole,
+    Addresses,
+}
+fn table(data: &[u8], system: bool, check: Check) -> io::Result<Vec<Job>> {
+    let strict = check != Check::Nothing;
     if strict && !data.is_empty() && !data.ends_with(b"\n") {
         return Err(fault(0, NO_NEWLINE));
     }
@@ -317,6 +329,13 @@ fn table(data: &[u8], system: bool, strict: bool) -> io::Result<Vec<Job>> {
         }
         if let Some(pair) = assignment(line) {
             match pair {
+                Some((b"MAILTO" | b"MAILFROM", val))
+                    if check == Check::Addresses
+                        && !val.trim_ascii().is_empty()
+                        && !mail::safe(val) =>
+                {
+                    return Err(fault(n + 1, "unsafe mail"));
+                }
                 Some((key, val)) => env.insert(key.to_vec(), val.to_vec()),
                 None if strict => return Err(fault(n + 1, "bad command")),
                 None => (),

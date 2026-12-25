@@ -27,6 +27,14 @@ pub enum Family {
 }
 
 impl Family {
+    /// Whether an address is of a kind that the client takes.
+    pub fn has(self, address: &SocketAddr) -> bool {
+        match self {
+            Self::V4 => address.is_ipv4(),
+            Self::V6 => address.is_ipv6(),
+            _ => true,
+        }
+    }
     /// The addresses to try, one of each kind in turn (section 4).
     pub fn order(self, addresses: &[SocketAddr]) -> Vec<SocketAddr> {
         let (four, six): (Vec<SocketAddr>, _) =

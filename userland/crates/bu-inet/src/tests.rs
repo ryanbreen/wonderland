@@ -119,6 +119,21 @@ fn a_numeric_address_can_name_its_interface() {
 }
 
 #[test]
+fn a_family_leaves_only_its_own_addresses() {
+    let found = |host: &str, family| match endpoints_of(host.as_bytes(), 1, family) {
+        Ok(found) => found.iter().map(|a| a.to_string()).collect(),
+        Err(error) => vec![lookup_reason(&error).to_string()],
+    };
+    let other = ["Address family for hostname not supported"];
+    assert_eq!(found("127.0.0.1", Family::V4), ["127.0.0.1:1"]);
+    assert_eq!(found("127.0.0.1", Family::V6), other);
+    assert_eq!(found("::1", Family::V4), other);
+    assert_eq!(found("::1", Family::First4), ["[::1]:1"]);
+    // The hosts file has this one.
+    assert_eq!(found("localhost", Family::V4), ["127.0.0.1:1"]);
+}
+
+#[test]
 fn rejects_malformed_addresses_and_prefixes_without_lossy_decoding() {
     for input in [
         b"1.2.3".as_slice(),

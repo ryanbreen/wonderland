@@ -1,0 +1,8 @@
+ID OPT-FIELDS        PROPAGATION  FREQ TID UNIQ-ID
+20 shared:1          shared                
+21 shared:2          shared                
+22 shared:3 master:1 shared,slave          
+26                   private               
+24                   private               
+25                   private               
+23                   private               
