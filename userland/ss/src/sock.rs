@@ -2,8 +2,10 @@
 //! without it. The attribute numbers that sock_diag(7) does not list were
 //! observed in a running kernel's answers.
 use crate::filter::{BOUND, NEW_RECEIVED};
-use bu_netcfg::kernel::{word, Answer, Attrs, KernelError, Netlink, Request, DUMP, SOCK_DESTROY};
-use bu_netcfg::{fields, hex, invalid, local_rows, num, Net, Result};
+use bu_netcfg::kernel::{
+    strerror, word, Answer, Attrs, KernelError, Netlink, Request, DUMP, SOCK_DESTROY,
+};
+use bu_netcfg::{fields, hex, invalid, local_rows, num, refuse, Net, Result};
 use std::io::Read;
 use std::net::IpAddr;
 
@@ -184,6 +186,9 @@ pub struct Wanted {
     pub more: u8,
     /// Whether to ask which local ports the kernel chose.
     pub automatic: bool,
+    /// Whether a table will not do where sock_diag(7) fails: it does not say
+    /// enough to close a socket.
+    pub whole: bool,
 }
 impl Wanted {
     fn has(&self, kind: Kind) -> bool {
@@ -237,7 +242,10 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
                 continue;
             }
             let found = if net.netlink() {
-                inet(net, wanted, kind, family).ok().flatten()
+                match inet(net, wanted, kind, family) {
+                    Err(e) if wanted.whole => return Err(e),
+                    found => found.ok().flatten(),
+                }
             } else {
                 None
             };
@@ -433,14 +441,14 @@ pub fn dump(net: &mut Net, wanted: &Wanted, admits: &dyn Fn(&Socket) -> bool) ->
 /// Close a socket: SOCK_DESTROY. Whether the kernel did, or the reason that
 /// it did not. A kernel that cannot close sockets of a kind says no more
 /// than that, and a socket may be gone by now.
-pub fn close(net: &mut Net, s: &Socket) -> Result<std::result::Result<bool, KernelError>> {
+pub fn close(net: &mut Net, s: &Socket) -> Result<bool> {
     const GONE: i32 = 2;
     const UNSUPPORTED: i32 = 95;
     let (End::Inet(local, port), End::Inet(peer, other)) = (&s.local, &s.peer) else {
-        return Ok(Ok(false));
+        return Ok(false);
     };
     let Some(cookie) = s.cookie else {
-        return Ok(Ok(false));
+        return Ok(false);
     };
     let bytes = |ip: &IpAddr| match ip {
         IpAddr::V4(a) => {
@@ -466,11 +474,14 @@ pub fn close(net: &mut Net, s: &Socket) -> Result<std::result::Result<bool, Kern
     if u16::from(short) != protocol {
         request.u32(3, protocol.into());
     }
-    Ok(match net.ask(Netlink::SockDiag, request)?.error {
+    match net.ask(Netlink::SockDiag, request)?.error {
         None => Ok(true),
         Some(e) if [GONE, UNSUPPORTED].contains(&e.errno) => Ok(false),
-        Some(e) => Err(e),
-    })
+        Some(e) => {
+            let why = strerror(e.errno);
+            Err(refuse(format!("SOCK_DESTROY answers: {why}\n"), 1))
+        }
+    }
 }
 /// The multicast groups that tell of the sockets of these kinds as they close.
 pub fn groups(kinds: u16) -> Vec<u32> {

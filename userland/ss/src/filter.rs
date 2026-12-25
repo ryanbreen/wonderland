@@ -30,6 +30,16 @@ pub const SYN_RECEIVED: u16 = 1 << 3;
 /// The same state, of a connection that no socket has yet.
 pub const NEW_RECEIVED: u16 = 1 << 12;
 const TIME_WAIT: u16 = 1 << 6;
+/// A connection in this state is reported for either bit, so leaving the state
+/// out takes both away.
+pub fn all_but(chosen: u16, states: u16) -> u16 {
+    let new = if states & SYN_RECEIVED != 0 {
+        NEW_RECEIVED
+    } else {
+        0
+    };
+    chosen & !(states | new)
+}
 /// What a list shows when no option or filter names a state.
 pub const OPEN: u16 = ALL & !(LISTENING | CLOSED | TIME_WAIT | SYN_RECEIVED);
 
@@ -52,7 +62,7 @@ pub fn states(name: &[u8]) -> Result<u16> {
         b"connected" => ALL & !(LISTENING | CLOSED),
         b"synchronized" => ALL & !(LISTENING | CLOSED | SYN_SENT),
         b"bucket" => SYN_RECEIVED | TIME_WAIT,
-        b"big" => ALL & !(SYN_RECEIVED | TIME_WAIT),
+        b"big" => all_but(ALL, SYN_RECEIVED | TIME_WAIT),
         _ => {
             // Earlier releases took the column labels; keep them.
             let same = |s: &&str| s.as_bytes().eq_ignore_ascii_case(name);
@@ -636,6 +646,16 @@ fn number(word: &[u8]) -> Option<u32> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_state_that_is_left_out_leaves_no_bit() {
+        let received = SYN_RECEIVED | NEW_RECEIVED;
+        for name in ["syn-recv", "bucket"] {
+            let left = all_but(ALL, states(name.as_bytes()).unwrap());
+            assert_eq!(left & received, 0, "{name}");
+        }
+        assert_eq!(states(b"big").unwrap() & received, 0);
+        assert_eq!(all_but(ALL, ESTABLISHED) & received, received);
+    }
     #[test]
     fn filters_split_at_blanks() {
         let words = |s: &str| -> Vec<String> {

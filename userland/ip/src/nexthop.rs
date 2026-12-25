@@ -5,7 +5,7 @@ use crate::names::Set;
 use crate::out::Row;
 use crate::{route, Ip, Json, Paint};
 use bu_netcfg::kernel::{word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE};
-use bu_netcfg::{invalid, refuse, Result};
+use bu_netcfg::{invalid, refuse, Refusal, Result};
 
 pub const NEW: u16 = 104;
 const DELETE: u16 = 105;
@@ -54,7 +54,7 @@ struct Wanted {
     master: Option<u32>,
     groups: bool,
     fdb: bool,
-    protocol: u32,
+    protocol: Option<u32>,
     /// The next hop that a bucket leads to.
     hop: Option<u32>,
 }
@@ -71,6 +71,22 @@ fn long(data: Option<&[u8]>) -> Option<u64> {
 }
 fn missing() -> std::io::Error {
     refuse(HELP, 255)
+}
+
+impl Wanted {
+    /// The number, when nothing else is asked for.
+    fn id_alone(&self) -> Option<u32> {
+        let rest = self.device.or(self.master).or(self.protocol);
+        self.id
+            .filter(|_| rest.is_none() && !self.groups && !self.fdb)
+    }
+    /// What the kernel does not compare: the protocol, and a next hop's own
+    /// number.
+    fn passes(&self, m: &Message) -> Result<bool> {
+        let attrs = Attrs::parse(m.body.get(HEADER..).ok_or_else(invalid)?)?;
+        Ok(self.protocol.is_none_or(|p| p == m.body[2].into())
+            && self.id.is_none_or(|n| attrs.u32(ID) == Some(n)))
+    }
 }
 
 impl<'n> Ip<'n> {
@@ -99,7 +115,7 @@ impl<'n> Ip<'n> {
             self.nexthop_get(id)
         } else if is("list") || is("show") || matches!(command, b"lst" | b"ls") {
             let wanted = self.nexthop_filter(words, false)?;
-            match wanted.id {
+            match wanted.id_alone() {
                 Some(id) => self.nexthop_get(id),
                 None => self.nexthop_list(GET, &wanted, Self::nexthop_row),
             }
@@ -137,7 +153,7 @@ impl<'n> Ip<'n> {
                 b"proto" | b"protocol" => {
                     let word = words.value()?;
                     let why = "invalid protocol value";
-                    wanted.protocol = self.numbered(Set::Protocol, word, why)?
+                    wanted.protocol = Some(self.numbered(Set::Protocol, word, why)?)
                 }
                 _ => return Err(wrong(key, "")),
             }
@@ -178,12 +194,13 @@ impl<'n> Ip<'n> {
         } else if self.stats_wanted() != 0 {
             r.u32(STATS_WANTED, self.stats_wanted());
         }
-        let mut list = self.ask(r)?;
-        // The kernel keeps no filter for a protocol.
-        list.retain(|m| {
-            wanted.protocol == 0 || m.body.get(2).map(|&p| p.into()) == Some(wanted.protocol)
-        });
-        Ok(list)
+        let mut kept = vec![];
+        for m in self.ask(r)? {
+            if wanted.passes(&m)? {
+                kept.push(m)
+            }
+        }
+        Ok(kept)
     }
     fn nexthop_list(&mut self, kind: u16, wanted: &Wanted, show: Shown<'n>) -> Result<()> {
         for m in self.nexthops(kind, wanted)? {
@@ -207,8 +224,12 @@ impl<'n> Ip<'n> {
             r.u32(ID, id);
             r
         };
-        if let Some(id) = wanted.id {
-            return self.ask(delete(id)).map(drop);
+        if let Some(id) = wanted.id_alone() {
+            let gone = self.ask(delete(id)).map(drop);
+            return gone.map_err(|e| match e.downcast::<Refusal>() {
+                Ok(r) => refuse(r.text, 1),
+                Err(e) => e,
+            });
         }
         // A group goes when its last next hop does: take the groups first,
         // so that each one is counted.

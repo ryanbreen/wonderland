@@ -118,7 +118,8 @@ write it to a terminal.
 Add the addresses of such a file, from standard input. One that the kernel
 refuses is reported, and the rest are still added. The file has the numbers of
 devices, and not their names, so restore gives an address to the device that has
-the number now.
+the number now. restore takes no filter. When the kernel refuses something that is
+not there already, the exit status is 255, or 2 for routes and rules.
 .TP
 .B address showdump
 Show such a file. if3 stands for device 3.
@@ -264,8 +265,9 @@ cache it empties the IPv4 routing cache, and deletes no other route.
 Write the routes that show would list to standard output, as address save does.
 .TP
 .B route restore
-Add the routes of such a file, from standard input. The routes without a gateway
-go first, because a gateway must be within reach of one.
+Add the routes of such a file, from standard input. The routes without a gateway,
+of their own or of a next hop, go first, because a gateway must be within reach
+of one. A route with nhid needs the next hop of that number.
 .TP
 .B route showdump
 Show such a file.
@@ -274,7 +276,8 @@ A next hop is a way out that many routes can share. A route names it by its
 number, and follows when it changes.
 .TP
 .B nexthop show \fR[id N] [dev IFACE] [vrf VRF] [master DEVICE] [groups] [fdb] [protocol PROTO]
-List next hops. With \-s, show whether a group counts packets.
+List the next hops that pass every one of these. protocol 0 (unspec) selects those
+that were added without a protocol. With \-s, show whether a group counts packets.
 .TP
 .B nexthop get id N
 Show one next hop.
@@ -346,14 +349,15 @@ acaddress, maddress, route, mroute, rule, neigh, netconf, nexthop, nsid, or
 prefix. acaddress stands for anycast addresses, and prefix for the prefixes that
 routers advertise. Without an object, all of them are watched. \-4 and \-6 choose
 the changes of one IP version. Changes that come faster than ip can print are
-lost, and ip says so.
+lost, and ip says so. A device that is renamed goes by its new name from then on.
 .TP
 .B label
 Print the kind of each row before it, in brackets. all does too.
 .TP
 .BI dev " IFACE"
 Leave out the links, addresses, routes, neighbours, and settings of the other
-devices.
+devices. A route stays when one of its next hops leads to IFACE, and when it leads
+to no device, as a blackhole.
 .TP
 .BI file " FILE"
 Show the messages of a file instead, such as rtmon(8) of the original writes.
@@ -493,6 +497,19 @@ an empty object, {}, for some of them.
 .IP \(bu 2
 address save heeds every word of show. The original heeds only the device, and
 saves the rest too.
+.IP \(bu 2
+A filter after address, route, or rule restore is an error. The original ignores
+it, and adds all of the file.
+.IP \(bu 2
+address, route, and rule restore go on after something that the kernel refuses,
+and route restore adds a route by several next hops, or by nhid, after the routes
+that it needs. The original stops at one, and leaves the rest of the routes out.
+.IP \(bu 2
+nexthop show and nexthop flush heed every word. The original heeds nothing beside
+id, and takes protocol 0 for any protocol, so its flush deletes more.
+.IP \(bu 2
+monitor follows a device's new name. The original goes on with the one that the
+device had when ip started.
 .IP \(bu 2
 route restore reads a pipe. The original needs a file that it can read twice.
 .IP \(bu 2

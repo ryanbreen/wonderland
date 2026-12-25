@@ -5,8 +5,10 @@ use bu_netcfg::kernel::strerror;
 use bu_netcfg::{fields, lines, optional, refuse, Net, Result};
 use bu_sys::accounts;
 use bu_sys::tuntap::*;
+use std::ffi::OsString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 const HELP: &str = "Usage: ip tuntap [show]
        ip tuntap {add | del} [[dev] NAME] mode {tun | tap} [user USER]
@@ -105,30 +107,13 @@ impl Ip<'_> {
     }
 
     fn tuntap_show(&mut self) -> Result<()> {
-        let mut list = vec![];
-        let links = std::fs::read_dir(self.net.root.join("sys/class/net"));
-        for entry in links.into_iter().flatten().flatten() {
-            let of = |what: &str| -> Option<i64> {
-                let text = std::fs::read_to_string(entry.path().join(what)).ok()?;
-                let text = text.trim();
-                match text.strip_prefix("0x") {
-                    Some(hex) => i64::from_str_radix(hex, 16).ok(),
-                    None => text.parse().ok(),
-                }
-            };
-            // Only these devices have such a file.
-            if let Some(flags) = of("tun_flags") {
-                let id = |what| of(what).and_then(|n| u32::try_from(n).ok());
-                list.push((
-                    of("ifindex").unwrap_or(0),
-                    entry.file_name(),
-                    flags as u16,
-                    id("owner"),
-                    id("group"),
-                ))
+        let links = self.net.root.join("sys/class/net");
+        let list = match &self.opt.network {
+            Some(name) if !self.opt.dressed && !self.net.fixture() => {
+                netns::with_sys(name, || devices(&links))?
             }
-        }
-        list.sort();
+            _ => devices(&links),
+        };
         let holders = if self.opt.details {
             attached(self.net)
         } else {
@@ -183,6 +168,35 @@ impl Ip<'_> {
     }
 }
 
+/// A device's index, name, flags, user, and group.
+type Tunnel = (i64, OsString, u16, Option<u32>, Option<u32>);
+/// The TUN and TAP devices among the links of a sysfs, by index.
+fn devices(links: &Path) -> Vec<Tunnel> {
+    let mut list = vec![];
+    for entry in std::fs::read_dir(links).into_iter().flatten().flatten() {
+        let of = |what: &str| -> Option<i64> {
+            let text = std::fs::read_to_string(entry.path().join(what)).ok()?;
+            let text = text.trim();
+            match text.strip_prefix("0x") {
+                Some(hex) => i64::from_str_radix(hex, 16).ok(),
+                None => text.parse().ok(),
+            }
+        };
+        // Only these devices have such a file.
+        if let Some(flags) = of("tun_flags") {
+            let id = |what| of(what).and_then(|n| u32::try_from(n).ok());
+            list.push((
+                of("ifindex").unwrap_or(0),
+                entry.file_name(),
+                flags as u16,
+                id("owner"),
+                id("group"),
+            ))
+        }
+    }
+    list.sort();
+    list
+}
 /// The processes that hold a descriptor of a device: its name, the process,
 /// and the process's command. proc(5)'s fdinfo names the device in `iff:`.
 fn attached(net: &Net) -> Vec<(Vec<u8>, u32, Vec<u8>)> {

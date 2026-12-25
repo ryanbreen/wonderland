@@ -46,7 +46,7 @@ packet_raw, packet_dgram, netlink, vsock, vsock_stream, and vsock_dgram.
 .TP
 .BI "\-F, \-\-filter=" FILE
 Read an expression from FILE. A socket must also pass the one on the command
-line.
+line. A second FILE is an error with status 255.
 .TP
 .BR \-n ", " \-\-numeric
 Show numbers in place of the names of services, and exact rates.
@@ -101,8 +101,8 @@ closed sockets faster than ss could read.
 Close the sockets, and show those that the kernel closed. It must be built with
 CONFIG_INET_DIAG_DESTROY, and the user must be an administrator. Sockets that it
 cannot close are passed over. When it refuses for another reason, ss says why,
-closes no more, and exits with status 1. Without a filter this closes every
-connection, the one of a remote login too.
+closes no more, and exits with status 1. Without a filter, or with an empty one,
+this closes every connection, the one of a remote login too.
 .TP
 .BI "\-D, \-\-diag=" FILE
 Write the messages of sock_diag(7) about the TCP sockets that pass the filter to
@@ -166,10 +166,10 @@ kernel takes the port of a connection that a listener accepted for its own.
 .TP
 .BR cgroup " OP PATH"
 The control group whose directory is PATH. OP is = or !=.
-.SH NAMES OF UNIX SOCKETS
-Any user can choose the name of a Unix socket. A question mark stands for each
-control character in it, and for each byte that is no UTF\-8, because a terminal
-obeys them. Where ss reads proc(5), a newline splits the row of a socket. ss
+.SH NAMES OF SOCKETS AND PROCESSES
+Any user can choose the name of a Unix socket, or of a process. A question mark
+stands for each control character in it, and for each byte that is no UTF\-8,
+because a terminal obeys them. Where ss reads proc(5), a newline splits the row of a socket. ss
 passes over the rest of the name, says so on standard error, and shows the other
 sockets.
 .SH LIMITS
@@ -183,6 +183,9 @@ SELinux, and as not supported on one with it.
 sockets too, which it cannot close. The tests src, dst, sport, and dport apply to
 vsock sockets, where the original passes over most of them, and \-D heeds the
 filter. \-E takes neither \-K nor autobound.
+.PP
+exclude syn\-recv, exclude bucket, and state big leave out every connection in the
+state SYN\-RECV, so \-K spares it. The original lists it all the same.
 .SH HOSTS
 On Linux ss asks the kernel over sock_diag(7). Packet and netlink sockets come
 from proc(5) there too. Breenix has no netlink, so there ss reads the tables of

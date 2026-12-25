@@ -434,7 +434,7 @@ impl Ip<'_> {
             let list = self.rules(&Spec::default())?;
             self.save(Saved::Rules, &list)
         } else if is("restore") {
-            self.restore(Saved::Rules)
+            self.restore(Saved::Rules, words)
         } else if is("help") {
             Err(help::of(help::Object::Rule))
         } else {

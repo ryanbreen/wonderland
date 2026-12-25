@@ -218,6 +218,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let parsed = getopt_native(&table, &args).map_err(|e| misuse(&[e.as_bytes()]))?;
     let mut chosen = Choice::default();
     let mut text = vec![];
+    let mut file = false;
     let mut dump = None;
     for o in &parsed.options {
         let value = o.value.map(OsStr::as_bytes).unwrap_or_default();
@@ -254,7 +255,9 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
             "family" if value == b"help" => return Ok(writeln!(w, "{HELP}")?),
             "family" => chosen.family(value)?,
             "query" | "socket" => chosen.query(value)?,
+            "filter" if file => return Err(refuse("More than one filter file\n", 255)),
             "filter" => {
+                file = true;
                 text = std::fs::read(OsStr::from_bytes(value)).map_err(|e| {
                     let why = bu_netcfg::kernel::strerror(e.raw_os_error().unwrap_or(0));
                     refuse(format!("fopen filter file: {why}\n"), 255)
@@ -280,7 +283,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         states = Some(if key == b"state" {
             states.unwrap_or(0) | bits
         } else {
-            states.unwrap_or(ALL) & !bits
+            filter::all_but(states.unwrap_or(ALL), bits)
         })
     }
     let states = states.unwrap_or(if has("bound-inactive") {
@@ -339,6 +342,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         version: chosen.version,
         more,
         automatic: filter.asks_automatic(),
+        whole: has("kill"),
     };
     readable(net)?;
     if let Some(name) = dump {
@@ -369,19 +373,26 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     }
     let mut failure = None;
     if has("kill") {
-        list.retain(|s| {
-            failure.is_none()
-                && sock::close(net, s).is_ok_and(|closed| {
-                    closed.unwrap_or_else(|e| {
-                        failure = Some(e);
-                        false
-                    })
-                })
-        })
+        let mut closed = vec![];
+        for s in list {
+            match sock::close(net, &s) {
+                Ok(true) => closed.push(s),
+                Ok(false) => (),
+                Err(e) => {
+                    failure = Some(e);
+                    break;
+                }
+            }
+        }
+        list = closed
     }
     let bound = |s: &Socket| s.interface != 0 || matches!(s.local, End::Packet(_, n) if n != 0);
     if !needs && list.iter().any(bound) {
-        interfaces = sock::interfaces(net)?
+        interfaces = match sock::interfaces(net) {
+            // What was closed is still shown, with the first failure.
+            Err(_) if failure.is_some() => vec![],
+            other => other?,
+        }
     }
 
     let mut shown = [true; COLUMNS];
@@ -420,13 +431,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     }
     let rows: Vec<Row> = list.iter().map(|s| show.row(s)).collect();
     printer.print(&rows, w)?;
-    match failure {
-        None => Ok(()),
-        Some(e) => {
-            let why = bu_netcfg::kernel::strerror(e.errno);
-            Err(refuse(format!("SOCK_DESTROY answers: {why}\n"), 1))
-        }
-    }
+    failure.map_or(Ok(()), Err)
 }
 /// Show each socket that closes, until something ends this command.
 fn watch(
@@ -451,6 +456,7 @@ fn watch(
             Err(e) => return Err(e),
         };
         let mut rows = vec![];
+        let mut named = false;
         for m in messages.iter().filter(|m| m.kind == sock::BY_FAMILY) {
             let Some(s) = sock::closed(&m.body)? else {
                 continue;
@@ -460,10 +466,10 @@ fn watch(
                 _ => false,
             });
             if one && filter.admits(&s) {
-                // An interface that came since has a name to look up too.
-                let known = |i: &(u32, _)| i.0 == s.interface;
-                if s.interface != 0 && !show.interfaces.iter().any(known) {
-                    show.interfaces = sock::interfaces(show.net)?
+                // An interface may be new, or have a new name.
+                if s.interface != 0 && !named {
+                    show.interfaces = sock::interfaces(show.net)?;
+                    named = true
                 }
                 rows.push(show.row(&s))
             }
@@ -576,8 +582,11 @@ fn owners(net: &Net, threads: bool) -> HashMap<u32, Vec<u8>> {
             let Some(inode) = inode.and_then(|n| bu_netcfg::num(n).ok()) else {
                 continue;
             };
-            let name = name
-                .get_or_insert_with(|| proc.stat(pid).map(|s| s.comm.to_vec()).unwrap_or_default());
+            let name = name.get_or_insert_with(|| {
+                proc.stat(pid)
+                    .map(|s| printable(&s.comm))
+                    .unwrap_or_default()
+            });
             let list = map.entry(inode).or_default();
             if !list.is_empty() {
                 list.push(b',')
@@ -736,7 +745,7 @@ impl Show<'_> {
                 let name = known.map_or_else(|| protocol.to_string(), |p| p.1.into());
                 let comm = bu_proc::Proc::new(&self.net.root)
                     .stat(*port)
-                    .map(|s| s.comm.to_vec());
+                    .map(|s| printable(&s.comm));
                 let port = match comm {
                     _ if self.numeric => port.to_string().into(),
                     _ if *port == 0 => b"kernel".into(),

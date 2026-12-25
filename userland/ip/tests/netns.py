@@ -57,6 +57,18 @@ class Names(unittest.TestCase):
             got = subprocess.run(["unshare", "-m", "sh", "-c", text, IP], capture_output=True, text=True, timeout=10)
             self.assertEqual((got.stdout.split(), got.stderr), (["1", "4"], ""))
 
+    def test_tunnel_devices_are_those_of_the_namespace(self):
+        # No files in /etc/netns are needed for it, and a batch is no different.
+        self.good("tuntap", "add", "here0", "mode", "tap")
+        try:
+            self.good("-n", "one", "tuntap", "add", "there0", "mode", "tun")
+            want = "there0: tun persist\n"
+            self.assertEqual(self.good("-n", "one", "tuntap"), want)
+            self.assertEqual(self.good("-n", "one", "-b", "-", data="tuntap\ntuntap show\n"), want * 2)
+            self.assertEqual(self.good("tuntap"), "here0: tap persist\n")
+        finally:
+            self.good("tuntap", "del", "here0", "mode", "tap")
+
     def test_a_command_runs_inside(self):
         self.assertEqual(self.good("netns", "exec", "one", IP, "netns", "identify"), "one\n")
         self.assertEqual(self.good("-n", "one", "netns", "identify"), "one\n")

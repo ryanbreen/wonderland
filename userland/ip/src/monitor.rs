@@ -18,7 +18,7 @@ const NEW_ANYCAST: u16 = 60;
 /// What may be watched, with its groups. An object goes by any prefix of its
 /// name, and by the first name in this list that has the prefix.
 const OBJECTS: [(&str, &[u32]); 12] = [
-    ("link", &[1]),
+    ("link", &[LINKS]),
     ("address", &[5, 9]),
     ("acaddress", &[39]),
     ("route", &[7, 11]),
@@ -31,6 +31,8 @@ const OBJECTS: [(&str, &[u32]); 12] = [
     ("nsid", &[28]),
     ("prefix", &[18]),
 ];
+/// The group that tells of links, whose names the rows of other objects have.
+const LINKS: u32 = 1;
 /// The groups that a kernel may be too old to have: those of the addresses
 /// of multicast groups and anycast.
 const RECENT: u32 = 37;
@@ -53,6 +55,8 @@ const HELP: &str = "Usage: ip monitor [all | OBJECT]... [label] [dev NAME] [file
 /// What is shown of the messages that arrive.
 struct Watch {
     label: bool,
+    /// Whether to show links, and not only follow their names.
+    links: bool,
     device: Option<u32>,
     zone: Option<Zone>,
 }
@@ -94,6 +98,7 @@ impl Ip<'_> {
         self.out.json = false;
         let watch = Watch {
             label,
+            links: file.is_some() || groups.is_empty() || groups.contains(&LINKS),
             device,
             zone: self.opt.time.map(|_| self.zone()),
         };
@@ -118,6 +123,9 @@ impl Ip<'_> {
         }
         let chosen = self.opt.family;
         groups.retain(|&g| chosen == 0 || [0, chosen].contains(&family_of(g)));
+        if !watch.links {
+            groups.push(LINKS)
+        }
         let mut events = match self.net.listen(Netlink::Route, &groups) {
             Err(e) if all && e.raw_os_error() == Some(22) => {
                 groups.retain(|&g| g < RECENT);
@@ -132,6 +140,9 @@ impl Ip<'_> {
                 Ok(None) => return Ok(()),
                 Err(e) if e.kind() == io::ErrorKind::OutOfMemory => {
                     eprintln!("ip: some messages were lost: they came too fast");
+                    // The new name of a link may be among them.
+                    self.links.clear();
+                    self.learn()?;
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -187,6 +198,7 @@ impl Ip<'_> {
             }
             route::NEW if m.kind & 3 < 2 => match b.first() {
                 Some(&(mroute::INET | mroute::INET6)) => ("MROUTE", Self::mroute_row),
+                _ if watch.device.is_some() => ("ROUTE", Self::route_event_here),
                 _ => ("ROUTE", Self::route_echo),
             },
             neigh::NEW if m.kind & 3 < 3 && watch.device.is_some() => {
@@ -213,6 +225,9 @@ impl Ip<'_> {
         if row.0 == "LINK" && family == 0 && m.kind == link::NEW {
             self.remember(m)?
         }
+        if row.0 == "LINK" && !watch.links {
+            return Ok(());
+        }
         if let Some(d) = watch.device {
             // Where each message holds its device: an attribute, or a word
             // of its header.
@@ -222,7 +237,7 @@ impl Ip<'_> {
             };
             let mine = match row.0 {
                 "LINK" | "ADDR" | "NEIGH" => word(b, 4),
-                "ROUTE" => at(route::HEADER, route::DEVICE),
+                "ROUTE" => route::concerns(m, d)?.then_some(d),
                 "MROUTE" => at(route::HEADER, route::INPUT),
                 "NETCONF" => at(4, netconf::INDEX),
                 _ => Some(d),

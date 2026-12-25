@@ -36,6 +36,7 @@ const NEXT_HOP: u16 = 30;
 
 const UNSPECIFIED: u8 = 0;
 const UNICAST: u8 = 1;
+const BLACKHOLE: u8 = 6;
 pub const MAIN: u32 = 254;
 const BOOT: u8 = 3;
 const HOST: u8 = 254;
@@ -186,9 +187,39 @@ pub struct Hop<'a> {
     pub device: u32,
     attrs: Attrs<'a>,
 }
-/// Whether a route goes through a gateway, which another route leads to.
+/// A request about a route that the kernel described. The kernel describes the
+/// next hop of `nhid` too, and refuses a request that has both. It also calls a
+/// route a blackhole when that next hop is one, whatever the route was made as.
+pub fn again(m: &Message, kind: u16, flags: u16) -> Result<Request> {
+    const OF_THE_HOP: [u16; 6] = [DEVICE, GATEWAY, MULTIPATH, VIA, ENCAP_KIND, ENCAP];
+    let route = Route::parse(m)?;
+    let mut r = Request::new(kind, flags, &m.body[..HEADER]);
+    if route.attrs.get(NEXT_HOP).is_none() {
+        r.raw(&m.body[HEADER..]);
+        return Ok(r);
+    }
+    if route.kind == BLACKHOLE {
+        r.header()[7] = if kind == DELETE { UNSPECIFIED } else { UNICAST }
+    }
+    for (attr, data) in route.attrs.0.iter().filter(|a| !OF_THE_HOP.contains(&a.0)) {
+        r.attr(*attr, data);
+    }
+    Ok(r)
+}
+/// Whether a route goes through a gateway, its own or that of one of its next
+/// hops, which another route leads to.
 pub fn leads_on(m: &Message) -> Result<bool> {
-    Ok(gateway(&Route::parse(m)?.attrs).is_some())
+    let r = Route::parse(m)?;
+    let far = |attrs: &Attrs| gateway(attrs).is_some();
+    Ok(far(&r.attrs) || r.hops()?.iter().any(|h| far(&h.attrs)))
+}
+/// Whether a change of a route concerns a device: it leads there, itself or by
+/// one of its next hops, or it leads to no device at all, as a blackhole.
+pub fn concerns(m: &Message, device: u32) -> Result<bool> {
+    let r = Route::parse(m)?;
+    let mut devices: Vec<_> = r.hops()?.iter().map(|h| h.device).collect();
+    devices.extend(r.attrs.u32(DEVICE));
+    Ok(devices.is_empty() || devices.contains(&device))
 }
 /// A gateway's address: RTA_GATEWAY, or RTA_VIA after its family.
 fn gateway<'a>(attrs: &Attrs<'a>) -> Option<&'a [u8]> {
@@ -314,7 +345,7 @@ impl Ip<'_> {
             let list = self.routes(&wanted)?;
             self.save(Saved::Routes, &list)
         } else if is("restore") {
-            self.restore(Saved::Routes)
+            self.restore(Saved::Routes, words)
         } else if is("showdump") {
             self.show_saved(Saved::Routes, Self::route_echo)
         } else if is("help") {
@@ -509,9 +540,7 @@ impl Ip<'_> {
                     ip.route_row(&m, &wanted)?
                 }
                 // The kernel deletes the route it described.
-                let mut r = Request::new(DELETE, 0, &m.body[..HEADER]);
-                r.raw(&m.body[HEADER..]);
-                list.push(r)
+                list.push(again(&m, DELETE, 0)?)
             }
             Ok(list)
         })
@@ -519,6 +548,14 @@ impl Ip<'_> {
 
     pub fn route_echo(&mut self, m: &Message) -> Result<()> {
         self.route_row(m, &Wanted::default())
+    }
+    /// The same for ip monitor, which watches one device and does not name it.
+    pub fn route_event_here(&mut self, m: &Message) -> Result<()> {
+        let wanted = Wanted {
+            device: Route::parse(m)?.attrs.u32(DEVICE),
+            ..Wanted::default()
+        };
+        self.route_row(m, &wanted)
     }
     fn route_row(&mut self, m: &Message, wanted: &Wanted) -> Result<()> {
         let r = Route::parse(m)?;
@@ -1277,6 +1314,39 @@ fn time(word: &[u8]) -> Option<(u32, bool)> {
 mod tests {
     use super::*;
 
+    /// A default route with attributes, as the kernel describes it.
+    fn described(kind: u8, attributes: impl Fn(&mut Request)) -> Message {
+        let mut r = Request::new(NEW, 0, &[INET, 0, 0, 0, 254, 3, 0, kind, 0, 0, 0, 0]);
+        attributes(&mut r);
+        r.message()
+    }
+    #[test]
+    fn a_route_waits_for_the_gateways_of_its_next_hops() {
+        let hops = |gateway: bool| {
+            described(UNICAST, |r| {
+                r.nest(MULTIPATH, false, |r| {
+                    r.raw(&[if gateway { 16 } else { 8 }, 0, 0, 0, 7, 0, 0, 0]);
+                    if gateway {
+                        r.attr(GATEWAY, &[10, 1, 0, 9]);
+                    }
+                });
+            })
+        };
+        assert!(leads_on(&hops(true)).unwrap());
+        assert!(!leads_on(&hops(false)).unwrap());
+    }
+    #[test]
+    fn a_route_of_a_next_hop_is_named_by_its_number_alone() {
+        let m = described(BLACKHOLE, |r| {
+            r.u32(TABLE, 254).u32(DEVICE, 1).u32(NEXT_HOP, 11);
+        });
+        for (kind, wanted) in [(NEW, UNICAST), (DELETE, UNSPECIFIED)] {
+            let sent = again(&m, kind, 0).unwrap().message();
+            let r = Route::parse(&sent).unwrap();
+            let numbers: Vec<_> = r.attrs.0.iter().map(|a| a.0).collect();
+            assert_eq!((r.kind, &numbers[..]), (wanted, &[TABLE, NEXT_HOP][..]));
+        }
+    }
     #[test]
     fn long_times_are_seconds_with_six_digits() {
         for (ms, text) in [

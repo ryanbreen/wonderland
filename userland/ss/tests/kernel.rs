@@ -44,6 +44,34 @@ fn a_socket_that_the_kernel_keeps_ends_the_list_with_its_reason() {
     assert_eq!(status, Some(1));
 }
 #[test]
+fn a_request_that_fails_ends_the_list_too() {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/closing/kernel");
+    let kernel = std::fs::read_to_string(from).unwrap();
+    // Nothing answers the second request to close a socket, or those after it.
+    let ack = "< 2400000002000001";
+    let second = kernel.match_indices(ack).nth(1).unwrap().0;
+    let request = kernel[..second].rfind("> ").unwrap();
+    let root = bu_testdir("unanswered");
+    std::fs::write(root.join("kernel"), &kernel[..request]).unwrap();
+    let (out, err, status) = ss(&root, &["-tanHK"]);
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(err.contains("unexpected request to the kernel"), "{err}");
+    assert_eq!(status, Some(1));
+    // Without a list from sock_diag(7), a table does not say what to close.
+    std::fs::write(root.join("kernel"), "").unwrap();
+    assert_eq!(ss(&root, &["-tanHK"]).2, Some(1));
+}
+#[test]
+fn one_filter_file_is_the_most() {
+    let root = bu_testdir("files");
+    let file = root.join("filter");
+    std::fs::write(&file, "sport = :1").unwrap();
+    let file = file.to_str().unwrap();
+    let got = ss(&root, &["-K", "-F", file, "-F", file]);
+    let want = "More than one filter file\n".to_string();
+    assert_eq!(got, (String::new(), want, Some(255)));
+}
+#[test]
 fn sockets_are_shown_as_they_close() {
     compare("closed", &["-En"]);
 }
@@ -71,7 +99,7 @@ fn threads_have_the_descriptors_of_their_process() {
     let row = "   0: 0100007F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 77 1\n";
     write("proc/net/tcp", &format!("sl\n{row}"));
     let zeros = " 0".repeat(49);
-    write("proc/10/stat", &format!("10 (server) S{zeros}\n"));
+    write("proc/10/stat", &format!("10 (ser\x1bver) S{zeros}\n"));
     for folder in ["fd", "task/10/fd", "task/12/fd"] {
         let fd = root.join("proc/10").join(folder);
         std::fs::create_dir_all(&fd).unwrap();
@@ -81,9 +109,9 @@ fn threads_have_the_descriptors_of_their_process() {
         let (out, _, _) = ss(&root, args);
         out.split_whitespace().last().unwrap().to_owned()
     };
-    assert_eq!(users(&["-Htlnp4"]), r#"users:(("server",pid=10,fd=3))"#);
+    assert_eq!(users(&["-Htlnp4"]), r#"users:(("ser?ver",pid=10,fd=3))"#);
     assert_eq!(
         users(&["-Htlnp4T"]),
-        r#"users:(("server",pid=10,tid=12,fd=3),("server",pid=10,tid=10,fd=3))"#
+        r#"users:(("ser?ver",pid=10,tid=12,fd=3),("ser?ver",pid=10,tid=10,fd=3))"#
     );
 }

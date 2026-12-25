@@ -123,6 +123,14 @@ pub fn dress(name: &[u8]) -> Result<()> {
     }
     Ok(())
 }
+/// Read something from the /sys of this thread's network namespace, a named
+/// one.
+pub fn with_sys<T: Send>(name: &[u8], read: impl FnOnce() -> T + Send) -> Result<T> {
+    apart(|| {
+        dress(name)?;
+        Ok(read())
+    })
+}
 /// Run something in a thread, whose namespaces end with it.
 fn apart<T: Send>(run: impl FnOnce() -> Result<T> + Send) -> Result<T> {
     std::thread::scope(|scope| {

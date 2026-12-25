@@ -146,7 +146,7 @@ impl Ip<'_> {
         } else if is("save") {
             self.address_save(words)
         } else if is("restore") {
-            self.restore(Saved::Addresses)
+            self.restore(Saved::Addresses, words)
         } else if is("showdump") {
             self.show_saved(Saved::Addresses, Self::address_saved)
         } else if is("help") {

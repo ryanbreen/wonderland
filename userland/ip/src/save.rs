@@ -7,6 +7,8 @@ use bu_netcfg::kernel::{messages, Message, Netlink, Request, CREATE};
 use bu_netcfg::{refuse, Refusal, Result};
 use std::io::{self, IsTerminal, Read, Write};
 
+/// EEXIST of errno(3).
+const EXISTS: i32 = 17;
 /// What a file holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Saved {
@@ -85,7 +87,12 @@ impl Ip<'_> {
     }
     /// Give the kernel each message of a file again. One that it refuses is
     /// reported, and the rest still go.
-    pub fn restore(&mut self, what: Saved) -> Result<()> {
+    pub fn restore(&mut self, what: Saved, mut words: Words) -> Result<()> {
+        // It would be taken for a filter, which a file has none of.
+        if let Some(word) = words.next() {
+            let text = b"\" is garbage: restore takes the whole file.";
+            return Err(say(&[b"Error: \"", word, text], 255));
+        }
         let (mut list, whole) = self.saved(what)?;
         if !self.net.netlink() {
             return Err(unsupported());
@@ -100,20 +107,27 @@ impl Ip<'_> {
             order.sort_by_key(|o| o.0);
             list = order.into_iter().map(|o| o.1).collect()
         }
+        let mut missing = false;
         for m in &list {
-            let request = Request::new(m.kind, CREATE, &m.body);
-            let Err(e) = self.net.ask(Netlink::Route, request)?.check() else {
+            let request = match what {
+                Saved::Routes => route::again(m, m.kind, CREATE)?,
+                _ => Request::new(m.kind, CREATE, &m.body),
+            };
+            let Some(e) = self.net.ask(Netlink::Route, request)?.error else {
                 continue;
             };
-            match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
-                Some(r) => io::stderr().lock().write_all(&r.text)?,
-                None => return Err(e),
+            // What is there already is not missing.
+            missing |= e.errno != EXISTS;
+            let e = e.refusal();
+            if let Some(r) = e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
+                io::stderr().lock().write_all(&r.text)?
             }
         }
-        if whole {
-            Ok(())
-        } else {
-            Err(monitor::cut_short(1))
+        match (whole, missing) {
+            (false, _) => Err(monitor::cut_short(1)),
+            (_, true) if what == Saved::Addresses => Err(refuse("", 255)),
+            (_, true) => Err(refuse("", 2)),
+            _ => Ok(()),
         }
     }
 }
