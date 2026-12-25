@@ -532,7 +532,7 @@ fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> 
                 regex,
             }) => {
                 o.post = true;
-                let from = if backward { b.data.len() } else { 0 };
+                let from = if backward { b.data.len() } else { b.pos };
                 match b.seek(&text, regex, case, from, backward) {
                     Ok(Some(r)) => {
                         b.pos = r.start;
@@ -553,17 +553,20 @@ fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> 
     if buffers.is_empty() {
         let mut b = Buffer::empty();
         if operands.is_empty() {
-            b.greeting = Some(
-                format!(
-                    "Welcome to nano.  For basic help, type Ctrl+{}.",
-                    if o.modern { 'H' } else { 'G' }
-                )
-                .into(),
-            );
+            b.greeting = Some(welcome(o));
         }
         buffers.push(b)
     }
+    if let ([b], [path]) = (&mut buffers[..], &operands[..]) {
+        if path == "-" && b.data.is_empty() {
+            b.greeting = Some(welcome(o));
+        }
+    }
     Ok(buffers)
+}
+fn welcome(o: &Config) -> Vec<u8> {
+    let key = if o.modern { 'H' } else { 'G' };
+    format!("Welcome to nano.  For basic help, type Ctrl+{key}.").into()
 }
 /// Split `name:line` or `name:line:column` when a file has the short name.
 fn colon_place(arg: &[u8]) -> Option<(OsString, isize, isize)> {

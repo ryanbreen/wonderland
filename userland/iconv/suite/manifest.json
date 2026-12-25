@@ -156,6 +156,7 @@
     {"id": "from-hebrew", "argv": ["-f", "CP1255", "-t", "UTF-8"], "source": "gnu"},
     {"id": "to-hebrew", "argv": ["-f", "UTF-8", "-t", "CP1255"], "source": "gnu"},
     {"id": "to-mainframe", "argv": ["-f", "UTF-8", "-t", "IBM037"], "source": "gnu"},
-    {"id": "replaced-in-mainframe", "argv": ["-f", "UTF-8", "-t", "IBM290//TRANSLIT"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "replaced-in-mainframe", "argv": ["-f", "UTF-8", "-t", "IBM290//TRANSLIT"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "invalid-uhc-pairs-dropped", "argv": ["-c", "-f", "CP949", "-t", "UTF-8"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }
