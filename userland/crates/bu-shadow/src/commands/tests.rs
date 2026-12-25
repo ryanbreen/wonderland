@@ -1300,11 +1300,20 @@ fn a_failed_home_changes_no_account() {
     assert!(!root.join("one").exists());
     let db = snapshot(&root).unwrap();
     assert!(lookup(&db.passwords, b"one").is_err());
-    // A directory that is there will do, and nothing else.
+    // A directory that is there will do, also at the end of a link, which
+    // leads below the image, and nothing else.
     fs::write(root.join("file"), b"kept").unwrap();
-    std::os::unix::fs::symlink("/nowhere", root.join("link")).unwrap();
     fs::create_dir(root.join("two")).unwrap();
-    for (home, fine) in [("file", false), ("link", false), ("two", true)] {
+    for (link, to) in [
+        ("link", "/nowhere"),
+        ("outside", "/usr"),
+        ("inside", "/two"),
+    ] {
+        std::os::unix::fs::symlink(to, root.join(link)).unwrap();
+    }
+    let homes = [("file", false), ("link", false), ("outside", false)];
+    let homes = homes.into_iter().chain([("inside", true), ("two", true)]);
+    for (home, fine) in homes {
         let lines = format!("two:abcdefgh:::Two:/{home}:/bin/sh\n");
         let result = pinned(&root, "newusers", lines.as_bytes());
         assert_eq!(result.status.success(), fine, "{home}: {result:?}");

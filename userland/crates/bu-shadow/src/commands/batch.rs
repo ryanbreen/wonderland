@@ -294,8 +294,9 @@ pub(super) fn homes(root: &Path, db: &Db, homes: Vec<(usize, usize)>) -> Result<
             continue;
         }
         let failed = |why: &str| format!("line {line}: mkdir {} failed: {why}", shown(&row[5]));
-        let place = ac::home_path(root, path(&row[5])).map_err(|e| failed(&e.to_string()))?;
-        made.plain_home(place, (number(&row[2])?, number(&row[3])?))
+        let home = path(&row[5]);
+        let place = ac::home_path(root, home).map_err(|e| failed(&e.to_string()))?;
+        made.plain_home(root, home, place, (number(&row[2])?, number(&row[3])?))
             .map_err(|e| failed(&bu_diag::file_error(&e)))?;
     }
     Ok(made)
