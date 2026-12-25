@@ -24,7 +24,7 @@ pub(super) const TEST_LABEL: u8 = 2;
 
 pub(crate) type Block = [u8; 512];
 pub(crate) fn field(b: &[u8]) -> &[u8] {
-    b.split(|&c| c == 0).next().unwrap_or_default()
+    &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]
 }
 fn value(b: &[u8]) -> Result<i64> {
     if b[0] & 128 != 0 {
@@ -39,15 +39,20 @@ fn value(b: &[u8]) -> Result<i64> {
         return n.try_into().map_err(|_| bad("base-256 overflow"));
     }
     let s = field(b).trim_ascii_start();
-    // What follows the blank that ends a number is not part of it.
-    let end = s.iter().position(u8::is_ascii_whitespace);
-    let s = &s[..end.unwrap_or(s.len())];
-    // No number of up to 20 octal digits is too large.
-    if s.len() <= 20 && s.iter().all(|b| matches!(b, b'0'..=b'7')) {
-        Ok(s.iter().fold(0, |n, b| n * 8 + i64::from(b - b'0')))
-    } else {
-        number(digits(s, 8)?)
+    let mut n = 0;
+    for (i, &c) in s.iter().enumerate() {
+        match c {
+            // No number of up to 20 octal digits is too large.
+            b'0'..=b'7' if i < 20 => n = n << 3 | i64::from(c - b'0'),
+            // What follows the blank that ends a number is not part of it.
+            _ if c.is_ascii_whitespace() => break,
+            _ => {
+                let end = s.iter().position(u8::is_ascii_whitespace);
+                return number(digits(&s[..end.unwrap_or(s.len())], 8)?);
+            }
+        }
     }
+    Ok(n)
 }
 /// Put a value that can be read in the place of each number of a header that cannot, and
 /// name those in the original's words. Without a size, the header is of no use.
@@ -438,19 +443,19 @@ impl Pax {
             e.link = link
         }
         if let Some(user) = self.user {
-            e.user = user
+            e.accounts[0] = Some(std::mem::replace(&mut e.user, user));
         }
         if let Some(group) = self.group {
-            e.group = group
+            e.accounts[1] = Some(std::mem::replace(&mut e.group, group));
         }
         // The number of a pax record counts for more than any name.
         if let Some(uid) = self.uid {
             e.uid = uid;
-            e.accounts[0].clear();
+            e.accounts[0] = Some(Vec::new());
         }
         if let Some(gid) = self.gid {
             e.gid = gid;
-            e.accounts[1].clear();
+            e.accounts[1] = Some(Vec::new());
         }
         e.precise_time = self.time.is_some();
         e.mtime = self.time.unwrap_or(e.mtime);
@@ -515,6 +520,14 @@ fn pax_map(r: &mut impl Read, size: &mut u64) -> Result<Vec<(u64, u64)>> {
     skip(r, extra)?;
     Ok(spans)
 }
+/// Before POSIX, a slash at the end of its name was all that made a member a directory.
+fn plain_kind(name: &[u8]) -> u32 {
+    if name.ends_with(b"/") {
+        DIR
+    } else {
+        FILE
+    }
+}
 /// The member that a header describes, before other headers add to it.
 pub(crate) fn entry(h: &Block) -> Result<Entry> {
     let mut name = field(&h[..100]).to_vec();
@@ -523,7 +536,7 @@ pub(crate) fn entry(h: &Block) -> Result<Entry> {
     }
     let flag = h[156];
     let kind = match flag {
-        0 | b'0' if name.ends_with(b"/") => DIR,
+        0 | b'0' => plain_kind(&name),
         b'2' => SYM,
         b'3' => CHAR,
         b'4' => BLOCK,
@@ -544,7 +557,6 @@ pub(crate) fn entry(h: &Block) -> Result<Entry> {
             _ => "v7",
         },
         name,
-        accounts: [account(265), account(297)],
         mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
         uid: number(unsigned(&h[108..116])?)?,
         gid: number(unsigned(&h[116..124])?)?,
@@ -755,6 +767,10 @@ fn scan(
         for fault in std::mem::take(&mut local.faults) {
             failure.get_or_insert(told_fault(&fault));
         }
+        // The header has only the first bytes of a long name, which can end in a slash.
+        if let (0 | b'0', Some(name)) = (flag, &local.path) {
+            e.mode = plain_kind(name) | (e.mode & !TYPE);
+        }
         let start = r.pos;
         let stored = local.size.unwrap_or(e.stored);
         let result = local.apply(&mut e, r).and_then(|()| e.sparse_map());
@@ -777,6 +793,13 @@ fn scan(
             long_header = None;
             budget = EXT_LIMIT;
             continue;
+        }
+        // Only a file has data, whatever size the header of another member gives.
+        if flag != b'D' && (e.hard || e.kind() != FILE) {
+            e.stored = 0;
+            if e.hard {
+                e.size = 0;
+            }
         }
         if flag == b'D' {
             o.volume.member(r.pos, &e)?;
@@ -853,7 +876,7 @@ pub(super) fn test_label(o: &Options, r: &mut impl Read) -> Result<ExitCode> {
     }
     if o.files
         .iter()
-        .any(|p| p.wild().is_none() && p.name().iter().any(|c| b"*?[".contains(c)))
+        .any(selection::Operand::looks_wild)
     {
         bu_sys::eprintln!("tar: Pattern matching characters used in file names");
         bu_sys::eprintln!("tar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");

@@ -412,6 +412,12 @@ impl Options {
     pub fn has(&self, name: &str) -> bool {
         self.flags.contains(name)
     }
+    /// Drop what has no use with -d, and tell whether there was any.
+    pub fn drop_for_delete(&mut self) -> bool {
+        let before = self.flags.len();
+        self.flags.retain(|flag| !matches!(*flag, "m" | "r" | "R" | "c" | "z"));
+        self.flags.len() < before
+    }
     pub fn matches(&self, pattern: &[u8], name: &[u8]) -> bool {
         if self.has("nw") {
             pattern == name

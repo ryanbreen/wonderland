@@ -1,0 +1,33 @@
+{
+ "entries": [
+  {
+   "path": "y",
+   "kind": "directory",
+   "mode": "710"
+  },
+  {
+   "path": "y/f",
+   "kind": "file",
+   "text": "b\n"
+  },
+  {
+   "path": "z",
+   "kind": "directory"
+  },
+  {
+   "path": "z/a",
+   "kind": "file",
+   "text": "b\n"
+  },
+  {
+   "path": "z/b",
+   "kind": "file",
+   "text": "b\n"
+  },
+  {
+   "path": "change",
+   "kind": "file",
+   "text": "--- y/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-b\n--- z/a\n+++ /dev/null\n@@ -1 +0,0 @@\n-b\n--- z/b\n+++ /dev/null\n@@ -1 +0,0 @@\n-b\n--- /dev/null\n+++ y/g\n@@ -0,0 +1 @@\n+c\n"
+  }
+ ]
+}

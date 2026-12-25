@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "plain",
+      "kind": "file",
+      "text": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:start\nHi\n"
+    },
+    {
+      "path": "heads",
+      "kind": "file",
+      "text": "WEBVTT - A film\nKind: captions\nLanguage: en\n\nintro\n00:01.000 --> 00:02.000\nHi\n"
+    },
+    {
+      "path": "no-cue",
+      "kind": "file",
+      "text": "WEBVTT\n\nx --> y\n"
+    },
+    {
+      "path": "small",
+      "kind": "file",
+      "text": "webvtt\n\n00:00:01.000 --> 00:00:02.000 align:start\nHi\n"
+    }
+  ]
+}

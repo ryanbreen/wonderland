@@ -27,11 +27,14 @@ struct Part {
 
 /// The disk of a partition, or the device itself if it is not one, by the names that
 /// the kernel lists: those of partitions are the name of the disk and a number, with a
-/// p between them if the disk's own name ends in a digit.
-fn disk(all: &[Device], number: (u64, u64)) -> Option<(u64, u64)> {
+/// p between them if the disk's own name ends in a digit. One that is not listed can be
+/// either, also when it has the major number of loop devices.
+fn disk(all: &[Device], number: (u64, u64)) -> Holder {
     let its = |device: &Device| (u64::from(device.major), u64::from(device.minor));
-    let name = &all.iter().find(|&device| its(device) == number)?.name;
-    let mut whole = name.as_bytes();
+    let Some(device) = all.iter().find(|&device| its(device) == number) else {
+        return Holder::Unknown;
+    };
+    let mut whole = device.name.as_bytes();
     while let [rest @ .., b'0'..=b'9'] = whole {
         whole = rest;
     }
@@ -39,7 +42,7 @@ fn disk(all: &[Device], number: (u64, u64)) -> Option<(u64, u64)> {
         whole = &whole[..rest.len() + 1];
     }
     let parent = all.iter().find(|device| device.name.as_bytes() == whole);
-    Some(parent.map_or(number, its))
+    Holder::Device(parent.map_or(number, its))
 }
 
 /// All that a part of a file leads to, and which bytes of it.
@@ -79,19 +82,17 @@ fn reach(f: &File, part: Range<u64>, mut sure: bool, found: &mut Vec<Part>) -> R
     }
     let mut named = true;
     if !known {
-        match disk(&devices::list(Path::new("/")).unwrap_or_default(), device) {
-            Some(whole) if whole == device => {}
-            Some(whole) => {
-                (device, part, sure) = (whole, 0..u64::MAX, false);
-                add(Holder::Device(device), &part, sure);
+        let found = disk(&devices::list(Path::new("/")).unwrap_or_default(), device);
+        if found != Holder::Device(device) {
+            (part, sure) = (0..u64::MAX, false);
+            match found {
+                Holder::Device(whole) => device = whole,
+                _ => named = false,
             }
-            None => named = device.0 == LOOP,
+            add(found, &part, sure);
         }
     }
-    if !named {
-        (part, sure) = (0..u64::MAX, false);
-        add(Holder::Unknown, &part, sure);
-    } else if device.0 != LOOP {
+    if named && device.0 != LOOP {
         return Ok(());
     }
     // One without a file behind it has no status, and neither has another device. A
@@ -187,8 +188,10 @@ fn a_partition_has_the_disk_of_its_name() {
     let all: Vec<_> = all.collect();
     let of = |name: &str| {
         let device = all.iter().find(|device| device.name == name).unwrap();
-        let (_, minor) = disk(&all, (259, u64::from(device.minor))).unwrap();
-        names[minor as usize]
+        match disk(&all, (259, u64::from(device.minor))) {
+            Holder::Device((_, minor)) => names[minor as usize],
+            other => panic!("{other:?}"),
+        }
     };
     for (name, whole) in [
         ("sda1", "sda"),
@@ -202,5 +205,7 @@ fn a_partition_has_the_disk_of_its_name() {
     for name in ["nvme0n2", "loop11", "dm-0", "xvda1"] {
         assert_eq!(of(name), name);
     }
-    assert!(disk(&all, (8, 0)).is_none());
+    for unlisted in [(8, 0), (LOOP, 1)] {
+        assert_eq!(disk(&all, unlisted), Holder::Unknown);
+    }
 }

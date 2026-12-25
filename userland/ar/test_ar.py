@@ -95,6 +95,15 @@ class Archive(unittest.TestCase):
                 self.assertEqual((self.root / "cut.a").read_bytes(), whole[:size])
                 self.assertFalse((self.root / "new.a").exists())
 
+    @unittest.skipIf(os.geteuid() == 0, "root may write to it")
+    def test_archive_that_may_not_be_written_to(self):
+        (self.root / "a").write_text("a")
+        self.ar("rc", "l.a", "a")
+        (self.root / "l.a").chmod(0o444)
+        whole = (self.root / "l.a").read_bytes()
+        self.assertEqual(self.fails("d", "l.a", "a")[1], b"ar: l.a: Permission denied\n")
+        self.assertEqual((self.root / "l.a").read_bytes(), whole)
+
     def test_script_with_a_thin_archive_whose_files_changed(self):
         # GNU ar cuts a file that has grown, and loses what follows one that has shrunk.
         for size in (0, 1, 3, 6, 7):

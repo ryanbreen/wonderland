@@ -1,0 +1,7 @@
+freshening: d/
+	zip warning: file and directory with the same name: d/
+	zip warning: will just copy entry over: d/
+freshening: f
+	zip warning: file and directory with the same name: f
+	zip warning: will just copy entry over: f
+freshening: g (stored 0%)

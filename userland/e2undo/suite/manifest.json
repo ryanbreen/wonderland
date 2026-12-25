@@ -54,6 +54,7 @@
         "E2FSPROGS_FAKE_TIME": "1700000000",
         "TZ": "UTC"
       }
-    }
+    },
+    {"id": "header", "argv": ["-h", "changes", "disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image", "tree": ["disk"]}
   ]
 }

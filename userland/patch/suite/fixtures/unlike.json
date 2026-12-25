@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "made",
+      "kind": "file",
+      "text": "x\nmore\n"
+    },
+    {
+      "path": "gone",
+      "kind": "file",
+      "text": "x\nmore\n"
+    },
+    {
+      "path": "change",
+      "kind": "file",
+      "text": "--- /dev/null\n+++ made\n@@ -0,0 +1 @@\n+b\n--- gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-b\n--- lost\n+++ /dev/null\n@@ -1 +0,0 @@\n-b\n"
+    }
+  ]
+}

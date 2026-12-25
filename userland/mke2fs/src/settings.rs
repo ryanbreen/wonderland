@@ -10,6 +10,9 @@ fn edit(words: &mut [usize; 3], list: &str) -> Result<()> {
             | features::EXT_ATTR
             | features::RESIZE
             | features::DIR_INDEX
+            | features::SPARSE_2
+            | features::FAST_COMMIT
+            | features::STABLE_INODES
             | features::ORPHAN_FILE,
         features::FILETYPE
             | features::META_BG
@@ -18,7 +21,10 @@ fn edit(words: &mut [usize; 3], list: &str) -> Result<()> {
             | features::FLEX
             | features::EA_INODE
             | features::SEED
-            | features::LARGE_DIR,
+            | features::MMP
+            | features::LARGE_DIR
+            | features::ENCRYPT
+            | features::CASEFOLD,
         features::SPARSE
             | features::LARGE_FILE
             | features::HUGE_FILE
@@ -26,6 +32,8 @@ fn edit(words: &mut [usize; 3], list: &str) -> Result<()> {
             | features::DIR_NLINK
             | features::EXTRA_ISIZE
             | features::METADATA_SUMS
+            | features::QUOTA
+            | features::PROJECT
             | features::VERITY,
     ];
     for word in list.split([',', ' ']).filter(|word| !word.is_empty()) {
@@ -58,9 +66,14 @@ pub struct Settings<'a> {
     ratio: Option<usize>,
     per: Option<usize>,
     flex: Option<usize>,
+    /// The folder whose files go on it.
+    folder: Option<&'a OsStr>,
+    /// The file for what is overwritten, or an empty name for the usual one.
+    pub undo: Option<&'a OsStr>,
     /// Whether to have a journal at any rate, and of how many MiB.
     journal: bool,
     megabytes: Option<usize>,
+    fast: Option<usize>,
     /// Every -O and every -E, in their order.
     features: Vec<&'a str>,
     extended: Vec<&'a str>,
@@ -72,7 +85,7 @@ pub struct Settings<'a> {
     uuid: Option<&'a OsStr>,
     verbose: bool,
     path: &'a OsStr,
-    conf: Conf,
+    pub conf: Conf,
     more: Extended,
 }
 
@@ -85,6 +98,7 @@ Journal options are separated by commas, and may take an argument which
 
 Valid journal options are:
 \tsize=<journal size in megabytes>
+\tfast_commit_size=<fast commit area size in kilobytes>
 
 The journal size must be between 1024 and 10240000 filesystem blocks.
 ";
@@ -100,8 +114,11 @@ impl<'a> Settings<'a> {
             ratio: None,
             per: None,
             flex: None,
+            folder: None,
+            undo: None,
             journal: false,
             megabytes: None,
+            fast: None,
             features: Vec::new(),
             extended: Vec::new(),
             errors: None,
@@ -127,7 +144,10 @@ impl<'a> Settings<'a> {
                 "O" => set.features.push(s),
                 "E" => set.extended.push(s),
                 "R" => {
-                    writeln!(bu_sys::messages(), "{name}: '-R' is deprecated, use '-E' instead")?;
+                    writeln!(
+                        bu_sys::messages(),
+                        "{name}: '-R' is deprecated, use '-E' instead"
+                    )?;
                     set.extended.push(s);
                 }
                 "o" => set.creator = Some(s),
@@ -142,7 +162,10 @@ impl<'a> Settings<'a> {
                             Some(("size", n)) if n.parse::<usize>().is_ok() => {
                                 set.megabytes = n.parse().ok().filter(|&n| n > 0);
                             }
-                            Some((what @ ("device" | "location" | "fast_commit_size"), _)) => {
+                            Some(("fast_commit_size", n)) if n.parse::<usize>().is_ok() => {
+                                set.fast = n.parse().ok().filter(|&n| n > 0);
+                            }
+                            Some((what @ ("device" | "location"), _)) => {
                                 let text = format!("the journal option {what} is not supported");
                                 return Err(Error::other(text));
                             }
@@ -217,6 +240,8 @@ impl<'a> Settings<'a> {
                     set.errors = Some(known.ok_or_else(|| invalid("bad error behavior"))? + 1);
                 }
                 "c" => scans += 1,
+                "d" => set.folder = Some(value),
+                "z" => set.undo = Some(value),
                 "r" => {
                     return Err(Error::other(
                         "the -r option has been removed.\n\nIf you really need compatibility \
@@ -224,7 +249,7 @@ impl<'a> Settings<'a> {
                          revision=0\".\n",
                     ))
                 }
-                "C" | "D" | "d" | "l" | "S" | "z" => {
+                "C" | "D" | "l" | "S" => {
                     let text = format!("the option -{} is not supported", o.name);
                     return Err(Error::other(text));
                 }
@@ -256,6 +281,37 @@ impl<'a> Settings<'a> {
             .position(|known| *known != "Masix" && known.eq_ignore_ascii_case(text))
             .or_else(|| text.parse().ok())
             .ok_or_else(|| Error::other(format!("unknown os - {text}")))
+    }
+
+    /// The files that go on it, read before the image is touched.
+    pub fn source(&self, image: Option<(u64, u64)>) -> Result<Option<Source>> {
+        let Some(folder) = self.folder else {
+            return Ok(None);
+        };
+        let folder = Path::new(folder);
+        let is_file = std::fs::metadata(folder).is_ok_and(|meta| !meta.is_dir());
+        if folder == Path::new("-") || is_file {
+            let text = "the option -d needs a folder; an archive is not supported";
+            return Err(Error::other(text));
+        }
+        Source::read(folder, !extended::is_plain(&self.extended), image).map(Some)
+    }
+    /// Whether an option of the type or one of -E keeps attributes out.
+    pub fn is_plain(&self) -> bool {
+        self.more.plain
+    }
+    /// The byte of the disk that the filesystem starts at. The type can have one too,
+    /// which counts from `format` on.
+    pub fn offset(&self) -> usize {
+        self.more
+            .offset
+            .unwrap_or_else(|| extended::offset(&self.extended))
+    }
+    /// The folder for the file of -z that mke2fs.conf names, and whether it asks for one
+    /// at any rate.
+    pub fn undo_folder(&self) -> Result<(Option<&str>, bool)> {
+        let force = self.conf.truth("force_undo")? == Some(true);
+        Ok((self.conf.usual("undo_dir"), force))
     }
 
     /// Find the types that say how this filesystem is made.
@@ -323,11 +379,9 @@ impl<'a> Settings<'a> {
             writeln!(out, "fs_types for mke2fs.conf resolution: {list}")?;
         }
         self.conf.types = types;
-        for name in ["make_hugefiles", "packed_meta_blocks", "force_undo"] {
-            if self.conf.truth(name)? == Some(true) {
-                let text = format!("{name} in mke2fs.conf is not supported");
-                return Err(Error::other(text));
-            }
+        if self.conf.truth("make_hugefiles")? == Some(true) {
+            let text = "make_hugefiles in mke2fs.conf is not supported";
+            return Err(Error::other(text));
         }
         if self.conf.text("journal_location").is_some() {
             let text = "journal_location in mke2fs.conf is not supported";
@@ -437,10 +491,11 @@ impl<'a> Settings<'a> {
         Ok(words)
     }
 
-    /// Settle everything, for a filesystem of this many bytes.
+    /// Settle everything, for a filesystem of this many bytes, or of what a disk of so
+    /// many has from the offset on.
     pub fn format(
         &mut self,
-        bytes: usize,
+        (asked, there): (Option<usize>, usize),
         sector: usize,
         quiet: bool,
         out: &mut impl Write,
@@ -461,15 +516,29 @@ impl<'a> Settings<'a> {
                 proceed(out, &self.conf)?;
             }
         }
-        let blocks = bytes / size;
-        let creator = self.system()?;
-        let [compat, incompat, restrict] = self.features(creator == 1, quiet, out)?;
         // Only a type has these.
         let options = self.conf.each("options").last().unwrap_or_default();
         // The original forgets all but the last -E. It would then write from the
         // start of a disk that an earlier one gives an offset on.
         let lists = [&[options], self.extended.as_slice()].concat();
+        let start = extended::offset(&lists);
+        let blocks = match asked {
+            Some(bytes) => bytes / size,
+            None => there.saturating_sub(start) / size,
+        };
+        let creator = self.system()?;
+        let [compat, mut incompat, mut restrict] = self.features(creator == 1, quiet, out)?;
         self.more = extended::parse(&lists, blocks, size)?;
+        if asked.is_none() && self.more.offset.is_some() {
+            if start >= there {
+                let text = format!("the offset {start} is past the end of the device");
+                return Err(Error::other(text));
+            }
+            let text = "Warning: offset specified without an explicit file system size.\n\
+                        Creating a file system with";
+            let end = "blocks but this might\nnot be what you want.\n";
+            writeln!(bu_sys::messages(), "\n{text} {blocks} {end}")?;
+        }
         let conf = &self.conf;
         let asked = match self.inode {
             Some(text) => Some(text.parse().map_err(Error::other)?),
@@ -496,6 +565,24 @@ impl<'a> Settings<'a> {
                 )))
             }
         };
+        let mut quotas = self.more.quotas.unwrap_or([true, true, false]);
+        if quotas[2] {
+            restrict |= features::PROJECT;
+        }
+        quotas[2] = restrict & features::PROJECT != 0;
+        if inode == 128 && restrict & features::PROJECT != 0 {
+            let text = "128 byte inodes are too small for project quota";
+            return Err(Error::other(text));
+        }
+        if self.more.encoding {
+            incompat |= features::CASEFOLD;
+        }
+        let folds = incompat & features::CASEFOLD != 0;
+        if self.more.strict.is_some() && !folds {
+            let text = "error: An encoding must be explicitly specified when passing \
+                        encoding-flags";
+            return Err(plain(text));
+        }
         let percent = match self.percent {
             Some(percent) => percent,
             None => {
@@ -535,6 +622,17 @@ impl<'a> Settings<'a> {
                          between 1024 and 10240000 blocks.  Aborting."
                     )));
                 }
+                if count > blocks / 2 {
+                    let text = "\nTotal journal size too big for filesystem.";
+                    return Err(plain(text));
+                }
+                Some(count)
+            }
+        };
+        let fast = match self.fast {
+            None => None,
+            Some(n) => {
+                let count = n.saturating_mul(1024).div_ceil(size);
                 if count > blocks / 2 {
                     let text = "\nTotal journal size too big for filesystem.";
                     return Err(plain(text));
@@ -587,6 +685,8 @@ impl<'a> Settings<'a> {
             ratio,
             per: self.per,
             flex: flex as usize,
+            packed: switch(more.packed, "packed_meta_blocks", false)?,
+            copies: more.copies.unwrap_or(2),
             compat,
             incompat,
             restrict,
@@ -603,8 +703,19 @@ impl<'a> Settings<'a> {
             },
             hash,
             time: time()?,
+            latest: std::env::var_os("SOURCE_DATE_EPOCH")
+                .is_some()
+                .then(time)
+                .transpose()?,
             journal,
             orphans: more.orphans,
+            fast,
+            // The one that there is, by its number.
+            encoding: (usize::from(folds), usize::from(more.strict == Some(true))),
+            quotas,
+            interval: more.interval,
+            host: bu_sys::system_fields()?[1].as_bytes().to_vec(),
+            disk: self.path.as_bytes().to_vec(),
             growth: more.growth,
             stride: more.stride,
             stripe: more.stripe,

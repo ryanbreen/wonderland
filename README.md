@@ -203,8 +203,9 @@ Some of these names are large programs in their own right:
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
   On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
-- **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and
-  **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or smaller.
+- **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, fills them
+  from a folder, and can keep what it overwrites for **`e2undo`**. **`tune2fs`** changes
+  their settings. **`resize2fs`** makes them larger or smaller.
   **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included. `debugfs` also
   copies whole directories out of them, writes and removes files in them, and can bring back
   a file deleted from ext2 while nothing else has taken its blocks. After a crash,
@@ -502,13 +503,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,332 cases. bcapture records the 13,262 marked
+The suites' manifests hold 14,363 cases. bcapture records the 13,293 marked
 `"source":"gnu"`, and the 1,070 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,788 rows, for 580 commands: 13,656 name a pinned reference
-program (451 of them with a `manual:` note, for a case bcapture did not record), 116
+ORACLE files hold 13,820 rows, for 580 commands: 13,688 name a pinned reference
+program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 581 of 14,332
-cases have no ORACLE row (581 of the 1,070 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 580 of 14,363
+cases have no ORACLE row (580 of the 1,070 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
