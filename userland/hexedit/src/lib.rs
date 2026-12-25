@@ -103,7 +103,12 @@ fn enter(ed: &mut Editor, b: u8) -> io::Result<Option<Dialog>> {
     ed.pos += 1;
     Ok(None)
 }
-fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
+/// The columns of a row with so many bytes, for offsets of eight digits.
+fn columns(width: usize) -> usize {
+    12 + 4 * width + (width - 1) / 4
+}
+fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io::Result<()> {
+    let name = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
     let mut ed = Editor::new(file)?;
     // The terminal is set back when nobody reads the output any more.
     bu_sys::ignore_sigpipe()?;
@@ -119,21 +124,32 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
     let mut quote = false;
     let mut search = None;
     let mut shown = 0;
+    // The first byte on the screen.
+    let mut base = 0;
     loop {
         let (rows, cols) = tty.window();
         if rows < 3 || cols < 20 || rows * cols > 4_194_304 {
             return Err(io::Error::other("terminal size out of range"));
         }
         let size_digits = offset_digits(ed.size().unwrap_or(ed.pos).saturating_sub(1));
-        // Sixteen bytes fit in 80 columns with offsets of up to nine digits.
-        let width = match cols.saturating_sub(size_digits.saturating_sub(9)) {
-            80.. => 16,
-            48.. => 8,
-            32.. => 4,
-            _ => 1,
-        };
-        let page = (width * (rows - 1)) as u64;
-        let start = ed.pos / page * page;
+        // As many groups of four as fit.
+        let room = cols.saturating_sub(size_digits - 8);
+        let fits = (1..=cols / 16)
+            .map(|n| 4 * n)
+            .take_while(|&n| columns(n) <= room);
+        let width = length.or(fits.last()).unwrap_or(1);
+        if columns(width) > room {
+            let text = "term is too small (width) for selected line length";
+            return Err(io::Error::other(text));
+        }
+        let line = width as u64;
+        let page = line * (rows - 1) as u64;
+        let here = ed.pos / line * line;
+        // Move the lines no more than the cursor needs.
+        base = (base / line * line)
+            .min(here)
+            .max((here + line).saturating_sub(page));
+        let start = base;
         let mut lines = match lines(&mut ed, start, rows - 1, width) {
             Ok(lines) => lines,
             // Go back to what could be read, and keep the edits.
@@ -155,16 +171,19 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
         };
         let mut status = format!("{state}  ").into_bytes();
         status.extend(
-            path.iter()
+            name.iter()
                 .copied()
                 .filter(|c| !c.is_ascii_control())
-                .take(cols.saturating_sub(30)),
+                .take(cols.saturating_sub(30).max(8)),
         );
-        status.extend(format!("  --0x{:x}", ed.pos).bytes());
-        if let Some(size) = ed.size() {
-            status.extend(format!("/0x{size:x}").bytes());
+        status.extend(format!("       --0x{:X}", ed.pos).bytes());
+        let mut part = 0.0;
+        if let Some(size) = ed.size().filter(|&size| size > 0) {
+            part = (ed.pos as f64 / size as f64 * 100.0).round();
+            status.extend(format!("/0x{size:X}").bytes());
         }
-        status.extend(b"--");
+        status.extend(format!("--{part}%").bytes());
+        status.resize(status.len().max(columns(width)), b'-');
         status.truncate(cols);
         lines.push(status);
         let x = (ed.pos % width as u64) as usize;
@@ -326,8 +345,23 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
             Key::Down | Key::Byte(14) => ed.down(width as u64),
             Key::Home | Key::Byte(1) => ed.seek(ed.pos - x as u64),
             Key::End | Key::Byte(5) => ed.seek(ed.pos - x as u64 + width as u64 - 1),
-            Key::PageDown => ed.down(page),
-            Key::PageUp => ed.up(page),
+            // The cursor stays in its place on the screen.
+            Key::PageDown => {
+                let last = ed.size().map(|n| (n.div_ceil(line) + 1) * line);
+                if ed.size().is_none_or(|size| base + page <= size) {
+                    let next =
+                        last.map_or(base + page, |n| n.saturating_sub(page).min(base + page));
+                    ed.page(ed.pos - base + next);
+                    base = next;
+                }
+            }
+            Key::PageUp => {
+                let next = base.saturating_sub(page);
+                ed.page(ed.pos - base + next);
+                base = next;
+            }
+            Key::Byte(b'<') if !ed.ascii => ed.seek(0),
+            Key::Byte(b'>') if !ed.ascii => ed.seek(ed.size().unwrap_or(ed.pos)),
             Key::Byte(12) => screen.invalidate(),
             Key::Byte(21) => ed.undo_all(),
             Key::Backspace => ed.undo(),
@@ -354,9 +388,25 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
 fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut args = argv.skip(1);
     let mut file = args.next();
+    let mut length = None;
+    while let Some(word) = &file {
+        let value = match word.as_encoded_bytes() {
+            // As many bytes as fit are in a row in any case.
+            b"-m" | b"--maximize" => {
+                file = args.next();
+                continue;
+            }
+            b"-l" | b"--linelength" => args.next(),
+            [b'-', b'l', digits @ ..] => Some(OsString::from(&*String::from_utf8_lossy(digits))),
+            _ => break,
+        };
+        let value = value.and_then(|v| v.to_str()?.parse().ok());
+        length = Some(value.ok_or_else(|| io::Error::other(Usage))?).filter(|&n: &usize| n > 0);
+        file = args.next();
+    }
     match file.as_deref().map(|s| s.as_encoded_bytes()) {
         Some(b"--help" | b"-h") => {
-            writeln!(bu_sys::stdout(), "Usage: hexedit FILE\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.")?;
+            writeln!(bu_sys::stdout(), "Usage: hexedit [-m] [-l N] FILE\n-l N shows N bytes in a row, and -m as many as fit, as without an option.\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.")?;
             return Ok(());
         }
         Some(b"--version" | b"-V") => {
@@ -368,8 +418,8 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
             return Ok(());
         }
         Some(b"--") => file = args.next(),
-        // The reference's sector, maximize, line length and color options
-        // are refused with its usage line, like any other option.
+        // The reference's sector and color options are refused with its
+        // usage line, like any other option.
         Some([b'-', _, ..]) => return Err(io::Error::other(Usage)),
         _ => (),
     }
@@ -386,7 +436,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
             Err(e) => return Err(io::Error::other(Unopened(path, e))),
         },
     };
-    session(f, path.as_encoded_bytes(), ro)
+    session(f, path.as_encoded_bytes(), ro, length)
 }
 const USAGE: &str = "usage: hexedit [-s | --sector] [-m | --maximize] [-l<n> | --linelength <n>] [--color] [-h | --help] filename";
 #[derive(Debug)]

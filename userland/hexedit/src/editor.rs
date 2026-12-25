@@ -87,6 +87,12 @@ impl Editor {
         self.pos = n.min(self.len);
         self.low = false
     }
+    /// Move to another line and stay on the same digit if the file has it.
+    pub(super) fn page(&mut self, n: u64) {
+        let low = self.low && n < self.len;
+        self.seek(n);
+        self.low = low
+    }
     /// Move down by whole lines, unless the file ends before that, and stay
     /// on the same digit.
     pub(super) fn down(&mut self, n: u64) {
@@ -188,7 +194,6 @@ impl Editor {
             self.len = self.pos;
             self.changes.remove(&self.pos);
         } else {
-
             self.changes.remove(&self.pos);
         }
     }
@@ -196,7 +201,6 @@ impl Editor {
         self.changes.clear();
         self.len = self.saved;
         self.pos = self.pos.min(self.len);
-
     }
     /// Keep the original inode, and write only the edited ranges.
     pub(super) fn save(&mut self) -> io::Result<()> {
