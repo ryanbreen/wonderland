@@ -233,9 +233,6 @@ pub struct Volume {
     table: Vec<u8>,
     /// The other table, where it differs.
     pub other: Option<Vec<u8>>,
-    /// Clusters that only one table marked as bad, and that have a link in the other. The
-    /// second one keeps the marks, because the kernel reads the first.
-    marks: BTreeSet<u32>,
 }
 
 impl Volume {
@@ -382,7 +379,6 @@ impl Volume {
             count,
             table: Vec::new(),
             other: None,
-            marks: BTreeSet::new(),
         })
     }
 
@@ -504,10 +500,6 @@ impl Volume {
             std::mem::swap(other, &mut self.table);
         }
     }
-    /// Mark a cluster as bad in the second table, whatever the first one says.
-    pub fn keep_mark(&mut self, n: u32) {
-        self.marks.insert(n);
-    }
     pub fn raw(&self, n: u32) -> u32 {
         self.values.read(&self.table, n)
     }
@@ -580,23 +572,11 @@ impl Volume {
     }
     fn write_tables(&mut self) -> Result<()> {
         let end = self.values.bytes();
-        let mut others = Vec::new();
-        if !self.marks.is_empty() {
-            others.clone_from(&self.table);
-            let bad = self.values.value(Link::Bad);
-            for &n in &self.marks {
-                self.values.write(&mut others, n, bad);
-            }
-        }
         for part in std::mem::take(&mut self.parts) {
             let range = part * PART..((part + 1) * PART).min(end);
             for table in 0..self.tables {
                 let place = self.table_place(table) + range.start as u64;
-                let bytes = match self.marks.is_empty() || table == 0 {
-                    true => &self.table,
-                    false => &others,
-                };
-                let written = self.storage.write(place, &bytes[range.clone()]);
+                let written = self.storage.write(place, &self.table[range.clone()]);
                 // One that is not in use may be so because it cannot be written.
                 if self.only.is_none_or(|n| n == table) {
                     written?;

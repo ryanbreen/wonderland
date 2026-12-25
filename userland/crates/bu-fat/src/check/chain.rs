@@ -98,7 +98,7 @@ impl Check<'_> {
                 self.unreadable(&mut walk, at)?;
             } else if is_dir && self.has_to_leave(&walk, at)? {
                 self.part_from_file(&mut walk, at)?;
-            } else if self.is_marked(at) {
+            } else if self.volume.link(at) == Link::Bad {
                 self.bad_in_chain(&mut walk, at)?;
             } else {
                 match self.volume.link(at) {
@@ -536,10 +536,6 @@ impl Check<'_> {
         self.cut(walk)?;
         Ok(())
     }
-    /// Whether one of the tables marks a cluster as bad.
-    pub fn is_marked(&self, n: u32) -> bool {
-        self.volume.link(n) == Link::Bad || self.volume.other_link(n) == Some(Link::Bad)
-    }
     /// The next cluster of a chain. Of one that is marked bad, the other table may know it.
     pub fn next_of(&self, at: u32) -> Option<u32> {
         let link = match self.link_before_cut(at) {
@@ -556,8 +552,6 @@ impl Check<'_> {
         let text = format!("  Contains a cluster that is marked bad ({at}).");
         self.is_cut = true;
         let next = self.next_of(at);
-        // The mark may be in the other table only.
-        let is_linked = self.volume.link(at) != Link::Bad;
         let is_readable = self.volume.is_readable(at);
         let is_part = is_readable && (self.is_own(walk, at)? || self.is_part(walk, at)?);
         // An empty one keeps the place of what comes after it in a file.
@@ -594,18 +588,18 @@ impl Check<'_> {
             // It is still where it was, and a file in it may be what keeps its entry.
             self.nodes[walk.id as usize].is_gone = false;
         }
-        if is_part || is_gap || is_linked && !walk.is_dir {
+        if is_part || is_gap {
             let why = match new {
                 Some(_) => "  Leaving it.",
                 None => "  There is no room for a copy. Leaving it.",
             };
             self.report(walk.id, &format!("{text}\n{why}"))?;
             self.is_damage_left = true;
-            self.claim(walk, at, next.filter(|_| is_linked));
+            self.claim(walk, at, None);
         } else if walk.id == 0 && walk.count == 0 {
             return Err(fail(1, BAD_ROOT));
         } else {
-            if is_readable && !is_linked && self.saved.insert(at) {
+            if is_readable && self.saved.insert(at) {
                 let slots = self.slots_at(self.volume.place(at), self.volume.cluster)?;
                 if !self.holds_entries(&slots) {
                     // It is text of a file.

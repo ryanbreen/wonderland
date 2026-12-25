@@ -543,12 +543,12 @@ impl Check<'_> {
         self.end_outside_links()
     }
     /// End each link that leaves the volume. Before that, free clusters that the other
-    /// table marks as bad are marked in this one too. Those with a link are marked once
-    /// their text is in a good one.
+    /// table marks as bad are marked in this one too. Where this one has a link, a file
+    /// uses the cluster, and the mark is the older news.
     fn end_outside_links(&mut self) -> Result<()> {
         let last = self.volume.count + 1;
         let is_marked_there = |volume: &Volume, n: u32| {
-            volume.link(n) != Link::Bad && volume.other_link(n) == Some(Link::Bad)
+            volume.link(n) == Link::Free && volume.other_link(n) == Some(Link::Bad)
         };
         let marks: Vec<u32> = (2..=last)
             .filter(|&n| is_marked_there(&self.volume, n))
@@ -559,11 +559,7 @@ impl Check<'_> {
                 .say(&format!("Keeping the marks of {count} from the other FAT."))?;
         }
         for n in marks {
-            if self.volume.link(n) == Link::Free {
-                self.volume.set(n, Link::Bad);
-            } else {
-                self.volume.keep_mark(n);
-            }
+            self.volume.set(n, Link::Bad);
         }
         for n in 2..=last {
             let Link::Outside(to) = self.volume.link(n) else {

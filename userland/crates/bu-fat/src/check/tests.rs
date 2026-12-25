@@ -799,11 +799,7 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
             damage.push((kind, n, at, value, dir));
         }
         let before = [0, 1].map(|table| find(&bytes, table));
-        let marked = |bytes: &[u8]| -> BTreeSet<usize> {
-            let is_bad = |n: &usize| (0..2).any(|table| get(bytes, table, *n) == BAD);
-            (2..CLUSTERS + 2).filter(is_bad).collect()
-        };
-        let marks = marked(&bytes);
+        let old = bytes.clone();
         let labeled = Rc::new(RefCell::new(bytes.clone()));
         if label(&labeled, b"EARLY      ").is_ok() {
             for (table, before) in before.iter().enumerate() {
@@ -842,8 +838,21 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
             }
             assert!(gone.is_empty(), "lost {gone:?}\n{said}");
         }
-        assert_eq!(marks, marked(&bytes.borrow()), "marks {said}");
         let used = usize::from(said.contains("Using second FAT."));
+        for n in 2..CLUSTERS + 2 {
+            // A mark stays, unless only the table that is not used has it, and the other
+            // one says that a file goes on here.
+            let marks = [used, 1 - used].map(|table| get(&old, table, n) == BAD);
+            let must = marks[0] || marks[1] && get(&old, used, n) == 0;
+            for table in 0..2 {
+                let is_marked = get(&bytes.borrow(), table, n) == BAD;
+                assert!(is_marked || !must, "mark of {n} lost\n{said}");
+                assert!(
+                    !is_marked || marks.contains(&true),
+                    "mark of {n} new\n{said}"
+                );
+            }
+        }
         let gone = lost(&before[used], &after);
         assert!(gone.is_empty(), "lost {gone:?}\n{said}");
 

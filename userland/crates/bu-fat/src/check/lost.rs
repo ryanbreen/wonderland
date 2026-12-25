@@ -7,10 +7,7 @@ use super::{
     Check,
 };
 use crate::volume::{Link, Source};
-use std::{
-    collections::{HashMap, HashSet},
-    io::Result,
-};
+use std::{collections::HashSet, io::Result};
 
 impl Check<'_> {
     fn is_lost(&self, n: u32) -> bool {
@@ -50,7 +47,7 @@ impl Check<'_> {
         let mut count = 0;
         for n in all {
             if self.is_lost(n) {
-                let is_marked = self.is_marked(n);
+                let is_marked = self.volume.other_link(n) == Some(Link::Bad);
                 let link = if is_marked { Link::Bad } else { Link::Free };
                 self.volume.set(n, link);
                 self.freed.add(n);
@@ -199,36 +196,10 @@ impl Check<'_> {
             }
         }
         let mut lost: Vec<u32> = all.clone().rev().filter(|&n| self.is_lost(n)).collect();
-        // Those that only the other table marks as bad move to good ones.
-        let mut moved = HashMap::new();
-        for n in &mut lost {
-            if !self.is_marked(*n) {
-                continue;
-            }
-            let link = self.volume.link(*n);
-            if !self.volume.is_readable(*n) {
-                self.volume.set(*n, Link::Bad);
-                continue;
-            }
-            let Some(new) = self.save_bad(*n)? else {
-                continue;
-            };
-            self.volume.set(new, link);
-            self.volume.set(*n, Link::Bad);
-            moved.insert(*n, new);
-            *n = new;
-        }
         while let Some(n) = lost.pop() {
             found = true;
             let Link::Next(next) = self.volume.link(n) else {
                 continue;
-            };
-            let next = match moved.get(&next) {
-                Some(&new) => {
-                    self.volume.set(n, Link::Next(new));
-                    new
-                }
-                None => next,
             };
             if self.is_worth_saving(next) && followed.add(next) {
                 let after = self.next_of(next);

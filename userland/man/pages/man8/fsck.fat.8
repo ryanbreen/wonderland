@@ -137,8 +137,10 @@ files got shorter, lost clusters are kept in this way also without \-a and \-f.
 A free cluster at the end of a chain stays as the last one of the file. An unreadable
 one (\-t) is replaced by an empty one, so that what follows keeps its place.
 .IP \(bu 2
-A cluster that either FAT marks as bad keeps the mark. Its text is copied to a good one.
-Without room for that, it stays where it is, and the status is 1.
+A cluster that is marked as bad keeps the mark. Its text is copied to a good one.
+Without room for that, it stays where it is, and the status is 1. A mark that only the
+FAT not chosen has is kept where the other says that the cluster is free. Where that one
+has it in a file, the mark goes, as with the reference.
 .IP \(bu 2
 Where the copies of the FAT differ, \-a takes the one with fewer faults, and links and
 text that only the other one has are used too.
