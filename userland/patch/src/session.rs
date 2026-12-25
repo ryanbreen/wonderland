@@ -8,6 +8,7 @@ use bu_opt::Parsed;
 use bu_time::{Timestamp, Zone};
 use std::{
     borrow::Cow,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs,
     io::{self, BufRead, Read, Write},
@@ -456,6 +457,11 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     let gits = chunks.iter().map(|chunk| git(chunk));
     let gits = gits.collect::<io::Result<Vec<Option<Git>>>>()?;
     let waits = gits.iter().flatten().any(|g| g.moves.is_some());
+    let starts = if waits && !has("reverse") {
+        starts(&gits)
+    } else {
+        HashSet::new()
+    };
     let mut names = vec![];
     if file.is_none() {
         for (chunk, git) in chunks.iter().zip(&gits) {
@@ -488,7 +494,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let begin = chunk.as_ptr() as usize - data.as_ptr() as usize;
         // Text between two parts starts the patch of another commit.
         let apart = !data[used.min(begin)..begin].trim_ascii().is_empty();
-        if apart || git.is_none() {
+        if apart || git.is_none() || starts.contains(&number) {
             later.flush()?;
         }
         // A Git change of the name or the mode alone, or an empty creation or deletion,
@@ -1508,6 +1514,41 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     }
     Ok(status)
 }
+/// The parts where the diff of another commit starts, when no text says so, as in the output
+/// of `git show --format=` for several. Git sorts the parts of each diff by name. A diff can
+/// neither copy nor rename a file that it makes, nor rename one that it changes under its own
+/// name. So when a part does, one starts between the two: where the names go back.
+fn starts(gits: &[Option<Git>]) -> HashSet<usize> {
+    let names = |at: usize| gits[at].as_ref()?.names.as_ref();
+    let mut back = vec![usize::MAX; gits.len() + 1];
+    for at in (1..gits.len()).rev() {
+        let falls = matches!((names(at - 1), names(at)), (Some([_, before]), Some([_, now]))
+            if now.as_os_str() < before.as_os_str());
+        back[at] = if falls { at } else { back[at + 1] };
+    }
+    let (mut new, mut changed) = (HashMap::new(), HashMap::new());
+    let mut found = HashSet::new();
+    for (at, git) in gits.iter().enumerate() {
+        let (Some(git), Some([old, _])) = (git, names(at)) else {
+            continue;
+        };
+        let source = match git.moves {
+            Some(Move::Rename) => new.get(old).max(changed.get(old)),
+            Some(Move::Copy) => new.get(old),
+            None => {
+                match git.change {
+                    Some(false) => new.insert(old, at),
+                    Some(true) => None,
+                    None => changed.insert(old, at),
+                };
+                None
+            }
+        };
+        found.extend(source.map(|from| back[from + 1]).filter(|start| *start <= at));
+    }
+    found
+}
+
 /// Whether this run made the file for a backup or for rejects.
 fn made(later: &Later, path: &Path) -> bool {
     let keeper = later.keeper.as_ref();

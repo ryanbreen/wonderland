@@ -70,7 +70,11 @@ and set the mode. None of these needs a hunk. The mode changes when some hunks a
 rejected, but not when all are. The names in a patch that renames or copies are the
 names before any of it, so two files can change places. Text between two parts, such
 as the next message in a mailbox, starts another commit, which sees the results
-of the first. So does a patch that renames a file after a part that changes it. With
+of the first. The output of
+.B git show \-\-format=
+for several commits has no such text. There, another commit starts where the names go back in the
+alphabet, if a later part copies or renames a file that an earlier one makes, or renames one that it
+changes. With
 \-R a copy stays, and the change goes to the file it came from. If that file is gone, the copy is
 copied back.
 .PP

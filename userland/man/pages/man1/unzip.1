@@ -242,7 +242,8 @@ A failure to write to standard output is reported.
 After q at the prompt of
 .BR \-M ,
 or another failure that ends it early, unzip still makes the symbolic links that it has announced, and gives the
-directories their modes and times. The original leaves a plain file in the place of each link.
+directories their modes and times, with an exit status other than 0 if that fails. The original leaves a
+plain file in the place of each link.
 .PP
 When the caller ignores SIGPIPE and the reader of standard output goes away, \-p and \-c end
 with an error, because the reader did not get the whole of the members. The original says

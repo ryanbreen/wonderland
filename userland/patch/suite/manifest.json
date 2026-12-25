@@ -660,6 +660,7 @@
     {"id": "git-empty-again", "argv": ["-N", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-empty", "tree": ["empty"]},
     {"id": "git-empty-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-empty", "tree": ["empty"]},
     {"id": "git-copy-whole-reverse", "argv": ["-R", "-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-copied", "tree": ["new", "old"]},
-    {"id": "line-ends", "argv": ["-l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-ends", "tree": ["f"]}
+    {"id": "line-ends", "argv": ["-l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-ends", "tree": ["f"]},
+    {"id": "git-two-diffs", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-two-diffs", "tree": ["a", "b", "d/g", "h", "z"]}
   ]
 }
